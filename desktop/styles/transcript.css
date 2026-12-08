@@ -744,22 +744,28 @@
 }
 
 .msg-content.markdown .chat-code-block {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   margin: 0.55em 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--markdown-block-radius);
+  background: var(--color-bg-surface);
+  overflow: hidden;
 }
 
 .chat-code-toolbar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 1;
   display: flex;
-  pointer-events: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 5px 8px 5px 14px;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .chat-code-language {
   margin-inline-end: auto;
+  padding-inline-end: var(--space-3);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -769,6 +775,15 @@
   font-weight: var(--font-weight-control);
   line-height: 1.2;
   color: var(--color-text-muted);
+}
+
+.chat-diagram-controls-slot {
+  display: flex;
+  align-items: center;
+}
+
+.chat-diagram-controls-slot:empty {
+  display: none;
 }
 
 .chat-code-copy {
@@ -792,19 +807,45 @@
   color: var(--color-text-primary);
 }
 
-.chat-code-block:not(:has(> pre))>.chat-code-toolbar .chat-code-language {
-  display: none;
-}
-
-.chat-code-block:not(:has(> pre))>.chat-code-toolbar .chat-code-copy {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.chat-code-block:not(:has(> pre)):hover>.chat-code-toolbar .chat-code-copy,
-.chat-code-block:not(:has(> pre)) .chat-code-copy:focus-visible {
+/* Flatten interactive diagram actions into the same slim header strip as code
+   block copy controls. */
+.chat-code-toolbar .moonbit-viewer-markdown-diagram-controls {
+  position: static;
+  top: auto;
+  right: auto;
+  z-index: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
   opacity: 1;
-  pointer-events: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.chat-code-toolbar .moonbit-viewer-markdown-diagram-controls button {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  transition: color 120ms ease;
+}
+
+.chat-code-toolbar .moonbit-viewer-markdown-diagram-controls button .codicon {
+  font-size: var(--icon-md);
+}
+
+.chat-code-toolbar .moonbit-viewer-markdown-diagram-controls button:hover:not(.active) {
+  background: transparent;
+  background-image: var(--hover-layer);
+  color: var(--color-text-primary);
+}
+
+.chat-code-toolbar .moonbit-viewer-markdown-diagram-controls button.active {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 /* Avoid an inline text baseline shifting either Codicon above the center. */
@@ -821,43 +862,13 @@
   display: inline-flex;
 }
 
-/* Fenced code blocks use a slim header strip above the scrollable source.
-   Rendered diagrams retain their own frame and corner controls. */
-.msg-content.markdown .chat-code-block:has(> pre) {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--color-border);
-  border-radius: var(--markdown-block-radius);
-  background: var(--color-bg-surface);
-  overflow: hidden;
-}
-
-.msg-content.markdown .chat-code-block:has(> pre)>.chat-code-toolbar {
-  position: static;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3);
-  padding: 5px 8px 5px 14px;
-  border-bottom: 1px solid var(--color-border);
-  pointer-events: auto;
-}
-
-.msg-content.markdown .chat-code-block>pre {
+.msg-content.markdown .chat-code-block>pre,
+.msg-content.markdown .chat-code-block>:is(.chat-mermaid, .chat-diago)>pre {
   min-width: 0;
   margin: 0;
   border: none;
   border-radius: 0;
   background: transparent;
-}
-
-.msg-content.markdown :is(.chat-mermaid, .chat-diago)>pre {
-  margin: 0;
-  min-height: 38px;
-  padding-right: 42px;
-}
-
-.msg-content.markdown .chat-code-block .moonbit-viewer-markdown-diagram-controls {
-  right: 40px;
 }
 
 /* Mermaid, D2/Diago and UML/PlantUML use the shared Viewer renderers. Bind
@@ -879,19 +890,26 @@
   --vscode-widget-border: var(--color-border);
 
   min-width: 0;
-  margin: 0.7em 0;
+  margin: 0;
   box-sizing: border-box;
   max-width: 100%;
 }
 
-.msg-content.markdown :is(.moonbit-viewer-markdown-diagram-viewport,
-  .moonbit-viewer-markdown-diagram-controls) {
-  border: 1px solid var(--color-border);
+.msg-content.markdown .chat-code-block .moonbit-viewer-markdown-diagram-viewport,
+.msg-content.markdown .chat-code-block .moonbit-viewer-markdown-diagram-viewport:hover,
+.msg-content.markdown .chat-code-block .moonbit-viewer-markdown-diagram-viewport:focus-within {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
 
-.msg-content.markdown :is(.moonbit-viewer-markdown-diagram-viewport,
-  :where([role="region"]) > table) {
+.msg-content.markdown .chat-code-block .moonbit-viewer-markdown-diagram-viewport:focus-visible {
+  outline-offset: -1px;
+}
+
+.msg-content.markdown :where([role="region"]) > table {
   border-radius: var(--markdown-block-radius);
 }
 
@@ -899,9 +917,6 @@
   max-height: min(50vh, 480px);
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--markdown-block-radius);
-  background: var(--color-bg-surface);
 }
 
 .msg-content.markdown .chat-markdown-diagram:not(.moonbit-viewer-markdown-diagram-viewport)>svg {

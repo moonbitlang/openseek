@@ -1087,6 +1087,11 @@ fn TranscriptDomMount::replace(self : Self, next : @dom.Element?) -> Unit {
         element,
         self.on_size_changed,
         localization=self.localization,
+        controls_container=wrapper => {
+          wrapper
+          .closest(".chat-code-block")
+          .bind(block => block.query_selector(".chat-diagram-controls-slot"))
+        },
       ),
     )
     observe_transcript_images(self.images, element)

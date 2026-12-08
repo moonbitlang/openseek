@@ -2195,3 +2195,63 @@ test "dispose cancels pending layout restores retained DOM and cursor and is ide
   assert_eq(changes.val, 1)
   assert_eq(diagram_body_cursor_coordinators.length(), 0)
 }
+
+///|
+extern "js" fn diagram_viewport_test_create_slot(
+  harness : DiagramViewportTestHarness,
+) -> @rdom.Element =
+  #| (harness) => {
+  #|   const slot = harness.document.createElement('div');
+  #|   slot.setAttribute('class', 'chat-diagram-controls-slot');
+  #|   return slot;
+  #| }
+
+///|
+test "controls_container mounts controls into an in-target host and cleans up on dispose" {
+  let harness = install_diagram_viewport_test_dom()
+  defer harness.dispose()
+  let target = diagram_viewport_test_target(harness, "one")
+  let slot = diagram_viewport_test_create_slot(harness)
+  target.append_child(slot.as_node())
+  let viewports = DiagramViewports(target, () => (), controls_container=_ => {
+    Some(slot)
+  })
+  defer viewports.dispose()
+  diagram_viewport_test_flush_frame(harness)
+  assert_eq(
+    diagram_viewport_test_child_classes(viewports.lifetime, 0),
+    "moonbit-viewer-markdown-diagram-content|moonbit-viewer-markdown-diagram-resize-handle",
+  )
+  assert_eq(
+    diagram_viewport_test_child_classes_raw(slot),
+    "moonbit-viewer-markdown-diagram-controls",
+  )
+  diagram_viewport_event(viewports.lifetime, 0, "zoomIn", "click") |> ignore
+  assert_true(diagram_viewport_test_scale(viewports.lifetime, 0) > 1.0)
+  // Detaching the mounted controls causes refresh to re-mount cleanly.
+  @base_browser.remove_element(viewports.lifetime.controllers[0].controls)
+  viewports.refresh()
+  assert_eq(
+    diagram_viewport_test_child_classes_raw(slot),
+    "moonbit-viewer-markdown-diagram-controls",
+  )
+  viewports.dispose()
+  assert_eq(diagram_viewport_test_child_classes_raw(slot), "")
+}
+
+///|
+test "controls_container falls back to wrapper when host is outside target" {
+  let harness = install_diagram_viewport_test_dom()
+  defer harness.dispose()
+  let target = diagram_viewport_test_target(harness, "one")
+  let outside = diagram_viewport_test_create_slot(harness)
+  let viewports = DiagramViewports(target, () => (), controls_container=_ => {
+    Some(outside)
+  })
+  defer viewports.dispose()
+  assert_eq(
+    diagram_viewport_test_child_classes(viewports.lifetime, 0),
+    "moonbit-viewer-markdown-diagram-content|moonbit-viewer-markdown-diagram-controls|moonbit-viewer-markdown-diagram-resize-handle",
+  )
+  assert_eq(diagram_viewport_test_child_classes_raw(outside), "")
+}

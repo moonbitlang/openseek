@@ -124,6 +124,7 @@ priv struct MarkdownDiagramViewportLifetime {
   schedule_frame : (() -> Unit) -> () -> Unit
   fill_container : Bool
   localization : @localization.Localization
+  controls_container : ((@rdom.Element) -> @rdom.Element?)?
   controllers : Array[MarkdownDiagramViewport]
   mut active : Bool
 }
@@ -182,6 +183,7 @@ pub fn DiagramViewports::DiagramViewports(
   on_size_changed : () -> Unit,
   fill_container~ : Bool = false,
   localization~ : @localization.Localization = Localization(),
+  controls_container? : (@rdom.Element) -> @rdom.Element?,
 ) -> DiagramViewports {
   let schedule_frame = (callback : () -> Unit) => {
     let registration = @base_browser.schedule_at_next_animation_frame(callback)
@@ -193,6 +195,7 @@ pub fn DiagramViewports::DiagramViewports(
     schedule_frame,
     fill_container,
     localization,
+    controls_container,
     controllers: [],
     active: true,
   }
@@ -237,6 +240,7 @@ fn MarkdownDiagramViewportLifetime::refresh(
         self.schedule_frame,
         self.fill_container,
         self.localization,
+        self.controls_container,
       ) {
       Mounted(controller) => self.controllers.push(controller)
       Skipped => ()
@@ -330,6 +334,7 @@ fn mount_diagram_viewport(
   schedule_frame : (() -> Unit) -> () -> Unit,
   fill_container : Bool,
   localization : @localization.Localization,
+  controls_container : ((@rdom.Element) -> @rdom.Element?)?,
 ) -> DiagramViewportMountResult {
   guard direct_svg_child(wrapper) is Some(svg) else { return Skipped }
   let mut result : DiagramViewportMountResult = Skipped
@@ -338,8 +343,8 @@ fn mount_diagram_viewport(
     owner_window,
   ) => {
     result = mount_diagram_viewport_in_environment(
-      wrapper, svg, owner_document, owner_window, on_size_changed, schedule_frame,
-      fill_container, localization,
+      wrapper, svg, fallback_target, owner_document, owner_window, on_size_changed,
+      schedule_frame, fill_container, localization, controls_container,
     )
   })
   if found {
@@ -353,12 +358,14 @@ fn mount_diagram_viewport(
 fn mount_diagram_viewport_in_environment(
   wrapper : @rdom.Element,
   svg : @rdom.Element,
+  target : @rdom.Element,
   owner_document : @rdom.Document,
   owner_window : @rdom.Window,
   on_size_changed : () -> Unit,
   schedule_frame : (() -> Unit) -> () -> Unit,
   fill_container : Bool,
   localization : @localization.Localization,
+  controls_container : ((@rdom.Element) -> @rdom.Element?)?,
 ) -> DiagramViewportMountResult {
   let content = owner_document.create_element("div")
   content.set_attribute("class", diagram_content_class)
@@ -457,7 +464,20 @@ fn mount_diagram_viewport_in_environment(
     @js.Nullable::from_option(Some(svg.as_node())),
   )
   content.append_child(svg.as_node())
-  wrapper.append_child(controls.as_node())
+  let controls_parent = match controls_container {
+    Some(resolve) =>
+      match resolve(wrapper) {
+        Some(host) =>
+          if target.contains(host.as_node()) {
+            host
+          } else {
+            wrapper
+          }
+        None => wrapper
+      }
+    None => wrapper
+  }
+  controls_parent.append_child(controls.as_node())
   if !fill_container {
     wrapper.append_child(resize_handle.as_node())
   }
@@ -1238,6 +1258,7 @@ fn MarkdownDiagramViewport::is_current(
   // is therefore part of ownership, not merely a structural sanity check.
   guard self.active &&
     target.contains(self.wrapper.as_node()) &&
+    target.contains(self.controls.as_node()) &&
     element_has_class(self.wrapper, diagram_viewport_class) else {
     return false
   }

@@ -215,6 +215,11 @@ fn code_block(
   if !language_label.is_empty() {
     toolbar.push(@html.span(class="chat-code-language", language_label))
   }
+  if !user_preview && is_diagram_language(language) {
+    toolbar.push(
+      @html.div(class="chat-diagram-controls-slot", ([] : Array[@html.Html])),
+    )
+  }
   toolbar.push(code_copy_button(locale~, source))
   @html.div(
     class="chat-code-block",
@@ -244,11 +249,7 @@ fn code_block_body(
   // cmark also parses unfinished fences as code blocks. Only compile closed
   // diagrams, so each growing prefix stays source, including saved messages
   // whose author never supplied a closing fence.
-  let diagram = language == "mermaid" ||
-    language == "d2" ||
-    language == "diago" ||
-    language == "uml" ||
-    language == "plantuml"
+  let diagram = is_diagram_language(language)
   if diagram &&
     (!render_diagrams || block.layout is Fenced({ closing_fence: None, .. })) {
     return @html.pre(@html.code(class="language-\{language}", source))
@@ -295,6 +296,15 @@ fn code_block_body(
   }
   let code_class = if language.is_empty() { "" } else { "language-" + language }
   @html.pre([@html.code(class=code_class, source)])
+}
+
+///|
+fn is_diagram_language(language : String) -> Bool {
+  language == "mermaid" ||
+  language == "d2" ||
+  language == "diago" ||
+  language == "uml" ||
+  language == "plantuml"
 }
 
 ///|
