@@ -55,27 +55,13 @@ pub fn render_diago_diagram_svg(source : String) -> String? {
       MonoItalic => "italic \{size}px \{mono_css}"
     }
   })
-  try {
-    let diagram = @diago.compile_diagram(
-      source,
-      options=@diago.CompileOptions::new().with_measurer(Some(measurer)),
-    )
-    // Identical sources can be mounted before and after web fonts finish loading.
-    let source_salt = diagram.config.bind(c => c.salt).unwrap_or("")
-    let config = @diago_pipeline.resolve_svg_config(
-      diagram.config,
-      salt=Some("\{source_salt}|\{sans.join(",")}|\{mono.join(",")}"),
-      measurer=Some(measurer),
-    )
-    Some(
-      @diago_pipeline.render_svg(diagram, config, fonts=face => {
-        match face {
-          MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
-          _ => Some(CssFamily(sans))
-        }
-      }),
-    )
-  } catch {
-    _ => None
+  let svg = @diago_svg.compile_svg(source, measurer=Some(measurer), fonts=face => {
+    match face {
+      MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
+      _ => Some(CssFamily(sans))
+    }
+  }) catch {
+    _ => return None
   }
+  Some(svg)
 }
