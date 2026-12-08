@@ -3,7 +3,7 @@
 /// missing sidecar has no live attachments.
 pub async fn list_artifacts(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @desktop_protocol.SessionArtifacts {
   guard safe_session_id(session) else { raise StoreError("invalid session id") }
   guard root_of(session, workspaces~) is Some(root) else {

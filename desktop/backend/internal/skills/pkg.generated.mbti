@@ -11,15 +11,15 @@ pub async fn catalog() -> @protocol.SkillsCatalogReply
 
 pub async fn content(@protocol.InstallSkillPayload) -> @protocol.SkillContentReply
 
-pub async fn install(@skill_library.BuiltinSkills?, @protocol.InstallSkillPayload, () -> Unit) -> @protocol.InstallSkillReply
+pub async fn install(@skill_library.BuiltinSkills?, @protocol.InstallSkillPayload, () -> Unit, library_dir? : String) -> @protocol.InstallSkillReply
 
-pub async fn installed(@skill_library.BuiltinSkills?) -> @protocol.InstalledSkillsReply
+pub async fn installed(@skill_library.BuiltinSkills?, library_dir? : String) -> @protocol.InstalledSkillsReply
 
-pub async fn installed_content(@protocol.UninstallSkillPayload) -> @protocol.SkillContentReply
+pub async fn installed_content(@protocol.UninstallSkillPayload, library_dir? : String) -> @protocol.SkillContentReply
 
-pub async fn set_enabled(@protocol.SetSkillEnabledPayload, () -> Unit) -> @protocol.SetSkillEnabledReply
+pub async fn set_enabled(@protocol.SetSkillEnabledPayload, () -> Unit, library_dir? : String) -> @protocol.SetSkillEnabledReply
 
-pub async fn uninstall(@protocol.UninstallSkillPayload, () -> Unit) -> @protocol.UninstallSkillReply
+pub async fn uninstall(@protocol.UninstallSkillPayload, () -> Unit, library_dir? : String) -> @protocol.UninstallSkillReply
 
 // Errors
 

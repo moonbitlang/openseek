@@ -54,7 +54,7 @@ pub fn deleting_root(root : @pathx.Absolute) -> @pathx.Absolute {
 /// hints are optional and cannot be trusted to identify where an existing
 /// record lives.
 pub async fn known_roots(
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> Array[@pathx.Absolute] {
   [
     for path in workspaces.registered() => @workspaces.store_root(path)
@@ -97,7 +97,7 @@ async fn record_present(record : @pathx.Absolute) -> Bool {
 /// the unreadable one holds the record.
 pub async fn workspace_of(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
   guard safe_session_id(session) else { return None }
   for workspace in workspaces.registered() {
@@ -118,7 +118,7 @@ pub async fn workspace_of(
 /// it, rather than have the host guess a store.
 pub async fn root_of(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
   workspace_of(session, workspaces~).map(@workspaces.store_root)
 }
@@ -138,7 +138,7 @@ pub struct ArchivedStore {
 ///|
 pub async fn ArchivedStore::for_workspace(
   workspace : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> ArchivedStore {
   let path = @pathx.Absolute::parse_resource_path(workspace)
   guard workspaces.registered_dir(path) is Some(registered) else {
@@ -156,7 +156,7 @@ pub async fn ArchivedStore::for_workspace(
 /// durable record.
 pub async fn archived_root_of(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
   guard !session.is_empty() else { return None }
   for root in known_roots(workspaces~) {
@@ -175,7 +175,7 @@ pub async fn archived_root_of(
 /// which store owns it.
 pub async fn live_root_of(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
   guard !session.is_empty() else { return None }
   for root in known_roots(workspaces~) {
@@ -189,7 +189,7 @@ pub async fn live_root_of(
 ///|
 pub async fn ensure_not_archived(
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
+  workspaces~ : @workspaces.Registry,
 ) -> Unit {
   if archived_root_of(session, workspaces~) is Some(_) {
     raise StoreError("session is archived; unarchive it first")

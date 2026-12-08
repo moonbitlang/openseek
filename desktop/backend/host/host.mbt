@@ -43,6 +43,7 @@ impl Show for PayloadError with fn output(self, logger) {
 struct HostState {
   engine : String
   runtime_dir : @pathx.Path?
+  global_skills_dir : @pathx.Path?
   moon : @language.MoonCliState
   updates : SelfUpdate
   resources : HostResources
@@ -104,17 +105,26 @@ pub fn new_host_state(
   executable? : String,
   app_version~ : String = "development",
   resources~ : HostResources = HostResources::from_path(),
+  global_skills_dir? : @pathx.Path,
 ) -> HostState {
+  let skills_dir = match global_skills_dir {
+    Some(dir) => Some(dir.to_string())
+    None => @skill_library.global_library_dir()
+  }
   {
     engine,
     runtime_dir,
+    global_skills_dir,
     moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
-    skills: @skill_library.global_library_dir().map(dir => {
-      BuiltinSkills(SkillLibrary(dir))
-    }),
+    skills: skills_dir.map(dir => BuiltinSkills(SkillLibrary(dir))),
   }
+}
+
+///|
+fn HostState::skills_library_dir(self : HostState) -> String? {
+  self.global_skills_dir.map(dir => dir.to_string())
 }
 
 ///|
@@ -221,10 +231,10 @@ pub fn endpoints(
       @files.prepare_attachment(payload)
     }),
     Endpoint(@commands.fs_import_attachment, payload => {
-      @files.import_attachment(payload)
+      @files.import_attachment(payload, workspaces=manager.workspaces())
     }),
     Endpoint(@commands.fs_stage_attachments, payload => {
-      @files.stage_attachments(payload)
+      @files.stage_attachments(payload, workspaces=manager.workspaces())
     }),
     Endpoint(@commands.fs_materialize_semantic_selection, payload => {
       @files.materialize_semantic_selection(payload)
@@ -358,17 +368,35 @@ pub fn endpoints(
     Endpoint(@commands.skills_catalog, _ => @skills.catalog()),
     Endpoint(@commands.skills_content, payload => @skills.content(payload)),
     Endpoint(@commands.skills_installed_content, payload => {
-      @skills.installed_content(payload)
+      @skills.installed_content(
+        payload,
+        library_dir?=state.skills_library_dir(),
+      )
     }),
-    Endpoint(@commands.skills_installed, _ => @skills.installed(state.skills)),
+    Endpoint(@commands.skills_installed, _ => {
+      @skills.installed(state.skills, library_dir?=state.skills_library_dir())
+    }),
     Endpoint(@commands.skills_install, payload => {
-      @skills.install(state.skills, payload, on_skills_changed)
+      @skills.install(
+        state.skills,
+        payload,
+        on_skills_changed,
+        library_dir?=state.skills_library_dir(),
+      )
     }),
     Endpoint(@commands.skills_uninstall, payload => {
-      @skills.uninstall(payload, on_skills_changed)
+      @skills.uninstall(
+        payload,
+        on_skills_changed,
+        library_dir?=state.skills_library_dir(),
+      )
     }),
     Endpoint(@commands.skills_set_enabled, payload => {
-      @skills.set_enabled(payload, on_skills_changed)
+      @skills.set_enabled(
+        payload,
+        on_skills_changed,
+        library_dir?=state.skills_library_dir(),
+      )
     }),
     Endpoint(@commands.update_check, _ => state.updates.check()),
     @endpoint.Endpoint::sync(@commands.update_download, _ => {

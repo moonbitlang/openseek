@@ -8,20 +8,20 @@ async fn prepare_workspaces(manager : @engine.EngineManager) -> Unit {
   // anything can serve a workspace list, so the first page to connect
   // already has somewhere to work. This runs exactly once per registry: a
   // user who later detaches it does not get it back.
-  let default_workspace = @workspaces.initialize() catch {
-    error => {
-      // An unwritable Documents folder must not stop the app — the user can
-      // still attach a project by hand.
-      if @xlog.error() is Some(event) {
-        event
-        ..write_object_begin()
-        ..write_object_field("message", "default workspace setup failed")
-        ..write_object_field("error", @debug.render(Repr(error)))
-        .write_object_end()
+  let default_workspace = manager.workspaces().initialize() catch {
+      error => {
+        // An unwritable Documents folder must not stop the app — the user can
+        // still attach a project by hand.
+        if @xlog.error() is Some(event) {
+          event
+          ..write_object_begin()
+          ..write_object_field("message", "default workspace setup failed")
+          ..write_object_field("error", @debug.render(Repr(error)))
+          .write_object_end()
+        }
+        None
       }
-      None
     }
-  }
   if default_workspace is Some(dir) {
     if @xlog.info() is Some(event) {
       event
