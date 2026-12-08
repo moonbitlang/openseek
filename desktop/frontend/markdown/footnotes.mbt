@@ -130,6 +130,11 @@ fn MarkdownRender::footnotes_node(self : MarkdownRender) -> @html.Html {
   @html.section(
     class="footnote",
     attrs=@html.Attrs::build().role("doc-endnotes"),
-    [@html.ol(items)],
+    [
+      @html.ol(
+        style=["--list-digits: \{ordered_list_digits(1, items.length())}"],
+        items,
+      ),
+    ],
   )
 }

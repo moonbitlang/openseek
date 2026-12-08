@@ -41,6 +41,13 @@
   padding-inline-start: 1.5em;
 }
 
+/* Reserve marker room from the list's widest item number (`--list-digits`,
+   defaulting to 2 for external HTML) so multi-digit outside markers stay
+   inside `<ol>` and are never clipped by paint containment. */
+.moonbit-viewer-markdown-content ol {
+  padding-inline-start: calc(var(--list-digits, 2) * 1ch + 1em);
+}
+
 .moonbit-viewer-markdown-content li {
   margin: var(--markdown-list-item-margin, 0.2em 0);
 }

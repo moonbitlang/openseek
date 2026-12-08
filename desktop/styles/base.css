@@ -173,6 +173,12 @@ samp,
   background: var(--color-text-selection);
 }
 
+/* Override the UA default `tabular-nums` on list markers so digits follow the
+   UI font's proportional numerals. */
+::marker {
+  font-variant-numeric: normal;
+}
+
 html {
   font-size: var(--font-size-base);
   scrollbar-color: var(--color-scrollbar-thumb) transparent;

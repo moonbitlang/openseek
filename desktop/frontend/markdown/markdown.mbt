@@ -498,8 +498,29 @@ fn MarkdownRender::list(
   }
   let class = if list.tight { "tight" } else { "" }
   match list.ty {
-    Ordered(start, _) => @html.ol(class~, start~, items)
+    Ordered(start, _) =>
+      @html.ol(
+        class~,
+        start~,
+        style=["--list-digits: \{ordered_list_digits(start, items.length())}"],
+        items,
+      )
     Unordered(_) => @html.ul(class~, items)
+  }
+}
+
+///|
+/// Widest decimal marker length in an ordered list so CSS can size its
+/// `padding-inline-start` gutter without clipping multi-digit outside markers
+/// under `content-visibility: auto`.
+fn ordered_list_digits(start : Int32, count : Int32) -> Int32 {
+  let end = if count > 0 { start + count - 1 } else { start }
+  let start_len = start.to_string().length()
+  let end_len = end.to_string().length()
+  if end_len > start_len {
+    end_len
+  } else {
+    start_len
   }
 }
 
