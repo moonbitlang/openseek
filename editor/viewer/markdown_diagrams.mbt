@@ -1,12 +1,11 @@
 ///|
-/// Configure the browser diagram fonts before rendering the first D2 fence.
-pub using @browser_markdown {set_diago_fonts}
+pub using @diago {type DiagoRenderer}
 
 ///|
 /// Compile D2/Diago source with the same renderer used by Markdown documents.
 /// Invalid source returns `None` so the caller can preserve its code fallback.
 pub fn render_diago_diagram_svg(source : String) -> String? {
-  @browser_markdown.render_diago_diagram_svg(source)
+  DiagoRenderer().render(source)
 }
 
 ///|

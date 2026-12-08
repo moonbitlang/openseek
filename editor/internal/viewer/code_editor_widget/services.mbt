@@ -8,6 +8,7 @@
 /// projects these services into a `@hover.HoverParticipantServices` when it
 /// builds a hover computer.
 struct CodeEditorServices {
+  diago_renderer : @diago.DiagoRenderer
   localization : @localization.Localization
   languages : @languages.LanguageHandle
   marker_decorations : @markers.MarkerDecorationsHandle
@@ -32,6 +33,7 @@ struct CodeEditorServices {
 /// `services` argument creates the same shape internally and transfers only
 /// that internal bundle's lifetime to the CodeEditorWidget.
 pub fn CodeEditorServices::CodeEditorServices(
+  diago_renderer~ : @diago.DiagoRenderer = DiagoRenderer(),
   localization~ : @localization.Localization = Localization(),
   languages? : @languages.LanguageHandle,
   markers? : @markers.MarkerDecorationsSource,
@@ -79,6 +81,7 @@ pub fn CodeEditorServices::CodeEditorServices(
     None => @quick_diff.QuickDiffService().quick_diff_handle()
   }
   {
+    diago_renderer,
     localization,
     languages,
     marker_decorations,

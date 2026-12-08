@@ -125,6 +125,7 @@ test "hover DOM keeps one grouped row and one wrapper per Markdown content" {
     lifetimes,
     [PlainText("<first>"), PlainText("second")],
     "moonbit",
+    DiagoRenderer(),
   )
   assert_eq(hover_test_class_count(row, "hover-row"), 1)
   assert_eq(hover_test_class_count(row, "hover-row-contents"), 1)

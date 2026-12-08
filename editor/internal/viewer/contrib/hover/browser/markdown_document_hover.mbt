@@ -18,6 +18,7 @@ priv struct MarkdownDocumentHoverMetadata {
 /// diagnostic copy interaction, while placement is relative to the Markdown
 /// viewport rather than a code View content-widget coordinate.
 priv struct MarkdownDocumentHoverWidget {
+  diago_renderer : @diago.DiagoRenderer
   wrapper : @rdom.Element
   hover : @rdom.Element
   contents : @rdom.Element
@@ -30,6 +31,7 @@ priv struct MarkdownDocumentHoverWidget {
 ///|
 fn MarkdownDocumentHoverWidget::MarkdownDocumentHoverWidget(
   overlay_mount : @rdom.Element,
+  diago_renderer : @diago.DiagoRenderer,
 ) -> MarkdownDocumentHoverWidget {
   let document = @rdom.document()
   let wrapper = document.create_element("div")
@@ -47,6 +49,7 @@ fn MarkdownDocumentHoverWidget::MarkdownDocumentHoverWidget(
   wrapper.append_child(hover.as_node())
   overlay_mount.append_child(wrapper.as_node())
   let widget : MarkdownDocumentHoverWidget = {
+    diago_renderer,
     wrapper,
     hover,
     contents,
@@ -176,7 +179,7 @@ fn MarkdownDocumentHoverWidget::show(
     self.hide()
     return
   }
-  let rows = render_hover_rows(parts, language_id)
+  let rows = render_hover_rows(parts, language_id, self.diago_renderer)
   match self.rows {
     Some(previous) => previous.dispose()
     None => ()
@@ -334,6 +337,7 @@ struct MarkdownDocumentHoverBridge {
 
 ///|
 pub fn MarkdownDocumentHoverBridge::MarkdownDocumentHoverBridge(
+  diago_renderer~ : @diago.DiagoRenderer,
   view : @markdown_document.MarkdownDocumentView,
   model : @model.TextModel,
   computer : @hover.ContentHoverComputer,
@@ -350,7 +354,7 @@ pub fn MarkdownDocumentHoverBridge::MarkdownDocumentHoverBridge(
     attach_generation,
     is_attach_current,
     launch_async_task,
-    widget: MarkdownDocumentHoverWidget(view.overlay_mount()),
+    widget: MarkdownDocumentHoverWidget(view.overlay_mount(), diago_renderer),
     listeners: [],
     diagnostic_elements: [],
     hover_range_elements: [],

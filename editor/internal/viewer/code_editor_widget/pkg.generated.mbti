@@ -7,6 +7,7 @@ import {
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/language",
   "moonbitlang/editor/platform/log",
+  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/editor/viewer/common/agent_feedback_api",
   "moonbitlang/editor/viewer/common/config",
   "moonbitlang/editor/viewer/common/core",
@@ -162,8 +163,9 @@ pub(all) struct CodeEditorScrollContentFacts {
 }
 
 type CodeEditorServices
-pub fn CodeEditorServices::CodeEditorServices(localization? : @localization.Localization, languages? : @languages.LanguageHandle, markers? : @markers.MarkerDecorationsSource, agent_feedback? : @agent_feedback_api.AgentFeedbackHandle, location_opener? : @navigation_api.LocationOpenerHandle, text_model_resolver? : @navigation_api.TextModelResolverHandle, resource_path_label? : (@common.Uri) -> String?, quick_diff? : @quick_diff_api.QuickDiffHandle, log_service? : @log.LogHandle) -> Self
+pub fn CodeEditorServices::CodeEditorServices(diago_renderer? : @diago.DiagoRenderer, localization? : @localization.Localization, languages? : @languages.LanguageHandle, markers? : @markers.MarkerDecorationsSource, agent_feedback? : @agent_feedback_api.AgentFeedbackHandle, location_opener? : @navigation_api.LocationOpenerHandle, text_model_resolver? : @navigation_api.TextModelResolverHandle, resource_path_label? : (@common.Uri) -> String?, quick_diff? : @quick_diff_api.QuickDiffHandle, log_service? : @log.LogHandle) -> Self
 pub fn CodeEditorServices::agent_feedback(Self) -> @agent_feedback_api.AgentFeedbackHandle
+pub fn CodeEditorServices::diago_renderer(Self) -> @diago.DiagoRenderer
 pub fn CodeEditorServices::dispose(Self) -> Unit
 pub fn CodeEditorServices::languages(Self) -> @languages.LanguageHandle
 pub fn CodeEditorServices::localization(Self) -> @localization.Localization

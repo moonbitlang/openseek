@@ -68,3 +68,10 @@ pub fn CodeEditorServices::localization(
 ) -> @localization.Localization {
   self.localization
 }
+
+///|
+pub fn CodeEditorServices::diago_renderer(
+  self : CodeEditorServices,
+) -> @diago.DiagoRenderer {
+  self.diago_renderer
+}

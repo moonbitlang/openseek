@@ -5,11 +5,10 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
+  "moonbitlang/editor/viewer/browser/diago",
 }
 
 // Values
-pub fn render_diago_diagram_svg(String) -> String?
-
 pub fn render_markdown(String, options? : MarkdownRenderOptions, target? : @dom.Element) -> RenderedMarkdown
 
 pub fn render_mbti_diagram_svg(String) -> String?
@@ -18,14 +17,13 @@ pub fn render_package_dep_diagram_svg(String) -> String?
 
 pub fn render_uml_diagram_svg(String) -> String?
 
-pub fn set_diago_fonts(sans_web_fonts~ : ReadOnlyArray[String], monospace_fonts~ : ReadOnlyArray[String]) -> Unit
-
 pub fn set_mermaid_module_url(String) -> Unit
 
 // Errors
 
 // Types and methods
 pub(all) struct MarkdownRenderOptions {
+  diago_renderer : @diago.DiagoRenderer
   language_id : String?
   base_uri : @common.Uri?
   action_handler : ((String) -> Unit)?
@@ -36,7 +34,7 @@ pub(all) struct MarkdownRenderOptions {
   allow_remote_images : Bool
   mermaid_theme : MermaidTheme?
 }
-pub fn MarkdownRenderOptions::MarkdownRenderOptions(language_id? : String, base_uri? : @common.Uri, action_handler? : (String) -> Unit, code_block_renderer? : (@moonbitlang/editor/internal/viewer/markdown.MarkdownCodeBlock, String?) -> String, on_size_changed? : () -> Unit, code_block_renderer_owns_source_root? : Bool, source_mapping? : Bool, allow_remote_images? : Bool, mermaid_theme? : MermaidTheme) -> Self
+pub fn MarkdownRenderOptions::MarkdownRenderOptions(diago_renderer? : @diago.DiagoRenderer, language_id? : String, base_uri? : @common.Uri, action_handler? : (String) -> Unit, code_block_renderer? : (@moonbitlang/editor/internal/viewer/markdown.MarkdownCodeBlock, String?) -> String, on_size_changed? : () -> Unit, code_block_renderer_owns_source_root? : Bool, source_mapping? : Bool, allow_remote_images? : Bool, mermaid_theme? : MermaidTheme) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MermaidTheme {

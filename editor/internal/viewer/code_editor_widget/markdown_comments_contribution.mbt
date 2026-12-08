@@ -309,6 +309,7 @@ fn render_markdown_comment_code_block(
 
 ///|
 fn render_markdown_comment_body(
+  diago_renderer : @diago.DiagoRenderer,
   model : @model.TextModel,
   markdown : String,
   target : @rdom.Element,
@@ -320,6 +321,7 @@ fn render_markdown_comment_body(
   @browser_markdown.render_markdown(
     markdown,
     options=MarkdownRenderOptions(
+      diago_renderer~,
       language_id=model.get_language_id(),
       base_uri=model.uri,
       code_block_renderer=render_markdown_comment_code_block,
@@ -393,6 +395,7 @@ fn markdown_comment_folded_preview(
 /// mounting diagram controls. The visibility toggle invalidates only the
 /// existing coalesced size observer; ViewZone height still has one writer.
 fn render_markdown_comment_presentations(
+  diago_renderer : @diago.DiagoRenderer,
   model : @model.TextModel,
   markdown : String,
   foldable : Bool,
@@ -421,6 +424,7 @@ fn render_markdown_comment_presentations(
   }
   let on_interaction_size_changed = () => size_observer.request_measure()
   let rendered_markdown = render_markdown_comment_body(
+    diago_renderer,
     model,
     markdown,
     dom.full,
@@ -431,6 +435,7 @@ fn render_markdown_comment_presentations(
     markdown_comment_folded_preview(markdown, foldable) {
     Some(preview_markdown) => {
       let preview = render_markdown_comment_body(
+        diago_renderer,
         model,
         preview_markdown,
         dom.preview,
@@ -581,6 +586,7 @@ fn CodeEditorWidget::refresh_markdown_comments(
               fold_lifetime,
               diagram_viewports,
             ) = render_markdown_comment_presentations(
+              self.services.diago_renderer,
               model,
               block.markdown,
               foldable,
@@ -653,6 +659,7 @@ fn CodeEditorWidget::refresh_markdown_comments(
             fold_lifetime,
             diagram_viewports,
           ) = render_markdown_comment_presentations(
+            self.services.diago_renderer,
             model,
             block.markdown,
             foldable,

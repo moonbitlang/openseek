@@ -314,6 +314,7 @@ fn MarkdownViewerWidget::attach_model(
     None => (None, None, None)
     Some(host) => {
       let view = @markdown_document.MarkdownDocumentView(
+        diago_renderer=self.services.diago_renderer,
         localization=self.services.localization,
         model.model.get_value(),
         model.model.get_version_id(),
@@ -345,6 +346,7 @@ fn MarkdownViewerWidget::attach_model(
         marker_decorations: self.services.marker_decorations(),
       })
       let hover_bridge = @hover_browser.MarkdownDocumentHoverBridge(
+        diago_renderer=self.services.diago_renderer,
         view,
         model.model,
         computer,

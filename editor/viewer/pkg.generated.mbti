@@ -8,6 +8,7 @@ import {
   "moonbitlang/editor/language",
   "moonbitlang/editor/platform/log",
   "moonbitlang/editor/viewer/browser",
+  "moonbitlang/editor/viewer/browser/diago",
   "moonbitlang/editor/viewer/common/agent_feedback_api",
   "moonbitlang/editor/viewer/common/config",
   "moonbitlang/editor/viewer/common/core",
@@ -31,8 +32,6 @@ pub fn render_mbti_diagram_svg(String) -> String?
 pub fn render_package_dep_diagram_svg(String) -> String?
 
 pub fn render_uml_diagram_svg(String) -> String?
-
-pub fn set_diago_fonts(sans_web_fonts~ : ReadOnlyArray[String], monospace_fonts~ : ReadOnlyArray[String]) -> Unit
 
 pub fn set_mermaid_module_url(String) -> Unit
 
@@ -297,7 +296,7 @@ pub fn ViewerOptions::with_tab_size(Self, Int32) -> Self
 pub fn ViewerOptions::with_theme(Self, String) -> Self
 
 type ViewerServices
-pub fn ViewerServices::ViewerServices(localization? : @localization.Localization, languages? : @languages.LanguageHandle, markers? : @markers.MarkerDecorationsSource, agent_feedback? : @agent_feedback_api.AgentFeedbackHandle, location_opener? : @navigation_api.LocationOpenerHandle, text_model_resolver? : @navigation_api.TextModelResolverHandle, resource_path_label? : (@common.Uri) -> String?, quick_diff? : @quick_diff_api.QuickDiffHandle, log_service? : @log.LogHandle) -> Self
+pub fn ViewerServices::ViewerServices(diago_renderer? : @diago.DiagoRenderer, localization? : @localization.Localization, languages? : @languages.LanguageHandle, markers? : @markers.MarkerDecorationsSource, agent_feedback? : @agent_feedback_api.AgentFeedbackHandle, location_opener? : @navigation_api.LocationOpenerHandle, text_model_resolver? : @navigation_api.TextModelResolverHandle, resource_path_label? : (@common.Uri) -> String?, quick_diff? : @quick_diff_api.QuickDiffHandle, log_service? : @log.LogHandle) -> Self
 pub fn ViewerServices::create_feedback_composer(Self, @dom.Element, viewport~ : @dom.Element, layout_source~ : @dom.Element, on_submit~ : (String, Bool) -> Unit, on_change~ : (String) -> Unit, on_cancel~ : () -> Unit, allow_empty_submit? : Bool, on_batch_change? : (Bool) -> Unit) -> FeedbackComposer
 pub fn ViewerServices::dispose(Self) -> Unit
 
@@ -305,5 +304,6 @@ pub fn ViewerServices::dispose(Self) -> Unit
 type ViewerViewState
 
 // Type aliases
+pub using @diago {type DiagoRenderer}
 
 // Traits

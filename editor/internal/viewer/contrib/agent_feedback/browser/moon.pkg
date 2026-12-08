@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/editor/viewer/browser/diago",
   "moonbit-community/rabbita/js",
   "moonbitlang/editor/viewer/common/localization",
   "moonbitlang/editor/base/browser" @base_browser,

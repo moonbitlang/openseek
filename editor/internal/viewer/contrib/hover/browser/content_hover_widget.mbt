@@ -128,6 +128,7 @@ pub(all) struct ContentHoverWidgetHost {
 /// `containerDomNode` (`.monaco-hover.fade-in`), `scrollable` wraps its
 /// `contentsDomNode` (`.monaco-hover-content`).
 pub struct ContentHoverWidget {
+  priv diago_renderer : @diago.DiagoRenderer
   priv localization : @localization.Localization
   wrapper : @rdom.Element
   priv hover : @rdom.Element
@@ -182,6 +183,7 @@ pub fn ContentHoverWidget::content_widget_handle(
 /// `HoverWidget(fadeIn: true)`); starts hidden (`_setRenderedHover(undefined)`).
 /// The caller mounts it exactly once through the editor's content-widget seam.
 pub fn ContentHoverWidget::ContentHoverWidget(
+  diago_renderer~ : @diago.DiagoRenderer,
   localization~ : @localization.Localization = Localization(),
   host : ContentHoverWidgetHost,
 ) -> ContentHoverWidget {
@@ -196,6 +198,7 @@ pub fn ContentHoverWidget::ContentHoverWidget(
   hover.append_child(scrollable.wrapper().as_node())
   wrapper.append_child(hover.as_node())
   let widget : ContentHoverWidget = {
+    diago_renderer,
     localization,
     wrapper,
     hover,
@@ -298,13 +301,16 @@ fn render_hover_rows(
   localization~ : @localization.Localization = Localization(),
   parts : Array[@hover.HoverPart],
   language_id : String,
+  diago_renderer : @diago.DiagoRenderer,
 ) -> HoverRowsRender {
   let fragment = @rdom.document().create_document_fragment()
   let disposables : Array[@base_common.Disposable] = []
   for part in parts {
     let row = match part {
       MarkdownHover(contents~, ..) =>
-        render_markdown_hover_row(disposables, contents, language_id)
+        render_markdown_hover_row(
+          disposables, contents, language_id, diago_renderer,
+        )
       MarkerHover(marker~, ..) =>
         marker_hover_row(localization~, marker.message)
       LoadingHover(message~, ..) =>
@@ -329,6 +335,7 @@ fn render_markdown_hover_row(
   render_disposables : Array[@base_common.Disposable],
   contents : Array[@language.HoverContent],
   language_id : String,
+  diago_renderer : @diago.DiagoRenderer,
 ) -> @rdom.Element {
   let document = @rdom.document()
   let row = document.create_element("div")
@@ -344,6 +351,7 @@ fn render_markdown_hover_row(
       PlainText(text) => append_hover_plaintext(hover_contents, text)
       Markdown(markdown) => {
         let options = @browser_markdown.MarkdownRenderOptions(
+          diago_renderer~,
           language_id~,
           code_block_renderer=@hover.render_hover_code_block,
         )
@@ -444,6 +452,7 @@ fn ContentHoverWidget::render_rendered_hover(
     localization=self.localization,
     rendered_hover.parts,
     rendered_hover.language_id,
+    self.diago_renderer,
   )
   self.set_rendered_hover(Some(rendered_hover), Some(hover_rows))
   hover_rows.mount_into(self.scrollable.content()) |> ignore
