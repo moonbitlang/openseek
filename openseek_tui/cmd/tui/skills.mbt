@@ -20,7 +20,7 @@ async fn format_skills_summary(cwd~ : String, library_dir? : String) -> String {
   let (global, global_error) : (Array[@skill_library.InstalledSkill], String?) = match
     library_dir {
     Some(dir) =>
-      try @skill_library.installed_skills(library_dir=dir) catch {
+      try @skill_library.SkillLibrary(dir).installed() catch {
         error => ([], Some("\{error}"))
       } noraise {
         skills => (skills, None)

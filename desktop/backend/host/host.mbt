@@ -46,7 +46,7 @@ struct HostState {
   moon : @language.MoonCliState
   updates : SelfUpdate
   resources : HostResources
-  skills : @skill_library.BuiltinSkills
+  skills : @skill_library.BuiltinSkills?
 }
 
 ///|
@@ -111,7 +111,9 @@ pub fn new_host_state(
     moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
-    skills: BuiltinSkills(),
+    skills: @skill_library.global_library_dir().map(dir => {
+      BuiltinSkills(SkillLibrary(dir))
+    }),
   }
 }
 
@@ -122,7 +124,9 @@ pub async fn HostState::sync_builtin_skills(
   self : HostState,
   on_changed : () -> Unit,
 ) -> Unit {
-  ignore(self.skills.sync(on_changed~))
+  if self.skills is Some(skills) {
+    ignore(skills.sync(on_changed~))
+  }
 }
 
 ///|

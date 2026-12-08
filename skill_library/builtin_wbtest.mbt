@@ -4,8 +4,11 @@ fn widget_identity() -> RegistrySkillIdentity {
 }
 
 ///|
-fn test_builtins(entries : Array[RegistrySkillIdentity]) -> BuiltinSkills {
-  { entries, errors: [], }
+fn test_builtins(
+  library : SkillLibrary,
+  entries : Array[RegistrySkillIdentity],
+) -> BuiltinSkills {
+  { library, entries, errors: [], }
 }
 
 ///|
@@ -18,27 +21,18 @@ async test "startup installs and updates skills while preserving disablement and
     }
     let lib = @fs.tmpdir(prefix="builtin-skills-")
     defer @fs.remove(lib, recursive=true)
-    let builtins = test_builtins([widget_identity()])
+    let library = SkillLibrary(lib)
+    let builtins = test_builtins(library, [widget_identity()])
     let mut callbacks = 0
-    assert_eq(
-      builtins.sync(registry=v1, library_dir=lib, on_changed=() => {
-        callbacks += 1
-      }),
-      1,
-    )
-    guard installed_skills(library_dir=lib) is [installed] else {
+    assert_eq(builtins.sync(registry=v1, on_changed=() => callbacks += 1), 1)
+    guard library.installed() is [installed] else {
       fail("expected new installation")
     }
     assert_eq(installed.source, Some("acme/widget@1.0.0"))
     assert_true(installed.enabled)
-    set_skill_enabled(installed.id, enabled=false, library_dir=lib)
-    assert_eq(
-      builtins.sync(registry=v2, library_dir=lib, on_changed=() => {
-        callbacks += 1
-      }),
-      1,
-    )
-    guard installed_skills(library_dir=lib) is [updated] else {
+    library.set_enabled(installed.id, enabled=false)
+    assert_eq(builtins.sync(registry=v2, on_changed=() => callbacks += 1), 1)
+    guard library.installed() is [updated] else {
       fail("expected updated installation")
     }
     assert_eq(updated.source, Some("acme/widget@2.0.0"))
@@ -46,12 +40,7 @@ async test "startup installs and updates skills while preserving disablement and
     assert_true(builtins.errors().is_empty())
     assert_eq(callbacks, 2)
     requests.clear()
-    assert_eq(
-      builtins.sync(registry=v2, library_dir=lib, on_changed=() => {
-        callbacks += 1
-      }),
-      0,
-    )
+    assert_eq(builtins.sync(registry=v2, on_changed=() => callbacks += 1), 0)
     assert_eq(callbacks, 2)
     assert_eq(requests, ["/api/v0/skills"])
   }
@@ -63,12 +52,13 @@ async test "one missing catalog entry leaves other built-ins installable and off
     guard fake_registry(group) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="builtin-skills-partial-")
     defer @fs.remove(lib, recursive=true)
-    let builtins = test_builtins([
+    let library = SkillLibrary(lib)
+    let builtins = test_builtins(library, [
       { module_name: "acme/missing", },
       widget_identity(),
     ])
     let mut notifications = 0
-    let committed = builtins.sync(registry=base, library_dir=lib, on_changed=() => {
+    let committed = builtins.sync(registry=base, on_changed=() => {
       notifications += 1
     })
     assert_eq(committed, 1)
@@ -78,16 +68,14 @@ async test "one missing catalog entry leaves other built-ins installable and off
       fail("expected only missing skill error")
     }
     assert_eq(error.registry.module_name, "acme/missing")
-    assert_eq(installed_skills(library_dir=lib).length(), 1)
+    assert_eq(library.installed().length(), 1)
     // Offline / unreachable registry notifies error listeners for UI refresh
     // while reporting zero committed installs.
-    let offline = BuiltinSkills()
+    let offline = BuiltinSkills(library)
     let mut offline_notifications = 0
-    let offline_commits = offline.sync(
-      registry="http://127.0.0.1:1",
-      library_dir=lib,
-      on_changed=() => offline_notifications += 1,
-    )
+    let offline_commits = offline.sync(registry="http://127.0.0.1:1", on_changed=() => {
+      offline_notifications += 1
+    })
     assert_eq(offline_commits, 0)
     assert_eq(offline_notifications, 3)
     assert_eq(offline.errors().length(), 3)
@@ -114,39 +102,36 @@ async test "automatic commit skips an installation completed during download" {
       }
       let lib = @fs.tmpdir(prefix="builtin-skills-race-")
       defer @fs.remove(lib, recursive=true)
+      let library = SkillLibrary(lib)
       if updating {
         ignore(
-          install_skill(
+          library.install(
             module_name="acme/widget",
             version="1.0.0",
             registry=base,
-            library_dir=lib,
           ),
         )
       }
-      let builtins = test_builtins([widget_identity()])
+      let builtins = test_builtins(library, [widget_identity()])
       let finished : @async.Queue[Int32] = Queue(kind=Blocking(1))
       let mut commits = 0
       group.spawn_bg(() => {
-        let count = builtins.sync(registry=base, library_dir=lib, on_changed=() => {
-          commits += 1
-        })
+        let count = builtins.sync(registry=base, on_changed=() => commits += 1)
         finished.put(count)
       })
       gate.arrived.get()
       ignore(
-        install_skill(
+        library.install(
           module_name="acme/widget",
           version="3.0.0",
           registry=base,
-          library_dir=lib,
         ),
       )
       gate.release.put(())
       assert_eq(finished.get(), 0)
       assert_eq(commits, 0)
       assert_true(builtins.errors().is_empty())
-      guard installed_skills(library_dir=lib) is [installed] else {
+      guard library.installed() is [installed] else {
         fail("expected manual installation")
       }
       assert_eq(installed.source, Some("acme/widget@3.0.0"))
@@ -195,12 +180,13 @@ async test "sync installs at standard paths despite matching records in other di
         create_mode=CreateNew,
       )
     }
-    let builtins = BuiltinSkills()
-    assert_eq(builtins.sync(registry=base, library_dir=lib), 3)
+    let library = SkillLibrary(lib)
+    let builtins = BuiltinSkills(library)
+    assert_eq(builtins.sync(registry=base), 3)
     assert_true(builtins.errors().is_empty())
-    let installed = installed_skills(library_dir=lib).map(skill => {
-      (skill.id, skill.source, skill.enabled, skill.is_builtin())
-    })
+    let installed = library
+      .installed()
+      .map(skill => (skill.id, skill.source, skill.enabled, skill.is_builtin()))
     assert_eq(installed.length(), 5)
     for
       expected in [
@@ -228,8 +214,8 @@ async test "sync installs at standard paths despite matching records in other di
       assert_true(installed.contains(expected))
     }
     for id in ["moonbitlang-office", "moonbitlang-typst-cli"] {
-      assert_eq(read_skill_content(id, library_dir=lib), "Old instructions")
-      uninstall_skill(id, library_dir=lib)
+      assert_eq(library.read_content(id), "Old instructions")
+      library.uninstall(id)
     }
   }
 }
@@ -242,7 +228,7 @@ async test "library aliases share a lock and missing-library reads create no sto
   assert_eq(library_lock_path(lib), library_lock_path("\{lib}/."))
   // Reading a nonexistent directory must not create it or a lock file.
   let missing = "\{lib}/not-created"
-  assert_eq(installed_skills(library_dir=missing).length(), 0)
+  assert_eq(SkillLibrary(missing).installed().length(), 0)
   assert_false(@fs.exists(missing))
   assert_false(@fs.exists(library_lock_path(missing)))
   // Non-AlreadyExists errors from open_lock_file must not be misreported as
@@ -262,7 +248,7 @@ async test "library aliases share a lock and missing-library reads create no sto
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  assert_eq(installed_skills(library_dir="\{lib}/.").length(), 1)
+  assert_eq(SkillLibrary("\{lib}/.").installed().length(), 1)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
   let discovered = @agent_skill.discover_skills(lib)
@@ -275,8 +261,9 @@ async test "manual installation clears its startup failure before on_committed r
     guard fake_registry(group) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="builtin-manual-install-")
     defer @fs.remove(lib, recursive=true)
-    let builtins = BuiltinSkills()
-    assert_eq(builtins.sync(registry=base, library_dir=lib), 0)
+    let library = SkillLibrary(lib)
+    let builtins = BuiltinSkills(library)
+    assert_eq(builtins.sync(registry=base), 0)
     let before = builtins.errors()
     assert_true(
       before.any(error => error.registry.module_name == "moonbitlang/office-cli"),
@@ -286,7 +273,6 @@ async test "manual installation clears its startup failure before on_committed r
       module_name="moonbitlang/office-cli",
       version="1.0.0",
       registry=base,
-      library_dir=lib,
       on_committed=() => {
         cleared_at_commit = builtins
           .errors()
@@ -302,11 +288,11 @@ async test "manual installation clears its startup failure before on_committed r
       }),
     )
     for enabled in [true, false] {
-      set_skill_enabled(skill.id, enabled~, library_dir=lib)
+      library.set_enabled(skill.id, enabled~)
       assert_true(
         uninstall_failure(lib, skill.id).contains("disable the skill instead"),
       )
-      guard installed_skills(library_dir=lib) is [retained] else {
+      guard library.installed() is [retained] else {
         fail("expected retained built-in skill")
       }
       assert_eq(retained.enabled, enabled)

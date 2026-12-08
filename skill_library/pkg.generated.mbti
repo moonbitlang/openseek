@@ -12,15 +12,7 @@ pub async fn fetch_skill_content(module_name~ : String, version~ : String, regis
 
 pub fn global_library_dir() -> String?
 
-pub async fn installed_skills(library_dir? : String) -> Array[InstalledSkill]
-
 pub fn is_builtin(RegistrySkillIdentity) -> Bool
-
-pub async fn read_skill_content(String, library_dir? : String) -> String
-
-pub async fn set_skill_enabled(String, enabled~ : Bool, library_dir? : String, on_committed? : () -> Unit) -> Unit
-
-pub async fn uninstall_skill(String, library_dir? : String, on_committed? : () -> Unit) -> Unit
 
 // Errors
 
@@ -32,10 +24,10 @@ pub(all) struct BuiltinSkillError {
 }
 
 type BuiltinSkills
-pub fn BuiltinSkills::BuiltinSkills() -> Self
+pub fn BuiltinSkills::BuiltinSkills(SkillLibrary) -> Self
 pub fn BuiltinSkills::errors(Self) -> Array[BuiltinSkillError]
-pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, library_dir? : String, on_committed? : () -> Unit) -> InstalledSkill
-pub async fn BuiltinSkills::sync(Self, registry? : String, library_dir? : String, on_changed? : () -> Unit) -> Int32
+pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : () -> Unit) -> InstalledSkill
+pub async fn BuiltinSkills::sync(Self, registry? : String, on_changed? : () -> Unit) -> Int32
 
 pub struct InstalledSkill {
   id : String
@@ -60,6 +52,15 @@ pub struct MarketSkill {
 pub(all) struct RegistrySkillIdentity {
   module_name : String
 }
+
+type SkillLibrary
+pub fn SkillLibrary::SkillLibrary(String) -> Self
+pub fn SkillLibrary::global() -> Self raise
+pub async fn SkillLibrary::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : () -> Unit) -> InstalledSkill
+pub async fn SkillLibrary::installed(Self) -> Array[InstalledSkill]
+pub async fn SkillLibrary::read_content(Self, String) -> String
+pub async fn SkillLibrary::set_enabled(Self, String, enabled~ : Bool, on_committed? : () -> Unit) -> Unit
+pub async fn SkillLibrary::uninstall(Self, String, on_committed? : () -> Unit) -> Unit
 
 // Type aliases
 
