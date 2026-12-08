@@ -142,8 +142,7 @@ function uiFontArchive(path, version, sha, styles = ["index.css"]) {
 const UiFontArchives = [
   uiFontArchive("@fontsource-variable/google-sans-flex", "5.3.2", "375b7ad901e7d73317ffe6943644aa59b1123d2a45334c4ef6b1fb2acfd39d0b"),
   uiFontArchive("@fontsource-variable/noto-sans-sc", "5.3.1", "95a11c5bbacd9995d94fc8cf964ee687307aacf20957ca6a4a16077519388163"),
-  uiFontArchive("@fontsource/ibm-plex-mono", "5.3.2", "e73bc289e7aa6fce40fd3b2fae6fe7e2d8c1d3398993eecbf2c7f4d7f45ce4a2",
-    ["400.css", "500.css", "600.css", "700.css"]),
+  uiFontArchive("@fontsource-variable/google-sans-code", "5.3.3", "0ab4fad60df5202880711c15e9a043c25060a514109b104ab700edcb184c33a4"),
 ];
 
 class Build {

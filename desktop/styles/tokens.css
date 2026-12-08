@@ -34,7 +34,7 @@
   /* Typography */
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
-  --font-family-code: "IBM Plex Mono", var(--font-family-mono);
+  --font-family-code: "Google Sans Code Variable", var(--font-family-mono);
   --font-family-sans: "Google Sans Flex Variable", "Noto Sans SC Variable", ui-sans-serif,
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* Keep this root default in sync with DefaultEditorFontSize in
