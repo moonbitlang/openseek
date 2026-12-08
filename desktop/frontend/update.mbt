@@ -797,7 +797,6 @@ fn is_idle_event(event : @transcript.EngineEvent) -> Bool {
     | SessionAppendFailed(_)
     | McpConfigFailed(..)
     | McpServerFailed(..)
-    | McpToolsDropped(..)
     | BackgroundNotice(_) => true
     _ => false
   }
@@ -1204,13 +1203,6 @@ fn apply_engine_event(
       (Some("MCP configuration \{path} was not loaded: \{error}"), conv)
     McpServerFailed(server~, error~) =>
       (Some("MCP server \{server} is unavailable: \{error}"), conv)
-    McpToolsDropped(server~, limit~) =>
-      (
-        Some(
-          "MCP server \{server} is missing some of its tools: the limit of \{limit} MCP tools was reached",
-        ),
-        conv,
-      )
     CompactionFailed(reason) => {
       let content = if reason.is_blank() {
         "compaction failed"

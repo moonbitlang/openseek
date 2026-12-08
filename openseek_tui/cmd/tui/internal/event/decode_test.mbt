@@ -228,16 +228,6 @@ test "a context yield decodes as its own run terminal" {
 
 ///|
 test "decode_event surfaces MCP diagnostics as notices" {
-  guard @event.decode_event({
-      "event": "mcp_tools_registered",
-      "servers": 2,
-      "tools": 5,
-      "names": ["a", "b", "c", "d", "e"],
-    })
-    is Some(BackgroundNotice(registered)) else {
-    fail("expected a notice")
-  }
-  assert_eq(registered, "MCP: registered 5 tool(s) from 2 configured server(s)")
   guard @event.decode_event({ "event": "mcp_connect_failed", "server": "fs" })
     is Some(BackgroundNotice(failed)) else {
     fail("expected a notice")

@@ -1,14 +1,12 @@
 // What a running engine holds of the MCP servers it was configured with: the
-// payload of the `mcp_status` event, which the engine sends on its own once
-// it has started connecting them and whenever that state changes. It is the
-// engine's own state — the connections a conversation actually has, not what
-// connecting afresh would yield. An engine can be given several configuration
-// files; each is reported on its own, and the servers they contribute are
-// reported once, merged, each naming the file it came from.
+// payload of the `mcp_status` event, which the engine sends on startup and
+// whenever that state changes. It is the engine's own state — the connections
+// a conversation actually has, not what connecting afresh would yield. An
+// engine can be given several configuration files; each is reported on its
+// own, and the servers they contribute are reported once, merged.
 
 ///|
-/// One tool a connected MCP server registered, under its namespaced name
-/// (`mcp__<server>__<tool>`).
+/// One tool a connected MCP server offers, under the server's own tool name.
 #derive(Eq, Debug)
 pub(all) struct McpTool {
   name : String
@@ -48,18 +46,15 @@ pub(all) enum McpServerState {
   Idle
   /// Still being connected: it has come to nothing yet.
   Connecting
-  /// Connected, with the tools it registered (never empty).
+  /// Connected, with the tools it offers (never empty).
   Connected(Array[McpTool])
-  /// It connected and registered these tools, and the connection has closed
-  /// since — the server exited or the transport broke. The tools are still in
-  /// the model's registry and calls to them fail.
+  /// It connected and offered these tools, and the connection has closed
+  /// since — the server exited or the transport broke.
   Lost(Array[McpTool])
   /// Connected, and it offered no tools, so the engine released it.
   NoTools
   /// It could not be started, reached, or asked for its tools.
   Failed(String)
-  /// Never tried: earlier servers had already used up the tool budget.
-  Skipped
 }
 
 ///|
@@ -101,7 +96,6 @@ pub impl ToJson for McpServerStatus with fn to_json(self) {
       fields["state"] = "failed"
       fields["error"] = Json(error)
     }
-    Skipped => fields["state"] = "skipped"
   }
   Json::object(fields)
 }
@@ -151,7 +145,10 @@ pub impl FromJson for McpServerStatus with fn from_json(json, path) {
       }
       Failed(error)
     }
-    "skipped" => Skipped
+    // Older engines emitted `"skipped"` when an earlier tool budget was
+    // exhausted. Decode it as `Failed` so a legacy server entry never drops
+    // the rest of the `mcp_status` snapshot.
+    "skipped" => Failed("the MCP tool limit was already reached")
     _ => raise JsonDecodeError((path.add_key("state"), "invalid state"))
   }
   { name, transport, target, state, }

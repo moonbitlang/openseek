@@ -27,11 +27,10 @@
 ///    by pointing here.
 ///
 /// Everything else is required. "No reader uses it" is *not* a reason to
-/// default a field: `tool_call_id`, `usage`'s cache counters and
-/// `mcp_tools_registered`'s `names` are all unread by every current client, yet
-/// every engine that ever emitted those events emitted those fields, so their
-/// absence means the line is not what it claims to be. Guessing there would
-/// hide a real wire break behind a fabricated value.
+/// default a field: `tool_call_id` and `usage`'s cache counters are unread by
+/// some clients, yet every engine that ever emitted those events emitted those
+/// fields, so their absence means the line is not what it claims to be.
+/// Guessing there would hide a real wire break behind a fabricated value.
 ///
 /// Four fields qualify today, all under (1), each verified against `git log -S`
 /// for the field versus its event's introducing commit — the check to run
@@ -349,19 +348,6 @@ pub fn parse(line : Json) -> Event? {
       }
       Some(McpConfigInvalid(path~, error~))
     }
-    "mcp_tools_registered" => {
-      guard int(fields, "servers") is Some(servers) &&
-        int(fields, "tools") is Some(tools) &&
-        fields.get("names") is Some(Array(names)) else {
-        return None
-      }
-      let decoded = []
-      for name in names {
-        guard name is String(name) else { return None }
-        decoded.push(name)
-      }
-      Some(McpToolsRegistered(servers~, tools~, names=decoded))
-    }
     "mcp_tool_duplicate" => {
       guard text(fields, "server") is Some(server) &&
         text(fields, "tool") is Some(tool) else {
@@ -369,21 +355,6 @@ pub fn parse(line : Json) -> Event? {
       }
       Some(McpToolDuplicate(server~, tool~))
     }
-    "mcp_tool_renamed" => {
-      guard text(fields, "from") is Some(from) && text(fields, "to") is Some(to) else {
-        return None
-      }
-      Some(McpToolRenamed(from~, to~))
-    }
-    "mcp_tools_capped" => {
-      guard text(fields, "server") is Some(server) &&
-        int(fields, "kept") is Some(kept) else {
-        return None
-      }
-      Some(McpToolsCapped(server~, kept~))
-    }
-    "mcp_server_skipped_over_cap" =>
-      text(fields, "server").map(server => McpServerSkippedOverCap(server~))
     // Engines before 2026-09-04 wrote `error` as null when the connection
     // yielded no error value (a failed spawn or a handshake timeout); those
     // records still decode, under a placeholder text.
