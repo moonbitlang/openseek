@@ -1878,9 +1878,6 @@ pre.tool-panel,
   width: var(--icon-size, var(--icon-md));
   height: var(--icon-size, var(--icon-md));
 }
-:is(.minimal-tools, .minimal-image-call) > .minimal-activity-summary {
-  --icon-size: var(--icon-lg);
-}
 .minimal-call,
 .minimal-note {
   white-space: pre-wrap;
@@ -1918,7 +1915,7 @@ pre.tool-panel,
    status below an edit preview. */
 .minimal-call {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-columns: var(--icon-md) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
   row-gap: var(--minimal-row-gap);
