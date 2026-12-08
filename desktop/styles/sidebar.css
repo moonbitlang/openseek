@@ -953,9 +953,6 @@
 .sidebar-account-menu {
   --rui-menu-min-width: 14rem;
   --rui-accent: light-dark(var(--color-bg-subtle), var(--color-control-highlight-overlay));
-  border-color: var(--color-border) !important;
-  padding: var(--space-2) !important;
-  box-shadow: var(--shadow-surface) !important;
 }
 
 .sidebar-account-menu [data-slot="dropdown-menu-label"] {
