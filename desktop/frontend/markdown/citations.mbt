@@ -170,7 +170,6 @@ fn MarkdownRender::citation_node(
 ///|
 fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
   let rows : Array[@html.Html] = []
-  let previews : Array[@html.Html] = []
   for citation in self.citations {
     let source_path = citation.link.bind(link => self.file_destination(link))
     let render = {
@@ -188,9 +187,6 @@ fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
         }
       }),
     }
-    if previews.length() < 3 {
-      previews.push(self.source_glyph(citation))
-    }
     rows.push(
       @html.li(
         id=self.source_note_id(citation.number),
@@ -199,18 +195,16 @@ fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
           .role("doc-footnote")
           .data_set("source", citation.number),
         [
-          self.source_glyph(citation),
-          @html.div(class="citation-source-content", [
-            @html.div(
-              class="citation-source-origin",
-              self.source_origin(citation),
-            ),
-            @html.div(
-              class="citation-source-copy",
-              render.block_nodes(citation.block),
-            ),
-          ]),
           @html.span(class="citation-source-number", citation.number),
+          self.source_glyph(citation),
+          @html.div(
+            class="citation-source-copy",
+            render.block_nodes(citation.block),
+          ),
+          @html.span(
+            class="citation-source-origin",
+            self.source_origin(citation),
+          ),
         ],
       ),
     )
@@ -220,7 +214,7 @@ fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
     attrs=@html.Attrs::build().role("group").aria_label(self.sources_label()),
     [
       @html.summary(class="citation-sources-heading", [
-        @html.span(class="citation-source-previews", previews),
+        @icons.icon(@icons.icon_book),
         @html.text(self.sources_label()),
         @html.span(
           class="citation-sources-count",

@@ -892,152 +892,111 @@
 .msg-content.markdown :is(a, button).citation-link:hover {
   color: var(--color-accent);
 }
-.msg-content.markdown .citation-sources {
-  margin-top: 1.2em;
+.citation-sources {
+  margin-top: 1.1em;
   font-size: var(--font-size-sm);
 }
-.msg-content.markdown .citation-sources-heading {
-  display: flex;
+.citation-sources-heading {
+  --icon-size: var(--icon-md);
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-4);
-  width: fit-content;
-  min-height: 34px;
-  padding: var(--space-2) var(--space-5) var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-surface);
-  color: var(--color-text-secondary);
-  font-weight: 500;
-  line-height: 1.4;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-control);
   list-style: none;
   cursor: pointer;
 }
-.msg-content.markdown .citation-sources-heading::-webkit-details-marker {
+.citation-sources-heading::-webkit-details-marker {
   display: none;
 }
-.msg-content.markdown .citation-sources-heading:hover {
-  background-image: var(--hover-layer);
+.citation-sources-heading:hover {
   color: var(--color-text-primary);
 }
-.msg-content.markdown .citation-sources[open] > .citation-sources-heading {
-  margin-bottom: var(--space-5);
+.citation-sources-count {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
 }
-.msg-content.markdown .citation-sources-count {
-  min-width: 18px;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-inline);
-  background: var(--color-bg-subtle);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-caption);
-  font-weight: 400;
-  text-align: center;
+.citation-sources-chevron {
+  --icon-size: var(--icon-sm);
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform var(--disclosure-duration) ease;
 }
-.msg-content.markdown .citation-sources-chevron {
-  display: flex;
-  color: var(--color-text-muted);
+.citation-sources[open] .citation-sources-chevron {
+  transform: none;
 }
-.msg-content.markdown .citation-sources[open] .citation-sources-chevron {
-  transform: rotate(180deg);
-}
-.msg-content.markdown .citation-source-previews {
-  display: flex;
-  padding-right: var(--space-1);
-}
-.msg-content.markdown .citation-source-glyph {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-inline);
-  background: var(--color-bg-subtle);
-}
-.msg-content.markdown .citation-source-glyph svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.msg-content.markdown .citation-source-previews .citation-source-glyph {
-  width: 23px;
-  height: 23px;
-  border: 2px solid var(--color-border);
-  border-radius: 50%;
-}
-.msg-content.markdown .citation-source-previews .citation-source-glyph + .citation-source-glyph {
-  margin-left: calc(-1 * var(--space-4));
-}
-.msg-content.markdown .citation-source-previews svg {
-  width: 13px;
-  height: 13px;
-}
-.msg-content.markdown ol.citation-source-list {
+.citation-sources ol.citation-source-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--color-divider);
   list-style: none;
 }
-.msg-content.markdown li.citation-source {
+.citation-sources li.citation-source {
   position: relative;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: start;
+  display: flex;
+  align-items: baseline;
   gap: var(--space-4);
   margin: 0;
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-surface);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-2);
+  border-radius: var(--radius-control);
+  line-height: var(--line-height-normal);
 }
-.msg-content.markdown .citation-source-number {
-  min-width: 14px;
+.citation-sources li.citation-source:has(a, button):is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--color-bg-subtle) 65%, transparent);
+}
+.citation-source-number,
+.citation-source-origin {
+  flex: none;
   color: var(--color-text-muted);
-  font-size: var(--font-size-caption);
-  line-height: 1.7;
-  text-align: center;
-}
-.msg-content.markdown .citation-source-content {
-  min-width: 0;
-  color: var(--color-text-muted);
-  overflow-wrap: anywhere;
-}
-.msg-content.markdown .citation-source-origin {
-  margin-bottom: var(--space-2);
-  font-size: var(--font-size-caption);
-  line-height: 1.5;
-}
-.msg-content.markdown .citation-source-copy {
   font-size: var(--font-size-xs);
-  line-height: 1.5;
 }
-.msg-content.markdown .citation-source-copy :is(a, button.file-link) {
+.citation-source-number {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.citation-source-origin {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citation-sources .citation-source-glyph {
+  align-self: start;
+  width: var(--icon-md);
+  height: 1lh;
+}
+.citation-sources .citation-source-glyph svg {
+  height: var(--icon-md);
+}
+.citation-sources .citation-source-glyph:is(.web, .note) {
+  color: var(--color-text-muted);
+}
+.citation-source-copy {
+  --markdown-paragraph-margin: 0;
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+.citation-source-copy :is(a, button.file-link) {
   position: relative;
   z-index: 1;
 }
-.msg-content.markdown .citation-source-copy > p:first-child > :is(a, button.file-link):first-child {
+.citation-source-copy > p:first-child > :is(a, button.file-link):first-child {
   position: static;
-  z-index: auto;
-  display: block;
-  width: fit-content;
-  margin-bottom: var(--space-2);
   color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: var(--font-weight-emphasis);
   text-decoration: none;
 }
-.msg-content.markdown .citation-source-copy > p:first-child > :is(a, button.file-link):first-child::after {
+.citation-source-copy > p:first-child > :is(a, button.file-link):first-child::after {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-pill);
   content: "";
-}
-.msg-content.markdown .citation-source-copy > p:first-child > :is(a, button.file-link):first-child:hover {
-  color: var(--color-accent);
-  text-decoration: underline;
-}
-.msg-content.markdown .citation-source-copy > :first-child {
-  margin-top: 0;
-}
-.msg-content.markdown .citation-source-copy > :last-child {
-  margin-bottom: 0;
 }
 
 .msg.streaming .msg-content::after {
@@ -2025,10 +1984,10 @@ pre.tool-panel,
 }
 
 /* The browser owns each disclosure's state; only its content box animates. */
-:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call) {
+:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources) {
   interpolate-size: allow-keywords;
 }
-:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call)::details-content {
+:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)::details-content {
   display: flow-root;
   block-size: 0;
   overflow: clip;
@@ -2037,14 +1996,15 @@ pre.tool-panel,
     opacity var(--disclosure-duration) ease,
     content-visibility var(--disclosure-duration) allow-discrete;
 }
-:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call)[open]::details-content {
+:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)[open]::details-content {
   block-size: auto;
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call)::details-content,
+  :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)::details-content,
   .transcript-disclosure,
-  .minimal-chevron {
+  .minimal-chevron,
+  .citation-sources-chevron {
     transition: none;
   }
 }
