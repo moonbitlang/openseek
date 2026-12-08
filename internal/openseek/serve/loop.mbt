@@ -708,13 +708,14 @@ async fn run_serve(
           }
         TitleDone(title~, expected~) => {
           title_task = None
-          if store is Some(store) {
-            if (store.set_title(session.id(), title, expected~) catch {
-                _ => false
-              }) {
-              @emit.emit(SessionTitleUpdated(title~))
+          let saved = if store is Some(store) {
+            store.set_title(session.id(), title, expected~) catch {
+              _ => false
             }
           } else {
+            true
+          }
+          if saved {
             @emit.emit(SessionTitleUpdated(title~))
           }
         }
