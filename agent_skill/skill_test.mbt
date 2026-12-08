@@ -192,3 +192,138 @@ async test "a missing skills directory is an empty library" {
   assert_eq(skills.length(), 0)
   assert_true(@agent_skill.skills_prompt_section(skills) is None)
 }
+
+///|
+test "state.json encoding is canonical and parsing validates schema" {
+  let state = @agent_skill.State()
+  for
+    (id, enabled) in [
+      ("zeta", false),
+      ("alpha", true),
+      ("node.js", false),
+      ("b", false),
+      ("aa", true),
+    ] {
+    state.set_enabled(id, enabled~)
+  }
+  let encoded = state.encode()
+  // Lexicographical key order, indented, trailing newline.
+  inspect(
+    encoded,
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "skills": {
+      #|    "aa": {
+      #|      "enabled": true
+      #|    },
+      #|    "alpha": {
+      #|      "enabled": true
+      #|    },
+      #|    "b": {
+      #|      "enabled": false
+      #|    },
+      #|    "node.js": {
+      #|      "enabled": false
+      #|    },
+      #|    "zeta": {
+      #|      "enabled": false
+      #|    }
+      #|  }
+      #|}
+      #|
+    ),
+  )
+  let parsed = @agent_skill.State::parse(encoded)
+  assert_eq(parsed, state)
+  assert_false(parsed.is_enabled("node.js"))
+  assert_true(parsed.is_enabled("aa"))
+  assert_true(parsed.is_enabled("unlisted"))
+  assert_true(parsed.remove("node.js"))
+  assert_false(parsed.remove("node.js"))
+  assert_true(parsed.is_enabled("node.js"))
+  // Empty state round-trips cleanly.
+  let empty = @agent_skill.State().encode()
+  inspect(
+    empty,
+    content=(
+      #|{
+      #|  "version": 1,
+      #|  "skills": {}
+      #|}
+      #|
+    ),
+  )
+  assert_eq(@agent_skill.State::parse(empty), State())
+  // Invalid JSON, bad schema, and unsupported versions raise typed errors.
+  let bad_json = try {
+    ignore(@agent_skill.State::parse("{not json"))
+    false
+  } catch {
+    InvalidJson(_) => true
+    _ => false
+  }
+  assert_true(bad_json)
+  for
+    malformed in [
+      "[]", "{}", "{\"version\":\"1\",\"skills\":{}}", "{\"version\":1.5,\"skills\":{}}",
+      "{\"version\":1}", "{\"version\":1,\"skills\":[]}", "{\"version\":1,\"skills\":{\"a\":false}}",
+      "{\"version\":1,\"skills\":{\"a\":{}}}", "{\"version\":1,\"skills\":{\"a\":{\"enabled\":\"no\"}}}",
+    ] {
+    let rejected = try {
+      ignore(@agent_skill.State::parse(malformed))
+      false
+    } catch {
+      InvalidSchema(_) => true
+      _ => false
+    }
+    assert_true(rejected, msg="expected InvalidSchema for \{malformed}")
+  }
+  let bad_version = try {
+    ignore(@agent_skill.State::parse("{\"version\":2,\"skills\":{}}"))
+    false
+  } catch {
+    UnsupportedVersion(2) => true
+    _ => false
+  }
+  assert_true(bad_version)
+}
+
+///|
+async test "discover_skills filters entries disabled in state.json and degrades on bad state" {
+  @vfs.with_tmpdir(prefix="openseek-skills-state-", dir => {
+    // Directory skill whose frontmatter name differs from its directory id ("zeta").
+    @fs.mkdir("\{dir}/zeta", recursive=true)
+    write_skill(
+      "\{dir}/zeta/SKILL.md",
+      (
+        #|---
+        #|name: zeta-protocol
+        #|description: How to zeta.
+        #|---
+        #|Body.
+      ),
+    )
+    @fs.mkdir("\{dir}/keep", recursive=true)
+    write_skill("\{dir}/keep/SKILL.md", "Keep me.")
+    @fs.mkdir("\{dir}/node.js", recursive=true)
+    write_skill("\{dir}/node.js/SKILL.md", "Node skill.")
+    @fs.mkdir("\{dir}/alpha", recursive=true)
+    write_skill("\{dir}/alpha/SKILL.md", "Alpha skill.")
+    // Missing state.json leaves all skills visible and creates no state.json.
+    assert_eq(@agent_skill.discover_skills(dir).length(), 4)
+    assert_false(@fs.exists("\{dir}/\{@agent_skill.StateFile}"))
+    // Filtering keys by directory id; explicit `enabled: true` stays visible,
+    // `enabled: false` is omitted, and `state.json` itself is never listed.
+    let state = @agent_skill.State()
+    state.set_enabled("zeta", enabled=false)
+    state.set_enabled("node.js", enabled=false)
+    state.set_enabled("alpha", enabled=true)
+    write_skill("\{dir}/\{@agent_skill.StateFile}", state.encode())
+    let discovered = @agent_skill.discover_skills(dir)
+    assert_eq(discovered.map(skill => skill.name()), ["keep", "alpha"])
+    // Malformed state.json degrades gracefully rather than breaking discovery.
+    write_skill("\{dir}/\{@agent_skill.StateFile}", "{broken json")
+    assert_eq(@agent_skill.discover_skills(dir).length(), 4)
+  })
+}
