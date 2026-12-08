@@ -3,10 +3,6 @@
   font-family: var(--font-family-sans);
 }
 
-.katex {
-  font-size: 1em;
-}
-
 .katex .mfrac .frac-line {
   font-size: 1.25em;
 }
