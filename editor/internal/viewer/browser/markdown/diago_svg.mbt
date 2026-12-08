@@ -16,19 +16,14 @@ pub fn set_diago_fonts(
 }
 
 ///|
-fn css_family_name(family : String) -> String {
-  let css : @js.Value = @js.globalThis.get_with_string("CSS")
-  css.apply_with_string("escape", [family])
-}
-
-///|
 fn ready_diago_sans_fonts(source : String) -> Array[String] {
   let font_set : @js.Value = @js.Value::cast_from(@rdom.document()).get_with_string(
     "fonts",
   )
+  let css : @js.Value = @js.globalThis.get_with_string("CSS")
   let families : Array[String] = []
   for name in diago_web_fonts.val {
-    let family = css_family_name(name)
+    let family : String = css.apply_with_string("escape", [name])
     if ["normal", "bold", "600", "italic"].every(style => {
         font_set.apply_with_string("check", ["\{style} 16px \{family}", source])
       }) {
@@ -42,26 +37,16 @@ fn ready_diago_sans_fonts(source : String) -> Array[String] {
 pub fn render_diago_diagram_svg(source : String) -> String? {
   let sans = ready_diago_sans_fonts(source)
   let mono = [..diago_mono_fonts.val, "monospace"]
-  let sans_css = sans.map(css_family_name).join(", ")
-  let mono_css = mono.map(css_family_name).join(", ")
-  let measurer = @diago_canvas.measurer(fn(face, size) {
-    match face {
-      SansRegular => "\{size}px \{sans_css}"
-      SansBold => "bold \{size}px \{sans_css}"
-      SansSemibold => "600 \{size}px \{sans_css}"
-      SansItalic => "italic \{size}px \{sans_css}"
-      MonoRegular => "\{size}px \{mono_css}"
-      MonoBold => "bold \{size}px \{mono_css}"
-      MonoItalic => "italic \{size}px \{mono_css}"
-    }
-  })
-  let svg = @diago_svg.compile_svg(source, measurer=Some(measurer), fonts=face => {
-    match face {
-      MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
-      _ => Some(CssFamily(sans))
-    }
-  }) catch {
-    _ => return None
+  try {
+    let measurer = @diago_canvas.measurer_for_families(sans~, mono~)
+    let svg = @diago_svg.compile_svg(source, measurer=Some(measurer), fonts=face => {
+      match face {
+        MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
+        _ => Some(CssFamily(sans))
+      }
+    })
+    Some(svg)
+  } catch {
+    _ => None
   }
-  Some(svg)
 }
