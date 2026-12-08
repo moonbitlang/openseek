@@ -683,15 +683,13 @@ async fn run_serve(
               has_image=!content.is_text_only(),
             )
             let task = group.spawn(no_wait=true, () => {
-              let can_generate = match store {
-                Some(store) =>
-                  match (store.title(id) catch { _ => None }) {
-                    None => true
-                    Some(current) => !expected.is_empty() && current == expected
-                  }
-                None => true
+              if store is Some(store) {
+                let existing = store.title(id) catch { _ => return }
+                if existing is Some(current) &&
+                  (expected.is_empty() || current != expected) {
+                  return
+                }
               }
-              guard can_generate else { return }
               let generated = try
                 @title_gen.generate(title_client, content)
               catch {
@@ -710,14 +708,13 @@ async fn run_serve(
           }
         TitleDone(title~, expected~) => {
           title_task = None
-          let saved = match store {
-            Some(store) =>
-              store.set_title(session.id(), title, expected~) catch {
+          if store is Some(store) {
+            if (store.set_title(session.id(), title, expected~) catch {
                 _ => false
-              }
-            None => true
-          }
-          if saved {
+              }) {
+              @emit.emit(SessionTitleUpdated(title~))
+            }
+          } else {
             @emit.emit(SessionTitleUpdated(title~))
           }
         }
