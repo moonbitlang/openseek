@@ -171,13 +171,13 @@ fn observe_navigation(
       is Active &&
       next.focused_device() is Some(dev) &&
       dev.project_catalog is Some(Ok(_)) &&
-      !dev.projects.any(project => {
-        project.path == workspace && !dev.is_chat_workspace(project)
+      !dev.workspaces.any(ws => {
+        ws.uri.path == workspace && !dev.is_chat_workspace(ws.uri)
       }) =>
       match projected {
         Some({ target: Session(_), .. }) => true
         Some({ target: ChatNew, .. }) =>
-          dev.projects.is_empty() && next.pending_project_adoption is None
+          dev.workspaces.is_empty() && next.pending_project_adoption is None
         _ => false
       }
     _ => false

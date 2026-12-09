@@ -182,8 +182,7 @@ test "unsent workspace drafts never appear as sidebar rows even when off screen"
   let other = @interop.ChannelId::Local.test_resource("/other-project")
   let base = test_model()
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace, other],
+      ..dev.with_workspaces([workspace, other]),
       active_project: Some(workspace),
     })
     .replace_conversation({

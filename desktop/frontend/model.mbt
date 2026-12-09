@@ -3205,11 +3205,14 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 /// registered work project.
 fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
   if self.active_project is Some(project) &&
-    self.projects.contains(project) &&
+    self.has_workspace(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
-  self.projects.iter().find_first(project => !self.is_chat_workspace(project))
+  self.workspaces
+  .iter()
+  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .map(ws => ws.uri)
 }
 
 ///|

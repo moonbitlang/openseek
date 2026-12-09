@@ -178,8 +178,7 @@ test "workspace drafts share one route per workspace and drop empty husks on lea
   )
   let base = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [workspace, other_workspace],
+      ..dev.with_workspaces([workspace, other_workspace]),
       active_project: Some(workspace),
     }),
     is_desktop: true,
@@ -301,8 +300,7 @@ test "workspace draft route creates a fresh draft on reload when none is cached"
   let other = @interop.ChannelId::Local.test_resource("/other-project")
   let base = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [workspace, other],
+      ..dev.with_workspaces([workspace, other]),
       active_project: Some(workspace),
     }),
     is_desktop: true,
@@ -374,8 +372,7 @@ test "startup rotation before project catalog arrives preserves requested draft 
   let proj_b = @interop.ChannelId::Local.test_resource("/project-b")
   let waiting = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [],
+      ..dev.with_workspaces([]),
       active_project: None,
       project_catalog: None,
     }),
@@ -500,8 +497,7 @@ test "missing draft redirect ignores stale detached active_project without recur
   let surviving = @interop.ChannelId::Local.test_resource("/surviving")
   let with_surviving = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [surviving],
+      ..dev.with_workspaces([surviving]),
       active_project: Some(detached),
     }),
     conversations: [],
@@ -522,7 +518,7 @@ test "missing draft redirect ignores stale detached active_project without recur
     path == surviving.path,
   )
   let with_none = {
-    ..with_surviving.with_dev(dev => { ..dev, projects: [], }),
+    ..with_surviving.with_dev(dev => dev.with_workspaces([])),
     navigation: {
       ..AppNavigation::empty(),
       location: Some({
@@ -554,14 +550,13 @@ test "detaching a draft's workspace reconciles the URL to the fallback session o
   let base = {
     ..test_model()
     .with_dev(dev => {
-      ..dev,
-      projects: [proj_a, proj_b],
+      ..dev.with_workspaces([proj_a, proj_b]),
       active_project: Some(proj_a),
       sessions: [session_b],
     })
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=proj_a),
+      checkout_location: Project(root=proj_a),
     }),
     navigation: {
       ..AppNavigation::empty(),
@@ -580,7 +575,7 @@ test "detaching a draft's workspace reconciles the URL to the fallback session o
   )
   // Detaching the final project with no fallback sessions moves to ChatNew.
   let only_a = {
-    ..base.with_dev(dev => { ..dev, projects: [proj_a], sessions: [], }),
+    ..base.with_dev(dev => { ..dev.with_workspaces([proj_a]), sessions: [], }),
   }
   let (_, emptied) = update_dev(
     dispatch,

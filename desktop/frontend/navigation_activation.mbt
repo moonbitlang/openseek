@@ -167,11 +167,12 @@ fn activate_navigation(
       }
     ChatDraft(workspace) =>
       match
-        dev.projects
+        dev.workspaces
         .iter()
-        .find_first(project => {
-          project.path == workspace && !dev.is_chat_workspace(project)
-        }) {
+        .find_first(ws => {
+          ws.uri.path == workspace && !dev.is_chat_workspace(ws.uri)
+        })
+        .map(ws => ws.uri) {
         Some(project) =>
           if model.workspace_draft(model.focused, project) is Some(draft) {
             (
