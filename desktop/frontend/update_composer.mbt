@@ -513,20 +513,39 @@ fn update_host_composer_action(
         model.device_state(conv.device) is Some(dev) else {
         return (@cmd.none, model)
       }
-      let request_generation = dev.worktrees_request_generation + 1
-      (
-        fetch_worktrees(
-          dispatch,
-          conv.device,
-          conv.project(),
-          dev.connection_generation,
-          request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          worktrees_request_generation: request_generation,
-        }),
-      )
+      if dev.has_workspace(conv.project()) {
+        let request_generation = dev.worktrees_request_generation + 1
+        (
+          fetch_worktrees(
+            dispatch,
+            conv.device,
+            conv.project(),
+            dev.connection_generation,
+            request_generation,
+          ),
+          model.replace_device({
+            ..dev,
+            worktrees_request_generation: request_generation,
+          }),
+        )
+      } else if dev.bridge is Connected && dev.project_catalog is Some(Err(_)) {
+        let request_generation = dev.projects_request_generation + 1
+        (
+          fetch_projects(
+            dispatch,
+            conv.device,
+            dev.connection_generation,
+            request_generation,
+          ),
+          model.replace_device({
+            ..dev,
+            projects_request_generation: request_generation,
+            project_catalog: None,
+          }),
+        )
+      } else {
+        (@cmd.none, model)
+      }
     }
     @composer.MissingWorktreeRebuildRequested(..) if is_active => {
       guard model.conversation_placement(conv)

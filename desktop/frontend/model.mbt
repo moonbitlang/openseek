@@ -1090,15 +1090,6 @@ fn Workspace::Workspace(
 }
 
 ///|
-/// Worktree rows received on the current connection before `project_catalog`
-/// settles to `Some(Ok(()))`, promoted into `Workspace` by `adopt_projects`.
-#derive(Eq)
-priv struct PendingWorktrees {
-  uri : @common.Uri
-  worktrees : WorkspaceWorktrees
-}
-
-///|
 /// Everything that exists once per connected device channel. The app holds
 /// one entry per channel in `Model::devices` — exactly one today (the page's
 /// own host); the multi-device console renders one sidebar group per entry.
@@ -1158,10 +1149,6 @@ priv struct DeviceState {
   // worktree registry and settings mirrors. The sidebar shows one section per
   // entry.
   workspaces : Array[Workspace]
-  // Pre-catalog worktree evidence received before `project_catalog` settles on
-  // the current connection. Cleared on `BridgeReady` and drained into
-  // `workspaces` by `adopt_projects`.
-  pending_worktrees : Array[PendingWorktrees]
   project_catalog : Result[Unit, String]?
   chat_root : Result[@common.Uri, String]?
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
@@ -1200,7 +1187,6 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     archive_overrides: [],
     session_pull_requests: {},
     workspaces: [],
-    pending_worktrees: [],
     project_catalog: None,
     chat_root: None,
     host_settings: HostSettingsMirror::loading(),
@@ -3156,33 +3142,6 @@ fn DeviceState::map_workspace(
 }
 
 ///|
-fn DeviceState::accepts_worktrees(
-  self : DeviceState,
-  uri : @common.Uri,
-) -> Bool {
-  self.has_workspace(uri) || !(self.project_catalog is Some(Ok(_)))
-}
-
-///|
-fn DeviceState::worktrees_for(
-  self : DeviceState,
-  uri : @common.Uri,
-) -> WorkspaceWorktrees? {
-  match self.workspace(uri) {
-    Some(ws) => ws.worktrees
-    None =>
-      if self.project_catalog is Some(Ok(_)) {
-        None
-      } else {
-        self.pending_worktrees
-        .iter()
-        .find_first(entry => entry.uri == uri)
-        .map(entry => entry.worktrees)
-      }
-  }
-}
-
-///|
 fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
@@ -3190,15 +3149,10 @@ fn DeviceState::with_workspaces(
   let workspaces = uris.map(uri => {
     match self.workspace(uri) {
       Some(ws) => ws
-      None =>
-        match
-          self.pending_worktrees.iter().find_first(entry => entry.uri == uri) {
-          Some(pending) => Workspace(uri, worktrees=pending.worktrees)
-          None => Workspace(uri)
-        }
+      None => Workspace(uri)
     }
   })
-  { ..self, workspaces, pending_worktrees: [], }
+  { ..self, workspaces, }
 }
 
 ///|
