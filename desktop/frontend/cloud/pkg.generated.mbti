@@ -366,6 +366,7 @@ pub(all) struct Record {
 
 #derive(Eq)
 pub(all) struct Session {
+  github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
   title : String?

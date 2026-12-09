@@ -1,6 +1,7 @@
 ///|
 #derive(Eq)
 pub(all) struct Session {
+  github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
   title : String?
@@ -445,6 +446,12 @@ fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
     raise @cloud_client.RequestError(Malformed)
   }
   items.map(item => {
+    github_resource: match item {
+      { "github_resource": { "repo": String(repo), "branch": String(branch), .. }, .. } => Some((repo,branch))
+      { "github_resource": Null, .. } => None
+      Object(fields) if !fields.contains("github_resource") => None
+      _ => raise @cloud_client.RequestError(Malformed)
+    },
     pull_requests: match item {
       Object(fields) if !fields.contains("pull_requests") => []
       Object(fields) =>

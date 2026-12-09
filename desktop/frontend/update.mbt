@@ -2456,7 +2456,15 @@ fn update_msg(
         cloud_token=account.token,
         open_external=url => open_external_link(dispatch, url),
       )
-      (cmd, { ..model, cloud_connectors, })
+      let reload = if model.github_import
+        is Some({ connected: false, busy: None, .. }) &&
+        msg is Received(_, _, reply) &&
+        reply.connectors.any(row => row.name == "github" && row.connected) {
+        dispatch(GithubImport(Refresh))
+      } else {
+        @cmd.none
+      }
+      (@cmd.batch([cmd, reload]), { ..model, cloud_connectors, })
     }
     RefreshConnectors =>
       (
@@ -2568,7 +2576,12 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      (cmd, model.mark_visible_conversation_read())
+      let reload = if focused && model.github_import is Some({ busy: None, .. }) {
+        dispatch(GithubImport(Refresh))
+      } else {
+        @cmd.none
+      }
+      (@cmd.batch([cmd, reload]), model.mark_visible_conversation_read())
     }
     PageVisibilityChanged(hidden~) =>
       if hidden {
@@ -4397,6 +4410,7 @@ fn update_msg(
       )
       (cmd, { ..model, session_import_dialog, })
     }
+    GithubImport(message) => update_github_picker(dispatch, model, message)
     OpenCloudImport => {
       guard model.cloud_account() is Some(account) else {
         return (@cmd.none, model)

@@ -415,7 +415,11 @@ fn reconcile_transient_overlays(
     model
   }
   let model = if model.cloud.epoch != previous.cloud.epoch {
-    { ..model, cloud_connectors: @connectors.State::empty(), }
+    {
+      ..model,
+      github_import: None,
+      cloud_connectors: @connectors.State::empty(),
+    }
   } else {
     model
   }

@@ -26,6 +26,7 @@ pub(all) enum Message {
   MoreActions
   NewProjectConversation
   ImportConversation
+  ImportGithub
   WorkspaceSettings
   WorkspaceDefaults
   DetachProject

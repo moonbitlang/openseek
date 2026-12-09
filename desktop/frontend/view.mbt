@@ -2672,6 +2672,7 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
+    github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
@@ -3043,6 +3044,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
       intent: NewCloudConversation,
     }),
     secondary_actions: [
+      GithubRepository(disabled=self.cloud_account() is None),
       ImportConversation(disabled=self.cloud_account() is None),
     ],
     entries,

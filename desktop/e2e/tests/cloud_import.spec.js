@@ -44,3 +44,32 @@ test('share links and JSON files import into Cloud chats and open the new chat',
   expect(JSON.parse(imports(cloud)[1].body)).toEqual({ source: { kind: 'json', text: exportJson } });
 });
 
+
+test('GitHub import retries the selected branch and opens a chat without sending a prompt', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const repository = { full_name: 'octo/demo', owner: 'octo', owner_type: 'User', default_branch: 'main' };
+  await page.route('**/v1/me/github/repos**', route => {
+    const branches = new URL(route.request().url()).pathname.endsWith('/branches');
+    return route.fulfill({ json: branches
+      ? { branches: ['main', 'topic'], has_more: false }
+      : { repos: [repository], login: 'octo', connected: true, authorize_url: 'https://github.com/settings/connections/applications/example', has_more: false } });
+  });
+  await cloud.goto();
+  await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
+  await dialog.getByRole('combobox', { name: 'Repository', exact: true }).selectOption(repository.full_name);
+  await dialog.getByRole('combobox', { name: 'Branch' }).selectOption('topic');
+  const creates = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions').map(r => JSON.parse(r.body));
+  expect(creates()).toHaveLength(0);
+  cloud.createStatus = 409;
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Retry');
+  cloud.createStatus = 201;
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => creates().length).toBe(2);
+  expect(creates()[0].github_resource).toEqual({ repo: 'octo/demo', branch: 'topic' });
+  expect(creates()[1].creation_id).toBe(creates()[0].creation_id);
+  expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+});

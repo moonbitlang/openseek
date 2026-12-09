@@ -68,7 +68,13 @@ fn Model::cloud_title(self : Model) -> String {
     self.cloud.user_id == Some(account) {
     for item in self.cloud.sidebar_sessions() {
       if item.id == session {
-        return item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
+        return match item.github_resource {
+          Some((repo, branch)) =>
+            item.title.map_or(repo, title => title + " · " + repo) +
+            " · " +
+            branch
+          None => item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
+        }
       }
     }
   }
@@ -726,8 +732,16 @@ fn cloud_chat_row(
     item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms)),
     {
       id,
-      title: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
-      label: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
+      title: item.title.unwrap_or(
+        item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0),
+      ),
+      label: match item.github_resource {
+        Some((repo, _)) =>
+          item.title.map_or(repo, title => {
+            title + " · " + repo.split("/").last().unwrap().to_owned()
+          })
+        None => item.title.unwrap_or(shell_text(locale, NewChatLabel))
+      },
       nested: false,
       active,
       loading: active && conversation is Some({ loading: true, .. }),

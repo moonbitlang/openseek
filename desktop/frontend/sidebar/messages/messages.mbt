@@ -17,6 +17,7 @@ pub(all) enum Message {
   MoreActions
   NewProjectConversation
   ImportConversation
+  ImportGithub
   WorkspaceSettings
   WorkspaceDefaults
   DetachProject
@@ -49,6 +50,11 @@ pub(all) enum Message {
 /// Translate sidebar chrome without changing stable component identities.
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
+    (English, ImportGithub) => "Import from GitHub repository"
+    (SimplifiedChinese, ImportGithub) => "从 Github 仓库导入"
+    (TraditionalChinese, ImportGithub) => "從 GitHub 儲存庫匯入"
+    (Japanese, ImportGithub) => "GitHub リポジトリからインポート"
+    (Spanish, ImportGithub) => "Importar desde un repositorio de GitHub"
     (English, ImportConversation) => "Import conversation"
     (Spanish, ImportConversation) => "Importar conversación"
     (SimplifiedChinese, ImportConversation) => "导入对话"
