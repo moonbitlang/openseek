@@ -62,10 +62,9 @@ test-app-server:
     moon build desktop/backend/server --target native
     moon run tests/integration/app_server.mbtx _build/native/debug/build/openseek_desktop/backend/server/server.exe
 
-# Verify bundled resources resolution against the real native CLI.
+# Verify bundled resources default lookup in isolated subprocesses.
 test-resources:
-    moon build . --target native
-    moon run tests/integration/resources.mbtx _build/native/debug/build/moonbitlang/openseek/openseek.exe
+    moon run tests/integration/resources
 
 # Real CLI lifecycle regression with an offline scripted model.
 test-turn-finish:
