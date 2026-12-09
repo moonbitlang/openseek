@@ -16,9 +16,8 @@ mbtx(
 
 For custom scripts, pass `source` (one-off), `filename` (run existing), or both (save and run; fails without running if the file exists with different content — edit it, pick a new name, or omit `source`).
 
-- Regular `filename` and `cwd` resolve from and default to the workspace root (`cwd` changes only where the script runs).
+- A regular `filename` resolves from the workspace root. `cwd` defaults to the workspace root and changes only where the script runs.
 - `args` defaults to `[]`; parse options/positionals with `moonbitlang/core/argparse` (`@argparse.Command::parse`), or forward raw args via `@env.args()[1:]`.
-- If `moon` cannot resolve a registry dependency (`… was not found in the registry`), run `moon update` and retry before treating the build as broken.
 - Keep data across calls in the session scratch directory (see Environment), and clean up temporary files before exit (`let tmp = @fs.tmpdir(prefix="work-"); defer (@fs.remove(tmp, recursive=true) catch { _ => () })`).
 
 ### Running commands
@@ -48,13 +47,14 @@ fn main {
 - Process output and chain operations in MoonBit, and check `exit_code`.
 - Consult **Which programs a snippet may start** in the tool description for allowed programs; do not bypass refusals.
 
-**Repository search.** Run `moonx cli/rg@0.1.1 -- ...` and aggregate results in MoonBit instead of POSIX pipes (`awk`/`sort`/`uniq`):
+**Repository search.** Ask `rg` for matching line counts per file and rank the results in MoonBit:
 
 ```mbtx
 ---
 import {
   "moonbitlang/core/argparse",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/string",
 }
 ---
 
@@ -71,26 +71,26 @@ fn main {
     is { "pattern": [pattern, ..], "paths"? : paths, .. } else {
     fail("missing pattern")
   }
-  // `--` separates moonx from rg flags; argv is literal (no shell quoting)
+  let roots = match paths {
+    Some([_, ..] as roots) => roots
+    _ => ["."]
+  }
   let out = @process.run(
     "moonx",
-    ["cli/rg@0.1.1", "--", "-nH", "-g", "*.mbt", pattern, ..paths.unwrap_or([])],
+    ["cli/rg@0.1.1", "--", "--count", "-H", "-g", "*.mbt", "-e", pattern, "--", ..roots],
     stdin=Empty, stdout=Collect, stderr=Inherit,
   )
   match out.exit_code {
     0 | 1 => () // rg exits 1 when nothing matches
     code => fail("rg exited with code \{code}")
   }
-  let counts : Map[StringView, Int32] = Map([])
-  for line in out.stdout_text().split("\n") {
-    // `path:line:text` -> keep path (skip empty trailing line)
-    if line.split_once(":") is Some((path, _)) && !path.is_empty() {
-      counts[path] = counts.get(path).unwrap_or(0) + 1
-    }
-  }
-  let ranked = counts.to_array()..sort_by((a, b) => b.1.compare(a.1))
-  for entry in ranked[:10] {
-    println("\{entry.1}\t\{entry.0}") // interpolation is better than +
+  let ranked : Array[(StringView, Int32)] = [
+    for line in out.stdout_text().split("\n") if line.rev_split_once(":") is Some((path, count)) =>
+      (path, @string.from_str(count))
+  ]
+  ranked.sort_by((a, b) => b.1.compare(a.1))
+  for (path, count) in ranked[:10] {
+    println("\{count}\t\{path}")
   }
 }
 ```
@@ -154,6 +154,8 @@ fn main {
   })
 }
 ```
+
+If `moon` cannot resolve a registry dependency (`… was not found in the registry`), run `moon update` and retry.
 
 ### Filesystem and HTTP
 
@@ -280,75 +282,30 @@ fn main {
 
 Use PTC only when one run needs to compute arguments, call tools, and filter results. When `mbtx` exposes `ptc`, it defaults to `true` for ordinary non-escalated runs (`ptc=false` disables it). Import the SDK and call `@tools.call(name, arguments)` with the same JSON arguments as a direct call; scripts can call only host-exposed tools and cannot call `mbtx` recursively.
 
-For example, collect compiler-diagnosed warning sites from `moon check --output-json` and submit one guarded `multi_edit` batch:
+When `web_search` is available, search related queries in one run and return each source URL once:
 
 ```mbtx
 ---
 import {
-  "moonbitlang/core/async/process",
   "moonbitlang/core/env",
-  "moonbitlang/core/json",
-  "moonbitlang/core/string",
   "moonbitlang/openseek_tools@0.4.2" @tools,
 }
 ---
 
 ///|
-fn start_line_of(loc : String) -> Int32? {
-  guard loc.split_once(":") is Some((line_str, _)) else { return None }
-  Some(@string.from_str(line_str)) catch { _ => None }
-}
-
-///|
 fn main {
-  guard @env.args()[1:] is [old_sym, new_sym] else {
-    fail("usage: <old_sym> <new_sym>")
-  }
-  let check = @process.run(
-    "moon", ["check", "--output-json"],
-    stdin=Empty, stdout=Collect, stderr=Inherit,
-  )
-  let seen : Set[(String, Int32)] = Set([])
-  let sites : Array[(String, Int32)] = []
-  for line in check.stdout_text().split("\n") {
-    let diag = @json.parse(line) catch { _ => continue }
-    if diag
-      is {
-        "level": "warning",
-        "path": String(path),
-        "loc": String(loc),
-        "message": String(msg),
-        ..
-      } &&
-      msg.contains(old_sym) &&
-      start_line_of(loc) is Some(line_no) &&
-      seen.insert_and_check((path, line_no)) {
-      sites.push((path, line_no))
+  let seen : Set[String] = Set([])
+  for query in @env.args()[1:] {
+    let result = @tools.call("web_search", { "query": query })
+    guard !result.is_error else { fail(result.content) }
+    guard result.data is Some({ "sources": Array(sources), .. }) else {
+      fail("web_search returned no structured sources")
     }
-  }
-  guard !sites.is_empty() else { println("no matching warnings"); return }
-  sites.sort()
-  let edits : Array[Json] = sites.map(s => {
-    "file": s.0,
-    "start_line": s.1,
-    "end_line": s.1,
-    "old_string": old_sym,
-    "new_string": new_sym,
-  })
-  let result = @tools.call("multi_edit", {
-    "edits": edits,
-    "revert_if_error_delta_greater_or_equal": 1,
-    "revert_if_warning_delta_greater_or_equal": 0,
-  })
-  match result.data {
-    Some({ "outcome": "applied", "edit_count": Number(n, ..), .. }) =>
-      println("applied \{n.to_int()} edit(s)")
-    Some({ "outcome": "reverted", "restore_failures": [_, ..], .. }) =>
-      fail("reverted with restore failures:\n\{result.content}")
-    Some({ "outcome": "reverted", .. }) =>
-      println("reverted cleanly:\n\{result.content}")
-    _ if result.is_error => fail(result.content)
-    _ => println(result.content)
+    for source in sources {
+      if source is { "url": String(url), .. } && seen.insert_and_check(url) {
+        println(url)
+      }
+    }
   }
 }
 ```
