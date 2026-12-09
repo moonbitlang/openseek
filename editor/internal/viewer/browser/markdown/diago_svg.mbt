@@ -65,16 +65,7 @@ pub fn render_diago_diagram_svg(source : String) -> String? {
     ["normal", "bold", "italic"],
     ["monospace"],
   )
-  try {
-    let measurer = @diago_canvas.measurer_for_families(sans~, mono~)
-    let svg = @diago_svg.compile_svg(source, measurer=Some(measurer), fonts=face => {
-      match face {
-        MonoRegular | MonoBold | MonoItalic => Some(CssFamily(mono))
-        _ => Some(CssFamily(sans))
-      }
-    })
-    Some(svg)
-  } catch {
+  Some(@diago_browser.compile_svg(source, sans~, mono~)) catch {
     _ => None
   }
 }
