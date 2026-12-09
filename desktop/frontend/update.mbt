@@ -86,7 +86,8 @@ fn focus_channel(
     (model.console, model.navigation)
   }
   let (catalogs_cmd, model) = if entered &&
-    model.device_state(channel) is Some({ bridge: Connected, .. }) {
+    model.device_state(channel)
+    is Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) {
     let (sessions_cmd, model) = request_sessions_refresh(
       dispatch, channel, model,
     )
@@ -336,13 +337,17 @@ fn Model::open_archived_session_on(
 ///|
 /// Issue a live-session list request with a page-lifetime token. The token is
 /// advanced before the command leaves update, so any older same-connection
-/// reply is stale even if it returns last.
+/// reply is stale even if it returns last. Requires an adopted workspace
+/// catalog (`project_catalog is Some(Ok(_))`) so `session.list` does not run
+/// ahead of `adopt_projects` or classify sessions without the host's
+/// `chat_root`.
 fn request_sessions_refresh(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard model.device_state(channel) is Some(dev) else {
+  guard model.device_state(channel) is Some(dev) &&
+    dev.project_catalog is Some(Ok(_)) else {
     return (@cmd.none, model)
   }
   let request_generation = dev.sessions_request_generation + 1
@@ -363,13 +368,15 @@ fn request_sessions_refresh(
 ///|
 /// The archived list is fetched independently from the live list and keeps
 /// its own token, so a newer live-only refresh does not invalidate a useful
-/// archived reply.
+/// archived reply. Requires `project_catalog is Some(Ok(_))` for the same
+/// reason as `request_sessions_refresh`.
 fn request_archived_refresh(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard model.device_state(channel) is Some(dev) else {
+  guard model.device_state(channel) is Some(dev) &&
+    dev.project_catalog is Some(Ok(_)) else {
     return (@cmd.none, model)
   }
   let request_generation = dev.archived_request_generation + 1
@@ -414,6 +421,7 @@ fn adopt_projects(
   channel : @interop.ChannelId,
   model : Model,
   paths : Array[@common.Uri],
+  refresh_archived~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
   guard model.device_state(channel) is Some(dev) else {
     return (@cmd.none, model)
@@ -478,10 +486,11 @@ fn adopt_projects(
       ),
     )
   }
-  // The old whole-session snapshot can outlive the workspace commit
-  // broadcast. Prune it immediately so neither the sidebar nor fallback
+  // The old whole-session snapshots can outlive the workspace commit
+  // broadcast. Prune them immediately so neither the sidebar nor fallback
   // selection can retain a conversation whose store is no longer attached.
   let sessions = dev.sessions.filter(item => paths.contains(item.workspace))
+  let archived = dev.archived.filter(item => paths.contains(item.workspace))
   let conversations = model.conversations.filter(conv => {
     conv.device != channel || paths.contains(conv.project())
   })
@@ -498,6 +507,7 @@ fn adopt_projects(
     ..model.replace_device({
       ..dev.with_workspaces(paths),
       sessions,
+      archived,
       project_catalog: Some(Ok(())),
       active_project,
       worktrees_request_generation,
@@ -506,7 +516,15 @@ fn adopt_projects(
     conversations,
     loading_conversation,
   })
+  let (archived_cmd, next) = if refresh_archived {
+    request_archived_refresh(dispatch, channel, next)
+  } else {
+    (@cmd.none, next)
+  }
   commands.push(refresh_cmd)
+  if refresh_archived {
+    commands.push(archived_cmd)
+  }
   if model.cloud_identity() is Some(_) ||
     model.cloud_draft_identity() is Some(_) {
     return (@cmd.batch(commands), next)
@@ -4677,17 +4695,17 @@ fn update_device_msg(
       }
     BridgeReady => {
       let connection_generation = dev.connection_generation + 1
-      let sessions_request_generation = dev.sessions_request_generation + 1
-      let archived_request_generation = dev.archived_request_generation + 1
       let projects_request_generation = dev.projects_request_generation + 1
       // Capture the exact per-session lifecycle frontier before issuing the
       // unversioned runs snapshot. A live Started or Finished received before
       // its reply then wins over both stale positive rows and stale absence.
       let run_frontier = model.run_snapshot_frontier(channel)
+      // Fetch host-level state and the workspace catalog on connect.
+      // Workspace-scoped inventories (`sessions`, `archived`, `worktrees`, and
+      // `workspace_settings`) load from `adopt_projects` once the catalog
+      // lands, avoiding duplicate session scans and pre-catalog classification
+      // races while `connection_generation` fences pre-disconnect replies.
       let commands = [
-        fetch_sessions(
-          dispatch, channel, connection_generation, sessions_request_generation,
-        ),
         // In-flight runs, so a page that joined (or reconnected) mid-run
         // learns each live run's identity — the resync half of the
         // protocol's reconnect story (docs/remote-protocol.md).
@@ -4697,9 +4715,6 @@ fn update_device_msg(
           dispatch.map(msg => {
             UserQuestions(channel~, connection_generation~, msg)
           }),
-        ),
-        fetch_archived(
-          dispatch, channel, connection_generation, archived_request_generation,
         ),
         fetch_projects(
           dispatch, channel, connection_generation, projects_request_generation,
@@ -4780,8 +4795,6 @@ fn update_device_msg(
         connection_generation,
         approval_snapshot: None,
         questions: dev.questions.reconnecting(),
-        sessions_request_generation,
-        archived_request_generation,
         projects_request_generation,
         archive_overrides: [],
         session_pull_requests: {},
@@ -5934,10 +5947,10 @@ fn update_device_msg(
     ArchiveFailed(message) => {
       // A definitive refusal usually means this page no longer matches the
       // host's stores — the record moved, or its workspace detached while
-      // this sidebar still showed it. Re-adopt the registry snapshot (which
-      // prunes detached conversations and refreshes the live list) and the
-      // archived list, so the state that made the click possible heals
-      // instead of failing identically forever.
+      // this sidebar still showed it. Re-adopt the registry snapshot, which
+      // prunes detached conversations and refreshes both live and archived
+      // lists, so the state that made the click possible heals instead of
+      // failing identically forever.
       let projects_request_generation = dev.projects_request_generation + 1
       let refresh = fetch_projects(
         dispatch,
@@ -5946,12 +5959,11 @@ fn update_device_msg(
         projects_request_generation,
       )
       let model = model.replace_device({ ..dev, projects_request_generation, })
-      let (archived, model) = request_archived_refresh(dispatch, channel, model)
       let (toast, model) = model.notify_notice(
         dispatch,
         ArchiveFailure(message.to_string()),
       )
-      (@cmd.batch([refresh, archived, toast]), model)
+      (@cmd.batch([refresh, toast]), model)
     }
     DeleteFailed(message, deleting~) => {
       let model = match deleting {
@@ -16789,10 +16801,20 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, ready) = update_dev(dispatch, BridgeReady, model)
   inspect(ready.dev().connection_generation, content="1")
   inspect(ready.dev().archive_overrides.length(), content="0")
+  let (_, adopted) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      [@interop.ChannelId::Local.test_project()],
+      connection_generation=1,
+      request_generation=1,
+      chat_root=None,
+    ),
+    ready,
+  )
   let (_, live) = update_dev(
     dispatch,
     SessionsLoaded([item], connection_generation=1, request_generation=1),
-    ready,
+    adopted,
   )
   guard live.find_conversation(@interop.ChannelId::Local, item.id)
     is Some(restored) else {
@@ -16842,7 +16864,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, live_again) = update_dev(
     dispatch,
     SessionsLoaded([item], connection_generation=1, request_generation=1),
-    ready,
+    adopted,
   )
   guard live_again.find_conversation(@interop.ChannelId::Local, item.id)
     is Some(restored_again) else {

@@ -418,7 +418,7 @@ test('minimal live process absorbs the heartbeat row and keeps open state across
     } } },
   ];
   app.onRpc('agent.runs', () => ({
-    runs: [{ run_id: 'run-e2e', session: 'session-1', model: 'deepseek-flash', max_steps: 1000 }],
+    runs: [{ run_id: 'run-e2e', session: 'session-1', session_root: '/workspace/.openseek', model: 'deepseek-flash', max_steps: 1000 }],
     settled: [], approvals: [], approval_generation: 0,
   }));
   await app.install();

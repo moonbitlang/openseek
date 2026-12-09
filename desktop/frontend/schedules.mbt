@@ -347,12 +347,34 @@ fn update_schedules(
       if !projects.contains(item.workspace) {
         projects.push(item.workspace)
       }
-      let (placement_cmd, placed) = adopt_projects(
-        dispatch,
-        channel,
-        model.replace_device({ ..dev, sessions, }),
-        projects,
-      )
+      let (placement_cmd, placed) = if dev.project_catalog is Some(Ok(_)) {
+        adopt_projects(
+          dispatch,
+          channel,
+          model.replace_device({ ..dev, sessions, }),
+          projects,
+          refresh_archived=false,
+        )
+      } else {
+        // Place the run locally so it opens immediately, but retry the
+        // canonical workspace catalog rather than marking it ready without
+        // `chat_root` or an archive scan.
+        let generation = dev.projects_request_generation + 1
+        (
+          fetch_projects(
+            dispatch,
+            channel,
+            dev.connection_generation,
+            generation,
+          ),
+          model.replace_device({
+            ..dev.with_workspaces(projects),
+            sessions,
+            projects_request_generation: generation,
+            project_catalog: None,
+          }),
+        )
+      }
       let (open_cmd, opened) = update_msg(
         dispatch,
         OpenSession(channel, session),
