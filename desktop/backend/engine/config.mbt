@@ -27,6 +27,9 @@ priv struct RunConfig {
   // Explicit web-search endpoint (e.g. MoonBit 365's `/v1/deepseek/tools/search`);
   // None leaves the engine's built-in official/custom gate in charge.
   web_search_url : String?
+  // Explicit web-fetch endpoint (e.g. a `/v1/tools/fetch`-compatible proxy);
+  // None leaves the engine's built-in official/custom gate in charge.
+  web_fetch_url : String?
   // True only when the selected provider is MoonBit 365; gates
   // OPENSEEK_TELEMETRY_HEADERS so BYOK providers never receive local session
   // identifiers.
@@ -445,6 +448,7 @@ async fn serve_config(
     key_env: key_env_for(settings.provider, model),
     api_url: endpoint.api_url,
     web_search_url: endpoint.web_search_url,
+    web_fetch_url: endpoint.web_fetch_url,
     telemetry_headers: settings.provider is MoonBit365,
     openai_oauth_store_path: endpoint.openai_oauth_store_path,
     openai_supports_images,
@@ -482,6 +486,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     config.key_env,
     config.api_url.unwrap_or(""),
     config.web_search_url.unwrap_or(""),
+    config.web_fetch_url.unwrap_or(""),
     config.telemetry_headers.to_string(),
     config.openai_oauth_store_path.unwrap_or(""),
     config.openai_supports_images.to_string(),
@@ -510,6 +515,7 @@ test "a different endpoint cannot reuse a live engine process" {
     key_env: "DEEPSEEK",
     api_url: None,
     web_search_url: None,
+    web_fetch_url: None,
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
@@ -535,6 +541,13 @@ test "a different endpoint cannot reuse a live engine process" {
     engine_fingerprint({
       ..custom,
       web_search_url: Some("https://proxy.example/tools/search"),
+    }),
+  )
+  assert_true(
+    engine_fingerprint(custom) !=
+    engine_fingerprint({
+      ..custom,
+      web_fetch_url: Some("https://proxy.example/tools/fetch"),
     }),
   )
   assert_true(

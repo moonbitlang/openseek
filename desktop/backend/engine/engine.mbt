@@ -1529,6 +1529,11 @@ async fn engine_process_env(
   } else {
     env.remove("OPENSEEK_WEB_SEARCH_URL")
   }
+  if config.web_fetch_url is Some(url) {
+    env["OPENSEEK_WEB_FETCH_URL"] = url
+  } else {
+    env.remove("OPENSEEK_WEB_FETCH_URL")
+  }
   if config.telemetry_headers {
     env["OPENSEEK_TELEMETRY_HEADERS"] = "1"
   } else {
@@ -3121,6 +3126,7 @@ async test "native engine env has one authoritative bundled moon path" {
     key_env: "DEEPSEEK",
     api_url: None,
     web_search_url: None,
+    web_fetch_url: None,
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
@@ -3141,13 +3147,16 @@ async test "native engine env has one authoritative bundled moon path" {
   assert_eq(env["DEEPSEEK"], "k")
   assert_eq(env.get("OPENSEEK_TELEMETRY_HEADERS"), None)
   assert_eq(env.get("OPENSEEK_WEB_SEARCH_URL"), None)
+  assert_eq(env.get("OPENSEEK_WEB_FETCH_URL"), None)
   let proxy_url = "https://example.test/v1/deepseek/chat/completions"
   let search_url = "https://example.test/v1/deepseek/tools/search"
+  let fetch_url = "https://example.test/v1/deepseek/tools/fetch"
   let m365_env = engine_process_env(
     {
       ..config,
       api_url: Some(proxy_url),
       web_search_url: Some(search_url),
+      web_fetch_url: Some(fetch_url),
       telemetry_headers: true,
     },
     Some(runtime),
@@ -3155,6 +3164,7 @@ async test "native engine env has one authoritative bundled moon path" {
   )
   assert_eq(m365_env.get("OPENSEEK_TELEMETRY_HEADERS"), Some("1"))
   assert_eq(m365_env.get("OPENSEEK_WEB_SEARCH_URL"), Some(search_url))
+  assert_eq(m365_env.get("OPENSEEK_WEB_FETCH_URL"), Some(fetch_url))
   // A GLM run's key travels in GLM, and the resolved variable — not a
   // hardcoded DEEPSEEK — is what the process env honors.
   let glm_env = engine_process_env(
@@ -3380,6 +3390,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     key_env: "DEEPSEEK",
     api_url: None,
     web_search_url: None,
+    web_fetch_url: None,
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
@@ -3504,6 +3515,7 @@ fn pump_test_config(session : String) -> RunConfig raise @pathx.ResolveError {
     key_env: "DEEPSEEK",
     api_url: None,
     web_search_url: None,
+    web_fetch_url: None,
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,

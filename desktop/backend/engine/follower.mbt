@@ -654,6 +654,7 @@ fn follower_test_config(
     key_env: "DEEPSEEK",
     api_url: None,
     web_search_url: None,
+    web_fetch_url: None,
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,

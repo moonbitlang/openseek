@@ -513,6 +513,7 @@ priv struct ResolvedEndpoint {
   api_key : String
   api_url : String?
   web_search_url : String?
+  web_fetch_url : String?
   openai_oauth_store_path : String?
 }
 
@@ -533,6 +534,7 @@ async fn resolved_endpoint(
         api_key: key,
         api_url: None,
         web_search_url: None,
+        web_fetch_url: None,
         openai_oauth_store_path: None,
       }
     }
@@ -547,6 +549,9 @@ async fn resolved_endpoint(
         api_key: token,
         api_url: Some(moonbit365_proxy_url(server_url)),
         web_search_url: Some(moonbit365_web_search_url(server_url)),
+        // openseek-api does not expose `/v1/deepseek/tools/fetch` yet; leave
+        // unset so MoonBit 365 runs do not register a broken `web_fetch` tool.
+        web_fetch_url: None,
         openai_oauth_store_path: None,
       }
     }
@@ -566,6 +571,7 @@ async fn resolved_endpoint(
         api_key: "",
         api_url: None,
         web_search_url: None,
+        web_fetch_url: None,
         openai_oauth_store_path: Some(store_path),
       }
     }
@@ -579,6 +585,7 @@ async fn resolved_endpoint(
         api_key: key,
         api_url: None,
         web_search_url: None,
+        web_fetch_url: None,
         openai_oauth_store_path: None,
       }
     }
@@ -591,6 +598,7 @@ async fn resolved_endpoint(
         api_key: key,
         api_url: Some(OpenRouterChatCompletionsUrl),
         web_search_url: None,
+        web_fetch_url: None,
         openai_oauth_store_path: None,
       }
     }
@@ -607,6 +615,7 @@ async fn resolved_endpoint(
         api_key: key,
         api_url: Some(url),
         web_search_url: None,
+        web_fetch_url: None,
         openai_oauth_store_path: None,
       }
     }

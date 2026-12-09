@@ -84,6 +84,7 @@ fn MinimalCall::icon(self : MinimalCall) -> @html.Html {
     "remove" => @icons.icon_trash()
     "shell" => @icons.icon_terminal()
     "web_search" | "webSearch" => @icons.icon_search()
+    "web_fetch" | "webFetch" => @icons.icon_globe()
     "imageView" => @icons.icon_file_media()
     "imageGeneration" => @icons.icon_image_sparkle()
     "enteredReviewMode" | "exitedReviewMode" => @icons.icon_diff_multiple()
