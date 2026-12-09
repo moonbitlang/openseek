@@ -39,7 +39,7 @@ async fn BrowserHistoryCache::access(
   self.mutex.acquire()
   defer self.mutex.release()
   guard valid() && (!self.unavailable || cleanup) else { return [] }
-  @async.with_timeout(1000, () => {
+  @async.with_timeout(HistoryCacheTimeoutMs, () => {
     let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
       db,
       _,
@@ -88,7 +88,7 @@ async fn BrowserHistoryCache::access(
 ///|
 fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    guard !native_history_cache() else { return }
+    guard !native_history_cache() && ios_history_cache() is None else { return }
     let cache = indexed_history_store
     if cache.running is Some(tx) {
       abort_history_transaction(tx)

@@ -86,7 +86,8 @@
     }
 
     function headerButtons(content) {
-        if (!content) return [];
+        // A failed chat can be retried or left through the sidebar.
+        if (!content || content.querySelector('main > .conversation-load-state.failed')) return [];
         return Array.from(content.querySelectorAll(
             ':scope > main > .topbar button, :scope > button.right-panel-toggle'
         )).filter(button => !button.disabled && !button.classList.contains('hidden') &&
@@ -137,7 +138,7 @@
         };
     }
 
-    function update(sidebarChanged, inline) {
+    function update(sidebarChanged, chatLayout) {
         const gate = loginGate();
         if (gate !== lastGate) {
             lastGate = gate;
@@ -169,7 +170,7 @@
         const pane = mobile.nativeMenu && cloud && button ? button.parentElement.querySelector(
             ':scope > .content:not(.panel-open):has(> main > .topbar)'
         ) : null;
-        const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)') ? pane : null;
+        const content = (chatLayout || pane?.querySelector(':scope > main > .composer')) ? pane : null;
         if (content !== compactContent) {
             compactContent?.removeAttribute('data-ios-chat-header');
             content?.setAttribute('data-ios-chat-header', '');
@@ -300,18 +301,19 @@
         if (!isConsole()) return;
         const page = document.querySelector('.app > .content > main > :not(.topbar), body.frontend-crashed > #frontend-crash');
         const ready = !!page && page.getAttribute('aria-busy') !== 'true';
+        const chat = ready && page.matches('#transcript, .transcript, .transcript-stage:has(> #transcript)');
+        const failed = ready && page.matches('.conversation-load-state.failed');
         const inline = !ready && hadChat && !!page?.matches('.conversation-load-state, .navigation-notice') &&
             !!document.querySelector(toggle) && !!signedInCloudGroup();
         document.documentElement.toggleAttribute('data-ios-inline-loading', inline);
         document.documentElement.toggleAttribute('data-ios-pending-editor', inline && hadEditor);
-        update(sidebarChanged, inline);
+        update(sidebarChanged, chat || failed || inline);
         sidebarChanged = false;
         if (ready) {
             hadChat = !!compactContent;
             hadEditor = !!compactContent?.querySelector('main > .composer textarea#task');
         }
         const unavailable = ready && page.hasAttribute('data-route-unavailable');
-        const chat = ready && page.matches('#transcript, .transcript');
         // Two pending routes can have the same presentation but different retry destinations.
         const state = JSON.stringify([location.href, ready, inline, unavailable, chat]);
         if (state !== loadState) {

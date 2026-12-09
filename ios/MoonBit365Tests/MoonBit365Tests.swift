@@ -236,12 +236,10 @@ import XCTest
             <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
             <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
-            <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">Account</button>
+            <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">General</button>
             <section id="settings-panel-general" hidden><section class="form-section">
             <div class="form-row"><span class="form-row-label">Account</span><div class="form-row-controls"><span>Test user</span></div></div>
-            <div class="form-row"><span class="form-row-label">Sharing</span><div class="form-row-controls">
-            <button role="switch" aria-label="Sharing" aria-checked="false" onclick="this.setAttribute('aria-checked','true')"></button>
-            </div></div></section></section>
+            </section></section>
             <section id="settings-panel-remote"><section class="form-section"><div class="form-row">
             <div class="form-row-label">Test Mac</div><div class="form-row-controls"><span>Online</span>
             <button class="danger" onclick="confirmDevice.showModal()">Remove</button></div></div></section></section>
@@ -304,11 +302,12 @@ import XCTest
         screen.overview()
         await waitUntil { settings()?.rootView.page.overview == true && shell.accessibilityElementsHidden }
         let home = try XCTUnwrap(settings()?.rootView)
-        let sharing = try XCTUnwrap(home.page.accountPreferences.first?.controls.first)
-        XCTAssertFalse(sharing.selected)
-        home.perform(sharing.id)
-        await waitUntil { settings()?.rootView.page.accountPreferences.first?.controls.first?.selected == true }
-        screen.perform(screen.page.close)
+        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-general" }).id)
+        await waitUntil { settings()?.rootView.page.section == "settings-panel-general" &&
+            settings()?.rootView.page.showsWebContent == true && !shell.accessibilityElementsHidden }
+        let profile = try await web.evaluateJavaScript("document.querySelector('#settings-panel-general').innerText")
+        XCTAssertTrue((profile as? String)?.contains("Test user") == true)
+        home.perform(home.page.close)
         await waitUntil { settings() == nil && !composer.isHidden }
         let draft = try await web.evaluateJavaScript("task.value")
         XCTAssertEqual(draft as? String, "草稿 🌓\nSecond line\nThird line")
@@ -532,38 +531,77 @@ import XCTest
 
         home.overview()
         await waitUntil { settings()?.page.overview == true }
-        settings()?.perform(try XCTUnwrap(settings()?.page.sections.first { $0.sourceID == "settings-tab-data" }).id)
-        func rows() -> [ConsoleSettings.Archive.Group.Chat] { settings()?.page.archive?.groups.flatMap(\.rows) ?? [] }
-        await waitUntil { rows().count == 3 }
-        let archive = try XCTUnwrap(settings())
-        let filter = try XCTUnwrap(archive.page.archive?.filter)
-        let visible = try XCTUnwrap(rows().first { $0.title == "SwiftUI 设置页" })
-        let oldRestore = try XCTUnwrap(visible.actions.first { !$0.danger })
-        archive.filterArchive(filter.id, "周会")
-        await waitUntil { rows().count == 2 }
-        let stale = try await web.callAsyncJavaScript("return window.consoleSettingsAction(id)",
-            arguments: ["id": oldRestore.id], in: nil, contentWorld: .defaultClient)
-        XCTAssertEqual(stale as? Bool, false)
-        XCTAssertEqual(Set(rows().map(\.id)).count, 2)
-        let first = try XCTUnwrap(rows().first)
-        archive.perform(try XCTUnwrap(first.actions.first { !$0.danger }).id)
-        await waitUntil { rows().count == 1 }
-        XCTAssertNotEqual(rows().first?.id, first.id)
-        archive.perform(try XCTUnwrap(rows().first?.actions.first { $0.danger }).id)
-        await waitUntil { settings()?.page.archive?.confirmation != nil }
-        let dialog = try XCTUnwrap(settings()?.page.archive?.confirmation)
-        XCTAssertTrue(dialog.message.contains("周会记录") && chat.accessibilityElementsHidden)
-        archive.perform(dialog.cancel.id)
-        await waitUntil { settings()?.page.archive?.confirmation == nil }
-        XCTAssertEqual(rows().count, 1)
-        archive.perform(try XCTUnwrap(rows().first?.actions.first { $0.danger }).id)
-        await waitUntil { settings()?.page.archive?.confirmation != nil }
-        archive.perform(try XCTUnwrap(settings()?.page.archive?.confirmation?.confirm).id)
-        await waitUntil { rows().isEmpty && settings()?.page.archive?.empty != nil }
-        archive.filterArchive(filter.id, "")
-        await waitUntil { rows().first?.title == visible.title }
-        archive.perform(try XCTUnwrap(rows().first?.open).id)
+        let overview = try XCTUnwrap(settings())
+        overview.perform(try XCTUnwrap(overview.page.sections.first { $0.sourceID == "settings-tab-data" }).id)
+        await waitUntil { settings()?.page.section == "settings-panel-data" &&
+            settings()?.page.showsWebContent == true && !chat.accessibilityElementsHidden }
+
+        func expectWeb<T: Equatable>(_ expression: String, _ expected: T, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(8)
+            var actual: T?
+            repeat {
+                actual = try await web.evaluateJavaScript(expression) as? T
+                if actual == expected { return }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            XCTAssertEqual(actual, expected, expression, line: line)
+        }
+        func filter(_ query: String) async throws {
+            _ = try await web.callAsyncJavaScript("""
+                const input = document.querySelector('#archived-chats-filter');
+                input.value = query;
+                input.dispatchEvent(new Event('input', {bubbles: true}));
+                """, arguments: ["query": query], in: nil, contentWorld: .page)
+        }
+        func click(_ label: String, in scope: String, line: UInt = #line) async throws {
+            let clicked = try await web.callAsyncJavaScript("""
+                const buttons = document.querySelectorAll(scope + ' button:enabled');
+                const button = Array.from(buttons).find(b => b.textContent.trim() === label && b.getClientRects().length);
+                if (!button) return false;
+                button.click();
+                return true;
+                """, arguments: ["scope": scope, "label": label], in: nil, contentWorld: .page)
+            XCTAssertEqual(clicked as? Bool, true, "Missing \(label) in \(scope)", line: line)
+        }
+
+        let sharing = "document.querySelector('#settings-panel-data [role=switch][aria-label=\"Help improve MoonBit 365\"]')"
+        try await expectWeb("\(sharing)?.getAttribute('aria-checked')", "false")
+        _ = try await web.evaluateJavaScript("\(sharing).click()")
+        try await expectWeb("\(sharing)?.getAttribute('aria-checked') === 'true' && !\(sharing).disabled", true)
+        let savedPreference = try await web.callAsyncJavaScript("""
+            const response = await fetch('/v1/me/preferences');
+            return (await response.json()).allow_content_improvement;
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(savedPreference as? Bool, true)
+
+        let titles = "Array.from(document.querySelectorAll('#settings-panel-data .archived-chat-title'), node => node.textContent.trim())"
+        let actions = "#settings-panel-data .archived-chat-actions"
+        let confirmation = "#delete-chat-dialog:modal"
+        try await expectWeb("\(titles).sort()", ["SwiftUI 设置页", "周会记录", "周会记录"])
+        try await filter("周会")
+        try await expectWeb(titles, ["周会记录", "周会记录"])
+        try await click("Restore", in: actions)
+        try await expectWeb(titles, ["周会记录"])
+        try await click("Delete", in: actions)
+        try await expectWeb("document.querySelector('\(confirmation)')?.innerText.includes('周会记录')", true)
+        try await click("Cancel", in: confirmation)
+        try await expectWeb("!!document.querySelector('\(confirmation)')", false)
+        try await expectWeb(titles, ["周会记录"])
+        try await click("Delete", in: actions)
+        try await expectWeb("!!document.querySelector('\(confirmation)')", true)
+        try await click("Delete permanently", in: confirmation)
+        try await expectWeb(titles, [String]())
+        let remainingMeetings = try await web.callAsyncJavaScript("""
+            const response = await fetch('/v1/sessions');
+            const {sessions} = await response.json();
+            return sessions.filter(chat => chat.title === '周会记录').map(chat => chat.archived);
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(remainingMeetings as? [Bool], [false], "One meeting was restored and the other was deleted")
+        try await filter("")
+        try await expectWeb(titles, ["SwiftUI 设置页"])
+        _ = try await web.evaluateJavaScript("document.querySelector('#settings-panel-data button.archived-chat-open').click()")
         await waitUntil { settings() == nil && !chat.accessibilityElementsHidden }
+        XCTAssertEqual(web.url?.lastPathComponent, "00000000-0000-4000-8000-000000000000")
     }
 
     func testSkillsToolbarHandsOffBetweenTheListDetailAndChat() async throws {
@@ -640,6 +678,12 @@ import XCTest
         try await waitForFrontend(web, at: url)
         let stored = try await web.evaluateJavaScript("window.accountAtStartup")
         XCTAssertEqual(stored as? String, session)
+        let page: [String: Any] = ["token": "ts_test", "session": "cached", "view": "minimal"]
+        var write = page
+        write["action"] = "write"
+        write["page"] = ["etag": "before-logout"]
+        let saved = try await controller.historyCache(write) as? [String: Any]
+        XCTAssertEqual(saved?["kind"] as? String, "done")
 
         // Mount the same signed-out gate the browser renders after sign-out.
         _ = try await web.evaluateJavaScript("""
@@ -655,6 +699,11 @@ import XCTest
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)
+        try await reopened.acceptSignIn(session)
+        var read = page
+        read["action"] = "read"
+        let cleared = try await reopened.historyCache(read) as? [String: Any]
+        XCTAssertTrue(cleared?["page"] is NSNull)
     }
 
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {

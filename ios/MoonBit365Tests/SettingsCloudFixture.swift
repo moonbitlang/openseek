@@ -18,6 +18,7 @@ enum SettingsCloudFixture {
     }
 
     private static let script = WKUserScript(source: """
+        localStorage.setItem('openseek.language', 'en');
         const sessions = ['SwiftUI 设置页', '周会记录', '周会记录'].map((title, i) => ({
             id: '00000000-0000-4000-8000-00000000000' + i, title, updated_at: 1000 - i,
             generating: false, archived: true, approval: 'ask', model: 'deepseek-flash', thinking: 'high'
@@ -25,12 +26,16 @@ enum SettingsCloudFixture {
         const server = {id:'notes', name:'项目笔记', skill:'notes', source:'notes', auth:'oauth', connected:false, error:null};
         const helper = {...server, id:'files', name:'文件索引', skill:'files', auth:'helper'};
         let pending = false;
+        let allowContentImprovement = false;
         window.WebSocket = class extends EventTarget { close() {} };
         window.fetch = async (input, options = {}) => {
             const request = new Request(input, options);
             const path = new URL(request.url).pathname;
             if (path === '/v2/auth/me') return Response.json({user_id:'123', login:'Lin', avatar_url:''});
-            if (path === '/v1/me/preferences') return Response.json({allow_content_improvement:false});
+            if (path === '/v1/me/preferences') {
+                if (request.method === 'PATCH') allowContentImprovement = (await request.json()).allow_content_improvement;
+                return Response.json({allow_content_improvement:allowContentImprovement});
+            }
             if (path === '/v1/sessions') return Response.json({sessions});
             if (path.startsWith('/v1/me/connectors/')) {
                 const op = path.split('/').pop();

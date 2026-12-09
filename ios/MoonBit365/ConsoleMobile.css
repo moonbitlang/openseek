@@ -283,7 +283,7 @@ html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 
 
 /* Match the sidebar's system background; keep raised surfaces and message
    bubbles on their own palette. The document also supplies WebKit's under-page fill. */
-main:has(> :is(#transcript, .transcript, .composer)) { --color-bg-canvas: var(--ios-chat-canvas); }
+main:has(> :is(#transcript, .transcript, .composer)), [data-ios-chat-header] > main { --color-bg-canvas: var(--ios-chat-canvas); }
 html:has([data-ios-chat-header]), html:has([data-ios-chat-header]) body { background-color: var(--ios-chat-canvas); }
 html[data-ios-chat-dialog] dialog:modal::backdrop { background: rgb(0 0 0 / var(--ios-dialog-dim, 50%)); }
 html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
@@ -294,6 +294,18 @@ html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
    the available chat actions on a long press of that same button. */
 .content[data-ios-chat-header] > main > .topbar,
 .content[data-ios-chat-header] > .right-panel-toggle { visibility: hidden; }
+
+.content[data-ios-chat-header] .conversation-load-state.failed {
+    gap: 8px; padding: 20px 28px; box-sizing: border-box;
+    font: -apple-system-body; color: var(--color-text-primary);
+}
+.content[data-ios-chat-header] .conversation-load-state.failed strong { font: -apple-system-title3; font-weight: 600; }
+.content[data-ios-chat-header] .conversation-load-state-message { color: var(--color-text-secondary); text-wrap: balance; }
+.content[data-ios-chat-header] .conversation-load-state.failed button {
+    min-height: 44px; margin-top: 12px; padding-inline: 24px !important; border-radius: 22px !important;
+    font: -apple-system-headline !important; color: var(--color-text-primary);
+    background: var(--ios-glass); border: 1px solid var(--ios-edge);
+}
 
 /* The modal scrim also covers the native menu and continues into the safe areas. */
 .content[data-ios-chat-header]::before { color: var(--ios-chat-canvas); }
