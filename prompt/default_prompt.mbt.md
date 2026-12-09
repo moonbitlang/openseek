@@ -37,6 +37,7 @@ fn main {
   )
   println(result.stdout_text())
   guard result.exit_code == 0 else {
+    // Interpolation uses Show automatically; `+` would need an explicit string conversion.
     fail("git exited with code \{result.exit_code}")
   }
 }
@@ -64,16 +65,12 @@ fn main {
     "search",
     positionals=[
       PositionArg("pattern", num_args=@argparse.ValueRange::single()),
-      PositionArg("paths", num_args=@argparse.ValueRange(lower=0)),
+      PositionArg("paths", num_args=@argparse.ValueRange(lower=0), default_values=["."]),
     ],
   )
   guard cmd.parse().values
-    is { "pattern": [pattern, ..], "paths"? : paths, .. } else {
-    fail("missing pattern")
-  }
-  let roots = match paths {
-    Some([_, ..] as roots) => roots
-    _ => ["."]
+    is { "pattern": [pattern], "paths": roots, .. } else {
+    fail("usage: <pattern> [<path>...]")
   }
   let out = @process.run(
     "moonx",
@@ -143,11 +140,7 @@ fn main {
       }
     }
     let exit_code = proc.wait()
-    let summary =
-      $|errors: \{errors}
-      $|warnings: \{warnings}
-      $|exit: \{exit_code}
-    println(summary)
+    println("errors: \{errors}\nwarnings: \{warnings}\nexit: \{exit_code}")
     if exit_code != 0 && errors == 0 {
       raise BuildFailed(exit_code)
     }
@@ -172,14 +165,6 @@ import {
 
 ///|
 #derive(Debug)
-enum FileRole {
-  Source
-  Test
-  Manifest
-}
-
-///|
-#derive(Debug)
 struct Inventory {
   mut sources : Int32
   mut tests : Int32
@@ -192,32 +177,15 @@ fn Inventory::Inventory() -> Inventory {
 }
 
 ///|
-fn classify(name : String) -> FileRole? {
-  if name is ("moon.mod" | "moon.pkg") {
-    Some(Manifest)
-  } else if name =~ re"(_test|_wbtest)\.mbt$" {
-    Some(Test)
-  } else if name.has_suffix(".mbt") {
-    Some(Source)
-  } else {
-    None
-  }
-}
-
-///|
 async fn Inventory::scan(self : Inventory, dir : String) -> Unit {
   for name in @fs.readdir(dir) {
     if name is (['.', ..] | "_build") { continue }
     let path = "\{dir}/\{name}"
     match @fs.kind(path, follow_symlink=false) {
       Directory => self.scan(path)
-      Regular =>
-        match classify(name) {
-          Some(Manifest) => self.manifests += 1
-          Some(Test) => self.tests += 1
-          Some(Source) => self.sources += 1
-          None => ()
-        }
+      Regular if name is ("moon.mod" | "moon.pkg") => self.manifests += 1
+      Regular if name =~ re"(_test|_wbtest)\.mbt$" => self.tests += 1
+      Regular if name.has_suffix(".mbt") => self.sources += 1
       _ => ()
     }
   }
