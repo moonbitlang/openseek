@@ -16,7 +16,7 @@ async test "live and archived listings read stores without an engine executable"
   let store = @store.SessionStore(workspace + "/.openseek")
   let original = @agent_session.Session(SessionId("renamed"), system_prompt="")
   store.create(original.append(User(UserMessage(Content([Text("original")])))))
-  store.set_title(SessionId("renamed"), "Explicit title")
+  assert_true(store.set_title(SessionId("renamed"), "Explicit title"))
   store.create(
     @agent_session.Session(SessionId("prompt"), system_prompt="").append(
       User(UserMessage(Content([Text("  first line\nsecond line  ")]))),
@@ -54,7 +54,7 @@ async test "live and archived listings read stores without an engine executable"
   }
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(Session(SessionId("archived"), system_prompt=""))
-  archive.set_title(SessionId("archived"), "Archived title")
+  assert_true(archive.set_title(SessionId("archived"), "Archived title"))
   @fs.write_text(
     workspace + "/.openseek/archived/sessions/.DS_Store",
     "finder metadata",
@@ -143,7 +143,7 @@ async test "live and archived listings read stores without an engine executable"
   assert_eq(blank.errors.length(), 0)
   // Other writers, including CLI sessions and archive moves, must remain
   // visible after Desktop has already listed the same session.
-  store.set_title(SessionId("renamed"), "Updated title")
+  assert_true(store.set_title(SessionId("renamed"), "Updated title"))
   assert_eq(
     @engine.search_sessions(manager, {
       query: "explicit",
@@ -315,13 +315,13 @@ async fn verify_engine_body_search() -> Unit {
     .append(User(UserMessage(Content([Text("Prep checklist")]))))
     .append(Assistant(AssistantMessage("Use the ceramic gasket.")))
   store.create(release)
-  store.set_title(SessionId("release"), "Release notes")
+  assert_true(store.set_title(SessionId("release"), "Release notes"))
   // Both title and body match -> must appear once with title_matched=true + excerpt.
   let both = @agent_session.Session(SessionId("both"), system_prompt="").append(
     User(UserMessage(Content([Text("Buy ceramic gasket spares")]))),
   )
   store.create(both)
-  store.set_title(SessionId("both"), "Ceramic gasket order")
+  assert_true(store.set_title(SessionId("both"), "Ceramic gasket order"))
   // Archived body match -> excluded when include_archived=false, included when true.
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(
@@ -329,7 +329,7 @@ async fn verify_engine_body_search() -> Unit {
       Assistant(AssistantMessage("Old ceramic gasket note")),
     ),
   )
-  archive.set_title(SessionId("old"), "Old hardware")
+  assert_true(archive.set_title(SessionId("old"), "Old hardware"))
   // Retired chat workspace -> excluded by exclude_chat_root.
   let retired = @store.SessionStore(retired_chat + "/.openseek")
   retired.create(

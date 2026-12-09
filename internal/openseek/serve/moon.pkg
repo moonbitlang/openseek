@@ -1,6 +1,8 @@
 import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/openseek/agent_session/prediction",
+  "moonbitlang/openseek/agent_session/title" @session_title,
+  "moonbitlang/openseek/agent_session/title/generate" @title_gen,
   "moonbitlang/openseek/deepseek/client",
   "moonbitlang/openseek/agent",
   "moonbitlang/openseek/agent_runtime",

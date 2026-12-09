@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/agent_session/title/generate"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
+  "moonbitlang/openseek_protocol",
+}
+
+// Values
+pub async fn generate(@client.Client, @openseek_protocol.Content) -> GenerationResult
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug)
+pub enum GenerationResult {
+  Skipped
+  Completed(title~ : String?, usage~ : @deepseek.Usage)
+}
+
+// Type aliases
+
+// Traits

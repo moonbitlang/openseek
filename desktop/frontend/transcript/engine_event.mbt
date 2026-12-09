@@ -112,6 +112,7 @@ pub(all) enum EngineEvent {
 pub fn decode_engine_event(event : @protocol.Event) -> EngineEvent? {
   match event {
     PredictionResult(..)
+    | SessionTitleUpdated(..)
     | JobChanged(..)
     | JobsSnapshot(..)
     | JobStopResult(..)

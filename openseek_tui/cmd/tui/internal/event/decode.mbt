@@ -142,6 +142,7 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     // card — so there is nothing here to take back. `prediction_result`
     // reports an auxiliary completion that never reaches the transcript.
     PredictionResult(..)
+    | SessionTitleUpdated(..)
     | QuestionSnapshot(_)
     | QuestionResolved(_, ..)
     | QuestionAnswerRejected(..)

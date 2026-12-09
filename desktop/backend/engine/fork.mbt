@@ -118,7 +118,7 @@ async fn fork_session_in(
   // save it must not turn a fork that was made into a retry that makes
   // another.
   async fn announce() -> Unit {
-    store.set_title(id, title) catch {
+    ignore(store.set_title(id, title)) catch {
       error =>
         if @xlog.warn() is Some(event) {
           event
