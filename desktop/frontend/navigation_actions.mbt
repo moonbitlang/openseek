@@ -71,7 +71,7 @@ fn update_navigation(
     Browser(snapshot) => apply_browser_navigation(dispatch, snapshot, model)
     Link(request) => follow_navigation_link(dispatch, request, model)
     Retry => {
-      let (projects, model) = if model.focused_device() is Some(dev) &&
+      let (catalogs, next) = if model.focused_device() is Some(dev) &&
         !(dev.project_catalog is Some(Ok(_))) {
         let generation = dev.projects_request_generation + 1
         (
@@ -88,18 +88,18 @@ fn update_navigation(
           }),
         )
       } else {
-        (@cmd.none, model)
+        let (live, next) = request_sessions_refresh(
+          dispatch,
+          model.focused,
+          model,
+        )
+        let (archived, next) = request_archived_refresh(
+          dispatch,
+          model.focused,
+          next,
+        )
+        (@cmd.batch([live, archived]), next)
       }
-      let (live, next) = request_sessions_refresh(
-        dispatch,
-        model.focused,
-        model,
-      )
-      let (archived, next) = request_archived_refresh(
-        dispatch,
-        model.focused,
-        next,
-      )
       let (activate, next) = activate_navigation(dispatch, {
         ..next,
         navigation: {
@@ -109,7 +109,7 @@ fn update_navigation(
           archived: None,
         },
       })
-      (@cmd.batch([projects, live, archived, activate]), next)
+      (@cmd.batch([catalogs, activate]), next)
     }
   }
 }

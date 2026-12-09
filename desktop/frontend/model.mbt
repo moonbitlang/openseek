@@ -1138,8 +1138,8 @@ priv struct DeviceState {
   worktrees_request_generation : Int32
   workspace_settings_request_generation : Int32
   // Durable sessions known to the engine's store, newest first, refreshed
-  // when the bridge connects and when a run reaches the store. A new
-  // conversation appears here once its first turn has been persisted.
+  // when the workspace catalog is adopted and when a run reaches the store. A
+  // new conversation appears here once its first turn has been persisted.
   sessions : Array[@transcript.SessionListItem]
   // Conversations the host has archived (durable record moved into the
   // store's `archived` twin); the sidebar tucks their rows under a collapsed
@@ -1147,8 +1147,8 @@ priv struct DeviceState {
   // same entry shape as the live list.
   archived : Array[@transcript.SessionListItem]
   // Per-session archive facts newer than an unversioned whole-list reply.
-  // Cleared only at BridgeReady, immediately before fresh live and archived
-  // lists are requested for the new connection.
+  // Cleared only at BridgeReady, before the new connection rebuilds its
+  // workspace and session catalogs.
   archive_overrides : Array[ArchiveOverride]
   // Per-session attached PR URLs synced via `session.artifacts_changed` or
   // overview mutations newer than the last `session.list` reply. Cleared on

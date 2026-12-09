@@ -556,6 +556,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   inspect(changed.dev().workspaces.length(), content="1")
   assert_eq(changed.dev().workspace_uris()[0], new_)
   inspect(changed.dev().sessions_request_generation, content="1")
+  inspect(changed.dev().archived_request_generation, content="1")
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
@@ -567,6 +568,33 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
     changed,
   )
   assert_eq(stale.dev().workspace_uris()[0], new_)
+}
+
+///|
+test "detaching a workspace prunes its archived rows" {
+  let dispatch = test_dispatch()
+  let kept = @interop.ChannelId::Local.test_resource("/kept")
+  let gone = @interop.ChannelId::Local.test_resource("/gone")
+  let kept_archived : @transcript.SessionListItem = {
+    id: "kept-archived",
+    title: Some("Kept"),
+    workspace: kept,
+    workspace_name: "kept",
+    updated_at_ms: None,
+    model_settings: None,
+    pull_requests: [],
+  }
+  let gone_archived = { ..kept_archived, id: "gone-archived", workspace: gone, }
+  let model = test_model().with_dev(dev => {
+    ..dev.with_workspaces([kept, gone]),
+    archived: [kept_archived, gone_archived],
+  })
+  let (_, changed) = update_dev(
+    dispatch,
+    ProjectsChanged([kept], chat_root=None),
+    model,
+  )
+  assert_eq(changed.dev().archived.map(item => item.id), ["kept-archived"])
 }
 
 ///|
