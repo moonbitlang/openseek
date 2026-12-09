@@ -137,7 +137,7 @@ test('a signed-out visitor lands on Chat despite saved Work preference and finds
   // Device choice lives in the signed-in sidebar, not on the Cloud home.
   await expect(page.getByRole('main').getByRole('link', { name: 'Choose a device' })).toHaveCount(0);
   // The phone drawer starts closed, so query the mode switch by markup.
-  await expect(page.locator('.sidebar-mode-option[aria-label="Chat"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.sidebar-mode-option[aria-label="Cloud"]')).toHaveAttribute('aria-pressed', 'true');
   expect(app.socket).toBeNull();
   const inline = page.getByRole('main').getByRole('region', { name: 'Download apps' });
   await expect(inline.getByText('Download v0.3.1', { exact: true })).toHaveCount(1);

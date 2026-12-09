@@ -810,7 +810,7 @@ test('preview_open reuses Local file reads and the existing HTML preview command
   const native = [];
   cloud.device.onRpc(/^browser\./, request => { native.push(request); return {}; });
   await cloud.install(); await cloud.goto();
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await cloud.device.openSession();
   const preview = path => page.evaluate(path => window.desktopEvent('openseek.preview.open_requested', { kind: 'local', session: 'session-1', workspace: '/workspace', path }), path);
   await preview('src/main.mbt');

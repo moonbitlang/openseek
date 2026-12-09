@@ -11,7 +11,7 @@ test('a Cloud page opens a device conversation in place and owns its history', a
   await page.goto('/cloud');
   await expect.poll(() => app.socket !== null).toBe(true);
   await page.evaluate(() => { window.sameDocument = true; });
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await page.locator('aside .conversation-open').filter({ hasText: 'Device work' }).click();
   await expect(page).toHaveURL(/\/device\/device-a\/chat\/session\/session-1$/);
   await page.goBack();

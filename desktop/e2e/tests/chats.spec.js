@@ -7,7 +7,7 @@ test('an empty Chat list starts a draft without creating a session', async ({ pa
   cloud.sessionIds = [];
   await cloud.install();
   await page.goto('https://moonbit365.com/console/index.html?device=device-a');
-  await sidebarMode(page, 'Chat').click();
+  await sidebarMode(page, 'Cloud').click();
   await expect.poll(() => cloud.requests.some(request => request.method === 'GET' && request.path === '/v1/sessions')).toBe(true);
   await cloud.create();
   await expect(page.getByRole('button', { name: 'Export conversation', exact: true })).toBeHidden();
@@ -20,16 +20,16 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   const cloud = new CloudHarness(page, { desktop: true });
   await cloud.install();
   await cloud.goto();
-  await sidebarMode(page, 'Work').click();
+  await sidebarMode(page, 'Desktop').click();
   await cloud.device.openSession();
   await page.locator('#task').fill('Keep this project draft');
-  await sidebarMode(page, 'Chat').click();
+  await sidebarMode(page, 'Cloud').click();
   await cloud.open();
   const account = await openAccountSettings(page);
   await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await sidebarMode(page, 'Work').click();
+  await sidebarMode(page, 'Desktop').click();
   await cloud.device.openSession();
   await expect(page.locator('#task')).toHaveValue('Keep this project draft');
   await page.locator('#send').click();

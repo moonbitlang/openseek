@@ -6,7 +6,7 @@ import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_ha
 async function openSearch(page, app) {
   await app.install();
   await app.goto();
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Search conversations', exact: true });
   await input.focus();
   return input;
@@ -69,11 +69,11 @@ test('clear and Escape restore the normal list, survive a late catalog refresh, 
   await expect(input).toBeFocused();
   await expect(rows(page)).toHaveCount(3);
   await input.fill('unicode');
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await expect(input).toHaveValue('');
   await input.fill('unicode');
   await expect(rows(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await expect(input).toHaveValue('');
 });
 
@@ -104,7 +104,7 @@ test('Chat search includes Cloud live titles, leaves archived ones out, then rem
   app.archived.add(sessionB);
   await app.install();
   await app.goto();
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Search conversations', exact: true });
   await input.fill('matching');
   await expect(rows(page)).toHaveCount(1);
@@ -118,7 +118,7 @@ test('Chat search includes Cloud live titles, leaves archived ones out, then rem
   await expect(app.row(sessionB)).toHaveCount(0);
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await input.fill('matching');
   await expect(rows(page)).toHaveCount(0);
   await input.press('Enter');
@@ -156,12 +156,12 @@ test('Chat and Work searches isolate Cloud and project history and leave archive
   await expect(projects).toHaveCount(1);
   await expect(projects).toHaveText('workspace');
   await expect(rows(page).filter({ hasText: 'Matching work archive' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await expect(input).toHaveValue('');
   await input.fill('matching');
   await expect(rows(page)).toHaveText(['Matching Cloud live']);
   await expect(projects).toHaveCount(0);
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await expect(input).toHaveValue('');
   await input.fill('matching');
   await expect(rows(page)).toHaveText(['Matching work']);
@@ -303,7 +303,7 @@ test('stale body search replies are discarded and failures stay distinct from ze
   await expect(page.getByText('No matching conversations')).toHaveCount(0);
   // Chat mode shows Cloud title-only coverage notice and does not issue host session.search.
   const searchCountBeforeChat = app.requests.filter(r => r.method === 'session.search').length;
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await input.fill('gasket');
   await expect(page.locator('.sidebar-search-status.coverage')).toContainText('Searching titles only (Cloud)');
   await page.waitForTimeout(250);

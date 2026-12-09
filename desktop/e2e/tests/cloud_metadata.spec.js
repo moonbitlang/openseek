@@ -44,7 +44,7 @@ test('browser Cloud renames through the shared field and keeps its manual title 
     return rows.find(row => row.origin === cloudOrigin && row.user === cloud.userId)?.titles[sessionA];
   }).toBe(offlineTitle);
   await page.reload();
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await cloud.open();
   await expect(page.locator('main h1')).toHaveText(offlineTitle);
 });

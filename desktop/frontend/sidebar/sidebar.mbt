@@ -104,7 +104,7 @@ pub(all) struct Actions {
 }
 
 ///|
-/// One segment of the header's Chat/Work switch. The glyph carries no text,
+/// One segment of the header's Cloud/Desktop switch. The glyph carries no text,
 /// so the mode name is both the tooltip and the accessible name.
 fn Actions::mode_option(
   self : Actions,
@@ -508,14 +508,9 @@ pub fn component(
             .role("group")
             .aria_label(@messages.text(input.locale, ModeGroup)),
           [
-            actions.mode_option(
-              input,
-              ChatMode,
-              ModeChat,
-              @icons.icon_comment_discussion,
-            ),
+            actions.mode_option(input, ChatMode, ModeChat, @icons.icon_cloud),
             if input.work_available {
-              actions.mode_option(input, WorkMode, ModeWork, @icons.icon_code)
+              actions.mode_option(input, WorkMode, ModeWork, @icons.icon_vm)
             } else {
               @html.nothing
             },

@@ -4,7 +4,7 @@ import { LocalConsoleHarness, browserAccount } from './support/local_console_har
 import { sessionA } from './support/cloud_harness.js';
 
 async function openLocalWork(page, local) {
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
   await local.device.openSession();
   await expect(page.locator('#task')).toBeEnabled();
 }
@@ -43,7 +43,7 @@ test('local Console signs in independently, keeps its account across reload, and
   await local.goto();
   await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await openLocalWork(page, local);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await selectAccountMenuItem(page, 'Sign in');
   await expect(local.row(sessionA)).toBeVisible();
@@ -85,7 +85,7 @@ test('local Console signs in independently, keeps its account across reload, and
   expect(local.localSockets).toHaveLength(sockets);
   expect(local.localRequests.filter(request => request.path === '/v2/auth/logout').every(request =>
     request.headers.authorization === `Bearer ${browserAccount.token}`)).toBe(true);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await expect(local.row(sessionA)).toHaveCount(0);
   await expect(accountMenuTrigger(page)).toHaveAccessibleName('Account');
   await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();

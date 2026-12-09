@@ -548,6 +548,14 @@ pub fn icon_question() -> @html.Html {
 }
 
 ///|
+/// The cloud codicon, from vscode-codicons/src/icons/cloud.svg.
+pub fn icon_cloud() -> @html.Html {
+  codicon(
+    "M8 4a3 3 0 0 0-3 3a.5.5 0 0 1-.5.5h-.25a2.25 2.25 0 0 0 0 4.5h7.5a2.25 2.25 0 0 0 0-4.5h-.25A.5.5 0 0 1 11 7a3 3 0 0 0-3-3M4.03 6.507a4 4 0 0 1 7.94 0A3.25 3.25 0 0 1 11.75 13h-7.5a3.25 3.25 0 0 1-.22-6.493",
+  )
+}
+
+///|
 /// The vm codicon (a computer screen), from vscode-codicons/src/icons/vm.svg.
 pub fn icon_vm() -> @html.Html {
   codicon(
