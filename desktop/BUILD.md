@@ -151,7 +151,7 @@ seekmoon/
 On startup, the packaged desktop host syncs `seekmoon/share/` into `~/.openseek/share`
 (shared with the CLI and TUI, serialized via `~/.openseek/share.lock`, and skipped when
 `~/.openseek/share/.hash` already matches `seekmoon/share/.hash`). The engine resolves
-bundled resources in order: `OPENSEEK_RESOURCES_DIR` → `~/.openseek/share` → `../share`.
+bundled resources in order: `OPENSEEK_RESOURCES_DIR` → `~/.openseek/share`.
 
 `proton.project.json` includes `seekmoon/**`. Runtime code starts at
 `@proton.resource_dir()` and appends paths below this tree. The platform outer

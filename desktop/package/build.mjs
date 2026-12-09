@@ -497,8 +497,7 @@ class Build {
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));
     const suffix = this.command === "windows" ? ".exe" : "";
     await cp(engine, join(root, `bin/openseek${suffix}`));
-    // Stage the share/ seed synced to ~/.openseek/share on startup (and
-    // retained beside bin/ as a read-only fallback).
+    // Stage the share/ seed synced to ~/.openseek/share on startup.
     await stageDesktopShare(join(this.repo, "share"), join(this.repo, "LICENSE"), join(root, "share"));
     await cp(vendors.seed, join(root, `toolchains/moonbit/${this.host.platform}`), { recursive: true, dereference: true });
     // Build output anywhere in the staged tree poisons the finished bundle: a

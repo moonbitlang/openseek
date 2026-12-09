@@ -3,8 +3,8 @@ const ResourcesDirEnv : String = "OPENSEEK_RESOURCES_DIR"
 
 ///|
 /// Bundled resource lookup policy.
-/// - `Default`: `OPENSEEK_RESOURCES_DIR` → `~/.openseek/share` → `../share`.
-/// - `Disabled`: treat bundled resources as absent without inspecting env, home, or exe.
+/// - `Default`: `OPENSEEK_RESOURCES_DIR` → `~/.openseek/share`.
+/// - `Disabled`: treat bundled resources as absent without inspecting env or home.
 /// - `Bundled(path)`: resolve bundled resources from `path` directly.
 pub(all) enum Resources {
   Default
@@ -59,12 +59,10 @@ fn default_home_dir() -> String? {
 ///    non-empty selects that directory directly).
 /// 2. `~/.openseek/share` (`USERPROFILE` on Windows, `HOME` elsewhere) when the
 ///    home path is absolute and the directory exists.
-/// 3. `../share` relative to this program's real executable directory,
-///    following launcher symlinks.
 ///
 /// A missing directory means this installation has no bundled resources.
-/// Other filesystem failures, an invalid layout, and executable lookup errors
-/// propagate so callers do not misreport inaccessible resources as absent.
+/// Other filesystem failures and an invalid layout propagate so callers do not
+/// misreport inaccessible resources as absent.
 pub async fn Resources::directory(self : Resources) -> String? {
   match self {
     Disabled => return None
@@ -78,24 +76,14 @@ pub async fn Resources::directory(self : Resources) -> String? {
     }
     return resolve_existing_directory(dir)
   }
-  if default_home_dir() is Some(home) && @path.Path(home).is_absolute() {
-    let user_share = @path.Path(home)
-      .join(Path(".openseek/share"))
-      .normalize()
-      .to_string()
-    if resolve_existing_directory(user_share) is Some(dir) {
-      return Some(dir)
-    }
+  guard default_home_dir() is Some(home) && @path.Path(home).is_absolute() else {
+    return None
   }
-  // Some platforms preserve the launcher's symlink spelling. Resolve the
-  // executable itself before taking its parent, so links in PATH do not
-  // redirect resource lookup to an unrelated installation.
-  let directory = @path.Path(@fs.realpath(@exe.current_exe()))
-    .dirname()
-    .join(Path("../share"))
+  let user_share = @path.Path(home)
+    .join(Path(".openseek/share"))
     .normalize()
     .to_string()
-  resolve_existing_directory(directory)
+  resolve_existing_directory(user_share)
 }
 
 ///|
