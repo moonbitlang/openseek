@@ -73,9 +73,10 @@ fn github_repo(value : Json) -> GithubRepo raise {
 ///|
 fn github_repo_path(name : String) -> String? {
   let value = name.trim().trim_end(chars="/").to_owned()
-  let slug = value
-    .strip_prefix("https://github.com/")
-    .map_or(value, s => s.to_owned())
+  let slug = match value.strip_prefix("https://github.com/") {
+    Some(path) => path.strip_suffix(".git").unwrap_or(path).to_owned()
+    None => value
+  }
   guard slug.split("/").to_array() is [owner, repo] &&
     !owner.is_empty() &&
     !repo.is_empty() &&
@@ -94,6 +95,28 @@ fn github_repo_path(name : String) -> String? {
 }
 
 ///|
+async fn github_lookup(path : String, token : String) -> Json {
+  let (response, data) = @http.request(
+    @cloud_client.cloud_origin + path,
+    Get,
+    { "Authorization": "Bearer " + token },
+    "",
+  ) catch {
+    _ => raise @cloud_client.RequestError(Unreachable)
+  }
+  if response.code == 403 {
+    let payload = data.json() catch { _ => Json::null() }
+    if payload is { "sso_url": url, .. } && github_link(url) is Some(_) {
+      return payload
+    }
+  }
+  @cloud_client.check_status(response.code)
+  data.json() catch {
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+}
+
+///|
 async fn GithubRequest::fetch(self : GithubRequest, token : String) -> Json {
   let origin = @cloud_client.cloud_origin
   match self {
@@ -104,17 +127,12 @@ async fn GithubRequest::fetch(self : GithubRequest, token : String) -> Json {
         Get,
         token~,
       )
-    Lookup(path) => @cloud_client.request(origin, path, Get, token~)
+    Lookup(path) => github_lookup(path, token)
     Branches(repo, page) => {
       guard github_repo_path(repo.name) is Some(path) else {
         raise @cloud_client.RequestError(Malformed)
       }
-      @cloud_client.request(
-        origin,
-        path + "/branches?page=" + page.to_string(),
-        Get,
-        token~,
-      )
+      github_lookup(path + "/branches?page=" + page.to_string(), token)
     }
     Create(key, repo, branch) =>
       @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
@@ -283,6 +301,15 @@ fn update_github_picker(
             ..p,
             error: Some(github_failure(model.locale, failure)),
           })
+      }
+      if request is (Lookup(_) | Branches(_, _)) &&
+        json is { "sso_url": url, .. } &&
+        github_link(url) is Some(link) {
+        return save({
+          ..p,
+          sso: Some(link),
+          error: Some(github_failure(model.locale, Http(403))),
+        })
       }
       try {
         match request {
@@ -629,15 +656,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   }
-  let authorization = match p.sso {
-    Some(_) => p.sso
-    None => p.authorize
-  }
-  if authorization is Some(url) {
-    let label = text(
-      "Authorize organizations", "授权组织", "授權組織", "組織を承認",
-      "Autorizar organizaciones",
-    )
+  fn authorization_link(url : String, label : String) -> Unit {
     controls.push(
       if model.is_desktop {
         @rui.button(
@@ -655,6 +674,24 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           label,
         )
       },
+    )
+  }
+  if p.authorize is Some(url) {
+    authorization_link(
+      url,
+      text(
+        "Authorize organizations", "授权组织", "授權組織", "組織を承認",
+        "Autorizar organizaciones",
+      ),
+    )
+  }
+  if p.sso is Some(url) {
+    authorization_link(
+      url,
+      text(
+        "Authorize SSO", "授权单点登录", "授權單一登入", "SSO を承認",
+        "Autorizar SSO",
+      ),
     )
   }
   if p.error is Some(error) {

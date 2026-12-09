@@ -44,7 +44,6 @@ test('share links and JSON files import into Cloud chats and open the new chat',
   expect(JSON.parse(imports(cloud)[1].body)).toEqual({ source: { kind: 'json', text: exportJson } });
 });
 
-
 test('GitHub import retries the selected branch and opens a chat without sending a prompt', async ({ page }) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
@@ -72,4 +71,28 @@ test('GitHub import retries the selected branch and opens a chat without sending
   expect(creates()[0].github_resource).toEqual({ repo: 'octo/demo', branch: 'topic' });
   expect(creates()[1].creation_id).toBe(creates()[0].creation_id);
   expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+});
+
+test('a GitHub clone URL can be looked up while disconnected and offers the SSO link when required', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const path = '/v1/me/github/repos';
+  const lookups = [];
+  await page.route('**/v1/me/github/repos**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === path) {
+      return route.fulfill({ json: { connected: false, repos: [], has_more: false,
+        authorize_url: 'https://github.com/settings/connections/applications/example' } });
+    }
+    lookups.push(url.pathname);
+    return route.fulfill({ status: 403, json: { sso_url: 'https://github.com/orgs/octo/sso' } });
+  });
+  await cloud.goto();
+  await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
+  await dialog.getByRole('textbox').fill('https://github.com/octo/demo.git');
+  await dialog.getByRole('button', { name: 'Find repository' }).click();
+  await expect(dialog.getByText('Authorize SSO', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Authorize organizations', { exact: true })).toBeVisible();
+  expect(lookups).toEqual([path + '/octo/demo']);
 });
