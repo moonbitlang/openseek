@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { stageResources } from "./resources.mjs";
+import { ShareHashFile, stageDesktopShare, stageResources } from "./resources.mjs";
 
 test("package checked-in docs and workflows; edits change the resource snapshot", async () => {
   const temp = await mkdtemp(join(tmpdir(), "openseek-resources-"));
@@ -26,6 +26,28 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
     assert.notEqual(await stageResources(staged, join(temp, "updated-workflow")), docsHash);
     await rm(join(staged, "doc/moonbit/index.md"));
     await assert.rejects(stageResources(staged, join(temp, "incomplete")), { code: "ENOENT" });
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("stageDesktopShare stamps hash and bundles OpenSeek-LICENSE", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "openseek-desktop-share-"));
+  try {
+    const source = fileURLToPath(new URL("../../share/", import.meta.url));
+    const license = fileURLToPath(new URL("../../LICENSE", import.meta.url));
+    const staged = join(temp, "share");
+    const hash = await stageDesktopShare(source, license, staged);
+    assert.match(hash, /^[0-9a-f]{64}$/);
+    assert.equal((await readFile(join(staged, ShareHashFile), "utf8")).trim(), hash);
+    assert.deepEqual(
+      await readFile(join(staged, "licenses/OpenSeek-LICENSE")),
+      await readFile(license),
+    );
+    const altLicense = join(temp, "ALT-LICENSE");
+    await writeFile(altLicense, "different license");
+    const altHash = await stageDesktopShare(source, altLicense, join(temp, "share-alt"));
+    assert.notEqual(altHash, hash);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

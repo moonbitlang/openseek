@@ -5,12 +5,13 @@ pub struct HostResources {
   moonbit : @moonbit.ToolchainSource
   viz : VizAssets?
   skills : @pathx.Path?
+  share : @pathx.Path?
 }
 
 ///|
 /// Explicit environment-based policy for unbundled tools and focused tests.
 pub fn HostResources::from_path() -> HostResources {
-  { moonbit: External, viz: None, skills: None, }
+  { moonbit: External, viz: None, skills: None, share: None, }
 }
 
 ///|

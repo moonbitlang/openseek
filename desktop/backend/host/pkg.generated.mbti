@@ -52,12 +52,14 @@ pub struct HostResources {
   moonbit : @moonbit.ToolchainSource
   viz : VizAssets?
   skills : @pathx.Path?
+  share : @pathx.Path?
 }
 pub fn HostResources::from_path() -> Self
 
 type HostState
 pub fn HostState::set_windows_updater(Self, WindowsUpdater) -> Unit
 pub async fn HostState::sync_builtin_skills(Self, () -> Unit) -> Unit
+pub async fn HostState::sync_bundled_share(Self) -> Unit
 pub async fn HostState::viz_assets(Self) -> VizAssets
 
 pub struct VizAssets {

@@ -7,6 +7,7 @@ pub async fn configured_system_prompt(
   base_prompt? : String,
   workspace_root~ : String = ".",
   session_scratch_dir? : String,
+  resources~ : @resources.Resources = @resources.default,
 ) -> String {
   let (base_path, addendum_path) = match matches {
     {
@@ -70,8 +71,8 @@ pub async fn configured_system_prompt(
     prompt <+
       "\n\nSession scratch directory: \{Json(dir).stringify()} (read/write; helper scripts and cross-call files; allowed outside the workspace)."
   }
-  if @resources.directory() is Some(dir) {
-    let layout = resource_layout(dir)
+  if resources.directory() is Some(dir) {
+    let layout = resource_layout(resources.list())
     prompt <+
       $|
       $|

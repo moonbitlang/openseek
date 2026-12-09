@@ -115,6 +115,7 @@ async fn signal_all(signal : String, pids : Array[String]) -> Unit {
 fn trial_env(workspace : String) -> Map[String, String] {
   let env = @env.get_env_vars()
   env["OPENSEEK_GLOBAL_SKILLS_DIR"] = "\{workspace}/.no-global-skills"
+  env["OPENSEEK_RESOURCES_DIR"] = ""
   env
 }
 
