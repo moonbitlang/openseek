@@ -10,6 +10,7 @@ test('the sidebar project menu opens workspace settings from the keyboard', asyn
   });
   const disclosure = row.getByRole('button', { name: 'workspace', exact: true });
   const menu = row.locator('.workspace-menu-button');
+  await expect(row).toHaveAttribute('data-slot', 'context-menu-trigger');
   await expect(row.locator('.workspace-host')).toHaveText('Test Mac');
   await disclosure.click();
   await disclosure.focus();

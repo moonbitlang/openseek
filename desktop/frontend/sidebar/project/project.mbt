@@ -274,6 +274,34 @@ pub fn new_conversation_button(
 }
 
 ///|
+fn disclosure_branch_row(
+  key : String,
+  row : @html.Html,
+  rows : Map[String, @html.Html],
+  collapsed~ : Bool,
+) -> @html.Html {
+  // The shipped iPhone shell uses `sidebar-project` to identify project rows.
+  @html.div(
+    class=if collapsed {
+      "sidebar-project sidebar-disclosure is-collapsed"
+    } else {
+      "sidebar-project sidebar-disclosure"
+    },
+    [
+      row,
+      @html.div(
+        id=key + ":content",
+        class="sidebar-disclosure-content sidebar-conversation-list",
+        attrs=@html.Attrs::build()
+          .aria_hidden(collapsed.to_string())
+          .inert(collapsed),
+        rows,
+      ),
+    ],
+  )
+}
+
+///|
 /// Keep rows mounted during the closing animation, but take them out of
 /// pointer, keyboard and accessibility navigation as soon as it starts.
 pub fn disclosure_branch(
@@ -286,32 +314,15 @@ pub fn disclosure_branch(
   active~ : Bool = false,
 ) -> @html.Html {
   let row_class = if active { "workspace-row active" } else { "workspace-row" }
-  // The shipped iPhone shell uses `sidebar-project` to identify project rows.
-  @html.div(
-    class=if collapsed {
-      "sidebar-project sidebar-disclosure is-collapsed"
+  let row = @html.div(class=row_class, title~, [
+    label,
+    if trailing.is_empty() {
+      @html.nothing
     } else {
-      "sidebar-project sidebar-disclosure"
+      @html.div(class="workspace-trailing", trailing)
     },
-    [
-      @html.div(class=row_class, title~, [
-        label,
-        if trailing.is_empty() {
-          @html.nothing
-        } else {
-          @html.div(class="workspace-trailing", trailing)
-        },
-      ]),
-      @html.div(
-        id=key + ":content",
-        class="sidebar-disclosure-content sidebar-conversation-list",
-        attrs=@html.Attrs::build()
-          .aria_hidden(collapsed.to_string())
-          .inert(collapsed),
-        rows,
-      ),
-    ],
-  )
+  ])
+  disclosure_branch_row(key, row, rows, collapsed~)
 }
 
 ///|
@@ -431,27 +442,27 @@ pub fn component(
       )
     }
     trailing.push(@html.div(class="workspace-actions", controls))
-    let context : @action_menu.RowContext = {
+    let context = @action_menu.RowContext::{
       target: key,
-      revision: Repr::Repr(
-        (
-          input.id,
+      class: Some(
+        if input.activation is Some(_) {
+          "workspace-row active"
+        } else {
+          "workspace-row"
+        },
+      ),
+      title: Some(input.title),
+      content: @html.fragment([
+        disclosure_label(
+          key,
           input.label,
           input.title,
-          collapsed,
-          input.managed,
-          input.host,
-          locale,
+          collapsed~,
+          toggle,
+          channel=input.id.channel(),
         ),
-      ).to_string(),
-      content: disclosure_label(
-        key,
-        input.label,
-        input.title,
-        collapsed~,
-        toggle,
-        channel=input.id.channel(),
-      ),
+        @html.div(class="workspace-trailing", trailing),
+      ]),
       definition: if input.managed {
         Some({
           label: @messages.text(locale, WorkspaceActions),
@@ -480,22 +491,11 @@ pub fn component(
         @messages.text(locale, ShowMore),
       )
     }
-    (
-      key,
-      input.activation is Some(_),
-      input.title,
-      context,
-      trailing,
-      rows,
-      collapsed,
-    )
+    (key, context, rows, collapsed)
   })
-  let context = @action_menu.row_context(rendered.map(row => row.3))
+  let context = @action_menu.row_context(rendered.map(row => row.1))
   rendered.map2(context, (row, context) => {
-    let (id, active, title, _, trailing, rows, collapsed) = row
-    (
-      id,
-      disclosure_branch(id, title, context, trailing, rows, collapsed~, active~),
-    )
+    let (id, _, rows, collapsed) = row
+    (id, disclosure_branch_row(id, context, rows, collapsed~))
   })
 }

@@ -768,22 +768,11 @@ pub fn component(
       },
       children,
     )
-    let context : @action_menu.RowContext = {
+    let context = @action_menu.RowContext::{
       target: input.id.row_key(scope),
-      revision: Repr::Repr(
-        (
-          input.id,
-          input.label,
-          input.title,
-          rename,
-          input.openable,
-          input.active,
-          input.trailing,
-          locale,
-          search.query,
-        ),
-      ).to_string(),
-      content,
+      class: Some(class),
+      title: Some(input.title),
+      content: @html.fragment([content, ..trailing_slot]),
       definition: if renaming {
         None
       } else {
@@ -795,16 +784,11 @@ pub fn component(
         })
       },
     }
-    (input.id.key(), class, input.title, context, trailing_slot)
+    (input.id.key(), context)
   })
-  let context = @action_menu.row_context(rendered.map(row => row.3))
+  let context = @action_menu.row_context(rendered.map(row => row.1))
   rendered.map2(context, (row, context) => {
-    let (id, class, title, _, trailing) = row
-    (
-      id,
-      @html.div(class="sidebar-conversation", [
-        @html.div(class~, title~, [context, ..trailing]),
-      ]),
-    )
+    let (id, _) = row
+    (id, @html.div(class="sidebar-conversation", [context]))
   })
 }
