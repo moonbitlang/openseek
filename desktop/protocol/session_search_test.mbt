@@ -5,6 +5,7 @@ test "session search codecs round trip title and body results and reject invalid
     include_archived: true,
     generation: Some(7),
     limit: Some(50),
+    include_titles: Some(false),
   }
   let decoded : @protocol.SessionSearchPayload = @json.from_json(
     request.to_json(),
@@ -19,6 +20,7 @@ test "session search codecs round trip title and body results and reject invalid
     include_archived: false,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   let cancel : @protocol.CancelSessionSearchPayload = { generation: 7, }
   let decoded_cancel : @protocol.CancelSessionSearchPayload = @json.from_json(
@@ -88,6 +90,7 @@ test "session search codecs round trip title and body results and reject invalid
     { "query": "text", "include_archived": "yes" },
     { "query": null, "include_archived": false },
     { "query": "text", "include_archived": false, "generation": "bad" },
+    { "query": "text", "include_archived": false, "include_titles": "no" },
   ]
   for json in invalid {
     try (@json.from_json(json) : @protocol.SessionSearchPayload) catch {
