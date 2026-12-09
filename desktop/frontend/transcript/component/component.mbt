@@ -369,6 +369,8 @@ fn Model::update(
 pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
+  context_input~ : @rabbita.Val[@action_menu.ContextInput],
+  context_actions~ : @action_menu.ContextActions,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
   let synced_artifact_context = Ref(("", "", 0))
@@ -435,59 +437,104 @@ pub fn component(
     rows.map(row => (row.0, row.1, row.2, owner))
   })
   let clock = run_clock(input)
+  let menus : TranscriptMarkdown = {
+    input: context_input,
+    actions: context_actions,
+  }
   let rendered = rows.assoc_by(
     (key, row) => {
       let renders = Ref(0)
-      let (changes, changes_emit) = message_changes_state(
-        row.map(row => row.1),
-        actions,
-      )
-      let editor_emit = edit_emit.map(msg => (key, msg))
-      let (markdown, markdown_emit) = @rabbita.create_state(false, update=(
-        previewing,
-        _,
-        _,
-      ) => (!previewing, @cmd.none))
-      let block_clock = row
-        .map(row => row.1.has_live_minimal_process())
-        .switch_by(by=live => if live { "live" } else { "static" }, live => {
-          if live {
-            clock
-          } else {
-            @rabbita.Val::constant(0.0)
-          }
-        })
-      let content = changes.map3(row, markdown, (changes, row, previewing) => {
+      let prefix = "transcript-link-" + @uuid.mint()
+      let memo = (block : Block, html : @html.Html) => {
         renders.val += 1
-        (renders.val, changes, row, previewing)
-      })
-      content.map2(block_clock, (content, clock_ms) => {
-        let (content_version, changes, row, previewing) = content
-        let (locale, block, editor, owner) = row
-        renders.val += 1
-        let live_version = renders.val
-        let html = @html.memo_by(
-          block,
-          block => {
-            block.render(
-              locale~,
-              actions,
-              clock_ms~,
-              content_version~,
-              live_version~,
-              artifact_view=reference => {
-                artifact_file_view(reference, locale, actions.open, owner)
-              },
-              changes?=changes.control(block, changes_emit),
-              editor?=editor.view(block, locale~, editor_emit),
-              begin_edit=editor_emit(BeginEdit),
-              user_markdown={ previewing, toggle: markdown_emit(()), },
-            )
-          },
-          by=_ => live_version,
+        (
+          block.key.wire(),
+          @html.memo_by(html, html => html, by=_ => renders.val),
         )
-        (block.key.wire(), html)
-      })
+      }
+      row.switch_by(
+        initial => {
+          match initial.1.content {
+            Empty(_) =>
+              row.map(row => {
+                let (locale, block, _, _) = row
+                let html = match block.content {
+                  Empty(empty) => empty.render(locale~, actions)
+                  _ => @html.nothing
+                }
+                memo(block, html)
+              })
+            Minimal(initial) => {
+              let minimal = minimal_component(
+                row.map(row => {
+                  let (locale, block, _, owner) = row
+                  let content = if block.content is Minimal(content) {
+                    content
+                  } else {
+                    initial
+                  }
+                  (locale, content, owner)
+                }),
+                actions,
+                menus,
+                clock,
+                prefix + "-minimal",
+              )
+              row.map2(minimal, (row, html) => memo(row.1, html))
+            }
+            _ => {
+              let (changes, changes_emit) = message_changes_state(
+                row.map(row => row.1),
+                actions,
+              )
+              let editor_emit = edit_emit.map(msg => (key, msg))
+              let (markdown, markdown_emit) = @rabbita.create_state(false, update=(
+                previewing,
+                _,
+                _,
+              ) => (!previewing, @cmd.none))
+              let open_file = path => (actions.open)(path)
+              let prose = menus.body(
+                row.map(row => row.1.prose_markdown(row.0, row.3, actions)),
+                open_file,
+                prefix + "-prose",
+              )
+              let thought = menus.body(
+                row.map(row => row.1.thought_markdown(row.0)),
+                open_file,
+                prefix + "-thought",
+              )
+              row.map5(markdown, changes, prose, thought, (
+                row,
+                previewing,
+                changes,
+                prose,
+                thought,
+              ) => {
+                let (locale, block, editor, _) = row
+                let html = block.render(
+                  locale~,
+                  actions,
+                  prose_body=prose,
+                  thought_body=thought,
+                  changes?=changes.control(block, changes_emit),
+                  editor?=editor.view(block, locale~, editor_emit),
+                  begin_edit=editor_emit(BeginEdit),
+                  user_markdown={ previewing, toggle: markdown_emit(()), },
+                )
+                memo(block, html)
+              })
+            }
+          }
+        },
+        by=row => {
+          match row.1.content {
+            Empty(_) => "empty"
+            Minimal(_) => "minimal"
+            _ => "detailed"
+          }
+        },
+      )
     },
     by=pair => pair.1.branch_key(),
   )

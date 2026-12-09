@@ -5,6 +5,7 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
 }
 
@@ -20,6 +21,12 @@ pub fn context_component(@rabbita.Val[@i18n.Locale], @rabbita.Val[ContextInput],
 pub fn dropdown(String, Definition, class~ : String, @html.Html) -> @rabbita.Val[@html.Html]
 
 pub fn file_context_attrs(String) -> @html.Attrs
+
+pub fn link_popup(String, @rabbita.Val[@i18n.Locale], @rabbita.Val[ContextInput], ContextTarget, ContextActions) -> @rabbita.Val[@html.Html]
+
+pub fn link_target(String) -> ContextTarget
+
+pub fn link_trigger(String, @html.Html, inline? : Bool) -> @html.Html
 
 pub fn row_context(@rabbita.Val[RowContext]) -> @rabbita.Val[@html.Html]
 
@@ -58,6 +65,14 @@ pub(all) struct ContextInput {
   share_files : Bool
   download_files : Bool
   downloading : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ContextTarget {
+  NoTarget
+  WebLink(String)
+  EmailLink(url~ : String, address~ : String)
+  FileLink(String, workspace_file~ : String?)
 }
 
 pub(all) struct Definition {

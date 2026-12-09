@@ -1049,6 +1049,10 @@
 
 .citation-sources li.citation-source {
   position: relative;
+  margin: 0;
+  border-radius: var(--radius-control);
+}
+.citation-sources .citation-source-card {
   display: flex;
   align-items: baseline;
   gap: var(--space-4);

@@ -168,33 +168,68 @@ fn MarkdownRender::citation_node(
 }
 
 ///|
+fn MarkdownRender::citation_menu_target(
+  self : MarkdownRender,
+  citation : Citation,
+) -> @action_menu.ContextTarget {
+  guard citation.link is Some(link) else { return NoTarget }
+  if self.file_destination(link) is Some(path) {
+    let path = @office_location.citation_destination(path, citation.summary)
+    FileLink(path, workspace_file=Some(FileReference(path).path()))
+  } else {
+    self.link_destination(link).map_or(NoTarget, @action_menu.link_target)
+  }
+}
+
+///|
 fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
-  let rows : Array[@html.Html] = []
+  let rows : Map[String, @html.Html] = Map([])
   for citation in self.citations {
     let source_path = citation.link.bind(link => self.file_destination(link))
+    let source_destination = source_path.map(path => {
+      (path, @office_location.citation_destination(path, citation.summary))
+    })
     let render = {
       ..self,
       in_sources: true,
       open_file: self.open_file.map(open => {
         path => {
           open(
-            if source_path == Some(path) {
-              @office_location.citation_destination(path, citation.summary)
-            } else {
-              path
+            match source_destination {
+              Some((source, destination)) if source == path => destination
+              _ => path
             },
           )
         }
       }),
     }
-    rows.push(
-      @html.li(
-        id=self.source_note_id(citation.number),
-        class="citation-source",
-        attrs=@html.Attrs::build()
-          .role("doc-footnote")
-          .data_set("source", citation.number),
-        [
+    let card = match self.link_menus {
+      Some(menus) =>
+        menus.in_scope("src:\{citation.number}", () => {
+          menus.collecting_source_title = true
+          menus.source_title = None
+          menus.source_destination = source_destination
+          let body = render.block_nodes(citation.block)
+          let title_target = menus.source_title
+          menus.collecting_source_title = false
+          menus.source_title = None
+          menus.source_destination = None
+          let card = @html.div(class="citation-source-card", [
+            @html.span(class="citation-source-number", citation.number),
+            self.source_glyph(citation),
+            @html.div(class="citation-source-copy", body),
+            @html.span(
+              class="citation-source-origin",
+              self.source_origin(citation),
+            ),
+          ])
+          match title_target {
+            Some(target) => menus.wrap_link(target, card, inline=false)
+            None => card
+          }
+        })
+      None =>
+        @html.div(class="citation-source-card", [
           @html.span(class="citation-source-number", citation.number),
           self.source_glyph(citation),
           @html.div(
@@ -205,8 +240,15 @@ fn MarkdownRender::sources_node(self : MarkdownRender) -> @html.Html {
             class="citation-source-origin",
             self.source_origin(citation),
           ),
-        ],
-      ),
+        ])
+    }
+    rows[citation.number] = @html.li(
+      id=self.source_note_id(citation.number),
+      class="citation-source",
+      attrs=@html.Attrs::build()
+        .role("doc-footnote")
+        .data_set("source", citation.number),
+      [card],
     )
   }
   @html.details(

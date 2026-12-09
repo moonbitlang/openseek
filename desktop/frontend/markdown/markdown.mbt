@@ -70,6 +70,7 @@ fn render_markdown(
       footnotes: Footnotes::new(),
       in_sources: false,
       user_preview,
+      link_menus: None,
     }
     let nodes = render.block_nodes(doc.block)
     if !render.citations.is_empty() {
@@ -101,6 +102,7 @@ priv struct MarkdownRender {
   footnotes : Footnotes
   in_sources : Bool
   user_preview : Bool
+  link_menus : LinkMenuCollector?
 }
 
 ///|
@@ -127,8 +129,13 @@ fn MarkdownRender::push_block(
       }
     Paragraph(node) => out.push(@html.p(self.inline_nodes(node.v.inline)))
     Heading(node) => out.push(self.heading(node.v))
-    BlockQuote(node) =>
-      out.push(@html.blockquote(self.block_nodes(node.v.block)))
+    BlockQuote(node) => {
+      let body = match self.link_menus {
+        Some(menus) => menus.in_scope("q", () => self.block_nodes(node.v.block))
+        None => self.block_nodes(node.v.block)
+      }
+      out.push(@html.blockquote(body))
+    }
     ExtMathBlock(node) =>
       out.push((self.render_math)(lines_text(node.v.code), true))
     CodeBlock(node) =>
@@ -468,9 +475,17 @@ fn MarkdownRender::list(
   list : @cmark.BlockList,
 ) -> @html.Html {
   let items : Array[@html.Html] = []
+  let mut index = 0
   for item_node in list.items.iter() {
     let item = item_node.v
-    let content = self.list_item_nodes(item.block, tight=list.tight)
+    let content = match self.link_menus {
+      Some(menus) =>
+        menus.in_scope("li\{index}", () => {
+          self.list_item_nodes(item.block, tight=list.tight)
+        })
+      None => self.list_item_nodes(item.block, tight=list.tight)
+    }
+    index += 1
     let children = match item.ext_task_marker {
       None => content
       Some(marker) => {
@@ -579,7 +594,14 @@ fn MarkdownRender::table(
         let cells = cells.to_array()
         for column in 0..<table.col_count {
           let children = match cells.get(column) {
-            Some((inline, _)) => self.inline_nodes(inline)
+            Some((inline, _)) =>
+              match self.link_menus {
+                Some(menus) =>
+                  menus.in_scope("t\{index}:\{column}", () => {
+                    self.inline_nodes(inline)
+                  })
+                None => self.inline_nodes(inline)
+              }
             None => []
           }
           let align = match alignment.get(column) {
@@ -638,6 +660,9 @@ fn MarkdownRender::push_inline(
   inline : @cmark.Inline,
   linkify_urls~ : Bool,
 ) -> Unit {
+  if self.link_menus is Some(menus) {
+    menus.slot += 1
+  }
   match inline {
     Text(node) =>
       if linkify_urls {
@@ -666,48 +691,27 @@ fn MarkdownRender::push_inline(
     ExtStrikethrough(node) =>
       out.push(@html.del(self.inline_nodes(node.v.0, linkify_urls~)))
     ExtMathSpan({ v, .. }) => out.push((self.render_math)(v.tex(), v.display))
-    Autolink(node) => {
-      let url = node.v.link.v
-      // Email autolinks resolve to a safe `mailto:`; a URI autolink like
-      // <javascript:alert(1)> must pass the same unsafe-scheme filter as
-      // regular links and images, otherwise it renders as inert text.
-      if node.v.is_email {
-        out.push(link_node("mailto:" + url, [@html.text(url)]))
-      } else {
-        match self.safe_destination(url) {
-          Some(href) => out.push(link_node(href, [@html.text(url)]))
-          None => out.push(@html.text(url))
-        }
-      }
-    }
+    Autolink(node) => out.push(self.render_autolink_html(node.v))
     Link(node) => {
       if self.citation(node.v) is Some(citation) {
-        out.push(self.citation_node(citation, node.v))
+        let html = self.citation_node(citation, node.v)
+        out.push(
+          match self.link_menus {
+            Some(menus) =>
+              menus.wrap_link(self.citation_menu_target(citation), html)
+            None => html
+          },
+        )
         return
       }
       if self.footnote_reference(node.v) is Some(note) {
         out.push(note)
         return
       }
-      let title = self.link_title(node.v)
       // The label is already inside an anchor. Leaving bare-URL detection on
       // here would turn `[https://label](https://target)` into nested anchors.
       let children = self.inline_nodes(node.v.text, linkify_urls=false)
-      // The destination is authoritative Markdown data; the label is only
-      // presentation and may deliberately describe another location.
-      // `file://` is deliberately handled as an app action before cmark's
-      // unsafe-scheme filter. It never becomes a browser anchor.
-      if self.open_file is Some(open) &&
-        self.file_destination(node.v) is Some(path) {
-        out.push(
-          file_link_node(locale=self.locale, open, path, title?, children),
-        )
-      } else {
-        match self.link_destination(node.v) {
-          Some(url) => out.push(link_node(url, title?, children))
-          None => out.push(@html.span(title?, children))
-        }
-      }
+      out.push(self.render_link_html(node.v, children))
     }
     // Images keep their alt text visible; the picture itself is only loaded
     // from destinations that pass the same safety filter as links.
@@ -852,6 +856,97 @@ pub fn linkified_text_nodes(source : String) -> Array[@html.Html] {
 }
 
 ///|
+fn MarkdownRender::render_autolink_html(
+  self : MarkdownRender,
+  autolink : @cmark.InlineAutolink,
+) -> @html.Html {
+  let url = autolink.link.v
+  // Email autolinks resolve to a safe `mailto:`; a URI autolink like
+  // <javascript:alert(1)> must pass the same unsafe-scheme filter as
+  // regular links and images, otherwise it renders as inert text.
+  let href = if autolink.is_email {
+    Some("mailto:" + url)
+  } else {
+    self.safe_destination(url)
+  }
+  let target = href.map_or(@action_menu.NoTarget, @action_menu.link_target)
+  let source_title = self.link_menus.map_or(false, menus => {
+    menus.take_source_title(target)
+  })
+  let html = match href {
+    Some(href) => link_node(href, source_title~, [@html.text(url)])
+    None => @html.text(url)
+  }
+  match self.link_menus {
+    Some(menus) if !source_title => menus.wrap_link(target, html)
+    _ => html
+  }
+}
+
+///|
+fn MarkdownRender::render_link_html(
+  self : MarkdownRender,
+  link : @cmark.InlineLink,
+  children : Array[@html.Html],
+) -> @html.Html {
+  let title = self.link_title(link)
+  // The destination is authoritative Markdown data; the label is only
+  // presentation and may deliberately describe another location.
+  // `file://` is deliberately handled as an app action before cmark's
+  // unsafe-scheme filter. It never becomes a browser anchor.
+  let (target, file_path, web_url) = if self.open_file is Some(_) &&
+    self.file_destination(link) is Some(path) {
+    let target = match self.link_menus {
+      Some(menus) => menus.resolve_file_target(path)
+      None => FileLink(path, workspace_file=Some(FileReference(path).path()))
+    }
+    (target, Some(path), None)
+  } else {
+    match self.link_destination(link) {
+      Some(url) => (@action_menu.link_target(url), None, Some(url))
+      None => (@action_menu.NoTarget, None, None)
+    }
+  }
+  let source_title = self.link_menus.map_or(false, menus => {
+    menus.take_source_title(target)
+  })
+  let html = match (self.open_file, file_path, web_url) {
+    (Some(open), Some(path), _) =>
+      file_link_node(
+        locale=self.locale,
+        open,
+        path,
+        title?,
+        source_title~,
+        children,
+      )
+    (_, _, Some(url)) => link_node(url, title?, source_title~, children)
+    _ => @html.span(title?, children)
+  }
+  match self.link_menus {
+    Some(menus) if !source_title => menus.wrap_link(target, html)
+    _ => html
+  }
+}
+
+///|
+fn render_prose_part_html(
+  locale : @i18n.Locale,
+  text : String,
+  target : @action_menu.ContextTarget,
+  open : (String) -> @cmd.Cmd,
+  source_title~ : Bool = false,
+) -> @html.Html {
+  let label = [@html.text(text)]
+  match target {
+    WebLink(url) => link_node(url, source_title~, label)
+    FileLink(path, ..) =>
+      file_link_node(locale~, open, path, source_title~, label)
+    _ => @html.text(text)
+  }
+}
+
+///|
 /// Render ordinary transcript prose. URL behavior stays identical to the
 /// public URL-only renderer, while a configured file opener additionally
 /// turns location-bearing path tokens into file buttons.
@@ -862,12 +957,37 @@ fn MarkdownRender::prose_nodes(
   guard self.open_file is Some(open) else {
     return linkified_text_nodes(source)
   }
-  let out : Array[@html.Html] = []
+  prose_parts(source).map(part => {
+    let (text, raw_target) = part
+    let target = match (self.link_menus, raw_target) {
+      (Some(menus), FileLink(path, ..)) => menus.resolve_file_target(path)
+      (_, target) => target
+    }
+    let source_title = self.link_menus.map_or(false, menus => {
+      menus.take_source_title(target)
+    })
+    let html = render_prose_part_html(
+      self.locale,
+      text,
+      raw_target,
+      open,
+      source_title~,
+    )
+    match self.link_menus {
+      Some(menus) if !source_title => menus.wrap_link(target, html)
+      _ => html
+    }
+  })
+}
+
+///|
+fn prose_parts(source : String) -> Array[(String, @action_menu.ContextTarget)] {
+  let out : Array[(String, @action_menu.ContextTarget)] = []
   let mut rest = source.clamped_view()
   while bare_interactive_pattern.execute(rest) is Some(matched) {
     let before = matched.before()
     if !before.is_empty() {
-      out.push(@html.text(before.to_owned()))
+      out.push((before.to_owned(), NoTarget))
     }
     let candidate = matched.content().to_owned()
     if candidate.clamped_view() =~ re"(?i:^https?://)" {
@@ -876,12 +996,12 @@ fn MarkdownRender::prose_nodes(
       // HTTP(S) anchor when the destination has a non-empty authority. In
       // particular, a file-shaped custom scheme must stay inert text.
       if has_web_authority(url) {
-        out.push(link_node(url, [@html.text(url)]))
+        out.push((url, WebLink(url)))
       } else {
-        out.push(@html.text(url))
+        out.push((url, NoTarget))
       }
       if !suffix.is_empty() {
-        out.push(@html.text(suffix))
+        out.push((suffix, NoTarget))
       }
     } else if is_file_path(candidate) &&
       // The regex cannot use look-around, so validate both sides here. A
@@ -895,17 +1015,21 @@ fn MarkdownRender::prose_nodes(
         matched.after() =~ re"^\.(?:$|[[:space:]<>,;!?\"'(){}\[\]])"
       ) {
       out.push(
-        file_link_node(locale=self.locale, open, candidate, [
-          @html.text(candidate),
-        ]),
+        (
+          candidate,
+          FileLink(
+            candidate,
+            workspace_file=Some(FileReference(candidate).path()),
+          ),
+        ),
       )
     } else {
-      out.push(@html.text(candidate))
+      out.push((candidate, NoTarget))
     }
     rest = matched.after()
   }
   if !rest.is_empty() {
-    out.push(@html.text(rest.to_owned()))
+    out.push((rest.to_owned(), NoTarget))
   }
   out
 }
@@ -1068,9 +1192,22 @@ fn LocalImagePath::has_raster_extension(self : LocalImagePath) -> Bool {
 fn link_node(
   href : String,
   title? : String,
+  source_title~ : Bool = false,
   children : Array[@html.Html],
 ) -> @html.Html {
-  @html.a(href~, title?, target=Blank, rel="noopener noreferrer", children)
+  let attrs = if source_title {
+    Some(@html.Attrs::build().data_set("citation-source-title", ""))
+  } else {
+    None
+  }
+  @html.a(
+    href~,
+    title?,
+    target=Blank,
+    rel="noopener noreferrer",
+    attrs?,
+    children,
+  )
 }
 
 ///|
@@ -1083,8 +1220,15 @@ fn file_link_node(
   open : (String) -> @cmd.Cmd,
   path : String,
   title? : String,
+  source_title~ : Bool = false,
   children : Array[@html.Html],
 ) -> @html.Html {
+  let attrs = @html.Attrs::build()
+    .data_set("context-file", path)
+    .data_set("context-workspace-file", FileReference(path).path())
+  if source_title {
+    ignore(attrs.data_set("citation-source-title", ""))
+  }
   @html.button(
     class="file-link",
     type_="button",
@@ -1097,9 +1241,7 @@ fn file_link_node(
         Spanish => "Abrir \{path}"
       }
     }),
-    attrs=@html.Attrs::build()
-      .data_set("context-file", path)
-      .data_set("context-workspace-file", FileReference(path).path()),
+    attrs~,
     on_click=open(path),
     children,
   )

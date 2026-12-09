@@ -19,9 +19,12 @@ priv struct RenderedFootnote {
 let next_footnote_scope : Ref[Int32] = Ref(0)
 
 ///|
-fn Footnotes::new() -> Footnotes {
-  next_footnote_scope.val += 1
-  { prefix: "markdown-note-\{next_footnote_scope.val}", notes: [], }
+fn Footnotes::new(prefix? : String) -> Footnotes {
+  let prefix = prefix.unwrap_or_else(() => {
+    next_footnote_scope.val += 1
+    "markdown-note-\{next_footnote_scope.val}"
+  })
+  { prefix, notes: [], }
 }
 
 ///|
@@ -101,10 +104,16 @@ fn MarkdownRender::footnotes_node(self : MarkdownRender) -> @html.Html {
   // the complete reference graph has been discovered.
   for index = 0; index < self.footnotes.notes.length(); index = index + 1 {
     let note = self.footnotes.notes[index]
-    rendered.push((note, render.block_nodes(note.block)))
+    let body = match self.link_menus {
+      Some(menus) =>
+        menus.in_scope("fn:\{note.key}", () => render.block_nodes(note.block))
+      None => render.block_nodes(note.block)
+    }
+    rendered.push((note, body))
   }
-  let items : Array[@html.Html] = []
-  for (note, children) in rendered {
+  let items : Map[String, @html.Html] = Map([])
+  for item in rendered {
+    let (note, children) = item
     let backlinks : Array[@html.Html] = []
     for reference in 1..<=note.references {
       backlinks.push(
@@ -116,15 +125,12 @@ fn MarkdownRender::footnotes_node(self : MarkdownRender) -> @html.Html {
         ),
       )
     }
-    children.push(@html.span(backlinks))
-    items.push(
-      @html.li(
-        id=note.id,
-        attrs=@html.Attrs::build()
-          .role("doc-footnote")
-          .data_set("footnote", note.key),
-        children,
-      ),
+    items[note.key] = @html.li(
+      id=note.id,
+      attrs=@html.Attrs::build()
+        .role("doc-footnote")
+        .data_set("footnote", note.key),
+      [..children, @html.span(backlinks)],
     )
   }
   @html.section(
@@ -132,7 +138,7 @@ fn MarkdownRender::footnotes_node(self : MarkdownRender) -> @html.Html {
     attrs=@html.Attrs::build().role("doc-endnotes"),
     [
       @html.ol(
-        style=["--list-digits: \{ordered_list_digits(1, items.length())}"],
+        style=["--list-digits: \{ordered_list_digits(1, rendered.length())}"],
         items,
       ),
     ],

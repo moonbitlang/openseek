@@ -12,6 +12,7 @@ fn answer_citations(source : String) -> Array[Citation] {
     footnotes: Footnotes::new(),
     in_sources: false,
     user_preview: false,
+    link_menus: None,
   }
   ignore(render.block_nodes(doc.block))
   render.citations

@@ -647,57 +647,22 @@ fn MinimalContent::render(
   locale~ : @i18n.Locale = English,
   self : MinimalContent,
   actions : Actions,
+  body : @html.Html,
   clock_ms~ : Double = 0.0,
   content_version~ : Int32 = 0,
-  live_version~ : Int32 = 0,
-  artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
 ) -> @html.Html {
   match self {
-    Messages(parts) => {
-      // Preserve each child's identity while tool outcomes and live prose
-      // update. Grouping must not recreate an already-open disclosure.
-      // Memoize settled parts by `content_version` so 1s clock ticks only
-      // re-render the live heartbeat summary.
-      let children : Map[String, @html.Html] = Map([])
-      for part in parts {
-        let version = if part.content.has_live_process() {
-          live_version
-        } else {
-          content_version
-        }
-        children[part.identity] = @html.memo_by(
-          part,
-          part => {
-            part.content.render(
-              locale~,
-              actions,
-              clock_ms~,
-              content_version~,
-              live_version~,
-              artifact_view?,
-            )
-          },
-          by=_ => version,
-        )
-      }
-      @html.div(class="minimal-messages minimal-rows", children)
-    }
-    ContextSummary(text) =>
+    Messages(_) => body
+    ContextSummary(_) =>
       @html.details(class="minimal-context-summary", [
         self.summary_view(locale~, clock_ms~),
-        @html.div(
-          class="minimal-process-body msg-content markdown moonbit-viewer-markdown-content",
-          @markdown.markdown_nodes(locale~, text, open_file=path => {
-            (actions.open)(path)
-          }),
-        ),
+        body,
       ])
     Prose(text~, assistant~, finished~, live~, completed_at~, fork~) =>
       assistant_message_view(
-        artifact_view?,
         locale~,
         text,
-        path => (actions.open)(path),
+        body,
         assistant,
         is_danger=false,
         completed_at?,
