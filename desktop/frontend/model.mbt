@@ -1426,7 +1426,8 @@ priv struct Model {
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
-  // The iPhone shell builds Workspaces from the mounted project tree.
+  // Mobile shells with native navigation (iOS and Android) build Workspaces
+  // from the mounted project tree.
   native_sidebar : Bool
   // Whether the native window is currently focused. Conversation navigation
   // has its own `focused` channel; both facts, together with `screen`, decide

@@ -136,27 +136,30 @@ adaptive icon mask; Android 13+ also has a monochrome layer for themed icons.
 
 ## Use
 
-The app loads the shared browser entry without selecting a view. The frontend
-owns the initial page and saved sidebar preference. Sign in with GitHub to use
-Cloud conversations without connecting a computer. Login opens the system
-browser's Auth Tab (or Custom Tab fallback), reuses its GitHub session and
-returns to the app.
+The app hosts the shared MoonBit/Rabbita browser frontend inside a Jetpack
+Compose + Material 3 shell. On a signed-out launch it presents a native welcome
+screen with **Continue with email** and **Continue with GitHub**; login opens
+the system browser's Auth Tab (or Custom Tab fallback) and returns to the app.
+While the console loads, a native launch screen stays visible until the page
+renders, with Retry and Open Cloud recovery on slow or failed loads. The last
+visited Cloud or device path is restored across restarts, falling back to Cloud
+if a saved route is no longer available.
 
-For Connect, enable Remote access in the desktop app and sign in with the same
-GitHub account. Use “Choose a device”, select an online computer, then open or
-create a conversation. “Choose a device” in the sidebar returns to the device list. Offline devices
-are shown but cannot be opened. Refresh retries account/device failures.
-Packaged development desktop builds start signed out on each launch; sign in
-through Remote access before choosing that device on Android.
+Tap the top-left menu button on a Cloud chat to open the native sidebar drawer
+with recent-chat search, New chat, Import conversation, Workspaces, Skills,
+Scheduled and account settings. Long-press the menu button for conversation
+actions such as Export or opening the file panel. Choose **Workspaces** (or tap
+the menu button inside a remote chat) for the full-screen remote workspace
+browser with device filters, online/offline and protocol-compatibility status,
+expandable project threads, new-chat shortcuts and pull-to-refresh. General,
+Account and Devices settings render as native grouped Material 3 screens while
+hosted editors (such as Engine or Archived chats) and Skills keep their web
+content beneath a native top bar.
 
 The existing frontend owns streaming, approvals, stop, conversation history and
-WebSocket reconnection. A dropped connection shows one inline reconnecting
-notice, preserves the draft, and disables sending until the host returns.
-Background inventory reads do not add duplicate connection-loss toasts; host
-rejections remain visible. Android owns keyboard/system-bar insets, file selection,
-Back and WebView lifecycle. Files/editor/terminal entry buttons are hidden in this
-first conversation-focused build. Switching device reloads the page; send or
-save any draft first. No notification/background-service guarantee is provided.
+WebSocket reconnection. Android owns keyboard/system-bar insets, theme-synced
+system bars, file selection, downloads, Back and WebView lifecycle. No
+notification/background-service guarantee is provided.
 
 ## Authentication and assets
 
@@ -171,29 +174,29 @@ with S256 PKCE. Instead of a loopback port it passes the application ID as
 the user is away from it, and a frozen process cannot answer a loopback
 redirect. The code is useless without the app's verifier, and the account token
 never enters a URL. Android transfers the exchanged session into the WebView's existing account
-store and reloads the current document. It does not parse the login `return_to`
-parameter, select Chat/Work or rebuild the frontend's current URL. An interrupted process requires a fresh login attempt. WebView cookies and browser cookies stay separate.
+store and reloads the current document. An interrupted process requires a fresh login attempt. WebView cookies and browser cookies stay separate.
 
 Native ownership checks use the HTTPS origin, not an application route. The
 `/console/android/` mount identifies APK assets only; it does not determine
 whether login, Back or file selection is available. CSR route parsing and history
-belong to the frontend. After #2045 lands, verify deep-link refresh and asset
-resolution with that frontend before claiming end-to-end CSR support.
+belong to the frontend.
 
-The Android shell appends `SeekMoonAndroid/<version>` to the WebView's default
-User-Agent before loading any page. The frontend reads this app token at startup
-to hide “Download apps” in the sidebar and the signed-out Cloud home. The token
-applies to the APK bundle and downloaded Browser releases, including reloads
-and device switches; browsers keep their download links. HTML is served unchanged.
+The Android shell appends `SeekMoonAndroid/<version> SeekMoonNativeNav/1` to
+the WebView's default User-Agent before loading any page. The frontend reads
+these tokens at startup to hide “Download apps”, expose the remote device
+roster (`data-remote-roster`) and refresh hook for native Workspaces, and enable
+native composer pickers while keeping older APKs on the web sidebar. A
+document-start bridge restricted to the trusted console origin mirrors mounted
+navigation, settings and skills state to Compose over `WebViewCompat` web
+messages; if the web layout is unrecognized, the original web sidebar remains
+accessible. Cleartext, mixed content and file URL access are disabled; backup is
+disabled and inspection is debug-only.
 
-There is no native JavaScript command bridge. Cleartext, mixed content and file
-URL access are disabled; backup is disabled and inspection is debug-only.
-
-Back dispatches the frontend's cancelable `openseek-back` event on the document.
-The frontend closes its topmost open layer (a menu, dialog, the drawer, a
-management page) and cancels the event, as Escape does on a keyboard; Android
-goes back in the WebView's history only when no layer closed. The shell knows
-nothing of the frontend's layers or DOM (`desktop/frontend/dismiss/back.mbt`).
+Back closes native overlays first (Settings picker/section, Skills bar, Remote
+Workspaces, Sidebar drawer), then dispatches the frontend's cancelable
+`openseek-back` event on the document so the frontend closes its topmost open
+layer (a menu, dialog or panel), and finally navigates WebView history or moves
+the task to the background.
 
 ## Validation
 

@@ -2763,6 +2763,7 @@ fn view(
         type_="button",
         value=model.console.roster_request_generation.to_string(),
         disabled=model.console.busy || model.console.roster_sync.loading(),
+        attrs=@html.Attrs::build().data_set("native-refresh-devices", ""),
         on_click=dispatch(Console(RefreshClicked)),
         @sidebar_messages.text(model.locale, Refresh),
       ),

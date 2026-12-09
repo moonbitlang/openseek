@@ -320,8 +320,11 @@ fn ViewOption::row_contents(
 }
 
 ///|
-extern "js" fn in_iphone_shell() -> Bool =
-  #|() => globalThis.navigator?.userAgent?.includes(" SeekMoonIOS/") === true
+extern "js" fn in_native_picker_shell() -> Bool =
+  #|() => {
+  #|  const ua = globalThis.navigator?.userAgent ?? "";
+  #|  return ua.includes(" SeekMoonIOS/") || ua.includes(" SeekMoonNativeNav/");
+  #|}
 
 ///|
 extern "js" fn restore_selection(id : String, value : String) -> Unit =
@@ -412,7 +415,7 @@ fn Control::selection(self : Control) -> (String, Int32, Int32) {
 ///|
 pub fn Control::open_picker(self : Control) -> @cmd.Cmd {
   guard !self.disabled &&
-    !(self.presentation is Composer(_, _) && in_iphone_shell()) else {
+    !(self.presentation is Composer(_, _) && in_native_picker_shell()) else {
     return @cmd.none
   }
   let (_, index, count) = self.selection()
@@ -432,7 +435,7 @@ fn Control::open_at(self : Control, index : Int32) -> @cmd.Cmd {
 ///|
 pub fn Control::render(self : Control) -> @html.Html {
   let (selected_label, selected_index, option_count) = self.selection()
-  if self.presentation is Composer(_, _) && in_iphone_shell() {
+  if self.presentation is Composer(_, _) && in_native_picker_shell() {
     return self.iphone_picker(selected_label)
   }
   let children : Array[@html.Html] = [

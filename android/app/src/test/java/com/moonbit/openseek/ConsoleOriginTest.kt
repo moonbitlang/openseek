@@ -44,4 +44,17 @@ class ConsoleOriginTest {
             assertFalse(url, ConsoleOrigin.contains(url))
         }
     }
+
+    @Test fun restorableUrlStripsQueryAndFragmentForConsolePagesOnly() {
+        assertEquals(
+            "${ConsoleOrigin.ORIGIN}/cloud/session/s1",
+            ConsoleOrigin.restorableUrl("${ConsoleOrigin.ORIGIN}/cloud/session/s1?foo=bar#top"),
+        )
+        assertEquals(
+            "${ConsoleOrigin.ORIGIN}/device/dev-1/chat",
+            ConsoleOrigin.restorableUrl("${ConsoleOrigin.ORIGIN}/device/dev-1/chat?x=1"),
+        )
+        assertNull(ConsoleOrigin.restorableUrl("${ConsoleOrigin.ORIGIN}/console/android/index.html"))
+        assertNull(ConsoleOrigin.restorableUrl("https://evil.example/cloud"))
+    }
 }

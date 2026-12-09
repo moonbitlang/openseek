@@ -1,0 +1,100 @@
+package com.moonbit.openseek
+
+import android.content.Context
+import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * Installs the mobile stylesheet and DOM observer bridge into the trusted
+ * console origin, forwarding structured events to the native Compose shell.
+ */
+internal class ConsoleBridge(
+    private val context: Context,
+    private val webView: WebView,
+    private val onEvent: (ConsoleBridgeEvent) -> Unit,
+) {
+    private val pendingRefreshes = mutableMapOf<String, () -> Unit>()
+
+    fun install(): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        val css = context.resources.openRawResource(R.raw.console_mobile).bufferedReader().use { it.readText() }
+        val js = context.resources.openRawResource(R.raw.console_bridge).bufferedReader().use { it.readText() }
+        val options = JSONObject().put("style", css).toString()
+        val script = "$js($options);"
+        val origins = setOf(ConsoleOrigin.ORIGIN)
+        WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+        WebViewCompat.addWebMessageListener(webView, CHANNEL, origins) { _, message, _, isMainFrame, _ ->
+            if (!isMainFrame) return@addWebMessageListener
+            val raw = message.data ?: return@addWebMessageListener
+            val event = ConsoleBridgeParser.parse(raw) ?: return@addWebMessageListener
+            if (event is ConsoleBridgeEvent.RefreshDone) {
+                pendingRefreshes.remove(event.token)?.invoke()
+            } else {
+                onEvent(event)
+            }
+        }
+        return true
+    }
+
+    fun performNavAction(action: String, id: String? = null, onResult: ((Boolean) -> Unit)? = null) {
+        if (!ConsoleOrigin.contains(webView.url)) {
+            onResult?.invoke(false)
+            return
+        }
+        val script = "Boolean(window.__openseekNavAction?.(${JSONObject.quote(action)}, ${JSONObject.quote(id ?: "")}))"
+        webView.evaluateJavascript(script) { raw ->
+            onResult?.invoke(raw == "true")
+        }
+    }
+
+    fun refreshWorkspaces(onDone: () -> Unit) {
+        if (!ConsoleOrigin.contains(webView.url)) {
+            onDone()
+            return
+        }
+        val token = UUID.randomUUID().toString()
+        pendingRefreshes[token] = onDone
+        webView.evaluateJavascript("window.__openseekRefreshWorkspaces?.(${JSONObject.quote(token)})", null)
+    }
+
+    fun openSettingsOverview() {
+        if (!ConsoleOrigin.contains(webView.url)) return
+        webView.evaluateJavascript("window.__openseekSettingsOverview?.()", null)
+    }
+
+    fun performSettingsAction(id: String) {
+        if (!ConsoleOrigin.contains(webView.url)) return
+        webView.evaluateJavascript("window.__openseekSettingsAction?.(${JSONObject.quote(id)})", null)
+    }
+
+    fun performSkillsAction(id: String) {
+        if (!ConsoleOrigin.contains(webView.url)) return
+        webView.evaluateJavascript("window.__openseekSkillsAction?.(${JSONObject.quote(id)})", null)
+    }
+
+    fun dispatchWebBack(onHandled: (Boolean) -> Unit) {
+        if (!ConsoleOrigin.contains(webView.url)) {
+            onHandled(false)
+            return
+        }
+        webView.evaluateJavascript(BACK_SCRIPT) { handled ->
+            onHandled(handled == "true")
+        }
+    }
+
+    fun clearPendingRefreshes() {
+        val callbacks = pendingRefreshes.values.toList()
+        pendingRefreshes.clear()
+        callbacks.forEach { it() }
+    }
+
+    private companion object {
+        const val CHANNEL = "openseekAndroidNav"
+        const val BACK_SCRIPT =
+            "!document.dispatchEvent(new Event('openseek-back', { cancelable: true }))"
+    }
+}
