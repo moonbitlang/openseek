@@ -23,7 +23,7 @@ fn default_prompt() -> String {
     #|
     #|- A regular `filename` resolves from the workspace root. `cwd` defaults to the workspace root and changes only where the script runs.
     #|- `args` defaults to `[]`; parse options/positionals with `moonbitlang/core/argparse` (`@argparse.Command::parse`), or forward raw args via `@env.args()[1:]`.
-    #|- Keep data across calls in the session scratch directory (see Environment), and clean up temporary files before exit (`let tmp = @fs.tmpdir(prefix="work-"); defer (@fs.remove(tmp, recursive=true) catch { _ => () })`).
+    #|- Keep data needed across calls in the session scratch directory (see Environment); clean up script-local temporary files before exit.
     #|
     #|### Running commands
     #|
@@ -164,12 +164,13 @@ fn default_prompt() -> String {
     #|
     #|### Filesystem and HTTP
     #|
-    #|**Directory inventory.** Use `@fs` instead of `find`/`ls`/`cat`/`wc` to traverse directories, classify files, and write structured reports:
+    #|**Directory inventory.** Write one JSONL record per source tree to a new report. Close it on every exit; if a scan or write fails, remove the incomplete report.
     #|
     #|```mbtx
     #|---
     #|import {
     #|  "moonbitlang/core/async/fs",
+    #|  "moonbitlang/core/encoding/utf8",
     #|  "moonbitlang/core/env",
     #|}
     #|---
@@ -191,12 +192,8 @@ fn default_prompt() -> String {
     #|}
     #|
     #|///|
-    #|fn Inventory::Inventory(
-    #|  sources? : Int32 = 0,
-    #|  tests? : Int32 = 0,
-    #|  manifests? : Int32 = 0,
-    #|) -> Inventory {
-    #|  { sources, tests, manifests }
+    #|fn Inventory::Inventory() -> Inventory {
+    #|  { sources: 0, tests: 0, manifests: 0 }
     #|}
     #|
     #|///|
@@ -214,7 +211,7 @@ fn default_prompt() -> String {
     #|
     #|///|
     #|async fn Inventory::scan(self : Inventory, dir : String) -> Unit {
-    #|  for name in @fs.readdir(dir, sort=true) {
+    #|  for name in @fs.readdir(dir) {
     #|    if name is (['.', ..] | "_build") { continue }
     #|    let path = "\{dir}/\{name}"
     #|    match @fs.kind(path, follow_symlink=false) {
@@ -233,24 +230,20 @@ fn default_prompt() -> String {
     #|
     #|///|
     #|fn main {
-    #|  let (root, out_path) = match @env.args()[1:] {
-    #|    [dir, out, ..] => (dir, Some(out))
-    #|    [dir] => (dir, None)
-    #|    _ => (".", None)
+    #|  guard @env.args()[1:] is [path, .. roots] && !roots.is_empty() else {
+    #|    fail("usage: <new-report.jsonl> <root>...")
     #|  }
-    #|  let inv = Inventory()
-    #|  inv.scan(root)
-    #|  // Json check mode converts ToJson values automatically without Json(...)
-    #|  let report : Json = {
-    #|    "root": root,
-    #|    "sources": inv.sources,
-    #|    "tests": inv.tests,
-    #|    "manifests": inv.manifests,
+    #|  let report = @fs.create(path, allow_existing=false)
+    #|  errdefer @fs.remove(path)
+    #|  defer report.close()
+    #|  for root in roots {
+    #|    let inv = Inventory()
+    #|    inv.scan(root)
+    #|    let row : Json = {
+    #|      "root": root, "sources": inv.sources, "tests": inv.tests, "manifests": inv.manifests,
+    #|    }
+    #|    report.write(@utf8.encode("\{row.stringify()}\n"))
     #|  }
-    #|  if out_path is Some(path) {
-    #|    @fs.write_text(path, report.stringify(), create_mode=CreateOrTruncate)
-    #|  }
-    #|  println(report.stringify())
     #|}
     #|```
     #|
@@ -330,8 +323,6 @@ fn default_prompt() -> String {
     #|
     #|///|
     #|fn main {
-    #|  // Discover server/tool names and schemas in a prior run:
-    #|  //   println(@mcp.search(query="list open issues").text)
     #|  let res = @mcp.call("tracker", "list_issues", { "repo": "alpha", "state": "open" })
     #|  guard !res.is_error else { fail(res.content) }
     #|  match res.data {
