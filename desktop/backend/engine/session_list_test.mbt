@@ -361,7 +361,9 @@ async fn verify_engine_body_search() -> Unit {
     system_prompt="",
   ).append(User(UserMessage(Content([Text("Nothing relevant here")]))))
   store.create(title_only)
-  store.set_title(SessionId("title-only"), "Ceramic gasket title only")
+  assert_true(
+    store.set_title(SessionId("title-only"), "Ceramic gasket title only"),
+  )
   let moonx = @moonbit.MoonxProvider(
     engine="unused",
     runtime_dir=None,
