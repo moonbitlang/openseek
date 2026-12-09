@@ -24,19 +24,31 @@ pub async fn read_file_index(token : String, session : String) -> Array[String] 
 }
 
 ///|
-/// Read the immediate children of a session's workspace-relative directory.
+pub(all) struct DirectoryListing {
+  entries : Array[@protocol.DirEntry]
+  directories : Map[String, Array[@protocol.DirEntry]]
+}
+
+///|
+/// Read three levels of the session tree, grouped by workspace-relative directory.
 pub async fn read_directory(
   token : String,
   session : String,
   path : String,
-) -> @protocol.ReadDirReply {
+) -> DirectoryListing {
   let json = request(
     cloud_origin,
-    "/v1/sessions/\{@uri.encode_component(session)}/files?path=\{@uri.encode_component(path)}",
+    "/v1/sessions/\{@uri.encode_component(session)}/files?path=\{@uri.encode_component(path)}&depth=3",
     Get,
     token~,
   )
-  @json.from_json(json) catch {
+  guard json is { "entries": entries, "directories": directories, .. } else {
+    raise RequestError(Malformed)
+  }
+  {
+    entries: @json.from_json(entries),
+    directories: @json.from_json(directories),
+  } catch {
     _ => raise RequestError(Malformed)
   }
 }

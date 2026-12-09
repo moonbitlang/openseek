@@ -1585,6 +1585,13 @@ fn State::watch_selection(self : State, ctx : Ctx) -> WatchSelection? {
   }
   let directories = if ctx.panel_open {
     let directories = [@pathx.Relative::root()]
+    if ctx.owner is @interop.Cloud(..) {
+      for directory, _ in self.children {
+        if !directory.is_root() {
+          directories.push(directory)
+        }
+      }
+    }
     for directory in self.expanded {
       if !directories.contains(directory) {
         directories.push(directory)
@@ -2526,6 +2533,7 @@ pub fn sync(
       pending_cmd,
       read_directory(
         dispatch,
+        cached=state.children,
         cloud?=ctx.cloud_files,
         ctx.owner,
         ctx.request_epoch,
@@ -3568,6 +3576,7 @@ fn update_inner(
           (
             read_directory(
               dispatch,
+              cached=state.children,
               cloud?=ctx.cloud_files,
               ctx.owner,
               ctx.request_epoch,
@@ -3613,6 +3622,7 @@ fn update_inner(
         (
           read_directory(
             dispatch,
+            cached=state.children,
             cloud?=ctx.cloud_files,
             ctx.owner,
             ctx.request_epoch,
@@ -3676,6 +3686,7 @@ fn update_inner(
         if retry {
           read_directory(
             dispatch,
+            cached=state.children,
             owner,
             epoch,
             path,
@@ -3696,26 +3707,68 @@ fn update_inner(
         },
       )
     }
-    DirLoaded(owner~, epoch~, path~, entries~) =>
+    DirLoaded(owner~, epoch~, path~, entries~, prefetched~) =>
       // Drop a reply whose conversation is no longer the panel's.
       if state.owner != Some(owner) || state.request_epoch != epoch {
         (@cmd.none, state)
       } else {
         let children = state.children.copy()
-        children[path] = entries
         let removed_directory_reads = state.removed_directory_reads.copy()
-        for pending in state.loading {
-          if directory_listing_excludes(path, entries, pending) &&
-            !removed_directory_reads.contains(pending) {
-            removed_directory_reads[pending] = DiscardReply
-          }
-        }
         let directory_errors = state.directory_errors.copy()
-        for failed, _ in state.directory_errors {
-          // A successful parent listing also confirms deleted/renamed child
-          // directories, whose old paths can no longer be retried.
-          if failed == path || directory_listing_excludes(path, entries, failed) {
-            directory_errors.remove(failed)
+        let listings = [(path, entries, 3)]
+        while listings.pop() is Some((parent, rows, depth)) {
+          // Parent reads can overlap a newer direct read of a descendant.
+          for row in rows {
+            if row.is_dir &&
+              prefetched.get(row.path) is Some((previous, nested)) &&
+              previous == state.children.get(row.path) &&
+              !state.loading.contains(row.path) &&
+              !removed_directory_reads.contains(row.path) {
+              listings.push((row.path, nested, depth - 1))
+            }
+          }
+          if owner is @interop.Cloud(..) && children.get(parent) is Some(old) {
+            let retained = Set::from_iter(
+              rows
+              .iter()
+              .filter_map(row => {
+                if row.is_dir && (depth == 1 || prefetched.contains(row.path)) {
+                  Some(row.path)
+                } else {
+                  None
+                }
+              }),
+            )
+            let removed = old.filter_map(row => {
+              if row.is_dir && !retained.contains(row.path) {
+                Some(row.path)
+              } else {
+                None
+              }
+            })
+            while removed.pop() is Some(directory) {
+              if children.get(directory) is Some(nested) {
+                children.remove(directory)
+                for row in nested {
+                  if row.is_dir {
+                    removed.push(row.path)
+                  }
+                }
+              }
+            }
+          }
+          children[parent] = rows
+          for pending in state.loading {
+            if directory_listing_excludes(parent, rows, pending) &&
+              !removed_directory_reads.contains(pending) {
+              removed_directory_reads[pending] = DiscardReply
+            }
+          }
+          for failed, _ in state.directory_errors {
+            if failed == parent ||
+              directory_listing_excludes(parent, rows, failed) {
+              directory_errors.remove(failed)
+            }
           }
         }
         let breadcrumb_cmd = if state.highlighted is Some(highlighted) &&
@@ -4705,6 +4758,7 @@ fn update_inner(
               if !relist.contains(directory) &&
                 state.children.contains(directory) &&
                 (
+                  ctx.owner is @interop.Cloud(..) ||
                   directory.is_root() ||
                   state.expanded.contains(directory) ||
                   (
@@ -4805,11 +4859,24 @@ fn update_inner(
           cmds.push(recheck)
         }
         let loading = state.loading.copy()
-        for directory in relist {
+        let requests = if ctx.owner is @interop.Cloud(..) && changes is None {
+          // Reconcile every cached subtree when the event stream attaches.
+          // Each listing also covers its next two directories.
+          for directory, _ in state.children {
+            if !state.loading.contains(directory) {
+              relist.push(directory)
+            }
+          }
+          cloud_directory_roots(relist)
+        } else {
+          relist
+        }
+        for directory in requests {
           loading.push(directory)
           cmds.push(
             read_directory(
               dispatch,
+              cached=state.children,
               cloud?=ctx.cloud_files,
               ctx.owner,
               state.request_epoch,
@@ -6476,7 +6543,13 @@ test "FileLoaded settles content into its document, active or not" {
   assert_true(old_read == epoch_state)
   let (_, old_listing) = update(
     emit,
-    DirLoaded(owner=test_ctx().owner, epoch=1, path=@pathx.Relative::root(), entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=test_ctx().owner,
+      epoch=1,
+      path=@pathx.Relative::root(),
+      entries=[],
+    ),
     epoch_state,
     ctx,
   )
