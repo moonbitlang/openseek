@@ -390,13 +390,12 @@ fn Model::work_sidebar_projects(
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let projects : Array[WorkSidebarProject] = []
   for ws in dev.workspaces {
-    let path = ws.uri
-    if dev.is_chat_workspace(path) {
+    if dev.is_chat_workspace(ws.uri) {
       continue
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
-    self.push_group_component_inputs(stamped, dev, path, listed~, archived~)
-    let activation = if dev.active_project == Some(path) &&
+    self.push_group_component_inputs(stamped, dev, ws.uri, listed~, archived~)
+    let activation = if dev.active_project == Some(ws.uri) &&
       chat_activation is Some(_) {
       chat_activation
     } else {
@@ -411,15 +410,15 @@ fn Model::work_sidebar_projects(
       .map(host => host.name)
     }
     projects.push({
-      workspace: path,
+      workspace: ws.uri,
       conversations: stamped,
       row: {
-        id: @project.Id(source="openseek.projects", channel~, root=path.path),
+        id: @project.Id(source="openseek.projects", channel~, root=ws.uri.path),
         title: match host_name {
-          None => path.path
-          Some(name) => name + " · " + path.path
+          None => ws.uri.path
+          Some(name) => name + " · " + ws.uri.path
         },
-        label: @resource.label(path),
+        label: @resource.label(ws.uri),
         host: if dev.channel == Local {
           None
         } else {

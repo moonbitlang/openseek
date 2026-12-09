@@ -145,8 +145,7 @@ fn Model::transcript_projects(
   guard self.focused_device() is Some(dev) else { return [] }
   [
     for ws in dev.workspaces if !dev.is_chat_workspace(ws.uri) => {
-      let root = ws.uri
-      { root, label: @resource.label(root), }
+      { root: ws.uri, label: @resource.label(ws.uri), }
     }
   ]
 }
