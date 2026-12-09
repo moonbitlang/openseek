@@ -510,7 +510,7 @@ pub fn component(
           [
             actions.mode_option(input, ChatMode, ModeChat, @icons.icon_cloud),
             if input.work_available {
-              actions.mode_option(input, WorkMode, ModeWork, @icons.icon_vm)
+              actions.mode_option(input, WorkMode, ModeWork, @icons.icon_laptop)
             } else {
               @html.nothing
             },

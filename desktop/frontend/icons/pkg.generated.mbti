@@ -112,6 +112,8 @@ pub fn icon_indent() -> @html.Html
 
 pub fn icon_key() -> @html.Html
 
+pub fn icon_laptop() -> @html.Html
+
 pub fn icon_layout() -> @html.Html
 
 pub fn icon_layout_sidebar_left() -> @html.Html

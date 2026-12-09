@@ -548,10 +548,44 @@ pub fn icon_question() -> @html.Html {
 }
 
 ///|
-/// The cloud codicon, from vscode-codicons/src/icons/cloud.svg.
+/// Outline three-lobe cloud glyph for the Cloud sidebar mode (Tabler Icons, MIT).
 pub fn icon_cloud() -> @html.Html {
-  codicon(
-    "M8 4a3 3 0 0 0-3 3a.5.5 0 0 1-.5.5h-.25a2.25 2.25 0 0 0 0 4.5h7.5a2.25 2.25 0 0 0 0-4.5h-.25A.5.5 0 0 1 11 7a3 3 0 0 0-3-3M4.03 6.507a4 4 0 0 1 7.94 0A3.25 3.25 0 0 1 11.75 13h-7.5a3.25 3.25 0 0 1-.22-6.493",
+  @svg.svg(
+    width=16,
+    height=16,
+    view_box="0 0 24 24",
+    attrs=@svg.Attrs::build()
+      .fill("none")
+      .stroke("currentColor")
+      .stroke_width("1.8")
+      .stroke_linecap("round")
+      .stroke_linejoin("round"),
+    [
+      @svg.path(
+        d="M6.657 18c-2.572 0-4.657-2.007-4.657-4.483 0-2.475 2.085-4.482 4.657-4.482.393-1.762 1.794-3.2 3.675-3.773 1.88-.572 3.956-.193 5.444 1 1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486 0 1.927-1.551 3.483-3.465 3.483H6.657Z",
+      ),
+    ],
+  )
+}
+
+///|
+/// Outline laptop glyph for the Desktop sidebar mode (Lucide, ISC).
+pub fn icon_laptop() -> @html.Html {
+  @svg.svg(
+    width=16,
+    height=16,
+    view_box="0 0 24 24",
+    attrs=@svg.Attrs::build()
+      .fill("none")
+      .stroke("currentColor")
+      .stroke_width("1.8")
+      .stroke_linecap("round")
+      .stroke_linejoin("round"),
+    [
+      @svg.path(
+        d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16",
+      ),
+    ],
   )
 }
 
