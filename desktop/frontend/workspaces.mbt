@@ -192,7 +192,7 @@ test "a project new chat rotates into that project" {
     }),
     chosen,
   )
-  assert_eq(rotated.active().workspace, Project(root=workspace))
+  assert_eq(rotated.active().checkout_location, Project(root=workspace))
   inspect(rotated.active_session, content="desktop-ws")
   assert_eq(rotated.dev().active_project, Some(workspace))
 }
@@ -275,7 +275,7 @@ test "a rotation lands in the device's active project" {
     }),
   )
   assert_eq(
-    next.active().workspace,
+    next.active().checkout_location,
     Project(root=@interop.ChannelId::Local.test_project()),
   )
 }
@@ -288,7 +288,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=gone),
+      checkout_location: Project(root=gone),
     })
     .with_dev(dev => {
       ..dev,
@@ -328,7 +328,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   inspect(next.dev().sessions_request_generation, content="1")
   inspect(next.dev().sessions.length(), content="1")
   inspect(next.active_session, content="desktop-kept")
-  assert_eq(next.active().workspace, Project(root=kept_workspace))
+  assert_eq(next.active().checkout_location, Project(root=kept_workspace))
   assert_true(next.active().sync is Reloading(..))
   assert_true(next.find_conversation(Local, "desktop-test") is None)
   assert_eq(next.dev().active_project, Some(kept_workspace))
@@ -350,7 +350,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let attached = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=kept_workspace),
+      checkout_location: Project(root=kept_workspace),
     })
     .with_dev(dev => { ..dev, active_project: Some(kept_workspace), })
   let (_, kept) = update_dev(
@@ -364,7 +364,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     attached,
   )
   inspect(kept.dev().sessions_request_generation, content="1")
-  assert_eq(kept.active().workspace, Project(root=kept_workspace))
+  assert_eq(kept.active().checkout_location, Project(root=kept_workspace))
   assert_eq(kept.dev().active_project, Some(kept_workspace))
 }
 
@@ -379,12 +379,12 @@ test "detaching the active workspace preserves a fallback worktree" {
       "desktop-worktree",
       @interop.ChannelId::Local.test_project(),
     ),
-    workspace: Worktree(project=kept_project, name="wt"),
+    checkout_location: Worktree(project=kept_project, name="wt"),
   }
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=gone),
+      checkout_location: Project(root=gone),
     })
     .replace_conversation(fallback)
     .with_dev(dev => {
@@ -418,7 +418,10 @@ test "detaching the active workspace preserves a fallback worktree" {
     model,
   )
   assert_eq(next.active_session, fallback.session_id)
-  assert_eq(next.active().workspace, Worktree(project=kept_project, name="wt"))
+  assert_eq(
+    next.active().checkout_location,
+    Worktree(project=kept_project, name="wt"),
+  )
   assert_eq(next.dev().active_project, Some(kept_project))
 }
 
@@ -429,7 +432,7 @@ test "detaching the last workspace leaves the app on onboarding" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=gone),
+      checkout_location: Project(root=gone),
     })
     .with_dev(dev => {
       ..dev,
@@ -499,7 +502,7 @@ test "detaching the last workspace leaves the app on onboarding" {
     attached,
   )
   inspect(opened.active_session, content="desktop-attached")
-  assert_eq(opened.active().workspace, Project(root=project))
+  assert_eq(opened.active().checkout_location, Project(root=project))
 }
 
 ///|
@@ -628,7 +631,7 @@ test "opening a stored session joins its project and loaded worktree" {
     ),
     opening,
   )
-  assert_eq(loaded.active().workspace, Project(root=workspace))
+  assert_eq(loaded.active().checkout_location, Project(root=workspace))
   let bound = model.with_dev(dev => {
     dev.with_worktrees(
       workspace,
@@ -644,7 +647,10 @@ test "opening a stored session joins its project and loaded worktree" {
   guard worktree_opening.find_conversation(Local, "desktop-w") is Some(pending) else {
     fail("expected the stored worktree conversation to be created")
   }
-  assert_eq(pending.workspace, Worktree(project=workspace, name="feature"))
+  assert_eq(
+    pending.checkout_location,
+    Worktree(project=workspace, name="feature"),
+  )
   assert_eq(worktree_opening.dev().active_project, Some(workspace))
   assert_true(
     worktree_opening.loading_conversation
@@ -1185,7 +1191,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=gone),
+      checkout_location: Project(root=gone),
     })
     .with_dev(dev => { ..dev, projects: [gone], active_project: Some(gone), })
   let (_, opened) = update(

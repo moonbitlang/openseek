@@ -748,7 +748,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   })
   let model = model.replace_conversation({
     ..model.find_conversation(channel, "desktop-test").unwrap(),
-    workspace: Project(root=managed),
+    checkout_location: Project(root=managed),
   })
   let model = {
     ..model.activate(channel, "desktop-test", managed),

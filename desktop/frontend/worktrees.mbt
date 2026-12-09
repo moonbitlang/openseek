@@ -240,7 +240,7 @@ fn start_in_new_worktree(
 /// here exactly as it does on that first prompt.
 fn Conversation::goal_creates_worktree(self : Conversation) -> @common.Uri? {
   guard self.wants_fresh_worktree() else { return None }
-  match self.workspace {
+  match self.checkout_location {
     Project(root~) => Some(root)
     Worktree(..) => None
   }
@@ -584,16 +584,16 @@ fn DeviceState::worktree_row(
 }
 
 ///|
-/// Reconcile one durable session's conversation workspace with this device's
+/// Reconcile one durable session's stored checkout location with this device's
 /// current project/worktree registry. Before a project's rows load, retain an
 /// already-known local Worktree binding; once rows are present, their session
 /// mapping is authoritative and an absent row means Project.
-fn DeviceState::conversation_workspace(
+fn DeviceState::conversation_checkout_location(
   self : DeviceState,
   project : @common.Uri,
   session : String,
-  current : Workspace,
-) -> Workspace {
+  current : CheckoutLocation,
+) -> CheckoutLocation {
   for group in self.worktrees {
     guard group.project == project else { continue }
     for row in group.rows {
@@ -621,15 +621,15 @@ fn worktree_name_for(
 }
 
 ///|
-/// Resolve every directory fact for a conversation from its durable workspace
-/// and the owning host's current registry. `None` means the registry or bridge
-/// has not supplied enough information yet; callers must park path-based work
-/// instead of falling back to the project's main checkout.
+/// Resolve every directory fact for a conversation from its stored checkout
+/// location and the owning host's current registry. `None` means the registry
+/// or bridge has not supplied enough information yet; callers must park
+/// path-based work instead of falling back to the project's main checkout.
 fn Model::conversation_placement(
   self : Model,
   conv : Conversation,
 ) -> @interop.CheckoutPlacement? {
-  match conv.workspace {
+  match conv.checkout_location {
     Project(root~) => {
       guard self.device_state(conv.device) is Some(dev) &&
         dev.worktrees.any(group => group.project == root) else {
@@ -701,7 +701,7 @@ fn DeviceState::worktree_generation(
 /// re-enter the chain, never silently fall back to the workspace root.
 fn Conversation::wants_fresh_worktree(self : Conversation) -> Bool {
   self.worktree_mode &&
-  self.workspace is Project(..) &&
+  self.checkout_location is Project(..) &&
   self.messages.is_empty()
 }
 
@@ -723,7 +723,7 @@ fn Model::can_choose_launch_mode(self : Model, conv : Conversation) -> Bool {
     dev.is_chat_workspace(conv.project()) {
     return false
   }
-  guard conv.workspace is Project(root~) &&
+  guard conv.checkout_location is Project(root~) &&
     conv.messages.is_empty() &&
     conv.run is NoRun(..) &&
     conv.controls.pending is None &&
@@ -757,7 +757,7 @@ fn Model::worktree_control(
     dev.is_chat_workspace(conv.project()) {
     return None
   }
-  let choice = match conv.workspace {
+  let choice = match conv.checkout_location {
     Worktree(name~, ..) => @composer.BoundWorktree(name)
     Project(_) if conv.worktree_mode => @composer.FreshWorktree
     Project(_) => @composer.LocalCheckout
@@ -822,7 +822,7 @@ test "the launch mode toggles only before the conversation begins" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let model = test_model().replace_conversation({
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
   })
   let toggle = fn(m : Model) {
     update(
@@ -847,7 +847,7 @@ test "the launch mode toggles only before the conversation begins" {
   // A begun conversation keeps its environment; the toggle is inert.
   let begun = test_model().replace_conversation({
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
     messages: [
       { kind: User(content=Content([Text("hi")])), ts: None, sequence: None, },
     ],
@@ -857,7 +857,7 @@ test "the launch mode toggles only before the conversation begins" {
   // A conversation already bound to a worktree has nothing left to choose.
   let bound = test_model().replace_conversation({
     ..test_conversation(),
-    workspace: Worktree(project=workspace, name="wt"),
+    checkout_location: Worktree(project=workspace, name="wt"),
   })
   let (_, still_bound) = toggle(bound)
   assert_false(still_bound.active().worktree_mode)
@@ -877,7 +877,7 @@ test "new conversations inherit only their workspace's launch default" {
     SessionRotated({ channel: Local, session: "preferred-chat", }),
     preferred_model,
   )
-  assert_eq(inherited.active().workspace, Project(root=preferred))
+  assert_eq(inherited.active().checkout_location, Project(root=preferred))
   assert_true(inherited.active().worktree_mode)
   let other_model = preferred_model.with_dev(dev => {
     ..dev,
@@ -888,7 +888,7 @@ test "new conversations inherit only their workspace's launch default" {
     SessionRotated({ channel: Local, session: "other-chat", }),
     other_model,
   )
-  assert_eq(other_chat.active().workspace, Project(root=other))
+  assert_eq(other_chat.active().checkout_location, Project(root=other))
   assert_false(other_chat.active().worktree_mode)
   // The mirror is per device state: the same path on a device this page
   // does not hold answers the safe Local default.
@@ -909,7 +909,7 @@ test "a repeated rotation keeps an existing conversation's launch choice" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let existing = {
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
     worktree_mode: false,
   }
   let model = test_model()
@@ -933,7 +933,7 @@ test "the launch mode stops being a choice once a placement is in flight" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let composing : Conversation = {
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
     worktree_mode: true,
   }
   // `worktree.create` is out. The chain read the mode when it was sent and
@@ -995,7 +995,7 @@ test "a worktree the registry says is bound closes the choice" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let composing : Conversation = {
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
     worktree_mode: true,
   }
   // A create whose reply was lost leaves the local binding empty while the
@@ -1048,7 +1048,7 @@ test "worktree created binds the composing conversation" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=workspace),
+      checkout_location: Project(root=workspace),
       worktree_mode: true,
     })
     .with_dev(dev => dev.with_workspace_settings(workspace, true, generation=1))
@@ -1080,7 +1080,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   let bound = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Worktree(project=workspace, name="wt"),
+      checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
       ..dev,
@@ -1216,9 +1216,13 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   // retained registry row still keeps its terminal group away from main.
   let resumed = gone.replace_conversation({
     ..gone.active(),
-    workspace: gone
+    checkout_location: gone
     .dev()
-    .conversation_workspace(workspace, "desktop-test", Project(root=workspace)),
+    .conversation_checkout_location(
+      workspace,
+      "desktop-test",
+      Project(root=workspace),
+    ),
   })
   assert_true(
     terminal_ctx(resumed).placement
@@ -1295,7 +1299,7 @@ test "a restored workspace conversation waits for placement before using root" {
     // `session.list` reconstructs durable conversations as Project until the
     // corresponding registry identifies a worktree binding.
     ,
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
   })
   assert_true(unresolved.conversation_placement(unresolved.active()) is None)
   assert_true(terminal_ctx(unresolved).placement is None)
@@ -1338,7 +1342,7 @@ test "a worktree mode submit opens the run like any other" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=workspace),
+      checkout_location: Project(root=workspace),
       worktree_mode: true,
       task: "go",
     })
@@ -1396,7 +1400,7 @@ test "a worktree list failure stays unresolved and ignores stale errors" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let unresolved = test_model().replace_conversation({
     ..test_conversation(),
-    workspace: Project(root=workspace),
+    checkout_location: Project(root=workspace),
   })
   let (_, failed) = update_dev(
     dispatch,
@@ -1491,7 +1495,7 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   let placed = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Worktree(project=workspace, name="wt"),
+      checkout_location: Worktree(project=workspace, name="wt"),
       branch: Some("openseek/wt"),
     })
     .with_dev(dev => {
@@ -1518,7 +1522,7 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   // now — exactly what the host's registry prune did to the mapping — and
   // every placement derived from the dead checkout (the file root and the
   // composer's branch chip) went with it.
-  assert_true(changed.active().workspace is Project(_))
+  assert_true(changed.active().checkout_location is Project(_))
   assert_true(changed.active().branch is None)
   assert_eq(changed.conversation_root(changed.active()), Some(workspace))
   // A root arrived under the open palette, so the post-message reconciliation
@@ -1546,7 +1550,7 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Project(root=workspace),
+      checkout_location: Project(root=workspace),
       worktree_mode: true,
       task: "go",
     })
@@ -1615,7 +1619,7 @@ test "a remote removal closes this client's discard dialog" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Worktree(project=workspace, name="wt"),
+      checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
       ..dev,
@@ -1646,7 +1650,7 @@ test "a remote removal closes this client's discard dialog" {
     unrelated,
   )
   assert_true(swept.archive_confirm is None)
-  assert_true(swept.active().workspace is Project(_))
+  assert_true(swept.active().checkout_location is Project(_))
 }
 
 ///|
@@ -1662,7 +1666,7 @@ test "every conversation bound to a shared worktree is placed in it" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Worktree(project=workspace, name="wt"),
+      checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
       ..dev,
@@ -1681,7 +1685,7 @@ test "every conversation bound to a shared worktree is placed in it" {
     WorktreesChanged([{ ..shared, sessions: ["desktop-else"], }], workspace~),
     model,
   )
-  assert_true(left.active().workspace is Project(_))
+  assert_true(left.active().checkout_location is Project(_))
   assert_true(
     worktree_name_for(left.dev(), workspace, "desktop-else") is Some("wt"),
   )
@@ -1694,7 +1698,7 @@ test "a removed worktree's probes cannot repopulate the composer" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      workspace: Worktree(project=workspace, name="wt"),
+      checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
       ..dev,
@@ -1726,7 +1730,7 @@ test "a removed worktree's probes cannot repopulate the composer" {
     WorktreesChanged([], workspace~),
     described,
   )
-  assert_true(swept.active().workspace is Project(_))
+  assert_true(swept.active().checkout_location is Project(_))
   assert_true(swept.active().branch is None)
   assert_true(swept.active().pull_request is None)
   // Their answers arrive afterwards, describing a directory that is gone. A
@@ -1754,7 +1758,7 @@ test "a removed worktree's probes cannot repopulate the composer" {
   )
   let (_, listed) = update_dev(dispatch, list_reply, described)
   let (_, replayed) = update_dev(dispatch, list_reply, described)
-  assert_true(listed.active().workspace is Project(_))
+  assert_true(listed.active().checkout_location is Project(_))
   assert_true(listed.active().branch is None)
   assert_true(listed.active().diffstat is None)
   assert_true(listed.active().pull_request is None)
@@ -1886,15 +1890,16 @@ fn Model::rebind_project_conversations(
     guard conv.device == channel && conv.project() == workspace else {
       return conv
     }
-    let placement = dev.conversation_workspace(
+    let checkout_location = dev.conversation_checkout_location(
       workspace,
       conv.session_id,
-      conv.workspace,
+      conv.checkout_location,
     )
-    if conv.workspace is Worktree(..) && placement is Project(..) {
-      { ..conv.forget_git(fence~), workspace: placement, }
+    if conv.checkout_location is Worktree(..) &&
+      checkout_location is Project(..) {
+      { ..conv.forget_git(fence~), checkout_location, }
     } else {
-      { ..conv, workspace: placement, }
+      { ..conv, checkout_location, }
     }
   })
 }

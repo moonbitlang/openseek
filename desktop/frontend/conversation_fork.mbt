@@ -130,10 +130,10 @@ fn Model::finish_fork(
           })
         model = model.replace_conversation({
           ..conv,
-          workspace: dev.conversation_workspace(
+          checkout_location: dev.conversation_checkout_location(
             pending.source.workspace,
             reply.session,
-            conv.workspace,
+            conv.checkout_location,
           ),
           worktree_mode: false,
         })
@@ -254,8 +254,10 @@ test "fork is unavailable for archived records and subruns" {
   assert_true(conv.can_fork())
   assert_true(
     (
-      { ..conv, workspace: Worktree(project=conv.project(), name="example"), } :
-      Conversation).can_fork(),
+      {
+        ..conv,
+        checkout_location: Worktree(project=conv.project(), name="example"),
+      } : Conversation).can_fork(),
   )
   for session_id in ["desktop-test-sr-1", "desktop-test-sr-1-sr-2"] {
     assert_false(({ ..conv, session_id, } : Conversation).can_fork())
@@ -478,7 +480,7 @@ test "the fork of a worktree conversation opens in its own worktree" {
   let project = channel.test_project()
   let source : Conversation = {
     ..test_conversation(),
-    workspace: Worktree(project~, name="wt-1"),
+    checkout_location: Worktree(project~, name="wt-1"),
     sync: Synced,
     messages: [
       { kind: @transcript.Answer("done"), sequence: Some(4), ts: None, },
@@ -526,7 +528,7 @@ test "the fork of a worktree conversation opens in its own worktree" {
   guard done.find_conversation(channel, "desktop-fork") is Some(fork) else {
     fail("the fork was not opened")
   }
-  assert_true(fork.workspace == Worktree(project~, name="wt-2"))
+  assert_true(fork.checkout_location == Worktree(project~, name="wt-2"))
 }
 
 ///|

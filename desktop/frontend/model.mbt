@@ -560,16 +560,17 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// The directory context a conversation belongs to. `Project` names a
+/// The stored checkout binding a conversation belongs to. `Project` names a
 /// registered project root. `Worktree` retains both its owning project and
-/// registry name; the checkout path itself remains registry-owned and is
-/// resolved only when an up-to-date row is available.
+/// registry name; the concrete checkout path itself remains registry-owned and
+/// is resolved into `@interop.CheckoutPlacement` only when an up-to-date row
+/// is available.
 ///
 /// Every conversation has one. Which *directory* it resolves to can still be
 /// unknown while the worktree registry is in flight — that is
 /// `Model::conversation_placement`'s option, not this one.
 #derive(Eq, Debug)
-priv enum Workspace {
+priv enum CheckoutLocation {
   Project(root~ : @common.Uri)
   Worktree(project~ : @common.Uri, name~ : String)
 }
@@ -585,8 +586,8 @@ priv enum ConversationRecord {
 }
 
 ///|
-/// The registered project that owns this workspace.
-fn Workspace::project(self : Workspace) -> @common.Uri {
+/// The registered project that owns this checkout location.
+fn CheckoutLocation::project(self : CheckoutLocation) -> @common.Uri {
   match self {
     Project(root~) => root
     Worktree(project~, ..) => project
@@ -594,8 +595,8 @@ fn Workspace::project(self : Workspace) -> @common.Uri {
 }
 
 ///|
-/// The worktree registry name, present only for a worktree workspace.
-fn Workspace::worktree_name(self : Workspace) -> String? {
+/// The worktree registry name, present only for a worktree checkout location.
+fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
   match self {
     Worktree(name~, ..) => Some(name)
     Project(..) => None
@@ -676,14 +677,14 @@ priv struct Conversation {
   // Live records accept engine mutations. An archived record is a read-only
   // snapshot source until an unarchive notification moves it back to live.
   record : ConversationRecord
-  // Registered project or project-owned worktree. One value keeps those
-  // mutually exclusive placements from drifting apart and is the only stored
-  // source for filesystem and language-server routing.
-  workspace : Workspace
+  // Stored checkout binding: registered project or project-owned worktree.
+  // One value keeps those mutually exclusive bindings from drifting apart and
+  // is the only stored source for filesystem and language-server routing.
+  checkout_location : CheckoutLocation
   // The composer's launch mode for a conversation that has not begun: run
   // the first prompt in a fresh host-named worktree instead of the
-  // workspace root. Consumed by the create-then-start chain, which sets
-  // `worktree` and clears this.
+  // workspace root. Consumed by the create-then-start chain, which binds
+  // `checkout_location` to `Worktree` and clears this.
   worktree_mode : Bool
   // The model this conversation's next turn runs with, chosen on the
   // composer's chip. Per conversation, not per app: a long refactor can sit
@@ -1616,7 +1617,7 @@ priv struct Model {
   // The file subsystem behind the dock's file tabs: the active
   // conversation's file tree and the document table the embedded viewer
   // shows from. Rooted at `conversation_root`; rebuilt when the active
-  // conversation changes workspace variant or concrete root. Owned by the
+  // conversation changes checkout location variant or concrete root. Owned by the
   // `fileeditor` package; this model only carries its state and routes
   // `FileEditor` messages to it.
   file_panel : @fileeditor.State
@@ -2686,8 +2687,8 @@ priv enum DeviceMsg {
 /// project is required because a conversation is where work happens: it
 /// names the store its record lives in and the directory every run, file,
 /// and terminal request resolves against. A caller whose session is bound to
-/// one of that project's worktrees narrows `workspace` afterwards, once the
-/// registry row that proves the binding is in hand.
+/// one of that project's worktrees narrows `checkout_location` afterwards, once
+/// the registry row that proves the binding is in hand.
 fn empty_conversation(
   channel : @interop.ChannelId,
   session_id : String,
@@ -2701,7 +2702,7 @@ fn empty_conversation(
     device: channel,
     session_id,
     record: LiveRecord,
-    workspace: Project(root=project),
+    checkout_location: Project(root=project),
     worktree_mode: false,
     engine_model: model,
     reasoning,
@@ -4322,7 +4323,7 @@ fn Model::mark_visible_conversation_read(self : Model) -> Model {
 /// of accumulating.
 ///
 /// `project` places only a conversation this page has never held. One that
-/// already exists keeps the workspace it was placed in, which may be a
+/// already exists keeps the checkout location it was placed in, which may be a
 /// worktree of that same project.
 fn Model::activate(
   self : Model,
@@ -4411,13 +4412,13 @@ fn Conversation::worth_keeping(self : Conversation) -> Bool {
 /// having a directory: a worktree's checkout is resolved from the registry
 /// by `Model::conversation_placement`, which is what path-based work waits on.
 fn Conversation::project(self : Conversation) -> @common.Uri {
-  self.workspace.project()
+  self.checkout_location.project()
 }
 
 ///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
-  self.workspace.worktree_name()
+  self.checkout_location.worktree_name()
 }
 
 ///|
