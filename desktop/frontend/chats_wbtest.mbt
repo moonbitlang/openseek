@@ -41,8 +41,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
     "/app-data/workspaces-other/project",
   )
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [named, managed, prefix_sibling],
+    ..dev.with_workspaces([named, managed, prefix_sibling]),
     chat_root: Some(Ok(root)),
     active_project: Some(managed),
     archived: [
@@ -90,8 +89,7 @@ test "the sidebar mode follows the conversation on screen and keeps a manual pic
   let managed = channel.test_resource("/app-data/workspaces/Unnamed workspace")
   let named = channel.test_resource("/user/project")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [named, managed],
+    ..dev.with_workspaces([named, managed]),
     chat_root: Some(Ok(root)),
     active_project: Some(named),
   })
@@ -171,7 +169,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
     ),
     test_model(),
   )
-  assert_eq(loaded.dev().projects, [project])
+  assert_eq(loaded.dev().workspace_uris(), [project])
   assert_true(
     loaded.sidebar_component_input().notices.contains(
       "Chats storage unavailable: permission denied",
@@ -183,13 +181,13 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
     ProjectsChanged([project, added], chat_root=Some(Err("permission denied"))),
     loaded,
   )
-  assert_eq(changed.dev().projects, [project, added])
+  assert_eq(changed.dev().workspace_uris(), [project, added])
   let (_, removed) = update_dev(
     dispatch,
     ProjectsChanged([added], chat_root=Some(Err("permission denied"))),
     changed,
   )
-  assert_eq(removed.dev().projects, [added])
+  assert_eq(removed.dev().workspace_uris(), [added])
   let (_, recovered) = update_dev(
     dispatch,
     ProjectsChanged(
@@ -215,7 +213,7 @@ test "Host catalogs retain project history and exclude retired standalone histor
     ProjectsChanged([project, retired], chat_root=Some(Ok(root))),
     test_model(),
   )
-  assert_eq(model.dev().projects, [project])
+  assert_eq(model.dev().workspace_uris(), [project])
   let ordinary : @transcript.SessionListItem = {
     id: "project-live",
     title: Some("Project history"),

@@ -26,8 +26,7 @@ fn fetch_projects(
           WorkspaceError(@interop.bridge_error_text(error))
         }
       }
-      // Translate the existing wire name at the protocol boundary; frontend
-      // state consistently calls this registered directory list projects.
+      // Decode the wire workspace paths into validated channel-scoped URIs.
       let (listed, chat_root) = match reply {
         Workspaces(listed, chat_root~) => (listed, chat_root)
         WorkspaceError(message) => {
@@ -175,7 +174,7 @@ async fn project_action_into(
 test "a project new chat rotates into that project" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/home/u/proj")
-  let model = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let model = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, chosen) = update(
     dispatch,
     NewChatIn(@interop.ChannelId::Local, Some(workspace)),
@@ -203,8 +202,7 @@ test "the new-chat project menu changes only to a registered project" {
   let current = @interop.ChannelId::Local.test_project()
   let other = @interop.ChannelId::Local.test_resource("/home/u/other")
   let base = test_model().with_dev(dev => {
-    ..dev,
-    projects: [current, other],
+    ..dev.with_workspaces([current, other]),
     active_project: Some(current),
   })
   let (_, opened) = update(
@@ -240,7 +238,7 @@ test "the new-chat project menu changes only to a registered project" {
     ToggleSelectMenu(ProjectMenu(query="")),
     base,
   )
-  let removed = stale_open.with_dev(dev => { ..dev, projects: [current], })
+  let removed = stale_open.with_dev(dev => dev.with_workspaces([current]))
   let (_, ignored) = update(dispatch, ProjectMenuProjectChosen(other), removed)
   assert_true(ignored.select_menu is None)
   assert_eq(ignored.active_session, base.active_session)
@@ -253,7 +251,7 @@ test "the new-chat project menu changes only to a registered project" {
     ToggleSelectMenu(ProjectMenu(query="")),
     base,
   )
-  let detached = current_open.with_dev(dev => { ..dev, projects: [other], })
+  let detached = current_open.with_dev(dev => dev.with_workspaces([other]))
   let (_, reconciled) = update(
     dispatch,
     ProjectMenuQueryChanged("stale"),
@@ -324,7 +322,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     ),
     model,
   )
-  inspect(next.dev().projects.length(), content="1")
+  inspect(next.dev().workspaces.length(), content="1")
   inspect(next.dev().sessions_request_generation, content="1")
   inspect(next.dev().sessions.length(), content="1")
   inspect(next.active_session, content="desktop-kept")
@@ -388,8 +386,7 @@ test "detaching the active workspace preserves a fallback worktree" {
     })
     .replace_conversation(fallback)
     .with_dev(dev => {
-      ..dev,
-      projects: [gone, kept_project],
+      ..dev.with_workspaces([gone, kept_project]),
       active_project: Some(gone),
       sessions: [
         {
@@ -435,8 +432,7 @@ test "detaching the last workspace leaves the app on onboarding" {
       checkout_location: Project(root=gone),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [gone],
+      ..dev.with_workspaces([gone]),
       active_project: Some(gone),
       sessions: [
         {
@@ -524,8 +520,8 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     ),
     model,
   )
-  inspect(newest.dev().projects.length(), content="1")
-  assert_eq(newest.dev().projects[0], current)
+  inspect(newest.dev().workspaces.length(), content="1")
+  assert_eq(newest.dev().workspace_uris()[0], current)
   inspect(newest.dev().sessions_request_generation, content="1")
   let (_, stale) = update_dev(
     dispatch,
@@ -537,8 +533,8 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     ),
     newest,
   )
-  inspect(stale.dev().projects.length(), content="1")
-  assert_eq(stale.dev().projects[0], current)
+  inspect(stale.dev().workspaces.length(), content="1")
+  assert_eq(stale.dev().workspace_uris()[0], current)
   inspect(stale.dev().sessions_request_generation, content="1")
 }
 
@@ -548,8 +544,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   let current = @interop.ChannelId::Local.test_resource("/current")
   let new_ = @interop.ChannelId::Local.test_resource("/new")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [current],
+    ..dev.with_workspaces([current]),
     projects_request_generation: 2,
   })
   let (_, changed) = update_dev(
@@ -558,8 +553,8 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
     model,
   )
   inspect(changed.dev().projects_request_generation, content="3")
-  inspect(changed.dev().projects.length(), content="1")
-  assert_eq(changed.dev().projects[0], new_)
+  inspect(changed.dev().workspaces.length(), content="1")
+  assert_eq(changed.dev().workspace_uris()[0], new_)
   inspect(changed.dev().sessions_request_generation, content="1")
   let (_, stale) = update_dev(
     dispatch,
@@ -571,7 +566,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
     ),
     changed,
   )
-  assert_eq(stale.dev().projects[0], new_)
+  assert_eq(stale.dev().workspace_uris()[0], new_)
 }
 
 ///|
@@ -595,7 +590,7 @@ test "opening a stored session joins its project and loaded worktree" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let model = test_model().with_dev(dev => {
-    ..dev,
+    ..dev.with_workspaces([workspace]),
     sessions: [
       {
         id: "desktop-w",
@@ -1193,7 +1188,10 @@ test "a resolved add wins over the detach fallback in one snapshot" {
       ..test_conversation(),
       checkout_location: Project(root=gone),
     })
-    .with_dev(dev => { ..dev, projects: [gone], active_project: Some(gone), })
+    .with_dev(dev => {
+      ..dev.with_workspaces([gone]),
+      active_project: Some(gone),
+    })
   let (_, opened) = update(
     dispatch,
     PickProject(@interop.ChannelId::Local),
@@ -1317,7 +1315,7 @@ fn adopt_picked_directory(
         channel,
         requested: path,
         picked,
-        known: dev.projects.copy(),
+        known: dev.workspace_uris(),
         resolved: None,
       }),
     },

@@ -274,7 +274,10 @@ fn Model::register_ssh(self : Model, profile : @protocol.SshProfile) -> Model {
     [
       {
         ..empty_device_state(channel),
-        projects: profile.projects.map(parse_ssh_projects).unwrap_or([]),
+        workspaces: profile.projects
+        .map(parse_ssh_projects)
+        .unwrap_or([])
+        .map(uri => Workspace(uri)),
       },
     ]
   }

@@ -2,8 +2,7 @@
 test "import belongs to the project menu rather than the active conversation" {
   let workspace = @interop.ChannelId::Local.test_resource("/other")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [..dev.projects, workspace],
+    dev.with_workspaces([..dev.workspace_uris(), workspace])
   })
   let expected : @session_import.HostTarget = {
     channel: Local,
@@ -45,8 +44,7 @@ test "import waits for the normal catalog without patching inventory and ignores
     waiting.navigation.location is Some({ target: Session("imported"), .. }),
   )
   assert_true(waiting.dev().sessions == pending.dev().sessions)
-  assert_eq(waiting.dev().projects, pending.dev().projects)
-  assert_true(waiting.dev().worktrees == pending.dev().worktrees)
+  assert_true(waiting.dev().workspaces == pending.dev().workspaces)
   let (_, stale) = update(
     emit,
     sessions_loaded(

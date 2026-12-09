@@ -1063,6 +1063,42 @@ priv struct ApprovalMirror {
 }
 
 ///|
+/// One registered project workspace on a connected device channel, combining
+/// its absolute URI with its host-mirrored worktree rows and desktop settings.
+/// Detaching a project drops its `Workspace` entry along with both mirrors.
+#derive(Eq)
+priv struct Workspace {
+  uri : @common.Uri
+  // This workspace's worktree registry rows, refreshed with the project list
+  // and replaced wholesale by `worktree.changed`. `None` until the first
+  // authoritative list or broadcast arrives on this connection.
+  worktrees : WorkspaceWorktrees?
+  // This workspace's desktop-owned settings mirror
+  // (`<workspace>/.openseek/settings.json`), fetched with the project list and
+  // replaced wholesale by `workspace.settings_changed`. `None` until loaded,
+  // which reads as the safe Local default.
+  settings : WorkspaceSettings?
+}
+
+///|
+fn Workspace::Workspace(
+  uri : @common.Uri,
+  worktrees? : WorkspaceWorktrees,
+  settings? : WorkspaceSettings,
+) -> Workspace {
+  { uri, worktrees, settings, }
+}
+
+///|
+/// Worktree rows received on the current connection before `project_catalog`
+/// settles to `Some(Ok(()))`, promoted into `Workspace` by `adopt_projects`.
+#derive(Eq)
+priv struct PendingWorktrees {
+  uri : @common.Uri
+  worktrees : WorkspaceWorktrees
+}
+
+///|
 /// Everything that exists once per connected device channel. The app holds
 /// one entry per channel in `Model::devices` — exactly one today (the page's
 /// own host); the multi-device console renders one sidebar group per entry.
@@ -1118,21 +1154,16 @@ priv struct DeviceState {
   // overview mutations newer than the last `session.list` reply. Cleared on
   // BridgeReady before the fresh session list arrives.
   session_pull_requests : Map[String, Array[String]]
-  // Registered project directories: the host registry's absolute paths in
-  // registration order. The sidebar shows one section per entry.
-  projects : Array[@common.Uri]
+  // Registered project workspaces in host registration order, each owning its
+  // worktree registry and settings mirrors. The sidebar shows one section per
+  // entry.
+  workspaces : Array[Workspace]
+  // Pre-catalog worktree evidence received before `project_catalog` settles on
+  // the current connection. Cleared on `BridgeReady` and drained into
+  // `workspaces` by `adopt_projects`.
+  pending_worktrees : Array[PendingWorktrees]
   project_catalog : Result[Unit, String]?
   chat_root : Result[@common.Uri, String]?
-  // Each project's worktree registry rows, refreshed with the project list
-  // and replaced wholesale by `worktree.changed`. The sidebar's name
-  // chips read them.
-  worktrees : Array[ProjectWorktrees]
-  // Each project's desktop-owned settings mirror
-  // (`<workspace>/.openseek/settings.json`), fetched with the project list
-  // and replaced wholesale by `workspace.settings_changed`. New
-  // conversations copy their launch mode from here; an absent row that has
-  // not been fetched yet is the Local default.
-  workspace_settings : Array[ProjectSettings]
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
@@ -1168,11 +1199,10 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     archived: [],
     archive_overrides: [],
     session_pull_requests: {},
-    projects: [],
+    workspaces: [],
+    pending_worktrees: [],
     project_catalog: None,
     chat_root: None,
-    worktrees: [],
-    workspace_settings: [],
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
     openai_oauth_generation: 0,
@@ -3098,6 +3128,80 @@ fn Model::with_active_project(self : Model, project : @common.Uri?) -> Model {
 }
 
 ///|
+fn DeviceState::workspace(self : DeviceState, uri : @common.Uri) -> Workspace? {
+  self.workspaces.iter().find_first(ws => ws.uri == uri)
+}
+
+///|
+fn DeviceState::has_workspace(self : DeviceState, uri : @common.Uri) -> Bool {
+  self.workspaces.any(ws => ws.uri == uri)
+}
+
+///|
+fn DeviceState::workspace_uris(self : DeviceState) -> Array[@common.Uri] {
+  self.workspaces.map(ws => ws.uri)
+}
+
+///|
+fn DeviceState::map_workspace(
+  self : DeviceState,
+  uri : @common.Uri,
+  f : (Workspace) -> Workspace,
+) -> DeviceState {
+  guard self.has_workspace(uri) else { return self }
+  {
+    ..self,
+    workspaces: self.workspaces.map(ws => if ws.uri == uri { f(ws) } else { ws }),
+  }
+}
+
+///|
+fn DeviceState::accepts_worktrees(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.has_workspace(uri) || !(self.project_catalog is Some(Ok(_)))
+}
+
+///|
+fn DeviceState::worktrees_for(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> WorkspaceWorktrees? {
+  match self.workspace(uri) {
+    Some(ws) => ws.worktrees
+    None =>
+      if self.project_catalog is Some(Ok(_)) {
+        None
+      } else {
+        self.pending_worktrees
+        .iter()
+        .find_first(entry => entry.uri == uri)
+        .map(entry => entry.worktrees)
+      }
+  }
+}
+
+///|
+fn DeviceState::with_workspaces(
+  self : DeviceState,
+  uris : Array[@common.Uri],
+) -> DeviceState {
+  let workspaces = uris.map(uri => {
+    match self.workspace(uri) {
+      Some(ws) => ws
+      None =>
+        match
+          self.pending_worktrees.iter().find_first(entry => entry.uri == uri) {
+          Some(pending) => Workspace(uri, worktrees=pending.worktrees)
+          None => Workspace(uri)
+        }
+    }
+  })
+  { ..self, workspaces, pending_worktrees: [], }
+}
+
+///|
 /// Where a new conversation lands on this device: the project last selected,
 /// or the first registered one when nothing has been selected yet — the
 /// state a freshly connected page is in, and the reason the app opens a chat
@@ -3106,7 +3210,7 @@ fn Model::with_active_project(self : Model, project : @common.Uri?) -> Model {
 fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
   match self.active_project {
     Some(project) => Some(project)
-    None => self.projects.get(0)
+    None => self.workspaces.get(0).map(ws => ws.uri)
   }
 }
 
@@ -3830,10 +3934,10 @@ fn DeviceState::project_for_session_root(
   session_root : @common.Uri?,
 ) -> @common.Uri? {
   guard session_root is Some(session_root) else { return None }
-  for workspace in self.projects {
-    if @resource.relative_to(session_root, workspace) ==
+  for ws in self.workspaces {
+    if @resource.relative_to(session_root, ws.uri) ==
       Some(@pathx.Relative(".openseek")) {
-      return Some(workspace)
+      return Some(ws.uri)
     }
   }
   None
@@ -4139,7 +4243,7 @@ fn Model::can_choose_new_chat_project(self : Model) -> Bool {
     self.focused_device() is Some(dev) else {
     return false
   }
-  dev.projects.contains(project) && !dev.is_chat_workspace(project)
+  dev.has_workspace(project) && !dev.is_chat_workspace(project)
 }
 
 ///|

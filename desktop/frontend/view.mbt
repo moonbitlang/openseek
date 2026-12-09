@@ -389,7 +389,8 @@ fn Model::work_sidebar_projects(
   let archived = (id : String) => archived_ids.contains(id)
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let projects : Array[WorkSidebarProject] = []
-  for path in dev.projects {
+  for ws in dev.workspaces {
+    let path = ws.uri
     if dev.is_chat_workspace(path) {
       continue
     }
@@ -2024,7 +2025,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
   match (model.bridge_state(), model.focused_device()) {
-    (Connected, Some(dev)) if dev.projects.is_empty() => {
+    (Connected, Some(dev)) if dev.workspaces.is_empty() => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
         @rui.button(
@@ -2887,8 +2888,7 @@ test "project component receives the complete conversation list" {
     })
   }
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [project],
+    ..dev.with_workspaces([project]),
     sessions,
   })
   for entry in model.work_overview_entries(model.dev()) {
@@ -2929,8 +2929,7 @@ test "same-id records in two project stores keep distinct row keys" {
   let alpha = @interop.ChannelId::Local.test_resource("/alpha")
   let beta = @interop.ChannelId::Local.test_resource("/beta")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [alpha, beta],
+    ..dev.with_workspaces([alpha, beta]),
     sessions: [
       {
         id: "desktop-shared",

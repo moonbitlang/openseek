@@ -12,12 +12,11 @@
 const DefaultWorkspaceSubmoduleCheckoutTimeoutSeconds : Int32 = 30
 
 ///|
-/// One project's settings mirror, keyed like `ProjectWorktrees` and fenced
-/// by the same per-project generation rule: a reply carrying an older token
-/// is stale for that project alone.
+/// One workspace's settings mirror, fenced by the same per-workspace
+/// generation rule as `WorkspaceWorktrees`: a reply carrying an older token is
+/// stale for that workspace alone.
 #derive(Eq)
-priv struct ProjectSettings {
-  project : @common.Uri
+priv struct WorkspaceSettings {
   worktree_mode : Bool
   checkout_submodules : Bool
   submodule_checkout_timeout_seconds : Int32
@@ -154,28 +153,25 @@ fn DeviceState::with_workspace_settings(
   checkout_submodules? : Bool,
   submodule_checkout_timeout_seconds? : Int32,
 ) -> DeviceState {
+  let current = self.workspace_settings_row(project)
   let checkout_submodules = checkout_submodules.unwrap_or_else(() => {
-    self
-    .workspace_settings_row(project)
-    .map(row => row.checkout_submodules)
-    .unwrap_or(true)
+    current.map(row => row.checkout_submodules).unwrap_or(true)
   })
   let submodule_checkout_timeout_seconds = submodule_checkout_timeout_seconds.unwrap_or_else(() => {
-      self
-      .workspace_settings_row(project)
+      current
       .map(row => row.submodule_checkout_timeout_seconds)
       .unwrap_or(DefaultWorkspaceSubmoduleCheckoutTimeoutSeconds)
     },
   )
-  let rows = self.workspace_settings.filter(row => row.project != project)
-  rows.push({
-    project,
-    worktree_mode,
-    checkout_submodules,
-    submodule_checkout_timeout_seconds,
-    generation,
+  self.map_workspace(project, ws => {
+    ..ws,
+    settings: Some({
+      worktree_mode,
+      checkout_submodules,
+      submodule_checkout_timeout_seconds,
+      generation,
+    }),
   })
-  { ..self, workspace_settings: rows, }
 }
 
 ///|
@@ -184,8 +180,8 @@ fn DeviceState::with_workspace_settings(
 fn DeviceState::workspace_settings_row(
   self : DeviceState,
   project : @common.Uri,
-) -> ProjectSettings? {
-  self.workspace_settings.iter().find_first(row => row.project == project)
+) -> WorkspaceSettings? {
+  self.workspace(project).bind(ws => ws.settings)
 }
 
 ///|
@@ -304,7 +300,7 @@ fn Model::workspace_settings_input(self : Model) -> @workspace_settings.Input {
 ///|
 test "workspace settings input projects the mirror row and falls back inert" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let model = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let model = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   // Without an open dialog the component has no workspace target.
   assert_true(model.workspace_settings_input().target is None)
   let (_, loaded) = update_dev(
@@ -378,7 +374,7 @@ test "a settings reply lands once and an older token cannot roll it back" {
   let sibling = @interop.ChannelId::Local.test_resource("/other")
   let attached = test_model().with_dev(dev => {
     ..dev,
-    projects: [workspace, sibling],
+    workspaces: [Workspace(workspace), Workspace(sibling)],
   })
   let (_, loaded) = update_dev(
     dispatch,
@@ -449,7 +445,7 @@ test "a settings reply lands once and an older token cannot roll it back" {
 test "a settings commit broadcast supersedes list replies" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, changed) = update_dev(
     dispatch,
     WorkspaceSettingsChanged(
@@ -486,7 +482,7 @@ test "the settings dialog select applies optimistically" {
   // the round and this workspace's reply landed under it.
   let fetched = test_model().with_dev(dev => {
     ..dev,
-    projects: [workspace],
+    workspaces: [Workspace(workspace)],
     workspace_settings_request_generation: 1,
   })
   let (_, loaded) = update_dev(
@@ -534,7 +530,7 @@ test "the settings dialog select applies optimistically" {
 test "the workspace submodule select preserves its launch mode" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, loaded) = update_dev(
     dispatch,
     WorkspaceSettingsLoaded(
@@ -574,7 +570,7 @@ test "the workspace submodule select preserves its launch mode" {
 test "the workspace submodule timeout select preserves neighboring settings" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, loaded) = update_dev(
     dispatch,
     WorkspaceSettingsLoaded(
@@ -613,7 +609,7 @@ test "the workspace submodule timeout select preserves neighboring settings" {
 test "a failed save pops a toast and re-reads under a fresh token" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, chosen) = update(
     dispatch,
     WorkspaceDefaultModeChosen(Local, workspace, "worktree"),
@@ -659,7 +655,7 @@ test "a failed save pops a toast and re-reads under a fresh token" {
 test "a reconnect clears the settings mirror until fresh reads land" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, loaded) = update_dev(
     dispatch,
     WorkspaceSettingsLoaded(
@@ -679,14 +675,14 @@ test "a reconnect clears the settings mirror until fresh reads land" {
   // than copy the pre-gap value.
   let (_, reconnected) = update_dev(dispatch, BridgeReady, loaded)
   assert_false(reconnected.default_worktree_mode(Local, workspace))
-  assert_true(reconnected.dev().workspace_settings.is_empty())
+  assert_true(reconnected.dev().workspace_settings_row(workspace) is None)
 }
 
 ///|
 test "a straggler reply for a detached workspace is rejected" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let attached = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, seen) = update_dev(
     dispatch,
     WorkspaceSettingsChanged(
@@ -705,7 +701,7 @@ test "a straggler reply for a detached workspace is rejected" {
     ProjectsChanged([], chat_root=None),
     seen,
   )
-  assert_true(detached.dev().workspace_settings.is_empty())
+  assert_true(detached.dev().workspaces.is_empty())
   // A reply issued before the detach answers afterwards: registry
   // membership, not the reset fence, keeps it from resurrecting a row
   // that would outlive a later reattach.
@@ -721,7 +717,8 @@ test "a straggler reply for a detached workspace is rejected" {
     ),
     detached,
   )
-  assert_true(straggler.dev().workspace_settings.is_empty())
+  assert_true(straggler.dev().workspaces.is_empty())
+  assert_true(straggler.dev().workspace_settings_row(workspace) is None)
   // A broadcast racing the detach commit is dropped the same way.
   let (_, ghost) = update_dev(
     dispatch,
@@ -733,7 +730,8 @@ test "a straggler reply for a detached workspace is rejected" {
     ),
     detached,
   )
-  assert_true(ghost.dev().workspace_settings.is_empty())
+  assert_true(ghost.dev().workspaces.is_empty())
+  assert_true(ghost.dev().workspace_settings_row(workspace) is None)
 }
 
 ///|
@@ -773,7 +771,7 @@ test "project actions open settings without navigating and detach" {
   let (_, page) = update(
     dispatch,
     OpenWorkspaceSettings(Local, workspace),
-    test_model().with_dev(dev => { ..dev, projects: [workspace], }),
+    test_model().with_dev(dev => dev.with_workspaces([workspace])),
   )
   assert_true(page.screen is Chat)
   assert_true(
@@ -795,8 +793,7 @@ test "detaching a workspace closes its settings dialog" {
   let kept = @interop.ChannelId::Local.test_resource("/kept")
   let model = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [@interop.ChannelId::Local.test_project(), gone, kept],
+      dev.with_workspaces([@interop.ChannelId::Local.test_project(), gone, kept])
     }),
     workspace_settings_dialog: Some({
       target: { channel: Local, workspace: gone, },
@@ -813,8 +810,7 @@ test "detaching a workspace closes its settings dialog" {
   // A snapshot that retains the workspace leaves the settings dialog alone.
   let staying = {
     ..test_model().with_dev(dev => {
-      ..dev,
-      projects: [@interop.ChannelId::Local.test_project(), kept],
+      dev.with_workspaces([@interop.ChannelId::Local.test_project(), kept])
     }),
     workspace_settings_dialog: Some({
       target: { channel: Local, workspace: kept, },

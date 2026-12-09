@@ -478,10 +478,6 @@ fn adopt_projects(
       ),
     )
   }
-  let worktrees = dev.worktrees.filter(group => paths.contains(group.project))
-  let workspace_settings = dev.workspace_settings.filter(row => {
-    paths.contains(row.project)
-  })
   // The old whole-session snapshot can outlive the workspace commit
   // broadcast. Prune it immediately so neither the sidebar nor fallback
   // selection can retain a conversation whose store is no longer attached.
@@ -500,14 +496,11 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev,
+      ..dev.with_workspaces(paths),
       sessions,
-      projects: paths,
       project_catalog: Some(Ok(())),
       active_project,
-      worktrees,
       worktrees_request_generation,
-      workspace_settings,
       workspace_settings_request_generation,
     }),
     conversations,
@@ -1849,7 +1842,7 @@ fn update_msg(
         model.can_choose_new_chat_project() &&
         @resource.belongs_to(workspace, model.focused) &&
         model.focused_device() is Some(dev) &&
-        dev.projects.contains(workspace) &&
+        dev.has_workspace(workspace) &&
         model.new_chat_project() is Ok(Some(current)) else {
         return (@cmd.none, closed)
       }
@@ -3201,7 +3194,8 @@ fn update_msg(
     CloseWorkspaceSettings =>
       (@cmd.none, { ..model, workspace_settings_dialog: None, })
     WorkspaceDefaultModeChosen(channel, workspace, value) => {
-      guard model.device_state(channel) is Some(dev) else {
+      guard model.device_state(channel) is Some(dev) &&
+        dev.has_workspace(workspace) else {
         return (@cmd.none, model)
       }
       let worktree_mode = value == "worktree"
@@ -4792,16 +4786,16 @@ fn update_device_msg(
         archive_overrides: [],
         session_pull_requests: {},
         project_catalog: None,
-        // Worktree notifications are not replayed across a connection gap.
-        // Keep every workspace blocked until this connection returns a fresh
-        // list (or a newer `worktree.changed` broadcast) instead of trusting
-        // placement cached before the disconnect.
-        worktrees: [],
-        // Same rule for the settings mirror: a default changed by another
-        // client during the gap must not be copied into a chat created
-        // before this connection's re-read lands. Absent rows read as the
-        // safe Local default.
-        workspace_settings: [],
+        // Worktree and settings notifications are not replayed across a
+        // connection gap. Clear both mirrors on every workspace until this
+        // connection returns fresh lists (or newer broadcasts) instead of
+        // trusting placement or defaults cached before the disconnect.
+        workspaces: dev.workspaces.map(ws => {
+          ..ws,
+          worktrees: None,
+          settings: None,
+        }),
+        pending_worktrees: [],
         // Replies from writes issued on the dead bridge carry their captured
         // generation and are ignored below. The new host may have restarted
         // its in-memory settings revision, so its first authoritative status
@@ -5479,7 +5473,7 @@ fn update_device_msg(
       guard target is Some(target) else {
         return (@cmd.none, { ..model, pending_project_adoption: None, })
       }
-      if dev.projects.contains(target) {
+      if dev.has_workspace(target) {
         // The commit broadcast beat this reply and the row already exists:
         // focus it now, the way the row's own ＋ does.
         let cleared = { ..model, pending_project_adoption: None, }
@@ -5527,7 +5521,7 @@ fn update_device_msg(
       // membership check, a straggler reply issued before the detach would
       // pass the reset (-1) fence and resurrect a row that could outlive a
       // reattach until the fresh fan-out answers.
-      guard dev.projects.contains(workspace) &&
+      guard dev.has_workspace(workspace) &&
         connection_generation == dev.connection_generation &&
         request_generation > dev.workspace_settings_generation(workspace) else {
         return (@cmd.none, model)
@@ -5554,7 +5548,7 @@ fn update_device_msg(
       // A broadcast can race the detach commit the same way a reply can
       // (the hub orders them per client, so an attach is always processed
       // before settings broadcasts that follow it).
-      guard dev.projects.contains(workspace) else { return (@cmd.none, model) }
+      guard dev.has_workspace(workspace) else { return (@cmd.none, model) }
       // The post-commit broadcast is newer than every list request issued so
       // far; advance the mint and stamp this workspace's row with the new
       // token so an older reply for it can never roll the broadcast back.
@@ -5580,7 +5574,7 @@ fn update_device_msg(
       request_generation~,
       result~,
     ) => {
-      guard dev.projects.contains(workspace) &&
+      guard dev.has_workspace(workspace) &&
         connection_generation == dev.connection_generation else {
         return (@cmd.none, model)
       }
@@ -5636,10 +5630,12 @@ fn update_device_msg(
       connection_generation~,
       request_generation~,
     ) => {
-      // The staleness fence is per workspace: this reply is stale only when
-      // THIS workspace's rows were already applied under a newer token — a
-      // broadcast for a sibling workspace must not discard it.
-      guard connection_generation == dev.connection_generation &&
+      // The staleness fence is per workspace — plus confirmed catalog
+      // membership once loaded, so a straggler reply issued before detach
+      // cannot resurrect a removed workspace's worktrees while pre-catalog
+      // replies still land before `ProjectsLoaded`.
+      guard dev.accepts_worktrees(workspace) &&
+        connection_generation == dev.connection_generation &&
         request_generation > dev.worktree_generation(workspace) else {
         return (@cmd.none, model)
       }
@@ -5672,7 +5668,8 @@ fn update_device_msg(
       // A later snapshot or broadcast for this workspace makes an older
       // failure irrelevant, just as a dead connection's rejection must not
       // pop over the newly connected UI.
-      guard connection_generation == dev.connection_generation &&
+      guard dev.accepts_worktrees(workspace) &&
+        connection_generation == dev.connection_generation &&
         request_generation > dev.worktree_generation(workspace) else {
         return (@cmd.none, model)
       }
@@ -5682,6 +5679,7 @@ fn update_device_msg(
       )
     }
     WorktreesChanged(rows, workspace~) => {
+      guard dev.accepts_worktrees(workspace) else { return (@cmd.none, model) }
       // The post-commit broadcast is newer than every list request issued so
       // far; advance the mint and stamp this workspace's rows with the new
       // token so an older reply for it can never roll the broadcast back.
@@ -7602,12 +7600,10 @@ fn @interop.ChannelId::test_store_root(
 }
 
 ///|
-/// The worktree registry mirror a placement needs before it resolves. Rows
-/// stay empty: the fixture conversation works in the project root.
-fn @interop.ChannelId::test_worktrees(
-  self : @interop.ChannelId,
-) -> ProjectWorktrees {
-  { project: self.test_project(), rows: [], generation: 0, }
+/// The workspace fixture with an empty loaded worktree mirror so placement
+/// resolves immediately to the project root.
+fn @interop.ChannelId::test_workspace(self : @interop.ChannelId) -> Workspace {
+  Workspace(self.test_project(), worktrees={ rows: [], generation: 0, })
 }
 
 ///|
@@ -7642,9 +7638,8 @@ fn test_model() -> Model {
       {
         ..empty_device_state(@interop.ChannelId::Local),
         bridge: Connected,
-        projects: [@interop.ChannelId::Local.test_project()],
+        workspaces: [@interop.ChannelId::Local.test_workspace()],
         project_catalog: Some(Ok(())),
-        worktrees: [@interop.ChannelId::Local.test_worktrees()],
         // The shared fixture represents a connected desktop after its
         // initial settings snapshot. Loading-state tests opt back into
         // `HostSettingsMirror::loading()`. BYOK means a ready app has a key
@@ -9366,7 +9361,7 @@ test "a rooted commit places its conversation without waiting for the list" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/work/foreign")
   let store = @interop.ChannelId::Local.test_resource("/work/foreign/.openseek")
-  let model = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let model = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, committed) = update_dev(
     dispatch,
     SessionCommitted(
@@ -9454,8 +9449,7 @@ test "a commit for an unlisted store refreshes past a same-id row" {
   let other = @interop.ChannelId::Local.test_resource("/other")
   let store = @interop.ChannelId::Local.test_resource("/other/.openseek")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [listed, other],
+    ..dev.with_workspaces([listed, other]),
     sessions: [
       {
         id: "desktop-shared",
@@ -9522,8 +9516,7 @@ test "a commit for an unlisted store refreshes past a same-id watermark" {
   let other = @interop.ChannelId::Local.test_resource("/other")
   let store = @interop.ChannelId::Local.test_resource("/other/.openseek")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [listed, other],
+    ..dev.with_workspaces([listed, other]),
     sessions: [
       {
         id: "desktop-shared",
@@ -9702,7 +9695,7 @@ test "session list assigns a Started-first conversation to its durable workspace
 test "Started places a foreign conversation from its host session root" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/C:/work/core")
-  let model = test_model().with_dev(dev => { ..dev, projects: [workspace], })
+  let model = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   let (_, started) = update_dev(
     dispatch,
     Started(
@@ -10271,7 +10264,10 @@ test "a reconnect retires the file index watcher until placement returns" {
     reconnected,
   )
   assert_true(placed.file_panel.watching is None)
-  assert_eq(placed.dev().worktrees.length(), 1)
+  assert_true(
+    placed.dev().workspace(@interop.ChannelId::Local.test_project())
+    is Some({ worktrees: Some(_), .. }),
+  )
 }
 
 ///|
@@ -11672,7 +11668,7 @@ test "started places a conversation before the registry arrives" {
   assert_eq(placed.checkout_location, Project(root=workspace))
   // A registered project resolves the same way it always did.
   let registered = start(
-    test_model().with_dev(dev => { ..dev, projects: [workspace], }),
+    test_model().with_dev(dev => dev.with_workspaces([workspace])),
     "desktop-registered",
     Some(store),
   )
@@ -12271,7 +12267,7 @@ test "an old empty runs snapshot cannot close a start sent after reconnect" {
   // stays parked until it answers, so restore it before sending.
   let ready = ready.with_dev(dev => {
     ..dev,
-    worktrees: [@interop.ChannelId::Local.test_worktrees()],
+    workspaces: [@interop.ChannelId::Local.test_workspace()],
   })
   let drafted = ready.replace_conversation({
     ..ready.active(),
@@ -15548,9 +15544,8 @@ test "switching same-id archived stores fences the first transcript load" {
     updated_at_ms: None,
   }
   let model = test_model().with_dev(dev => {
-    ..dev,
+    ..dev.with_workspaces([first, second]),
     archived: [first_item, second_item],
-    projects: [first, second],
   })
   let (_, loading_first) = update(
     dispatch,
@@ -16222,10 +16217,9 @@ test "a new Started incarnation retires its exact deleted tombstone" {
   let deleted_item = archived_item("desktop-recreated")
   let project = @interop.ChannelId::Local.test_resource("/project")
   let model = test_model().with_dev(dev => {
-    ..dev,
+    ..dev.with_workspaces([project]),
     archived_request_generation: 1,
     archived: [deleted_item],
-    projects: [project],
   })
   let (_, deleted) = update_dev(
     dispatch,
@@ -16505,7 +16499,10 @@ test "archive broadcast invalidates the active send target before list replies" 
       mentions: [mention],
     })
     .with_dev(dev => {
-      ..dev.with_workspace_settings(workspace, true, generation=1),
+      ..dev
+      .with_workspaces([workspace])
+      .with_workspace_settings(workspace, true, generation=1)
+      .with_worktrees(workspace, [], generation=1),
       sessions: [
         {
           ..placed_archived_item("desktop-test"),
@@ -16514,7 +16511,6 @@ test "archive broadcast invalidates the active send target before list replies" 
           updated_at_ms: None,
         },
       ],
-      worktrees: [{ project: workspace, rows: [], generation: 1, }],
     })
   let (_, invalidated) = update_dev(
     dispatch,
@@ -17569,22 +17565,20 @@ test "update is pure: a resolved transcript position opens its owning file" {
       checkout_location: Worktree(project=workspace, name="wt-4"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        {
-          project: workspace,
-          rows: [
-            {
-              name: "wt-4",
-              sessions: ["desktop-test"],
-              path: Some(worktree),
-              present: true,
-            },
-          ],
-          generation: 1,
-        },
-      ],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(
+        workspace,
+        [
+          {
+            name: "wt-4",
+            sessions: ["desktop-test"],
+            path: Some(worktree),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
     })
   let owner : @interop.ConversationKey = {
     channel: @interop.ChannelId::Local,
@@ -18124,8 +18118,9 @@ test "chip jumps relativize legacy absolute paths against the roots" {
       checkout_location: Project(root=workspace),
     })
     .with_dev(dev => {
-      ..dev,
-      worktrees: [{ project: workspace, rows: [], generation: 1, }],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, [], generation=1)
     })
   let model = {
     ..model,
@@ -18170,8 +18165,9 @@ test "chip jumps relativize legacy absolute paths against the roots" {
       checkout_location: Project(root=workspace),
     })
     .with_dev(dev => {
-      ..dev,
-      worktrees: [{ project: workspace, rows: [], generation: 1, }],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, [], generation=1)
     })
   let (_, next) = update(
     dispatch,
@@ -19895,22 +19891,20 @@ test "file rows and location jumps cannot open while checkout placement is missi
       checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        {
-          project: workspace,
-          rows: [
-            {
-              name: "wt",
-              sessions: ["desktop-test"],
-              path: None,
-              present: false,
-            },
-          ],
-          generation: 1,
-        },
-      ],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(
+        workspace,
+        [
+          {
+            name: "wt",
+            sessions: ["desktop-test"],
+            path: None,
+            present: false,
+          },
+        ],
+        generation=1,
+      )
     })
   let path = @pathx.Relative("src/main.mbt")
   let file = @resource.join_relative(workspace, path)

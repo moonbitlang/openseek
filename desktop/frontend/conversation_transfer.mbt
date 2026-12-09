@@ -5,7 +5,7 @@ fn Model::session_import_target(
   workspace : @common.Uri,
 ) -> @session_import.HostTarget? {
   guard self.device_state(channel) is Some(dev) &&
-    dev.projects.contains(workspace) &&
+    dev.has_workspace(workspace) &&
     !dev.is_chat_workspace(workspace) else {
     return None
   }

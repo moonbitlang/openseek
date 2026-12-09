@@ -343,7 +343,7 @@ fn update_schedules(
       // The session list proves this store exists even if its directory
       // notification was missed. Adopt it and fetch its placement before
       // relying on cached worktree metadata.
-      let projects = dev.projects.copy()
+      let projects = dev.workspace_uris()
       if !projects.contains(item.workspace) {
         projects.push(item.workspace)
       }
