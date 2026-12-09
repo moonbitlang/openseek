@@ -447,7 +447,14 @@ fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
   }
   items.map(item => {
     github_resource: match item {
-      { "github_resource": { "repo": String(repo), "branch": String(branch), .. }, .. } => Some((repo,branch))
+      {
+        "github_resource": {
+          "repo": String(repo),
+          "branch": String(branch),
+          ..
+        },
+        ..
+      } => Some((repo, branch))
       { "github_resource": Null, .. } => None
       Object(fields) if !fields.contains("github_resource") => None
       _ => raise @cloud_client.RequestError(Malformed)

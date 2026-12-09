@@ -120,8 +120,16 @@ fn SecondaryAction::button(
 ) -> @html.Html {
   match self {
     GithubRepository(disabled~) => {
-      let action : Action = { title: @messages.text(locale, ImportGithub), disabled, intent: ImportGithubRepository }
-      action.tool_button(key + ":github-import", @icons.icon(@icons.icon_github), actions)
+      let action : Action = {
+        title: @messages.text(locale, ImportGithub),
+        disabled,
+        intent: ImportGithubRepository,
+      }
+      action.tool_button(
+        key + ":github-import",
+        @icons.icon(@icons.icon_github),
+        actions,
+      )
     }
     ImportConversation(disabled~) => {
       let action : Action = {
