@@ -250,8 +250,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
   let cloud = integrated_cloud_model()
   let model = cloud.with_dev(dev => {
-    ..dev,
-    projects: [managed],
+    ..dev.with_workspaces([managed]),
     chat_root: Some(Ok(root)),
     sessions: [
       {
@@ -741,8 +740,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   let root = channel.test_resource("/app-data/workspaces")
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
   let model = integrated_cloud_model().with_dev(dev => {
-    ..dev,
-    projects: [managed],
+    ..dev.with_workspaces([managed]),
     active_project: Some(managed),
     chat_root: Some(Ok(root)),
   })

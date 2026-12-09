@@ -340,7 +340,7 @@ fn reconcile_transient_overlays(
       !(model.is_desktop && model.bridge_state() is BridgeLost(_)) &&
       model
       .device_state(dialog.target.channel)
-      .map_or(false, dev => dev.projects.contains(dialog.target.workspace))
+      .map_or(false, dev => dev.has_workspace(dialog.target.workspace))
     }),
   }
   // A retained selection is not a read receipt when a panel covers it.

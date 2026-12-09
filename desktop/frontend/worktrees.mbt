@@ -21,14 +21,12 @@ priv struct WorktreeRow {
 }
 
 ///|
-/// One project's worktree rows, keyed by the registry path the host also
-/// uses in `worktree.changed`. `generation` is the request token the rows
-/// were applied under — the staleness fence is per project, so a
-/// broadcast for one project can never discard another's still-current
-/// list reply.
+/// One workspace's worktree rows mirror. `generation` is the request token the
+/// rows were applied under — the staleness fence is per workspace, so a
+/// broadcast for one workspace can never discard another's still-current list
+/// reply.
 #derive(Eq)
-priv struct ProjectWorktrees {
-  project : @common.Uri
+priv struct WorkspaceWorktrees {
   rows : Array[WorktreeRow]
   generation : Int32
 }
@@ -572,12 +570,10 @@ fn DeviceState::worktree_row(
   project : @common.Uri,
   session : String,
 ) -> WorktreeRow? {
-  for group in self.worktrees {
-    guard group.project == project else { continue }
-    for row in group.rows {
-      if row.sessions.contains(session) {
-        return Some(row)
-      }
+  guard self.worktrees_for(project) is Some(group) else { return None }
+  for row in group.rows {
+    if row.sessions.contains(session) {
+      return Some(row)
     }
   }
   None
@@ -594,8 +590,7 @@ fn DeviceState::conversation_checkout_location(
   session : String,
   current : CheckoutLocation,
 ) -> CheckoutLocation {
-  for group in self.worktrees {
-    guard group.project == project else { continue }
+  if self.worktrees_for(project) is Some(group) {
     for row in group.rows {
       if row.sessions.contains(session) {
         return Worktree(project~, name=row.name)
@@ -632,7 +627,7 @@ fn Model::conversation_placement(
   match conv.checkout_location {
     Project(root~) => {
       guard self.device_state(conv.device) is Some(dev) &&
-        dev.worktrees.any(group => group.project == root) else {
+        dev.worktrees_for(root) is Some(_) else {
         return None
       }
       Some(@interop.WorkspaceRoot(root~))
@@ -642,9 +637,7 @@ fn Model::conversation_placement(
       // exposing a live placement so no file or terminal request can combine
       // that name with the project's main checkout.
       guard self.device_state(conv.device) is Some(dev) else { return None }
-      guard dev.worktrees.any(group => group.project == project) else {
-        return None
-      }
+      guard dev.worktrees_for(project) is Some(_) else { return None }
       guard dev.worktree_row(project, conv.session_id) is Some(row) else {
         // The registry is authoritative once loaded. A missing binding means
         // the host unbound this session and the update path will transition
@@ -674,9 +667,16 @@ fn DeviceState::with_worktrees(
   rows : Array[WorktreeRow],
   generation~ : Int32,
 ) -> DeviceState {
-  let groups = self.worktrees.filter(group => group.project != project)
-  groups.push({ project, rows, generation, })
-  { ..self, worktrees: groups, }
+  let worktrees : WorkspaceWorktrees = { rows, generation, }
+  if self.has_workspace(project) {
+    self.map_workspace(project, ws => { ..ws, worktrees: Some(worktrees), })
+  } else if !(self.project_catalog is Some(Ok(_))) {
+    let pending = self.pending_worktrees.filter(entry => entry.uri != project)
+    pending.push({ uri: project, worktrees, })
+    { ..self, pending_worktrees: pending, }
+  } else {
+    self
+  }
 }
 
 ///|
@@ -686,11 +686,7 @@ fn DeviceState::worktree_generation(
   self : DeviceState,
   project : @common.Uri,
 ) -> Int32 {
-  self.worktrees
-  .iter()
-  .find_first(group => group.project == project)
-  .map(group => group.generation)
-  .unwrap_or(-1)
+  self.worktrees_for(project).map(group => group.generation).unwrap_or(-1)
 }
 
 ///|
@@ -819,11 +815,13 @@ test "worktree commit decoder carries the workspace and its rows" {
 ///|
 test "the launch mode toggles only before the conversation begins" {
   let dispatch = test_dispatch()
-  let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let model = test_model().replace_conversation({
-    ..test_conversation(),
-    checkout_location: Project(root=workspace),
-  })
+  let workspace = @interop.ChannelId::Local.test_project()
+  let model = test_model()
+    .replace_conversation({
+      ..test_conversation(),
+      checkout_location: Project(root=workspace),
+    })
+    .with_dev(dev => dev.with_workspace_settings(workspace, false, generation=1))
   let toggle = fn(m : Model) {
     update(
       dispatch,
@@ -838,7 +836,7 @@ test "the launch mode toggles only before the conversation begins" {
   // The chip decides only this conversation. The workspace's own default
   // for future chats is a durable setting edited on its settings page, and
   // the chip must not silently rewrite it.
-  assert_true(on.dev().workspace_settings.is_empty())
+  assert_false(on.default_worktree_mode(Local, workspace))
   // Replaying the same event from the same model is pure.
   let (_, replayed) = toggle(model)
   assert_true(replayed.active().worktree_mode)
@@ -869,7 +867,9 @@ test "new conversations inherit only their workspace's launch default" {
   let preferred = @interop.ChannelId::Local.test_resource("/preferred")
   let other = @interop.ChannelId::Local.test_resource("/other")
   let preferred_model = test_model().with_dev(dev => {
-    ..dev.with_workspace_settings(preferred, true, generation=1),
+    ..dev
+    .with_workspaces([preferred, other])
+    .with_workspace_settings(preferred, true, generation=1),
     active_project: Some(preferred),
   })
   let (_, inherited) = update(
@@ -915,7 +915,9 @@ test "a repeated rotation keeps an existing conversation's launch choice" {
   let model = test_model()
     .replace_conversation(existing)
     .with_dev(dev => {
-      ..dev.with_workspace_settings(workspace, true, generation=1),
+      ..dev
+      .with_workspaces([workspace])
+      .with_workspace_settings(workspace, true, generation=1),
       active_project: Some(workspace),
     })
   let (_, replayed) = update(
@@ -1004,23 +1006,22 @@ test "a worktree the registry says is bound closes the choice" {
   let bound = {
     ..test_model().replace_conversation(composing),
     devices: [
-      {
-        ..test_model().focused_device().unwrap(),
-        worktrees: [
+      test_model()
+      .focused_device()
+      .unwrap()
+      .with_workspaces([workspace])
+      .with_worktrees(
+        workspace,
+        [
           {
-            project: workspace,
-            generation: 1,
-            rows: [
-              {
-                name: "wt-1",
-                sessions: ["desktop-test"],
-                path: None,
-                present: true,
-              },
-            ],
+            name: "wt-1",
+            sessions: ["desktop-test"],
+            path: None,
+            present: true,
           },
         ],
-      },
+        generation=1,
+      ),
     ],
   }
   assert_false(bound.can_choose_launch_mode(composing))
@@ -1051,7 +1052,11 @@ test "worktree created binds the composing conversation" {
       checkout_location: Project(root=workspace),
       worktree_mode: true,
     })
-    .with_dev(dev => dev.with_workspace_settings(workspace, true, generation=1))
+    .with_dev(dev => {
+      dev
+      .with_workspaces([workspace])
+      .with_workspace_settings(workspace, true, generation=1)
+    })
   let (_, bound) = update_dev(
     dispatch,
     WorktreeCreated(workspace~, name="wt-1", session="desktop-test"),
@@ -1083,22 +1088,20 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
       checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        {
-          project: workspace,
-          rows: [
-            {
-              name: "wt",
-              sessions: ["desktop-test"],
-              path: Some(worktree_root),
-              present: true,
-            },
-          ],
-          generation: 1,
-        },
-      ],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(
+        workspace,
+        [
+          {
+            name: "wt",
+            sessions: ["desktop-test"],
+            path: Some(worktree_root),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
     })
   assert_true(
     bound.conversation_placement(bound.active())
@@ -1294,13 +1297,15 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
 test "a restored workspace conversation waits for placement before using root" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let unresolved = test_model().replace_conversation({
-    ..test_conversation()
-    // `session.list` reconstructs durable conversations as Project until the
-    // corresponding registry identifies a worktree binding.
-    ,
-    checkout_location: Project(root=workspace),
-  })
+  let unresolved = test_model()
+    .replace_conversation({
+      ..test_conversation()
+      // `session.list` reconstructs durable conversations as Project until the
+      // corresponding registry identifies a worktree binding.
+      ,
+      checkout_location: Project(root=workspace),
+    })
+    .with_dev(dev => dev.with_workspaces([workspace]))
   assert_true(unresolved.conversation_placement(unresolved.active()) is None)
   assert_true(terminal_ctx(unresolved).placement is None)
   // Placement is a separate typed fence; preserving the real identity lets
@@ -1347,8 +1352,9 @@ test "a worktree mode submit opens the run like any other" {
       task: "go",
     })
     .with_dev(dev => {
-      ..dev,
-      worktrees: [{ project: workspace, rows: [], generation: 1, }],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, [], generation=1)
     })
   let (_, sent) = update(dispatch, Send, model)
   assert_true(sent.active().run is Starting(..))
@@ -1363,7 +1369,7 @@ test "worktrees loaded respects the request generation fence" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let model = test_model().with_dev(dev => {
-    ..dev,
+    ..dev.with_workspaces([workspace]),
     worktrees_request_generation: 2,
   })
   let (_, applied) = update_dev(
@@ -1398,10 +1404,12 @@ test "worktrees loaded respects the request generation fence" {
 test "a worktree list failure stays unresolved and ignores stale errors" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
-  let unresolved = test_model().replace_conversation({
-    ..test_conversation(),
-    checkout_location: Project(root=workspace),
-  })
+  let unresolved = test_model()
+    .replace_conversation({
+      ..test_conversation(),
+      checkout_location: Project(root=workspace),
+    })
+    .with_dev(dev => dev.with_workspaces([workspace]))
   let (_, failed) = update_dev(
     dispatch,
     WorktreesFailed(
@@ -1450,8 +1458,7 @@ test "a broadcast for one workspace never fences a sibling's reply" {
   // One fan-out round (token 1) has replies for /a and /b in flight; /a's
   // broadcast lands between them. /b's still-current reply must apply.
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [a, b],
+    ..dev.with_workspaces([a, b]),
     worktrees_request_generation: 1,
   })
   let (_, changed) = update_dev(
@@ -1489,6 +1496,176 @@ test "a broadcast for one workspace never fences a sibling's reply" {
 }
 
 ///|
+test "detaching a workspace drops its worktrees and rejects stragglers" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_resource("/proj")
+  let attached = test_model().with_dev(dev => dev.with_workspaces([workspace]))
+  let (_, seen) = update_dev(
+    dispatch,
+    WorktreesChanged(test_worktree_rows(), workspace~),
+    attached,
+  )
+  assert_true(
+    worktree_name_for(seen.dev(), workspace, "desktop-wt") is Some("wt"),
+  )
+  let (_, detached) = update_dev(
+    dispatch,
+    ProjectsChanged([], chat_root=None),
+    seen,
+  )
+  assert_true(detached.dev().workspaces.is_empty())
+  let (_, straggler) = update_dev(
+    dispatch,
+    WorktreesLoaded(
+      test_worktree_rows(),
+      workspace~,
+      connection_generation=0,
+      request_generation=1,
+    ),
+    detached,
+  )
+  assert_true(straggler.dev().workspaces.is_empty())
+  assert_true(
+    worktree_name_for(straggler.dev(), workspace, "desktop-wt") is None,
+  )
+  let (_, ghost) = update_dev(
+    dispatch,
+    WorktreesChanged(test_worktree_rows(), workspace~),
+    detached,
+  )
+  assert_true(ghost.dev().workspaces.is_empty())
+  assert_true(worktree_name_for(ghost.dev(), workspace, "desktop-wt") is None)
+}
+
+///|
+test "worktree evidence arriving before the first catalog survives adoption" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_resource("/proj")
+  let worktree_root = @interop.ChannelId::Local.test_resource(
+    "/proj/.worktrees/wt",
+  )
+  let rows : Array[WorktreeRow] = [
+    {
+      name: "wt",
+      sessions: ["desktop-test"],
+      path: Some(worktree_root),
+      present: true,
+    },
+  ]
+  let booting = test_model()
+    .replace_conversation({
+      ..test_conversation(),
+      checkout_location: Project(root=workspace),
+    })
+    .with_dev(dev => {
+      ..dev,
+      workspaces: [],
+      pending_worktrees: [],
+      project_catalog: None,
+    })
+  // A broadcast arriving before `ProjectsLoaded` is buffered and resolves the
+  // conversation immediately once the authoritative catalog adopts `workspace`.
+  let (_, broadcast) = update_dev(
+    dispatch,
+    WorktreesChanged(rows, workspace~),
+    booting,
+  )
+  assert_true(
+    broadcast.conversation_placement(broadcast.active())
+    is Some(@interop.Worktree(name="wt", ..)),
+  )
+  let (_, adopted) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      [workspace],
+      connection_generation=0,
+      request_generation=0,
+      chat_root=None,
+    ),
+    broadcast,
+  )
+  assert_true(adopted.dev().pending_worktrees.is_empty())
+  assert_true(
+    adopted.conversation_placement(adopted.active())
+    is Some(@interop.Worktree(name="wt", ..)),
+  )
+  // Explicit recovery before `ProjectsLoaded` also surfaces failures and accepts
+  // successful replies.
+  let (_, failed) = update_dev(
+    dispatch,
+    WorktreesFailed(
+      workspace~,
+      connection_generation=0,
+      request_generation=1,
+      message="offline",
+    ),
+    booting,
+  )
+  assert_eq(failed.notifications.length(), 1)
+  let (_, retried) = update_dev(
+    dispatch,
+    WorktreesLoaded(
+      [],
+      workspace~,
+      connection_generation=0,
+      request_generation=2,
+    ),
+    failed,
+  )
+  assert_true(
+    retried.conversation_placement(retried.active())
+    is Some(@interop.WorkspaceRoot(..)),
+  )
+}
+
+///|
+test "adopting a reordered catalog preserves retained workspace mirrors" {
+  let dispatch = test_dispatch()
+  let kept = @interop.ChannelId::Local.test_resource("/kept")
+  let gone = @interop.ChannelId::Local.test_resource("/gone")
+  let added = @interop.ChannelId::Local.test_resource("/added")
+  let model = test_model().with_dev(dev => {
+    dev
+    .with_workspaces([gone, kept])
+    .with_worktrees(gone, test_worktree_rows(), generation=2)
+    .with_workspace_settings(gone, true, generation=2)
+    .with_worktrees(kept, test_worktree_rows(), generation=3)
+    .with_workspace_settings(
+      kept,
+      true,
+      generation=4,
+      checkout_submodules=false,
+      submodule_checkout_timeout_seconds=15,
+    )
+  })
+  let (_, adopted) = update_dev(
+    dispatch,
+    ProjectsChanged([added, kept], chat_root=None),
+    model,
+  )
+  assert_eq(adopted.dev().workspace_uris(), [added, kept])
+  guard adopted.dev().workspace(added) is Some(added_ws) &&
+    adopted.dev().workspace(kept) is Some(kept_ws) else {
+    fail("expected adopted workspaces")
+  }
+  assert_true(added_ws.worktrees is None)
+  assert_true(added_ws.settings is None)
+  assert_true(
+    kept_ws.worktrees == Some({ rows: test_worktree_rows(), generation: 3, }),
+  )
+  assert_true(
+    kept_ws.settings ==
+    Some({
+      worktree_mode: true,
+      checkout_submodules: false,
+      submodule_checkout_timeout_seconds: 15,
+      generation: 4,
+    }),
+  )
+  assert_true(adopted.dev().workspace(gone) is None)
+}
+
+///|
 test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
@@ -1499,11 +1676,9 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
       branch: Some("openseek/wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        { project: workspace, rows: test_worktree_rows(), generation: 1, },
-      ],
+      ..dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, test_worktree_rows(), generation=1),
       worktrees_request_generation: 1,
     })
   // The durable worktree name has no registry row bound to this session, so
@@ -1555,8 +1730,10 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
       task: "go",
     })
     .with_dev(dev => {
-      ..dev.with_workspace_settings(workspace, true, generation=1),
-      worktrees: [{ project: workspace, rows: [], generation: 1, }],
+      dev
+      .with_workspaces([workspace])
+      .with_workspace_settings(workspace, true, generation=1)
+      .with_worktrees(workspace, [], generation=1)
     })
   let worktrees_generation = model.dev().worktrees_request_generation
   let (_, sent) = update(dispatch, Send, model)
@@ -1616,17 +1793,16 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
 test "a remote removal closes this client's discard dialog" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
+  let other = @interop.ChannelId::Local.test_resource("/other")
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
       checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        { project: workspace, rows: test_worktree_rows(), generation: 1, },
-      ],
+      dev
+      .with_workspaces([workspace, other])
+      .with_worktrees(workspace, test_worktree_rows(), generation=1)
     })
   let (_, staged) = update_dev(
     dispatch,
@@ -1634,12 +1810,24 @@ test "a remote removal closes this client's discard dialog" {
     model,
   )
   assert_true(staged.archive_confirm is Some(_))
-  // A broadcast for an unrelated workspace leaves the dialog alone…
-  let other = @interop.ChannelId::Local.test_resource("/other")
+  // A broadcast for a registered sibling workspace updates that sibling while
+  // leaving this workspace's discard dialog alone…
+  let sibling_rows : Array[WorktreeRow] = [
+    {
+      name: "wt-other",
+      sessions: ["other-session"],
+      path: None,
+      present: true,
+    },
+  ]
   let (_, unrelated) = update_dev(
     dispatch,
-    WorktreesChanged([], workspace=other),
+    WorktreesChanged(sibling_rows, workspace=other),
     staged,
+  )
+  assert_true(
+    worktree_name_for(unrelated.dev(), other, "other-session")
+    is Some("wt-other"),
   )
   assert_true(unrelated.archive_confirm is Some(_))
   // …but the session's own mapping disappearing (a protocol client explicitly
@@ -1669,9 +1857,9 @@ test "every conversation bound to a shared worktree is placed in it" {
       checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [{ project: workspace, rows: [shared], generation: 1, }],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, [shared], generation=1)
     })
   assert_true(
     worktree_name_for(model.dev(), workspace, "desktop-test") is Some("wt"),
@@ -1701,11 +1889,9 @@ test "a removed worktree's probes cannot repopulate the composer" {
       checkout_location: Worktree(project=workspace, name="wt"),
     })
     .with_dev(dev => {
-      ..dev,
-      projects: [workspace],
-      worktrees: [
-        { project: workspace, rows: test_worktree_rows(), generation: 1, },
-      ],
+      dev
+      .with_workspaces([workspace])
+      .with_worktrees(workspace, test_worktree_rows(), generation=1)
     })
   // A branch probe answers, which is also what starts the pull-request lookup:
   // both are now on record, and the second is still in flight.

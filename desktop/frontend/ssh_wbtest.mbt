@@ -18,7 +18,7 @@ test "removing SSH retires only that host and ignores late connection and profil
     let base = base.replace_device({
       ..empty_device_state(channel),
       bridge: Connected,
-      projects: [channel.test_project()],
+      workspaces: [Workspace(channel.test_project())],
     })
     let base = {
       ..base,
@@ -176,7 +176,7 @@ test "SSH disconnect retains project identity and removes request readiness" {
   let model = model.replace_device({
     ..empty_device_state(channel),
     bridge: Connected,
-    projects: [root],
+    workspaces: [Workspace(root)],
   })
   let model = {
     ..model,
@@ -195,8 +195,8 @@ test "SSH disconnect retains project identity and removes request readiness" {
   )
   assert_true(
     offline.device_state(channel)
-    is Some({ bridge: BridgeLost("connection lost"), projects: [saved], .. }) &&
-    saved == root,
+    is Some({ bridge: BridgeLost("connection lost"), workspaces: [saved], .. }) &&
+    saved.uri == root,
   )
   assert_eq(@interop.current_ssh_epoch(channel), None)
 }
@@ -298,7 +298,7 @@ test "renaming SSH preserves connected projects and host ordering" {
   let model = model.replace_device({
     ..empty_device_state(channel),
     bridge: Connected,
-    projects: [root],
+    workspaces: [Workspace(root)],
   })
   let (_, editing) = update_ssh(test_dispatch(), Rename(profile.id), model)
   let renamed = { ..profile, display_name: Some("Build server"), }
@@ -758,7 +758,7 @@ test "opening an offline SSH project connects once and opens it after readiness"
     ..test_model(),
     is_desktop: true,
   })
-  assert_eq(base.device_state(channel).unwrap().projects, [project])
+  assert_eq(base.device_state(channel).unwrap().workspace_uris(), [project])
   assert_false(base.ssh_online(id))
   assert_true(base.ssh_ui.attempts.is_empty())
   assert_true(sidebar_project_for_test({ ..base, focused: channel, }).can_start)
@@ -802,7 +802,7 @@ test "SSH project cache cannot restore removed hosts or replace a live registry"
   let (_, connecting) = update_ssh(dispatch, Connect(id), base)
   let (_, ready) = update(dispatch, ssh_ready_event(id, 1), connecting)
   let (_, late) = update_ssh(dispatch, Loaded(Ok(cached)), ready)
-  assert_eq(late.device_state(channel).unwrap().projects, [])
+  assert_eq(late.device_state(channel).unwrap().workspace_uris(), [])
   let (_, removed) = forget_ssh(dispatch, late, id)
   let (_, late) = update_ssh(dispatch, Loaded(Ok(cached)), removed)
   assert_true(late.device_state(channel) is None)

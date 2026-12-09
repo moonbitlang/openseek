@@ -156,7 +156,9 @@ fn schedules_dialog_view(
       if incompatible {
         sidebar_tool_host_gate(state, locale, emit)
       } else {
-        let projects = device.map(dev => dev.map_or([], dev => dev.projects))
+        let projects = device.map(dev => {
+          dev.map_or([], dev => dev.workspace_uris())
+        })
         state
         .map(model => model.schedules)
         .view3(locale, projects, (page, locale, projects) => {

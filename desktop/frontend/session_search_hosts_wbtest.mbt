@@ -81,7 +81,7 @@ test "sidebar body search deduplicates title+body hits, keeps live-only scope, a
   let dev = {
     ..empty_device_state(@interop.ChannelId::Local),
     bridge: BridgeState::Connected,
-    projects: [workspace],
+    workspaces: [Workspace(workspace)],
     sessions: [
       @transcript.SessionListItem::{
         id: "release",

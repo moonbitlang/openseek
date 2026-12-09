@@ -389,13 +389,13 @@ fn Model::work_sidebar_projects(
   let archived = (id : String) => archived_ids.contains(id)
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let projects : Array[WorkSidebarProject] = []
-  for path in dev.projects {
-    if dev.is_chat_workspace(path) {
+  for ws in dev.workspaces {
+    if dev.is_chat_workspace(ws.uri) {
       continue
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
-    self.push_group_component_inputs(stamped, dev, path, listed~, archived~)
-    let activation = if dev.active_project == Some(path) &&
+    self.push_group_component_inputs(stamped, dev, ws.uri, listed~, archived~)
+    let activation = if dev.active_project == Some(ws.uri) &&
       chat_activation is Some(_) {
       chat_activation
     } else {
@@ -410,15 +410,15 @@ fn Model::work_sidebar_projects(
       .map(host => host.name)
     }
     projects.push({
-      workspace: path,
+      workspace: ws.uri,
       conversations: stamped,
       row: {
-        id: @project.Id(source="openseek.projects", channel~, root=path.path),
+        id: @project.Id(source="openseek.projects", channel~, root=ws.uri.path),
         title: match host_name {
-          None => path.path
-          Some(name) => name + " · " + path.path
+          None => ws.uri.path
+          Some(name) => name + " · " + ws.uri.path
         },
-        label: @resource.label(path),
+        label: @resource.label(ws.uri),
         host: if dev.channel == Local {
           None
         } else {
@@ -2024,7 +2024,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
   match (model.bridge_state(), model.focused_device()) {
-    (Connected, Some(dev)) if dev.projects.is_empty() => {
+    (Connected, Some(dev)) if dev.workspaces.is_empty() => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
         @rui.button(
@@ -2887,8 +2887,7 @@ test "project component receives the complete conversation list" {
     })
   }
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [project],
+    ..dev.with_workspaces([project]),
     sessions,
   })
   for entry in model.work_overview_entries(model.dev()) {
@@ -2929,8 +2928,7 @@ test "same-id records in two project stores keep distinct row keys" {
   let alpha = @interop.ChannelId::Local.test_resource("/alpha")
   let beta = @interop.ChannelId::Local.test_resource("/beta")
   let model = test_model().with_dev(dev => {
-    ..dev,
-    projects: [alpha, beta],
+    ..dev.with_workspaces([alpha, beta]),
     sessions: [
       {
         id: "desktop-shared",

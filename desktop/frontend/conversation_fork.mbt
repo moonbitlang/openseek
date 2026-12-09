@@ -89,7 +89,7 @@ fn Model::finish_fork(
         })
       guard model.device_state(pending.source.channel) is Some(dev) &&
         dev.connection_generation == pending.connection_generation &&
-        dev.projects.contains(pending.source.workspace) else {
+        dev.has_workspace(pending.source.workspace) else {
         return (
           @cmd.none,
           model.retire_deleted_edit_source(pending, fresh_session),
@@ -488,29 +488,18 @@ test "the fork of a worktree conversation opens in its own worktree" {
   }
   let model = test_model().replace_conversation(source)
   // The host reports the fork's new worktree before it replies.
-  let model = model.replace_device({
-    ..model.dev(),
-    worktrees: [
-      {
-        project,
-        rows: [
-          {
-            name: "wt-1",
-            sessions: ["desktop-test"],
-            path: None,
-            present: true,
-          },
-          {
-            name: "wt-2",
-            sessions: ["desktop-fork"],
-            path: None,
-            present: true,
-          },
-        ],
-        generation: 0,
-      },
-    ],
-  })
+  let model = model.replace_device(
+    model
+    .dev()
+    .with_worktrees(
+      project,
+      [
+        { name: "wt-1", sessions: ["desktop-test"], path: None, present: true, },
+        { name: "wt-2", sessions: ["desktop-fork"], path: None, present: true, },
+      ],
+      generation=0,
+    ),
+  )
   guard model.transcript_slot() is Some(slot) else {
     fail("missing transcript")
   }
