@@ -53,7 +53,7 @@ engine version and exits successfully.
 
 ```mooncram
 $ openseek_tui.exe --version
-openseek_tui 0.8.4 (openseek 0.8.4)
+openseek_tui 0.9.1 (openseek 0.9.1)
 ```
 
 ## API Key Is Required
@@ -157,7 +157,7 @@ $ sh <<'EOF'
 exit-non-zero
 error: @tty.open(): "/dev/tty": No such device or address
 stdout-empty
-moonbitlang/openseek@0.8.4 --help
+moonbitlang/openseek@0.9.1 --help
 ```
 
 Without `moonx` on `PATH` (no MoonBit toolchain), the preflight says so.
@@ -167,7 +167,7 @@ $ sh <<'EOF'
 > ui=$(command -v openseek_tui.exe)
 > env -i PATH=/usr/bin:/bin DEEPSEEK=test-key "$ui"
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.8.4' is not usable: `moonx` was not found on PATH.
+error: engine 'moonx moonbitlang/openseek@0.9.1' is not usable: `moonx` was not found on PATH.
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.
 [1]
@@ -179,16 +179,16 @@ offline), the tail of its output is quoted so the cause is visible.
 ```mooncram
 $ sh <<'EOF'
 > bin=$(mktemp -d)
-> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.8.4"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
+> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.9.1"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
 > chmod +x "$bin/moonx"
 > PATH="$bin:$PATH" env DEEPSEEK=test-key openseek_tui.exe
 > status=$?
 > rm -rf "$bin"
 > exit $status
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.8.4' is not usable: `--help` exited with code 1.
+error: engine 'moonx moonbitlang/openseek@0.9.1' is not usable: `--help` exited with code 1.
 Its output ended with:
-  fetching moonbitlang/openseek@0.8.4
+  fetching moonbitlang/openseek@0.9.1
   error: failed to download from mooncakes.io
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.
