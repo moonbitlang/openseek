@@ -37,7 +37,7 @@ fn main {
   )
   println(result.stdout_text())
   guard result.exit_code == 0 else {
-    // Interpolation uses Show automatically; `+` would need an explicit string conversion.
+    // Prefer interpolation over `+`: it uses Show automatically.
     fail("git exited with code \{result.exit_code}")
   }
 }
