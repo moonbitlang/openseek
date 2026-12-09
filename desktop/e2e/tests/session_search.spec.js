@@ -241,7 +241,11 @@ test('body search finds non-title matches, deduplicates title+body, renders exce
   await expect(page.locator('.conversation-row.search-selected')).toContainText('Release notes');
   await input.press('Enter');
   await expect.poll(() => app.requests.some(r => r.method === 'session.load' && r.params.session === 'release')).toBe(true);
-  expect(app.requests.some(r => r.method === 'session.search' && r.params.include_archived === false)).toBe(true);
+  expect(app.requests.some(r =>
+    r.method === 'session.search' &&
+    r.params.include_archived === false &&
+    r.params.include_titles === false,
+  )).toBe(true);
 });
 
 test('stale body search replies are discarded and failures stay distinct from zero matches', async ({ page }) => {

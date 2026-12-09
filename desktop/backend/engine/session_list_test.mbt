@@ -16,7 +16,7 @@ async test "live and archived listings read stores without an engine executable"
   let store = @store.SessionStore(workspace + "/.openseek")
   let original = @agent_session.Session(SessionId("renamed"), system_prompt="")
   store.create(original.append(User(UserMessage(Content([Text("original")])))))
-  store.set_title(SessionId("renamed"), "Explicit title")
+  assert_true(store.set_title(SessionId("renamed"), "Explicit title"))
   store.create(
     @agent_session.Session(SessionId("prompt"), system_prompt="").append(
       User(UserMessage(Content([Text("  first line\nsecond line  ")]))),
@@ -54,7 +54,7 @@ async test "live and archived listings read stores without an engine executable"
   }
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(Session(SessionId("archived"), system_prompt=""))
-  archive.set_title(SessionId("archived"), "Archived title")
+  assert_true(archive.set_title(SessionId("archived"), "Archived title"))
   @fs.write_text(
     workspace + "/.openseek/archived/sessions/.DS_Store",
     "finder metadata",
@@ -96,6 +96,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: false,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(title_hits.hits.length(), 1)
   assert_eq(title_hits.hits[0].session, "renamed")
@@ -109,6 +110,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: false,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(body_only.hits.length(), 0)
   let id_only = @engine.search_sessions(manager, {
@@ -116,6 +118,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: false,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(id_only.hits.length(), 0)
   let live_only = @engine.search_sessions(manager, {
@@ -123,6 +126,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: false,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(live_only.hits.length(), 0)
   let with_archived = @engine.search_sessions(manager, {
@@ -130,6 +134,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: true,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(with_archived.hits.length(), 1)
   assert_true(with_archived.hits[0].archived)
@@ -138,18 +143,20 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: true,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(blank.hits.length(), 0)
   assert_eq(blank.errors.length(), 0)
   // Other writers, including CLI sessions and archive moves, must remain
   // visible after Desktop has already listed the same session.
-  store.set_title(SessionId("renamed"), "Updated title")
+  assert_true(store.set_title(SessionId("renamed"), "Updated title"))
   assert_eq(
     @engine.search_sessions(manager, {
       query: "explicit",
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     0,
   )
@@ -159,6 +166,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -173,6 +181,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     0,
   )
@@ -182,6 +191,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -195,6 +205,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     0,
   )
@@ -203,6 +214,7 @@ async test "live and archived listings read stores without an engine executable"
     include_archived: true,
     generation: None,
     limit: None,
+    include_titles: None,
   })
   assert_eq(moved.hits.length(), 1)
   assert_true(moved.hits[0].archived)
@@ -215,6 +227,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -226,6 +239,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -235,6 +249,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     0,
   )
@@ -262,6 +277,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -272,6 +288,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     0,
   )
@@ -284,6 +301,7 @@ async test "live and archived listings read stores without an engine executable"
       include_archived: false,
       generation: None,
       limit: None,
+      include_titles: None,
     }).hits.length(),
     1,
   )
@@ -315,13 +333,13 @@ async fn verify_engine_body_search() -> Unit {
     .append(User(UserMessage(Content([Text("Prep checklist")]))))
     .append(Assistant(AssistantMessage("Use the ceramic gasket.")))
   store.create(release)
-  store.set_title(SessionId("release"), "Release notes")
+  assert_true(store.set_title(SessionId("release"), "Release notes"))
   // Both title and body match -> must appear once with title_matched=true + excerpt.
   let both = @agent_session.Session(SessionId("both"), system_prompt="").append(
     User(UserMessage(Content([Text("Buy ceramic gasket spares")]))),
   )
   store.create(both)
-  store.set_title(SessionId("both"), "Ceramic gasket order")
+  assert_true(store.set_title(SessionId("both"), "Ceramic gasket order"))
   // Archived body match -> excluded when include_archived=false, included when true.
   let archive = @store.SessionStore(workspace + "/.openseek/archived")
   archive.create(
@@ -329,7 +347,7 @@ async fn verify_engine_body_search() -> Unit {
       Assistant(AssistantMessage("Old ceramic gasket note")),
     ),
   )
-  archive.set_title(SessionId("old"), "Old hardware")
+  assert_true(archive.set_title(SessionId("old"), "Old hardware"))
   // Retired chat workspace -> excluded by exclude_chat_root.
   let retired = @store.SessionStore(retired_chat + "/.openseek")
   retired.create(
@@ -337,6 +355,13 @@ async fn verify_engine_body_search() -> Unit {
       Assistant(AssistantMessage("Retired ceramic gasket")),
     ),
   )
+  // Title-only session: matches title, not message body.
+  let title_only = @agent_session.Session(
+    SessionId("title-only"),
+    system_prompt="",
+  ).append(User(UserMessage(Content([Text("Nothing relevant here")]))))
+  store.create(title_only)
+  store.set_title(SessionId("title-only"), "Ceramic gasket title only")
   let moonx = @moonbit.MoonxProvider(
     engine="unused",
     runtime_dir=None,
@@ -349,6 +374,7 @@ async fn verify_engine_body_search() -> Unit {
       include_archived: false,
       generation: Some(4),
       limit: Some(10),
+      include_titles: None,
     },
     moonx~,
     exclude_chat_root=canonical_retired_root,
@@ -356,7 +382,7 @@ async fn verify_engine_body_search() -> Unit {
   assert_eq(reply.generation, 4)
   assert_false(reply.cancelled)
   assert_eq(reply.body_error, None)
-  assert_eq(reply.hits.length(), 2)
+  assert_eq(reply.hits.length(), 3)
   let by_id = Map::from_array(reply.hits.map(hit => (hit.session, hit)))
   guard by_id.get("release") is Some(release_hit) else {
     fail("expected release body hit")
@@ -371,6 +397,55 @@ async fn verify_engine_body_search() -> Unit {
   }
   assert_true(both_hit.title_matched)
   assert_true(both_hit.excerpt is Some(_))
+  guard by_id.get("title-only") is Some(title_only_hit) else {
+    fail("expected title-only hit when include_titles is omitted")
+  }
+  assert_true(title_only_hit.title_matched)
+  assert_eq(title_only_hit.excerpt, None)
+  // Body-only mode skips full directory listing and reads title/mtime lazily
+  // only for matched sessions (so an unrelated corrupt session-title is untouched).
+  store.create(
+    @agent_session.Session(SessionId("corrupt-title"), system_prompt="").append(
+      User(UserMessage(Content([Text("Unrelated text")]))),
+    ),
+  )
+  @fs.write_text(
+    workspace + "/.openseek/sessions/corrupt-title/session-title",
+    " ",
+    create_mode=CreateOrTruncate,
+  )
+  let body_only_reply = @engine.search_sessions(
+    manager,
+    {
+      query: "ceramic gasket",
+      include_archived: false,
+      generation: Some(7),
+      limit: Some(10),
+      include_titles: Some(false),
+    },
+    moonx~,
+    exclude_chat_root=canonical_retired_root,
+  )
+  assert_eq(body_only_reply.generation, 7)
+  assert_eq(body_only_reply.errors.length(), 0)
+  assert_eq(body_only_reply.body_error, None)
+  assert_eq(body_only_reply.hits.length(), 2)
+  assert_false(body_only_reply.hits.any(hit => hit.session == "title-only"))
+  let body_by_id = Map::from_array(
+    body_only_reply.hits.map(hit => (hit.session, hit)),
+  )
+  guard body_by_id.get("release") is Some(lazy_release) else {
+    fail("expected lazy release hit")
+  }
+  assert_eq(lazy_release.title, "Release notes")
+  assert_true(lazy_release.updated_at_ms is Some(_))
+  assert_false(lazy_release.title_matched)
+  guard body_by_id.get("both") is Some(lazy_both) else {
+    fail("expected lazy both hit")
+  }
+  assert_eq(lazy_both.title, "Ceramic gasket order")
+  assert_true(lazy_both.updated_at_ms is Some(_))
+  @fs.remove(workspace + "/.openseek/sessions/corrupt-title", recursive=true)
   // With include_archived=true, archived body match is included too.
   let with_archived = @engine.search_sessions(
     manager,
@@ -379,11 +454,12 @@ async fn verify_engine_body_search() -> Unit {
       include_archived: true,
       generation: Some(5),
       limit: Some(10),
+      include_titles: None,
     },
     moonx~,
     exclude_chat_root=canonical_retired_root,
   )
-  assert_eq(with_archived.hits.length(), 3)
+  assert_eq(with_archived.hits.length(), 4)
   assert_true(
     with_archived.hits.any(hit => hit.session == "old" && hit.archived),
   )
@@ -403,12 +479,12 @@ async fn verify_engine_body_search() -> Unit {
       include_archived: false,
       generation: Some(6),
       limit: Some(10),
+      include_titles: None,
     },
     moonx=broken_moonx,
     exclude_chat_root=canonical_retired_root,
   )
   assert_true(degraded.body_error is Some(_))
-  assert_eq(degraded.hits.length(), 1)
-  assert_eq(degraded.hits[0].session, "both")
-  assert_true(degraded.hits[0].title_matched)
+  assert_eq(degraded.hits.length(), 2)
+  assert_true(degraded.hits.all(hit => hit.title_matched))
 }

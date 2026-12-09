@@ -5,7 +5,7 @@ version = "0.8.4"
 import {
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek@0.8.4",
-  "moonbitlang/openseek_protocol@0.5.0",
+  "moonbitlang/openseek_protocol@0.6.0",
   "moonbit-community/displaytext@0.1.7",
   "moonbit-community/tty@0.8.0",
   "moonbitlang/async@0.22.11",

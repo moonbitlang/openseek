@@ -1,0 +1,23 @@
+import {
+  "moonbitlang/openseek/agent_session",
+  "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek/deepseek/client",
+  "moonbitlang/openseek_protocol/command_context",
+  "moonbitlang/core/json",
+  "moonbitlang/core/async",
+}
+
+supported_targets = "+wasm+native"
+
+import {
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
+} for "test"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/http",
+    "moonbitlang/core/async/socket",
+  ],
+)

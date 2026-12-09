@@ -1972,6 +1972,22 @@ async fn ServeEngine::consume(
             }
             continue
           }
+          Some(SessionTitleUpdated(..)) => {
+            if engine.session_root is Some(root) &&
+              root.to_path().dirname().to_absolute() is Some(workspace) {
+              let path = Some(workspace.resource_path()) catch { _ => None }
+              if path is Some(workspace) {
+                sink(
+                  SessionChanged({
+                    change: "renamed",
+                    session: engine.session_key,
+                    workspace,
+                  }),
+                )
+              }
+            }
+            continue
+          }
           Some(JobsSnapshot(request_id~, ..) as event)
           | Some(JobStopResult(request_id~, ..) as event) => {
             if self.job_requests.get(request_id) is Some(reply) {

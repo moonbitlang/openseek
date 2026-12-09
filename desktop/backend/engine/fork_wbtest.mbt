@@ -85,7 +85,7 @@ async test "a committed fork succeeds even when its title cannot be saved" {
   assert_eq(store.load(id).id().value(), reply.session)
   assert_true(manager.record_guards.get("source") is None)
   let title_failed = try {
-    store.set_title(id, "Retry title")
+    ignore(store.set_title(id, "Retry title"))
     false
   } catch {
     _ => true

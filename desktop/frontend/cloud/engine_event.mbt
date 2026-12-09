@@ -44,6 +44,30 @@ fn State::engine_event(
       None,
     )
   }
+  if event is @wire.SessionTitleUpdated(title~) {
+    let renaming = match next.metadata_saves.get(session) {
+      Some({ edit: Rename(_), .. }) => true
+      _ => false
+    }
+    if renaming {
+      return (next, @cmd.none, None)
+    }
+    let mut changed = false
+    let sessions = next.sessions.map(item => {
+      if item.id == session && item.title != Some(title) {
+        changed = true
+        { ..item, title: Some(title), }
+      } else {
+        item
+      }
+    })
+    if !changed {
+      return (next, @cmd.none, None)
+    }
+    let next = { ..next, sessions, }
+    let titles = next.cache_titles(token, sessions)
+    return (next, titles, None)
+  }
   let conversation = match event {
     @wire.SteerApplied(submission_id~, ..) if frame.task_id is Some(task) =>
       conversation.steer_receipt(task, submission_id, false)

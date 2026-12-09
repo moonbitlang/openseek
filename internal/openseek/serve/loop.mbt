@@ -194,12 +194,23 @@ async fn run_serve(
       }
       session
     }
+    let mut has_user_message = for event in initial_session.events() {
+      if event.item() is User(_) {
+        break true
+      }
+    } nobreak {
+      false
+    }
     async fn append_session_item(
       item : @agent_session.SessionItem,
     ) -> @agent_session.Session {
       records.acquire()
       defer records.release()
       let next = append_locked(item)
+      if item is User(message) && !has_user_message {
+        has_user_message = true
+        ignore(steps.try_put(TitleRequested(message.content())))
+      }
       if item is Terminal(_) {
         close_questions()
       }
@@ -332,6 +343,7 @@ async fn run_serve(
     let pending : Array[PendingWork] = []
     let mut active_work : ActiveWork? = None
     let mut prediction : (Int32, @core_async.Task[Unit])? = None
+    let mut title_task : @core_async.Task[Unit]? = None
     // Preserve model and thinking mode: disabling thinking changes DeepSeek's
     // cached prefix even when the message array and tool schemas are identical.
     let prediction_client = @client.Client(
@@ -344,13 +356,32 @@ async fn run_serve(
       retry_attempts=1,
       telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
     )
+    // Title generation is a standalone tool-free request; disable thinking
+    // where supported to keep latency and token spend low.
+    let title_client = @client.Client(
+      api_key~,
+      auth?,
+      model~,
+      api_url?,
+      thinking=No,
+      reasoning_effort?,
+      retry_attempts=1,
+      telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
+    )
     fn cancel_prediction() {
       if prediction is Some((_, task)) {
         prediction = None
         task.cancel()
       }
     }
+    fn cancel_title() {
+      if title_task is Some(task) {
+        title_task = None
+        task.cancel()
+      }
+    }
     defer cancel_prediction()
+    defer cancel_title()
 
     let mut shutting_down = false
     // Auto-continue bookkeeping. A set with "auto": true records a PENDING
@@ -642,6 +673,46 @@ async fn run_serve(
         _ => ()
       }
       match step {
+        TitleRequested(content) =>
+          if title_task is None && !shutting_down {
+            let id = initial_session.id()
+            let expected = @session_title.from_prompt(
+              content.text(),
+              has_image=!content.is_text_only(),
+            )
+            let task = group.spawn(no_wait=true, () => {
+              if store is Some(store) {
+                let existing = store.title(id) catch { _ => return }
+                if existing is Some(current) &&
+                  (expected.is_empty() || current != expected) {
+                  return
+                }
+              }
+              let generated = try
+                @title_gen.generate(title_client, content)
+              catch {
+                _ => return
+              } noraise {
+                Completed(title=Some(title), ..) => title
+                _ => return
+              }
+              ignore(steps.try_put(TitleDone(title=generated, expected~)))
+            })
+            title_task = Some(task)
+          }
+        TitleDone(title~, expected~) => {
+          title_task = None
+          let saved = if store is Some(store) {
+            store.set_title(session.id(), title, expected~) catch {
+              _ => false
+            }
+          } else {
+            true
+          }
+          if saved {
+            @emit.emit(SessionTitleUpdated(title~))
+          }
+        }
         PredictionDone(source_sequence, outcome) =>
           if prediction is Some((sequence, _)) && sequence == source_sequence {
             prediction = None

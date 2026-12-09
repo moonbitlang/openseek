@@ -142,6 +142,8 @@ priv enum ActiveWork {
 /// command handling race-free against turn lifecycle.
 priv enum ServeStep {
   Wire(ServeCommand)
+  TitleRequested(@agent_session.Content)
+  TitleDone(title~ : String, expected~ : String)
   PredictionDone(Int32, @protocol.PredictionOutcome)
   TurnDone(finished~ : Bool)
   CompactDone

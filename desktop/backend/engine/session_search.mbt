@@ -26,10 +26,33 @@ fn session_hit_key(
 }
 
 ///|
-/// Search durable titles and (when a `MoonxProvider` is supplied) persisted
-/// user and assistant message bodies on this host. Store failures are reported
-/// in `errors` and `cli/rg`/toolchain failures in `body_error` alongside any
-/// usable matches rather than collapsing into an empty result.
+fn store_scope_key(workspace : String, archived : Bool) -> String {
+  "\{workspace}\u{0}\{archived}"
+}
+
+///|
+/// Read a single matched session's durable title and mtime on demand when
+/// `include_titles` is false so body-only searches skip listing every session
+/// directory in every workspace.
+async fn read_body_hit_metadata(
+  store : @store.SessionStore?,
+  session : String,
+) -> (String, Double?) {
+  guard store is Some(store) else { return ("", None) }
+  let id = @agent_session.SessionId(session)
+  let path = store.session_file(id) catch { _ => return ("", None) }
+  let (title, stamp) = session_title_and_stamp(store, id, path~) catch {
+    _ => ("", Some(file_stamp(@fs.mtime(path))) catch { _ => None })
+  }
+  (title, stamp.map(stamp_to_ms))
+}
+
+///|
+/// Search durable titles (when `include_titles` is omitted or `true`) and
+/// (when a `MoonxProvider` is supplied) persisted user and assistant message
+/// bodies on this host. Store failures are reported in `errors` and
+/// `cli/rg`/toolchain failures in `body_error` alongside any usable matches
+/// rather than collapsing into an empty result.
 pub async fn search_sessions(
   manager : EngineManager,
   payload : @protocol.SessionSearchPayload,
@@ -49,6 +72,7 @@ pub async fn search_sessions(
       body_error: None,
     }
   }
+  let include_titles = payload.include_titles.unwrap_or(true)
   let limit = payload.limit
     .unwrap_or(DefaultSessionSearchLimit)
     .max(1)
@@ -60,6 +84,7 @@ pub async fn search_sessions(
     })
   let hits_by_key : Map[String, @protocol.SessionSearchHit] = Map([])
   let metadata : Map[String, (String, Double?)] = Map([])
+  let stores_by_scope : Map[String, @store.SessionStore] = Map([])
   let body_stores : Array[@search.SessionSearchStore] = []
   let errors : Array[String] = []
   for
@@ -71,11 +96,18 @@ pub async fn search_sessions(
       } else {
         base_root
       }
+      let workspace_path = workspace.resource_path()
+      stores_by_scope[store_scope_key(workspace_path, archived)] = SessionStore(
+        store_root.to_string(),
+      )
       body_stores.push({
-        workspace: workspace.resource_path(),
+        workspace: workspace_path,
         sessions_dir: store_root.join("sessions"),
         archived,
       })
+      if !include_titles {
+        continue
+      }
       let group = session_group(
         workspace,
         store_root,
@@ -125,7 +157,20 @@ pub async fn search_sessions(
         Some(existing) =>
           hits_by_key[key] = { ..existing, excerpt: Some(body_hit.excerpt), }
         None => {
-          let (title, updated_at_ms) = metadata.get(key).unwrap_or(("", None))
+          let (title, updated_at_ms) = match metadata.get(key) {
+            Some(entry) => entry
+            None =>
+              if include_titles {
+                ("", None)
+              } else {
+                read_body_hit_metadata(
+                  stores_by_scope.get(
+                    store_scope_key(body_hit.workspace, body_hit.archived),
+                  ),
+                  body_hit.session,
+                )
+              }
+          }
           hits_by_key[key] = {
             session: body_hit.session,
             workspace: body_hit.workspace,

@@ -691,26 +691,42 @@ pub async fn SessionStore::title(
 }
 
 ///|
-/// Persist a user-authored display title without touching the append-only
-/// transcript. The title file is atomically replaced under the session lock,
-/// so concurrent readers see either complete value and a running engine may
-/// continue appending to its existing JSONL inode.
+/// Persist a display title without touching the append-only transcript. The
+/// title file is atomically replaced under the session lock, so concurrent
+/// readers see either complete value and a running engine may continue
+/// appending to its existing JSONL inode.
+///
+/// When `expected` is omitted, the title is written unconditionally (e.g. a
+/// manual rename). When `expected` is provided, the write acts as a
+/// compare-and-swap: it succeeds only when no title is saved yet or the saved
+/// title equals `expected` (trimmed), returning `false` otherwise so an
+/// automatic title never overwrites a manual rename.
 pub async fn SessionStore::set_title(
   self : SessionStore,
   id : @agent_session.SessionId,
   title : String,
-) -> Unit {
+  expected? : String,
+) -> Bool {
   let title = title.trim().to_owned()
   guard !title.is_empty() else { fail("session title must not be blank") }
   guard @fs.exists(self.session_file_path(id)) else {
     fail("session \{id.value()} does not exist")
   }
   with_session_lock(self, id, Exclusive, () => {
+    if expected is Some(expected) {
+      let expected = expected.trim().to_owned()
+      let matches = match self.title(id) {
+        None => true
+        Some(current) => !expected.is_empty() && current == expected
+      }
+      guard matches else { return false }
+    }
     write_text_atomic(
       self.title_path(id),
       title,
       dirs=self.session_dir_chain(id),
     )
+    true
   })
 }
 

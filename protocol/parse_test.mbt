@@ -252,6 +252,16 @@ test "unknown and malformed lines are ignored" {
   assert_eq(@openseek_protocol.parse(Json("not an object")), None)
   assert_eq(@openseek_protocol.parse({ "hello": "world" }), None)
   assert_eq(@openseek_protocol.parse({ "event": "from_a_newer_engine" }), None)
+  assert_eq(
+    @openseek_protocol.parse({ "event": "session_title_updated", "title": "  " }),
+    None,
+  )
+  assert_eq(
+    @openseek_protocol.parse(
+      @openseek_protocol.Event::SessionTitleUpdated(title="Fix parser").to_json(),
+    ),
+    Some(SessionTitleUpdated(title="Fix parser")),
+  )
   // `agent_step` without its required payload.
   assert_eq(@openseek_protocol.parse({ "event": "agent_step" }), None)
   // Retry fields describe one concrete attempt; none is optional.

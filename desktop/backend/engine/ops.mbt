@@ -682,7 +682,7 @@ pub async fn rename_session(
   manager.workspace_lifecycle_lock.release()
   let store = @store.SessionStore(@workspaces.store_root(workspace).to_string())
   let id : @agent_session.SessionId = SessionId(session)
-  store.set_title(id, title) catch {
+  ignore(store.set_title(id, title)) catch {
     error => raise EngineError("session rename failed: \{error}")
   }
 }

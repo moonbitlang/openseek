@@ -41,7 +41,7 @@ pub async fn import_session(
     _ => {
       for record in records.rev_iter() {
         store.create(record.session)
-        store.set_title(record.session.id(), record.title) catch {
+        ignore(store.set_title(record.session.id(), record.title)) catch {
           error =>
             if @xlog.warn() is Some(event) {
               event

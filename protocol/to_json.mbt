@@ -219,6 +219,8 @@ pub fn Event::to_json(self : Event) -> Json {
         "session_root": session_root,
         "workspace_root": or_null(workspace_root),
       }
+    SessionTitleUpdated(title~) =>
+      { "event": "session_title_updated", "title": title }
     SessionError(error~) => { "event": "session_error", "error": error }
     WorkspaceCreated(dir~) => { "event": "workspace_created", "dir": dir }
     CommandError(error~) => { "event": "command_error", "error": error }
