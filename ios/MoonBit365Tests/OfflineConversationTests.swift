@@ -1,3 +1,4 @@
+import SwiftUI
 import WebKit
 import XCTest
 @testable import MoonBit365
@@ -68,8 +69,35 @@ import XCTest
         let history = try await reopened.evaluateJavaScript("\(transcript)")
         XCTAssertTrue((history as? String)?.contains("这是一条已保存的消息") == true)
         XCTAssertEqual(reopened.url, route)
-        _ = try await visibleMenu(in: restored, window: window)
+        let offlineMenu = try await visibleMenu(in: restored, window: window)
         capture(window, named: "Cached conversation offline")
+
+        // Leave the restored conversation, then reopen it from native history
+        // with the network offline and the web sidebar's buttons removed.
+        offlineMenu.sendActions(for: .primaryActionTriggered)
+        func sidebar() throws -> (SidebarDrawer, ConsoleNavigator) {
+            let drawer = try XCTUnwrap(restored.children.compactMap { $0 as? SidebarDrawer }.first)
+            let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+            return (drawer, host.rootView)
+        }
+        let (firstDrawer, navigator) = try sidebar()
+        navigator.perform("newCloud", nil)
+        let draft = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            reopened.url?.path.hasPrefix("/cloud/draft/") == true && firstDrawer.parent == nil
+        }, object: nil)
+        await fulfillment(of: [draft], timeout: 8)
+        offlineMenu.sendActions(for: .primaryActionTriggered)
+        let (secondDrawer, recent) = try sidebar()
+        let id = ConsoleCloudChat.ID(account: "123", session: session)
+        let cachedChat = try XCTUnwrap(recent.model.cloudChats.first { $0.id == id })
+        XCTAssertFalse(cachedChat.current)
+        _ = try await reopened.evaluateJavaScript("document.querySelectorAll('aside button.conversation-open').forEach(button => button.remove())")
+        recent.model.openCloudChat(cachedChat.id)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            reopened.url == route && secondDrawer.parent == nil && recent.model.cloudChats.contains { $0.id == id && $0.current }
+        }, object: nil)
+        await fulfillment(of: [selected], timeout: 8)
+        try await wait(for: "\(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
     }
 
     private func visibleMenu(in controller: ConsoleController, window: UIWindow) async throws -> ConsoleMenuButton {

@@ -1083,10 +1083,10 @@ import XCTest
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
         let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
-        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: false, canImport: false,
+        let catalog = ConsoleCatalog(tools: [], remote: remote, canCreate: false, canImport: false,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let refreshed = expectation(description: "Workspace refresh requested")
-        let model = NavigationModel(catalog) { refreshed.fulfill() }
+        let model = NavigationModel(catalog, cloudChats: [], openCloudChat: { _ in }) { refreshed.fulfill() }
         let host = UIHostingController(rootView: RemoteWorkspaces(
             model: model, perform: { _, _ in }, showSidebar: {}, close: {}))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -1120,10 +1120,11 @@ import XCTest
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
         let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
-        let catalog = ConsoleCatalog(chats: [], tools: [], remote: remote, canCreate: true, canImport: true,
+        let catalog = ConsoleCatalog(tools: [], remote: remote, canCreate: true, canImport: true,
                                      canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
         let closed = expectation(description: "Sidebar closed")
-        let drawer = SidebarDrawer(model: NavigationModel(catalog, refreshDevices: {}), conversation: web, perform: { _, _ in }) { closed.fulfill() }
+        let model = NavigationModel(catalog, cloudChats: [], openCloudChat: { _ in }, refreshDevices: {})
+        let drawer = SidebarDrawer(model: model, conversation: web, perform: { _, _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })

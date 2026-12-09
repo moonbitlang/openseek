@@ -701,6 +701,16 @@ fn Model::cloud_chat_rows(
 }
 
 ///|
+fn cloud_chat_stamp(item : @cloud.Session) -> RowStamp {
+  item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms))
+}
+
+///|
+fn cloud_chat_title(item : @cloud.Session, locale : @i18n.Locale) -> String {
+  item.title.unwrap_or(shell_text(locale, NewChatLabel))
+}
+
+///|
 fn cloud_chat_row(
   item : @cloud.Session,
   account : String,
@@ -713,6 +723,7 @@ fn cloud_chat_row(
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
+  let title = cloud_chat_title(item, locale)
   let id = @conversation.Id(
     source=if archived {
       @conversation.CloudArchived
@@ -723,11 +734,11 @@ fn cloud_chat_row(
     conversation=item.id,
   )
   (
-    item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms)),
+    cloud_chat_stamp(item),
     {
       id,
-      title: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
-      label: item.title.unwrap_or(shell_text(locale, NewChatLabel)),
+      title,
+      label: title,
       nested: false,
       active,
       loading: active && conversation is Some({ loading: true, .. }),
