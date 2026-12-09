@@ -4,6 +4,8 @@ package "moonbitlang/openseek/installation"
 // Values
 pub async fn setup() -> Unit
 
+pub async fn sync_share(source~ : String, target~ : String) -> Bool
+
 // Errors
 
 // Types and methods

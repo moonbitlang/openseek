@@ -112,6 +112,7 @@ fn trial_extra_env(
     "OPENSEEK_MODEL": config.model.to_string(),
     "OPENSEEK_MAX_STEPS": config.max_steps.to_string(),
     "OPENSEEK_GLOBAL_SKILLS_DIR": "\{real_workspace}/.no-global-skills",
+    "OPENSEEK_RESOURCES_DIR": "",
   }
   if config.model is Custom(_, context_window~) {
     env["OPENSEEK_CONTEXT_WINDOW"] = context_window.to_string()

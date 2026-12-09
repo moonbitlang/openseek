@@ -2,11 +2,18 @@
 package "moonbitlang/openseek/resources"
 
 // Values
-pub async fn directory() -> String?
+pub let default : Resources
 
 // Errors
 
 // Types and methods
+pub(all) enum Resources {
+  Default
+  Disabled
+  Bundled(String)
+}
+pub async fn Resources::directory(Self) -> String?
+pub async fn Resources::list(Self) -> Array[String]
 
 // Type aliases
 

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { cp, readFile, readdir, stat } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+export const ShareHashFile = ".hash";
 
 // Validate and copy the installation resource tree. The returned content hash
 // identifies the copied snapshot independently of the MoonBit toolchain.
@@ -35,4 +37,22 @@ export async function stageResources(source, destination) {
     filter: path => !path.split(/[\\/]/).includes("_build"),
   });
   return hash.digest("hex");
+}
+
+// Stage the Desktop bundle's share seed: checked-in resources, the OpenSeek
+// license (matching the standalone CLI archive so syncing into ~/.openseek/share
+// preserves it), and the content hash stamp the host checks on startup.
+export async function stageDesktopShare(source, licensePath, destination) {
+  const baseHash = await stageResources(source, destination);
+  const license = await readFile(licensePath);
+  const licensesDir = join(destination, "licenses");
+  await mkdir(licensesDir, { recursive: true });
+  await writeFile(join(licensesDir, "OpenSeek-LICENSE"), license);
+  const combined = createHash("sha256")
+    .update(baseHash)
+    .update("\0licenses/OpenSeek-LICENSE\0")
+    .update(license)
+    .digest("hex");
+  await writeFile(join(destination, ShareHashFile), `${combined}\n`);
+  return combined;
 }

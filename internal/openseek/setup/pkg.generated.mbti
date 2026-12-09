@@ -8,12 +8,13 @@ import {
   "moonbitlang/openseek/agent_skill",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/deepseek/client",
+  "moonbitlang/openseek/resources",
 }
 
 // Values
 pub async fn capture_goal_baseline(String) -> String
 
-pub async fn configured_system_prompt(@argparse.Matches, @deepseek.Model, base_prompt? : String, workspace_root? : String, session_scratch_dir? : String) -> String
+pub async fn configured_system_prompt(@argparse.Matches, @deepseek.Model, base_prompt? : String, workspace_root? : String, session_scratch_dir? : String, resources? : @resources.Resources) -> String
 
 pub async fn first_free_child_ordinal(@store.SessionStore, String) -> Int32
 
