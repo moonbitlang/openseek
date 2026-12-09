@@ -1,4 +1,5 @@
 import {
+  "moonbit-community/diago/svg_compile/browser" @diago_browser,
   "moonbit-community/graphviz/layout/text" @graphviz_text,
   "moonbit-community/graphviz/text/canvas" @graphviz_canvas,
   "moonbit-community/uml/api" @uml,
