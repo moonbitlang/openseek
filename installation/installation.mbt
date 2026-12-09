@@ -156,19 +156,24 @@ async fn install(
   @async.with_timeout(1200000, () => lock.lock(Exclusive))
   let cli_name = executable_name("openseek")
   let needs_cli = !available(bin + "/" + cli_name, ["--help"])
-  // The installed CLI can run setup too: preserve its source before removal.
-  let stage = @fs.tmpdir(prefix="openseek-share-")
-  defer @fs.remove(stage, recursive=true)
-  copy_tree(source + "/share", stage + "/share")
+  let source_is_root = @fs.realpath(source) == @fs.realpath(root)
+  let source_share = source + "/share"
+  if source_is_root {
+    verify_installed_share(root)
+  } else {
+    // Validate the distribution archive carries `share/` before downloading
+    // or installing the MoonBit toolchain.
+    guard @fs.kind(source_share) is Directory else {
+      fail("bundled resources path is not a directory: \{source_share}")
+    }
+  }
   let needs_moonbit = !moonbit_available(home, available)
   if needs_moonbit {
     toolchain(home + "/.moon")
   }
-  @fs.remove(root + "/share", recursive=true) catch {
-    @os_error.OsError(NotFound, ..) => ()
-    error => raise error
+  if !source_is_root {
+    install_share(source=source_share, target=root + "/share")
   }
-  copy_tree(stage + "/share", root + "/share")
   if needs_cli {
     copy_file(source_cli, bin + "/" + cli_name, executable=true)
   }

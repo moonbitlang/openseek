@@ -96,7 +96,7 @@ fn Model::session_file_target(
     return None
   }
   @transcript.file_target(
-    Some(conversation.workspace.project()),
+    Some(conversation.project()),
     None,
     conversation.session_id,
     conversation.is_archived_read_only(),

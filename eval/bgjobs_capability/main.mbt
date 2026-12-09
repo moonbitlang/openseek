@@ -175,6 +175,7 @@ async fn Engine::spawn(group : @async.TaskGroup) -> Engine {
     }
   }
   child_env["OPENSEEK_GLOBAL_SKILLS_DIR"] = "/nonexistent/openseek-eval-no-skills"
+  child_env["OPENSEEK_RESOURCES_DIR"] = ""
   let proc = @process.spawn(
     group,
     "moon",

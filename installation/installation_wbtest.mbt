@@ -341,3 +341,66 @@ async test "retry_text_file_busy retries transient ETXTBSY and stops on other er
   assert_eq(exhausted, "busy")
   assert_eq(exhausted_attempts.val, 3)
 }
+
+///|
+async test "setup serializes share replacement on ~/.openseek/share.lock" {
+  if @async.platform is Windows {
+    return
+  }
+  let home = @fs.tmpdir(prefix="openseek-setup-share-lock-")
+  defer @fs.remove(home, recursive=true)
+  let source_cli = fixture_distribution(home)
+  @fs.mkdir(home + "/.openseek", recursive=true, allow_existing=true)
+  let lock = open_regular_lock_file(home + "/.openseek/share.lock")
+  lock.lock(Exclusive)
+  let order : Array[String] = []
+  @async.with_task_group(group => {
+    group.spawn_bg(() => {
+      install(
+        home,
+        source_cli,
+        available=isolated_available,
+        toolchain=fixture_toolchain,
+      )
+      order.push("setup finished")
+    })
+    @async.sleep(100)
+    order.push("holder released")
+    lock.unlock()
+    lock.close()
+  })
+  assert_eq(order, ["holder released", "setup finished"])
+  assert_eq(
+    @fs.read_text(home + "/.openseek/share/doc/moonbit/index.md"),
+    "resource",
+  )
+}
+
+///|
+async test "re-running setup from installed CLI fails when ~/.openseek/share is missing" {
+  if @async.platform is Windows {
+    return
+  }
+  let home = @fs.tmpdir(prefix="openseek-setup-missing-self-share-")
+  defer @fs.remove(home, recursive=true)
+  let source_cli = fixture_distribution(home)
+  install(
+    home,
+    source_cli,
+    available=isolated_available,
+    toolchain=fixture_toolchain,
+  )
+  @fs.remove(home + "/.openseek/share", recursive=true)
+  let error = try {
+    install(
+      home,
+      home + "/.openseek/bin/openseek",
+      available=isolated_available,
+      toolchain=_ => fail("SDK already prepared"),
+    )
+    "accepted"
+  } catch {
+    error => "\{error}"
+  }
+  assert_true(error.contains(home + "/.openseek/share"))
+}

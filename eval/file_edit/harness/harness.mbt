@@ -148,6 +148,7 @@ fn trial_extra_env(
     // lookup at a workspace path that does not exist — the developer's
     // own ~/.openseek/skills must never reach a trial prompt.
     "OPENSEEK_GLOBAL_SKILLS_DIR": "\{real_workspace}/.no-global-skills",
+    "OPENSEEK_RESOURCES_DIR": "",
   }
   if config.model is Custom(_, context_window~) {
     env["OPENSEEK_CONTEXT_WINDOW"] = context_window.to_string()

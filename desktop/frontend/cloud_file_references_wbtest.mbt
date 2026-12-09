@@ -265,7 +265,7 @@ test "file sharing resolves relative and absolute paths only inside the owning c
 test "session file cards resolve menu actions against the same durable project path as Open" {
   let model = test_model()
   let path = "scratch/artifact/page.html"
-  let project = model.active().workspace.project()
+  let project = model.active().project()
   let expected = @resource.join_relative(
     project,
     Relative(".openseek/sessions/desktop-test/scratch/artifact/page.html"),

@@ -6,7 +6,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { execFileSync, spawnSync } from "node:child_process";
-import { stageResources } from "./resources.mjs";
+import { stageDesktopShare } from "./resources.mjs";
 import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
@@ -497,8 +497,9 @@ class Build {
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));
     const suffix = this.command === "windows" ? ".exe" : "";
     await cp(engine, join(root, `bin/openseek${suffix}`));
-    // OpenSeek locates resources relative to its own executable.
-    await stageResources(join(this.repo, "share"), join(root, "share"));
+    // Stage the share/ seed synced to ~/.openseek/share on startup (and
+    // retained beside bin/ as a read-only fallback).
+    await stageDesktopShare(join(this.repo, "share"), join(this.repo, "LICENSE"), join(root, "share"));
     await cp(vendors.seed, join(root, `toolchains/moonbit/${this.host.platform}`), { recursive: true, dereference: true });
     // Build output anywhere in the staged tree poisons the finished bundle: a
     // later step writes into it and the signature seal no longer matches. The

@@ -68,6 +68,7 @@ pub fn render_markdown(
   code_block_renderer_owns_source_root~ : Bool = false,
   code_block_renderer? : (MarkdownCodeBlock, String?) -> String,
   render_math? : (String, Bool) -> String,
+  render_diago_svg~ : (String) -> String? = render_builtin_diago_svg,
   render_uml_svg? : (String) -> String?,
 ) -> MarkdownRenderFact {
   let saw_code_block = Ref(false)
@@ -110,7 +111,10 @@ pub fn render_markdown(
           guard code_blocks_by_id.get(node.meta.id) is Some(code_block) else {
             return false
           }
-          if render_diagram_code_block(code_block, render_uml_svg) is Some(html) {
+          if render_diagram_code_block(
+              code_block, render_diago_svg, render_uml_svg,
+            )
+            is Some(html) {
             ctx.string(html)
             true
           } else if code_block_renderer is Some(render) {

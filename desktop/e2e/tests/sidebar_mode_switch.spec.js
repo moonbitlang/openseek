@@ -10,7 +10,7 @@ test('the Chat/Work switch moves the main column and records history', async ({ 
   const task = page.locator('#task');
   await task.fill('Cloud draft');
 
-  await sidebarMode(page, 'Work').click();
+  await sidebarMode(page, 'Desktop').click();
   await expect(page).toHaveURL(/\/device\/device-a\/chat\/new$/);
   const local = page.getByRole('button', { name: 'Rabbita browser fixture', exact: true });
   await local.click();
@@ -18,13 +18,13 @@ test('the Chat/Work switch moves the main column and records history', async ({ 
   const workURL = page.url();
   await task.fill('Local draft');
 
-  await sidebarMode(page, 'Chat').click();
+  await sidebarMode(page, 'Cloud').click();
   await expect(page).toHaveURL(/\/cloud$/);
 
   // Back returns to the previous Work conversation with its draft and list.
   await page.goBack();
   await expect(page).toHaveURL(workURL);
-  await expect(sidebarMode(page, 'Work')).toHaveAttribute('aria-pressed', 'true');
+  await expect(sidebarMode(page, 'Desktop')).toHaveAttribute('aria-pressed', 'true');
   await expect(task).toHaveValue('Local draft');
   expect(cloud.postCount).toBe(0);
 });

@@ -51,6 +51,7 @@ async test "environment section reports empty directory layout" {
         parsed,
         Deepseek(V4Flash),
         workspace_root=root,
+        resources=Disabled,
       ),
     )
     let resolved_root = @fs.realpath(root)
@@ -90,6 +91,7 @@ async test "environment section inline snapshot for deterministic layout" {
         parsed,
         Deepseek(V4Flash),
         workspace_root=root,
+        resources=Disabled,
       ),
     )
     inspect(
@@ -296,5 +298,30 @@ async test "configured system prompt injects MEMORY.md after AGENTS.md and befor
       fail("missing Skills section")
     }
     assert_true(agents_pos < memory_pos && memory_pos < skills_pos)
+  })
+}
+
+///|
+async test "configured system prompt includes bundled resources when overridden" {
+  @vfs.with_tmpdir(prefix="openseek-prompt-resources-", root => {
+    let share = "\{root}/share"
+    @fs.mkdir("\{share}/doc/moonbit", recursive=true)
+    @fs.mkdir("\{share}/artifact/rabbita", recursive=true)
+    @fs.write_text("\{share}/.hash", "abc\n", create_mode=CreateOrTruncate)
+    let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={
+      "DEEPSEEK": "test-key",
+      "OPENSEEK_GLOBAL_SKILLS_DIR": "\{root}/no-global-skills",
+    })
+    let prompt = @setup.configured_system_prompt(
+      parsed,
+      Deepseek(V4Flash),
+      workspace_root=root,
+      resources=Bundled(share),
+    )
+    let real_share = @fs.realpath(share)
+    assert_true(prompt.contains("Bundled resources: \{real_share}"))
+    assert_true(prompt.contains("├── artifact"))
+    assert_true(prompt.contains("└── doc"))
+    assert_false(prompt.contains(".hash"))
   })
 }

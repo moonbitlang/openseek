@@ -33,7 +33,7 @@ Application-owned files live below Proton's resource directory:
 ```text
 seekmoon/
   bin/
-  licenses/
+  share/
   skills/seekmoon/
   toolchains/
   web/
