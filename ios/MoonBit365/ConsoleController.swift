@@ -27,6 +27,7 @@ import WebKit
     private var slowLoad: Task<Void, Never>?
     let accountWeb: WKWebView
     private var account: String?
+    private var restoringCookieAccount = false
     private var archiveNavigation: WKNavigation?
     private var pendingNavigation: WKNavigation?
     private var failedPage: URL?
@@ -52,6 +53,11 @@ import WebKit
         config.websiteDataStore = websiteDataStore
         let storage = WKWebViewConfiguration()
         storage.websiteDataStore = config.websiteDataStore
+        if let url = Bundle.main.url(forResource: "ConsoleHistoryCache", withExtension: "js"),
+           let script = try? String(contentsOf: url, encoding: .utf8) {
+            storage.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart,
+                forMainFrameOnly: true, in: .defaultClient))
+        }
         accountWeb = WKWebView(frame: .zero, configuration: storage)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
         config.applicationNameForUserAgent = "SeekMoonIOS/\(version)"
@@ -469,6 +475,7 @@ import WebKit
                         return domain == host || host.hasSuffix("." + domain)
                     }
                     if account != nil || hasCookie {
+                        restoringCookieAccount = account == nil && hasCookie
                         loadPage(failedPage)
                     } else {
                         self.navigation.showWelcome(true)
@@ -517,16 +524,43 @@ import WebKit
             guard let absent = try? await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1') === null"),
                   absent as? Bool == true, account == previous else { return }
             account = nil
+            restoringCookieAccount = false
             _ = try? await accountWeb.callAsyncJavaScript("""
-                if (localStorage.getItem('seekmoon.account.v1') === previous) localStorage.removeItem('seekmoon.account.v1')
+                if (localStorage.getItem('seekmoon.account.v1') === previous) {
+                    localStorage.removeItem('seekmoon.account.v1');
+                    window.consoleClearHistory?.(JSON.parse(previous)?.user?.user_id);
+                }
                 """, arguments: ["previous": previous], in: nil, contentWorld: .defaultClient)
         }
     }
 
     func acceptSignIn(_ session: String) async throws {
         try await Self.installAccount(session, in: accountWeb)
+        restoringCookieAccount = false
         account = session
         loadPage(web.url ?? failedPage, preservingHistory: web.url != nil)
+    }
+
+    func historyCache(_ request: [String: Any]) async throws -> Any? {
+        // A cookie-only launch gets its bearer from the frontend's successful
+        // session exchange. Adopt it once, before opening that account's cache.
+        if restoringCookieAccount, let token = request["token"] as? String,
+           let value = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')") as? String,
+           let session = try? JSONDecoder().decode(Account.self, from: Data(value.utf8)),
+           session.token == token, restoringCookieAccount, !awaitingDocumentCommit, Console.isPage(web.url) {
+            let stored = try await accountWeb.callAsyncJavaScript("""
+                const current = localStorage.getItem('seekmoon.account.v1');
+                if (current !== null && current !== value) return false;
+                localStorage.setItem('seekmoon.account.v1', value);
+                return true;
+                """, arguments: ["value": value], in: nil, contentWorld: .defaultClient)
+            if stored as? Bool == true, restoringCookieAccount {
+                account = value
+                restoringCookieAccount = false
+            }
+        }
+        return try await accountWeb.callAsyncJavaScript("return await window.consoleHistoryCache(request)",
+            arguments: ["request": request], in: nil, contentWorld: .defaultClient)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

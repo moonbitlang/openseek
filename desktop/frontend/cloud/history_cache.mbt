@@ -1,4 +1,7 @@
 ///|
+const HistoryCacheTimeoutMs = 1000
+
+///|
 fn History::cache_page(self : History) -> @protocol.CloudHistoryCachePage {
   {
     session: self.session,
@@ -39,6 +42,15 @@ fn native_history_cache() -> Bool {
 }
 
 ///|
+fn ios_history_cache() -> @js.Value? {
+  guard @interop.js_prop(@js.globalThis, "webkit") is Some(webkit) &&
+    @interop.js_prop(webkit, "messageHandlers") is Some(handlers) else {
+    return None
+  }
+  @interop.js_prop(handlers, "consoleHistoryCache")
+}
+
+///|
 async fn State::history_cache(
   self : State,
   token : String,
@@ -48,6 +60,18 @@ async fn State::history_cache(
     @interop.bridge_request(Local, @commands.cloud_history_cache, {
       token,
       action,
+    }) catch {
+      _ => Done
+    }
+  } else if ios_history_cache() is Some(handler) {
+    let request : @protocol.CloudHistoryCacheRequest = { token, action, }
+    @async.with_timeout(HistoryCacheTimeoutMs, () => {
+      let reply = @interop.js_method_promise(
+        handler,
+        "postMessage",
+        @js.Value::from_json(request.to_json()),
+      ).wait()
+      @json.from_json(reply.to_json())
     }) catch {
       _ => Done
     }

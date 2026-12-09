@@ -52,6 +52,7 @@ import WebKit
         let script = "((mobile) => {\n" + composer + "\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
+        scripts.addScriptMessageHandler(self, contentWorld: .page, name: "consoleHistoryCache")
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
     }
 
@@ -427,6 +428,22 @@ import WebKit
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                 drawer.present(alert, animated: true)
             }
+        }
+    }
+}
+
+extension ConsoleNavigation: WKScriptMessageHandlerWithReply {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let parent, !parent.awaitingDocumentCommit, message.webView === web, message.frameInfo.isMainFrame,
+              Console.isPage(message.frameInfo.request.url), Console.isPage(web?.url),
+              let request = message.body as? [String: Any] else {
+            replyHandler(nil, "Unavailable")
+            return
+        }
+        Task {
+            do { replyHandler(try await parent.historyCache(request), nil) }
+            catch { replyHandler(nil, error.localizedDescription) }
         }
     }
 }

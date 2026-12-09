@@ -640,6 +640,12 @@ import XCTest
         try await waitForFrontend(web, at: url)
         let stored = try await web.evaluateJavaScript("window.accountAtStartup")
         XCTAssertEqual(stored as? String, session)
+        let page: [String: Any] = ["token": "ts_test", "session": "cached", "view": "minimal"]
+        var write = page
+        write["action"] = "write"
+        write["page"] = ["etag": "before-logout"]
+        let saved = try await controller.historyCache(write) as? [String: Any]
+        XCTAssertEqual(saved?["kind"] as? String, "done")
 
         // Mount the same signed-out gate the browser renders after sign-out.
         _ = try await web.evaluateJavaScript("""
@@ -655,6 +661,11 @@ import XCTest
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)
+        try await reopened.acceptSignIn(session)
+        var read = page
+        read["action"] = "read"
+        let cleared = try await reopened.historyCache(read) as? [String: Any]
+        XCTAssertTrue(cleared?["page"] is NSNull)
     }
 
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {
