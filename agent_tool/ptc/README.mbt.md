@@ -49,6 +49,7 @@ PTC-enabled tools and their argument shapes:
 - `multi_edit`, e.g. `{ "edits": edits }` or `{ "edits_file": "edits.json" }`
 - `write`, e.g. `{ "path": "note.txt", "content": "hello" }`
 - `web_search`, e.g. `{ "query": query }`, when registered
+- `web_fetch`, e.g. `{ "url": url }`, when registered
 
 MCP servers' tools are not host tools and never pass through PTC: scripts
 reach them through the engine's MCP host (`mcp/host`, handed over as

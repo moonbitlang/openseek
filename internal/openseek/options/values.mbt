@@ -148,7 +148,8 @@ pub fn task_text(matches : @argparse.Matches) -> String raise {
 
 ///|
 /// The dedicated `--deepseek-api-key`/`$DEEPSEEK` credential, trimmed, or
-/// `None` when blank: what `web_search` uses on a non-DeepSeek model run.
+/// `None` when blank: what `web_search` and `web_fetch` use on a non-DeepSeek
+/// model run.
 pub fn deepseek_api_key(matches : @argparse.Matches) -> String? {
   match matches {
     { values: { "deepseek-api-key": [key, ..], .. }, .. } if !key.is_blank() =>
@@ -161,12 +162,20 @@ pub fn deepseek_api_key(matches : @argparse.Matches) -> String? {
 /// Explicit search endpoint (`OPENSEEK_WEB_SEARCH_URL`), trimmed, or `None`
 /// when absent or blank. Used by hosts such as MoonBit 365 to route
 /// `web_search` through a DeepSeek `/v1/tools/search`-compatible proxy.
-pub let web_search_url : String? = parse_web_search_url(
+pub let web_search_url : String? = parse_optional_url(
   @env.get_env_var("OPENSEEK_WEB_SEARCH_URL"),
 )
 
 ///|
-fn parse_web_search_url(raw : String?) -> String? {
+/// Explicit fetch endpoint (`OPENSEEK_WEB_FETCH_URL`), trimmed, or `None`
+/// when absent or blank. Used by hosts to route `web_fetch` through a
+/// DeepSeek `/v1/tools/fetch`-compatible proxy.
+pub let web_fetch_url : String? = parse_optional_url(
+  @env.get_env_var("OPENSEEK_WEB_FETCH_URL"),
+)
+
+///|
+fn parse_optional_url(raw : String?) -> String? {
   guard raw is Some(url) && !url.is_blank() else { return None }
   Some(url.trim().to_owned())
 }

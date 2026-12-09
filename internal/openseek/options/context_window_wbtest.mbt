@@ -10,14 +10,18 @@ test "the launcher's context window is parsed from its raw value" {
 }
 
 ///|
-test "the launcher's web_search_url is trimmed and blanks are ignored" {
-  assert_eq(parse_web_search_url(None), None)
-  assert_eq(parse_web_search_url(Some("")), None)
-  assert_eq(parse_web_search_url(Some("   ")), None)
+test "the launcher's optional web tool URLs are trimmed and blanks are ignored" {
+  assert_eq(parse_optional_url(None), None)
+  assert_eq(parse_optional_url(Some("")), None)
+  assert_eq(parse_optional_url(Some("   ")), None)
   assert_eq(
-    parse_web_search_url(
+    parse_optional_url(
       Some(" https://moonbit365.com/v1/deepseek/tools/search "),
     ),
     Some("https://moonbit365.com/v1/deepseek/tools/search"),
+  )
+  assert_eq(
+    parse_optional_url(Some(" https://moonbit365.com/v1/deepseek/tools/fetch ")),
+    Some("https://moonbit365.com/v1/deepseek/tools/fetch"),
   )
 }

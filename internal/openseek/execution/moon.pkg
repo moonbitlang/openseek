@@ -28,6 +28,7 @@ import {
   "moonbitlang/openseek/internal/openseek/setup",
   "moonbitlang/openseek/version",
   "moonbitlang/openseek/agent_tool/web_search",
+  "moonbitlang/openseek/agent_tool/web_fetch",
   "moonbitlang/workflow/spawn",
 }
 
