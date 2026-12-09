@@ -59,7 +59,7 @@ test('system language resolves at startup, handles storage failure, and manual s
   await page.getByRole('option', { name: '简体中文', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '对话', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '云端', exact: true })).toBeVisible();
   await expect(sidebar.getByRole('button', { name: '新建', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: '外观', exact: true }).click();

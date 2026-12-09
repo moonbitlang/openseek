@@ -33,7 +33,7 @@ test('Cloud list retry recovers after a network failure without resending or los
   cloud.listOffline = true;
   await cloud.install();
   await page.goto(`${authOrigin}/console/index.html?device=device-a`);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   const sidebar = page.locator('aside');
   await expect(sidebar.getByText('Couldn’t load chats', { exact: true })).toBeVisible();
   await cloud.create();
