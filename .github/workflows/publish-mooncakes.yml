@@ -40,6 +40,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read module metadata
+        id: meta
+        env:
+          TARGET_MODULE: ${{ inputs.module }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="moon.mod"
+          if [[ "$TARGET_MODULE" != "root" ]]; then
+            manifest="$TARGET_MODULE/moon.mod"
+          fi
+          if [[ ! -f "$manifest" ]]; then
+            echo "::error::Manifest not found: $manifest"
+            exit 1
+          fi
+          name="$(awk -F'"' '/^[[:space:]]*name[[:space:]]*=[[:space:]]*"/ { print $2; exit }' "$manifest")"
+          version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' "$manifest")"
+          if [[ -z "$name" || -z "$version" ]]; then
+            echo "::error::Failed to parse name or version from $manifest"
+            exit 1
+          fi
+          printf 'name=%s\nversion=%s\nmanifest=%s\n' "$name" "$version" "$manifest" >> "$GITHUB_OUTPUT"
+          echo "Resolved $name@$version from $manifest"
+
       - uses: actions/setup-node@v4
         if: inputs.module != 'editor'
         with:
@@ -93,9 +117,12 @@ jobs:
           moon cram test tests/cram
 
       - name: Publish
+        id: publish
         env:
           SECRET: ${{ secrets.MOONCAKES_MOONBITLANG_TOKEN }}
           TARGET_MODULE: ${{ inputs.module }}
+          MODULE_NAME: ${{ steps.meta.outputs.name }}
+          MODULE_VERSION: ${{ steps.meta.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -107,7 +134,44 @@ jobs:
           umask 077
           printf '%s\n' "$SECRET" > ~/.moon/credentials.json
           if [[ "$TARGET_MODULE" == "editor" ]]; then
+            echo "Publishing $MODULE_NAME@$MODULE_VERSION"
             (cd editor && moon publish)
           else
             node scripts/publish.mjs "$TARGET_MODULE"
           fi
+
+      - name: Summarize publish
+        if: always() && steps.meta.outcome == 'success'
+        env:
+          TARGET_MODULE: ${{ inputs.module }}
+          MODULE_NAME: ${{ steps.meta.outputs.name }}
+          MODULE_VERSION: ${{ steps.meta.outputs.version }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$PUBLISH_OUTCOME" in
+            success)
+              heading="### Published to Mooncakes"
+              status="Published"
+              ;;
+            failure)
+              heading="### Mooncakes Publish Failed"
+              status="Failed"
+              ;;
+            cancelled)
+              heading="### Mooncakes Publish Cancelled"
+              status="Cancelled"
+              ;;
+            *)
+              heading="### Mooncakes Publish Skipped"
+              status="Not published"
+              ;;
+          esac
+          {
+            echo "$heading"
+            echo ""
+            echo "| Module | Version | Target | Status | Mooncakes |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| \`$MODULE_NAME\` | \`$MODULE_VERSION\` | \`$TARGET_MODULE\` | $status | [mooncakes.io/docs/$MODULE_NAME](https://mooncakes.io/docs/$MODULE_NAME) |"
+          } >> "$GITHUB_STEP_SUMMARY"

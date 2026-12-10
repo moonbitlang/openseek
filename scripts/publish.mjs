@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,6 +93,17 @@ function moon(args, cwd) {
 
 const usage = "Usage: node scripts/publish.mjs <root|connectors|github_workspace|moon_workspace|protocol|tools_sdk|inspect|openseek_tui> [--stage-only <dir>]";
 
+async function readManifestMetadata(directory) {
+  const manifest = join(directory, "moon.mod");
+  const content = await readFile(manifest, "utf8");
+  const name = content.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+  const version = content.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+  if (!name || !version) {
+    throw new Error(`Failed to parse name or version from ${manifest}`);
+  }
+  return { name, version };
+}
+
 // Stage `target` and publish it. With `stageOnly`, write the staged package to
 // that directory and stop, so CI or a person can build and inspect exactly
 // what would be published.
@@ -105,11 +116,15 @@ async function publish(repository, target, stageOnly) {
   try {
     await stageModule(repository, temporary, module);
     await module.prepare?.(repository, temporary);
+    const { name, version } = await readManifestMetadata(temporary);
+    if (name !== module.name) {
+      throw new Error(`Expected ${module.name} in staged moon.mod, found ${name}`);
+    }
     if (stageOnly) {
-      console.log(`Staged ${module.name} in ${temporary}`);
+      console.log(`Staged ${name}@${version} in ${temporary}`);
       return;
     }
-    console.log(`Publishing ${module.name}`);
+    console.log(`Publishing ${name}@${version}`);
     moon(["update"], temporary);
     moon(["publish"], temporary);
   } finally {
