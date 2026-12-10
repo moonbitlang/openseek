@@ -51,7 +51,7 @@ fn MarkdownRender::footnote_reference(
           [@html.text("[\{number}]")]
         }
         let anchor = @html.a(
-          href="#" + self.source_note_id(number),
+          href="#\{self.source_note_id(number)}",
           attrs=@html.Attrs::build().role("doc-noteref"),
           escape=true,
           children,
@@ -84,7 +84,7 @@ fn MarkdownRender::footnote_reference(
   }
   let anchor = @html.a(
     id="\{note.id}-ref-\{note.references}",
-    href="#" + note.id,
+    href="#\{note.id}",
     attrs=@html.Attrs::build().role("doc-noteref"),
     escape=true,
     children,

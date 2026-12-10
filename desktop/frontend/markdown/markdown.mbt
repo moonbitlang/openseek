@@ -195,19 +195,16 @@ fn code_block(
     if defer_artifacts && info == @workspace_file_ref.ArtifactFenceLanguage {
       return @html.nothing
     }
-    match @workspace_file_ref.parse(info, source, closed~) {
-      Some(reference) => {
-        if reference.artifact {
-          if defer_artifacts {
-            return @html.nothing
-          }
-          if artifact_view is Some(render) {
-            return render(reference)
-          }
+    if @workspace_file_ref.parse(info, source, closed~) is Some(reference) {
+      if reference.artifact {
+        if defer_artifacts {
+          return @html.nothing
         }
-        return workspace_file_card(locale, reference, open_file)
+        if artifact_view is Some(render) {
+          return render(reference)
+        }
       }
-      None => ()
+      return workspace_file_card(locale, reference, open_file)
     }
   }
   let language_label = code_block_language_label(block)
@@ -269,18 +266,15 @@ fn code_block_body(
       ([] : Array[@html.Html]),
     )
   }
-  if language == "uml" || language == "plantuml" {
-    match @editor_viewer.render_uml_diagram_svg(source) {
-      Some(svg) =>
-        return @html.div(
-          class="chat-markdown-diagram moonbit-viewer-markdown-diagram",
-          attrs=@html.Attrs::build()
-            .data_set("diagram-language", "uml")
-            .inner_html(svg),
-          ([] : Array[@html.Html]),
-        )
-      None => ()
-    }
+  if (language == "uml" || language == "plantuml") &&
+    @editor_viewer.render_uml_diagram_svg(source) is Some(svg) {
+    return @html.div(
+      class="chat-markdown-diagram moonbit-viewer-markdown-diagram",
+      attrs=@html.Attrs::build()
+        .data_set("diagram-language", "uml")
+        .inner_html(svg),
+      ([] : Array[@html.Html]),
+    )
   }
   // MoonBit fences in model prose get the same syntax colors as an `mbtx`
   // argument card or a composer approval body: the shared code helper runs the
@@ -294,7 +288,7 @@ fn code_block_body(
       @syntax_html.moonbit_source_code(source),
     ])
   }
-  let code_class = if language.is_empty() { "" } else { "language-" + language }
+  let code_class = if language.is_empty() { "" } else { "language-\{language}" }
   @html.pre([@html.code(class=code_class, source)])
 }
 
@@ -309,25 +303,21 @@ fn is_diagram_language(language : String) -> Bool {
 
 ///|
 fn code_block_language_label(block : @cmark.CodeBlock) -> String {
-  match block.info_string {
-    Some(info) =>
-      match @cmark.CodeBlock::language_of_info_string(info.v) {
-        Some((language, _)) => language
-        None => ""
-      }
-    None => ""
+  if block.info_string is Some(info) &&
+    @cmark.CodeBlock::language_of_info_string(info.v) is Some((language, _)) {
+    language
+  } else {
+    ""
   }
 }
 
 ///|
 fn code_block_language(block : @cmark.CodeBlock) -> String {
-  match block.info_string {
-    Some(info) =>
-      match @cmark.CodeBlock::language_of_info_string(info.v) {
-        Some((language, _)) => language
-        None => "mbt"
-      }
-    None => "mbt"
+  if block.info_string is Some(info) &&
+    @cmark.CodeBlock::language_of_info_string(info.v) is Some((language, _)) {
+    language
+  } else {
+    "mbt"
   }
 }
 
@@ -641,9 +631,7 @@ fn MarkdownRender::push_inline(
   match inline {
     Text(node) =>
       if linkify_urls {
-        for child in self.prose_nodes(node.v) {
-          out.push(child)
-        }
+        out.append(self.prose_nodes(node.v))
       } else {
         out.push(@html.text(node.v))
       }
@@ -672,7 +660,7 @@ fn MarkdownRender::push_inline(
       // <javascript:alert(1)> must pass the same unsafe-scheme filter as
       // regular links and images, otherwise it renders as inert text.
       if node.v.is_email {
-        out.push(link_node("mailto:" + url, [@html.text(url)]))
+        out.push(link_node("mailto:\{url}", [@html.text(url)]))
       } else {
         match self.safe_destination(url) {
           Some(href) => out.push(link_node(href, [@html.text(url)]))
@@ -784,7 +772,7 @@ fn trim_unmatched_closer(
   closer : Char,
   suffix : String,
 ) -> String {
-  guard url.has_suffix(suffix) else { return url }
+  guard url.strip_suffix(suffix) is Some(trimmed) else { return url }
   let (opens, closes) = for ch in url; opens = 0, closes = 0 {
     if ch == opener {
       continue opens + 1, closes
@@ -797,7 +785,7 @@ fn trim_unmatched_closer(
     (opens, closes)
   }
   if closes > opens {
-    url.exact_view(end=url.length() - 1).to_owned()
+    trimmed.to_owned()
   } else {
     url
   }
@@ -985,9 +973,7 @@ fn MarkdownRender::file_destination(
     destination.rev_split_once("#") is Some((_, fragment)) {
     // Decode the filesystem path once, preserving encoded fragment components
     // for the location parser (a sheet name can itself contain '&' or '%').
-    return Some(
-      @uri.decode_component(reference.path) + "#" + fragment.to_owned(),
-    )
+    return Some("\{@uri.decode_component(reference.path)}#\{fragment}")
   }
   if !@cmark.InlineLink::is_unsafe(destination) && is_local_path(destination) {
     // Decode URI destinations once here; prose and host paths stay literal.
@@ -1025,7 +1011,7 @@ fn MarkdownRender::local_image_destination(
   // `Uri::parse` requires a scheme in strict mode and promotes a missing one
   // to `file:` otherwise. A private scheme lets it percent-decode the path
   // without changing whether that path was absolute or relative.
-  let uri = @common.Uri::parse("openseek-local:" + destination, strict=true) catch {
+  let uri = @common.Uri::parse("openseek-local:\{destination}", strict=true) catch {
     _ => return None
   }
   guard uri.scheme == "openseek-local" &&
@@ -1131,10 +1117,9 @@ fn FileReference::local_file_uri_path(self : FileReference) -> String? {
   }
   let position = if fragment.is_empty() {
     ""
-  } else if fragment.clamped_view() =~ re"^L[1-9][[:digit:]]*$" {
-    "#" + fragment
-  } else if @office_location.parse(uri.path + "#" + fragment) is Some(_) {
-    "#" + fragment
+  } else if fragment.clamped_view() =~ re"^L[1-9][[:digit:]]*$" ||
+    @office_location.parse("\{uri.path}#\{fragment}") is Some(_) {
+    "#\{fragment}"
   } else {
     return None
   }

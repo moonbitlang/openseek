@@ -3,25 +3,14 @@ fn code_copy_button(
   locale~ : @i18n.Locale = English,
   source : String,
 ) -> @html.Html {
-  copy_button(
-    locale~,
-    source,
-    class="chat-code-copy",
-    title=match locale {
-      SimplifiedChinese => "复制代码"
-      TraditionalChinese => "複製程式碼"
-      Japanese => "コードをコピー"
-      English => "Copy code"
-      Spanish => "Copiar código"
-    },
-    label=match locale {
-      SimplifiedChinese => "复制代码"
-      TraditionalChinese => "複製程式碼"
-      Japanese => "コードをコピー"
-      English => "Copy code"
-      Spanish => "Copiar código"
-    },
-  )
+  let label = match locale {
+    SimplifiedChinese => "复制代码"
+    TraditionalChinese => "複製程式碼"
+    Japanese => "コードをコピー"
+    English => "Copy code"
+    Spanish => "Copiar código"
+  }
+  copy_button(locale~, source, class="chat-code-copy", title=label, label~)
 }
 
 ///|
