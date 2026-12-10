@@ -66,3 +66,162 @@ fn Model::conversation_heading(
   items.push(@html.h1(class="topbar-title", title=tooltip, title))
   items
 }
+
+///|
+/// The web toolbar and the native conversation menu dispatch the same actions.
+#derive(Eq)
+priv enum ChatHeaderAction {
+  HostExport((@interop.ChannelId, @protocol.SessionExportPayload)?)
+  CloudExport
+  Terminal(open~ : Bool)
+  Overview(open~ : Bool)
+  Panel(open~ : Bool, visible~ : Bool, enabled~ : Bool)
+}
+
+///|
+fn Model::chat_header_actions(
+  self : Model,
+  column : ChatColumn,
+) -> Array[ChatHeaderAction] {
+  let actions = []
+  if self.cloud_selected() {
+    let saved = self.cloud_identity() is Some(_)
+    if saved {
+      actions.push(CloudExport)
+    }
+    if !self.narrow &&
+      self.cloud.allow_shell &&
+      self.account is Some(_) &&
+      !self.cloud_archived() &&
+      (saved || self.cloud_draft_identity() is Some(_)) {
+      actions.push(Terminal(open=self.terminal.is_open()))
+    }
+    if saved {
+      actions.push(Overview(open=self.overview_open))
+    }
+  } else if !self.is_console_gated() {
+    let source = match column {
+      Transcript(conversation=conv, ..) if self.screen is Chat &&
+        !conv.messages.is_empty() =>
+        Some(
+          (conv.device, conv.export_source(self.selected_conversation_title())),
+        )
+      _ => None
+    }
+    actions.push(HostExport(source))
+    if column is Transcript(..) {
+      if !self.narrow {
+        actions.push(Terminal(open=self.terminal.is_open()))
+      }
+      actions.push(Overview(open=self.overview_open))
+    }
+  }
+  actions
+}
+
+///|
+fn Model::chat_panel_toggle(self : Model) -> ChatHeaderAction {
+  let open = self.file_panel_visible()
+  let cloud = self.cloud_selected()
+  let enabled = !cloud || file_ctx(self).cloud_files is Some(_)
+  let visible = if cloud {
+    enabled
+  } else {
+    open || self.active_conversation() is Some(_)
+  }
+  Panel(open~, visible~, enabled~)
+}
+
+///|
+fn ChatHeaderAction::available(self : ChatHeaderAction) -> Bool {
+  match self {
+    HostExport(None) => false
+    Panel(visible~, enabled~, ..) => visible && enabled
+    _ => true
+  }
+}
+
+///|
+fn ChatHeaderAction::id(self : ChatHeaderAction) -> String {
+  match self {
+    HostExport(_) | CloudExport => "export"
+    Terminal(..) => "terminal"
+    Overview(..) => "overview"
+    Panel(..) => "panel"
+  }
+}
+
+///|
+fn ChatHeaderAction::title(
+  self : ChatHeaderAction,
+  locale : @i18n.Locale,
+) -> String {
+  match self {
+    HostExport(_) | CloudExport => shell_text(locale, ExportConversation)
+    Terminal(open~) =>
+      shell_text(locale, if open { HideTerminal } else { ShowTerminal })
+    Overview(open~) => @conversation_overview.toggle_label(locale, open)
+    Panel(open~, ..) =>
+      shell_text(locale, if open { HidePanel } else { ShowPanel })
+  }
+}
+
+///|
+fn ChatHeaderAction::message(self : ChatHeaderAction) -> Msg? {
+  match self {
+    HostExport(Some((channel, source))) => Some(OpenExport(channel, source))
+    HostExport(None) => None
+    CloudExport => Some(OpenCloudExport)
+    Terminal(..) => Some(Terminal(@terminal.ToggleTerminal))
+    Overview(..) => Some(ToggleOverview)
+    Panel(..) => Some(ToggleRightPanel)
+  }
+}
+
+///|
+fn ChatHeaderAction::button(
+  self : ChatHeaderAction,
+  locale : @i18n.Locale,
+  emit : @cmd.Emit[Msg],
+) -> @html.Html {
+  let command = self.message().map_or(@cmd.none, msg => emit(msg))
+  let title = self.title(locale)
+  match self {
+    HostExport(_) | CloudExport =>
+      @html.button(
+        class="panel-toggle",
+        title~,
+        attrs=@html.Attrs::build().aria_label(title),
+        disabled=!self.available(),
+        on_click=command,
+        icon(icon_chat_export),
+      )
+    Terminal(open~) =>
+      @html.button(
+        class=if open {
+          "panel-toggle terminal-toggle active"
+        } else {
+          "panel-toggle terminal-toggle"
+        },
+        title~,
+        on_click=command,
+        icon(icon_terminal),
+      )
+    Overview(open~) => @conversation_overview.toggle(locale~, open, command)
+    Panel(open~, visible~, enabled~) =>
+      @html.button(
+        class=if visible {
+          "panel-toggle right-panel-toggle"
+        } else {
+          "panel-toggle right-panel-toggle hidden"
+        },
+        title~,
+        attrs=@html.Attrs::build()
+          .aria_label(title)
+          .aria_expanded(open.to_string())
+          .disabled(!enabled),
+        on_click=command,
+        icon(icon_layout_sidebar_right),
+      )
+  }
+}

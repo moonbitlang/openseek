@@ -32,6 +32,7 @@ async function installIPhoneConsole(page) {
       } },
       consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
       consoleSkillsV1: { postMessage(snapshot) { window.iphone.skills = snapshot; } },
+      consoleChatHeaderV1: { postMessage(snapshot) { window.iphone.header = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
@@ -46,6 +47,15 @@ async function installIPhoneConsole(page) {
     }, { once: true });
   ` });
   return cloud;
+}
+
+const chatHeader = page => page.evaluate(() => window.iphone.header);
+const performHeader = (page, token, id) =>
+  page.evaluate(([token, id]) => window.consoleChatHeaderV1?.perform(token, id) ?? false, [token, id]);
+
+async function openHeaderPanel(page) {
+  await expect.poll(() => chatHeader(page)).toMatchObject({actions: expect.arrayContaining([{id: 'panel', title: 'Show panel'}])});
+  expect(await performHeader(page, (await chatHeader(page)).token, 'panel')).toBe(true);
 }
 
 const performSidebar = (page, action) =>
@@ -64,7 +74,10 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonAndroid/0.1.0 SeekMoonNativeNav/1' });
     window.openseekAndroidNav = { postMessage(raw) {
       const message = JSON.parse(raw);
-      if (message.event === 'update') window.androidCatalog = message.data;
+      if (message.event === 'update') {
+        window.androidCatalog = message.data;
+        window.androidHeader = message.commands;
+      }
       if (message.event === 'panel') window.androidPanel = message;
     } };
     if (${workspacesV1}) {
@@ -126,6 +139,62 @@ test('Android with only the original navigation channel opens Cloud history', { 
   expect(cloud.histories.get(sessionB).messages.find(message => message.kind === 'user').data.content).toBe('From the Android editor');
   await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');
   await expect(page.locator('#stop')).toHaveCount(0);
+});
+
+test('iPhone conversation menu executes actions without Web buttons and rejects a previous chat', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  await page.route('**/v1/sessions/*/review/{changes,history}', route => {
+    if (route.request().method() === 'OPTIONS') return route.fallback();
+    const operation = new URL(route.request().url()).pathname.split('/').pop();
+    const reply = cloud.device.replyFor({method: 'git.' + operation, params: {workspace: '/workspace'}});
+    return route.fulfill({headers: {'Access-Control-Allow-Origin': authOrigin}, json: reply});
+  });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => chatHeader(page)).toMatchObject({
+    actions: expect.arrayContaining([{id: 'overview', title: 'Show overview'}]),
+  });
+  const first = await chatHeader(page);
+  expect(await performHeader(page, first.token, 'terminal')).toBe(false);
+  expect(await performHeader(page, first.token, 'overview')).toBe(true);
+  await expect.poll(() => chatHeader(page)).toMatchObject({
+    actions: expect.arrayContaining([{id: 'overview', title: 'Hide overview'}]),
+  });
+  await expect(page.getByRole('complementary', {name: 'Overview'})).toBeVisible();
+  expect(await performHeader(page, first.token, 'overview')).toBe(false);
+  const previous = await chatHeader(page);
+  expect(await page.evaluate(([next, token]) => {
+    const opened = window.consoleCloudHistoryV1.open('123', next);
+    window.consoleChatHeaderV1.perform(token, 'export');
+    return opened;
+  }, [sessionB, previous.token])).toBe(true);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  const dialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => chatHeader(page)).toMatchObject({
+    token: expect.not.stringMatching(previous.token),
+    actions: expect.arrayContaining([{id: 'export', title: expect.any(String)}]),
+  });
+  expect(await performHeader(page, previous.token, 'export')).toBe(false);
+  // A redesigned Web toolbar can omit its buttons entirely.
+  await page.locator('.topbar button').evaluateAll(buttons => buttons.forEach(button => button.remove()));
+  const current = await chatHeader(page);
+  expect(await performHeader(page, current.token, 'export')).toBe(true);
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => chatHeader(page)).toBeNull();
+  expect(await performHeader(page, current.token, 'overview')).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => chatHeader(page)).toMatchObject({token: expect.any(String)});
+  expect(await performHeader(page, current.token, 'overview')).toBe(false);
+});
+
+test('Android keeps its existing conversation menu without opting into the new channel', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.androidHeader)).toContain('Show panel');
+  expect(await page.evaluate(() => typeof window.consoleChatHeaderV1)).toBe('undefined');
+  expect(await page.evaluate(() => window.__openseekNavAction('header', 'Show panel'))).toBe(true);
+  await expect(page.getByRole('button', {name: 'Hide panel', exact: true})).toBeVisible();
 });
 
 test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -242,7 +311,7 @@ test('iPhone Skills toolbar yields to the checkout confirmation and resumes afte
   const installed = page.getByRole('tabpanel', {name: 'Installed', exact: true});
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-  expect(await page.evaluate(() => window.consoleHeaderAction('Show panel'))).toBe(true);
+  await openHeaderPanel(page);
   await page.locator('.dock-launcher').getByRole('button', {name: /GitHub/}).click();
   let originalToken;
   try {
@@ -734,7 +803,7 @@ test('iPhone imports a Cloud conversation from JSON and shares a workspace file'
   cloud.device.mockRpc({ 'fs.share_file': { status: 'shared', url: shareUrl } });
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-  expect(await page.evaluate(() => window.consoleHeaderAction('Show panel'))).toBe(true);
+  await openHeaderPanel(page);
   await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
   await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
   await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();

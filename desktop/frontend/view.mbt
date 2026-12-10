@@ -1957,36 +1957,8 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 }
 
 ///|
-fn Model::terminal_toggle(self : Model, toggle : @cmd.Cmd) -> @html.Html {
-  @html.button(
-    class=if self.terminal.is_open() {
-      "panel-toggle terminal-toggle active"
-    } else {
-      "panel-toggle terminal-toggle"
-    },
-    disabled=false,
-    title=shell_text(
-      self.locale,
-      if self.terminal.is_open() {
-        HideTerminal
-      } else {
-        ShowTerminal
-      },
-    ),
-    on_click=toggle,
-    icon(icon_terminal),
-  )
-}
-
-///|
-/// Top bar: conversation identity on the left (session id and workspace in
-/// the tooltip), live run state and conversation controls on the right.
-fn conversation_header(
-  dispatch : @cmd.Emit[Msg],
-  toggle_terminal : @cmd.Cmd,
-  model : Model,
-  conv : Conversation,
-) -> Array[@html.Html] {
+/// The conversation identity and live run state precede the header controls.
+fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let workspace = conv.project()
   let items = model.conversation_heading(
     conv.device,
@@ -2009,19 +1981,6 @@ fn conversation_header(
       ),
     )
   }
-  items.push(model.conversation_export_button(dispatch))
-  // A browser terminal is rendered locally but its PTY lives on the focused
-  // remote device, reached through that device's WebSocket channel.
-  if !model.narrow {
-    items.push(model.terminal_toggle(toggle_terminal))
-  }
-  items.push(
-    @conversation_overview.toggle(
-      locale=model.locale,
-      model.overview_open,
-      dispatch(ToggleOverview),
-    ),
-  )
   items
 }
 
@@ -2340,8 +2299,6 @@ fn workspace_project_notice(
 ///|
 fn view(
   dispatch : @cmd.Emit[Msg],
-  toggle_terminal : @cmd.Cmd,
-  toggle_right_panel : @cmd.Cmd,
   model : Model,
   terminal_html : @html.Html,
   transcript_html : @html.Html,
@@ -2352,6 +2309,7 @@ fn view(
   workspace_settings_html : @html.Html,
   legacy_workspace_dom~ : Bool = false,
   native_sidebar_toggle~ : Bool = false,
+  native_chat_header~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   // Until the relay session and its device exist, the console frame —
@@ -2360,6 +2318,7 @@ fn view(
   let host_gated = model.is_console_gated() && !model.cloud_selected()
   let file_panel_visible = model.file_panel_visible()
   let terminal_panel_visible = model.terminal_panel_visible()
+  let column = model.chat_column()
   let header = if host_gated || model.cloud_selected() {
     [
       @html.h1(
@@ -2379,58 +2338,27 @@ fn view(
       } else {
         @html.nothing
       },
-      if model.cloud_identity() is Some(_) {
-        @html.button(
-          class="panel-toggle",
-          title=shell_text(model.locale, ExportConversation),
-          on_click=dispatch(OpenCloudExport),
-          icon(icon_chat_export),
-        )
-      } else {
-        @html.nothing
-      },
-      if !model.narrow &&
-        model.cloud.allow_shell &&
-        model.account is Some(_) &&
-        !model.cloud_archived() &&
-        (
-          model.cloud_identity() is Some(_) ||
-          model.cloud_draft_identity() is Some(_)
-        ) {
-        model.terminal_toggle(toggle_terminal)
-      } else {
-        @html.nothing
-      },
-      if model.cloud_identity() is Some(_) {
-        @conversation_overview.toggle(
-          locale=model.locale,
-          model.overview_open,
-          dispatch(ToggleOverview),
-        )
-      } else {
-        @html.nothing
-      },
     ]
   } else {
-    match model.chat_column() {
-      Transcript(conversation=conv, ..) =>
-        conversation_header(dispatch, toggle_terminal, model, conv)
+    match column {
+      Transcript(conversation=conv, ..) => conversation_header(model, conv)
       _ => {
         let title = model.selected_conversation_title()
         let selected = model.conversation_selection()
-        let items = model.conversation_heading(
+        model.conversation_heading(
           selected.map_or(model.focused, selected => selected.channel),
           title,
           title,
           selected.map(selected => selected.workspace),
         )
-        items.push(model.conversation_export_button(dispatch))
-        items
       }
     }
   }
   if @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
+  }
+  for action in model.chat_header_actions(column) {
+    header.push(action.button(model.locale, dispatch))
   }
   let content = if host_gated {
     [
@@ -2445,7 +2373,7 @@ fn view(
       ),
     ]
   } else {
-    match model.chat_column() {
+    match column {
       CloudTranscript(..) =>
         [
           transcript_html,
@@ -2622,18 +2550,6 @@ fn view(
     content
   }
   let page_content = [@html.div(class="topbar", header), ..content]
-  let panel_available = !model.cloud_selected() ||
-    file_ctx(model).cloud_files is Some(_)
-  let panel_toggle_visible = if model.cloud_selected() {
-    file_ctx(model).cloud_files is Some(_)
-  } else {
-    file_panel_visible || model.active_conversation() is Some(_)
-  }
-  let panel_toggle_label = if file_panel_visible {
-    shell_text(model.locale, HidePanel)
-  } else {
-    shell_text(model.locale, ShowPanel)
-  }
   let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
   } else {
@@ -2675,26 +2591,20 @@ fn view(
       icon(icon_layout_sidebar_left),
     ),
     sidebar_html,
-    @html.div(class=content_class, [
-      // One fixed control owns both states, outside the animated pane tracks.
-      @html.button(
-        class=if panel_toggle_visible {
-          "panel-toggle right-panel-toggle"
-        } else {
-          "panel-toggle right-panel-toggle hidden"
-        },
-        title=panel_toggle_label,
-        attrs=@html.Attrs::build()
-          .aria_label(panel_toggle_label)
-          .aria_expanded(file_panel_visible.to_string())
-          .disabled(!panel_available),
-        on_click=toggle_right_panel,
-        icon(icon_layout_sidebar_right),
-      ),
-      @html.main_(page_content),
-      right_panel_html,
-      terminal_html,
-    ]),
+    @html.div(
+      class=content_class,
+      attrs?=if native_chat_header {
+        Some(@html.Attrs::build().data_set("native-chat-header", ""))
+      } else {
+        None
+      },
+      [
+        model.chat_panel_toggle().button(model.locale, dispatch),
+        @html.main_(page_content),
+        right_panel_html,
+        terminal_html,
+      ],
+    ),
     remove_device_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,

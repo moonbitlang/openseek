@@ -6,13 +6,6 @@ fn Model::skills_detail_dialog_open(self : Model) -> Bool {
 }
 
 ///|
-fn Model::skills_toolbar_uncovered(self : Model) -> Bool {
-  !self.covering_tool_overlay() &&
-  !(self.console.device_removal is Confirming(_)) &&
-  !(self.github.checkout is Some({ phase: Confirming, .. }))
-}
-
-///|
 fn skills_dialog_attrs(title : String, native_toolbar : Bool) -> @html.Attrs {
   let attrs = @html.Attrs::build().aria_labelledby(title)
   if native_toolbar {

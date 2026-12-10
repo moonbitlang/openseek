@@ -578,6 +578,9 @@ fn main {
   let native_skills = mobile_publisher(
     "consoleSkillsV1", "openseekAndroidSkillsV1",
   )
+  let native_header = mobile_publisher(
+    "consoleChatHeaderV1", "openseekAndroidChatHeaderV1",
+  )
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
@@ -851,9 +854,13 @@ fn main {
         if sidebar_publisher is Some(publish) {
           subs.push(native_sidebar_subscription(model, emit, publish))
         }
+        if native_header is Some(publish) &&
+          model.native_chat_header() is Some(header) {
+          subs.push(header.subscription(emit, publish))
+        }
         if native_skills is Some(publish) &&
           model.skills_dialog_open &&
-          model.skills_toolbar_uncovered() {
+          model.native_toolbar_uncovered() {
           subs.push(
             model.skills.native_toolbar_subscription(
               model.skills_input(),
@@ -1269,8 +1276,6 @@ fn main {
       ) => {
         view(
           emit,
-          terminal_emit(@terminal.ToggleTerminal),
-          emit(ToggleRightPanel),
           model,
           terminal_html,
           transcript_html,
@@ -1282,6 +1287,7 @@ fn main {
           legacy_workspace_dom=native_sidebar && native_workspaces is None,
           native_sidebar_toggle=sidebar_publisher is Some(_) &&
             model.native_sidebar_opener() is Some(_),
+          native_chat_header=native_header is Some(_),
         )
       },
     )
@@ -1310,7 +1316,7 @@ fn main {
       locale,
       emit,
       native_toolbar=if native_skills is Some(_) {
-        state.map(Model::skills_toolbar_uncovered)
+        state.map(Model::native_toolbar_uncovered)
       } else {
         @rabbita.Val::constant(false)
       },

@@ -148,9 +148,9 @@ let sidebarFixtureHTML = """
             .composer-inner {position:absolute;bottom:10px;height:50px;width:90%}</style></head>
             <body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
             \(sidebarFixtureHTML)
-            <div class="content"><button class="right-panel-toggle" title="Files">Files</button>
+            <div class="content" data-native-chat-header><button class="right-panel-toggle" title="Files">Files</button>
             <main><div class="topbar"><h1>New chat</h1><span>Ready</span>
-            <button title="Export" onclick="document.querySelector('dialog').showModal()">Export</button>
+            <button title="Export">Export</button>
             <button title="Busy" disabled>Busy</button></div><div class="transcript"></div>
             <div class="composer"><div class="composer-inner"><textarea id="task"></textarea></div></div></main></div></div>
             <dialog id="session-import-dialog"><div class="session-import-actions"><input placeholder="Share link"></div></dialog></body></html>
@@ -180,15 +180,12 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(button.frame.minY, web.frame.minY + web.scrollView.adjustedContentInset.top + 8, accuracy: 1)
         XCTAssertEqual(button.overrideUserInterfaceStyle, .dark)
         XCTAssertTrue(conversation.hitTest(CGPoint(x: button.frame.minX - 3, y: button.frame.midY), with: nil) === button)
-        XCTAssertEqual(Set(button.menu?.children.map(\.title) ?? []), ["Export", "Files"])
         let hidden = try await web.evaluateJavaScript("""
             ['.topbar h1', '.topbar span', '.topbar button', '.right-panel-toggle']
                 .every(selector => getComputedStyle(document.querySelector(selector)).visibility === 'hidden')
             """)
         XCTAssertEqual(hidden as? Bool, true)
-        let opened = try await web.callAsyncJavaScript("return window.consoleHeaderAction('Export')",
-            arguments: [:], in: nil, contentWorld: .defaultClient)
-        XCTAssertEqual(opened as? Bool, true)
+        _ = try await web.evaluateJavaScript("document.getElementById('session-import-dialog').showModal()")
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isUserInteractionEnabled }, object: nil)
         await fulfillment(of: [covered], timeout: 5)
         XCTAssertFalse(button.isHidden)

@@ -32,6 +32,13 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
 }
 
 ///|
+fn Model::native_toolbar_uncovered(self : Model) -> Bool {
+  !self.covering_tool_overlay() &&
+  !(self.console.device_removal is Confirming(_)) &&
+  !(self.github.checkout is Some({ phase: Confirming, .. }))
+}
+
+///|
 /// Which browser page's native view belongs on screen: the active Browser
 /// tab's, once it has a URL (a blank tab has no view yet) — and only while
 /// the pane is actually visible and uncovered. Native views z-order above

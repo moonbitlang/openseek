@@ -3738,6 +3738,14 @@ fn update_msg(
     OpenPathResolved(context, reply) =>
       finish_open_path(dispatch, model, context, reply)
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
+    InvokeChatHeader(header, action) => {
+      // A navigation or a modal can be queued before UIKit's selection.
+      guard model.native_chat_header() == Some(header) &&
+        action.message() is Some(message) else {
+        return (@cmd.none, model)
+      }
+      update_msg(dispatch, message, model)
+    }
     ToggleOverview => {
       let overview_open = !model.overview_open
       (save_overview_open(overview_open), { ..model, overview_open, })
