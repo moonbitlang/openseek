@@ -38,7 +38,7 @@ fn truncate_prompt(text : String) -> String {
   if text.length() <= MaxPromptChars {
     text
   } else {
-    text[:MaxPromptChars].to_owned() + "\n[truncated]"
+    "\{text[:MaxPromptChars]}\n[truncated]"
   }
 }
 
@@ -85,27 +85,20 @@ fn build_messages(
 ///|
 fn strip_code_fence(text : String) -> String {
   let trimmed = text.trim()
-  guard trimmed.has_prefix("```") && trimmed.has_suffix("```") else {
-    return trimmed.to_owned()
+  if trimmed is [.. "```", .. body, .. "```"] &&
+    body.split_once("\n") is Some((_, inner)) {
+    inner.trim().to_owned()
+  } else {
+    trimmed.to_owned()
   }
-  guard trimmed.split_once("\n") is Some((_, rest)) else {
-    return trimmed.to_owned()
-  }
-  guard rest.strip_suffix("```") is Some(inner) else {
-    return trimmed.to_owned()
-  }
-  inner.trim().to_owned()
 }
 
 ///|
 fn sanitize_title(raw : String) -> String raise {
-  let mut title = raw.trim().to_owned()
-  if title.length() >= 2 &&
-    (
-      (title.has_prefix("\"") && title.has_suffix("\"")) ||
-      (title.has_prefix("'") && title.has_suffix("'"))
-    ) {
-    title = title[1:title.length() - 1].trim().to_owned()
+  let title = match raw.trim() {
+    [.. "\"", .. inner, .. "\""] | [.. "'", .. inner, .. "'"] =>
+      inner.trim().to_owned()
+    trimmed => trimmed.to_owned()
   }
   guard !title.is_empty() &&
     title.length() <= MaxTitleChars &&
