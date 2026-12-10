@@ -10,6 +10,8 @@ pub(all) struct Repository {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct RepositoryPage {
+  connected : Bool
+  authorize_url : String
   repos : Array[Repository]
   has_more : Bool
   login : String?

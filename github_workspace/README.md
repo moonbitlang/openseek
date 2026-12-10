@@ -12,8 +12,9 @@ let pr = @workspace.current_pull_request(cwd, branch_hint?=state.branch)
 The native `moonbitlang/github_workspace/repository` package lists accessible
 repositories, looks up a repository, pages through its branches and clones a
 selected branch into an existing empty directory. The caller supplies an
-optional GitHub token, the destination, and any workspace limits. Public
-repositories support lookup and cloning without a token.
+optional GitHub token, the destination, and any workspace limits. Listing
+repositories also takes the OAuth client ID and returns the organization
+authorization URL. Public repositories support lookup and cloning without a token.
 
 The `moonbitlang/github_workspace/types` package contains the shared data types and their JSON codecs for native, Wasm and JS callers.
 

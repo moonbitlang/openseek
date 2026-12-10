@@ -7,6 +7,19 @@ pub(all) suberror ImportError {
 }
 
 ///|
+/// HTTP status and response body for repository errors. Lookup and branch
+/// endpoints can return an organization SSO link for the picker.
+pub fn http_error(error : Error, sso_link~ : Bool = false) -> (Int32, Json) {
+  match error {
+    InvalidSelection => (400, "invalid GitHub repository or branch")
+    NotFound => (404, "repository or branch not found or inaccessible")
+    AccessDenied(Some(url)) if sso_link => (403, { "sso_url": Json(url) })
+    AccessDenied(_) => (403, "GitHub authorization or API access is required")
+    _ => (502, "GitHub request failed")
+  }
+}
+
+///|
 priv struct Page {
   data : Json
   more : Bool
@@ -70,10 +83,18 @@ fn repository(value : Json) -> @types.Repository raise {
 }
 
 ///|
-pub async fn list(page~ : Int32, token? : String) -> @types.RepositoryPage {
+pub async fn list(
+  page~ : Int32,
+  client_id~ : String,
+  token? : String,
+) -> @types.RepositoryPage {
   guard page > 0 else { raise InvalidSelection }
+  let authorize_url = "https://github.com/settings/connections/applications/" +
+    client_id
   guard token is Some(_) else {
     return {
+      connected: false,
+      authorize_url,
       repos: [],
       has_more: false,
       login: None,
@@ -95,6 +116,8 @@ pub async fn list(page~ : Int32, token? : String) -> @types.RepositoryPage {
   ) catch {
     AccessDenied(Some(url)) =>
       return {
+        connected: true,
+        authorize_url,
         repos: [],
         has_more: false,
         login,
@@ -105,6 +128,8 @@ pub async fn list(page~ : Int32, token? : String) -> @types.RepositoryPage {
   }
   guard result.data is Array(rows) else { raise GithubUnavailable }
   {
+    connected: true,
+    authorize_url,
     repos: rows.map(repository),
     has_more: result.more,
     login,

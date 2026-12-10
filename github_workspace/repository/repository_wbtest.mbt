@@ -1,6 +1,11 @@
 ///|
 async test "unconnected browsing, invalid names and organization authorization" {
-  let page = list(page=1)
+  let page = list(page=1, client_id="test-app")
+  assert_false(page.connected)
+  assert_eq(
+    page.authorize_url,
+    "https://github.com/settings/connections/applications/test-app",
+  )
   assert_true(page.repos.is_empty() && !page.has_more)
   assert_true(@types.valid_repository_name("octo/hello.world"))
   assert_false(@types.valid_repository_name("octo/../elsewhere"))
@@ -61,4 +66,15 @@ async test "clone preserves branch history and rejects a tag-only selection" {
   } noraise {
     _ => fail("a tag cannot be imported as a branch")
   }
+}
+
+///|
+test "repository lookup offers SSO while clone errors keep their text body" {
+  let url = "https://github.com/orgs/octo/sso"
+  let error = AccessDenied(Some(url))
+  assert_eq(http_error(error, sso_link=true), (403, { "sso_url": Json(url) }))
+  assert_eq(
+    http_error(error),
+    (403, "GitHub authorization or API access is required"),
+  )
 }

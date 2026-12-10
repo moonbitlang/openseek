@@ -2,6 +2,7 @@
 package "moonbitlang/github_workspace/repository"
 
 import {
+  "moonbitlang/core/json",
   "moonbitlang/github_workspace/types",
 }
 
@@ -10,7 +11,9 @@ pub async fn branches(String, page~ : Int32, token? : String) -> @types.BranchPa
 
 pub async fn clone_branch(String, branch~ : String, directory~ : String, token? : String) -> Unit
 
-pub async fn list(page~ : Int32, token? : String) -> @types.RepositoryPage
+pub fn http_error(Error, sso_link? : Bool) -> (Int32, @json.Json)
+
+pub async fn list(page~ : Int32, client_id~ : String, token? : String) -> @types.RepositoryPage
 
 pub async fn lookup(String, token? : String) -> @types.Repository
 
