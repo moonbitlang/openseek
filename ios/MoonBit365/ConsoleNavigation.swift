@@ -20,6 +20,7 @@ import WebKit
     private lazy var edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panFromEdge(_:)))
     private var model: NavigationModel?
     private var cloudChats: [ConsoleCloudChat] = []
+    private var workspaces = ConsoleWorkspaces.waiting
     private var acting = false
 
     func attach(to parent: ConsoleController, web: WKWebView) {
@@ -54,6 +55,7 @@ import WebKit
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
+        scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
         if parent.composer.web === web {
             scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
             scripts.addUserScript(WKUserScript(source: composer, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
@@ -71,6 +73,16 @@ import WebKit
                   let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
             cloudChats = chats
             model?.cloudChats = chats
+            return
+        }
+        if message.name == "consoleWorkspacesV1" {
+            if message.body is NSNull { workspaces = .waiting }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let state = try? JSONDecoder().decode(ConsoleWorkspaces.self, from: json) {
+                workspaces = state
+            } else { return }
+            model?.workspaces = workspaces
             return
         }
         guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
@@ -152,11 +164,13 @@ import WebKit
         }
         if let model { model.catalog = catalog }
         else {
-            model = NavigationModel(catalog, cloudChats: cloudChats, openCloudChat: { [weak self] id in
+            model = NavigationModel(catalog, cloudChats: cloudChats, workspaces: workspaces, workspaceAction: { [weak self] action in
+                self?.perform(.workspace(action))
+            }, openCloudChat: { [weak self] id in
                 self?.perform(.cloudChat(id))
-            }) { [weak web = self.web] in
-                _ = try? await web?.callAsyncJavaScript("return await window.consoleRefreshWorkspaces?.()",
-                    arguments: [:], in: nil, contentWorld: .defaultClient)
+            }) { [weak web = self.web] account in
+                _ = try? await web?.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
+                    arguments: ["account": account], in: nil, contentWorld: .page)
             }
         }
         if event == "open" {
@@ -305,6 +319,7 @@ import WebKit
 
     func reset() {
         cloudChats = []
+        workspaces = .waiting
         hostedGlass?.update(nil)
         parent?.setComposer(nil)
         parent?.setPageCanvas(nil)
@@ -388,7 +403,7 @@ import WebKit
 
     private func openNavigation() {
         guard let drawer = openDrawer() else { return }
-        if model?.catalog.inWorkspace == true {
+        if model?.workspaces.inWorkspace == true {
             drawer.showWorkspaces()
         }
         drawer.settle(open: true)
@@ -425,6 +440,7 @@ import WebKit
 
     private enum DrawerAction {
         case cloudChat(ConsoleCloudChat.ID)
+        case workspace(ConsoleWorkspaces.Action)
         case web(String, String?)
     }
 
@@ -444,11 +460,31 @@ import WebKit
             arguments = ["account": id.account, "session": id.session]
             world = .page
             closesDrawer = source != nil
+        case let .workspace(action):
+            world = .page
+            let project: ConsoleWorkspaces.Project.ID
+            arguments = [:]
+            switch action {
+            case let .newConversation(id):
+                project = id
+                command = "window.consoleWorkspacesV1?.newConversation(project)"
+                closesDrawer = source != nil
+            case let .openConversation(id, session):
+                project = id
+                arguments["session"] = session
+                command = "window.consoleWorkspacesV1?.openConversation(project, session)"
+                closesDrawer = source != nil
+            case let .showMore(id):
+                project = id
+                command = "window.consoleWorkspacesV1?.showMore(project)"
+                closesDrawer = false
+            }
+            arguments["project"] = ["account": project.account, "channel": project.channel, "root": project.root]
         case let .web(name, id):
             command = "window.consoleNavigationAction?.(action, id)"
             arguments = ["action": name, "id": id ?? ""]
             world = .defaultClient
-            closesDrawer = source != nil && name != "more" && name != "retry"
+            closesDrawer = source != nil && name != "retry"
         }
         arguments["closesDrawer"] = closesDrawer
         if closesDrawer { source?.holdConversation() }

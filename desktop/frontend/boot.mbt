@@ -519,6 +519,21 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
 }
 
 ///|
+/// A component is enabled only when its versioned channel exists in this host.
+extern "js" fn native_component_publisher(
+  ios_channel : String,
+  android_channel : String,
+) -> @js.Nullable[(String) -> Unit] =
+  #|(iosChannel, androidChannel) => {
+  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
+  #|  const ios = window.webkit?.messageHandlers?.[iosChannel];
+  #|  if (typeof ios?.postMessage === "function") return json => ios.postMessage(JSON.parse(json));
+  #|  const android = window[androidChannel];
+  #|  if (typeof android?.postMessage === "function") return json => android.postMessage(json);
+  #|  return null;
+  #|}
+
+///|
 #warnings("-alert_unstable")
 fn main {
   // Every host serves the frontend's resources under /assets/, independent of
@@ -541,11 +556,22 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  let native_history = if android || user_agent.contains(" SeekMoonIOS/") {
-    native_cloud_history_publisher().to_option()
-  } else {
-    None
+  fn mobile_publisher(
+    ios : String,
+    android_name : String,
+  ) -> ((String) -> Unit)? {
+    if android || user_agent.contains(" SeekMoonIOS/") {
+      native_component_publisher(ios, android_name).to_option()
+    } else {
+      None
+    }
   }
+  let native_history = mobile_publisher(
+    "consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1",
+  )
+  let native_workspaces = mobile_publisher(
+    "consoleWorkspacesV1", "openseekAndroidWorkspacesV1",
+  )
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
@@ -555,6 +581,20 @@ fn main {
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
   @crash_page.install()
   let app = @rabbita.new(() => {
+    // The native catalog and the web sidebar consume the same unfiltered project rows.
+    let mut last_overview : (Model, Array[@project.Input])? = None
+    fn workspace_overview(model : Model) -> Array[@project.Input] {
+      if last_overview is Some((previous, entries)) &&
+        physical_equal(model, previous) {
+        return entries
+      }
+      let projects : Array[@project.Input] = []
+      for dev in model.devices {
+        projects.append(model.work_project_inputs(dev))
+      }
+      last_overview = Some((model, projects))
+      projects
+    }
     // The root routes editor events; the composer created below owns its draft.
     let login_draft = Ref(if desktop { None } else { feedback_login_draft() })
     let composer_reply : Ref[@cmd.Emit[@composer.QuoteReply]] = Ref(
@@ -792,6 +832,16 @@ fn main {
         if native_history is Some(publish) {
           subs.push(native_cloud_history_subscription(model, emit, publish))
         }
+        if native_workspaces is Some(publish) {
+          subs.push(
+            native_workspaces_subscription(
+              model,
+              workspace_overview(model),
+              emit,
+              publish,
+            ),
+          )
+        }
         if model.wants_schedule_updates() {
           subs.push(@sub.every(2000, emit(SchedulePage(Poll))))
         }
@@ -943,7 +993,11 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let sidebar_input = state.map(model => model.sidebar_component_input())
+    let sidebar_input = state.map(model => {
+      model.sidebar_component_input(
+        overview?=native_workspaces.map(_ => workspace_overview(model)),
+      )
+    })
     let sidebar_html = @sidebar.component(
       sidebar_input,
       SidebarDispatcher::{ emit, }.actions(),
@@ -1191,7 +1245,7 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          native_sidebar~,
+          legacy_workspace_dom=native_sidebar && native_workspaces is None,
         )
       },
     )

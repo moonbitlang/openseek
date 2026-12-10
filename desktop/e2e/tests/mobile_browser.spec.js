@@ -26,6 +26,7 @@ async function installIPhoneConsole(page) {
     window.iphone = {};
     window.webkit = { messageHandlers: {
       consoleComposerV1: {postMessage(message) { if (message.event === 'state') window.iphone.composer = message; }},
+      consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
@@ -42,7 +43,7 @@ async function installIPhoneConsole(page) {
   return cloud;
 }
 
-async function installAndroidConsole(page, { historyV1 = true } = {}) {
+async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = false } = {}) {
   const cloud = new CloudHarness(page);
   await cloud.install();
   const bridge = await readFile(new URL('../../../android/app/src/main/res/raw/console_bridge.js', import.meta.url), 'utf8');
@@ -52,6 +53,9 @@ async function installAndroidConsole(page, { historyV1 = true } = {}) {
       const message = JSON.parse(raw);
       if (message.event === 'update') window.androidCatalog = message.data;
     } };
+    if (${workspacesV1}) {
+      window.openseekAndroidWorkspacesV1 = { postMessage(raw) { window.workspaceSnapshot = JSON.parse(raw); } };
+    }
     if (${historyV1}) {
       window.openseekAndroidCloudHistoryV1 = { postMessage(raw) { window.androidHistory = JSON.parse(raw); } };
     }
@@ -281,78 +285,108 @@ test('iPhone hands a provisional Cloud message over to history exactly once', { 
   expect(cloud.histories.get(sessionC).messages.filter(message => message.kind === 'user')).toHaveLength(1);
 });
 
-test('iPhone remote projects keep device identities, project history and actions together', async ({ page }) => {
-  const cloud = await installIPhoneConsole(page);
-  // Native Workspaces still needs the project tree with Project focus saved.
-  await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
-  cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
-    id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
-  }));
-  const other = new DesktopBrowserHarness(page);
-  other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
-  await page.routeWebSocket('**/v2/devices/device-b/ws?*', socket => {
-    socket.onMessage(async raw => {
-      const request = JSON.parse(raw.toString());
-      if (request.id !== undefined) socket.send(JSON.stringify({
-        jsonrpc: '2.0', id: request.id, result: await other.replyFor(request),
-      }));
+for (const [platform, install] of [
+  ['iPhone', installIPhoneConsole],
+  ['Android with the V1 channel', page => installAndroidConsole(page, {workspacesV1: true})],
+]) {
+  test(`${platform} opens remote project history and starts a chat without web workspace controls`, { tag: '@webkit-layout' }, async ({ page }) => {
+    const cloud = await install(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('openseek.work_sidebar_layout', 'recent');
+      new MutationObserver(() => {
+        for (const node of document.querySelectorAll('aside .workspace-row, #ios-refresh-devices')) node.remove();
+      }).observe(document, { childList: true, subtree: true });
     });
-    socket.send(JSON.stringify({ jsonrpc: '2.0', method: 'agent.connected', params: { protocol: other.hostProtocol } }));
-  });
-  await page.route('**/v2/devices', route => route.fulfill({ json: { devices: [
-    { id: 'device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
-    { id: 'device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
-    { id: 'offline', name: 'Office Mac', online: false },
-  ] } }));
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
-  const act = (action, id) => page.evaluate(([action, id]) => window.consoleNavigationAction(action, id), [action, id]);
-  await expect.poll(remote).toMatchObject({
-    devices: [
-      { id: 'remote.device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
-      { id: 'remote.device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
-      { id: 'remote.offline', online: false },
-    ],
-    projects: expect.arrayContaining([
-      expect.objectContaining({ channel: 'remote.device-a', hasMore: true }),
-      expect.objectContaining({ channel: 'remote.device-b', chats: [expect.objectContaining({ title: 'Other Mac chat' })] }),
-    ]),
-    loading: false,
-  });
-  const catalog = await remote();
-  const first = catalog.projects.find(p => p.channel === 'remote.device-a');
-  const second = catalog.projects.find(p => p.channel === 'remote.device-b');
-  expect(first.title).toBe(second.title);
-  expect(first.id).not.toBe(second.id);
-  expect(catalog.projects).toHaveLength(2);
-  expect(JSON.stringify(catalog)).not.toContain('Cloud fixture');
-  expect(await act('more', first.id)).toBe(true);
-  await expect.poll(async () => (await remote()).projects.find(p => p.id === first.id)?.chats.length).toBe(9);
-  expect(await act('chat', second.chats[0].id)).toBe(true);
-  await expect(page).toHaveURL(/\/device\/device-b\/chat\/session\/session-1/);
-  expect(await act('newWork', first.id)).toBe(true);
-  await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
-  await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
+    cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
+      id: 'session-' + (index + 1), title: 'First Mac chat ' + (index + 1), updated_at_ms: 10 - index,
+    }));
+    const other = new DesktopBrowserHarness(page);
+    other.liveSessions = [{ id: 'session-1', title: 'Other Mac chat', updated_at_ms: 1 }];
+    await page.routeWebSocket('**/v2/devices/device-b/ws?*', socket => {
+      socket.onMessage(async raw => {
+        const request = JSON.parse(raw.toString());
+        if (request.id !== undefined) socket.send(JSON.stringify({
+          jsonrpc: '2.0', id: request.id, result: await other.replyFor(request),
+        }));
+      });
+      socket.send(JSON.stringify({ jsonrpc: '2.0', method: 'agent.connected', params: { protocol: other.hostProtocol } }));
+    });
+    await page.route('**/v2/devices', route => route.fulfill({ json: { devices: [
+      { id: 'device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
+      { id: 'device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
+      { id: 'offline', name: 'Office Mac', online: false },
+    ] } }));
+    await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    const remote = () => page.evaluate(() => window.workspaceSnapshot);
+    const act = (action, id, session) => page.evaluate(([action, id, session]) => window.consoleWorkspacesV1[action](id, session), [action, id, session]);
+    await expect.poll(remote).toMatchObject({
+      devices: [
+        { id: 'remote.device-a', name: 'Lab Mac', hostname: 'east.local', online: true },
+        { id: 'remote.device-b', name: 'Lab Mac', hostname: 'west.local', online: true },
+        { id: 'remote.offline', online: false },
+      ],
+      inWorkspace: false,
+      projects: expect.arrayContaining([
+        expect.objectContaining({ id: { account: '123', channel: 'remote.device-a', root: '/workspace' }, hasMore: true }),
+        expect.objectContaining({ id: { account: '123', channel: 'remote.device-b', root: '/workspace' }, chats: [expect.objectContaining({ title: 'Other Mac chat' })] }),
+      ]),
+      loading: false,
+    });
+    await expect(page.locator('aside .workspace-row')).toHaveCount(0);
+    const catalog = await remote();
+    const first = catalog.projects.find(p => p.id.channel === 'remote.device-a');
+    const second = catalog.projects.find(p => p.id.channel === 'remote.device-b');
+    expect(first.title).toBe(second.title);
+    expect(first.id).not.toEqual(second.id);
+    expect(await act('newConversation', { ...first.id, account: 'previous-account' })).toBe(false);
+    expect(await act('openConversation', second.id, 'unknown')).toBe(false);
+    expect(await act('openConversation', first.id, 'session-9')).toBe(false);
+    expect(catalog.projects).toHaveLength(2);
+    expect(JSON.stringify(catalog)).not.toContain('Cloud fixture');
+    expect(await act('showMore', first.id)).toBe(true);
+    await expect.poll(async () => (await remote()).projects.find(p => p.id.channel === first.id.channel)?.chats.length).toBe(9);
+    expect(await act('openConversation', second.id, second.chats[0].session)).toBe(true);
+    await expect(page).toHaveURL(/\/device\/device-b\/chat\/session\/session-1/);
+    expect(await act('newConversation', first.id)).toBe(true);
+    await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
+    await expect.poll(remote).toMatchObject({ inWorkspace: true, projects: expect.arrayContaining([expect.objectContaining({id: first.id, current: true})]) });
 
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(async () => (await remote())?.projects.length).toBe(2);
-  cloud.device.notify('agent.connected', { protocol: cloud.device.hostProtocol - 1 });
-  await expect.poll(remote).toMatchObject({
-    devices: [
-      { id: 'remote.device-a', online: true, projectNotice: {kind: 'incompatible', text: 'Incompatible version'} },
-      { id: 'remote.device-b', projectNotice: null },
-      { id: 'remote.offline', projectNotice: null },
-    ],
-    projects: [{ channel: 'remote.device-b' }],
+    await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    await expect.poll(async () => (await remote())?.projects.length).toBe(2);
+    cloud.device.notify('agent.connected', { protocol: cloud.device.hostProtocol - 1 });
+    await expect.poll(remote).toMatchObject({
+      devices: [
+        { id: 'remote.device-a', online: true, projectNotice: {kind: 'incompatible', text: 'Incompatible version'} },
+        { id: 'remote.device-b', projectNotice: null },
+        { id: 'remote.offline', projectNotice: null },
+      ],
+      projects: [{ id: {channel: 'remote.device-b'} }],
+    });
+    expect(await act('newConversation', first.id)).toBe(false);
+    expect(await act('openConversation', first.id, 'session-1')).toBe(false);
   });
+}
+
+test('Android without the workspace channel opens projects and refreshes devices', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const projects = () => page.evaluate(() => window.androidCatalog?.remote?.projects);
+  await expect.poll(projects).toMatchObject([{channel: 'remote.device-a', canCreate: true}]);
+  expect(await page.evaluate(() => typeof window.consoleWorkspacesV1)).toBe('undefined');
+  const [project] = await projects();
+  expect(await page.evaluate(id => window.__openseekNavAction('newWork', id), project.id)).toBe(true);
+  await expect(page).toHaveURL(/\/device\/device-a\/chat/);
+  const roster = page.waitForRequest(request => new URL(request.url()).pathname === '/v2/devices');
+  expect(await page.evaluate(() => window.__openseekRefreshWorkspaces('refresh-from-drawer'))).toBe(true);
+  await roster;
 });
 
-test('iPhone workspaces distinguish a pending or failed project read from an empty result', async ({ page }) => {
+test('iPhone workspaces distinguish a pending or failed project read from an empty result', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const list = Promise.withResolvers();
   cloud.device.onRpc('workspace.list', () => list.promise);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
+  const remote = () => page.evaluate(() => window.workspaceSnapshot);
   await expect.poll(() => cloud.device.requests.some(request => request.method === 'workspace.list')).toBe(true);
   await expect.poll(remote).toMatchObject({devices: [{projectNotice: {kind: 'loading'}}], projects: []});
   list.resolve({workspaces: [], chat_root: cloud.device.chatRoot});
@@ -365,11 +399,46 @@ test('iPhone workspaces distinguish a pending or failed project read from an emp
     projects: [],
   });
   cloud.device.rpcErrors.delete('workspace.list');
-  await page.evaluate(() => window.consoleRefreshWorkspaces());
+  await page.evaluate(() => window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account));
   await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: []});
 });
 
-test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', async ({ page }) => {
+test('iPhone workspaces can open chats after a reconnect while the device roster still reports offline', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.device.liveSessions = [{id: 'session-1', title: 'Design notes', updated_at_ms: 1000}];
+  let online = true;
+  await page.route('**/v2/devices', route => route.fulfill({
+    json: {devices: [{id: 'device-a', name: 'Test Mac', online}]},
+  }));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const remote = () => page.evaluate(() => window.workspaceSnapshot);
+  await expect.poll(remote).toMatchObject({projects: [{chats: [{session: 'session-1'}]}]});
+  const [original] = (await remote()).projects;
+
+  cloud.device.connectionAvailable = false;
+  await cloud.device.socket.close({code: 1001, reason: 'fixture offline'});
+  online = false;
+  await page.evaluate(() => window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account));
+  await expect.poll(remote).toMatchObject({devices: [{online: false}], projects: []});
+
+  // Only the host comes back. Its next project list includes a new workspace.
+  cloud.device.workspaces.push('/after-reconnect');
+  cloud.device.connectionAvailable = true;
+  const returned = {...original.id, root: '/after-reconnect'};
+  await expect.poll(remote).toMatchObject({
+    devices: [{online: true, projectNotice: null}],
+    projects: expect.arrayContaining([expect.objectContaining({id: returned, canCreate: true})]),
+  });
+  expect(await page.evaluate(({id, chats}) =>
+    window.consoleWorkspacesV1.openConversation(id, chats[0].session), original)).toBe(true);
+  await expect(page).toHaveURL(/\/device\/device-a\/chat\/session\/session-1/);
+  expect(await page.evaluate(id => window.consoleWorkspacesV1.newConversation(id), returned)).toBe(true);
+  await expect.poll(remote).toMatchObject({
+    projects: expect.arrayContaining([expect.objectContaining({id: returned, current: true})]),
+  });
+});
+
+test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const supported = cloud.device.hostProtocol;
   let online = false;
@@ -382,18 +451,19 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
     await route.fulfill({status: rosterStatus, json: {devices: [{id: 'device-a', name: 'Test Mac', online}]}});
   });
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const remote = () => page.evaluate(() => window.iphone.update?.data?.remote);
-  const refresh = () => page.evaluate(() => window.consoleRefreshWorkspaces());
+  const remote = () => page.evaluate(() => window.workspaceSnapshot);
+  const refresh = () => page.evaluate(() => window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account));
   await expect.poll(remote).toMatchObject({devices: [{online: false}], projects: [], loading: false});
   const before = requests;
+  expect(await page.evaluate(() => window.consoleWorkspacesV1.refreshDevices('old-account'))).toBe(false);
   online = true;
   cloud.device.hostProtocol = supported - 1;
   pending = Promise.withResolvers();
   expect(await page.evaluate(() => {
-    const first = window.consoleRefreshWorkspaces();
+    const first = window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account);
     window.refreshFinished = false;
     first.then(() => { window.refreshFinished = true; });
-    return first === window.consoleRefreshWorkspaces();
+    return first === window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account);
   })).toBe(true);
   await expect.poll(() => requests).toBe(before + 1);
   await expect.poll(remote).toMatchObject({loading: true, devices: [{id: 'remote.device-a'}]});
@@ -410,16 +480,22 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
   online = true;
   cloud.device.hostProtocol = supported;
   await refresh();
-  await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: [{channel: 'remote.device-a'}]});
+  await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: [{id: {channel: 'remote.device-a'}}]});
   const connections = cloud.device.socketTickets.length;
   rosterStatus = 503;
-  await refresh();
-  await expect.poll(remote).toMatchObject({loading: false, error: expect.stringContaining('503'), projects: [{channel: 'remote.device-a'}]});
+  expect(await refresh()).toBe(false);
+  await expect.poll(remote).toMatchObject({loading: false, error: expect.stringContaining('503'), projects: [{id: {channel: 'remote.device-a'}}]});
   rosterStatus = 200;
   await refresh();
   await expect.poll(remote).toMatchObject({error: null, devices: [{projectNotice: null}]});
   expect(cloud.device.socketTickets).toHaveLength(connections);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
+
+  const project = (await remote()).projects[0].id;
+  rosterStatus = 401;
+  expect(await refresh()).toBe(false);
+  await expect.poll(remote).toBeNull();
+  expect(await page.evaluate(id => window.consoleWorkspacesV1.newConversation(id), project)).toBe(false);
 });
 
 test('iPhone imports a Cloud conversation from JSON and shares a workspace file', { tag: '@webkit-layout' }, async ({ page }) => {

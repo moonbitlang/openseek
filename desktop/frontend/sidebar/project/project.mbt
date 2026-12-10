@@ -124,7 +124,7 @@ fn overview_disclosure(
 }
 
 ///|
-const PreviewLimit : Int32 = 5
+pub const PreviewLimit : Int32 = 5
 
 ///|
 const PreviewStep : Int32 = 7
@@ -133,7 +133,7 @@ const PreviewStep : Int32 = 7
 /// A row the compact preview must not hide: the conversation on screen, and
 /// one whose title is being edited — a refresh can reorder the list under
 /// the field.
-fn stays_visible(row : @conversation.Input) -> Bool {
+pub fn stays_visible(row : @conversation.Input) -> Bool {
   row.active || row.rename is Some(_)
 }
 
@@ -141,7 +141,7 @@ fn stays_visible(row : @conversation.Input) -> Bool {
 /// Advance past seven conversations that are actually hidden. A row may
 /// already be visible beyond the compact prefix (`stays_visible`); skipping
 /// it here means one click still reveals seven new rows rather than six.
-fn next_preview_limit(
+pub fn next_preview_limit(
   current : Int32,
   rows : Array[@conversation.Input],
 ) -> Int32 {

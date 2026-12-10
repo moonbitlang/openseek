@@ -1070,28 +1070,47 @@ import XCTest
     }
 
     func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
-        let east = ConsoleCatalog.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
-        let west = ConsoleCatalog.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
-        let offline = ConsoleCatalog.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleCatalog.Remote(devices: [east, west, offline], projects: [], loading: false, error: nil)
+        let east = ConsoleWorkspaces.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
+        let west = ConsoleWorkspaces.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
+        let offline = ConsoleWorkspaces.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
+        let remote = ConsoleWorkspaces(account: "123", devices: [east, west, offline], projects: [], loading: false, inWorkspace: false, error: nil)
         XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
         XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
-        let catalog = ConsoleCatalog(tools: [], remote: remote, canCreate: false, canImport: false,
-                                     canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
-        let refreshed = expectation(description: "Workspace refresh requested")
-        let model = NavigationModel(catalog, cloudChats: [], openCloudChat: { _ in }) { refreshed.fulfill() }
-        let host = UIHostingController(rootView: RemoteWorkspaces(
-            model: model, perform: { _, _ in }, showSidebar: {}, close: {}))
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            window.fixtureDevices = [];
+            const original = window.fetch;
+            window.fetch = (input, options) => new URL(new Request(input).url).pathname === '/v2/devices'
+                ? Promise.resolve(Response.json({devices: window.fixtureDevices})) : original(input, options);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.isHidden = false
-        defer { window.isHidden = true }
+        let previous = scene.keyWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        try await waitForFrontend(web, at: Console.home)
+        let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        func waitUntil(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
+        }
+        await waitUntil { !menu.isHidden }
+        menu.sendActions(for: .primaryActionTriggered)
+        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+        drawer.showWorkspaces()
+        let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<RemoteWorkspaces> }.first)
+        let model = host.rootView.model
+        await waitUntil { model.workspaces.account == "123" && !model.workspaces.loading }
+        XCTAssertTrue(model.workspaces.devices.isEmpty)
+        XCTAssertNil(model.workspaces.error)
+        _ = try await web.evaluateJavaScript("""
+            window.fixtureDevices = [{id: 'lab', name: 'Mac', hostname: 'east.local', online: false}]; void 0
+            """)
         func refreshableScroll(in view: UIView) -> UIScrollView? {
             if let scroll = view as? UIScrollView, scroll.refreshControl != nil { return scroll }
             return view.subviews.lazy.compactMap { refreshableScroll(in: $0) }.first
@@ -1106,7 +1125,8 @@ import XCTest
         let control = try XCTUnwrap(scroll.refreshControl)
         control.beginRefreshing()
         control.sendActions(for: .valueChanged)
-        await fulfillment(of: [refreshed], timeout: 5)
+        await waitUntil { model.workspaces.devices.first?.hostname == "east.local" && !model.workspaces.loading }
+        XCTAssertEqual(model.workspaces.devices.first?.id, "remote.lab")
     }
 
     func testSidebarTracksTheDragCapsItsWidthAfterRotationAndKeepsTheDraft() async throws {
@@ -1117,11 +1137,11 @@ import XCTest
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let remote = ConsoleCatalog.Remote(devices: [], projects: [], loading: false, error: nil)
-        let catalog = ConsoleCatalog(tools: [], remote: remote, canCreate: true, canImport: true,
-                                     canRetry: false, inWorkspace: false, notice: "", account: "", avatar: nil)
+        let remote = ConsoleWorkspaces(account: "123", devices: [], projects: [], loading: false, inWorkspace: false, error: nil)
+        let catalog = ConsoleCatalog(tools: [], canCreate: true, canImport: true,
+                                     canRetry: false, notice: "", account: "", avatar: nil)
         let closed = expectation(description: "Sidebar closed")
-        let model = NavigationModel(catalog, cloudChats: [], openCloudChat: { _ in }, refreshDevices: {})
+        let model = NavigationModel(catalog, cloudChats: [], workspaces: remote, workspaceAction: { _ in }, openCloudChat: { _ in }, refreshDevices: { _ in })
         let drawer = SidebarDrawer(model: model, conversation: web, perform: { _, _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
