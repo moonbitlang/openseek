@@ -547,7 +547,7 @@ pub fn context_component(
     },
     by=current => {
       if current is Visible(scope, context) {
-        scope + context.open.key() + Repr::Repr(context.request).to_string()
+        "\{scope}\{context.open.key()}\{Repr::Repr(context.request)}"
       } else {
         "closed"
       }

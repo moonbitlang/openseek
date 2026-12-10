@@ -309,10 +309,10 @@ fn Definition::revision(self : Definition) -> String {
 ///|
 fn Open::key(self : Open) -> String {
   let anchor = match self.anchor {
-    Button => self.target + ":button"
-    Pointer(x, y) => self.target + ":context:\{x}:\{y}"
+    Button => "\{self.target}:button"
+    Pointer(x, y) => "\{self.target}:context:\{x}:\{y}"
   }
-  anchor + ":" + self.restore_focus_id.unwrap_or("")
+  "\{anchor}:\{self.restore_focus_id.unwrap_or("")}"
 }
 
 ///|
@@ -561,10 +561,9 @@ pub fn[Input : Eq] component(
     update=(state, input, msg, _) => {
       match msg {
         Open(next) => {
-          let previous = match state.menu {
-            Some(current) => set_trigger_open(current.target, false)
-            None => @cmd.none
-          }
+          let previous = state.menu.map_or(@cmd.none, current => {
+            set_trigger_open(current.target, false)
+          })
           if (
               next.anchor is Button &&
               state.menu is Some(current) &&
@@ -623,11 +622,6 @@ pub fn[Input : Eq] component(
           )
       }
     },
-    by=current => {
-      match current {
-        None => "closed"
-        Some(open) => open.key()
-      }
-    },
+    by=current => current.map_or("closed", open => open.key()),
   )
 }
