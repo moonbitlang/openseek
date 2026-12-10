@@ -2906,28 +2906,12 @@ fn update_msg(
         model,
       )
     }
-    NewChat => {
-      if model.focused_device().bind(dev => dev.target_project())
-        is Some(project) {
-        return update_msg(
-          dispatch,
-          NewChatIn(model.focused, Some(project)),
-          model,
-        )
+    NewChat =>
+      match model.focused_device().bind(dev => dev.registered_draft_project()) {
+        Some(project) =>
+          update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
+        None => (@cmd.none, model)
       }
-      if model.at_blank_new_page() {
-        return (@cmd.none, model)
-      }
-      let model = model.request_new_navigation()
-      // A fresh conversation can start at any time: the current one keeps
-      // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses.
-      let model = { ..model, selected_conversation: None, }
-      (
-        rotate_session(dispatch, model.focused, model.navigation.revision),
-        { ..model, loading_conversation: None, },
-      )
-    }
     NewChatIn(channel, workspace) => {
       // A workspace owns at most one draft. Re-entering its compose action
       // reuses that workspace's existing draft until a turn begins; only when
@@ -2937,10 +2921,10 @@ fn update_msg(
       }
       let target = match workspace {
         Some(project) => Some(project)
-        None => dev.target_project()
+        None => dev.registered_draft_project()
       }
-      if target is Some(project) &&
-        model.workspace_draft(channel, project) is Some(draft) {
+      guard target is Some(project) else { return (@cmd.none, model) }
+      if model.workspace_draft(channel, project) is Some(draft) {
         let already_active = model.screen is Chat &&
           !model.cloud_selected() &&
           model.focused == channel &&
@@ -2970,7 +2954,7 @@ fn update_msg(
       let model = model.request_new_navigation()
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(workspace),
+        ..model.with_active_project(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }

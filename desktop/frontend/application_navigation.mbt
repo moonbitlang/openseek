@@ -67,7 +67,7 @@ fn reconcile_navigation(
       next = updated
     }
   }
-  for (old, promoted) in observation.durable {
+  if observation.durable is Some((old, promoted)) {
     let (command, updated) = promote_navigation(next, old, promoted)
     commands.push(command)
     next = updated

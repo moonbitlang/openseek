@@ -10,7 +10,7 @@ priv struct NavigationObservation {
   detached_draft : Bool
   retired : Array[String]
   promotion : (@routes.Location, @routes.Location)?
-  durable : Array[(@routes.Location, @routes.Location)]
+  durable : (@routes.Location, @routes.Location)?
 }
 
 ///|
@@ -152,18 +152,20 @@ fn observe_navigation(
       request_generation == dev.archived_request_generation => sessions
     _ => []
   }
-  let durable : Array[(@routes.Location, @routes.Location)] = []
-  if previous.active_conversation() is Some(old) &&
+  let durable : (@routes.Location, @routes.Location)? = if previous.active_conversation()
+    is Some(old) &&
     !old.has_begun() &&
     next.find_conversation(old.device, old.session_id) is Some(conv) &&
     conv.has_begun() &&
     next.route_device(conv.device) is Some(device) {
-    durable.push(
+    Some(
       (
         { device: Some(device), target: ChatDraft(conv.project().path), },
         { device: Some(device), target: Session(conv.session_id), },
       ),
     )
+  } else {
+    None
   }
   let projected = next.navigation_location()
   let detached_draft = match next.navigation.location {

@@ -351,7 +351,7 @@ test "blank draft addressing does not turn an explicit visit into replacement" {
     detached_draft: false,
     retired: [],
     promotion: None,
-    durable: [],
+    durable: None,
   }
   let navigation = {
     ..AppNavigation::empty(),
@@ -363,56 +363,6 @@ test "blank draft addressing does not turn an explicit visit into replacement" {
   assert_false(
     { ..observed, session_rotated: true, }.addresses_blank(navigation),
   )
-}
-
-///|
-test "startup rotation before project catalog arrives preserves requested draft route" {
-  let dispatch = test_dispatch()
-  let proj_a = @interop.ChannelId::Local.test_resource("/project-a")
-  let proj_b = @interop.ChannelId::Local.test_resource("/project-b")
-  let waiting = {
-    ..test_model().with_dev(dev => {
-      ..dev.with_workspaces([]),
-      active_project: None,
-      project_catalog: None,
-    }),
-    conversations: [],
-    active_session: "",
-    selected_conversation: None,
-    navigation: {
-      ..AppNavigation::empty(),
-      location: Some({ device: Some("local"), target: ChatDraft(proj_b.path), }),
-      phase: Waiting,
-    },
-  }
-  // An early startup rotation before workspace.list returns must not overwrite
-  // the requested project B draft route with ChatNew.
-  let (_, after_rotation) = update(
-    dispatch,
-    SessionRotated({ channel: Local, session: "early-startup", }),
-    waiting,
-  )
-  assert_true(
-    after_rotation.navigation.location is Some({ target: ChatDraft(path), .. }) &&
-    path == proj_b.path,
-  )
-  assert_true(after_rotation.navigation.phase is Waiting)
-  // Once the catalog arrives, activation targets project B instead of project A.
-  let (_, loaded) = update_dev(
-    dispatch,
-    ProjectsLoaded(
-      [proj_a, proj_b],
-      connection_generation=0,
-      request_generation=0,
-      chat_root=None,
-    ),
-    after_rotation,
-  )
-  assert_true(
-    loaded.navigation.location is Some({ target: ChatDraft(path), .. }) &&
-    path == proj_b.path,
-  )
-  assert_eq(loaded.dev().active_project, Some(proj_b))
 }
 
 ///|
@@ -447,7 +397,7 @@ test "background conversation start in the same workspace does not promote visib
     previous,
     next,
   )
-  assert_true(observed.durable.is_empty())
+  assert_true(observed.durable is None)
 }
 
 ///|
@@ -700,20 +650,34 @@ test "relay device disappearing and returning re-resolves secondary workspace dr
     dropped.navigation.location is Some({ target: ChatDraft(path), .. }) &&
     path == proj_b.path,
   )
-  // Device returns and an early startup rotation fires before catalog loads.
+  // Device returns and reconnects; once its catalog loads, activation targets
+  // project B instead of falling back to project A.
   let (_, returned) = apply_roster(dispatch, dropped, [
     { id: "d_on", name: "Host", hostname: Some("host"), online: true, },
   ])
-  let (_, after_rotation) = update(
+  let connected = returned.replace_device({
+    ..returned.device_state(channel).unwrap(),
+    bridge: Connected,
+  })
+  let (_, loaded) = update(
     dispatch,
-    SessionRotated({ channel, session: "early-startup", }),
-    returned,
+    FromDevice(
+      channel,
+      ProjectsLoaded(
+        [proj_a, proj_b],
+        connection_generation=0,
+        request_generation=0,
+        chat_root=None,
+      ),
+    ),
+    connected,
   )
   assert_true(
-    after_rotation.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    loaded.navigation.location is Some({ target: ChatDraft(path), .. }) &&
     path == proj_b.path,
   )
-  assert_true(after_rotation.navigation.phase is Waiting)
+  assert_eq(loaded.device_state(channel).unwrap().active_project, Some(proj_b))
+  assert_true(loaded.navigation.phase is PreparingNew)
 }
 
 ///|

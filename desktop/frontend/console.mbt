@@ -539,7 +539,7 @@ fn apply_roster(
   }
   commands.push(focus_cmd)
   let reconciled = if refocused &&
-    !focus_held &&
+    !devices.any(dev => dev.channel == focused) &&
     reconciled.navigation.location is Some({ target: ChatDraft(_), .. }) {
     { ..reconciled, navigation: { ..reconciled.navigation, phase: Waiting, }, }
   } else {

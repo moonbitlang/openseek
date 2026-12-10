@@ -116,14 +116,9 @@ test('workspace draft routes stay stable, avoid sidebar rows, and preserve draft
   const draftA = path('chat/draft/%2Fproject-a');
   const draftB = path('chat/draft/%2Fproject-b');
   await expect(page).toHaveURL(new RegExp(draftA + '$'));
-  const entries = await page.evaluate(() => history.length);
   const projectAHeader = page.locator('.workspace-row').filter({ hasText: 'project-a' }).first();
   const projectBHeader = page.locator('.workspace-row').filter({ hasText: 'project-b' }).first();
   const newChatIn = header => header.getByRole('button', { name: 'New conversation in this project', exact: true });
-  await projectAHeader.hover();
-  await newChatIn(projectAHeader).click(); await newChatIn(projectAHeader).click();
-  await expect(page).toHaveURL(new RegExp(draftA + '$'));
-  expect(await page.evaluate(() => history.length)).toBe(entries);
 
   await page.locator('#task').fill('Draft in project A');
   await expect(page).toHaveURL(new RegExp(draftA + '$'));

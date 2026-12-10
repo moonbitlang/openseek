@@ -53,12 +53,3 @@ fn Model::request_new_navigation(self : Model) -> Model {
     },
   }
 }
-
-///|
-fn Model::at_blank_new_page(self : Model) -> Bool {
-  guard self.navigation.phase is Active else { return false }
-  match self.navigation_location() {
-    Some({ target: ChatNew, .. }) => self.active_conversation() is Some(_)
-    _ => false
-  }
-}
