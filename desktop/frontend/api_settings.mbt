@@ -9,6 +9,7 @@ priv struct ApiSettingsInput {
   provider : ApiProvider
   ready : Bool
   loaded : Bool
+  saving : Bool
   custom_url : String
   key_saved : Bool
   setup_api_key : String
@@ -64,6 +65,7 @@ fn api_settings_value(
         provider: settings.map_or(Deepseek, s => s.endpoint.provider),
         ready: settings is Some(s) && s.endpoint.ready(),
         loaded: settings is Some(_),
+        saving: host is Some((mirror, _, _, _)) && mirror.saves > 0,
         custom_url: settings
         .bind(s => s.endpoint.config(Custom).api_url)
         .unwrap_or(""),
