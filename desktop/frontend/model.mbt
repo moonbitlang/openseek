@@ -1221,18 +1221,20 @@ fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
 priv enum ApiSetupState {
   Armed
   Open
+  // Waiting for Done's final API-key save to succeed before closing.
+  Closing
   Dismissed
 }
 
 ///|
 fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
-  self is Open
+  self is (Open | Closing)
 }
 
 ///|
 fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
   match self {
-    Open => Armed
+    Open | Closing => Armed
     Armed | Dismissed => self
   }
 }
@@ -1394,6 +1396,9 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // Monotonic counter incremented on every edit/clear of `setup_api_key` so a
+  // failed older write never overwrites a newer staged or submitted key.
+  setup_api_key_generation : Int32
   // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
   openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
@@ -2285,7 +2290,7 @@ priv enum DeviceMsg {
   HostSettingsSaveFailed(
     String,
     connection_generation~ : Int32,
-    restored_api_key~ : (ApiProvider, String)?,
+    restored_api_key~ : (ApiProvider, String, Int32)?,
   )
   // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or
   // `openai_auth.changed` broadcasts (`request_generation=None`).
@@ -2845,6 +2850,7 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    setup_api_key_generation: 0,
     openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
@@ -3239,11 +3245,19 @@ fn Model::map_host_settings(
 /// or connection: the staged key and any unsaved prompt text were typed for
 /// the old one, and the setup modal closes with the snapshot it was
 /// rendering. The next authoritative snapshot reopens it if still warranted.
-fn Model::reset_api_setup(self : Model) -> Model {
+fn Model::with_setup_api_key(self : Model, value : String) -> Model {
   {
     ..self,
+    setup_api_key: value,
+    setup_api_key_generation: self.setup_api_key_generation + 1,
+  }
+}
+
+///|
+fn Model::reset_api_setup(self : Model) -> Model {
+  {
+    ..self.with_setup_api_key(""),
     api_setup: self.api_setup.close(),
-    setup_api_key: "",
     openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3292,14 +3306,25 @@ fn Model::apply_host_settings(
   self : Model,
   channel : @interop.ChannelId,
   settings : HostSettings,
+  from_peer~ : Bool = false,
 ) -> Model {
-  let previous_provider = self
+  let previous_endpoint = self
     .device_state(channel)
     .bind(dev => dev.host_settings.current)
-    .map(current => current.endpoint.provider)
+    .map(current => current.endpoint)
   let next = self.map_host_settings(channel, mirror => mirror.apply(settings))
-  let provider_changed = channel == next.focused &&
-    previous_provider != Some(settings.endpoint.provider)
+  let endpoint_changed = channel == next.focused &&
+    (match previous_endpoint {
+      None => true
+      Some(previous) =>
+        previous.provider != settings.endpoint.provider ||
+        (
+          from_peer &&
+          settings.endpoint.provider is Custom &&
+          previous.config(Custom).api_url !=
+          settings.endpoint.config(Custom).api_url
+        )
+    })
   // Drop an orphaned custom-model edit draft if its target entry disappeared
   // or the host switched away from Custom.
   let custom_model = if channel == next.focused {
@@ -3313,14 +3338,10 @@ fn Model::apply_host_settings(
   } else {
     next.custom_model
   }
-  let next = {
-    ..next,
-    setup_api_key: if provider_changed {
-      ""
-    } else {
-      next.setup_api_key
-    },
-    custom_model,
+  let next = if endpoint_changed {
+    { ..next.with_setup_api_key(""), custom_model, }
+  } else {
+    { ..next, custom_model, }
   }
   let next = if channel == next.focused {
     next.receive_default_prompt()
@@ -3602,8 +3623,9 @@ fn Model::settle_api_setup(self : Model) -> Model {
   if self.api_ready() {
     // Custom setup spans URL, optional API key, and custom models, so once
     // the modal is open on Custom it stays open until the user explicitly
-    // finishes or switches to another ready provider/surface.
-    if self.api_setup.is_open() &&
+    // finishes (`Closing` retires once its final save settles) or switches to
+    // another ready provider/surface.
+    if self.api_setup is Open &&
       self.api_provider() is Custom &&
       !self.settings_dialog_open() &&
       !self.cloud_selected() {

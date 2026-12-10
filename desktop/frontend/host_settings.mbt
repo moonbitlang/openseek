@@ -121,11 +121,17 @@ fn HostSettingsMirror::write_sent(
 
 ///|
 /// The revision this client expects the host to hold before its next
-/// `settings.set` applies, accounting for writes already queued in order.
+/// `settings.set` applies, accounting for confirmed deferred snapshots and
+/// writes already queued in order.
 fn HostSettingsMirror::next_expected_revision(
   self : HostSettingsMirror,
 ) -> Int32? {
-  self.current.map(settings => settings.revision + self.saves)
+  guard self.current is Some(current) else { return None }
+  let base = match self.deferred {
+    Some(deferred) if deferred.revision > current.revision => deferred.revision
+    _ => current.revision
+  }
+  Some(base + self.saves)
 }
 
 ///|
@@ -201,10 +207,13 @@ fn push_host_settings(
   patch : @protocol.SettingsSetPayload,
   connection_generation : Int32,
   expected_revision? : Int32,
+  key_generation~ : Int32 = 0,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   let patch = { ..patch, expected_revision, }
-  let restored_api_key = patch_api_key(patch)
+  let restored_api_key = patch_api_key(patch).map(pair => {
+    (pair.0, pair.1, key_generation)
+  })
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let reply = @interop.bridge_request_in_order(
@@ -241,6 +250,7 @@ fn Model::push_focused_settings(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   patch : @protocol.SettingsSetPayload,
+  key_generation~ : Int32 = 0,
 ) -> @cmd.Cmd {
   push_host_settings(
     dispatch,
@@ -248,6 +258,7 @@ fn Model::push_focused_settings(
     patch,
     self.focused_connection_generation(),
     expected_revision?=self.host_settings_expected_revision(),
+    key_generation~,
   )
 }
 
@@ -270,21 +281,21 @@ fn Model::commit_staged_api_key(
   match endpoint.provider {
     MoonBit365 | OpenAIOAuth => (@cmd.none, self)
     Deepseek | Glm | OpenRouter | Custom as provider => {
-      let next = {
-        ..self.edit_host_endpoint({
+      let next = self
+        .edit_host_endpoint({
           ..endpoint,
           providers: endpoint.providers.insert(provider, {
             ..endpoint.config(provider),
             has_api_key: true,
           }),
-        }),
-        setup_api_key: "",
-      }
+        })
+        .with_setup_api_key("")
       let next = if settle_setup { next.settle_api_setup() } else { next }
       (
         self.push_focused_settings(
           dispatch,
           api_key_settings_patch(provider, api_key),
+          key_generation=next.setup_api_key_generation,
         ),
         next,
       )

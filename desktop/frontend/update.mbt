@@ -1952,7 +1952,7 @@ fn update_msg(
     MaxStepsChanged(value) => (@cmd.none, { ..model, max_steps: value, })
     SetupApiKeyChanged(value) => {
       guard model.host_settings_loaded() else { return (@cmd.none, model) }
-      (@cmd.none, { ..model, setup_api_key: value, })
+      (@cmd.none, model.with_setup_api_key(value))
     }
     ProviderChanged(value) => {
       guard model.host_settings() is Some({ endpoint, .. }) else {
@@ -1968,8 +1968,9 @@ fn update_msg(
         provider_settings_patch(provider),
       )
       let next = {
-        ..model.edit_host_endpoint({ ..endpoint, provider, }),
-        setup_api_key: "",
+        ..model
+        .edit_host_endpoint({ ..endpoint, provider, })
+        .with_setup_api_key(""),
         openai_oauth_callback_input: "",
         select_menu: None,
       }.align_new_chats_with_provider(model.focused)
@@ -2185,7 +2186,7 @@ fn update_msg(
       (
         model.push_focused_settings(dispatch, custom_url_settings_patch(value)),
         if replacing_existing {
-          { ..edited, setup_api_key: "", }
+          edited.with_setup_api_key("")
         } else {
           edited
         },
@@ -2398,10 +2399,9 @@ fn update_msg(
       (
         cmd,
         {
-          ..focused.close_sidebar_tool_dialogs(),
+          ..focused.close_sidebar_tool_dialogs().with_setup_api_key(""),
           settings_open: true,
           settings_section: Engine,
-          setup_api_key: "",
           openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
@@ -2413,10 +2413,9 @@ fn update_msg(
       (
         @cmd.none,
         {
-          ..model.close_sidebar_tool_dialogs(),
+          ..model.close_sidebar_tool_dialogs().with_setup_api_key(""),
           settings_open: true,
           settings_section: General,
-          setup_api_key: "",
           openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
@@ -2489,7 +2488,7 @@ fn update_msg(
         @cmd.none,
         {
           ..model,
-          api_setup: if model.api_ready() {
+          api_setup: if model.api_ready() && !model.host_settings_saving() {
             Armed
           } else {
             Dismissed
@@ -2501,9 +2500,15 @@ fn update_msg(
       model.custom_model is Some(_) ||
       model.host_settings_saving() => (@cmd.none, model)
     FinishApiSetup =>
-      { ..model, api_setup: Armed, select_menu: None, }.commit_staged_api_key(
-        dispatch,
-      )
+      if model.setup_api_key.trim().is_empty() {
+        (@cmd.none, { ..model, api_setup: Armed, select_menu: None, })
+      } else {
+        // Keep the dialog open while the final key save is in flight so a
+        // failure leaves the modal visible with the restored key for retry.
+        { ..model, api_setup: Closing, select_menu: None, }.commit_staged_api_key(
+          dispatch,
+        )
+      }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     SidebarModeSelected(sidebar_mode) => {
@@ -4984,7 +4989,11 @@ fn update_device_msg(
         // The settled mirror decides the modal (`settle_api_setup`); the
         // dismissal flag — not the mirror, which a reconnect clears — is
         // what keeps a "Not now" quiet across snapshots.
-        let next = model.apply_host_settings(channel, settings)
+        let next = model.apply_host_settings(
+          channel,
+          settings,
+          from_peer=connection_generation is None,
+        )
         let next = if channel == next.focused {
           next.settle_api_setup()
         } else {
@@ -5074,10 +5083,17 @@ fn update_device_msg(
       let mirror = dev.host_settings.write_settled()
       let settled = mirror.saves == 0
       let next = model.map_host_settings(channel, _ => mirror)
+      let next = if channel == next.focused && next.api_setup is Closing {
+        { ..next, api_setup: Open, }
+      } else {
+        next
+      }
       let next = match restored_api_key {
-        Some((provider, key)) if channel == next.focused &&
+        Some((provider, key, generation)) if channel == next.focused &&
           next.setup_api_key.is_empty() &&
-          next.api_provider() == provider => { ..next, setup_api_key: key, }
+          next.api_provider() == provider &&
+          next.setup_api_key_generation == generation =>
+          next.with_setup_api_key(key)
         _ => next
       }
       let next = if settled { next.flush_host_settings(channel) } else { next }
@@ -14488,14 +14504,28 @@ test "custom setup modal stays open across URL, key, and model saves until Finis
   assert_true(submitted.custom_models().is_empty())
   inspect(submitted.host_settings_mirror().saves, content="1")
 
-  // A rejected save carrying an API key restores `setup_api_key` so the user
-  // can retry without re-typing.
+  // A rejected save carrying an API key restores `setup_api_key` only when its
+  // submission generation has not been superseded.
+  let (_, stale_rejection) = update_dev(
+    dispatch,
+    HostSettingsSaveFailed(
+      "stale write failed",
+      connection_generation=0,
+      restored_api_key=Some(
+        (Custom, "sk-superseded", submitted.setup_api_key_generation - 1),
+      ),
+    ),
+    submitted,
+  )
+  assert_eq(stale_rejection.setup_api_key, "")
   let (_, rejected_bundle) = update_dev(
     dispatch,
     HostSettingsSaveFailed(
       "too many saved models",
       connection_generation=0,
-      restored_api_key=Some((Custom, "sk-custom-bundled")),
+      restored_api_key=Some(
+        (Custom, "sk-custom-bundled", submitted.setup_api_key_generation),
+      ),
     ),
     submitted,
   )
@@ -14573,22 +14603,51 @@ test "custom setup modal stays open across URL, key, and model saves until Finis
   )
   assert_true(key_applied.api_setup.is_open())
 
-  // 5. Explicit FinishApiSetup flushes any remaining unsaved key and closes
-  // the modal cleanly as Armed (and is idempotent once closed).
+  // 5. Explicit FinishApiSetup with a staged key stays Closing until the host
+  // confirms the write; a failure re-opens the dialog with the key restored.
   let (_, pending_final) = update(
     dispatch,
     SetupApiKeyChanged("sk-custom-final"),
     key_applied,
   )
-  let (_, finished) = update(dispatch, FinishApiSetup, pending_final)
+  let (_, closing) = update(dispatch, FinishApiSetup, pending_final)
+  assert_true(closing.api_setup is Closing)
+  assert_true(closing.api_setup.is_open())
+  assert_eq(closing.setup_api_key, "")
+  inspect(closing.host_settings_mirror().saves, content="1")
+  let (_, failed_close) = update_dev(
+    dispatch,
+    HostSettingsSaveFailed(
+      "disk full",
+      connection_generation=0,
+      restored_api_key=Some(
+        (Custom, "sk-custom-final", closing.setup_api_key_generation),
+      ),
+    ),
+    closing,
+  )
+  assert_true(failed_close.api_setup is Open)
+  assert_eq(failed_close.setup_api_key, "sk-custom-final")
+  let (_, finished) = update_dev(
+    dispatch,
+    HostSettingsApplied(
+      host_settings(
+        provider="custom",
+        custom_api_url="https://proxy.example/v1/chat/completions",
+        has_custom_key=true,
+        models=saved_models,
+        revision=5,
+      ),
+      connection_generation=0,
+    ),
+    closing,
+  )
   assert_false(finished.api_setup.is_open())
   assert_true(finished.api_setup is Armed)
   assert_eq(finished.setup_api_key, "")
   assert_true(finished.custom_model is None)
-  inspect(finished.host_settings_mirror().saves, content="1")
   let (_, finished_again) = update(dispatch, FinishApiSetup, finished)
   assert_true(finished_again.api_setup is Armed)
-  inspect(finished_again.host_settings_mirror().saves, content="1")
 }
 
 ///|
@@ -14625,10 +14684,30 @@ test "peer provider or endpoint change clears staged API key" {
     typing_deepseek,
   )
   assert_eq(switched_by_peer.setup_api_key, "")
-  // Changing Custom's URL from another client is guarded on save by
-  // `expected_revision` CAS; replacing an existing Custom URL locally clears
-  // a staged key immediately.
+  // Changing Custom's URL from another client clears a staged key so a peer
+  // broadcast cannot leave A's key ready to save onto B.
   let typing_custom = { ..switched_by_peer, setup_api_key: "sk-endpoint-a", }
+  let (_, url_changed_by_peer) = update_dev(
+    dispatch,
+    HostSettingsLoaded(
+      host_settings(
+        provider="custom",
+        custom_api_url="https://different.example/v1/chat/completions",
+        models=[
+          {
+            id: "peer-model",
+            label: None,
+            context_window: @protocol.DefaultCustomModelContextWindow,
+          },
+        ],
+        revision=3,
+      ),
+      connection_generation=None,
+    ),
+    typing_custom,
+  )
+  assert_eq(url_changed_by_peer.setup_api_key, "")
+  // Replacing an existing Custom URL locally also clears a staged key.
   let (_, replaced_locally) = update(
     dispatch,
     CustomApiUrlChanged("https://replacement.example/v1"),
@@ -14636,6 +14715,23 @@ test "peer provider or endpoint change clears staged API key" {
   )
   assert_eq(replaced_locally.setup_api_key, "")
   assert_eq(replaced_locally.host_settings_expected_revision(), Some(3))
+  // Dismissing while a URL save is in flight stays Dismissed so a rejected
+  // URL does not reopen the modal the user just dismissed.
+  let (_, dismissed_mid_url) = update(dispatch, DismissApiSetup, {
+    ..replaced_locally,
+    api_setup: Open,
+  })
+  assert_true(dismissed_mid_url.api_setup is Dismissed)
+  // Queued writes account for deferred confirmed revisions when predicting
+  // the next expected revision.
+  let queued = test_model()
+    .apply_host_settings(Local, host_settings(provider="deepseek", revision=10))
+    .with_host_settings(mirror => {
+      ..mirror,
+      saves: 1,
+      deferred: Some(host_settings(provider="deepseek", revision=11)),
+    })
+  assert_eq(queued.host_settings_expected_revision(), Some(12))
   // If a peer deletes the model currently being edited, the orphaned edit
   // draft is cleared so Done is no longer stuck disabled.
   let editing_peer_model = {
@@ -14719,13 +14815,20 @@ test "settings custom model edits keep staged API key untouched and defer draft 
   assert_eq(submitted.setup_api_key, "sk-unsaved-replacement")
   assert_false(submitted.test_endpoint().config(Custom).has_api_key)
   // Deleting model-a must not alter `current.models`, draft chats, or
-  // `default_model` until the host confirms the delete; if the save fails,
-  // model-a remains selected even across realignment.
+  // `default_model` until the host confirms the delete, and blocks a second
+  // concurrent delete from overwriting the first; if the save fails, model-a
+  // remains selected even across realignment.
   let (_, deleting) = update(
     dispatch,
     CustomModel(Delete("model-a")),
     on_settings,
   )
+  let (_, blocked_second_delete) = update(
+    dispatch,
+    CustomModel(Delete("model-b")),
+    deleting,
+  )
+  inspect(blocked_second_delete.host_settings_mirror().saves, content="1")
   assert_eq(deleting.custom_models().map(m => m.id), ["model-a", "model-b"])
   assert_eq(deleting.active().engine_model.to_string(), "model-a")
   assert_eq(deleting.default_model.to_string(), "model-a")
