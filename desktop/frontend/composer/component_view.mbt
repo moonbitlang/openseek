@@ -119,6 +119,7 @@ fn GoalInput::view(
   self : GoalInput,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
+  disabled~ : Bool = false,
 ) -> @html.Html? {
   ignore(locale)
   if self.draft is Some(_) {
@@ -187,6 +188,7 @@ fn GoalInput::view(
         class="composer-goal-action",
         type_="button",
         title=ui(locale, EditGoal),
+        disabled~,
         on_click=action_emit(GoalEditStarted(identity~)),
         ui(locale, EditLabel),
       ),
@@ -208,6 +210,7 @@ fn GoalInput::view(
           class="composer-goal-action",
           type_="button",
           title=ui(locale, ClearGoal),
+          disabled~,
           on_click=action_emit(GoalCleared(identity~)),
           @icons.icon(@icons.icon_close),
         ),
@@ -241,7 +244,8 @@ fn Entry::view(
   native~ : Bool = false,
 ) -> @html.Html {
   let editor = self.editor_controls(locale, input)
-  let completion = self.visible_completion(editor.goal_mode)
+  let locked = editor.disabled
+  let completion = self.visible_completion(editor.goal_mode, disabled=locked)
   // Notices can appear ahead of open disclosures. Key their parent panels as
   // well as their rows so inserting a notice preserves native DOM state.
   let context : Map[String, @html.Html] = Map([])
@@ -271,7 +275,8 @@ fn Entry::view(
       context[key] = html
     }
   }
-  if input.goal.view(locale~, self.identity(), action_emit) is Some(row) {
+  if input.goal.view(locale~, self.identity(), action_emit, disabled=locked)
+    is Some(row) {
     context["goal"] = row
   }
   // A permanent slot, so hiding the attachment button does not shift the
@@ -344,7 +349,7 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            disabled=input.presentation.disabled ||
+            disabled=locked ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),
             ui(locale, RetryLabel),
@@ -384,12 +389,8 @@ fn Entry::view(
     editor,
     before_inner: context,
     mentions: [
-      ..self.mention_chips(locale~, emit, disabled=input.presentation.disabled),
-      ..self.draft.image_previews(
-        locale~,
-        emit,
-        disabled=input.presentation.disabled,
-      ),
+      ..self.mention_chips(locale~, emit, disabled=locked),
+      ..self.draft.image_previews(locale~, emit, disabled=locked),
     ],
     history: if editor.goal_mode {
       None

@@ -518,6 +518,22 @@ fn update_cloud(
 }
 
 ///|
+fn Model::cloud_composer_starting(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+  conversation : @cloud.Conversation,
+) -> Bool {
+  (self.cloud.draft_identity() == Some(owner) && self.cloud.creating_session()) ||
+  (
+    conversation.watch_status != Disconnected &&
+    (
+      conversation.outgoing is Some(_) ||
+      (conversation.sending && conversation.pending is Some(_))
+    )
+  )
+}
+
+///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)
@@ -527,8 +543,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {
     return None
   }
-  let pending = self.cloud.draft_identity() == Some(owner) &&
-    self.cloud.creating_session()
+  let starting = self.cloud_composer_starting(owner, conversation)
   let native_users = Map([])
   for event in conversation.document.events.unwrap_or([]) {
     if event.item is @protocol.User(user) {
@@ -649,7 +664,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       },
       status: [],
       placeholder: shell_text(self.locale, AskPlaceholder),
-      disabled: pending || !self.cloud.can_compose(owner.session()),
+      disabled: starting || !self.cloud.can_compose(owner.session()),
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {

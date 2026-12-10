@@ -1121,6 +1121,8 @@ fn Model::update(
         @cmd.none,
       )
     }
+    TextChanged(_) | HistoryMoved(_) | CompletionAccept | CompletionPick(_) if input.presentation.disabled =>
+      (self, @cmd.none)
     TextChanged(value) => {
       let (next, command) = entry.edited(input, value, action_emit)
       let next = if entry.feedback is Some(Submitted(_) | Failed(_, held=None)) {
