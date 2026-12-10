@@ -1,7 +1,6 @@
 // The page's own query string, for parameters that ride a navigation into
-// the console — required `?device=` fixes one browser page/tab to one device;
-// optional `?workspace=` chooses where that device's first conversation lands.
-// Retired `/d/<device>/` routes redirect into this query shape.
+// the console — legacy `?device=` fixes one browser page/tab to one device,
+// and retired `/d/<device>/` routes redirect into this query shape.
 
 ///|
 /// The named parameter in the page's own query string, decoded; `None`

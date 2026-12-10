@@ -2769,8 +2769,7 @@ fn initial_model(
   }
   // The device a Connect page first works on. The desktop window's is its
   // own host, `local`; a browser page names it with `/device/<id>/` (or a
-  // legacy `?device=`). Without one, the page serves Cloud Chat. An
-  // optional `?workspace=` places that device's first conversation.
+  // legacy `?device=`). Without one, the page serves Cloud Chat.
   let page_device = if desktop {
     Some(@interop.LocalDeviceId)
   } else if local_console {
@@ -2801,12 +2800,6 @@ fn initial_model(
   } else {
     "/console/"
   }
-  let preselect_project = match
-    (@interop.page_query_param("workspace"), page_device) {
-    (Some(path), Some(id)) =>
-      @resource.of_path(@interop.ChannelId::of_device(id), path)
-    _ => None
-  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -2815,12 +2808,7 @@ fn initial_model(
     cloud: @cloud.State::empty(),
     chat_navigation_generation: 0,
     devices: if desktop {
-      [
-        {
-          ..empty_device_state(@interop.ChannelId::Local),
-          active_project: preselect_project,
-        },
-      ]
+      [empty_device_state(@interop.ChannelId::Local)]
     } else {
       []
     },
@@ -2855,7 +2843,7 @@ fn initial_model(
     console: if desktop {
       local_console_state(login_return_to~)
     } else {
-      empty_console_state(page_device, preselect_project, login_return_to~)
+      empty_console_state(page_device, login_return_to~)
     },
     system_dark: host_prefers_dark(desktop),
     display: {

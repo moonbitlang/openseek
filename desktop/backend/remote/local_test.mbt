@@ -10,7 +10,7 @@ async test "local console access does not require credentials" {
     })
     let origin = console.origin()
     assert_eq(console.entry_url(), origin + "/device/host/chat")
-    for query in ["", "?device=host&workspace=%2Ftmp"] {
+    for query in ["", "?device=host&view=a%2Fb"] {
       let (response, _) = @http.get(origin + "/" + query)
       assert_eq(response.code, 302)
       assert_eq(
@@ -123,7 +123,7 @@ async test "local login returns canonical shared routes for this device only" {
           "/device/host/chat/session/not-loaded", "/device/host/chat/session/not-loaded",
         ),
         (
-          "/device/host/chat/new?workspace=%2Fwork%2Bspace", "/device/host/chat/new?workspace=%2Fwork%2Bspace",
+          "/device/host/chat/new?q=a%2Fb%2Bc", "/device/host/chat/new?q=a%2Fb%2Bc",
         ),
         ("/device/other/chat", "/device/host/chat"),
         ("https://example.com/device/host/chat", "/device/host/chat"),

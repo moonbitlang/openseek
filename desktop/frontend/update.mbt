@@ -10486,7 +10486,7 @@ test "late reconnect ticks cannot act on removed or re-added devices" {
   ]
   let console_model = {
     ..console_test_model(),
-    console: empty_console_state(Some("same"), None),
+    console: empty_console_state(Some("same")),
   }
   let (_, signed) = update(
     dispatch,

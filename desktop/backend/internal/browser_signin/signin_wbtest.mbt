@@ -1,8 +1,8 @@
 ///|
 test "sign-in returns only to a path on this origin" {
   assert_eq(
-    return_path(Some("/device/d_1/chat?workspace=%2Fws")),
-    "/device/d_1/chat?workspace=%2Fws",
+    return_path(Some("/device/d_1/chat?q=a%2Fb")),
+    "/device/d_1/chat?q=a%2Fb",
   )
   for
     target in [

@@ -80,9 +80,6 @@ priv struct ConsoleState {
   // releases retain their versioned frontend instead of falling through to
   // the relay's current `/console/` bundle.
   login_return_to : String
-  // The optional `?workspace=` belongs to `page_device` and is consumed when
-  // that device first connects and receives its initial conversation.
-  preselect_project : @common.Uri?
   // Whether the first roster application has run the console's deferred
   // boot half (session rotation, the transcript scroll watcher) — it waits
   // for a device to focus, since no transcript DOM exists before sign-in.
@@ -98,7 +95,6 @@ priv struct ConsoleState {
 ///|
 fn empty_console_state(
   page_device : String?,
-  preselect_project : @common.Uri?,
   login_return_to~ : String = "/console/",
 ) -> ConsoleState {
   {
@@ -109,7 +105,6 @@ fn empty_console_state(
     device_removal: Idle,
     page_device,
     login_return_to,
-    preselect_project,
     booted: false,
     busy: false,
     access_error: None,
@@ -121,8 +116,6 @@ fn empty_console_state(
 /// is nobody to sign in to and nothing else to list. It starts where a
 /// browser console ends up after sign-in and its first roster — signed in,
 /// its one device `local` online, and booted — and never leaves that state.
-/// The device's initial workspace is placed on its `DeviceState` directly,
-/// so no `preselect_project` waits here for a roster to consume it.
 fn local_console_state(login_return_to~ : String) -> ConsoleState {
   {
     auth: AuthSignedIn(login=@interop.LocalDeviceId, avatar=""),
@@ -141,7 +134,6 @@ fn local_console_state(login_return_to~ : String) -> ConsoleState {
     device_removal: Idle,
     page_device: Some(@interop.LocalDeviceId),
     login_return_to,
-    preselect_project: None,
     booted: true,
     busy: false,
     access_error: None,
@@ -160,7 +152,7 @@ fn ConsoleState::login_url(self : ConsoleState) -> String {
 test "a Cloud route keeps the Chat list over the stored sidebar pick" {
   let model = {
     ..console_test_model(),
-    console: empty_console_state(None, None, login_return_to="/cloud"),
+    console: empty_console_state(None, login_return_to="/cloud"),
     navigation: {
       ..console_test_model().navigation,
       location: Some({ device: None, target: Cloud, }),
@@ -176,12 +168,11 @@ test "a Cloud route keeps the Chat list over the stored sidebar pick" {
 test "browser sign-in returns to the same versioned console URL" {
   let console = empty_console_state(
     Some("d_abc"),
-    None,
-    login_return_to="/console/releases/v0.1.16/index.html?device=d_abc&workspace=%2Fws%2Fproj",
+    login_return_to="/console/releases/v0.1.16/index.html?device=d_abc&from=a%2Fb",
   )
   assert_eq(
     console.login_url(),
-    "/v2/auth/login?prompt=select_account&return_to=%2Fconsole%2Freleases%2Fv0.1.16%2Findex.html%3Fdevice%3Dd_abc%26workspace%3D%252Fws%252Fproj",
+    "/v2/auth/login?prompt=select_account&return_to=%2Fconsole%2Freleases%2Fv0.1.16%2Findex.html%3Fdevice%3Dd_abc%26from%3Da%252Fb",
   )
 }
 
@@ -189,7 +180,6 @@ test "browser sign-in returns to the same versioned console URL" {
 test "local Console sign-in uses the browser account flow" {
   let console = empty_console_state(
     Some("host"),
-    None,
     login_return_to="/device/host/chat",
   )
   assert_eq(
@@ -538,20 +528,6 @@ fn apply_roster(
   }
   let refocused = focused != model.focused
   let focus_held = devices.any(dev => dev.channel == focused)
-  // The deep link's `?workspace=` lands on the pinned device when it first
-  // connects, so its initial conversation opens in that project.
-  let mut preselect_project = model.console.preselect_project
-  if refocused &&
-    model.console.preselect_project is Some(workspace) &&
-    @resource.belongs_to(workspace, focused) {
-    for index in 0..<devices.length() {
-      if devices[index].channel == focused {
-        devices[index] = { ..devices[index], active_project: Some(workspace), }
-        break
-      }
-    }
-    preselect_project = None
-  }
   // The deferred boot half runs once the pinned device can take focus; if it
   // disappears and later returns, refocusing re-rotates onto that same device.
   let booted = model.console.booted || focus_held
@@ -567,7 +543,6 @@ fn apply_roster(
       ..model.console,
       roster: metas,
       roster_sync: RosterReady,
-      preselect_project,
       booted,
     },
   }
@@ -598,7 +573,7 @@ fn console_test_model() -> Model {
     ..initial_model(desktop=false),
     devices: [],
     focused: @interop.ChannelId::Local,
-    console: empty_console_state(Some("d_on"), None),
+    console: empty_console_state(Some("d_on")),
   }
 }
 
@@ -619,7 +594,7 @@ test "the account row stays the same when navigating between devices and Cloud" 
   let model = {
     ..console_test_model(),
     console: {
-      ..empty_console_state(Some("d_on"), None),
+      ..empty_console_state(Some("d_on")),
       auth: AuthSignedIn(login="octocat", avatar=""),
       roster,
       roster_sync: RosterReady,
@@ -638,15 +613,11 @@ test "the account row stays the same when navigating between devices and Cloud" 
 
 ///|
 /// A browser page signed in and given `metas` as its first roster.
-fn roster_test_model(
-  page_device : String?,
-  metas : Array[DeviceMeta],
-  preselect_project? : @common.Uri,
-) -> Model {
+fn roster_test_model(page_device : String?, metas : Array[DeviceMeta]) -> Model {
   let dispatch = test_dispatch()
   let model = {
     ..console_test_model(),
-    console: empty_console_state(page_device, preselect_project),
+    console: empty_console_state(page_device),
   }
   let (_, signed) = update(
     dispatch,
@@ -668,23 +639,11 @@ test "the roster connects every online device and the page works only on its own
     { id: "d_two", name: "Two", hostname: None, online: true, },
     { id: "d_off", name: "Off", hostname: None, online: false, },
   ]
-  let workspace = @interop.ChannelId::Remote("d_two").test_resource(
-    "/home/u/proj",
-  )
-  // The Work list holds every online device; the deep link's workspace
-  // lands on the page's own.
-  let page = roster_test_model(
-    Some("d_two"),
-    metas,
-    preselect_project=workspace,
-  )
+  // The Work list holds every online device; the page focuses its own.
+  let page = roster_test_model(Some("d_two"), metas)
   assert_true(page.focused == Remote("d_two"))
   assert_true(page.device_state(Remote("d_one")) is Some(_))
   assert_true(page.device_state(Remote("d_off")) is None)
-  assert_true(
-    page.device_state(Remote("d_two")) is Some({ active_project: Some(p), .. }) &&
-    p == workspace,
-  )
   // A Cloud page lists them too but works on none until the user opens one.
   let cloud = roster_test_model(None, metas)
   assert_true(cloud.focused == @interop.ChannelId::Local)
@@ -727,7 +686,7 @@ test "a revoked page device takes its settings and conversations with it" {
   let dispatch = test_dispatch()
   let model = {
     ..console_test_model(),
-    console: empty_console_state(Some("d_a"), None),
+    console: empty_console_state(Some("d_a")),
   }
   let (_, signed) = update(
     dispatch,
@@ -811,7 +770,7 @@ test "an older roster reply cannot restore a device removed by a newer one" {
   let dispatch = test_dispatch()
   let model = {
     ..console_test_model(),
-    console: empty_console_state(Some("d_a"), None),
+    console: empty_console_state(Some("d_a")),
   }
   let (_, signed) = update(
     dispatch,
@@ -907,7 +866,7 @@ test "a row click that raced its device's removal is dropped" {
   let dispatch = test_dispatch()
   let model = {
     ..console_test_model(),
-    console: empty_console_state(Some("d_a"), None),
+    console: empty_console_state(Some("d_a")),
   }
   let (_, signed) = update(
     dispatch,
