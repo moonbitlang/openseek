@@ -61,27 +61,17 @@ async fn git_review_branch_base(
 ///|
 /// The presentation category for Git's two porcelain status columns.
 fn git_change_kind(index_status : String, worktree_status : String) -> String {
-  let pair = index_status + worktree_status
-  if ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(pair) {
-    "unmerged"
-  } else if index_status == "U" || worktree_status == "U" {
-    // `git diff --name-status` uses one column rather than porcelain's
-    // two-column conflict pairs.
-    "unmerged"
-  } else if pair == "??" {
-    "untracked"
-  } else if index_status == "R" || worktree_status == "R" {
-    "renamed"
-  } else if index_status == "C" || worktree_status == "C" {
-    "copied"
-  } else if index_status == "D" || worktree_status == "D" {
-    "deleted"
-  } else if index_status == "A" || worktree_status == "A" {
-    "added"
-  } else if index_status == "T" || worktree_status == "T" {
-    "type-changed"
-  } else {
-    "modified"
+  match (index_status, worktree_status) {
+    // Covers porcelain's two-column conflict pairs (DD, AA, AU, UD, UA, DU, UU)
+    // and `git diff --name-status`'s single-column `U`.
+    ("D", "D") | ("A", "A") | ("U", _) | (_, "U") => "unmerged"
+    ("?", "?") => "untracked"
+    ("R", _) | (_, "R") => "renamed"
+    ("C", _) | (_, "C") => "copied"
+    ("D", _) | (_, "D") => "deleted"
+    ("A", _) | (_, "A") => "added"
+    ("T", _) | (_, "T") => "type-changed"
+    _ => "modified"
   }
 }
 
@@ -268,8 +258,8 @@ fn git_path_relative_to_workspace(
   let path = if workspace_prefix.is_empty() {
     path
   } else {
-    guard path.has_prefix(workspace_prefix) else { return None }
-    path.exact_view(start=workspace_prefix.length()).to_owned()
+    guard path.strip_prefix(workspace_prefix) is Some(rest) else { return None }
+    rest.to_owned()
   }
   if path.is_empty() {
     None
@@ -289,7 +279,7 @@ fn parse_git_mode_paths(
   mode : String,
 ) -> Set[String] {
   let paths : Set[String] = Set([])
-  let prefix = mode + " "
+  let prefix = "\{mode} "
   for record in output.split("\u{0}") {
     guard record.has_prefix(prefix) &&
       record.split_once("\t") is Some((_, path)) else {
@@ -427,15 +417,9 @@ pub async fn revision_commit(
 
 ///|
 pub fn valid_commit_identity(revision : String) -> Bool {
-  if revision.length() != 40 && revision.length() != 64 {
-    return false
-  }
+  guard revision.length() is (40 | 64) else { return false }
   for character in revision {
-    let code = character.to_int()
-    let digit = code >= '0'.to_int() && code <= '9'.to_int()
-    let lower = code >= 'a'.to_int() && code <= 'f'.to_int()
-    let upper = code >= 'A'.to_int() && code <= 'F'.to_int()
-    if !(digit || lower || upper) {
+    guard character is ('0'..<='9' | 'a'..<='f' | 'A'..<='F') else {
       return false
     }
   }
@@ -539,10 +523,7 @@ async fn git_change_snapshot(
   // pinned comparison tree instead of walking the full workspace on each
   // three-second poll; this keeps gitlinks and symlinks inert cheaply.
   let deleted_paths = deleted_change_paths(changes)
-  let comparison = match review_base {
-    Some(base) => Some(base)
-    None => head
-  }
+  let comparison = if review_base is Some(_) { review_base } else { head }
   let deleted_gitlinks : Set[String] = Set([])
   let deleted_symlinks : Set[String] = Set([])
   if comparison is Some(commit) && !deleted_paths.is_empty() {
@@ -628,22 +609,17 @@ pub async fn changes(
   let pr_base = @workspace.recorded_pull_request_base(root.to_string())
   let worktree_base = if pr_base is Some(_) {
     None
-  } else {
-    let recorded_base = @work_dir.session_review_base(
-      payload.session,
-      workspace,
-    )
-    if recorded_base is Some(base) {
-      guard valid_commit_identity(base) else {
-        raise Failed("recorded Git task baseline is invalid")
-      }
-      guard revision_commit(root, base) is Some(commit) else {
-        raise Failed("recorded Git task baseline is unavailable")
-      }
-      Some(commit)
-    } else {
-      None
+  } else if @work_dir.session_review_base(payload.session, workspace)
+    is Some(base) {
+    guard valid_commit_identity(base) else {
+      raise Failed("recorded Git task baseline is invalid")
     }
+    guard revision_commit(root, base) is Some(commit) else {
+      raise Failed("recorded Git task baseline is unavailable")
+    }
+    Some(commit)
+  } else {
+    None
   }
   let (
     head,
@@ -752,18 +728,9 @@ async fn capture_git_history_snapshot(
   review_base : String?,
 ) -> @protocol.GitHistorySnapshot {
   let head = revision_commit(dir, "HEAD")
-  let branch = match
-    @gitx.probe(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]) {
-    Some(output) => {
-      let name = single_line(output)
-      if name.is_empty() {
-        None
-      } else {
-        Some(name)
-      }
-    }
-    None => None
-  }
+  let branch = @gitx.probe(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    .map(single_line)
+    .filter(name => !name.is_empty())
   let refs : Array[@protocol.GitHistoryRef] = []
   let tips : Array[String] = []
   if head is Some(head) {
@@ -812,7 +779,7 @@ async fn validate_git_history_snapshot(
   }
   for ref_ in snapshot.refs {
     guard ref_.name.length() <= 512 &&
-      ["current", "upstream", "base", "head"].contains(ref_.kind) &&
+      ref_.kind is ("current" | "upstream" | "base" | "head") &&
       valid_commit_identity(ref_.revision) &&
       revision_commit(dir, ref_.revision) == Some(ref_.revision) &&
       snapshot.tips.contains(ref_.revision) else {
@@ -1355,12 +1322,10 @@ test "Git HEAD path queries stay in bounded argument batches" {
   )
   // Enough individually valid batches to exceed the subprocess budget also
   // select one recursive tree walk.
-  let many : Array[String] = []
-  for index in 0..<(MaxTargetedGitTreeQueries + 1) {
-    many.push(
-      index.to_string() + "-" + "x".repeat(MaxGitTreePathBatchBytes / 2),
-    )
-  }
+  let half_batch = "x".repeat(MaxGitTreePathBatchBytes / 2)
+  let many = [
+    for index in 0..<(MaxTargetedGitTreeQueries + 1) => "\{index}-\{half_batch}"
+  ]
   assert_true(git_tree_path_batches(many).is_empty())
 }
 
