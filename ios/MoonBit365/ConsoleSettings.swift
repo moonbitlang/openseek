@@ -1,5 +1,13 @@
 import SwiftUI
 
+struct ConsoleSettingsNavigation: Decodable {
+    struct Section: Decodable, Identifiable {
+        let id, label: String
+    }
+    let token, page: String
+    let sections: [Section]
+}
+
 struct ConsoleSettings: Decodable {
     struct Control: Decodable, Identifiable {
         let id, sourceID, label, kind: String
@@ -21,35 +29,28 @@ struct ConsoleSettings: Decodable {
         let title, close: String
         let options: [Control]
     }
-    let title, section, close, theme: String
-    let overview, hosted: Bool
+    let section, theme: String
+    let hosted: Bool
     let nativeDevices: Bool?
     let canvas: [CGFloat]?
-    let sections, actions: [Control]
+    let actions: [Control]
     let rows: [Row]
     let alerts: [String]
     let picker: Choices?
     let heading: String?
     let archive: Archive?
 
+    var overview: Bool { section == "overview" }
     var showsWebContent: Bool { hosted && !overview }
     var showsDevices: Bool { nativeDevices == true && !overview }
-
-    var accountPreferences: [Row] {
-        guard !hosted, section == "settings-panel-general", let account = sections.first(where: { $0.sourceID == "settings-tab-general" }),
-              rows.first?.title == account.label else { return [] }
-        return rows.dropFirst().filter { row in
-            row.controls.contains { $0.kind == "toggle" } ||
-                (row.controls.isEmpty && !row.detail.isEmpty && !row.values.isEmpty)
-        }
-    }
 }
 
 struct ConsoleSettingsScreen: View {
     let page: ConsoleSettings
+    let navigation: ConsoleSettingsNavigation
     var identity: ConsoleCatalog.Identity?
     var devices: ConsoleSettingsDevices?
-    let overview: () -> Void
+    let navigate: (String) -> Void
     let perform: (String) -> Void
     let performDevice: (String, String) -> Void
     let filterArchive: (String, String) -> Void
@@ -57,10 +58,10 @@ struct ConsoleSettingsScreen: View {
     private enum Level: Hashable { case section, choices }
 
     private var path: Binding<[Level]> {
-        let levels: [Level] = page.overview ? [] : page.picker == nil ? [.section] : [.section, .choices]
+        let levels: [Level] = navigation.page == "overview" ? [] : page.picker == nil ? [.section] : [.section, .choices]
         return Binding(get: { levels }, set: { newPath in
             guard newPath.count < levels.count else { return }
-            if newPath.isEmpty { overview() }
+            if newPath.isEmpty { navigate("back") }
             else if let picker = page.picker { perform(picker.close) }
         })
     }
@@ -71,13 +72,14 @@ struct ConsoleSettingsScreen: View {
     }
 
     var body: some View {
+        let title = navigation.sections.first { $0.id == navigation.page }?.label ?? String(localized: "Settings")
         NavigationStack(path: path) {
             settingsHome
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { perform(page.close) } label: { Label("Close", systemImage: "xmark") }
+                        Button { navigate("close") } label: { Label("Close", systemImage: "xmark") }
                             .accessibilityIdentifier("settings.close")
                     }
                 }
@@ -97,7 +99,7 @@ struct ConsoleSettingsScreen: View {
                             form(choices: level == .choices ? page.picker : nil)
                         }
                     }
-                    .navigationTitle(Text(verbatim: level == .choices ? page.picker?.title ?? page.title : page.title))
+                    .navigationTitle(Text(verbatim: level == .choices ? page.picker?.title ?? title : title))
                     .navigationBarTitleDisplayMode(.inline)
                 }
         }
@@ -106,36 +108,16 @@ struct ConsoleSettingsScreen: View {
     private var settingsHome: some View {
         ScrollView {
             VStack(spacing: 24) {
-                if let account = page.sections.first(where: { $0.sourceID == "settings-tab-general" }) {
+                if let account = navigation.sections.first(where: { $0.id == "general" }) {
                     sectionButton(account, account: true)
                         .consoleGlass(in: RoundedRectangle(cornerRadius: 23))
                 }
-                let others = page.sections.filter { $0.sourceID != "settings-tab-general" }
+                let others = navigation.sections.filter { $0.id != "general" }
                 if !others.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(others) { section in
                             sectionButton(section, account: false)
                             if section.id != others.last?.id { Divider().padding(.leading, 56) }
-                        }
-                    }.consoleGlass(in: RoundedRectangle(cornerRadius: 23))
-                }
-                if !page.accountPreferences.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(page.accountPreferences) { row in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(verbatim: row.title)
-                                    Spacer()
-                                    actions(row.controls)
-                                }
-                                if !row.detail.isEmpty {
-                                    Text(verbatim: row.detail).font(.footnote).foregroundStyle(.secondary)
-                                }
-                                ForEach(Array(row.values.enumerated()), id: \.offset) { _, value in
-                                    Text(verbatim: value).font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }.padding(16)
-                            if row.id != page.accountPreferences.last?.id { Divider().padding(.leading, 16) }
                         }
                     }.consoleGlass(in: RoundedRectangle(cornerRadius: 23))
                 }
@@ -145,13 +127,13 @@ struct ConsoleSettingsScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
     }
 
-    private func sectionButton(_ section: ConsoleSettings.Control, account: Bool) -> some View {
-        Button { perform(section.id) } label: {
+    private func sectionButton(_ section: ConsoleSettingsNavigation.Section, account: Bool) -> some View {
+        Button { navigate(section.id) } label: {
             HStack(spacing: 12) {
                 if account, let identity, !identity.login.isEmpty {
                     AccountAvatar(name: identity.login, url: identity.avatar)
                 } else {
-                    Image(systemName: symbol(for: section.sourceID)).frame(width: 32)
+                    Image(systemName: symbol(for: section.id)).frame(width: 32)
                 }
                 Text(verbatim: section.label)
                 Spacer(minLength: 8)
@@ -164,17 +146,16 @@ struct ConsoleSettingsScreen: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(section.disabled).accessibilityIdentifier(section.sourceID)
+        .buttonStyle(.plain).accessibilityIdentifier("settings-tab-" + section.id)
     }
 
     private func symbol(for id: String) -> String {
         switch id {
-        case "settings-tab-general": "gearshape"
-        case "settings-tab-appearance": "paintpalette"
-        case "settings-tab-engine": "cpu"
-        case "settings-tab-connectors": "powerplug"
-        case "settings-tab-remote": "server.rack"
-        case "settings-tab-data": "archivebox"
+        case "appearance": "paintpalette"
+        case "engine": "cpu"
+        case "connectors": "powerplug"
+        case "remote": "server.rack"
+        case "data": "archivebox"
         default: "gearshape"
         }
     }
@@ -217,8 +198,7 @@ struct ConsoleSettingsScreen: View {
                             VStack(alignment: .leading) { actions(sectionActions) }
                         }
                     }
-                    let preferences = Set(page.accountPreferences.map(\.id))
-                    ForEach((devices?.rows ?? page.rows).filter { !preferences.contains($0.id) }) { row in
+                    ForEach(devices?.rows ?? page.rows) { row in
                         VStack(alignment: .leading, spacing: 9) {
                             Text(verbatim: row.title).font(.headline)
                             if !row.detail.isEmpty {

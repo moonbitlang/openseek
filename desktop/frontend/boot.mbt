@@ -584,6 +584,10 @@ fn main {
   let native_settings_devices = mobile_publisher(
     "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
   )
+  let native_settings_navigation = mobile_publisher(
+    "consoleSettingsNavigationV1", "openseekAndroidSettingsNavigationV1",
+  )
+  let pending_settings_action : Ref[String?] = Ref(None)
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
@@ -863,7 +867,19 @@ fn main {
         }
         if native_settings_devices is Some(publish) &&
           model.native_settings_devices() is Some(devices) {
-          subs.push(devices.subscription(emit, publish))
+          subs.push(
+            NativeSettingsComponent::Devices(devices).subscription(
+              emit, publish, pending_settings_action,
+            ),
+          )
+        }
+        if native_settings_navigation is Some(publish) &&
+          model.native_settings_navigation() is Some(page) {
+          subs.push(
+            NativeSettingsComponent::Navigation(page).subscription(
+              emit, publish, pending_settings_action,
+            ),
+          )
         }
         if native_skills is Some(publish) &&
           model.skills_dialog_open &&
@@ -1324,6 +1340,7 @@ fn main {
       locale,
       emit,
       native_devices=native_settings_devices is Some(_),
+      native_navigation=native_settings_navigation is Some(_),
     )
     let skills = skills_dialog_views(
       state,

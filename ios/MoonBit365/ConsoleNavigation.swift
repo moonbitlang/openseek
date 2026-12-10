@@ -22,6 +22,8 @@ import WebKit
     private var canSwipe = false
     private var menuCovered = false
     private var settings: UIHostingController<ConsoleSettingsScreen>?
+    private var settingsNavigation: ConsoleSettingsNavigation?
+    private var settingsSurface: ConsoleSettings?
     private var settingsDevices: ConsoleSettingsDevices?
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
@@ -73,6 +75,7 @@ import WebKit
             scripts.add(self, contentWorld: .page, name: "consoleSkillsV1")
             scripts.add(self, contentWorld: .page, name: "consoleChatHeaderV1")
             scripts.add(self, contentWorld: .page, name: "consoleSettingsDevicesV1")
+            scripts.add(self, contentWorld: .page, name: "consoleSettingsNavigationV1")
         }
         if parent.composer.web === web {
             scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
@@ -100,6 +103,16 @@ import WebKit
                     let menu = try? JSONDecoder().decode(ChatHeaderMenu.self, from: json) {
                 setChatHeader(menu)
             }
+            return
+        }
+        if message.name == "consoleSettingsNavigationV1" {
+            if message.body is NSNull { settingsNavigation = nil }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let nav = try? JSONDecoder().decode(ConsoleSettingsNavigation.self, from: json) {
+                settingsNavigation = nav
+            } else { return }
+            showSettings()
             return
         }
         if message.name == "consoleSettingsDevicesV1" {
@@ -188,7 +201,8 @@ import WebKit
         }
         if event == "panel" {
             let data = (body["data"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-            showSettings(data.flatMap { try? JSONDecoder().decode(ConsoleSettings.self, from: $0) })
+            settingsSurface = data.flatMap { try? JSONDecoder().decode(ConsoleSettings.self, from: $0) }
+            showSettings()
             return
         }
         guard event == "update" else { return }
@@ -318,9 +332,9 @@ import WebKit
         layoutControls()
     }
 
-    private func showSettings(_ page: ConsoleSettings?) {
+    private func showSettings() {
         guard let parent else { return }
-        guard let page else {
+        guard let page = settingsSurface, let navigation = settingsNavigation else {
             guard let settings else { return }
             settings.willMove(toParent: nil)
             settings.view.removeFromSuperview()
@@ -330,12 +344,16 @@ import WebKit
             parent.conversationView.accessibilityElementsHidden = drawer != nil || welcome != nil
             return
         }
-        let screen = ConsoleSettingsScreen(page: page, identity: model?.catalog.identity,
-                                          devices: page.showsDevices ? settingsDevices : nil, overview: { [weak self] in
-            self?.web?.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
-                in: nil, in: .defaultClient, completionHandler: nil)
+        // The page component and WebKit layout arrive from separate content worlds.
+        guard page.section == navigation.page else { return }
+        let screen = ConsoleSettingsScreen(page: page, navigation: navigation, identity: model?.catalog.identity,
+                                          devices: page.showsDevices ? settingsDevices : nil, navigate: { [weak self] id in
+            guard let self, self.settingsNavigation?.token == navigation.token,
+                  self.parent?.awaitingDocumentCommit == false, let web = self.web, Console.isPage(web.url) else { return }
+            web.callAsyncJavaScript("return window.consoleSettingsNavigationV1?.perform(token, id)",
+                arguments: ["token": navigation.token, "id": id], in: nil, in: .page, completionHandler: nil)
         }, perform: { [weak self] id in
-            self?.web?.callAsyncJavaScript("return window.consoleSettingsAction?.(id)", arguments: ["id": id],
+            self?.web?.callAsyncJavaScript("return window.consoleSettingsFormAction?.(id)", arguments: ["id": id],
                 in: nil, in: .defaultClient, completionHandler: nil)
         }, performDevice: { [weak self] token, id in
             guard let self, self.settingsDevices?.token == token, self.settings?.rootView.page.showsDevices == true,
@@ -367,6 +385,8 @@ import WebKit
 
     func reset() {
         cloudChats = []
+        settingsSurface = nil
+        settingsNavigation = nil
         settingsDevices = nil
         workspaces = .waiting
         hostedGlass?.update(nil)
@@ -377,7 +397,7 @@ import WebKit
         updateWebBacking()
         setChatHeader(nil)
         showSkillsBar(nil)
-        showSettings(nil)
+        showSettings()
         canSwipe = false
         menuBounds = nil
         setCatalog(nil)
@@ -561,10 +581,6 @@ import WebKit
                 arguments: arguments, in: nil, contentWorld: .page)
             guard source === drawer else { return }
             if result as? Bool == true {
-                if case let .sidebar(account, .tool("settings")) = action, model?.catalog.account == account {
-                    _ = try? await web.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
-                        in: nil, contentWorld: .defaultClient)
-                }
                 if closesDrawer { source?.settle(open: false) }
             } else if let drawer, drawer.presentedViewController == nil {
                 drawer.releaseConversation()

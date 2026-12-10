@@ -345,8 +345,7 @@ main > .composer #composer-followup-select:focus-visible { outline: 2px solid va
 #settings-dialog .settings-tab-panel .form-row :is(input:not([type=checkbox]), textarea) { font-size: max(16px, 1em); }
 #settings-dialog .form-row-controls { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 
-/* The 56pt hosted header reserves the native toolbar's space. Keep its
-   original controls mounted so selection and dismissal use the same actions. */
+/* The 56pt hosted header reserves space for native Settings navigation. */
 html[data-ios-settings-bar] #settings-dialog :is([data-slot="dialog-header"], [data-slot="dialog-close"]) {
     visibility: hidden;
 }
