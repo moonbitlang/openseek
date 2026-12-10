@@ -7,12 +7,13 @@ pub fn component(
   state : @rabbita.Val[State],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
+  native_toolbar~ : @rabbita.Val[Bool] = @rabbita.Val::constant(false),
 ) -> @rabbita.Val[(@html.Html, @html.Html)] {
   let localized = state.map3(input, locale, (state, input, locale) => {
     (state, input, locale)
   })
   let selector = library_select(locale, input, emit)
-  let list = list_component(localized, selector, emit)
+  let list = list_component(localized, selector, emit, native_toolbar~)
   let detail = detail_component(localized, emit)
   list.map2(detail, (list, detail) => (list, detail))
 }
@@ -22,6 +23,7 @@ fn list_component(
   localized : @rabbita.Val[(State, Input, @i18n.Locale)],
   selector : @rabbita.Val[@html.Html],
   emit : @cmd.Emit[Msg],
+  native_toolbar~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[@html.Html] {
   let installed = localized.map(localized => {
     let (state, input, locale) = localized
@@ -56,9 +58,22 @@ fn list_component(
     },
     by=input => "\{input.library}:\{input.item.id}",
   )
-  localized.map3(list_menus, selector, (localized, menus, selector) => {
+  localized.map4(list_menus, selector, native_toolbar, (
+    localized,
+    menus,
+    selector,
+    native_toolbar,
+  ) => {
     let (state, input, locale) = localized
-    list_page(locale~, state, input, emit, menus.to_array(), selector)
+    list_page(
+      locale~,
+      state,
+      input,
+      emit,
+      menus.to_array(),
+      selector,
+      native_toolbar~,
+    )
   })
 }
 

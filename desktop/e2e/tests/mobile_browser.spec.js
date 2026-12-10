@@ -31,6 +31,7 @@ async function installIPhoneConsole(page) {
         if (message.event === 'open') window.iphone.openedSidebar = message.account;
       } },
       consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
+      consoleSkillsV1: { postMessage(snapshot) { window.iphone.skills = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
@@ -64,6 +65,7 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     window.openseekAndroidNav = { postMessage(raw) {
       const message = JSON.parse(raw);
       if (message.event === 'update') window.androidCatalog = message.data;
+      if (message.event === 'panel') window.androidPanel = message;
     } };
     if (${workspacesV1}) {
       window.openseekAndroidWorkspacesV1 = { postMessage(raw) { window.workspaceSnapshot = JSON.parse(raw); } };
@@ -144,10 +146,10 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
   await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
   expect(await act('skills')).toBe(true);
   const panel = () => page.evaluate(() => window.iphone.panel);
-  await expect.poll(panel).toMatchObject({mode: 'list'});
-  expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.iphone.skills)).toMatchObject({title: 'Skills'});
+  expect(await page.evaluate(() => window.consoleSkillsV1.perform(window.iphone.skills.token, 'close'))).toBe(true);
   await expect(page.locator('#skills-dialog')).toBeHidden();
-  await expect.poll(panel).toMatchObject({mode: null, data: null});
+  await expect.poll(() => page.evaluate(() => window.iphone.skills)).toBeNull();
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
   expect(await act('settings')).toBe(true);
   await expect.poll(panel).toMatchObject({
@@ -155,6 +157,155 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
     data: {overview: true, hosted: true, section: 'settings-panel-general'},
   });
   await expect(page.locator('aside')).toHaveCount(0);
+});
+
+test('native Skills actions operate only on the current list or detail', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const snapshot = () => page.evaluate(() => window.iphone.skills);
+  const act = (token, id) => page.evaluate(([token, id]) => window.consoleSkillsV1.perform(token, id), [token, id]);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'skills')).toBe(true);
+  await expect.poll(snapshot).toMatchObject({ list: { canRefresh: true, tabs: [
+    { id: 'discover', selected: true, count: null }, { id: 'installed', selected: false, count: 1 },
+  ] } });
+  const list = (await snapshot()).token;
+  const results = page.getByRole('tabpanel');
+  expect(await act(list, 'installed')).toBe(true);
+  await expect(results.getByRole('button', { name: 'typst', exact: true })).toBeVisible();
+  await expect.poll(snapshot).toMatchObject({ list: { tabs: [
+    { id: 'discover', selected: false }, { id: 'installed', selected: true },
+  ] } });
+  await results.getByRole('button', { name: 'typst', exact: true }).click();
+  await expect.poll(snapshot).toMatchObject({list: null});
+  const detail = (await snapshot()).token;
+  expect(await act(list, 'close')).toBe(false);
+  expect(await act(detail, 'refresh')).toBe(false);
+  await expect(page.locator('#skill-detail-dialog')).toContainText('typst');
+  expect(await act(detail, 'back')).toBe(true);
+  await expect(results.getByRole('button', { name: 'typst', exact: true })).toBeVisible();
+  await expect.poll(snapshot).toMatchObject({list: {canRefresh: true}});
+  const returned = (await snapshot()).token;
+  expect(await act(detail, 'back')).toBe(false);
+  expect(await act(returned, 'discover')).toBe(true);
+  cloud.skillCatalog = [{name: 'alpha', module_name: 'acme/alpha', version: '1.0.0',
+    description: 'Plan alpha work.', author: 'acme', repository: ''}];
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  await page.route('**/v1/skills/catalog', async route => {
+    if (route.request().method() === 'GET') await paused;
+    await route.fallback();
+  });
+  try {
+    expect(await act(returned, 'refresh')).toBe(true);
+    await expect.poll(snapshot).toMatchObject({list: {canRefresh: false}});
+    expect(await act(returned, 'refresh')).toBe(false);
+  } finally { release(); }
+  await expect(results.getByRole('button', { name: 'alpha', exact: true })).toBeVisible();
+  // Reopen as soon as the browser releases the dialog. Its queued close
+  // event still belongs to the previous presentation.
+  expect(await page.evaluate(token => {
+    const dialog = document.getElementById('skills-dialog');
+    return new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (dialog.open) return;
+        observer.disconnect();
+        resolve(window.consoleSidebarV1.perform(window.iphone.sidebar.account, 'skills'));
+      });
+      observer.observe(dialog, {attributes: true, attributeFilter: ['open']});
+      if (!window.consoleSkillsV1.perform(token, 'close')) {
+        observer.disconnect();
+        resolve(false);
+      }
+    });
+  }, returned)).toBe(true);
+  await expect.poll(snapshot).toMatchObject({list: {canRefresh: true}});
+  expect(await act(returned, 'close')).toBe(false);
+  await expect(page.getByRole('dialog', {name: 'Skills', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(snapshot).toBeNull();
+});
+
+test('iPhone Skills toolbar yields to the checkout confirmation and resumes after Cancel', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const checkout = Promise.withResolvers();
+  const repo = 'https://github.com/acme/repo';
+  const pr = {number: 42, title: 'Example change', url: repo + '/pull/42', draft: false};
+  cloud.device.mockRpc({
+    'github.list': ({params}) => ({
+      repository: 'acme/repo', repository_url: repo, has_more: false, items: params.kind === 'all_open' ? [pr] : [],
+    }),
+    'github.checkout': () => checkout.promise,
+  });
+  const toolbar = () => page.evaluate(() => window.iphone.skills);
+  const act = (token, id) => page.evaluate(([token, id]) => window.consoleSkillsV1?.perform(token, id) ?? false, [token, id]);
+  const installed = page.getByRole('tabpanel', {name: 'Installed', exact: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+  expect(await page.evaluate(() => window.consoleHeaderAction('Show panel'))).toBe(true);
+  await page.locator('.dock-launcher').getByRole('button', {name: /GitHub/}).click();
+  let originalToken;
+  try {
+    await page.getByRole('button', {name: 'Check out PR #42 locally'}).click();
+    await page.getByRole('button', {name: 'Hide panel', exact: true}).click();
+    await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+    expect(await performSidebar(page, 'skills')).toBe(true);
+    await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+    originalToken = (await toolbar()).token;
+    expect(await act(originalToken, 'installed')).toBe(true);
+    await expect(installed).toBeVisible();
+  } finally {
+    checkout.resolve({status: 'uncommitted_changes'});
+  }
+
+  const confirmation = page.getByRole('dialog', {name: 'Uncommitted changes before checking out PR #42'});
+  await expect(confirmation).toBeVisible();
+  await expect.poll(toolbar).toBeNull();
+  expect(await act(originalToken, 'close')).toBe(false);
+  await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(installed).toBeVisible();
+  await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+  expect(await act(originalToken, 'close')).toBe(false);
+  expect(await act((await toolbar()).token, 'close')).toBe(true);
+  await expect(page.getByRole('dialog', {name: 'Skills', exact: true})).toBeHidden();
+});
+
+test('Android with its existing Skills toolbar can browse the installed library', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'skills'))).toBe(true);
+  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'skills'))).toBe(true);
+  const panel = () => page.evaluate(() => window.androidPanel);
+  await expect.poll(panel).toMatchObject({mode: 'list', data: {tabs: [{selected: true}, {selected: false}]}});
+  expect(await page.evaluate(() => window.__openseekSkillsAction(window.androidPanel.data.tabs[1].id))).toBe(true);
+  await expect(page.getByRole('tabpanel').getByRole('button', {name: 'typst'})).toBeVisible();
+  expect(await page.evaluate(() => window.__openseekSkillsAction(window.androidPanel.data.close.id))).toBe(true);
+  await expect(page.locator('#skills-dialog')).toBeHidden();
+});
+
+test('a host using the Android Skills channel can act only on the selected library', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installAndroidConsole(page);
+  await page.addInitScript(() => {
+    window.openseekAndroidSkillsV1 = {postMessage(json) { window.androidSkills = JSON.parse(json); }};
+  });
+  cloud.device.installedSkills = [{
+    id: 'local-notes', name: 'local-notes', description: 'Device notes.', source: '', builtin: false, enabled: true,
+  }];
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'skills'))).toBe(true);
+  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'skills'))).toBe(true);
+  const snapshot = () => page.evaluate(() => window.androidSkills);
+  await expect.poll(snapshot).toMatchObject({list: {tabs: [{id: 'discover'}, {id: 'installed', count: 1}]}});
+  const device = (await snapshot()).token;
+  const act = (token, id) => page.evaluate(([token, id]) => window.consoleSkillsV1.perform(token, id), [token, id]);
+  expect(await act(device, 'installed')).toBe(true);
+  await expect(page.getByRole('tabpanel').getByRole('button', {name: 'local-notes'})).toBeVisible();
+  await page.getByRole('combobox', {name: 'Library', exact: true}).click();
+  await page.getByRole('option', {name: 'Cloud', exact: true}).click();
+  await expect(page.getByRole('tabpanel').getByRole('button', {name: 'typst'})).toBeVisible();
+  expect(await act(device, 'close')).toBe(false);
+  expect(await act((await snapshot()).token, 'close')).toBe(true);
+  await expect(page.locator('#skills-dialog')).toBeHidden();
 });
 
 test('Android sidebar V1 retries Cloud history and rejects shortcuts from a signed-out account', { tag: '@webkit-layout' }, async ({ page }) => {

@@ -624,31 +624,19 @@ let sidebarFixtureHTML = """
     }
 
     func testSkillsToolbarHandsOffBetweenTheListDetailAndChat() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
-        let controller = testConsole()
         window.rootViewController = controller
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let chat = controller.conversationView
-        let web = try XCTUnwrap(chat.subviews.compactMap { $0 as? WKWebView }.first)
         func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 6)
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
-        try await waitForWelcome(controller)
-        controller.loadLocalHTML("""
-            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
-            \(sidebarFixtureHTML)
-            <div class="content"><main><div class="topbar"></div><div id="transcript">My chat</div></main></div></div>
-            <dialog id="skills-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
-            <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Close</button>
-            <div class="skills-page"><div class="skills-toolbar"><button class="skills-tab" aria-selected="true">Library</button></div>
-            <button id="detail" onclick="document.querySelector('#skill-detail-dialog').showModal()">Read</button></div></dialog>
-            <dialog id="skill-detail-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">My skill</h1></header>
-            <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Back</button></dialog>
-            """, at: Console.home)
+        try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         await waitUntil { !menu.isHidden }
         menu.sendActions(for: .primaryActionTriggered)
@@ -661,12 +649,14 @@ let sidebarFixtureHTML = """
         await waitUntil { toolbar()?.rootView.page.title == "Skills" && drawer.parent == nil }
         let bar = try XCTUnwrap(toolbar())
         let initialHeight = bar.view.bounds.height
-        _ = try await web.evaluateJavaScript("document.querySelector('#detail').click()")
-        await waitUntil { bar.rootView.page.detail && bar.view.bounds.height < initialHeight }
+        bar.rootView.perform("installed")
+        await waitUntil { bar.rootView.page.list?.tabs.contains { $0.id == "installed" && $0.selected && $0.count == 1 } == true }
+        _ = try await web.evaluateJavaScript("document.querySelector('#skills-results button[aria-label=typst]').click()")
+        await waitUntil { bar.rootView.page.list == nil && bar.view.bounds.height < initialHeight }
         XCTAssertTrue(bar === toolbar())
-        bar.rootView.perform(bar.rootView.page.close.id)
-        await waitUntil { !bar.rootView.page.detail && bar.view.bounds.height == initialHeight }
-        bar.rootView.perform(bar.rootView.page.close.id)
+        bar.rootView.perform("back")
+        await waitUntil { bar.rootView.page.list != nil && bar.view.bounds.height == initialHeight }
+        bar.rootView.perform("close")
         await waitUntil { toolbar() == nil && !menu.isHidden && !chat.accessibilityElementsHidden }
         let openDialogs = try await web.evaluateJavaScript("document.querySelectorAll('dialog:modal').length")
         XCTAssertEqual(openDialogs as? Int, 0)

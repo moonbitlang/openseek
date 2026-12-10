@@ -575,6 +575,9 @@ fn main {
   let native_workspaces = mobile_publisher(
     "consoleWorkspacesV1", "openseekAndroidWorkspacesV1",
   )
+  let native_skills = mobile_publisher(
+    "consoleSkillsV1", "openseekAndroidSkillsV1",
+  )
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
@@ -847,6 +850,21 @@ fn main {
         }
         if sidebar_publisher is Some(publish) {
           subs.push(native_sidebar_subscription(model, emit, publish))
+        }
+        if native_skills is Some(publish) &&
+          model.skills_dialog_open &&
+          model.skills_toolbar_uncovered() {
+          subs.push(
+            model.skills.native_toolbar_subscription(
+              model.skills_input(),
+              account_epoch=model.account_epoch,
+              title=@sidebar_messages.text(model.locale, Skills),
+              dismiss=shell_text(model.locale, DismissLabel),
+              emit.map(msg => Skills(msg)),
+              close=emit(CloseSkills),
+              publish~,
+            ),
+          )
         }
         if native_workspaces is Some(publish) {
           subs.push(
@@ -1287,7 +1305,16 @@ fn main {
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
     let settings = settings_dialog_view(state, device, api, locale, emit)
-    let skills = skills_dialog_views(state, locale, emit)
+    let skills = skills_dialog_views(
+      state,
+      locale,
+      emit,
+      native_toolbar=if native_skills is Some(_) {
+        state.map(Model::skills_toolbar_uncovered)
+      } else {
+        @rabbita.Val::constant(false)
+      },
+    )
     let schedules = schedules_dialog_view(state, device, locale, emit)
     let api_setup = state
       .map(model => model.api_setup.is_open())

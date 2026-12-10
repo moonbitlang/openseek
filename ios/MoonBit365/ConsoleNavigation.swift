@@ -58,6 +58,7 @@ import WebKit
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
+        if menuButton != nil { scripts.add(self, contentWorld: .page, name: "consoleSkillsV1") }
         if parent.composer.web === web {
             scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
             scripts.addUserScript(WKUserScript(source: composer, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
@@ -75,6 +76,15 @@ import WebKit
                   let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
             cloudChats = chats
             if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
+            return
+        }
+        if message.name == "consoleSkillsV1" {
+            if message.body is NSNull { showSkillsBar(nil) }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let page = try? JSONDecoder().decode(ConsoleSkillsBar.Page.self, from: json) {
+                showSkillsBar(page)
+            }
             return
         }
         if message.name == "consoleWorkspacesV1" {
@@ -144,17 +154,7 @@ import WebKit
         }
         if event == "panel" {
             let data = (body["data"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-            switch body["mode"] as? String {
-            case "settings", "toolbar":
-                showSettings(data.flatMap { try? JSONDecoder().decode(ConsoleSettings.self, from: $0) })
-                showSkillsBar(nil)
-            case "list", "detail":
-                showSkillsBar(data.flatMap { try? JSONDecoder().decode(ConsoleSkillsBar.Page.self, from: $0) })
-                showSettings(nil)
-            default:
-                showSettings(nil)
-                showSkillsBar(nil)
-            }
+            showSettings(data.flatMap { try? JSONDecoder().decode(ConsoleSettings.self, from: $0) })
             return
         }
         guard event == "update" else { return }
@@ -167,6 +167,7 @@ import WebKit
             pageCanvas = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
         } else { pageCanvas = nil }
         parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
+        skillsBar?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
         menuCovered = (body["menu"] as? [String: Any])?["covered"] as? Bool == true
         updateWebBacking()
@@ -252,8 +253,8 @@ import WebKit
             return
         }
         let bar = ConsoleSkillsBar(page: page) { [weak self] id in
-            self?.web?.callAsyncJavaScript("return window.consoleSkillsAction?.(id)", arguments: ["id": id],
-                in: nil, in: .defaultClient, completionHandler: nil)
+            self?.web?.callAsyncJavaScript("return window.consoleSkillsV1?.perform(token, id)",
+                arguments: ["token": page.token, "id": id], in: nil, in: .page, completionHandler: nil)
         }
         if let skillsBar {
             skillsBar.rootView = bar
@@ -266,7 +267,7 @@ import WebKit
             host.didMove(toParent: parent)
             skillsBar = host
         }
-        skillsBar?.overrideUserInterfaceStyle = page.theme == "dark" ? .dark : page.theme == "light" ? .light : .unspecified
+        skillsBar?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         layoutControls()
     }
 

@@ -229,7 +229,17 @@ fn State::preview_for(self : State, library : Library) -> Preview {
 
 ///|
 pub fn State::detail_open(self : State, library : Library) -> Bool {
-  self.detail_visible && !(self.preview_for(library) is Empty)
+  self.detail_target(library) is Some(_)
+}
+
+///|
+fn State::detail_target(self : State, library : Library) -> PreviewTarget? {
+  guard self.detail_visible else { return None }
+  match self.preview_for(library) {
+    Empty => None
+    Loading(target~, ..) | Ready(target~, ..) | Failed(target~, ..) =>
+      Some(target)
+  }
 }
 
 ///|
