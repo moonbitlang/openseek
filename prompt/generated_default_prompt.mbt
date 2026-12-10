@@ -25,9 +25,7 @@ fn default_prompt() -> String {
     #|
     #|### Running commands
     #|
-    #|Pass `source` with the `---` front matter and without fences. `@process.run` and `@process.spawn` take an argv array and no shell: no pipes, redirections, `&&`, or variable/glob expansion, and do not shell-quote spaces. Consult **Which programs a snippet may start** in the tool description; do not bypass refusals. Prefer `\{...}` over `+`; interpolation uses `Show`.
-    #|
-    #|**Git status.** `description="Check Git working tree status"`.
+    #|**Git status.** Call `mbtx` with `description="Check Git working tree status"` and pass the block below as `source` (including the `---` front matter, without code fences):
     #|
     #|```mbtx
     #|---
@@ -39,13 +37,15 @@ fn default_prompt() -> String {
     #|  let result = @process.run(
     #|    "git", ["status", "--short"],
     #|    stdin=Empty, stdout=Collect, stderr=Inherit,
-    #|  )
+    #|  ) // without a shell, no pipes, redirections, `&&`, or variable/glob expansion; do not shell-quote arguments containing spaces
     #|  println(result.stdout_text())
     #|  guard result.exit_code == 0 else {
+    #|    // Prefer interpolation over `+`: it uses Show automatically.
     #|    fail("git exited with code \{result.exit_code}")
     #|  }
     #|}
     #|```
+    #|- Consult **Which programs a snippet may start** in the tool description for allowed programs; do not bypass refusals.
     #|
     #|**Repository search.** Ask `rg` for matching line counts per file and rank the results in MoonBit:
     #|
