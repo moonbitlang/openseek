@@ -1,23 +1,4 @@
 ///|
-fn valid_branch(s : String) -> Bool {
-  !s.is_empty() &&
-  @utf8.encode(s).length() <= 1024 &&
-  s != "HEAD" &&
-  !s.has_prefix("-") &&
-  !s.has_suffix(".") &&
-  !s.contains("..") &&
-  !s.contains("@{") &&
-  s
-  .iter()
-  .all(c => {
-    !c.is_ascii_control() && c != ' ' && !"~^:?*[\\".contains(c.to_string())
-  }) &&
-  s
-  .split("/")
-  .all(c => !c.is_empty() && !c.has_prefix(".") && !c.has_suffix(".lock"))
-}
-
-///|
 fn clone_environment(
   token : String?,
   null_device : String,
@@ -50,8 +31,28 @@ async fn checkout(
 ) -> Bool {
   let null_device = if @async.platform is Windows { "NUL" } else { "/dev/null" }
   let env = clone_environment(token, null_device)
-  let result = @process.run(
-    "git",
+  async fn git(
+    args : Array[String],
+    stdout : @process.ProcessOutput,
+  ) -> @process.ProcessResult {
+    @process.run(
+      "git",
+      args,
+      cwd=dir,
+      extra_env=env,
+      inherit_env=false,
+      stdin=Empty,
+      stdout~,
+      stderr=Discard,
+      accepted_exit_code=_ => true,
+    )
+  }
+  let name = git(["check-ref-format", "--branch", branch], Collect)
+  guard name.exit_code == 0 &&
+    name.stdout_text().trim_end(chars="\r\n") == branch else {
+    raise InvalidSelection
+  }
+  let result = git(
     [
       "-c",
       "core.hooksPath=" + null_device,
@@ -66,28 +67,12 @@ async fn checkout(
       url,
       ".",
     ],
-    cwd=dir,
-    extra_env=env,
-    inherit_env=false,
-    stdin=Empty,
-    stdout=Discard,
-    stderr=Discard,
-    accepted_exit_code=_ => true,
+    Discard,
   )
   guard result.exit_code == 0 else { return false }
-  let head = @process.run(
-    "git",
-    ["symbolic-ref", "-q", "HEAD"],
-    cwd=dir,
-    extra_env=env,
-    inherit_env=false,
-    stdin=Empty,
-    stdout=Collect,
-    stderr=Discard,
-    accepted_exit_code=_ => true,
-  )
+  let head = git(["symbolic-ref", "-q", "HEAD"], Collect)
   guard head.exit_code == 0 &&
-    head.stdout_text().trim_end() == "refs/heads/" + branch else {
+    head.stdout_text().trim_end(chars="\r\n") == "refs/heads/" + branch else {
     raise NotFound
   }
   true
@@ -101,9 +86,7 @@ pub async fn clone_branch(
   directory~ : String,
   token? : String,
 ) -> Unit {
-  guard @types.valid_repository_name(repo) && valid_branch(branch) else {
-    raise InvalidSelection
-  }
+  guard @types.valid_repository_name(repo) else { raise InvalidSelection }
   guard checkout(
     directory,
     "https://github.com/" + repo + ".git",

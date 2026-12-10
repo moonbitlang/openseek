@@ -9,9 +9,6 @@ async test "unconnected browsing, invalid names and organization authorization" 
   assert_true(page.repos.is_empty() && !page.has_more)
   assert_true(@types.valid_repository_name("octo/hello.world"))
   assert_false(@types.valid_repository_name("octo/../elsewhere"))
-  assert_true(valid_branch("feature/topic"))
-  assert_false(valid_branch("topic@{1}"))
-  assert_false(valid_branch("-main"))
   assert_eq(
     sso_link("required; url=https://github.com/orgs/octo/sso"),
     Some("https://github.com/orgs/octo/sso"),
@@ -48,6 +45,14 @@ async test "clone preserves branch history and rejects a tag-only selection" {
   git(["tag", "v1"])
   let dir = @fs.tmpdir(prefix="openseek-import-destination-")
   defer @fs.remove(dir, recursive=true)
+  for invalid in ["topic@{1}", "-main", "topic\u0000suffix"] {
+    try checkout(dir, source, invalid, None) catch {
+      InvalidSelection => ()
+      error => raise error
+    } noraise {
+      _ => fail("expected an invalid branch selection")
+    }
+  }
   assert_true(checkout(dir, source, "feature/topic", None))
   let previous = @process.run(
     "git",
