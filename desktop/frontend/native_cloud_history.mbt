@@ -1,14 +1,14 @@
 ///|
 #derive(Eq, ToJson)
-priv struct IOSCloudChatID {
+priv struct NativeCloudChatID {
   account : String
   session : String
 }
 
 ///|
 #derive(Eq, ToJson)
-priv struct IOSCloudChat {
-  id : IOSCloudChatID
+priv struct NativeCloudChat {
+  id : NativeCloudChatID
   title : String
   current : Bool
 }
@@ -16,7 +16,7 @@ priv struct IOSCloudChat {
 ///|
 /// Only changes to the catalog, selection, or language can affect the native
 /// list. In particular, streaming transcript updates need no sort or message.
-priv struct IOSCloudHistoryInput {
+priv struct NativeCloudHistoryInput {
   account : String?
   sessions : Array[@cloud.Session]
   current : @interop.ConversationIdentity?
@@ -24,9 +24,9 @@ priv struct IOSCloudHistoryInput {
 }
 
 ///|
-fn IOSCloudHistoryInput::same_source(
-  self : IOSCloudHistoryInput,
-  other : IOSCloudHistoryInput,
+fn NativeCloudHistoryInput::same_source(
+  self : NativeCloudHistoryInput,
+  other : NativeCloudHistoryInput,
 ) -> Bool {
   self.account == other.account &&
   self.current == other.current &&
@@ -35,14 +35,14 @@ fn IOSCloudHistoryInput::same_source(
 }
 
 ///|
-fn IOSCloudHistoryInput::chats(
-  self : IOSCloudHistoryInput,
-) -> Array[IOSCloudChat] {
+fn NativeCloudHistoryInput::chats(
+  self : NativeCloudHistoryInput,
+) -> Array[NativeCloudChat] {
   guard self.account is Some(account) else { return [] }
   ordered_by_recency(
     [
       for session in self.sessions if !session.archived => {
-        let chat : IOSCloudChat = {
+        let chat : NativeCloudChat = {
           id: { account, session: session.id, },
           title: cloud_chat_title(session, self.locale),
           current: self.current ==
@@ -55,17 +55,21 @@ fn IOSCloudHistoryInput::chats(
 }
 
 ///|
-extern "js" fn ios_cloud_history_available() -> Bool =
-  #|() => window === window.top &&
-  #|  location.origin === "https://moonbit365.com" &&
-  #|  typeof window.webkit?.messageHandlers?.consoleCloudHistoryV1?.postMessage === "function"
+/// WebKit accepts a structured array. Android's WebMessageListener accepts JSON text.
+extern "js" fn native_cloud_history_publisher() -> @js.Nullable[
+  (String) -> Unit,
+] =
+  #|() => {
+  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
+  #|  const ios = window.webkit?.messageHandlers?.consoleCloudHistoryV1;
+  #|  if (typeof ios?.postMessage === "function") return json => ios.postMessage(JSON.parse(json));
+  #|  const android = window.openseekAndroidCloudHistoryV1;
+  #|  if (typeof android?.postMessage === "function") return json => android.postMessage(json);
+  #|  return null;
+  #|}
 
 ///|
-extern "js" fn ios_cloud_history_publish(json : String) -> Unit =
-  #|json => window.webkit.messageHandlers.consoleCloudHistoryV1.postMessage(JSON.parse(json))
-
-///|
-extern "js" fn ios_cloud_history_listen(
+extern "js" fn native_cloud_history_listen(
   open_chat : (String, String) -> Bool,
 ) -> () -> Unit =
   #|openChat => {
@@ -74,19 +78,20 @@ extern "js" fn ios_cloud_history_listen(
   #|}
 
 ///|
-priv suberror IOSCloudHistory {
-  IOSCloudHistory(IOSCloudHistoryInput)
+priv suberror NativeCloudHistory {
+  NativeCloudHistory(NativeCloudHistoryInput)
 }
 
 ///|
-fn ios_cloud_history_subscription(
+fn native_cloud_history_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
+  publish : (String) -> Unit,
 ) -> @sub.Sub {
   @sub.custom_sub(
-    "ios-cloud-history",
+    "native-cloud-history",
     Local,
-    IOSCloudHistory({
+    NativeCloudHistory({
       account: model.cloud_account(),
       sessions: model.cloud.sidebar_sessions(),
       current: if model.screen is Chat {
@@ -97,10 +102,10 @@ fn ios_cloud_history_subscription(
       locale: model.locale,
     }),
     (payload, scheduler) => {
-      guard payload is IOSCloudHistory(initial) else { return None }
+      guard payload is NativeCloudHistory(initial) else { return None }
       let mut input = initial
       let mut rows = input.chats()
-      let close = ios_cloud_history_listen((account, session) => {
+      let close = native_cloud_history_listen((account, session) => {
         for row in rows {
           if row.id.account == account && row.id.session == session {
             scheduler.add(emit(OpenCloudConversation(account~, session~)))
@@ -109,16 +114,16 @@ fn ios_cloud_history_subscription(
         }
         false
       })
-      ios_cloud_history_publish(ToJson::to_json(rows).stringify())
+      publish(ToJson::to_json(rows).stringify())
       Some({
         unload: _ => close(),
         update_tagger: next => {
-          if next is IOSCloudHistory(updated) && !updated.same_source(input) {
+          if next is NativeCloudHistory(updated) && !updated.same_source(input) {
             input = updated
             let chats = input.chats()
             if chats != rows {
               rows = chats
-              ios_cloud_history_publish(ToJson::to_json(rows).stringify())
+              publish(ToJson::to_json(rows).stringify())
             }
           }
         },

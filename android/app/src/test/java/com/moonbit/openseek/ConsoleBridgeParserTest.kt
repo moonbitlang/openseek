@@ -49,12 +49,26 @@ class ConsoleBridgeParserTest {
 
         val catalog = event.catalog!!
         assertEquals("alice", catalog.account)
-        assertEquals(1, catalog.chats.size)
+        assertEquals(RecentChatId.Legacy("chat-1"), catalog.chats.single().id)
         assertEquals(2, catalog.remote.devices.size)
         assertEquals("MacBook · mbp-1", catalog.remote.displayName(catalog.remote.devices[0]))
         assertEquals(ProjectNotice.Kind.INCOMPATIBLE, catalog.remote.devices[1].projectNotice?.kind)
         assertEquals(1, catalog.remote.projects.size)
         assertTrue(catalog.remote.projects[0].hasMore)
+    }
+
+    @Test fun parsesCloudHistoryWithAccountScopedIdsAndAnEmptySnapshot() {
+        val raw = """
+            [{"id":{"account":"123","session":"a"},"title":"Same title","current":false},
+             {"id":{"account":"123","session":"b"},"title":"Same title","current":true}]
+        """.trimIndent()
+        assertEquals(listOf(
+            RecentChat(RecentChatId.Cloud("123", "a"), "Same title", false),
+            RecentChat(RecentChatId.Cloud("123", "b"), "Same title", true),
+        ), ConsoleBridgeParser.parseCloudHistory(raw)?.chats)
+        assertEquals(emptyList<RecentChat>(), ConsoleBridgeParser.parseCloudHistory("[]")?.chats)
+        assertNull(ConsoleBridgeParser.parseCloudHistory("""[{"id":"chat-1","title":"Legacy","current":false}]"""))
+        assertNull(ConsoleBridgeParser.parseCloudHistory(raw.replace("true", "\"true\"")))
     }
 
     @Test fun parsesSettingsAndSkillsPanels() {

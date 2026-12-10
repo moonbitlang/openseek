@@ -185,10 +185,14 @@ The Android shell appends `SeekMoonAndroid/<version> SeekMoonNativeNav/1` to
 the WebView's default User-Agent before loading any page. The frontend reads
 these tokens at startup to hide “Download apps”, expose the remote device
 roster (`data-remote-roster`) and refresh hook for native Workspaces, and enable
-native composer pickers while keeping older APKs on the web sidebar. A
-document-start bridge restricted to the trusted console origin mirrors mounted
-navigation, settings and skills state to Compose over `WebViewCompat` web
-messages; if the web layout is unrecognized, the original web sidebar remains
+native composer pickers while keeping older APKs on the web sidebar.
+
+The iPhone and Android sidebars share the [Cloud history subscription](../desktop/frontend/native_cloud_history.mbt).
+It publishes recent chats with their account and session IDs. Compose receives the list through
+`openseekAndroidCloudHistoryV1` and calls `consoleCloudHistoryV1.open(account, session)`
+when a chat is selected. Older APKs and older downloaded frontend bundles use the existing
+navigation channel for history. Workspaces, settings and Skills use the document-start bridge
+on the trusted console origin. If the web layout is unrecognized, the original web sidebar remains
 accessible. Cleartext, mixed content and file URL access are disabled; backup is
 disabled and inspection is debug-only.
 

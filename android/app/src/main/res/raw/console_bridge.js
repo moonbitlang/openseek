@@ -219,6 +219,9 @@
                 : null;
         }
 
+        // Downloaded bundles predating Cloud history V1 still supply their rows through the web sidebar.
+        const hasCloudHistoryV1 = () => typeof window.consoleCloudHistoryV1?.open === 'function';
+
         function conversations(container) {
             return Array.from(container.querySelectorAll('button.conversation-open[id]'))
                 .filter(button => !button.closest('.conversation-children'))
@@ -332,7 +335,7 @@
             const importButton = cloudAction('import');
             const identity = accountIdentity();
             return {
-                chats: conversations(cloud),
+                chats: hasCloudHistoryV1() ? [] : conversations(cloud),
                 remote: remoteWorkspaces(),
                 canCreate: Boolean(create && !create.disabled),
                 canImport: Boolean(importButton && !importButton.disabled),
@@ -769,7 +772,8 @@
                 switch (action) {
                     case 'chat':
                         button = document.getElementById(id);
-                        if (!button?.matches('aside button.conversation-open')) return false;
+                        if (!button?.matches('aside button.conversation-open') ||
+                            (hasCloudHistoryV1() && !button.closest(workGroup))) return false;
                         break;
                     case 'tool':
                         button = sidebarTools().find(item => item.id === id)?.button || null;
