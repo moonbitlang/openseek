@@ -1,13 +1,12 @@
 ///|
-/// An optional string field as the wire carries it: the value itself, or
-/// `null`.
+/// An optional field as the wire carries it: the value itself, or `null`.
 ///
-/// Not the field's own `ToJson` — MoonBit encodes `Some(v)` as the one-element
-/// array `[v]`, which every decoder's string lookup rejects, silently turning a
+/// Not `Option`'s own `ToJson` — MoonBit encodes `Some(v)` as the one-element
+/// array `[v]`, which every decoder's lookup rejects, silently turning a
 /// present field into an absent one.
-fn or_null(value : String?) -> Json {
+fn[T : ToJson] or_null(value : T?) -> Json {
   match value {
-    Some(value) => Json(value)
+    Some(value) => value.to_json()
     None => null
   }
 }
@@ -89,7 +88,7 @@ pub fn Event::to_json(self : Event) -> Json {
       {
         "event": "question_resolved",
         "answer": answer.to_json(),
-        "input": input.map_or(null, input => Json(input)),
+        "input": or_null(input),
       }
     QuestionAnswerRejected(id~, error~) =>
       { "event": "question_answer_rejected", "id": id, "error": error }
@@ -158,26 +157,9 @@ pub fn Event::to_json(self : Event) -> Json {
       steps~,
       prompt_tokens~,
       completion_tokens~,
-      unaccounted=Some(unaccounted),
-    ) =>
-      {
-        "event": "subrun_finished",
-        "id": id,
-        "status": status,
-        "steps": steps,
-        "prompt_tokens": prompt_tokens,
-        "completion_tokens": completion_tokens,
-        "unaccounted": unaccounted,
-      }
-    SubrunFinished(
-      id~,
-      status~,
-      steps~,
-      prompt_tokens~,
-      completion_tokens~,
-      unaccounted=None,
-    ) =>
-      {
+      unaccounted~,
+    ) => {
+      let fields : Map[String, Json] = {
         "event": "subrun_finished",
         "id": id,
         "status": status,
@@ -185,6 +167,11 @@ pub fn Event::to_json(self : Event) -> Json {
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
       }
+      if unaccounted is Some(unaccounted) {
+        fields["unaccounted"] = Json(unaccounted)
+      }
+      Json::object(fields)
+    }
     WorkflowStarted(id~, journal~, events~, first_child~, child_count~) =>
       {
         "event": "workflow_started",

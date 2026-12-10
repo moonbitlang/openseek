@@ -148,20 +148,13 @@ pub fn parse_run_result(json : Json) -> RunResult raise RunResultError {
   let session = optional_text("session")
   let usage = match fields.get("usage") {
     None => None
-    Some(Object(usage)) =>
-      match usage_of(usage) {
-        Some(usage) => Some(usage)
-        None => raise Malformed("usage")
-      }
+    Some(Object(usage)) if usage_of(usage) is Some(usage) => Some(usage)
     Some(_) => raise Malformed("usage")
   }
   let steps = match fields.get("steps") {
     None => None
-    Some(_) =>
-      match int(fields, "steps") {
-        Some(steps) if steps >= 0 => Some(steps)
-        _ => raise Malformed("steps")
-      }
+    Some(value) if json_int(value) is Some(steps) && steps >= 0 => Some(steps)
+    Some(_) => raise Malformed("steps")
   }
   { request_id, kind, status, session, usage, steps, }
 }

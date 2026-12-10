@@ -49,72 +49,52 @@ pub fn parse(line : Json) -> Event? {
   guard line is Object(fields) else { return None }
   guard text(fields, "event") is Some(name) else { return None }
   match name {
-    "question_snapshot" => {
-      guard fields.get("snapshot") is Some(value) else { return None }
-      Some(QuestionSnapshot(@json.from_json(value) catch { _ => return None }))
-    }
+    "question_snapshot" =>
+      field(fields, "snapshot").map(snapshot => QuestionSnapshot(snapshot))
     "question_resolved" => {
-      guard fields.get("answer") is Some(value) else { return None }
+      guard field(fields, "answer") is Some(answer) else { return None }
       let input : QuestionInput? = match fields.get("input") {
         Some(Null) => None
         Some(value) => Some(@json.from_json(value) catch { _ => return None })
         None => return None
       }
-      Some(
-        QuestionResolved(
-          @json.from_json(value) catch {
-            _ => return None
-          },
-          input~,
-        ),
-      )
+      Some(QuestionResolved(answer, input~))
     }
     "question_answer_rejected" => {
-      guard fields.get("id") is Some(String(id)) &&
-        fields.get("error") is Some(String(error)) else {
+      guard text(fields, "id") is Some(id) &&
+        text(fields, "error") is Some(error) else {
         return None
       }
       Some(QuestionAnswerRejected(id~, error~))
     }
     "job_changed" => {
-      let kind : JobEventKind = match fields.get("kind") {
-        Some(value) => @json.from_json(value) catch { _ => return None }
-        None => return None
-      }
-      let job : JobRecord = match fields.get("job") {
-        Some(value) => @json.from_json(value) catch { _ => return None }
-        None => return None
+      guard field(fields, "kind") is Some(kind) &&
+        field(fields, "job") is Some(job) else {
+        return None
       }
       Some(JobChanged(kind~, job~))
     }
     "prediction_result" => {
       guard int(fields, "source_sequence") is Some(source_sequence) &&
         source_sequence > 0 &&
-        fields.get("outcome") is Some(value) else {
+        field(fields, "outcome") is Some(outcome) else {
         return None
-      }
-      let outcome : PredictionOutcome = @json.from_json(value) catch {
-        _ => return None
       }
       Some(PredictionResult(source_sequence~, outcome~))
     }
     "jobs_snapshot" => {
-      guard text(fields, "request_id") is Some(request_id) else { return None }
-      let jobs : Array[JobRecord] = match fields.get("jobs") {
-        Some(value) => @json.from_json(value) catch { _ => return None }
-        None => return None
+      guard text(fields, "request_id") is Some(request_id) &&
+        field(fields, "jobs") is Some(jobs) else {
+        return None
       }
       Some(JobsSnapshot(request_id~, jobs~))
     }
     "job_stop_result" => {
       guard text(fields, "request_id") is Some(request_id) &&
         text(fields, "generation") is Some(generation) &&
-        text(fields, "job_id") is Some(job_id) else {
+        text(fields, "job_id") is Some(job_id) &&
+        field(fields, "outcome") is Some(outcome) else {
         return None
-      }
-      let outcome : JobStopOutcome = match fields.get("outcome") {
-        Some(value) => @json.from_json(value) catch { _ => return None }
-        None => return None
       }
       Some(JobStopResult(request_id~, generation~, job_id~, outcome~))
     }
@@ -199,8 +179,7 @@ pub fn parse(line : Json) -> Event? {
     // an old engine is a real pairing. "prompt" reproduces what those engines
     // meant, and is what every client defaulted to before this package existed.
     "steer_applied" => {
-      guard fields.get("content") is Some(value) else { return None }
-      let content : Content = @json.from_json(value) catch { _ => return None }
+      guard field(fields, "content") is Some(content) else { return None }
       Some(
         SteerApplied(
           kind=text(fields, "kind").unwrap_or("prompt"),
@@ -210,8 +189,7 @@ pub fn parse(line : Json) -> Event? {
       )
     }
     "steer_dropped" => {
-      guard fields.get("content") is Some(value) else { return None }
-      let content : Content = @json.from_json(value) catch { _ => return None }
+      guard field(fields, "content") is Some(content) else { return None }
       Some(SteerDropped(content~, submission_id=text(fields, "submission_id")))
     }
     "background_notice" =>
@@ -282,10 +260,7 @@ pub fn parse(line : Json) -> Event? {
       }
       Some(WorkflowStarted(id~, journal~, events~, first_child~, child_count~))
     }
-    "workflow_finished" => {
-      guard text(fields, "id") is Some(id) else { return None }
-      Some(WorkflowFinished(id~))
-    }
+    "workflow_finished" => text(fields, "id").map(id => WorkflowFinished(id~))
     "auto_compaction_started" => {
       guard sequences(fields) is Some((from_sequence, to_sequence)) else {
         return None
@@ -331,13 +306,7 @@ pub fn parse(line : Json) -> Event? {
     "workspace_created" =>
       text(fields, "dir").map(dir => WorkspaceCreated(dir~))
     "command_error" => text(fields, "error").map(error => CommandError(error~))
-    "mcp_status" => {
-      let status : McpStatus = match fields.get("status") {
-        Some(value) => @json.from_json(value) catch { _ => return None }
-        None => return None
-      }
-      Some(McpStatus(status~))
-    }
+    "mcp_status" => field(fields, "status").map(status => McpStatus(status~))
     "mcp_config_ignored" =>
       text(fields, "reason").map(reason => McpConfigIgnored(reason~))
     "mcp_config_unreadable" => {
@@ -414,6 +383,12 @@ fn usage_of(usage : Map[String, Json]) -> Usage? {
 }
 
 ///|
+fn[T : FromJson] field(fields : Map[String, Json], key : String) -> T? {
+  guard fields.get(key) is Some(value) else { return None }
+  Some(@json.from_json(value) catch { _ => return None })
+}
+
+///|
 fn text(fields : Map[String, Json], key : String) -> String? {
   guard fields.get(key) is Some(String(value)) else { return None }
   Some(value)
@@ -422,11 +397,16 @@ fn text(fields : Map[String, Json], key : String) -> String? {
 ///|
 /// JSON has one number type, so an `Int` field arrives as a `Number`; reject a
 /// fractional value rather than silently truncating it.
-fn int(fields : Map[String, Json], key : String) -> Int32? {
-  guard fields.get(key) is Some(Number(value, ..)) else { return None }
+fn json_int(value : Json) -> Int32? {
+  guard value is Number(value, ..) else { return None }
   let rounded = value.to_int()
   guard rounded.to_double() == value else { return None }
   Some(rounded)
+}
+
+///|
+fn int(fields : Map[String, Json], key : String) -> Int32? {
+  fields.get(key).bind(json_int)
 }
 
 ///|
