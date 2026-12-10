@@ -15,8 +15,6 @@ pub fn http_error(Error, sso_link? : Bool) -> (Int32, @json.Json)
 
 pub async fn list(page~ : Int32, client_id~ : String, token? : String) -> @types.RepositoryPage
 
-pub async fn lookup(String, token? : String) -> @types.Repository
-
 // Errors
 pub(all) suberror ImportError {
   InvalidSelection

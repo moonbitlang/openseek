@@ -7,8 +7,15 @@ async test "unconnected browsing, invalid names and organization authorization" 
     "https://github.com/settings/connections/applications/test-app",
   )
   assert_true(page.repos.is_empty() && !page.has_more)
-  assert_true(@types.valid_repository_name("octo/hello.world"))
-  assert_false(@types.valid_repository_name("octo/../elsewhere"))
+  assert_eq(repository_path("octo/hello.world"), "octo/hello.world")
+  assert_eq(repository_path("octo/demo#1"), "octo/demo%231")
+  assert_true(
+    (Some(repository_path("octo/..")) catch {
+      InvalidSelection => None
+      error => raise error
+    })
+    is None,
+  )
   assert_eq(
     sso_link("required; url=https://github.com/orgs/octo/sso"),
     Some("https://github.com/orgs/octo/sso"),
@@ -74,7 +81,7 @@ async test "clone preserves branch history and rejects a tag-only selection" {
 }
 
 ///|
-test "repository lookup offers SSO while clone errors keep their text body" {
+test "branch selection offers SSO while clone errors keep their text body" {
   let url = "https://github.com/orgs/octo/sso"
   let error = AccessDenied(Some(url))
   assert_eq(http_error(error, sso_link=true), (403, { "sso_url": Json(url) }))

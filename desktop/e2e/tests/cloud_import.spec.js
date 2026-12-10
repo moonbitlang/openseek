@@ -48,15 +48,24 @@ test('GitHub import retries the selected branch and opens a chat without sending
   const cloud = new CloudHarness(page);
   await cloud.install();
   const repository = { full_name: 'octo/demo', owner: 'octo', owner_type: 'User', default_branch: 'main' };
-  await page.route('**/v1/me/github/repos**', route => {
-    const branches = new URL(route.request().url()).pathname.endsWith('/branches');
-    return route.fulfill({ json: branches
-      ? { branches: ['main', 'topic'], has_more: false }
-      : { repos: [repository], login: 'octo', connected: true, authorize_url: 'https://github.com/settings/connections/applications/example', has_more: false } });
+  await page.route('**/v1/me/github/repos?*', route => {
+    const first = new URL(route.request().url()).searchParams.get('page') === '1';
+    return route.fulfill({ json: {
+      repos: first ? [{ ...repository, full_name: 'octo/first' }] : [repository],
+      connected: true, login: 'octo', has_more: first,
+      authorize_url: 'https://github.com/settings/connections/applications/example',
+    } });
   });
+  await page.route('**/v1/me/github/repos/octo/demo/branches?*', route =>
+    route.fulfill({ json: { branches: ['main', 'topic'], has_more: false } }));
   await cloud.goto();
   await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
+  const filter = dialog.getByRole('textbox', { name: 'Filter repositories' });
+  await filter.fill(repository.full_name);
+  await expect(dialog.getByRole('combobox', { name: 'Repository', exact: true }).locator('option')).toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Load more' }).click();
   await dialog.getByRole('combobox', { name: 'Repository', exact: true }).selectOption(repository.full_name);
   await dialog.getByRole('combobox', { name: 'Branch' }).selectOption('topic');
   const creates = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions').map(r => JSON.parse(r.body));
@@ -73,26 +82,17 @@ test('GitHub import retries the selected branch and opens a chat without sending
   expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
 });
 
-test('a GitHub clone URL can be looked up while disconnected and offers the SSO link when required', async ({ page }) => {
+test('a disconnected GitHub account can authorize organizations and cannot select a repository', async ({ page }) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
-  const path = '/v1/me/github/repos';
-  const lookups = [];
-  await page.route('**/v1/me/github/repos**', route => {
-    const url = new URL(route.request().url());
-    if (url.pathname === path) {
-      return route.fulfill({ json: { connected: false, repos: [], has_more: false,
-        authorize_url: 'https://github.com/settings/connections/applications/example' } });
-    }
-    lookups.push(url.pathname);
-    return route.fulfill({ status: 403, json: { sso_url: 'https://github.com/orgs/octo/sso' } });
-  });
+  const authorize = 'https://github.com/settings/connections/applications/example';
+  await page.route('**/v1/me/github/repos?*', route => route.fulfill({
+    json: { connected: false, repos: [], has_more: false, authorize_url: authorize },
+  }));
   await cloud.goto();
   await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
-  await dialog.getByRole('textbox').fill('https://github.com/octo/demo.git');
-  await dialog.getByRole('button', { name: 'Find repository' }).click();
-  await expect(dialog.getByText('Authorize SSO', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Authorize organizations', { exact: true })).toBeVisible();
-  expect(lookups).toEqual([path + '/octo/demo']);
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
 });

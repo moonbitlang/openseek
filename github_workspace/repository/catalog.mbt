@@ -7,8 +7,8 @@ pub(all) suberror ImportError {
 }
 
 ///|
-/// HTTP status and response body for repository errors. Lookup and branch
-/// endpoints can return an organization SSO link for the picker.
+/// HTTP status and response body for repository errors. Branch queries
+/// can return an organization SSO link for the picker.
 pub fn http_error(error : Error, sso_link~ : Bool = false) -> (Int32, Json) {
   match error {
     InvalidSelection => (400, "invalid GitHub repository or branch")
@@ -139,9 +139,13 @@ pub async fn list(
 }
 
 ///|
-pub async fn lookup(repo : String, token? : String) -> @types.Repository {
-  guard @types.valid_repository_name(repo) else { raise InvalidSelection }
-  repository(get("/repos/" + repo, token).data)
+fn repository_path(repo : String) -> String raise {
+  guard repo.split("/").to_array() is [owner, name] &&
+    !(owner is ("" | "." | "..")) &&
+    !(name is ("" | "." | "..")) else {
+    raise InvalidSelection
+  }
+  @percent.encode(owner) + "/" + @percent.encode(name)
 }
 
 ///|
@@ -150,11 +154,12 @@ pub async fn branches(
   page~ : Int32,
   token? : String,
 ) -> @types.BranchPage {
-  guard @types.valid_repository_name(repo) && page > 0 else {
-    raise InvalidSelection
-  }
+  guard page > 0 else { raise InvalidSelection }
   let result = get(
-    "/repos/" + repo + "/branches?per_page=100&page=" + page.to_string(),
+    "/repos/" +
+    repository_path(repo) +
+    "/branches?per_page=100&page=" +
+    page.to_string(),
     token,
   )
   guard result.data is Array(rows) else { raise GithubUnavailable }

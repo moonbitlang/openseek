@@ -1,5 +1,5 @@
 ///|
-async fn github_lookup(path : String, token : String) -> Json {
+async fn github_branches(path : String, token : String) -> Json {
   let (response, data) = @http.request(
     @cloud_client.cloud_origin + path,
     Get,
@@ -34,19 +34,14 @@ async fn GithubRequest::fetch_cloud(
         Get,
         token~,
       )
-    Lookup(name) => github_lookup("/v1/me/github/repos/" + name, token)
-    Branches(repo, page) => {
-      guard @github_types.valid_repository_name(repo.full_name) else {
-        raise @cloud_client.RequestError(Malformed)
-      }
-      github_lookup(
+    Branches(repo, page) =>
+      github_branches(
         "/v1/me/github/repos/" +
         repo.full_name +
         "/branches?page=" +
         page.to_string(),
         token,
       )
-    }
     Create(key, repo, branch) =>
       @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
         "creation_id": Json(key),

@@ -7,7 +7,6 @@ import {
 }
 
 // Values
-pub fn valid_repository_name(String) -> Bool
 
 // Errors
 

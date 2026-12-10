@@ -2,7 +2,6 @@
 #derive(Eq)
 priv enum GithubRequest {
   Repositories(Int32)
-  Lookup(String)
   Branches(@github_types.Repository, Int32)
   Create(String, String, String)
 }
@@ -39,25 +38,10 @@ priv enum GithubPickerMsg {
   Search(String)
   Owner(String)
   Select(@github_types.Repository)
-  Exact
   MoreBranches
   Branch(String)
   Confirm
   Received(String, Int32, Result[Json, @cloud_client.Failure])
-}
-
-///|
-fn github_repo_name(name : String) -> String? {
-  let value = name.trim().trim_end(chars="/").to_owned()
-  let slug = match value.strip_prefix("https://github.com/") {
-    Some(path) => path.strip_suffix(".git").unwrap_or(path).to_owned()
-    None => value
-  }
-  if @github_types.valid_repository_name(slug) {
-    Some(slug)
-  } else {
-    None
-  }
 }
 
 ///|
@@ -126,6 +110,11 @@ fn GithubPicker::list_reply(
   {
     ..self,
     connected,
+    selected: if connected {
+      self.selected
+    } else {
+      None
+    },
     authorize: github_link(url),
     sso: match json {
       { "sso_url": url, .. } => github_link(url)
@@ -193,16 +182,6 @@ fn update_github_picker(
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     (@cmd.none, { ..model, github_import: Some(p), })
   }
-  fn select(repo : @github_types.Repository) -> (@cmd.Cmd, Model) {
-    {
-      ..p,
-      selected: Some(repo),
-      branch: repo.default_branch,
-      branches: [repo.default_branch],
-      next_branch_page: None,
-      creation_id: None,
-    }.load(Branches(repo, 1), dispatch, model)
-  }
   match msg {
     Show => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
@@ -219,7 +198,7 @@ fn update_github_picker(
             error: Some(github_failure(model.locale, failure)),
           })
       }
-      if request is (Lookup(_) | Branches(_, _)) &&
+      if request is Branches(_, _) &&
         json is { "sso_url": url, .. } &&
         github_link(url) is Some(link) {
         return save({
@@ -231,7 +210,6 @@ fn update_github_picker(
       try {
         match request {
           Repositories(page) => save(p.list_reply(page, json))
-          Lookup(_) => select(@json.from_json(json))
           Branches(repo, page) => {
             let result : @github_types.BranchPage = @json.from_json(json)
             let rows = result.branches.filter(b => b != repo.default_branch)
@@ -282,17 +260,19 @@ fn update_github_picker(
       } else {
         (@cmd.none, model)
       }
-    Exact =>
-      if github_repo_name(p.query) is Some(name) {
-        p.load(Lookup(name), dispatch, model)
-      } else {
-        (@cmd.none, model)
-      }
     Search(query) =>
       save({ ..p, query, selected: None, branch: "", creation_id: None, })
     Owner(owner) =>
       save({ ..p, owner, selected: None, branch: "", creation_id: None, })
-    Select(repo) => select(repo)
+    Select(repo) =>
+      {
+        ..p,
+        selected: Some(repo),
+        branch: repo.default_branch,
+        branches: [repo.default_branch],
+        next_branch_page: None,
+        creation_id: None,
+      }.load(Branches(repo, 1), dispatch, model)
     Branch(branch) => save({ ..p, branch, creation_id: None, })
     MoreBranches =>
       if p.selected is Some(repo) && p.next_branch_page is Some(page) {
@@ -419,11 +399,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       owner_options.push((r.owner, r.owner))
     }
   }
-  let search = text(
-    "Search loaded repositories or paste owner/repo", "搜索已加载的仓库或粘贴 owner/repo",
-    "搜尋已載入的儲存庫或貼上 owner/repo", "読み込み済みの一覧を検索、または owner/repo を入力",
-    "Busca en los repositorios cargados o pega owner/repo",
-  )
   let controls : Array[@html.Html] = [
     @rui.dialog_header([
       @rui.dialog_title(
@@ -431,28 +406,21 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         @sidebar_messages.text(locale, ImportGithub),
       ),
     ]),
-    @rui.input(
-      placeholder=search,
-      attrs=@html.Attrs::build().aria_label(search),
-      value=p.query,
-      disabled=busy,
-      on_input=emit.map(q => Search(q)),
-    ),
   ]
-  if github_repo_name(p.query) is Some(_) {
+  if p.connected {
+    let search = text(
+      "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
+      "Filtrar repositorios",
+    )
     controls.push(
-      @rui.button(
-        variant=Outline,
+      @rui.input(
+        placeholder=search,
+        attrs=@html.Attrs::build().aria_label(search),
+        value=p.query,
         disabled=busy,
-        on_click=emit(Exact),
-        text(
-          "Find repository", "查找仓库", "查找儲存庫", "リポジトリを検索",
-          "Buscar repositorio",
-        ),
+        on_input=emit.map(q => Search(q)),
       ),
     )
-  }
-  if p.connected {
     controls.push(
       pick(
         text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
@@ -527,10 +495,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   }
-  if p.selected is Some(repo) {
-    if !p.connected {
-      controls.push(@html.p(repo.full_name))
-    }
+  if p.selected is Some(_) {
     controls.push(
       pick(
         text("Branch", "分支", "分支", "ブランチ", "Rama"),

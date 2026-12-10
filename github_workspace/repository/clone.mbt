@@ -86,15 +86,15 @@ pub async fn clone_branch(
   directory~ : String,
   token? : String,
 ) -> Unit {
-  guard @types.valid_repository_name(repo) else { raise InvalidSelection }
+  let path = repository_path(repo)
   guard checkout(
     directory,
-    "https://github.com/" + repo + ".git",
+    "https://github.com/" + path + ".git",
     branch,
     token,
   ) else {
     // Git uses the same exit code for missing refs and transport failures.
-    get("/repos/" + repo + "/branches/" + @percent.encode(branch), token)
+    get("/repos/" + path + "/branches/" + @percent.encode(branch), token)
     |> ignore
     raise GithubUnavailable
   }
