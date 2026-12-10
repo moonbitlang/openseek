@@ -146,8 +146,6 @@ fn default_prompt() -> String {
     #|}
     #|```
     #|
-    #|If `moon` cannot resolve a registry dependency (`… was not found in the registry`), run `moon update` and retry.
-    #|
     #|### Filesystem and HTTP
     #|
     #|**Directory inventory.** Write one JSONL record per source tree to a new report. Close it on every exit; if a scan or write fails, remove the incomplete report.
