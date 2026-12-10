@@ -34,23 +34,19 @@ fn is_stop_word(term : String) -> Bool {
 /// `search`. Terms are lowercase ASCII, so slicing never splits a character.
 fn stem(term : String) -> String {
   let length = term.length()
-  if length > 4 && term.has_suffix("ies") {
-    return "\{term[:length - 3]}y"
+  match term {
+    [.. base, .. "ies"] if length > 4 => "\{base}y"
+    [.. base, .. "es"] if length > 4 &&
+      (
+        base.has_suffix("ch") ||
+        base.has_suffix("sh") ||
+        base.has_suffix("ss") ||
+        base.has_suffix("x") ||
+        base.has_suffix("z")
+      ) => base.to_owned()
+    [.. base, .. "s"] if length > 3 && !base.has_suffix("s") => base.to_owned()
+    _ => term
   }
-  if length > 4 &&
-    (
-      term.has_suffix("ches") ||
-      term.has_suffix("shes") ||
-      term.has_suffix("sses") ||
-      term.has_suffix("xes") ||
-      term.has_suffix("zes")
-    ) {
-    return term[:length - 2].to_owned()
-  }
-  if length > 3 && term.has_suffix("s") && !term.has_suffix("ss") {
-    return term[:length - 1].to_owned()
-  }
-  term
 }
 
 ///|
