@@ -1,7 +1,7 @@
 ///|
 /// Generate a fresh conversation session id and feed it back through
-/// `SessionRotated`. Issued at startup and again by "New chat", so the model
-/// never reads the clock directly.
+/// `SessionRotated`. Issued once the workspace catalog lands and again by
+/// "New chat", so the model never reads the clock directly.
 fn rotate_session(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,

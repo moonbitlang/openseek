@@ -70,16 +70,15 @@ fn focus_channel(
     file_ctx(model),
   )
   // A browser page works on the device it focuses: its next host route
-  // names that device, and the caller places the conversation, which
-  // completes the console's deferred boot. Route activation reads the
-  // focused device's catalogs, so the previous device's readiness is
-  // cleared and a connected device's lists are requested again; a device
-  // still connecting clears and fetches them when its bridge comes up. The
-  // desktop window's page device is its own host.
+  // names that device. Route activation reads the focused device's catalogs,
+  // so the previous device's readiness is cleared and a connected device's
+  // lists are requested again; a device still connecting clears and fetches
+  // them when its bridge comes up. The desktop window's page device is its
+  // own host.
   let entered = !model.is_desktop && model.device_state(channel) is Some(_)
   let (console, navigation) = if entered {
     (
-      { ..model.console, page_device: Some(channel.device_id()), booted: true, },
+      { ..model.console, page_device: Some(channel.device_id()), },
       { ..model.navigation, sessions: None, archived: None, },
     )
   } else {
@@ -610,8 +609,7 @@ fn adopt_projects(
     return (@cmd.batch(commands), focused)
   }
   // Nothing is on screen and this device now has somewhere to put a chat:
-  // the app's own startup rotation lands here, because it is issued before
-  // the registry has answered and has no project to place until it does.
+  // open its first blank conversation once the workspace catalog arrives.
   if channel == next.focused &&
     next.active_conversation() is None &&
     !paths.is_empty() {
@@ -1586,15 +1584,14 @@ fn update_msg(
     CustomModel(sub) => model.update_custom_model(dispatch, sub)
     Init => {
       // Both pages boot the same console; they differ only in where its
-      // device comes from. A browser console asks the relay who is signed
-      // in, and its connection and session rotation wait for the first
-      // roster (`apply_roster`) because there is no channel to install before
-      // sign-in. The desktop window owns its host outright, so its device is
-      // already in place and it rotates the session at once. Component
+      // device comes from. The desktop window already holds its local host
+      // from `initial_model`, the local console asks `/v1/auth/me` for its
+      // roster, and a relay browser waits for `fetch_account` to load its
+      // roster (`apply_roster`). All of them open their first conversation
+      // once the workspace catalog lands (`adopt_projects`). Component
       // subscriptions own their transcript and terminal DOM lifetimes.
-      let device = if model.is_desktop {
-        rotate_session(dispatch, model.focused, model.navigation.revision)
-      } else if model.console.page_device == Some("host") {
+      let device = if !model.is_desktop &&
+        model.console.page_device == Some("host") {
         fetch_console_me(dispatch)
       } else {
         @cmd.none
