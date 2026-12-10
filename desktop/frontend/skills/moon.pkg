@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
+  "moonbit-community/rabbita/sub",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
   "openseek_desktop/frontend/icons",

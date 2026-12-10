@@ -7,6 +7,14 @@
 fn covering_overlay(model : Model) -> Bool {
   (model.narrow && model.sidebar.drawer_open) ||
   model.sidebar_tool_dialog_open() ||
+  model.covering_tool_overlay() ||
+  // Best effort: with the bridge gone the hide op may not deliver.
+  model.bridge_state() is BridgeLost(_)
+}
+
+///|
+/// Overlays that also take precedence over a sidebar tool's native controls.
+fn Model::covering_tool_overlay(model : Model) -> Bool {
   model.project_picker is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
@@ -20,9 +28,7 @@ fn covering_overlay(model : Model) -> Bool {
   model.delete_confirm is Open(_) ||
   model.quick_open.is_open() ||
   model.api_setup.is_open() ||
-  model.self_update.confirming_restart() ||
-  // Best effort: with the bridge gone the hide op may not deliver.
-  model.bridge_state() is BridgeLost(_)
+  model.self_update.confirming_restart()
 }
 
 ///|

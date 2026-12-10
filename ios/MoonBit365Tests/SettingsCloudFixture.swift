@@ -37,6 +37,12 @@ enum SettingsCloudFixture {
                 return Response.json({allow_content_improvement:allowContentImprovement});
             }
             if (path === '/v1/sessions') return Response.json({sessions});
+            if (path === '/v1/skills/catalog') return Response.json({skills: []});
+            if (path === '/v1/me/skills') return Response.json({skills: [{
+                id:'typst', name:'typst', description:'Compile Typst documents.', source:'moonbitlang/typst@1.0.0',
+                registry:{module_name:'moonbitlang/typst'}, enabled:true, builtin:true
+            }]});
+            if (path === '/v1/me/skills/typst/content') return Response.json({content:'# Typst documents'});
             if (path.startsWith('/v1/me/connectors/')) {
                 const op = path.split('/').pop();
                 if (op === 'connect') pending = true;

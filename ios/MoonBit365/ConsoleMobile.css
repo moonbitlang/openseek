@@ -156,18 +156,15 @@ main > .composer .composer-inner::before {
 
 /* The native list header contains the two live catalog tabs. The detail
    header takes one row and leaves the whole document available for reading. */
-html[data-ios-skills-bar="list"] #skills-dialog,
-html[data-ios-skills-bar="detail"] #skill-detail-dialog {
+dialog[data-native-skills-toolbar][open] {
     --color-bg-canvas: var(--ios-chat-canvas);
     grid-template-rows: var(--ios-skills-header, 56px) minmax(0, 1fr);
     border: 0 !important;
 }
-html[data-ios-skills-bar="list"] #skills-dialog { --ios-skills-header: 104px; }
-html[data-ios-skills-bar="list"] #skills-dialog :is([data-slot="dialog-header"], form:has(> [data-slot="dialog-close"])),
-html[data-ios-skills-bar="detail"] #skill-detail-dialog :is([data-slot="dialog-header"], form:has(> [data-slot="dialog-close"])) {
+#skills-dialog[data-native-skills-toolbar] { --ios-skills-header: 104px; }
+dialog[data-native-skills-toolbar] [data-slot="dialog-header"] {
     visibility: hidden;
 }
-html[data-ios-skills-bar="list"] #skills-dialog :is(.skills-refresh, .skills-toolbar [role="tablist"]) { display: none !important; }
 
 #skills-dialog .skills-library-select { flex: 1 1 100%; max-width: none; }
 #skills-dialog .skills-toolbar > .setting-select { flex: 0 1 auto; width: auto; }

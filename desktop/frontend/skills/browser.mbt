@@ -131,42 +131,89 @@ fn filter_control(
 }
 
 ///|
-fn list_page(
-  locale~ : @i18n.Locale,
+#derive(Eq)
+priv struct ToolbarTab {
+  section : BrowseSection
+  id : String
+  label : String
+  count : Int32?
+  selected : Bool
+}
+
+///|
+#derive(Eq)
+priv struct Toolbar {
+  tabs : Array[ToolbarTab]
+  refresh : String
+  can_refresh : Bool
+}
+
+///|
+fn State::installed_count(state : State, input : Input) -> Int32? {
+  let total = input.installed.length()
+  if !input.available() ||
+    state.installed_loading ||
+    (total == 0 && state.notices.any(notice => notice is LibraryLoadFailed(_))) {
+    None
+  } else {
+    Some(total)
+  }
+}
+
+///|
+fn State::toolbar(
   state : State,
   input : Input,
-  emit : @cmd.Emit[Msg],
-  menus : Array[(InstalledItem, @html.Html)],
-  selector : @html.Html,
-) -> @html.Html {
-  let discover = state.section is Discover
-  let tabs : Array[@html.Html] = []
-  let total = input.installed.length()
-  let library_failed = state.notices.any(notice => {
-    notice is LibraryLoadFailed(_)
-  })
+  locale : @i18n.Locale,
+) -> Toolbar {
+  let tabs : Array[ToolbarTab] = []
   for
     (section, id, label) in [
       (BrowseSection::Discover, "discover", DiscoverLabel),
       (InstalledSkills, "installed", InstalledLabel),
     ] {
+    tabs.push({
+      section,
+      id,
+      label: ui(locale, label),
+      selected: section == state.section,
+      count: if section is InstalledSkills {
+        state.installed_count(input)
+      } else {
+        None
+      },
+    })
+  }
+  let loading = state.catalog is Loading(library~) && library == input.library
+  {
+    tabs,
+    refresh: ui(locale, if loading { Refreshing } else { Refresh }),
+    can_refresh: !loading && input.available(),
+  }
+}
+
+///|
+fn Toolbar::tab_list(
+  self : Toolbar,
+  locale : @i18n.Locale,
+  emit : @cmd.Emit[Msg],
+) -> @html.Html {
+  let tabs : Array[@html.Html] = []
+  for { section, id, label, selected, count, } in self.tabs {
     tabs.push(
       @rui.tabs_trigger(
         value=id,
         id="skills-tab-" + id,
         controls="skills-results",
-        selected=section == state.section,
+        selected~,
         on_value_change=@cmd.Emit(_ => emit(Browse(section))),
         class="skills-tab",
         style=[
           "flex:none;padding:var(--space-3);background:transparent;border:0;font-size:var(--font-size-sm)",
         ],
         [
-          @html.span(ui(locale, label)),
-          if section is InstalledSkills &&
-            input.available() &&
-            !state.installed_loading &&
-            !(library_failed && total == 0) {
+          @html.span(label),
+          if count is Some(total) {
             @html.span(class="skills-tab-count", total.to_string())
           } else {
             @html.nothing
@@ -175,13 +222,32 @@ fn list_page(
       ),
     )
   }
+  @rui.tabs_list(
+    variant=TabsLine,
+    aria_label=ui(locale, Library),
+    style=["flex-wrap:wrap;gap:var(--space-4);padding:0"],
+    tabs,
+  )
+}
+
+///|
+fn list_page(
+  locale~ : @i18n.Locale,
+  state : State,
+  input : Input,
+  emit : @cmd.Emit[Msg],
+  menus : Array[(InstalledItem, @html.Html)],
+  selector : @html.Html,
+  native_toolbar~ : Bool,
+) -> @html.Html {
+  let discover = state.section is Discover
+  let toolbar_state = state.toolbar(input, locale)
   let toolbar = @html.div(class="skills-toolbar", [
-    @rui.tabs_list(
-      variant=TabsLine,
-      aria_label=ui(locale, Library),
-      style=["flex-wrap:wrap;gap:var(--space-4);padding:0"],
-      tabs,
-    ),
+    if native_toolbar {
+      @html.nothing
+    } else {
+      toolbar_state.tab_list(locale, emit)
+    },
     @rui.input_group(
       class="search-field",
       attrs=@html.Attrs::build().data_set("focus-owner", ""),
@@ -251,7 +317,7 @@ fn list_page(
     if cards.is_empty() {
       empty = Some(if items.is_empty() { EmptyRegistry } else { NoMatch })
     }
-  } else if !(library_failed && total == 0) {
+  } else if state.installed_count(input) is Some(total) {
     for (item, menu) in menus {
       let source = match item.registry {
         Some(registry) => registry.module_name
@@ -290,9 +356,14 @@ fn list_page(
     },
     @html.div(class="skills-grid", cards),
   ]
-  let catalog_loading = state.catalog is Loading(library~) &&
-    library == input.library
   let tab = if discover { "discover" } else { "installed" }
+  let results_attrs = if native_toolbar {
+    @html.Attrs::build().aria_label(
+      ui(locale, if discover { DiscoverLabel } else { InstalledLabel }),
+    )
+  } else {
+    @html.Attrs::build()
+  }
   @rui.tabs_root(
     class="skills-page",
     value=tab,
@@ -302,13 +373,17 @@ fn list_page(
     [
       @html.div(class="skills-context", [
         selector,
-        @rui.button(
-          variant=Ghost,
-          class="skills-refresh",
-          disabled=catalog_loading || !input.available(),
-          on_click=emit(RefreshCatalog),
-          ui(locale, if catalog_loading { Refreshing } else { Refresh }),
-        ),
+        if native_toolbar {
+          @html.nothing
+        } else {
+          @rui.button(
+            variant=Ghost,
+            class="skills-refresh",
+            disabled=!toolbar_state.can_refresh,
+            on_click=emit(RefreshCatalog),
+            toolbar_state.refresh,
+          )
+        },
       ]),
       toolbar,
       @html.div(class="skills-results-region", [
@@ -336,9 +411,13 @@ fn list_page(
           id="skills-results",
           value=tab,
           selected=true,
-          labelledby="skills-tab-" + tab,
+          labelledby?=if native_toolbar {
+            None
+          } else {
+            Some("skills-tab-" + tab)
+          },
           class="skills-results",
-          attrs=@html.Attrs::build().on_scroll(event => {
+          attrs=results_attrs.on_scroll(event => {
             if event.current_target().to_option() is Some(target) &&
               target.to_element() is Some(results) {
               let scrolled = results.get_scroll_top() > 0.0

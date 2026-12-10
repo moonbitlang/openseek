@@ -6,18 +6,40 @@ fn Model::skills_detail_dialog_open(self : Model) -> Bool {
 }
 
 ///|
+fn Model::skills_toolbar_uncovered(self : Model) -> Bool {
+  !self.covering_tool_overlay() &&
+  !(self.console.device_removal is Confirming(_))
+}
+
+///|
+fn skills_dialog_attrs(title : String, native_toolbar : Bool) -> @html.Attrs {
+  let attrs = @html.Attrs::build().aria_labelledby(title)
+  if native_toolbar {
+    attrs.data_set("native-skills-toolbar", "")
+  } else {
+    attrs
+  }
+}
+
+///|
 fn skills_detail_dialog_view(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
   content : @html.Html,
+  native_toolbar~ : Bool,
 ) -> @html.Html {
   @rui.dialog(
     id="skill-detail-dialog",
     class="dialog-size-medium dialog-scroll-layout",
+    show_close=!native_toolbar,
     close_label=shell_text(locale, DismissLabel),
     on_close=_ => {
       @cmd.batch([
-        dispatch(Skills(@skills.BackToList)),
+        if native_toolbar {
+          @cmd.none
+        } else {
+          dispatch(Skills(@skills.BackToList))
+        },
         @cmd.custom_cmd(_ => {
           // Native close restores a surviving card. A filter or uninstall can
           // remove that button while the detail is open.
@@ -34,7 +56,7 @@ fn skills_detail_dialog_view(
         }),
       ])
     },
-    attrs=@html.Attrs::build().aria_labelledby("skill-detail-dialog-title"),
+    attrs=skills_dialog_attrs("skill-detail-dialog-title", native_toolbar),
     on_cancel=dispatch(Skills(@skills.BackToList)),
     [
       @rui.dialog_header([

@@ -254,52 +254,15 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
         return true;
     };
 
-    function skillsDialog() {
-        if (!mobile.nativeMenu || document.querySelector('dialog[open]:not(#skills-dialog, #skill-detail-dialog)')) return null;
-        const detail = document.querySelector('#skill-detail-dialog:modal');
-        if (detail) return detail;
-        const list = document.querySelector('#skills-dialog:modal');
-        return list?.querySelector('.skills-page')?.getClientRects().length ? list : null;
-    }
-
-    function skillsBar(dialog) {
-        if (!dialog) return null;
-        const close = dialog.querySelector('[data-slot="dialog-close"]');
-        const title = label(dialog.querySelector('[data-slot="dialog-title"]'));
-        if (!close || !title) return null;
-        const detail = dialog.id === 'skill-detail-dialog';
-        const refresh = detail ? null : dialog.querySelector('.skills-refresh');
-        const tabs = Array.from(dialog.querySelectorAll('.skills-toolbar .skills-tab'));
-        if (!detail && (!tabs.some(tab => tab.getAttribute('aria-selected') === 'true') || tabs.some(tab => tab.disabled))) return null;
-        return {title, detail, theme: root.dataset.theme || 'system', close: buttonData(close),
-            refresh: refresh && buttonData(refresh), tabs: tabs.map(tab => ({
-                ...buttonData(tab), label: Array.from(tab.children, label).filter(Boolean).join(' ') || label(tab)
-            }))};
-    }
-    window.consoleSkillsAction = id => {
-        const node = actions.get(id);
-        const dialog = skillsDialog();
-        if (!dialog || !node?.isConnected || node.disabled || !dialog.contains(node) ||
-            !node.matches('[data-slot="dialog-close"], .skills-refresh, .skills-toolbar .skills-tab')) return false;
-        node.click();
-        scheduleUpdate();
-        return true;
-    };
     return () => {
         hostedGlass?.();
         actions.clear();
-        const dialog = skillsDialog();
-        const skills = skillsBar(dialog);
-        const page = skills ? null : settings();
-        let mode = null;
-        if (skills) mode = skills.detail ? 'detail' : 'list';
-        if (page) mode = page.hosted && !page.overview ? 'toolbar' : 'settings';
-        const message = {event: 'panel', mode, data: skills || page};
+        const page = settings();
+        const mode = page ? (page.hosted && !page.overview ? 'toolbar' : 'settings') : null;
+        const message = {event: 'panel', mode, data: page};
         const key = JSON.stringify(message);
         if (key === lastPanel) return;
         lastPanel = key;
-        if (skills) root.dataset.iosSkillsBar = mode;
-        else delete root.dataset.iosSkillsBar;
         root.toggleAttribute('data-ios-settings-bar', mode === 'toolbar');
         panelMessage = message;
         const revealsPage = panelMode && panelMode !== mode;

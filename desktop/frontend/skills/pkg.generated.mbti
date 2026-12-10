@@ -5,6 +5,7 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
@@ -13,7 +14,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[Input], @rabbita.Val[State], @rabbita.Val[@i18n.Locale], @cmd.Emit[Msg]) -> @rabbita.Val[(@html.Html, @html.Html)]
+pub fn component(@rabbita.Val[Input], @rabbita.Val[State], @rabbita.Val[@i18n.Locale], @cmd.Emit[Msg], native_toolbar? : @rabbita.Val[Bool]) -> @rabbita.Val[(@html.Html, @html.Html)]
 
 pub fn detail_title(@i18n.Locale) -> String
 
@@ -129,6 +130,7 @@ type State
 pub fn State::detail_open(Self, Library) -> Bool
 pub fn State::empty() -> Self
 pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Outcome?)
+pub fn State::native_toolbar_subscription(Self, Input, account_epoch~ : Int32, title~ : String, dismiss~ : String, @cmd.Emit[Msg], close~ : @cmd.Cmd, publish~ : (String) -> Unit) -> @sub.Sub
 pub fn State::opening(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
 pub fn State::selection(Self) -> LibrarySelection?
 pub fn State::sync_library(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)

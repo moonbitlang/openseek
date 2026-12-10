@@ -29,6 +29,23 @@ fn wb_emit() -> @cmd.Emit[Msg] {
 }
 
 ///|
+test "toolbar distinguishes an empty installed library from an unread one" {
+  let state = State::empty()
+  let empty = wb_input(installed=[])
+  let failed = state.with_library_error("offline")
+  let loading = { ..state, installed_loading: true, }
+  let offline = { ..empty, choices: [], }
+  assert_eq(state.toolbar(empty, English).tabs[1].count, Some(0))
+  assert_eq(loading.toolbar(empty, English).tabs[1].count, None)
+  assert_eq(failed.toolbar(empty, English).tabs[1].count, None)
+  let cached = wb_input(installed=[wb_skill(enabled=true)])
+  assert_eq(failed.toolbar(cached, English).tabs[1].count, Some(1))
+  let unavailable = state.toolbar(offline, English)
+  assert_eq(unavailable.tabs[1].count, None)
+  assert_false(unavailable.can_refresh)
+}
+
+///|
 /// The request number of the read a preview is waiting on.
 fn wb_pending_request(preview : Preview) -> Int32 raise {
   match preview {

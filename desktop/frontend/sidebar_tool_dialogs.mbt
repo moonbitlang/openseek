@@ -111,22 +111,31 @@ fn skills_dialog_views(
   state : @rabbita.Val[Model],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
+  native_toolbar~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[(@html.Html, @html.Html)] {
   let pages = @skills.component(
     state.map(Model::skills_input),
     state.map(model => model.skills),
     locale,
     emit.map(msg => Skills(msg)),
+    native_toolbar~,
   )
-  pages.map2(locale, (pages, locale) => {
+  pages.map3(locale, native_toolbar, (pages, locale, native_toolbar) => {
     let (list, detail) = pages
     let dialog = @rui.dialog(
       id="skills-dialog",
       class="dialog-surface dialog-size-large dialog-scroll-layout",
+      show_close=!native_toolbar,
       close_label=shell_text(locale, DismissLabel),
-      on_close=_ => emit(CloseSkills),
+      // With a host toolbar, Close and the browser's cancel event already
+      // update the model. WebKit can deliver close after the next opening.
+      on_close?=if native_toolbar {
+        None
+      } else {
+        Some(@cmd.Emit(_ => emit(CloseSkills)))
+      },
       on_cancel=emit(CloseSkills),
-      attrs=@html.Attrs::build().aria_labelledby("skills-dialog-title"),
+      attrs=skills_dialog_attrs("skills-dialog-title", native_toolbar),
       [
         @rui.dialog_header([
           @rui.dialog_title(
@@ -137,7 +146,7 @@ fn skills_dialog_views(
         @html.div(class="dialog-scroll-body dialog-pane-container", list),
       ],
     )
-    (dialog, skills_detail_dialog_view(emit, locale, detail))
+    (dialog, skills_detail_dialog_view(emit, locale, detail, native_toolbar~))
   })
 }
 
