@@ -12,7 +12,7 @@ pub fn Model::view(
     let busy = content.operation.busy()
     let header = @rui.dialog_header([
       @rui.dialog_title(
-        id=self.id_prefix + "-title",
+        id="\{self.id_prefix}-title",
         ui(locale, if file { ShareFile } else { ExportConversation }),
       ),
     ])
@@ -89,14 +89,13 @@ pub fn Model::view(
       Saved(path~, opened~) =>
         @html.div(
           if opened {
-            dynamic_text(locale, DSaved(path.to_string()))
+            dynamic_text(locale, DSaved(path))
           } else {
-            dynamic_text(locale, DSavedNotOpened(path.to_string()))
+            dynamic_text(locale, DSavedNotOpened(path))
           },
         )
     }
-    let publication = if content.publication is Some(publication) {
-      let { url, copy, } = publication
+    let publication = if content.publication is Some({ url, copy, }) {
       [
         @html.div(
           class="export-status",
@@ -177,13 +176,12 @@ pub fn Model::view(
       @html.div(
         [
           ..match content.source {
-            File(HostFile(_, payload)) =>
-              [@rui.dialog_description(payload.path)]
-            File(CloudFile(path~, ..)) => [@rui.dialog_description(path)]
+            File(HostFile(_, { path, .. }) | CloudFile(path~, ..)) =>
+              [@rui.dialog_description(path)]
             _ => []
           },
           @rui.dialog_description(
-            id=self.id_prefix + "-description",
+            id="\{self.id_prefix}-description",
             ui(
               locale,
               if file {
@@ -207,7 +205,7 @@ pub fn Model::view(
     []
   }
   @rui.dialog(
-    id=self.id_prefix + "-dialog",
+    id="\{self.id_prefix}-dialog",
     class="dialog-size-medium",
     close_label=ui(
       locale,
@@ -220,8 +218,8 @@ pub fn Model::view(
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
     attrs=@html.Attrs::build()
-      .aria_labelledby(self.id_prefix + "-title")
-      .aria_describedby(self.id_prefix + "-description"),
+      .aria_labelledby("\{self.id_prefix}-title")
+      .aria_describedby("\{self.id_prefix}-description"),
     children,
   )
 }
