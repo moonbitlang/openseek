@@ -181,9 +181,7 @@ fn ViewLine::render_line(
     return false
   }
   self.is_maybe_invalid = false
-  if self.rendered_view_line.map(rendered => rendered.input)
-    is Some(rendered_input) &&
-    rendered_input == input {
+  if self.rendered_view_line is Some(rendered) && rendered.input == input {
     return false
   }
   let output = @view_layout.render_view_line2(input)
@@ -343,9 +341,8 @@ fn RenderedViewLine::get_width(
   guard self.dom_node is Some(dom_node) else { return 0.0 }
   if self.cached_width == -1.0 {
     self.cached_width = reading_target_offset_width(dom_node.element())
-    match context {
-      Some(context) => context.mark_did_dom_layout()
-      None => ()
+    if context is Some(context) {
+      context.mark_did_dom_layout()
     }
   }
   self.cached_width
@@ -353,10 +350,7 @@ fn RenderedViewLine::get_width(
 
 ///|
 fn RenderedViewLine::get_width_is_fast(self : RenderedViewLine) -> Bool {
-  if self.cached_width == -1.0 {
-    return false
-  }
-  true
+  self.cached_width != -1.0
 }
 
 ///|

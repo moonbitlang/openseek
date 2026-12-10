@@ -57,7 +57,7 @@ fn prepare_line_numbers_render(
       "line-numbers"
     }
     output.push(
-      "<div class=\"\{class_name}\" style=\"left:\{left.to_string()}px;width:\{width.to_string()}px;\">\{model_position.line_number.to_string()}</div>",
+      "<div class=\"\{class_name}\" style=\"left:\{left}px;width:\{width}px;\">\{model_position.line_number}</div>",
     )
   }
   output

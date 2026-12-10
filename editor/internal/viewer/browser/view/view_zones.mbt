@@ -620,13 +620,10 @@ fn ViewZones::height_in_pixels(
   _self : ViewZones,
   zone : @editor_browser.ViewZone,
 ) -> Double {
-  match zone.height_in_px {
-    Some(height) => height
-    None =>
-      match zone.height_in_lines {
-        Some(lines) => _self.line_height.to_double() * lines
-        None => _self.line_height.to_double()
-      }
+  match (zone.height_in_px, zone.height_in_lines) {
+    (Some(height), _) => height
+    (None, Some(lines)) => _self.line_height.to_double() * lines
+    (None, None) => _self.line_height.to_double()
   }
 }
 
@@ -644,12 +641,10 @@ fn ViewZones::safe_call_on_computed_height(
   zone : @editor_browser.ViewZone,
   height : Double,
 ) -> Unit {
-  match zone.on_computed_height {
-    Some(callback) =>
-      callback(height) catch {
-        _ => self.report_callback_error("onComputedHeight")
-      }
-    None => ()
+  if zone.on_computed_height is Some(callback) {
+    callback(height) catch {
+      _ => self.report_callback_error("onComputedHeight")
+    }
   }
 }
 
@@ -659,12 +654,10 @@ fn ViewZones::safe_call_on_dom_node_top(
   zone : @editor_browser.ViewZone,
   top : Double,
 ) -> Unit {
-  match zone.on_dom_node_top {
-    Some(callback) =>
-      callback(top) catch {
-        _ => self.report_callback_error("onDomNodeTop")
-      }
-    None => ()
+  if zone.on_dom_node_top is Some(callback) {
+    callback(top) catch {
+      _ => self.report_callback_error("onDomNodeTop")
+    }
   }
 }
 
@@ -675,12 +668,10 @@ fn ViewZones::safe_call_on_dom_node_layout(
   visible : Bool,
   top : Double,
 ) -> Unit {
-  match zone.on_dom_node_layout {
-    Some(callback) =>
-      callback(visible, top) catch {
-        _ => self.report_callback_error("onDomNodeLayout")
-      }
-    None => ()
+  if zone.on_dom_node_layout is Some(callback) {
+    callback(visible, top) catch {
+      _ => self.report_callback_error("onDomNodeLayout")
+    }
   }
 }
 
@@ -689,13 +680,11 @@ fn ViewZones::report_callback_error(
   self : ViewZones,
   callback_name : String,
 ) -> Unit {
-  match self.context {
-    Some(context) =>
-      context.log_service.error(
-        "viewer.viewZones",
-        "\{callback_name} callback failed",
-      )
-    None => ()
+  if self.context is Some(context) {
+    context.log_service.error(
+      "viewer.viewZones",
+      "\{callback_name} callback failed",
+    )
   }
 }
 
@@ -801,12 +790,12 @@ let offscreen_absolute_top : Double = -1000000.0
 
 ///|
 fn css_pixels(value : Int32) -> String {
-  "\{value.to_string()}px"
+  "\{value}px"
 }
 
 ///|
 fn css_pixels_double(value : Double) -> String {
-  "\{value.to_string()}px"
+  "\{value}px"
 }
 
 ///|

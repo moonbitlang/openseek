@@ -318,8 +318,7 @@ fn callback_coordinate_name(
   coordinate : ContentWidgetRenderedCoordinate?,
 ) -> String {
   match coordinate {
-    Some(coordinate) =>
-      "\{coordinate.top.to_string()},\{coordinate.left.to_string()}"
+    Some(coordinate) => "\{coordinate.top},\{coordinate.left}"
     None => "null"
   }
 }

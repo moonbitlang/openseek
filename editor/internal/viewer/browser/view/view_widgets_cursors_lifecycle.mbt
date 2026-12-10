@@ -166,10 +166,8 @@ fn view_cursors_render(
   context : RestrictedRenderingContext,
 ) -> Unit {
   let self = part
-  let has_selection = match context.input.view_selection {
-    Some(selection) => !selection.is_empty()
-    None => false
-  }
+  let has_selection = context.input.view_selection is Some(selection) &&
+    !selection.is_empty()
   self.render_cursor(
     has_selection~,
     editor_has_focus=context.input.editor_has_focus,

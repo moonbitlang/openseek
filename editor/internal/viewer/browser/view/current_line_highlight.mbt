@@ -222,7 +222,7 @@ fn prepare_current_line_render(
 /// (`height: 100%` in `current_line_highlight.css`).
 fn render_one(in_margin~ : Bool, exact~ : Bool, width~ : Double) -> String {
   let class_name = @view_layout.current_line_content_class(in_margin~, exact~)
-  "<div class=\"\{class_name}\" style=\"width:\{width.to_string()}px;\"></div>"
+  "<div class=\"\{class_name}\" style=\"width:\{width}px;\"></div>"
 }
 
 ///|
@@ -234,18 +234,13 @@ fn current_line_span(
   cursor_view_line : Int32,
   word_wrap : Bool,
 ) -> (Int32, Int32) {
-  if !word_wrap {
+  guard word_wrap && view_model is Some(view_model) else {
     return (cursor_view_line, cursor_view_line)
   }
-  match view_model {
-    Some(view_model) => {
-      let lines = view_model.lines()
-      @view_layout.view_line_span_of_model_line(
-        cursor_view_line,
-        lines.get_view_line_count(),
-        view_line => lines.model_line_number_of_view_line(view_line),
-      )
-    }
-    None => (cursor_view_line, cursor_view_line)
-  }
+  let lines = view_model.lines()
+  @view_layout.view_line_span_of_model_line(
+    cursor_view_line,
+    lines.get_view_line_count(),
+    view_line => lines.model_line_number_of_view_line(view_line),
+  )
 }

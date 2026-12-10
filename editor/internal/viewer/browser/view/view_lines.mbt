@@ -195,10 +195,8 @@ fn ViewLines::seed_configuration(
   self.can_use_layer_hinting = configuration.can_use_layer_hinting
   self.view_line_options = configuration.view_line_options
   self.view_line_options_ref.val = configuration.view_line_options
-  match self.last_layout {
-    Some(layout) =>
-      ignore(layout.set_is_viewport_wrapping(self.is_viewport_wrapping))
-    None => ()
+  if self.last_layout is Some(layout) {
+    ignore(layout.set_is_viewport_wrapping(self.is_viewport_wrapping))
   }
 }
 
@@ -220,12 +218,8 @@ fn ViewLines::on_configuration_changed(
   self.typical_halfwidth_character_width = configuration.typical_halfwidth_character_width
   self.is_viewport_wrapping = configuration.is_viewport_wrapping
   self.can_use_layer_hinting = configuration.can_use_layer_hinting
-  if wrapping_value_changed {
-    match self.last_layout {
-      Some(layout) =>
-        ignore(layout.set_is_viewport_wrapping(self.is_viewport_wrapping))
-      None => ()
-    }
+  if wrapping_value_changed && self.last_layout is Some(layout) {
+    ignore(layout.set_is_viewport_wrapping(self.is_viewport_wrapping))
   }
   self.on_options_maybe_changed(configuration.view_line_options) |> ignore
   if layout_info_changed {
@@ -303,7 +297,7 @@ fn ViewLines::publish_content_viewport_geometry(
     @base_browser.set_style_property(
       self.lines_content.element(),
       rendered_scroll_left_css_variable,
-      "\{scroll_left.to_string()}px",
+      "\{scroll_left}px",
     )
     self.rendered_scroll_left = Some(scroll_left)
   }
@@ -311,7 +305,7 @@ fn ViewLines::publish_content_viewport_geometry(
     @base_browser.set_style_property(
       self.lines_content.element(),
       visible_content_width_css_variable,
-      "\{visible_width.to_string()}px",
+      "\{visible_width}px",
     )
     self.visible_content_width = Some(visible_width)
   }
@@ -415,9 +409,8 @@ fn ViewLines::on_visible_scroll_changed(
 ///|
 /// `VisibleLinesCollection.onZonesChanged` (`viewLayer.ts:339-341`).
 fn ViewLines::on_visible_zones_changed(self : ViewLines) -> Bool {
-  match self.last_layout {
-    Some(layout) => ignore(layout.set_max_line_width(self.max_line_width))
-    None => ()
+  if self.last_layout is Some(layout) {
+    ignore(layout.set_max_line_width(self.max_line_width))
   }
   true
 }
@@ -692,8 +685,8 @@ fn ViewLines::get_line_number_for(
   dom_node : @rdom.Element,
 ) -> Int32 {
   for index, line in self.lines {
-    if line.get_dom_node().map(node => node.is_same_node(dom_node.as_node())) ==
-      Some(true) {
+    if line.get_dom_node() is Some(node) &&
+      node.is_same_node(dom_node.as_node()) {
       return self.window.start + index
     }
   }
@@ -886,14 +879,11 @@ fn ViewLines::update_line_widths_internal(
   } nobreak {
     (local_max_line_width, all_widths_computed)
   }
-  match self.last_layout {
-    Some(layout) =>
-      if all_widths_computed &&
-        self.window.start == 1 &&
-        self.window.end == layout.line_count() + 1 {
-        self.max_line_width = 0.0
-      }
-    None => ()
+  if self.last_layout is Some(layout) &&
+    all_widths_computed &&
+    self.window.start == 1 &&
+    self.window.end == layout.line_count() + 1 {
+    self.max_line_width = 0.0
   }
   self.ensure_max_line_width(local_max_line_width)
   all_widths_computed
@@ -907,9 +897,8 @@ fn ViewLines::ensure_max_line_width(
   let integer_line_width = line_width.ceil()
   if self.max_line_width < integer_line_width {
     self.max_line_width = integer_line_width
-    match self.last_layout {
-      Some(layout) => ignore(layout.set_max_line_width(self.max_line_width))
-      None => ()
+    if self.last_layout is Some(layout) {
+      ignore(layout.set_max_line_width(self.max_line_width))
     }
   }
 }
