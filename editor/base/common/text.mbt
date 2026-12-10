@@ -32,7 +32,7 @@ pub fn Position::Position(line_number : Int32, column : Int32) -> Position {
 ///|
 /// Whether this position equals `other`. Mirrors Monaco's `Position.equals`.
 pub fn Position::equals(self : Position, other : Position) -> Bool {
-  self.line_number == other.line_number && self.column == other.column
+  self == other
 }
 
 ///|
@@ -114,7 +114,7 @@ pub fn OffsetRange::length(self : OffsetRange) -> Int32 {
 ///|
 /// Whether this range equals `other`. Mirrors Monaco's `equals`.
 pub fn OffsetRange::equals(self : OffsetRange, other : OffsetRange) -> Bool {
-  self.start == other.start && self.end_exclusive == other.end_exclusive
+  self == other
 }
 
 ///|

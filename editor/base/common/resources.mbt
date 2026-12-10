@@ -224,16 +224,15 @@ fn ExtUri::relative_path_impl(self : ExtUri, from : Uri, to : Uri) -> String? {
   let from_path = if (self.ignore_path_casing_fn)(from) {
     // make casing of fromPath match toPath
     let len = from_path.length().min(to_path.length())
-    let i = for i = 0; i < len; {
-      if from_path[i].to_int() != to_path[i].to_int() {
+    let i = for i in 0..<len {
+      if from_path[i] != to_path[i] {
         if to_lower_js(js_slice(from_path, i, end=i + 1)) !=
           to_lower_js(js_slice(to_path, i, end=i + 1)) {
           break i
         }
       }
-      continue i + 1
     } nobreak {
-      i
+      len
     }
     js_slice(to_path, 0, end=i) + js_slice(from_path, i)
   } else {

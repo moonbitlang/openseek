@@ -52,10 +52,7 @@ fn to_posix_path(os_path : String) -> String {
 /// `getRoot('c:\files') === 'c:\'`, `getRoot('files:///files/path') ===
 /// 'files:///'`, or `getRoot('\\server\shares\path') === '\\server\shares\'`.
 fn get_root(path : String, sep? : String) -> String {
-  let sep = match sep {
-    Some(value) => value
-    None => Posix::sep()
-  }
+  let sep = sep.unwrap_or(Posix::sep())
   if path == "" {
     return ""
   }
@@ -155,20 +152,19 @@ fn is_equal_or_parent(
     return false
   }
   if ignore_case {
-    let begins_with = starts_with_ignore_case(base, parent_candidate)
-    if !begins_with {
+    if !starts_with_ignore_case(base, parent_candidate) {
       return false
     }
     if parent_candidate.length() == base.length() {
       return true // same path, different casing
     }
     let mut sep_offset = parent_candidate.length()
-    if js_slice(parent_candidate, parent_candidate.length() - 1) == separator {
+    if parent_candidate.has_suffix(separator) {
       sep_offset -= 1 // adjust the expected sep offset in case our candidate already ends in separator character
     }
     return js_slice(base, sep_offset, end=sep_offset + 1) == separator
   }
-  if js_slice(parent_candidate, parent_candidate.length() - 1) != separator {
+  if !parent_candidate.has_suffix(separator) {
     parent_candidate += separator
   }
   base.has_prefix(parent_candidate)
