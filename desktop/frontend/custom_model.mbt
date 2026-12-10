@@ -193,36 +193,10 @@ fn custom_models_settings_patch(
   custom_api_url? : String,
   custom_api_key? : String,
 ) -> @protocol.SettingsSetPayload {
-  {
-    expected_revision: None,
-    provider: None,
-    providers: custom_api_key.map(key => {
-      "custom": { api_url: custom_api_url, api_key: Some(key), },
-    }),
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: Some(models),
-  }
-}
-
-///|
-fn save_custom_models(
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  models : Array[@protocol.CustomModel],
-  connection_generation : Int32,
-  expected_revision? : Int32,
-  custom_api_url? : String,
-  custom_api_key? : String,
-) -> @cmd.Cmd {
-  push_host_settings(
-    dispatch,
-    channel,
-    custom_models_settings_patch(models, custom_api_url?, custom_api_key?),
-    connection_generation,
-    expected_revision?,
-  )
+  let providers : Map[String, @protocol.ProviderPatch]? = custom_api_key.map(key => {
+    "custom": { api_url: custom_api_url, api_key: Some(key), },
+  })
+  settings_patch(providers?, models~)
 }
 
 ///|
@@ -281,20 +255,15 @@ fn Model::update_custom_model(
           } else {
             self.setup_api_key
           },
-          bundled_api_key: match custom_api_key {
-            Some(_) => custom_api_key
-            None => self.bundled_api_key
-          },
         }
         (
-          save_custom_models(
+          self.push_focused_settings(
             dispatch,
-            self.focused,
-            models,
-            self.focused_connection_generation(),
-            expected_revision?=self.host_settings_expected_revision(),
-            custom_api_url?,
-            custom_api_key?,
+            custom_models_settings_patch(
+              models,
+              custom_api_url?,
+              custom_api_key?,
+            ),
           ),
           next,
         )
@@ -315,12 +284,9 @@ fn Model::update_custom_model(
         },
       }
       (
-        save_custom_models(
+        self.push_focused_settings(
           dispatch,
-          self.focused,
-          next_models,
-          self.focused_connection_generation(),
-          expected_revision?=self.host_settings_expected_revision(),
+          custom_models_settings_patch(next_models),
         ),
         next,
       )
