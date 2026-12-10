@@ -22,9 +22,14 @@ pub fn pick(allow_images? : Bool, @cmd.Emit[Event]) -> @cmd.Cmd
 
 pub fn picker_accept(allow_images~ : Bool) -> String
 
+pub fn read_files(FixedArray[BrowserFile], allow_images~ : Bool, @cmd.Emit[Event]) -> @cmd.Cmd
+
 // Errors
 
 // Types and methods
+#external
+pub type BrowserFile
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Document {
   name : String

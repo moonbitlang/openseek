@@ -1,4 +1,98 @@
 ///|
+priv struct PendingCloudPrompt {
+  request : Int32
+  row : @transcript_component.VisibleRow
+  previous_user : CloudUserAnchor
+  sequence : Int32
+}
+
+///|
+#derive(Eq)
+priv struct CloudUserAnchor {
+  task : String?
+  sequence : Int32?
+}
+
+///|
+fn CloudUserAnchor::same_turn(
+  self : CloudUserAnchor,
+  other : CloudUserAnchor,
+) -> Bool {
+  self == other ||
+  (self.task is Some(_) && self.task == other.task) ||
+  (self.sequence is Some(_) && self.sequence == other.sequence)
+}
+
+///|
+/// Prepending older turns can move a service-only row to another array
+/// position. History can later link its Cloud task to an engine sequence.
+fn latest_cloud_user(
+  rows : Array[@transcript_component.VisibleRow],
+  conversation : @cloud.Conversation,
+) -> CloudUserAnchor {
+  for row in rows.rev_iter() {
+    if row.item.kind is User(..) {
+      let sequence = row.item.sequence
+      let task = conversation.records
+        .rev_iter()
+        .find_first(record => {
+          guard record.kind == "user" else { return false }
+          match sequence {
+            Some(_) => record.engine_sequence == sequence
+            None => Some(record.created_at) == row.item.ts
+          }
+        })
+        .map(record => record.task_id)
+      return { task, sequence, }
+    }
+  }
+  { task: None, sequence: None, }
+}
+
+///|
+/// Keep the submitted bubble across the gap between admission and history.
+/// Its lifetime is the mounted conversation, including a fresh mount when a
+/// local draft is promoted to a real session.
+fn cloud_transcript_rows(
+  conversation : @cloud.Conversation?,
+  items : Array[@transcript.TranscriptItem],
+  pending_preview : Ref[PendingCloudPrompt?]?,
+) -> Array[@transcript_component.VisibleRow] {
+  let rows = @transcript_component.VisibleRow::history(items)
+  guard pending_preview is Some(preview) else { return rows }
+  guard conversation is Some(conversation) && conversation.notice is None else {
+    preview.val = None
+    return rows
+  }
+  let prompt = conversation.pending_prompt()
+  guard prompt is Some(_) || preview.val is Some(_) else { return rows }
+  let previous_user = latest_cloud_user(rows, conversation)
+  if prompt is Some((request, draft)) &&
+    preview.val.map_or(true, held => held.request != request) {
+    preview.val = Some({
+      request,
+      previous_user,
+      sequence: conversation.submission_sequence,
+      row: {
+        identity: "pending-cloud-\{request}",
+        item: { kind: draft.user_item(), ts: None, sequence: None, },
+        turn: None,
+        streaming: false,
+      },
+    })
+  }
+  guard preview.val is Some(held) else { return rows }
+  if !previous_user.same_turn(held.previous_user) ||
+    (prompt is None && conversation.submission_sequence <= held.sequence) {
+    if prompt is None {
+      preview.val = None
+    }
+    return rows
+  }
+  [..rows, held.row]
+}
+
+///|
 /// The conversation whose transcript the root view places on screen. It keys
 /// the transcript component's lifetime (`Val::switch_by` in `boot`): a new
 /// slot builds a fresh component whose `init` places the scroller and clears
@@ -197,7 +291,10 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
 }
 
 ///|
-fn Model::transcript_input(self : Model) -> @transcript_component.Input {
+fn Model::transcript_input(
+  self : Model,
+  preview? : Ref[PendingCloudPrompt?],
+) -> @transcript_component.Input {
   let font_size = self.display.app_font_size
     .map(size => size.base_pixels())
     .unwrap_or(AppFontSizeDefaultPixels)
@@ -221,7 +318,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       project_menu_open=false,
       project_query="",
       root=None,
-      items=@transcript_component.VisibleRow::history(items),
+      items=cloud_transcript_rows(conversation, items, preview),
       run?=conversation.bind(conversation => cloud_transcript_run(conversation)),
       streaming_response=None,
       streaming_identity="idle",
@@ -249,7 +346,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       project_menu_open=false,
       project_query="",
       root=None,
-      items=@transcript_component.VisibleRow::history(items),
+      items=cloud_transcript_rows(Some(conversation), items, preview),
       older_history=conversation.can_load_older_history(),
       loading_older_history=conversation.history_older_request is Some(_),
       run?=if self.cloud_archived() {

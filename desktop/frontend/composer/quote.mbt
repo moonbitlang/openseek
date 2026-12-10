@@ -44,12 +44,12 @@ pub fn Input::quote_target(self : Input) -> Identity? {
 /// Move to the message input and show the end of its text.
 extern "js" fn reveal_message_end(id : String) -> Unit =
   #| id => {
+  #|   if (globalThis.consoleComposerV1?.focus()) return
   #|   const input = document.getElementById(id)
   #|   if (!(input instanceof HTMLTextAreaElement)) return
   #|   input.focus({ preventScroll: true })
   #|   input.setSelectionRange(input.value.length, input.value.length)
   #|   input.scrollTop = input.scrollHeight
-  #|   if (input.closest("[data-ios-native-draft]")) input.dispatchEvent(new Event("composer-reveal-end", {bubbles: true}))
   #| }
 
 ///|

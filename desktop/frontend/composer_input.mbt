@@ -1,4 +1,37 @@
 ///|
+extern "js" fn native_composer_available() -> Bool =
+  #| () => typeof window.consoleComposerV1?.present === "function"
+
+///|
+fn Model::native_editor_presentation(
+  self : Model,
+) -> @composer.NativeEditorPresentation {
+  guard self.screen is Chat &&
+    self.navigation.phase is Active &&
+    !self.sidebar_open() &&
+    !self.file_panel_visible() &&
+    !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
+    self.quote_screen() is Some(_) else {
+    return Hidden
+  }
+  let sending = match self.selected_conversation {
+    Some(CloudSelection(session~, ..))
+    | Some(CloudDraftSelection(id=session, ..)) =>
+      self.cloud.conversations
+      .get(session)
+      .map_or(false, conversation => {
+        conversation.notice is None &&
+        (
+          conversation.sending ||
+          conversation.outgoing is Some({ input: Prompt(..), .. })
+        )
+      })
+    _ => false
+  }
+  Editing(sending~)
+}
+
+///|
 /// One stable composer slot shared by both conversation providers.
 fn Model::connection_banner(self : Model) -> @composer.ContextComponent {
   @composer.ConnectionBanner(

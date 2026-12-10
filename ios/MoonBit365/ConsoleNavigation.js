@@ -311,7 +311,7 @@
         sidebarChanged = false;
         if (ready) {
             hadChat = !!compactContent;
-            hadEditor = !!compactContent?.querySelector('main > .composer textarea#task');
+            hadEditor = !!compactContent?.querySelector('[data-native-draft]');
         }
         const unavailable = ready && page.hasAttribute('data-route-unavailable');
         // Two pending routes can have the same presentation but different retry destinations.
@@ -365,8 +365,7 @@
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster',
-            'data-draft-owner', 'data-draft-value', 'data-draft-history', 'data-draft-prediction', 'data-ios-sending', 'placeholder', 'readonly']
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
     render();

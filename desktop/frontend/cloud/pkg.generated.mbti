@@ -205,6 +205,7 @@ pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @c
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
 pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
+pub fn Conversation::pending_prompt(Self) -> (Int32, @composer.Draft)?
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
@@ -453,6 +454,7 @@ pub struct StreamLease {
 #derive(Eq)
 pub struct Submission {
   content : @openseek_protocol.Content
+  preview : @composer.Draft
   known_tasks : Array[String]
   result_id : String?
 }

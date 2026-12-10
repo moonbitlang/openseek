@@ -53,6 +53,42 @@ fn[T] Menu::length(self : Menu[T]) -> Int32 {
 }
 
 ///|
+test "native edits follow the active entry across unrelated archives and reject a retired entry" {
+  let original = Input::fixture("我的草稿")
+  let model = Model(original)
+  let other = @interop.Cloud(account="a", session="other")
+  let unrelated = {
+    ..original,
+    identity: { ..original.identity, archive_generation: 1, },
+    entry_changes: [Retire(other)],
+  }
+  let edit = NativeControl(
+    original.identity,
+    goal=false,
+    TextChanged("选词完成"),
+  )
+  let (model, _) = model.update(
+    unrelated,
+    edit,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_eq(model.active(unrelated).draft.task, "选词完成")
+  let reopened = {
+    ..unrelated,
+    identity: { ..original.identity, archive_generation: 2, },
+    entry_changes: [Retire(other), Retire(original.identity.owner)],
+  }
+  let (model, _) = model.update(
+    reopened,
+    edit,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_eq(model.active(reopened).draft.task, original.draft.task)
+}
+
+///|
 test "a running draft keeps Stop beside Steer" {
   let base = Input::fixture("steer while running")
   let input = {
@@ -67,10 +103,55 @@ test "a running draft keeps Stop beside Steer" {
       ),
     },
   }
-  let actions = Model(input)
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)
-  assert_eq(actions.map(action => action.id), ["stop", "send"])
+  let actions = Model(input).active(input).action_buttons(input)
+  assert_eq(actions.map(action => action.dom_id()), ["stop", "send"])
+}
+
+///|
+test "a delayed Stop button cannot cancel the newly selected conversation" {
+  let first = Input::fixture("original")
+  let next = {
+    ..first,
+    identity: {
+      ..first.identity,
+      owner: @interop.Cloud(account="a", session="next"),
+    },
+    presentation: {
+      ..first.presentation,
+      primary_action: Running(
+        steer_available=true,
+        can_stop=true,
+        submit=Steer,
+        queue_available=true,
+      ),
+    },
+  }
+  let actions : Array[Action] = []
+  let capture = @cmd.Emit(action => {
+    actions.push(action)
+    @cmd.none
+  })
+  let model = Model(next)
+  ignore(
+    model.update(
+      next,
+      ActionPressed(first.identity, StopRun),
+      Msg::test_emit(),
+      capture,
+    ),
+  )
+  assert_true(actions.is_empty())
+  ignore(
+    model.update(
+      next,
+      ActionPressed(next.identity, StopRun),
+      Msg::test_emit(),
+      capture,
+    ),
+  )
+  assert_true(
+    actions is [StopRequested(identity~)] && identity == next.identity,
+  )
 }
 
 ///|
@@ -83,8 +164,8 @@ test "a run that cannot take a follow-up yet keeps the submit action in Send's p
     }
     Model(input)
     .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)
-    .map(button => (button.id, button.disabled))
+    .action_buttons(input)
+    .map(button => (button.dom_id(), button.disabled))
   }
   assert_eq(buttons(Send(available=false)), [("send", true)])
   // Stop is added before the submit action; it never takes the place a press
@@ -536,9 +617,7 @@ test "follow-up choice is per draft and resets after submission or turn completi
     Action::test_emit(),
   )
   assert_eq(queued.active(input).submission_choice(input), Some(QueueNext))
-  let actions = queued
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)
+  let actions = queued.active(input).action_buttons(input)
   assert_eq(actions[1].title, "Queue for the next turn")
   // An unrelated render or a rejected local submission keeps the choice.
   let (sending, _) = queued.update(
@@ -607,10 +686,7 @@ test "queue default can be overridden but queue editing and steer-only hosts can
   }
   let entry = steering.active(editing)
   assert_eq(entry.submission_choice(editing), None)
-  assert_eq(
-    entry.action_buttons(Msg::test_emit(), Action::test_emit(), editing)[1].title,
-    "Save queued message",
-  )
+  assert_eq(entry.action_buttons(editing)[1].title, "Save queued message")
   let steer_only = {
     ..input,
     presentation: {
@@ -751,11 +827,7 @@ test "image-only drafts submit and preserve pictures until acknowledged" {
     once.active(base).pending_submission is Some(PromptSubmission(_, ..)),
   )
   assert_true(once.active(base).holds_draft())
-  assert_false(
-    once
-    .active(base)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[0].disabled,
-  )
+  assert_false(once.active(base).action_buttons(input)[0].disabled)
   assert_eq(once.active(base).draft.images, input.draft.images)
   let acknowledged = { ..base, submission_sequence: 1, }
   assert_true(once.active(acknowledged).draft.images.is_empty())

@@ -1,4 +1,4 @@
-// Loaded in the isolated console world alongside the native composer bridge.
+// Layout and modal presentation for the hosted console, in WebKit's isolated world.
 function consoleViewportFits() {
     // WebKit can still report scale > 1 after dismissing skill search even
     // when the full layout fits. Match native controls to the visible width.
@@ -144,11 +144,9 @@ function installHostedGlass(bridge) {
 function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity) {
     const root = document.documentElement;
     const hostedGlass = mobile.hostedGlass ? installHostedGlass(bridge) : null;
-    installOutgoingPreview();
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
     let lastPanel, panelMode, panelFrame, panelMessage;
-    const updateComposer = mobile.nativeComposer ? installConsoleComposer(bridge, scheduleUpdate) : null;
 
     // Only represent recognized settings forms. Retain the live elements for
     // actions so an item which disappears or becomes disabled cannot be invoked.
@@ -288,7 +286,6 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         return true;
     };
     return () => {
-        updateComposer?.();
         hostedGlass?.();
         actions.clear();
         const dialog = skillsDialog();
@@ -316,104 +313,4 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         });
         else bridge.postMessage(message);
     };
-}
-
-// A Cloud draft stays in the hosted composer until admission. Project the
-// locked submission into the transcript without writing to the editor or
-// sending a second request. The hosted transcript owns the final bubble.
-function installOutgoingPreview() {
-    const sendLabels = ['Send', '发送', '傳送', 'Enviar', '送信'];
-    function lastUser(stream) {
-        const rows = stream.querySelectorAll(':scope > .msg.user');
-        return rows.item(rows.length - 1);
-    }
-    let pending;
-    const observer = new MutationObserver(update);
-
-    function clear() {
-        observer.disconnect();
-        if (!pending) return;
-        clearTimeout(pending.unlockCheck);
-        pending.stream.removeAttribute('data-ios-outgoing');
-        pending.card.removeAttribute('data-ios-sending');
-        pending = null;
-    }
-
-    function update() {
-        if (!pending) return;
-        const transcript = document.querySelector('main > #transcript[data-transcript-session]');
-        const stream = transcript?.querySelector('#stream');
-        const card = document.querySelector('main > .composer .composer-inner');
-        const editor = card?.querySelector('#task');
-        if (!stream || !editor) return clear();
-        const session = transcript.dataset.transcriptSession;
-        const send = card.querySelector('#send');
-        if (session !== pending.session) {
-            // The first send promotes the local draft to a real Cloud session.
-            if (!pending.session.startsWith('draft:') || location.pathname !== '/cloud/session/' + session ||
-                editor.value !== pending.text || !send?.disabled) return clear();
-            pending.session = session;
-        }
-        const last = lastUser(stream);
-        if (last && (last.id || last) !== pending.previous) {
-            if (pending.stream.hasAttribute('data-ios-outgoing')) last.setAttribute('data-ios-admitted', '');
-            return clear();
-        }
-        // The run may start and clear the draft before its history arrives.
-        // Keep the bubble through that gap. A refusal re-enables the draft.
-        if (card.querySelector('#stop') && !editor.value) pending.admitted = true;
-        if (send?.disabled || pending.admitted) pending.locked = true;
-        else if (pending.locked || !send || editor.value !== pending.text) return clear();
-        if (document.querySelector('main .notice.error')) return clear();
-        if (pending.stream !== stream) pending.stream.removeAttribute('data-ios-outgoing');
-        if (pending.card !== card) pending.card.removeAttribute('data-ios-sending');
-        pending.stream = stream;
-        pending.card = card;
-        if (!stream.hasAttribute('data-ios-outgoing')) {
-            stream.dataset.iosOutgoing = pending.label;
-            if (document.activeElement === editor) editor.blur();
-            transcript.scrollTop = transcript.scrollHeight;
-        }
-        card.toggleAttribute('data-ios-sending', !pending.admitted && editor.value === pending.text);
-    }
-
-    function submitted(card, event) {
-        if (!card || card.querySelector('#stop, .shell-mode, .completion-menu')) return;
-        const send = card.querySelector('#send:enabled');
-        const editor = card.querySelector('#task:enabled');
-        const transcript = document.querySelector('main > #transcript[data-transcript-session]');
-        const stream = transcript?.querySelector('#stream');
-        if (!editor || !stream || !sendLabels.includes(send?.title) || /^\s*\/feedback(?:\s|$)/i.test(editor.value)) return;
-        const files = Array.from(card.querySelectorAll('.mention-label, .composer-image img'),
-            node => node.alt || node.textContent.trim()).filter(Boolean);
-        const label = [...files, editor.value].filter(Boolean).join('\n');
-        if (!label.trim()) return;
-        if (pending && pending.session === transcript.dataset.transcriptSession && pending.label === label) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            return;
-        }
-        clear();
-        const last = lastUser(stream);
-        pending = {stream, card, session: transcript.dataset.transcriptSession, previous: last?.id || last,
-            text: editor.value, label, locked: false};
-        // The hosted renderer schedules its disabled state after the input
-        // event. Withdraw an unhandled gesture; an actual send has no timeout.
-        pending.unlockCheck = setTimeout(() => { if (!pending?.locked) clear(); }, 1000);
-        observer.observe(document.getElementById('app'), {subtree: true, childList: true,
-            attributes: true, attributeFilter: ['disabled', 'data-transcript-session']});
-        // Let the hosted handler accept the action first, including Enter/IME.
-        requestAnimationFrame(update);
-    }
-    document.addEventListener('click', event => {
-        if (event.target.closest?.('aside button, aside a')) clear();
-        const send = event.target.closest?.('.composer-actions #send:enabled');
-        if (send) submitted(send.closest('.composer-inner'), event);
-    }, true);
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&
-            event.target.matches?.('.composer-inner #task')) submitted(event.target.closest('.composer-inner'), event);
-    }, true);
-    window.addEventListener('popstate', clear);
-    window.addEventListener('pagehide', clear);
 }

@@ -1,29 +1,27 @@
 ///|
-/// The primary action at the right edge of a conversation composer. The caller
-/// decides whether the action sends, steers, or stops; this package
-/// owns the button DOM so those states retain identical geometry.
-priv struct ActionButton {
-  id : String
-  class_name : String
-  title : String
-  disabled : Bool
-  command : @cmd.Cmd
-  content : @html.Html
+fn ActionButton::dom_id(self : ActionButton) -> String {
+  match self.intent {
+    StopRun => "stop"
+    SetGoal => "goal-set"
+    _ => "send"
+  }
 }
 
 ///|
-fn ActionButton::render(
-  locale~ : @i18n.Locale = English,
-  self : ActionButton,
-) -> @html.Html {
-  ignore(locale)
+fn ActionButton::render(self : ActionButton, on_click : @cmd.Cmd) -> @html.Html {
+  let glyph = match self.intent {
+    StopRun => @icons.icon_stop_circle
+    SetGoal => @icons.icon_target
+    SaveQueuedInput => @icons.icon_save
+    _ => @icons.icon_newline
+  }
   @ui.icon_button(
     self.title,
-    self.content,
-    id=self.id,
-    class=self.class_name,
+    @icons.icon(glyph),
+    id=self.dom_id(),
+    class=if self.intent is StopRun { "stop-button" } else { "send-button" },
     disabled=self.disabled,
-    on_click=self.command,
+    on_click~,
   )
 }
 
@@ -861,37 +859,26 @@ fn MentionChip::render(
 /// The settings that shape the next turn sit in a toolbar below the card,
 /// split into a leading and a trailing group.
 priv struct View {
-  images : @cmd.Emit[@image_input.Event]?
-  allow_images : Bool
+  editor : EditorControls
   before_inner : Map[String, @html.Html]
   mentions : Array[@html.Html]
-  value : String
-  owner : String
-  goal_mode : Bool
-  // The draft is a `!` shell command: the input wears the shell-mode chip
-  // and monospace text.
-  shell : Bool
-  placeholder : String
-  disabled : Bool
-  input : @cmd.Emit[String]
-  keyboard : KeyboardActions
   // The position caption shown while a recalled prompt is in the draft.
   history : String?
   // The permanent attachment slot at the start of the card's row.
   attach : @html.Html
   leading : Array[@html.Html]
   trailing : Array[@html.Html]
-  actions : Array[ActionButton]
   followup_menu : @html.Html?
   overlay : @html.Html?
 }
 
 ///|
-extern "js" fn has_native_composer() -> Bool =
-  #|() => globalThis.document?.documentElement.hasAttribute("data-ios-composer-host") === true
-
-///|
-fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
+fn View::render(
+  locale~ : @i18n.Locale = English,
+  self : View,
+  emit : @cmd.Emit[Msg],
+  native~ : Bool = false,
+) -> @html.Html {
   ignore(locale)
   // Key the actions by id. Rabbita diffs array children by position, so Stop
   // appearing ahead of Send would otherwise patch the Send button in place:
@@ -908,66 +895,57 @@ fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
       ),
     ),
   ])
-  for action in self.actions {
-    actions[action.id] = action.render(locale~)
+  if !native {
+    for action in self.editor.actions {
+      actions[action.dom_id()] = action.render(
+        emit(ActionPressed(self.editor.identity, action.intent)),
+      )
+    }
   }
   // The surrounding card owns the visible focus frame.
-  let input_attrs = self.keyboard.attrs().data_set("focus-target", "")
-  let input_attrs = if !self.goal_mode && self.value.is_empty() {
-    input_attrs.data_set("empty-message-owner", self.owner)
-  } else {
-    input_attrs
-  }
-  // The mounted textarea can be reused for another conversation or its goal.
-  // Publish its owner and rendered value together. A DOM value property write
-  // alone (e.g. accepting a completion) does not notify a MutationObserver.
-  let input_attrs = if has_native_composer() {
-    let kind = if self.goal_mode { "goal:" } else { "message:" }
-    input_attrs
-    .data_set("draft-owner", kind + self.owner)
-    .data_set("draft-value", self.value)
-    .data_set(
-      "attachment-accept",
-      @image_input.picker_accept(allow_images=self.allow_images),
-    )
-    .data_set(
-      "attachment-byte-limit",
-      @image_input.MaxDocumentBytes.max(@protocol.MaxImageBytes).to_string(),
-    )
-    .data_set("draft-history", (self.keyboard.history is Some(_)).to_string())
-    .data_set(
-      "draft-prediction",
-      (self.keyboard.prediction is Some(_)).to_string(),
+  let input_attrs = self.editor.key_attrs(emit).data_set("focus-target", "")
+  let input_attrs = if !self.editor.goal_mode && self.editor.value.is_empty() {
+    input_attrs.data_set(
+      "empty-message-owner",
+      self.editor.identity.message_owner_key(),
     )
   } else {
     input_attrs
   }
   let inner : Array[@html.Html] = [
-    self.attach,
+    if native {
+      @html.nothing
+    } else {
+      self.attach
+    },
     // Keep the input wrapper and its two children permanently mounted. Rabbita
     // diffs array children by position, so chips appearing must not replace
     // the focus-holding textarea subtree.
     @html.div(
-      class=if self.shell {
+      class=if self.editor.shell {
         "composer-input shell-mode"
       } else {
         "composer-input"
       },
       [
         @html.div(class="mention-tray", self.mentions),
-        @html.textarea(
-          class="field-surface",
-          id=MessageInputId,
-          value=self.value,
-          placeholder=self.placeholder,
-          disabled=self.disabled,
-          on_input=self.input,
-          attrs=input_attrs,
-          "",
-        ),
+        if native {
+          @html.nothing
+        } else {
+          @html.textarea(
+            class="field-surface",
+            id=MessageInputId,
+            value=self.editor.value,
+            placeholder=self.editor.placeholder,
+            disabled=self.editor.disabled,
+            on_input=emit.map(value => TextChanged(value)),
+            attrs=input_attrs,
+            "",
+          )
+        },
         // Appended after the textarea, so the chip coming and going never
         // shifts the focus-holding textarea's position.
-        ..if self.shell {
+        ..if self.editor.shell {
           [
             @html.span(
               class="composer-mode-chip",
@@ -996,13 +974,15 @@ fn View::render(locale~ : @i18n.Locale = English, self : View) -> @html.Html {
   // appear or disappear. This prevents their count from changing the inner
   // card's index and destroying textarea focus.
   let attrs = @html.Attrs::build().data_set("focus-owner", "")
-  let attrs = if self.images is Some(emit) {
+  let attrs = if native { attrs.data_set("native-draft", "") } else { attrs }
+  let attrs = if self.editor.can_attach {
+    let emit = self.editor.image_events(emit)
     attrs
     .on_paste(event => {
-      @image_input.pasted(allow_images=self.allow_images, event, emit)
+      @image_input.pasted(allow_images=self.editor.allow_images, event, emit)
     })
     .on_drop(event => {
-      @image_input.dropped(allow_images=self.allow_images, event, emit)
+      @image_input.dropped(allow_images=self.editor.allow_images, event, emit)
     })
     .on_dragover(event => @image_input.dragged(event))
   } else {
@@ -1104,79 +1084,28 @@ fn CompletionView::render(
 }
 
 ///|
-/// Caller-owned commands for a composer's keyboard behavior.
-/// When the menu is open it captures navigation and acceptance; otherwise
-/// Enter follows the ordinary submit rule below.
-priv struct KeyboardActions {
-  menu_open : Bool
-  prediction : @cmd.Cmd?
-  navigate : (Int32) -> @cmd.Cmd
-  // Present while the arrow keys may recall an earlier prompt.
-  history : ((Int32) -> @cmd.Cmd)?
-  complete : @cmd.Cmd
-  accept : @cmd.Cmd
-  dismiss : @cmd.Cmd
-  submit : @cmd.Cmd
-  cancel : @cmd.Cmd?
-}
-
-///|
-fn KeyboardActions::attrs(self : KeyboardActions) -> @html.Attrs {
+fn EditorControls::key_attrs(
+  self : EditorControls,
+  emit : @cmd.Emit[Msg],
+) -> @html.Attrs {
   @html.Attrs::build().on_keydown(event => {
-    if self.menu_open {
-      match event.key() {
-        "ArrowDown" => {
-          event.prevent_default()
-          (self.navigate)(1)
-        }
-        "ArrowUp" => {
-          event.prevent_default()
-          (self.navigate)(-1)
-        }
-        "Tab" => {
-          event.prevent_default()
-          self.complete
-        }
-        "Enter" =>
-          if is_submit_shortcut(event) {
-            event.prevent_default()
-            self.accept
-          } else {
-            @cmd.none
-          }
-        "Escape" => {
-          event.prevent_default()
-          self.dismiss
-        }
-        _ => @cmd.none
+    let key = event.key()
+    match
+      self.key_message(
+        key,
+        plain=!(event.shift_key() ||
+          event.alt_key() ||
+          event.ctrl_key() ||
+          event.meta_key() ||
+          event.is_composing()),
+        submit=is_submit_shortcut(event),
+        at_edge=() => caret_at_edge(MessageInputId, up=key == "ArrowUp"),
+      ) {
+      Some(msg) => {
+        event.prevent_default()
+        emit(msg)
       }
-    } else if event.key() == "Tab" &&
-      !(event.shift_key() ||
-      event.alt_key() ||
-      event.ctrl_key() ||
-      event.meta_key() ||
-      event.is_composing()) &&
-      self.prediction is Some(accept) {
-      event.prevent_default()
-      accept
-    } else if event.key() == "Escape" && self.cancel is Some(cancel) {
-      event.prevent_default()
-      cancel
-    } else if self.history is Some(recall) &&
-      (event.key() == "ArrowUp" || event.key() == "ArrowDown") &&
-      !(event.shift_key() ||
-      event.alt_key() ||
-      event.ctrl_key() ||
-      event.meta_key() ||
-      event.is_composing()) &&
-      caret_at_edge(MessageInputId, up=event.key() == "ArrowUp") {
-      event.prevent_default()
-      recall(if event.key() == "ArrowUp" { -1 } else { 1 })
-    } else if is_submit_shortcut(event) {
-      event.prevent_default()
-      self.submit
-    } else {
-      @cmd.none
+      None => @cmd.none
     }
   })
 }

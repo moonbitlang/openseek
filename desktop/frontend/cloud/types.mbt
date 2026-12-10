@@ -51,6 +51,8 @@ pub(all) struct Event {
 #derive(Eq)
 pub struct Submission {
   content : @wire.Content
+  // The submitted draft as seen by its author while files and history arrive.
+  preview : @composer.Draft
   known_tasks : Array[String]
   result_id : String?
 }
