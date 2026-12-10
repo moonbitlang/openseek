@@ -98,7 +98,10 @@ test('first send promotes an OpenSeek draft in place without adding a history en
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape'); await expect(dialog(page)).not.toBeVisible();
   await expect(page.locator('#task')).toHaveValue('Promote this draft');
-  await page.locator('#send').click(); await expect(page).toHaveURL(new RegExp(path('chat/session/') + '[^/]+$'));
+  await page.locator('#send').click();
+  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.session).toBeTruthy();
+  const sentSession = app.requests.find(r => r.method === 'agent.start').params.session;
+  await expect(page).toHaveURL(new RegExp(path('chat/session/' + sentSession) + '$'));
   expect(await page.evaluate(() => history.length)).toBe(entries);
 });
 

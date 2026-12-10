@@ -451,12 +451,14 @@ test "background conversation start in the same workspace does not promote visib
 }
 
 ///|
-test "rejected first prompt folds into the workspace's newer draft instead of stranding" {
+test "rejected first prompt keeps its own session, worktree binding, and sidebar row" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_project()
   let starting = {
     ..test_conversation(),
+    checkout_location: Worktree(project=workspace, name="wt-1"),
     run: Starting(submission_id="sub-1"),
+    composer_draft_present: true,
     pending_prompt: Some({
       submission_id: "sub-1",
       draft: "First prompt",
@@ -472,7 +474,15 @@ test "rejected first prompt folds into the workspace's newer draft instead of st
   let model = {
     ..test_model(),
     conversations: [starting, newer],
-    active_session: newer.session_id,
+    active_session: starting.session_id,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: Session(starting.session_id),
+      }),
+      phase: Active,
+    },
   }
   let (_, rejected) = model.reject_start(
     dispatch,
@@ -481,13 +491,229 @@ test "rejected first prompt folds into the workspace's newer draft instead of st
     "sub-1",
     "host refused start",
   )
-  assert_true(rejected.find_conversation(Local, starting.session_id) is None)
-  guard rejected.workspace_draft(Local, workspace) is Some(single) else {
-    fail("expected single workspace draft")
+  guard rejected.find_conversation(Local, starting.session_id) is Some(kept) else {
+    fail("expected rejected session to remain intact")
   }
-  assert_eq(single.session_id, newer.session_id)
-  assert_eq(single.task, "First prompt\n\nSecond draft")
-  assert_true(single.composer_draft_present)
+  assert_true(kept.has_begun())
+  assert_eq(kept.worktree_name(), Some("wt-1"))
+  assert_eq(kept.task, "First prompt")
+  assert_true(kept.composer_draft_present)
+  // The newer workspace draft stays distinct and is the only draft returned.
+  guard rejected.workspace_draft(Local, workspace) is Some(draft) else {
+    fail("expected newer workspace draft")
+  }
+  assert_eq(draft.session_id, newer.session_id)
+  assert_eq(draft.task, "Second draft")
+  // The rejected session remains reachable in the sidebar and keeps its Session URL.
+  let rows : Array[(RowStamp, @conversation.Input)] = []
+  rejected.push_group_component_inputs(
+    rows,
+    rejected.dev(),
+    workspace,
+    listed=_ => false,
+    archived=_ => false,
+  )
+  assert_true(rows.any(row => row.1.id().conversation() == starting.session_id))
+  assert_false(rows.any(row => row.1.id().conversation() == newer.session_id))
+  assert_true(
+    rejected.navigation_location()
+    is Some({ target: Session("desktop-test"), .. }),
+  )
+}
+
+///|
+test "StartUndelivered session is never reused as the workspace draft" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let starting = {
+    ..test_conversation(),
+    run: Starting(submission_id="sub-1"),
+    pending_prompt: Some({
+      submission_id: "sub-1",
+      draft: "Uncertain prompt",
+      mentions: [],
+      images: [],
+    }),
+  }
+  let base = test_model().replace_conversation(starting)
+  let (_, uncertain) = update_dev(
+    dispatch,
+    StartUndelivered(
+      session=starting.session_id,
+      submission_id="sub-1",
+      message="lost reply",
+    ),
+    base,
+  )
+  assert_true(uncertain.workspace_draft(Local, workspace) is None)
+  let (_, requested) = update(dispatch, NewChat, uncertain)
+  assert_true(requested.navigation.new_chat_requested)
+}
+
+///|
+test "NewChatIn clears a failed stored-session load covering the active draft" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let draft = {
+    ..test_conversation(),
+    task: "Unsent work",
+    composer_draft_present: true,
+  }
+  let failed_load = {
+    ..test_model().replace_conversation(draft),
+    active_session: draft.session_id,
+    selected_conversation: Some(
+      HostSelection({
+        channel: Local,
+        session: "stored-missing",
+        workspace,
+        record: LiveRecord,
+      }),
+    ),
+    loading_conversation: None,
+    conversation_load_failure: Some({
+      target: {
+        channel: Local,
+        session: "stored-missing",
+        workspace,
+        record: LiveRecord,
+      },
+      message: "load failed",
+    }),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: Session("stored-missing"),
+      }),
+      phase: Active,
+    },
+  }
+  let (_, recovered) = update(
+    dispatch,
+    NewChatIn(Local, Some(workspace)),
+    failed_load,
+  )
+  assert_true(recovered.conversation_load_failure is None)
+  assert_eq(recovered.active_session, draft.session_id)
+  assert_true(
+    recovered.conversation_selection().map(s => s.session) ==
+    Some(draft.session_id),
+  )
+}
+
+///|
+test "finished shell command keeps its conversation in the sidebar when output is held" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let base = test_model()
+  let (_, submitted) = submit_shell_command(
+    dispatch,
+    base,
+    base.active(),
+    "moon test",
+  )
+  let shell_id = submitted.active().shell_commands[0].id
+  let (_, finished) = shell_command_finished(
+    dispatch,
+    submitted,
+    shell_id,
+    Some(0),
+    "ok",
+    false,
+  )
+  assert_true(finished.active().has_begun())
+  assert_true(finished.workspace_draft(Local, workspace) is None)
+  let rows : Array[(RowStamp, @conversation.Input)] = []
+  finished.push_group_component_inputs(
+    rows,
+    finished.dev(),
+    workspace,
+    listed=_ => false,
+    archived=_ => false,
+  )
+  assert_true(rows.any(row => row.1.id().conversation() == "desktop-test"))
+}
+
+///|
+test "pending feedback retains an otherwise empty draft until settled" {
+  let dispatch = test_dispatch()
+  let base = test_model()
+  let identity : @composer.Identity = {
+    owner: @interop.Host({ channel: Local, session: base.active_session, }),
+    archive_generation: 0,
+  }
+  let (_, submitted) = base.submit_feedback(dispatch, identity, "req-1", "help")
+  assert_true(submitted.active().worth_keeping())
+  let (_, failed) = update(
+    dispatch,
+    ComposerCommandResult(
+      @composer.FeedbackSettled(
+        identity,
+        "req-1",
+        Err(Diagnostic("network error")),
+      ),
+    ),
+    submitted,
+  )
+  assert_true(failed.active().pending_feedback is None)
+  assert_true(failed.active().composer_draft_present)
+  assert_true(failed.active().worth_keeping())
+  let (_, succeeded) = update(
+    dispatch,
+    ComposerCommandResult(@composer.FeedbackSettled(identity, "req-1", Ok(()))),
+    submitted,
+  )
+  assert_true(succeeded.active().pending_feedback is None)
+  assert_false(succeeded.active().worth_keeping())
+}
+
+///|
+test "relay device disappearing and returning re-resolves secondary workspace draft" {
+  let dispatch = test_dispatch()
+  let channel : @interop.ChannelId = Remote("d_on")
+  let proj_a = channel.test_resource("/project-a")
+  let proj_b = channel.test_resource("/project-b")
+  let online = {
+    ..console_test_model(),
+    devices: [
+      {
+        ..empty_device_state(channel).with_workspaces([proj_a, proj_b]),
+        bridge: Connected,
+        project_catalog: Some(Ok(())),
+        active_project: Some(proj_b),
+      },
+    ],
+    focused: channel,
+    conversations: [empty_conversation(channel, "draft-b", proj_b)],
+    active_session: "draft-b",
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("d_on"), target: ChatDraft(proj_b.path), }),
+      phase: Active,
+    },
+  }
+  // Device disappears from roster: conversations drop and route enters Waiting.
+  let (_, dropped) = apply_roster(dispatch, online, [])
+  assert_true(dropped.navigation.phase is Waiting)
+  assert_true(
+    dropped.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == proj_b.path,
+  )
+  // Device returns and an early startup rotation fires before catalog loads.
+  let (_, returned) = apply_roster(dispatch, dropped, [
+    { id: "d_on", name: "Host", hostname: Some("host"), online: true, },
+  ])
+  let (_, after_rotation) = update(
+    dispatch,
+    SessionRotated({ channel, session: "early-startup", }),
+    returned,
+  )
+  assert_true(
+    after_rotation.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == proj_b.path,
+  )
+  assert_true(after_rotation.navigation.phase is Waiting)
 }
 
 ///|

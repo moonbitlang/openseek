@@ -1827,9 +1827,30 @@ fn update_msg(
     ArtifactFollowupDismissed =>
       (@cmd.none, { ..model, artifact_followup: None, })
     // Delivered to the component by boot, alongside the other component inputs.
-    ComposerReply(_)
-    | ComposerCommandResult(_)
-    | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
+    ComposerCommandResult(result) =>
+      match result {
+        @composer.FeedbackSettled(identity, request, outcome) =>
+          match identity.owner {
+            Host(key) =>
+              match model.find_conversation(key.channel, key.session) {
+                Some(conv) if conv.pending_feedback == Some(request) =>
+                  (
+                    @cmd.none,
+                    model.replace_conversation({
+                      ..conv,
+                      pending_feedback: None,
+                      composer_draft_present: conv.composer_draft_present ||
+                      outcome is Err(_),
+                    }),
+                  )
+                _ => (@cmd.none, model)
+              }
+            Cloud(..) => (@cmd.none, model)
+          }
+        _ => (@cmd.none, model)
+      }
+    ComposerReply(_) | TranscriptArtifactContextRequested(_, ..) =>
+      (@cmd.none, model)
     SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
       finish_semantic_materialization(
         dispatch, model, owner, submission_id, artifact,
@@ -2925,6 +2946,9 @@ fn update_msg(
           model.focused == channel &&
           model.active_session == draft.session_id &&
           model.loading_conversation is None &&
+          model.conversation_load_failure is None &&
+          model.conversation_selection().map(selection => selection.session) ==
+          Some(draft.session_id) &&
           model.navigation.phase is Active
         if already_active {
           return (@cmd.none, model)
@@ -4537,51 +4561,6 @@ fn update_msg(
 }
 
 ///|
-/// Place `next` back into `conversations`. If a rejected first submission or
-/// `!` command reverted `next` to an unsent draft while another draft already
-/// owns the same workspace, fold the recovered content into that single
-/// workspace draft and drop the orphaned duplicate so nothing is stranded.
-fn Model::reconcile_reverted_draft(self : Model, next : Conversation) -> Model {
-  guard self.conversation_is_new_chat(next) &&
-    self.workspace_draft(next.device, next.project()) is Some(existing) &&
-    existing.session_id != next.session_id else {
-    return self.replace_conversation(next)
-  }
-  let merged = existing.restore_submission(
-    next.task,
-    next.mentions,
-    next.images,
-  )
-  let merged = {
-    ..merged,
-    composer_draft_present: existing.composer_draft_present ||
-    next.composer_draft_present ||
-    !next.task.is_blank() ||
-    !next.mentions.is_empty() ||
-    !next.images.is_empty(),
-  }
-  let conversations = self.conversations
-    .filter(item => {
-      !(item.device == next.device && item.session_id == next.session_id)
-    })
-    .map(item => {
-      if item.device == next.device && item.session_id == existing.session_id {
-        merged
-      } else {
-        item
-      }
-    })
-  let base = { ..self, conversations, }
-  if self.focused == next.device &&
-    self.active_session == next.session_id &&
-    !self.cloud_selected() {
-    base.activate(next.device, existing.session_id, existing.project())
-  } else {
-    base
-  }
-}
-
-///|
 /// Settle one definitively refused initial prompt: restore its draft and
 /// placement state, and report the refusal. Nothing durable will ever carry
 /// it — the prompt was refused before anything was written — so it is a toast
@@ -4606,7 +4585,7 @@ fn Model::reject_start(
     rejected
   }
   let (notice, updated) = self
-    .reconcile_reverted_draft(next)
+    .replace_conversation(next)
     .notify_error(dispatch, message)
   if updated.device_state(channel) is Some(dev) {
     // A checkout deleted outside the app cannot publish a registry

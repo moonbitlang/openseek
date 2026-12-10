@@ -538,6 +538,13 @@ fn apply_roster(
     (@cmd.none, reconciled)
   }
   commands.push(focus_cmd)
+  let reconciled = if refocused &&
+    !focus_held &&
+    reconciled.navigation.location is Some({ target: ChatDraft(_), .. }) {
+    { ..reconciled, navigation: { ..reconciled.navigation, phase: Waiting, }, }
+  } else {
+    reconciled
+  }
   let reconciled = if model.cloud_identity() is Some(_) ||
     model.cloud_draft_identity() is Some(_) {
     { ..reconciled, selected_conversation: model.selected_conversation, }

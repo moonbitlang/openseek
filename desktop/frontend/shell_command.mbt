@@ -43,6 +43,7 @@ fn submit_shell_command(
     mentions: [],
     composer_draft_present: false,
     shell_commands: [..conv.shell_commands, { id, command, }],
+    shell_started: true,
   })
   match conv.goal_creates_worktree() {
     Some(workspace) =>
@@ -155,7 +156,7 @@ fn shell_not_started(
   }
   let restore = conv.task.is_blank() && !conv.composer_draft_present
   model
-  .reconcile_reverted_draft({
+  .replace_conversation({
     ..conv,
     shell_commands: conv.shell_commands.filter(other => other.id != id),
     task: if restore {

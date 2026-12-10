@@ -827,6 +827,15 @@ priv struct Conversation {
   // running in a terminal tab, oldest first. A command leaves the list when
   // its tab reports; its output is then sent as a message.
   shell_commands : Array[ShellCommand]
+  // Whether this conversation has ever submitted a `!` command. Keeping this
+  // monotonic guarantees a failed start or held command output on another
+  // device stays reachable as its own conversation instead of collapsing back
+  // behind a newer workspace draft.
+  shell_started : Bool
+  // Active `/feedback` request id submitted from this conversation's composer,
+  // retained until `FeedbackSettled` so an otherwise empty draft is not pruned
+  // before a failed feedback submission can restore its retry command.
+  pending_feedback : String?
 }
 
 ///|
@@ -2764,6 +2773,8 @@ fn empty_conversation(
     prediction: None,
     sync: Synced,
     shell_commands: [],
+    shell_started: false,
+    pending_feedback: None,
   }
 }
 
@@ -4558,6 +4569,7 @@ fn Conversation::draft_empty(self : Conversation) -> Bool {
   self.images.is_empty() &&
   !self.composer_draft_present &&
   self.pending_semantic_submission is None &&
+  self.pending_feedback is None &&
   !(self.controls.edit is Some(edit) && !edit.draft.is_blank()) &&
   self.controls.pending is None &&
   self.shell_commands.is_empty()
@@ -4601,11 +4613,14 @@ fn Conversation::durable_frontier(self : Conversation) -> Int32 {
 
 ///|
 fn Conversation::has_begun(self : Conversation) -> Bool {
-  self.is_running() ||
+  !(self.run is NoRun(ended=None)) ||
   !self.messages.is_empty() ||
   !self.pending_steers.is_empty() ||
-  // A `!` command in flight is about to become transcript.
-  !self.shell_commands.is_empty()
+  self.worktree_name() is Some(_) ||
+  // A `!` command submitted from this conversation claims its session
+  // identity even if start fails or its output waits in the composer.
+  !self.shell_commands.is_empty() ||
+  self.shell_started
 }
 
 ///|
