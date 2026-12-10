@@ -156,9 +156,8 @@ fn ReferencesControllerTestPreviewLog::factory(
           focus=() => self.focus_count.val += 1,
           dispose=() => {
             self.dispose_count.val += 1
-            match self.on_dispose.val {
-              Some(callback) => callback()
-              None => ()
+            if self.on_dispose.val is Some(callback) {
+              callback()
             }
           },
         ),

@@ -329,10 +329,8 @@ pub fn ReferencesController::toggle_locations(
     widget.dispose()
     return false
   }
-  let widget_is_current = match self.widget {
-    Some(current_widget) => physical_equal(current_widget, widget)
-    None => false
-  }
+  let widget_is_current = self.widget is Some(current_widget) &&
+    physical_equal(current_widget, widget)
   if self.generation != generation ||
     !widget_is_current ||
     !self.anchor_is_current(anchor) ||
@@ -446,12 +444,9 @@ fn ReferencesController::group_is_current(
   generation : Int32,
   group : @references.ReferenceGroup,
 ) -> Bool {
-  guard self.session_is_current(generation) && self.model is Some(model) else {
-    return false
-  }
-  group.group_index >= 0 &&
-  group.group_index < model.groups.length() &&
-  model.groups[group.group_index] == group
+  self.session_is_current(generation) &&
+  self.model is Some(model) &&
+  model.groups.get(group.group_index) == Some(group)
 }
 
 ///|
@@ -495,16 +490,14 @@ fn ReferencesController::load_group(
     owner.reference is None else {
     return
   }
-  match self.anchor {
-    Some(anchor) if anchor.model().uri.to_string() == group.uri_string => {
-      guard self.widget is Some(widget) else { return }
-      widget.set_group_previews(
-        group.group_index,
-        reference_group_row_previews(group, anchor.model()),
-      )
-      return
-    }
-    _ => ()
+  if self.anchor is Some(anchor) &&
+    anchor.model().uri.to_string() == group.uri_string {
+    guard self.widget is Some(widget) else { return }
+    widget.set_group_previews(
+      group.group_index,
+      reference_group_row_previews(group, anchor.model()),
+    )
+    return
   }
   guard self.resolver is Some(resolver) else { return }
   owner.generation += 1
@@ -521,47 +514,40 @@ fn ReferencesController::load_group(
       owner.source is Some(current_source) &&
       physical_equal(current_source, source)
     if !current {
-      match owner.source {
-        Some(current_source) if physical_equal(current_source, source) =>
-          owner.source = None
-        _ => ()
+      if owner.source is Some(current_source) &&
+        physical_equal(current_source, source) {
+        owner.source = None
       }
       source.dispose(cancel=true)
-      match reference {
-        Some(reference) => reference.dispose()
-        None => ()
+      if reference is Some(reference) {
+        reference.dispose()
       }
       return
     }
     owner.source = None
     source.dispose()
     guard self.group_slot_is_current(generation, group, owner_generation) else {
-      match reference {
-        Some(reference) => reference.dispose()
-        None => ()
+      if reference is Some(reference) {
+        reference.dispose()
       }
       return
     }
-    match reference {
-      None => ()
-      Some(reference) => {
-        let model = reference.model()
-        if model.is_disposed() || model.uri.to_string() != group.uri_string {
-          reference.dispose()
-          return
-        }
-        guard self.group_slot_is_current(generation, group, owner_generation) &&
-          self.widget is Some(widget) else {
-          reference.dispose()
-          return
-        }
-        owner.reference = Some(reference)
-        widget.set_group_previews(
-          group.group_index,
-          reference_group_row_previews(group, model),
-        )
-      }
+    guard reference is Some(reference) else { return }
+    let model = reference.model()
+    if model.is_disposed() || model.uri.to_string() != group.uri_string {
+      reference.dispose()
+      return
     }
+    guard self.group_slot_is_current(generation, group, owner_generation) &&
+      self.widget is Some(widget) else {
+      reference.dispose()
+      return
+    }
+    owner.reference = Some(reference)
+    widget.set_group_previews(
+      group.group_index,
+      reference_group_row_previews(group, model),
+    )
   })
 }
 
@@ -571,9 +557,8 @@ fn ReferencesController::cancel_preview_request(
 ) -> Unit {
   let source = self.preview_source
   self.preview_source = None
-  match source {
-    Some(source) => source.dispose(cancel=true)
-    None => ()
+  if source is Some(source) {
+    source.dispose(cancel=true)
   }
 }
 
@@ -585,17 +570,12 @@ fn ReferencesController::clear_installed_preview(
   self.preview = None
   let reference = self.preview_reference
   self.preview_reference = None
-  let had_focus = match preview {
-    Some(preview) => preview.contains_focus()
-    None => false
+  let had_focus = preview is Some(current) && current.contains_focus()
+  if preview is Some(current) {
+    current.dispose()
   }
-  match preview {
-    Some(preview) => preview.dispose()
-    None => ()
-  }
-  match reference {
-    Some(reference) => reference.dispose()
-    None => ()
+  if reference is Some(current) {
+    current.dispose()
   }
   had_focus
 }
@@ -714,15 +694,13 @@ fn ReferencesController::load_preview(
       physical_equal(current_source, source) &&
       !source.token().is_cancellation_requested()
     if !current {
-      match self.preview_source {
-        Some(current_source) if physical_equal(current_source, source) =>
-          self.preview_source = None
-        _ => ()
+      if self.preview_source is Some(current_source) &&
+        physical_equal(current_source, source) {
+        self.preview_source = None
       }
       source.dispose(cancel=true)
-      match reference {
-        Some(reference) => reference.dispose()
-        None => ()
+      if reference is Some(reference) {
+        reference.dispose()
       }
       return
     }
@@ -889,10 +867,8 @@ fn ReferencesController::item_is_current(
   self : ReferencesController,
   item : @references.ReferenceItem,
 ) -> Bool {
-  guard self.model is Some(model) else { return false }
-  item.flat_index >= 0 &&
-  item.flat_index < model.references.length() &&
-  model.references[item.flat_index] == item
+  self.model is Some(model) &&
+  model.references.get(item.flat_index) == Some(item)
 }
 
 ///|
@@ -921,9 +897,8 @@ fn ReferencesController::move_selection(
   } else {
     model.next_reference(current)
   }
-  match next {
-    Some(item) => self.select_item(item)
-    None => ()
+  if next is Some(item) {
+    self.select_item(item)
   }
 }
 
@@ -979,13 +954,11 @@ fn ReferencesController::detach_group_resources(
   let references : Array[@navigation_api.TextModelReference] = []
   for owner in owners {
     owner.generation += 1
-    match owner.source {
-      Some(source) => sources.push(source)
-      None => ()
+    if owner.source is Some(source) {
+      sources.push(source)
     }
-    match owner.reference {
-      Some(reference) => references.push(reference)
-      None => ()
+    if owner.reference is Some(reference) {
+      references.push(reference)
     }
     owner.source = None
     owner.reference = None
@@ -1021,35 +994,29 @@ pub fn ReferencesController::close(
   self.mount = None
   let widget = self.widget
   self.widget = None
-  match source {
-    Some(source) => source.dispose(cancel=true)
-    None => ()
+  if source is Some(source) {
+    source.dispose(cancel=true)
   }
   for source in groups.sources {
     source.dispose(cancel=true)
   }
-  match frame {
-    Some(frame) => frame.dispose()
-    None => ()
+  if frame is Some(frame) {
+    frame.dispose()
   }
-  match preview {
-    Some(preview) => preview.dispose()
-    None => ()
+  if preview is Some(preview) {
+    preview.dispose()
   }
-  match reference {
-    Some(reference) => reference.dispose()
-    None => ()
+  if reference is Some(reference) {
+    reference.dispose()
   }
   for reference in groups.references {
     reference.dispose()
   }
-  match mount {
-    Some(mount) => mount.dispose()
-    None => ()
+  if mount is Some(mount) {
+    mount.dispose()
   }
-  match widget {
-    Some(widget) => widget.dispose()
-    None => ()
+  if widget is Some(widget) {
+    widget.dispose()
   }
   if restore_focus &&
     !self.disposed &&
@@ -1065,11 +1032,8 @@ pub fn ReferencesController::close(
 pub fn ReferencesController::contains_focus(
   self : ReferencesController,
 ) -> Bool {
-  match self.widget {
-    Some(widget) =>
-      @base_browser.element_contains_active_element(widget.get_dom_node())
-    None => false
-  }
+  self.widget is Some(widget) &&
+  @base_browser.element_contains_active_element(widget.get_dom_node())
 }
 
 ///|
