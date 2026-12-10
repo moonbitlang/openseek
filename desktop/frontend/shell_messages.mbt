@@ -70,6 +70,7 @@ priv enum ShellMessage {
   SetupOpenAIOAuth
   SetupEndpoint
   NotNow
+  DoneLabel
   DismissLabel
   CancelLabel
   SendLabel
@@ -535,6 +536,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, NotNow) => "暂不设置"
     (TraditionalChinese, NotNow) => "暫不設定"
     (Japanese, NotNow) => "後で設定"
+    (English, DoneLabel) => "Done"
+    (Spanish, DoneLabel) => "Listo"
+    (SimplifiedChinese, DoneLabel) => "完成"
+    (TraditionalChinese, DoneLabel) => "完成"
+    (Japanese, DoneLabel) => "完了"
     (English, DismissLabel) => "Dismiss"
     (Spanish, DismissLabel) => "Descartar"
     (SimplifiedChinese, DismissLabel) => "关闭"

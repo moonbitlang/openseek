@@ -1394,6 +1394,9 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // A Custom API key bundled into an in-flight setup-modal model save so it
+  // can be restored to `setup_api_key` if the host rejects the patch.
+  bundled_api_key : String?
   // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
   openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
@@ -1911,6 +1914,8 @@ priv enum Msg {
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
+  // The API-setup modal's explicit "Done" button once Custom setup is usable.
+  FinishApiSetup
   ToggleSidebar
   // The sidebar header's Chat/Work switch, and the stored pick read back at
   // startup.
@@ -2839,6 +2844,7 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    bundled_api_key: None,
     openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
@@ -3238,6 +3244,7 @@ fn Model::reset_api_setup(self : Model) -> Model {
     ..self,
     api_setup: self.api_setup.close(),
     setup_api_key: "",
+    bundled_api_key: None,
     openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3271,6 +3278,73 @@ fn Model::host_settings_saving(self : Model) -> Bool {
 }
 
 ///|
+/// Normalize a Custom endpoint URL using the same base-URL rule as the host's
+/// `normalize_custom_api_url` (root and `/vN` paths canonicalize scheme/host,
+/// default port, and append `/chat/completions`; all other paths stay verbatim).
+fn normalize_custom_endpoint_url(value : String) -> String {
+  let trimmed = value.trim().to_owned()
+  if trimmed.contains("#") {
+    return trimmed
+  }
+  let (scheme, rest) = if trimmed.to_lower().has_prefix("https://") {
+    ("https", trimmed[8:].to_owned())
+  } else if trimmed.to_lower().has_prefix("http://") {
+    ("http", trimmed[7:].to_owned())
+  } else {
+    return trimmed
+  }
+  let (authority_and_path, query) = match rest.find("?") {
+    Some(i) => (rest[:i].to_owned(), rest[i:].to_owned())
+    None => (rest, "")
+  }
+  let (raw_authority, raw_path) = match authority_and_path.find("/") {
+    Some(i) =>
+      (authority_and_path[:i].to_owned(), authority_and_path[i:].to_owned())
+    None => (authority_and_path, "")
+  }
+  if raw_authority.is_empty() {
+    return trimmed
+  }
+  let path = raw_path.trim_end(chars="/").to_owned()
+  if path.is_empty() || path =~ re"/v[0-9]+$" {
+    let authority = raw_authority.to_lower()
+    let authority = if scheme == "https" && authority.has_suffix(":443") {
+      authority[:authority.length() - 4].to_owned()
+    } else if scheme == "http" && authority.has_suffix(":80") {
+      authority[:authority.length() - 3].to_owned()
+    } else {
+      authority
+    }
+    "\{scheme}://\{authority}\{path}/chat/completions\{query}"
+  } else {
+    trimmed
+  }
+}
+
+///|
+/// Whether two Custom endpoint URLs refer to the same target after applying
+/// the host's normalization rules.
+fn same_custom_endpoint(previous : String?, next : String?) -> Bool {
+  let prev = previous.bind(s => {
+    let trimmed = s.trim().to_owned()
+    if trimmed.is_empty() {
+      None
+    } else {
+      Some(normalize_custom_endpoint_url(trimmed))
+    }
+  })
+  let curr = next.bind(s => {
+    let trimmed = s.trim().to_owned()
+    if trimmed.is_empty() {
+      None
+    } else {
+      Some(normalize_custom_endpoint_url(trimmed))
+    }
+  })
+  prev == curr
+}
+
+///|
 /// Fold one authoritative status into `channel`'s mirror. Whether the result
 /// is usable — and how loudly to say so when it is not — is the update
 /// handlers' call (the API-setup modal, the Settings guide); this fold only
@@ -3281,7 +3355,56 @@ fn Model::apply_host_settings(
   channel : @interop.ChannelId,
   settings : HostSettings,
 ) -> Model {
+  let previous_endpoint = self
+    .device_state(channel)
+    .bind(dev => dev.host_settings.current)
+    .map(current => current.endpoint)
   let next = self.map_host_settings(channel, mirror => mirror.apply(settings))
+  // A staged API key belongs to the provider (and custom endpoint) it was
+  // typed for; if an authoritative snapshot changes either on the focused
+  // host (e.g. another client switched provider or endpoint), clear the draft
+  // so it can never be written to the wrong slot.
+  let clear_staged_key = channel == next.focused &&
+    (match previous_endpoint {
+      None => true
+      Some(previous) =>
+        previous.provider != settings.endpoint.provider ||
+        (
+          settings.endpoint.provider is Custom &&
+          !same_custom_endpoint(
+            previous.config(Custom).api_url,
+            settings.endpoint.config(Custom).api_url,
+          )
+        )
+    })
+  // If another client deleted or renamed the custom model currently being
+  // edited (or switched away from Custom), drop the orphaned edit draft so
+  // its hidden Cancel button cannot keep Done permanently disabled.
+  let custom_model = if channel == next.focused {
+    match next.custom_model {
+      Some({ original: Some(original), .. }) if !(settings.endpoint.provider
+        is Custom) ||
+        !settings.models.any(entry => entry.id == original) => None
+      Some(_) if !(settings.endpoint.provider is Custom) => None
+      other => other
+    }
+  } else {
+    next.custom_model
+  }
+  let next = {
+    ..next,
+    setup_api_key: if clear_staged_key {
+      ""
+    } else {
+      next.setup_api_key
+    },
+    bundled_api_key: if clear_staged_key {
+      None
+    } else {
+      next.bundled_api_key
+    },
+    custom_model,
+  }
   let next = if channel == next.focused {
     next.receive_default_prompt()
   } else {
@@ -3560,7 +3683,17 @@ fn Model::settle_api_setup(self : Model) -> Model {
     self.select_menu
   }
   if self.api_ready() {
-    { ..self, api_setup: Armed, select_menu, }
+    // Custom setup spans URL, optional API key, and custom models, so once
+    // the modal is open on Custom it stays open until the user explicitly
+    // finishes or switches to another ready provider/surface.
+    if self.api_setup.is_open() &&
+      self.api_provider() is Custom &&
+      !self.settings_dialog_open() &&
+      !self.cloud_selected() {
+      self
+    } else {
+      { ..self, api_setup: Armed, select_menu, }
+    }
   } else if self.api_setup is Dismissed ||
     self.settings_dialog_open() ||
     self.cloud_selected() {

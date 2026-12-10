@@ -131,6 +131,7 @@ fn CustomModelDraft::can_submit(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
 ) -> Bool {
+  (self.original is Some(_) || existing.length() < @protocol.MaxCustomModels) &&
   !self.id.trim().is_empty() &&
   self.id_error(existing) is None &&
   self.window_ok()
@@ -187,23 +188,36 @@ fn Model::custom_models(self : Model) -> Array[@protocol.CustomModel] {
 }
 
 ///|
+fn custom_models_settings_patch(
+  models : Array[@protocol.CustomModel],
+  custom_api_url? : String,
+  custom_api_key? : String,
+) -> @protocol.SettingsSetPayload {
+  {
+    provider: None,
+    providers: custom_api_key.map(key => {
+      "custom": { api_url: custom_api_url, api_key: Some(key), },
+    }),
+    followup_behavior: None,
+    prompt_source: None,
+    custom_prompt: None,
+    models: Some(models),
+  }
+}
+
+///|
 fn save_custom_models(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   models : Array[@protocol.CustomModel],
   connection_generation : Int32,
+  custom_api_url? : String,
+  custom_api_key? : String,
 ) -> @cmd.Cmd {
   push_host_settings(
     dispatch,
     channel,
-    {
-      provider: None,
-      providers: None,
-      followup_behavior: None,
-      prompt_source: None,
-      custom_prompt: None,
-      models: Some(models),
-    },
+    custom_models_settings_patch(models, custom_api_url?, custom_api_key?),
     connection_generation,
   )
 }
@@ -232,37 +246,78 @@ fn Model::update_custom_model(
       (@cmd.none, { ..self, custom_model: Some({ ..draft, window: value, }), })
     (Cancel, _) => (@cmd.none, { ..self, custom_model: None, })
     (Submit, Some(draft)) => {
-      let existing = self.custom_models()
+      guard self.host_settings() is Some(settings) else {
+        return (@cmd.none, self)
+      }
+      let existing = settings.models
       if draft.can_submit(existing) {
+        let models = draft.apply(existing)
+        // Bundle an unsaved Custom API key only inside the setup modal once a
+        // plausible Custom URL is present, and include that URL in the same
+        // patch so an invalid URL rejects the credential write atomically.
+        let (custom_api_url, custom_api_key) = if self.api_setup.is_open() &&
+          settings.endpoint.provider is Custom &&
+          settings.endpoint.ready() {
+          let trimmed = self.setup_api_key.trim().to_owned()
+          if trimmed.is_empty() {
+            (None, None)
+          } else {
+            (settings.endpoint.config(Custom).api_url, Some(trimmed))
+          }
+        } else {
+          (None, None)
+        }
+        // Keep `current.models` authoritative until the host accepts the write
+        // so pending or rejected catalog edits cannot realign draft chats or
+        // enable Done before confirmation.
+        let next = {
+          ..self.map_host_settings(self.focused, mirror => mirror.write_sent()),
+          custom_model: None,
+          setup_api_key: if custom_api_key is Some(_) {
+            ""
+          } else {
+            self.setup_api_key
+          },
+          bundled_api_key: match custom_api_key {
+            Some(_) => custom_api_key
+            None => self.bundled_api_key
+          },
+        }
         (
           save_custom_models(
             dispatch,
             self.focused,
-            draft.apply(existing),
+            models,
             self.focused_connection_generation(),
+            custom_api_url?,
+            custom_api_key?,
           ),
-          { ..self, custom_model: None, },
+          next,
         )
       } else {
         (@cmd.none, self)
       }
     }
     (Delete(id), _) => {
-      let next = self.custom_models().filter(entry => entry.id != id)
+      guard self.host_settings() is Some(settings) else {
+        return (@cmd.none, self)
+      }
+      let next_models = settings.models.filter(entry => entry.id != id)
+      let next = {
+        ..self.map_host_settings(self.focused, mirror => mirror.write_sent()),
+        custom_model: match self.custom_model {
+          Some({ original: Some(original), .. }) if original == id => None
+          other => other
+        },
+      }
       (
         save_custom_models(
           dispatch,
           self.focused,
-          next,
+          next_models,
           self.focused_connection_generation(),
         ),
-        {
-          ..self,
-          custom_model: match self.custom_model {
-            Some({ original: Some(original), .. }) if original == id => None
-            other => other
-          },
-        },
+        next,
       )
     }
     _ => (@cmd.none, self)
@@ -308,4 +363,47 @@ test "custom model draft validates ids, windows, and applies edits in place" {
   }.apply(existing)
   assert_eq(renamed.map(m => m.id), ["alpha-v2", "deepseek-flash"])
   assert_eq(renamed[0].label, None)
+}
+
+///|
+test "custom_models_settings_patch omits providers unless a custom key is bundled" {
+  let models : Array[@protocol.CustomModel] = [
+    { id: "gemini-4-hydrogen", label: None, context_window: 1_000_000, },
+  ]
+  json_inspect(custom_models_settings_patch(models).to_json(), content={
+    "models": [{ "id": "gemini-4-hydrogen", "context_window": 1000000 }],
+  })
+  json_inspect(
+    custom_models_settings_patch(
+      models,
+      custom_api_url="https://proxy.example/v1",
+      custom_api_key="sk-custom",
+    ).to_json(),
+    content={
+      "providers": {
+        "custom": {
+          "api_url": "https://proxy.example/v1",
+          "api_key": "sk-custom",
+        },
+      },
+      "models": [{ "id": "gemini-4-hydrogen", "context_window": 1000000 }],
+    },
+  )
+  // Enforces the host's MaxCustomModels cap for new entries while still
+  // allowing edits to existing entries at the cap.
+  let full : Array[@protocol.CustomModel] = [
+    for i in 0..<@protocol.MaxCustomModels => {
+      {
+        id: "m-\{i}",
+        label: None,
+        context_window: @protocol.DefaultCustomModelContextWindow,
+      }
+    }
+  ]
+  assert_false(
+    { ..CustomModelDraft::empty(), id: "overflow", }.can_submit(full),
+  )
+  assert_true(
+    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.can_submit(full),
+  )
 }
