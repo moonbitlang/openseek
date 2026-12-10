@@ -19,6 +19,7 @@ import WebKit
     private weak var edgeDrawer: SidebarDrawer?
     private lazy var edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panFromEdge(_:)))
     private var model: NavigationModel?
+    private var cloudChats: [ConsoleCloudChat] = []
     private var acting = false
 
     func attach(to parent: ConsoleController, web: WKWebView) {
@@ -52,14 +53,23 @@ import WebKit
         let script = "((mobile) => {\n" + composer + "\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
+        scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.addScriptMessageHandler(self, contentWorld: .page, name: "consoleHistoryCache")
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
-              Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page),
-              let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
+              Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page) else { return }
+        if message.name == "consoleCloudHistoryV1" {
+            guard let rows = message.body as? [[String: Any]],
+                  let json = try? JSONSerialization.data(withJSONObject: rows),
+                  let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
+            cloudChats = chats
+            model?.cloudChats = chats
+            return
+        }
+        guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
         if event == "ready" || event == "loading" {
             guard let href = body["href"] as? String, let rendered = URL(string: href),
                   Console.isPage(rendered), rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
@@ -134,7 +144,9 @@ import WebKit
         }
         if let model { model.catalog = catalog }
         else {
-            model = NavigationModel(catalog) { [weak web = self.web] in
+            model = NavigationModel(catalog, cloudChats: cloudChats, openCloudChat: { [weak self] id in
+                self?.perform(.cloudChat(id))
+            }) { [weak web = self.web] in
                 _ = try? await web?.callAsyncJavaScript("return await window.consoleRefreshWorkspaces?.()",
                     arguments: [:], in: nil, contentWorld: .defaultClient)
             }
@@ -284,6 +296,7 @@ import WebKit
     }
 
     func reset() {
+        cloudChats = []
         hostedGlass?.update(nil)
         parent?.setComposer(nil)
         parent?.setPageCanvas(nil)
@@ -402,23 +415,46 @@ import WebKit
         return host
     }
 
-    private func perform(_ action: String, _ id: String?) {
-        guard !acting, let web else { return }
+    private enum DrawerAction {
+        case cloudChat(ConsoleCloudChat.ID)
+        case web(String, String?)
+    }
+
+    private func perform(_ action: String, _ id: String?) { perform(.web(action, id)) }
+
+    private func perform(_ action: DrawerAction) {
+        guard !acting, let web, Console.isPage(web.url) else { return }
         acting = true
         let source = drawer
-        let closesDrawer = source != nil && action != "more" && action != "retry"
+        let command: String
+        var arguments: [String: Any]
+        let world: WKContentWorld
+        let closesDrawer: Bool
+        switch action {
+        case let .cloudChat(id):
+            command = "window.consoleCloudHistoryV1?.open(account, session)"
+            arguments = ["account": id.account, "session": id.session]
+            world = .page
+            closesDrawer = source != nil
+        case let .web(name, id):
+            command = "window.consoleNavigationAction?.(action, id)"
+            arguments = ["action": name, "id": id ?? ""]
+            world = .defaultClient
+            closesDrawer = source != nil && name != "more" && name != "retry"
+        }
+        arguments["closesDrawer"] = closesDrawer
         if closesDrawer { source?.holdConversation() }
         Task {
             defer { acting = false }
             let result = try? await web.callAsyncJavaScript(
                 """
-                const handled = window.consoleNavigationAction?.(action, id) ?? false;
+                const handled = \(command) ?? false;
                 if (handled && closesDrawer) {
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 }
                 return handled;
                 """,
-                arguments: ["action": action, "id": id ?? "", "closesDrawer": closesDrawer], in: nil, contentWorld: .defaultClient)
+                arguments: arguments, in: nil, contentWorld: world)
             guard source === drawer else { return }
             if result as? Bool == true {
                 if closesDrawer { source?.settle(open: false) }

@@ -45,13 +45,6 @@ const BuildTimeoutMs : Int32 = 20_000
 const OutputCapBytes : Int32 = 48_000
 
 ///|
-/// The `--warn-list` spec for `warning: "off"`. `-a` disables all warnings;
-/// each `+name@name` pair then re-enables a selected correctness diagnostic
-/// and promotes it back to an error. Keep this mnemonic list maintained by
-/// hand; `unused_mut` intentionally remains suppressed for throwaway snippets.
-const WarnOffList : String = "-a+partial_match@partial_match+multiline_string_escape@multiline_string_escape+invalid_inline_wasm@invalid_inline_wasm+unannotated_ffi@unannotated_ffi"
-
-///|
 /// Render an injected millisecond bound without losing sub-second precision in
 /// model-facing text or tool results.
 fn duration_label(milliseconds : Int32) -> String {
@@ -91,7 +84,7 @@ fn duration_label(milliseconds : Int32) -> String {
 /// Passing `warning: "on"` restores them, for when the warnings themselves
 /// are the thing being probed. Selected correctness diagnostics such as
 /// `partial_match` keep failing compilation with warnings off (see
-/// `WarnOffList`).
+/// `@warn_list.WarnOffList`).
 ///
 /// Confinement is moonrun's wasm policy, which applies on every platform. It
 /// decides WHICH programs may start — an allowlist holding the moon/git/gh
@@ -1121,7 +1114,7 @@ async fn build_snippet(
     "--target-dir",
     "\{stage_dir}/_build",
     ..if !warning {
-      ["--warn-list", WarnOffList]
+      ["--warn-list", @warn_list.WarnOffList]
     },
   ]
   // A build stopped mid-way — by its bound or by cancellation — can leave a

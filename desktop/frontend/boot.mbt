@@ -541,6 +541,8 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
+  let ios_history = user_agent.contains(" SeekMoonIOS/") &&
+    ios_cloud_history_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
     user_agent.contains(" SeekMoonNativeNav/")
   // The input device is independent of window width: a narrow desktop
@@ -782,6 +784,9 @@ fn main {
             emit.map(msg => FileEditor(msg)),
           ),
         )
+        if ios_history {
+          subs.push(ios_cloud_history_subscription(model, emit))
+        }
         if model.wants_schedule_updates() {
           subs.push(@sub.every(2000, emit(SchedulePage(Poll))))
         }

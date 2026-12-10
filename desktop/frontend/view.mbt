@@ -317,9 +317,7 @@ fn RowStamp::rank(self : RowStamp) -> Int32 {
 
 ///|
 /// Equal ranks and equal stamps keep assembly order across projects and sources.
-fn ordered_by_recency(
-  rows : Array[(RowStamp, @conversation.Input)],
-) -> Array[@conversation.Input] {
+fn[T] ordered_by_recency(rows : Array[(RowStamp, T)]) -> Array[T] {
   let keyed = rows.mapi((index, row) => (index, row.0, row.1))
   keyed.sort_by((a, b) => {
     let (a_index, a_stamp, _) = a

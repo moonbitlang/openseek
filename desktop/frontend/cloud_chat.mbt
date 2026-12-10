@@ -707,6 +707,21 @@ fn Model::cloud_chat_rows(
 }
 
 ///|
+fn cloud_chat_stamp(item : @cloud.Session) -> RowStamp {
+  item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms))
+}
+
+///|
+fn cloud_chat_title(item : @cloud.Session, locale : @i18n.Locale) -> String {
+  match (item.title, item.github_resource) {
+    (Some(title), Some((repo, _))) =>
+      title + " · " + repo.split("/").last().unwrap().to_owned()
+    (None, Some((repo, _))) => repo
+    (title, None) => title.unwrap_or(shell_text(locale, NewChatLabel))
+  }
+}
+
+///|
 fn cloud_chat_row(
   item : @cloud.Session,
   account : String,
@@ -729,19 +744,13 @@ fn cloud_chat_row(
     conversation=item.id,
   )
   (
-    item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms)),
+    cloud_chat_stamp(item),
     {
       id,
       title: item.title.unwrap_or(
         item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0),
       ),
-      label: match item.github_resource {
-        Some((repo, _)) =>
-          item.title.map_or(repo, title => {
-            title + " · " + repo.split("/").last().unwrap().to_owned()
-          })
-        None => item.title.unwrap_or(shell_text(locale, NewChatLabel))
-      },
+      label: cloud_chat_title(item, locale),
       nested: false,
       active,
       loading: active && conversation is Some({ loading: true, .. }),

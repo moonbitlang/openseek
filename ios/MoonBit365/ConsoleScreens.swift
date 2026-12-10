@@ -36,6 +36,15 @@ struct WelcomeScreen: View {
     }
 }
 
+struct ConsoleCloudChat: Decodable, Identifiable {
+    struct ID: Decodable, Hashable {
+        let account, session: String
+    }
+    let id: ID
+    let title: String
+    let current: Bool
+}
+
 struct ConsoleCatalog: Decodable {
     struct Chat: Decodable, Identifiable {
         let id, title: String
@@ -84,7 +93,6 @@ struct ConsoleCatalog: Decodable {
             }
         }
     }
-    let chats: [Chat]
     let tools: [Tool]
     let remote: Remote
     let canCreate, canImport, canRetry, inWorkspace: Bool
@@ -94,9 +102,15 @@ struct ConsoleCatalog: Decodable {
 
 final class NavigationModel: ObservableObject {
     @Published var catalog: ConsoleCatalog
+    @Published var cloudChats: [ConsoleCloudChat]
+    let openCloudChat: @MainActor (ConsoleCloudChat.ID) -> Void
     let refreshDevices: @MainActor () async -> Void
-    init(_ catalog: ConsoleCatalog, refreshDevices: @escaping @MainActor () async -> Void) {
+    init(_ catalog: ConsoleCatalog, cloudChats: [ConsoleCloudChat],
+         openCloudChat: @escaping @MainActor (ConsoleCloudChat.ID) -> Void,
+         refreshDevices: @escaping @MainActor () async -> Void) {
         self.catalog = catalog
+        self.cloudChats = cloudChats
+        self.openCloudChat = openCloudChat
         self.refreshDevices = refreshDevices
     }
 }
@@ -122,9 +136,9 @@ struct ConsoleNavigator: View {
                     Text("Recent chats").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                         .padding(.horizontal, 16).padding(.vertical, 6)
                         .accessibilityAddTraits(.isHeader)
-                    let recent = model.catalog.chats.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+                    let recent = model.cloudChats.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
                     ForEach(recent) { chat in
-                        Button { perform("chat", chat.id) } label: {
+                        Button { model.openCloudChat(chat.id) } label: {
                             Text(verbatim: chat.title)
                                 .font(.body.weight(chat.current ? .medium : .regular))
                                 .lineLimit(1).truncationMode(.tail)

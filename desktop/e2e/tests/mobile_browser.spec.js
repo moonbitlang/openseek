@@ -1,7 +1,7 @@
 import { test, expect } from './support/test.js';
 import { readFile } from 'node:fs/promises';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
-import { CloudHarness, authOrigin, importedSession, sessionA } from './support/cloud_harness.js';
+import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC } from './support/cloud_harness.js';
 
 // Exercise the browser packager's normal HTML, CSS and frontend bundle.
 // Only the remote account and host responses contain fixture data.
@@ -24,7 +24,9 @@ async function installIPhoneConsole(page) {
   await page.addInitScript({ content: `
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonIOS/0.1.0' });
     window.iphone = {};
-    window.webkit = { messageHandlers: { consoleNavigation: { postMessage(message) {
+    window.webkit = { messageHandlers: {
+      consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
+      consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
       if (message.event === 'glass' && message.data.transfer)
         queueMicrotask(() => window.consoleGlassPrepared(message.data.transfer.token, true));
@@ -38,6 +40,53 @@ async function installIPhoneConsole(page) {
   ` });
   return cloud;
 }
+
+test('iPhone opens Cloud history by account and session without web sidebar buttons', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.sessionIds.push(sessionC);
+  cloud.archived.add(sessionC);
+  cloud.titles.set(sessionB, cloud.titles.get(sessionA));
+  cloud.sessionSettings.set(sessionB, { updated_at: 2000 });
+  await page.addInitScript(() => {
+    // Model a web redesign before the first sidebar snapshot reaches the shell.
+    new MutationObserver(() => {
+      for (const button of document.querySelectorAll('aside button.conversation-open')) button.remove();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const rows = () => page.evaluate(() => window.iphone.history);
+  const first = { id: { account: '123', session: sessionA }, title: 'Cloud fixture A', current: true };
+  const second = { id: { account: '123', session: sessionB }, title: first.title, current: false };
+  await expect.poll(rows).toEqual([second, first]);
+  const result = await page.evaluate(({id, archived}) => {
+    const { open } = window.consoleCloudHistoryV1;
+    return [open('another-account', id.session), open(id.account, archived), open(id.account, id.session)];
+  }, { id: second.id, archived: sessionC });
+  expect(result).toEqual([false, false, true]);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect.poll(rows).toEqual([{ ...second, current: true }, { ...first, current: false }]);
+});
+
+test('Android opens Cloud history through its existing navigation channel', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const bridge = await readFile(new URL('../../../android/app/src/main/res/raw/console_bridge.js', import.meta.url), 'utf8');
+  await page.addInitScript({ content: `
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonAndroid/0.1.0 SeekMoonNativeNav/1' });
+    window.openseekAndroidNav = { postMessage(raw) {
+      const message = JSON.parse(raw);
+      if (message.event === 'update') window.androidCatalog = message.data;
+    } };
+    ${bridge}({style: ''});
+  ` });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const chat = () => page.evaluate(() => window.androidCatalog?.chats.find(row => row.title === 'Cloud fixture B'));
+  await expect.poll(chat).toMatchObject({ current: false });
+  const { id } = await chat();
+  expect(await page.evaluate(id => window.__openseekNavAction('chat', id), id)).toBe(true);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect.poll(chat).toMatchObject({ current: true });
+});
 
 test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page);
