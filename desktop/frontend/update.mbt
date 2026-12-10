@@ -1941,6 +1941,7 @@ fn update_msg(
         _ => return (@cmd.none, model)
       }
       let patch : @protocol.SettingsSetPayload = {
+        expected_revision: None,
         provider: None,
         providers: None,
         followup_behavior: None,
@@ -1954,6 +1955,7 @@ fn update_msg(
           model.focused,
           patch,
           model.focused_connection_generation(),
+          expected_revision?=model.host_settings_expected_revision(),
         ),
         {
           ..model.map_host_settings(model.focused, mirror => mirror.write_sent()),
@@ -1980,6 +1982,7 @@ fn update_msg(
         model.focused,
         provider_settings_patch(provider),
         model.focused_connection_generation(),
+        expected_revision?=model.host_settings_expected_revision(),
       )
       let next = {
         ..model.edit_host_endpoint({ ..endpoint, provider, }),
@@ -2174,6 +2177,7 @@ fn update_msg(
           model.focused,
           followup_behavior_patch(behavior),
           model.focused_connection_generation(),
+          expected_revision?=model.host_settings_expected_revision(),
         ),
         {
           ..model.edit_host_endpoint({
@@ -2194,7 +2198,7 @@ fn update_msg(
       let previous_url = endpoint.config(Custom).api_url
       let replacing_existing = previous_url is Some(prev) &&
         !prev.is_blank() &&
-        !same_custom_endpoint(Some(prev), Some(value))
+        prev.trim() != value.trim()
       let edited = model.edit_host_endpoint({
         ..endpoint,
         providers: endpoint.providers.insert(Custom, {
@@ -2208,6 +2212,7 @@ fn update_msg(
           model.focused,
           custom_url_settings_patch(value),
           model.focused_connection_generation(),
+          expected_revision?=model.host_settings_expected_revision(),
         ),
         if replacing_existing {
           { ..edited, setup_api_key: "", bundled_api_key: None, }
@@ -2545,6 +2550,7 @@ fn update_msg(
                 model.focused,
                 api_key_settings_patch(provider, api_key),
                 model.focused_connection_generation(),
+                expected_revision?=model.host_settings_expected_revision(),
               ),
               {
                 ..closed.edit_host_endpoint({
@@ -2731,6 +2737,7 @@ fn update_msg(
                 model.focused,
                 api_key_settings_patch(provider, api_key),
                 model.focused_connection_generation(),
+                expected_revision?=model.host_settings_expected_revision(),
               ),
               next,
             )
@@ -14732,54 +14739,21 @@ test "peer provider or endpoint change clears staged API key" {
     typing_deepseek,
   )
   assert_eq(switched_by_peer.setup_api_key, "")
-  // Changing Custom's URL from another client also clears a staged Custom key.
+  // Changing Custom's URL from another client is guarded on save by
+  // `expected_revision` CAS; replacing an existing Custom URL locally clears
+  // a staged key immediately.
   let typing_custom = { ..switched_by_peer, setup_api_key: "sk-endpoint-a", }
-  let (_, url_changed_by_peer) = update_dev(
-    dispatch,
-    HostSettingsLoaded(
-      host_settings(
-        provider="custom",
-        custom_api_url="https://different.example/v1/chat/completions",
-        models=[
-          {
-            id: "peer-model",
-            label: None,
-            context_window: @protocol.DefaultCustomModelContextWindow,
-          },
-        ],
-        revision=3,
-      ),
-      connection_generation=None,
-    ),
-    typing_custom,
-  )
-  assert_eq(url_changed_by_peer.setup_api_key, "")
-  // Replacing an existing Custom URL locally also invalidates a staged key so
-  // it cannot be written to the replacement endpoint.
   let (_, replaced_locally) = update(
     dispatch,
     CustomApiUrlChanged("https://replacement.example/v1"),
     typing_custom,
   )
   assert_eq(replaced_locally.setup_api_key, "")
-  // URL comparison follows host normalization: default port on /v1 matches
-  // /v1/chat/completions, while non-version paths like /tenant stay distinct.
-  assert_true(
-    same_custom_endpoint(
-      Some("https://example.test:443/v1"),
-      Some("https://example.test/v1/chat/completions"),
-    ),
-  )
-  assert_false(
-    same_custom_endpoint(
-      Some("https://example.test/tenant"),
-      Some("https://example.test/tenant/chat/completions"),
-    ),
-  )
+  assert_eq(replaced_locally.host_settings_expected_revision(), Some(3))
   // If a peer deletes the model currently being edited, the orphaned edit
   // draft is cleared so Done is no longer stuck disabled.
   let editing_peer_model = {
-    ..url_changed_by_peer,
+    ..switched_by_peer,
     api_setup: Open,
     custom_model: Some({
       original: Some("peer-model"),
@@ -14793,7 +14767,7 @@ test "peer provider or endpoint change clears staged API key" {
     HostSettingsLoaded(
       host_settings(
         provider="custom",
-        custom_api_url="https://different.example/v1/chat/completions",
+        custom_api_url="https://other.example/v1/chat/completions",
         models=[
           {
             id: "remaining-model",
@@ -14801,7 +14775,7 @@ test "peer provider or endpoint change clears staged API key" {
             context_window: @protocol.DefaultCustomModelContextWindow,
           },
         ],
-        revision=4,
+        revision=3,
       ),
       connection_generation=None,
     ),

@@ -120,6 +120,15 @@ fn HostSettingsMirror::write_sent(
 }
 
 ///|
+/// The revision this client expects the host to hold before its next
+/// `settings.set` applies, accounting for writes already queued in order.
+fn HostSettingsMirror::next_expected_revision(
+  self : HostSettingsMirror,
+) -> Int32? {
+  self.current.map(settings => settings.revision + self.saves)
+}
+
+///|
 /// One write's reply arrived, successful or not.
 fn HostSettingsMirror::write_settled(
   self : HostSettingsMirror,
@@ -178,11 +187,13 @@ fn push_host_settings(
   channel : @interop.ChannelId,
   patch : @protocol.SettingsSetPayload,
   connection_generation : Int32,
+  expected_revision? : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
+  let patch = { ..patch, expected_revision, }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let reply = @interop.bridge_request(
+      let reply = @interop.bridge_request_in_order(
         channel, @commands.settings_set, patch,
       ) catch {
         error => {
@@ -215,6 +226,7 @@ fn provider_settings_patch(
   provider : ApiProvider,
 ) -> @protocol.SettingsSetPayload {
   {
+    expected_revision: None,
     provider: Some(provider.wire()),
     providers: None,
     followup_behavior: None,
@@ -229,6 +241,7 @@ fn provider_settings_patch(
 /// field is the wire's "clear the stored value".
 fn custom_url_settings_patch(url : String) -> @protocol.SettingsSetPayload {
   {
+    expected_revision: None,
     provider: None,
     providers: Some({ "custom": { api_url: Some(url), api_key: None, } }),
     followup_behavior: None,
@@ -244,6 +257,7 @@ fn api_key_settings_patch(
   key : String,
 ) -> @protocol.SettingsSetPayload {
   {
+    expected_revision: None,
     provider: None,
     providers: Some(
       Map([(provider.wire(), { api_url: None, api_key: Some(key), })]),
@@ -299,6 +313,7 @@ fn followup_behavior_patch(
   behavior : FollowupBehavior,
 ) -> @protocol.SettingsSetPayload {
   {
+    expected_revision: None,
     provider: None,
     providers: None,
     followup_behavior: Some(behavior.wire()),

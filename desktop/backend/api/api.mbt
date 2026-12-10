@@ -445,6 +445,7 @@ pub fn endpoints(
         let status = @engine.update_settings(
           state.manager,
           payload.to_patch(),
+          expected_revision?=payload.expected_revision,
           followup_behavior?=payload.followup_behavior,
           prompt_source?=payload.prompt_source,
           custom_prompt?=payload.custom_prompt,

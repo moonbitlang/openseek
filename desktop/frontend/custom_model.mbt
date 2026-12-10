@@ -194,6 +194,7 @@ fn custom_models_settings_patch(
   custom_api_key? : String,
 ) -> @protocol.SettingsSetPayload {
   {
+    expected_revision: None,
     provider: None,
     providers: custom_api_key.map(key => {
       "custom": { api_url: custom_api_url, api_key: Some(key), },
@@ -211,6 +212,7 @@ fn save_custom_models(
   channel : @interop.ChannelId,
   models : Array[@protocol.CustomModel],
   connection_generation : Int32,
+  expected_revision? : Int32,
   custom_api_url? : String,
   custom_api_key? : String,
 ) -> @cmd.Cmd {
@@ -219,6 +221,7 @@ fn save_custom_models(
     channel,
     custom_models_settings_patch(models, custom_api_url?, custom_api_key?),
     connection_generation,
+    expected_revision?,
   )
 }
 
@@ -289,6 +292,7 @@ fn Model::update_custom_model(
             self.focused,
             models,
             self.focused_connection_generation(),
+            expected_revision?=self.host_settings_expected_revision(),
             custom_api_url?,
             custom_api_key?,
           ),
@@ -316,6 +320,7 @@ fn Model::update_custom_model(
           self.focused,
           next_models,
           self.focused_connection_generation(),
+          expected_revision?=self.host_settings_expected_revision(),
         ),
         next,
       )

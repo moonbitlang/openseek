@@ -853,7 +853,10 @@ export class DesktopBrowserHarness {
         return this.hostSettings;
       case 'settings.set': {
         const patch = request.params || {};
-        for (const key of ['provider', 'followup_behavior', 'prompt_source', 'custom_prompt']) {
+        if (patch.expected_revision != null && patch.expected_revision !== this.hostSettings.revision) {
+          throw new Error('Settings changed elsewhere. Review the latest settings and try again.');
+        }
+        for (const key of ['provider', 'followup_behavior', 'prompt_source', 'custom_prompt', 'models']) {
           if (patch[key] != null) this.hostSettings[key] = patch[key];
         }
         for (const [name, edit] of Object.entries(patch.providers || {})) {

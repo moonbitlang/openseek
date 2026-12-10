@@ -345,6 +345,7 @@ pub async fn settings_status_changed(
 pub async fn update_settings(
   manager : EngineManager,
   patch : SettingsPatch,
+  expected_revision? : Int32,
   followup_behavior? : String,
   prompt_source? : String,
   custom_prompt? : String,
@@ -354,6 +355,12 @@ pub async fn update_settings(
 ) -> @protocol.SettingsStatusPayload {
   manager.settings_lock.acquire()
   defer manager.settings_lock.release()
+  if expected_revision is Some(expected) &&
+    expected != manager.settings_revision {
+    raise EngineError(
+      "Settings changed elsewhere. Review the latest settings and try again.",
+    )
+  }
   guard manager.runtime_dir is Some(dir) else {
     raise EngineError("engine settings cannot persist: no runtime directory")
   }
@@ -1495,5 +1502,62 @@ async test "pattern repair carries a user entry's context window" {
       }
       _ => fail("expected a ready pattern-repair environment")
     }
+  })
+}
+
+///|
+async test "update_settings rejects stale expected_revision without writing" {
+  with_settings_dir((_dir, manager) => {
+    let first = update_settings(
+      manager,
+      {
+        provider: Some("custom"),
+        providers: Some({
+          "custom": {
+            api_url: Some("https://a.example/v1"),
+            api_key: Some("sk-a"),
+          },
+        }),
+      },
+      expected_revision=0,
+    )
+    assert_eq(first.revision, 1)
+    let conflict = try {
+      ignore(
+        update_settings(
+          manager,
+          {
+            provider: None,
+            providers: Some({
+              "custom": { api_url: None, api_key: Some("sk-stale"), },
+            }),
+          },
+          expected_revision=0,
+        ),
+      )
+      None
+    } catch {
+      EngineError(message) => Some(message)
+      error => raise error
+    }
+    assert_true(conflict is Some(_))
+    assert_eq(settings_status(manager).revision, 1)
+    assert_eq(
+      load_engine_settings(manager.runtime_dir).provider_config(Custom).api_key,
+      Some("sk-a"),
+    )
+    let second = update_settings(
+      manager,
+      {
+        provider: None,
+        providers: Some({ "custom": { api_url: None, api_key: Some("sk-b"), } }),
+      },
+      expected_revision=1,
+    )
+    assert_eq(second.revision, 2)
+    assert_eq(
+      load_engine_settings(manager.runtime_dir).provider_config(Custom).api_key,
+      Some("sk-b"),
+    )
   })
 }

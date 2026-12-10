@@ -3278,70 +3278,9 @@ fn Model::host_settings_saving(self : Model) -> Bool {
 }
 
 ///|
-/// Normalize a Custom endpoint URL using the same base-URL rule as the host's
-/// `normalize_custom_api_url` (root and `/vN` paths canonicalize scheme/host,
-/// default port, and append `/chat/completions`; all other paths stay verbatim).
-fn normalize_custom_endpoint_url(value : String) -> String {
-  let trimmed = value.trim().to_owned()
-  if trimmed.contains("#") {
-    return trimmed
-  }
-  let (scheme, rest) = if trimmed.to_lower().has_prefix("https://") {
-    ("https", trimmed[8:].to_owned())
-  } else if trimmed.to_lower().has_prefix("http://") {
-    ("http", trimmed[7:].to_owned())
-  } else {
-    return trimmed
-  }
-  let (authority_and_path, query) = match rest.find("?") {
-    Some(i) => (rest[:i].to_owned(), rest[i:].to_owned())
-    None => (rest, "")
-  }
-  let (raw_authority, raw_path) = match authority_and_path.find("/") {
-    Some(i) =>
-      (authority_and_path[:i].to_owned(), authority_and_path[i:].to_owned())
-    None => (authority_and_path, "")
-  }
-  if raw_authority.is_empty() {
-    return trimmed
-  }
-  let path = raw_path.trim_end(chars="/").to_owned()
-  if path.is_empty() || path =~ re"/v[0-9]+$" {
-    let authority = raw_authority.to_lower()
-    let authority = if scheme == "https" && authority.has_suffix(":443") {
-      authority[:authority.length() - 4].to_owned()
-    } else if scheme == "http" && authority.has_suffix(":80") {
-      authority[:authority.length() - 3].to_owned()
-    } else {
-      authority
-    }
-    "\{scheme}://\{authority}\{path}/chat/completions\{query}"
-  } else {
-    trimmed
-  }
-}
-
-///|
-/// Whether two Custom endpoint URLs refer to the same target after applying
-/// the host's normalization rules.
-fn same_custom_endpoint(previous : String?, next : String?) -> Bool {
-  let prev = previous.bind(s => {
-    let trimmed = s.trim().to_owned()
-    if trimmed.is_empty() {
-      None
-    } else {
-      Some(normalize_custom_endpoint_url(trimmed))
-    }
-  })
-  let curr = next.bind(s => {
-    let trimmed = s.trim().to_owned()
-    if trimmed.is_empty() {
-      None
-    } else {
-      Some(normalize_custom_endpoint_url(trimmed))
-    }
-  })
-  prev == curr
+/// Expected revision for the focused host's next `settings.set` write.
+fn Model::host_settings_expected_revision(self : Model) -> Int32? {
+  self.host_settings_mirror().next_expected_revision()
 }
 
 ///|
@@ -3355,31 +3294,15 @@ fn Model::apply_host_settings(
   channel : @interop.ChannelId,
   settings : HostSettings,
 ) -> Model {
-  let previous_endpoint = self
+  let previous_provider = self
     .device_state(channel)
     .bind(dev => dev.host_settings.current)
-    .map(current => current.endpoint)
+    .map(current => current.endpoint.provider)
   let next = self.map_host_settings(channel, mirror => mirror.apply(settings))
-  // A staged API key belongs to the provider (and custom endpoint) it was
-  // typed for; if an authoritative snapshot changes either on the focused
-  // host (e.g. another client switched provider or endpoint), clear the draft
-  // so it can never be written to the wrong slot.
-  let clear_staged_key = channel == next.focused &&
-    (match previous_endpoint {
-      None => true
-      Some(previous) =>
-        previous.provider != settings.endpoint.provider ||
-        (
-          settings.endpoint.provider is Custom &&
-          !same_custom_endpoint(
-            previous.config(Custom).api_url,
-            settings.endpoint.config(Custom).api_url,
-          )
-        )
-    })
-  // If another client deleted or renamed the custom model currently being
-  // edited (or switched away from Custom), drop the orphaned edit draft so
-  // its hidden Cancel button cannot keep Done permanently disabled.
+  let provider_changed = channel == next.focused &&
+    previous_provider != Some(settings.endpoint.provider)
+  // Drop an orphaned custom-model edit draft if its target entry disappeared
+  // or the host switched away from Custom.
   let custom_model = if channel == next.focused {
     match next.custom_model {
       Some({ original: Some(original), .. }) if !(settings.endpoint.provider
@@ -3393,12 +3316,12 @@ fn Model::apply_host_settings(
   }
   let next = {
     ..next,
-    setup_api_key: if clear_staged_key {
+    setup_api_key: if provider_changed {
       ""
     } else {
       next.setup_api_key
     },
-    bundled_api_key: if clear_staged_key {
+    bundled_api_key: if provider_changed {
       None
     } else {
       next.bundled_api_key
