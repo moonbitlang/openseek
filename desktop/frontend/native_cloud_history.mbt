@@ -69,20 +69,6 @@ fn NativeCloudHistoryInput::chats(
 }
 
 ///|
-/// WebKit accepts a structured array. Android's WebMessageListener accepts JSON text.
-extern "js" fn native_cloud_history_publisher() -> @js.Nullable[
-  (String) -> Unit,
-] =
-  #|() => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const ios = window.webkit?.messageHandlers?.consoleCloudHistoryV1;
-  #|  if (typeof ios?.postMessage === "function") return json => ios.postMessage(JSON.parse(json));
-  #|  const android = window.openseekAndroidCloudHistoryV1;
-  #|  if (typeof android?.postMessage === "function") return json => android.postMessage(json);
-  #|  return null;
-  #|}
-
-///|
 extern "js" fn native_cloud_history_listen(
   open_chat : (String, String) -> Bool,
 ) -> () -> Unit =

@@ -46,42 +46,6 @@ struct ConsoleCloudChat: Decodable, Identifiable {
 }
 
 struct ConsoleCatalog: Decodable {
-    struct Chat: Decodable, Identifiable {
-        let id, title: String
-        let current: Bool
-        let channel: String?
-    }
-    struct Project: Decodable, Identifiable {
-        let id, title, channel: String
-        let current, canCreate, hasMore: Bool
-        let chats: [Chat]
-    }
-    struct Device: Decodable, Identifiable {
-        struct ProjectNotice: Decodable {
-            enum Kind: String, Decodable { case incompatible, loading, failed }
-            let kind: Kind
-            let text: String
-        }
-        let id, name: String
-        let hostname: String?
-        let online: Bool
-        let projectNotice: ProjectNotice?
-    }
-    struct Remote: Decodable {
-        let devices: [Device]
-        let projects: [Project]
-        let loading: Bool
-        let error: String?
-
-        func displayName(for device: Device) -> String {
-            let peers = devices.filter { $0.id != device.id && $0.name == device.name }
-            guard !peers.isEmpty else { return device.name }
-            if let host = device.hostname, !host.isEmpty, host != device.name, !peers.contains(where: { $0.hostname == host }) {
-                return "\(device.name) · \(host)"
-            }
-            return "\(device.name) · \(device.id.dropFirst("remote.".count))"
-        }
-    }
     struct Tool: Decodable, Identifiable {
         let id, title: String
         let enabled: Bool
@@ -94,8 +58,7 @@ struct ConsoleCatalog: Decodable {
         }
     }
     let tools: [Tool]
-    let remote: Remote
-    let canCreate, canImport, canRetry, inWorkspace: Bool
+    let canCreate, canImport, canRetry: Bool
     let notice, account: String
     let avatar: URL?
 }
@@ -103,12 +66,17 @@ struct ConsoleCatalog: Decodable {
 final class NavigationModel: ObservableObject {
     @Published var catalog: ConsoleCatalog
     @Published var cloudChats: [ConsoleCloudChat]
+    @Published var workspaces: ConsoleWorkspaces
+    let workspaceAction: @MainActor (ConsoleWorkspaces.Action) -> Void
     let openCloudChat: @MainActor (ConsoleCloudChat.ID) -> Void
-    let refreshDevices: @MainActor () async -> Void
-    init(_ catalog: ConsoleCatalog, cloudChats: [ConsoleCloudChat],
+    let refreshDevices: @MainActor (String) async -> Void
+    init(_ catalog: ConsoleCatalog, cloudChats: [ConsoleCloudChat], workspaces: ConsoleWorkspaces,
+         workspaceAction: @escaping @MainActor (ConsoleWorkspaces.Action) -> Void,
          openCloudChat: @escaping @MainActor (ConsoleCloudChat.ID) -> Void,
-         refreshDevices: @escaping @MainActor () async -> Void) {
+         refreshDevices: @escaping @MainActor (String) async -> Void) {
         self.catalog = catalog
+        self.workspaces = workspaces
+        self.workspaceAction = workspaceAction
         self.cloudChats = cloudChats
         self.openCloudChat = openCloudChat
         self.refreshDevices = refreshDevices

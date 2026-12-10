@@ -1,17 +1,67 @@
 import SwiftUI
 
-/// The remote project browser shares the live console catalog with the sidebar.
+struct ConsoleWorkspaces: Decodable {
+    struct Project: Decodable, Identifiable {
+        struct ID: Decodable, Hashable {
+            let account, channel, root: String
+        }
+        struct Chat: Decodable, Identifiable {
+            let session, title: String
+            let current, canOpen: Bool
+            var id: String { session }
+        }
+        let id: ID
+        let title: String
+        let current, canCreate, hasMore: Bool
+        let chats: [Chat]
+    }
+    struct Device: Decodable, Identifiable {
+        struct ProjectNotice: Decodable {
+            enum Kind: String, Decodable { case incompatible, loading, failed }
+            let kind: Kind
+            let text: String
+        }
+        let id, name: String
+        let hostname: String?
+        let online: Bool
+        let projectNotice: ProjectNotice?
+    }
+
+    enum Action {
+        case newConversation(Project.ID)
+        case openConversation(Project.ID, session: String)
+        case showMore(Project.ID)
+    }
+
+    let account: String?
+    let devices: [Device]
+    let projects: [Project]
+    let loading, inWorkspace: Bool
+    let error: String?
+
+    static let waiting = ConsoleWorkspaces(account: nil, devices: [], projects: [], loading: true,
+                                           inWorkspace: false, error: nil)
+
+    func displayName(for device: Device) -> String {
+        let peers = devices.filter { $0.id != device.id && $0.name == device.name }
+        guard !peers.isEmpty else { return device.name }
+        if let host = device.hostname, !host.isEmpty, host != device.name, !peers.contains(where: { $0.hostname == host }) {
+            return "\(device.name) · \(host)"
+        }
+        return "\(device.name) · \(device.id.dropFirst("remote.".count))"
+    }
+}
+
 struct RemoteWorkspaces: View {
     @ObservedObject var model: NavigationModel
-    let perform: (String, String?) -> Void
     let showSidebar: () -> Void
     let close: () -> Void
     @State private var deviceID: String?
-    @State private var foldedProjects: Set<String> = []
+    @State private var foldedProjects: Set<ConsoleWorkspaces.Project.ID> = []
 
-    private var remote: ConsoleCatalog.Remote { model.catalog.remote }
-    private var projects: [ConsoleCatalog.Project] {
-        remote.projects.filter { deviceID == nil || $0.channel == deviceID }
+    private var remote: ConsoleWorkspaces { model.workspaces }
+    private var projects: [ConsoleWorkspaces.Project] {
+        remote.projects.filter { deviceID == nil || $0.id.channel == deviceID }
     }
 
     var body: some View {
@@ -51,7 +101,9 @@ struct RemoteWorkspaces: View {
                 }
             }
             .scrollBounceBehavior(.always, axes: .vertical)
-            .refreshable { await model.refreshDevices() }
+            .refreshable {
+                if let account = remote.account { await model.refreshDevices(account) }
+            }
             .accessibilityIdentifier("workspaces.list")
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Remote workspaces").navigationBarTitleDisplayMode(.inline)
@@ -72,7 +124,7 @@ struct RemoteWorkspaces: View {
         .tint(.primary)
     }
 
-    private func deviceFilter(_ device: ConsoleCatalog.Device?) -> some View {
+    private func deviceFilter(_ device: ConsoleWorkspaces.Device?) -> some View {
         let selected = deviceID == device?.id
         return Button {
             deviceID = device?.id
@@ -112,13 +164,13 @@ struct RemoteWorkspaces: View {
         Text(title).font(.headline).padding(.top, 18).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private func projectRow(_ project: ConsoleCatalog.Project) -> some View {
+    @ViewBuilder private func projectRow(_ project: ConsoleWorkspaces.Project) -> some View {
         let hasChats = !project.chats.isEmpty || project.hasMore
         let expanded = hasChats && !foldedProjects.contains(project.id)
-        let host = remote.devices.first { $0.id == project.channel }
+        let host = remote.devices.first { $0.id == project.id.channel }
         HStack(spacing: 4) {
             Button {
-                if !hasChats { perform("newWork", project.id) }
+                if !hasChats { model.workspaceAction(.newConversation(project.id)) }
                 else if expanded { foldedProjects.insert(project.id) }
                 else { foldedProjects.remove(project.id) }
             } label: {
@@ -136,7 +188,7 @@ struct RemoteWorkspaces: View {
             .disabled(!hasChats && !project.canCreate)
             .accessibilityValue(hasChats ? (expanded ? Text("Expanded") : Text("Collapsed")) : Text(""))
             .accessibilityIdentifier("workspaces.project")
-            Button { perform("newWork", project.id) } label: {
+            Button { model.workspaceAction(.newConversation(project.id)) } label: {
                 Image(systemName: "square.and.pencil").font(.title3).frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -145,26 +197,27 @@ struct RemoteWorkspaces: View {
         }
         .buttonStyle(.plain)
         if expanded {
-            ForEach(project.chats) { chat in chatRow(chat).padding(.leading, 36) }
+            ForEach(project.chats) { chat in chatRow(chat, in: project.id).padding(.leading, 36) }
             if project.hasMore {
-                Button("Show more") { perform("more", project.id) }.buttonStyle(.plain)
+                Button("Show more") { model.workspaceAction(.showMore(project.id)) }.buttonStyle(.plain)
                     .foregroundStyle(.secondary).padding(.leading, 40).frame(minHeight: 44)
             }
         }
     }
 
-    private func chatRow(_ chat: ConsoleCatalog.Chat) -> some View {
-        Button { perform("chat", chat.id) } label: {
+    private func chatRow(_ chat: ConsoleWorkspaces.Project.Chat, in project: ConsoleWorkspaces.Project.ID) -> some View {
+        Button { model.workspaceAction(.openConversation(project, session: chat.session)) } label: {
             Text(verbatim: chat.title).lineLimit(2).multilineTextAlignment(.leading)
                 .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }
+        .disabled(!chat.canOpen)
         .buttonStyle(.plain).accessibilityAddTraits(chat.current ? .isSelected : [])
         .accessibilityIdentifier("workspaces.chat")
     }
 
-    private func projectNotice(_ notice: ConsoleCatalog.Device.ProjectNotice, for device: ConsoleCatalog.Device) -> some View {
+    private func projectNotice(_ notice: ConsoleWorkspaces.Device.ProjectNotice, for device: ConsoleWorkspaces.Device) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if deviceID == nil && remote.devices.count > 1 {
                 Text(verbatim: remote.displayName(for: device)).font(.headline)

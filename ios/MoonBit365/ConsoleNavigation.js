@@ -9,7 +9,6 @@
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
     const cloudGroup = 'aside .sidebar-group-content[id^="section:cloud.chats:"]';
-    const workGroup = 'aside .sidebar-group-content[id^="section:openseek.projects:"]';
     const toggle = '.app.sidebar-collapsed button.sidebar-toggle';
     const chinese = navigator.language.startsWith('zh');
     const navLabel = chinese ? '导航' : 'Navigation';
@@ -20,7 +19,6 @@
     let bypass = false;
     let lastGroup;
     let lastCatalog;
-    let deviceRefresh;
     let nativeAnchor;
     let lastPlacement;
     let lastGate;
@@ -38,28 +36,6 @@
     function signedInCloudGroup() {
         const cloud = document.querySelector(cloudGroup);
         return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
-    }
-
-    function projectConversations(container) {
-        return Array.from(container.querySelectorAll('button.conversation-open[id]'))
-            .filter(button => !button.closest('.conversation-children'))
-            .map(button => ({
-                id: button.id, title: (button.querySelector('.conversation-open-title') || button).textContent.trim(),
-                current: button.getAttribute('aria-current') === 'true', channel: button.dataset.channel || null
-            }));
-    }
-
-    function workspaceRows() {
-        return Array.from(document.querySelectorAll('aside .workspace-row'));
-    }
-
-    function projectContent(row) {
-        const id = row.querySelector('button.workspace-disclosure')?.getAttribute('aria-controls');
-        return id && document.getElementById(id);
-    }
-
-    function newWorkspaceChat(row) {
-        return row.querySelector('.workspace-actions button.row-archive:not(.workspace-menu-button)');
     }
 
     function cloudAction(action) {
@@ -96,31 +72,6 @@
 
     const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
 
-    function remoteWorkspaces() {
-        const roster = JSON.parse(document.querySelector('button.sidebar-toggle[data-remote-roster]')?.dataset.remoteRoster || '{}');
-        const devices = (roster.devices || []).filter(device => device.id.startsWith('remote.'));
-        // A new handshake can invalidate project rows cached for the same computer.
-        const incompatible = new Set(devices
-            .filter(device => device.projectNotice?.kind === 'incompatible')
-            .map(device => device.id));
-        const canBrowse = channel => channel?.startsWith('remote.') && !incompatible.has(channel);
-        const work = document.querySelector(workGroup);
-        const projects = Array.from(work?.querySelectorAll('.workspace-row') || []).flatMap(row => {
-            const content = projectContent(row);
-            const disclosure = row.querySelector('.workspace-disclosure');
-            const channel = disclosure?.dataset.channel;
-            const title = disclosure?.querySelector('.sidebar-label')?.textContent.trim();
-            if (!canBrowse(channel) || !content || !title) return [];
-            const create = newWorkspaceChat(row);
-            return [{
-                id: content.id, title, channel, current: row.classList.contains('active'),
-                chats: projectConversations(content), canCreate: Boolean(create && !create.disabled),
-                hasMore: Boolean(content.querySelector('.project-show-more'))
-            }];
-        });
-        return {devices, projects, loading: roster.loading === true, error: roster.error ?? null};
-    }
-
     function catalog(cloud) {
         if (!cloud) return null;
         const status = cloud.querySelector('.conversation-row.placeholder');
@@ -128,13 +79,12 @@
         const importButton = cloudAction('import');
         const identity = accountIdentity();
         return {
-            remote: remoteWorkspaces(), canCreate: Boolean(create && !create.disabled),
+            canCreate: Boolean(create && !create.disabled),
             canImport: Boolean(importButton && !importButton.disabled),
             notice: status?.querySelector('.sidebar-label')?.textContent.trim() || '',
             canRetry: Boolean(status?.querySelector('button:enabled')),
             tools: sidebarTools().map(({id, title, button}) => ({id, title, enabled: !button.disabled})),
-            avatar: identity.avatar, account: identity.name,
-            inWorkspace: Boolean(document.querySelector('aside .workspace-row.active')) || location.pathname.startsWith('/device/')
+            avatar: identity.avatar, account: identity.name
         };
     }
 
@@ -229,30 +179,6 @@
         bridge.postMessage({event: 'open', data});
     }, true);
 
-    window.consoleRefreshWorkspaces = () => {
-        if (deviceRefresh) return deviceRefresh;
-        const button = document.getElementById('ios-refresh-devices');
-        if (!isConsole() || !button) return false;
-        const generation = button.value;
-        const alreadyLoading = button.disabled;
-        deviceRefresh = new Promise(resolve => {
-            const observer = new MutationObserver(() => {
-                const current = document.getElementById(button.id);
-                if (!current || (!current.disabled && (alreadyLoading || current.value !== generation))) finish();
-            });
-            function finish() {
-                observer.disconnect();
-                window.removeEventListener('pagehide', finish);
-                resolve();
-            }
-            observer.observe(document.documentElement, {subtree: true, childList: true, attributes: true,
-                attributeFilter: ['disabled', 'value']});
-            window.addEventListener('pagehide', finish, {once: true});
-            if (!alreadyLoading) button.click();
-        }).finally(() => { deviceRefresh = null; });
-        return deviceRefresh;
-    };
-
     window.consoleNavigationAction = (action, id) => {
         if (!isConsole()) return false;
         if (action === 'header') {
@@ -269,18 +195,11 @@
             try { button.click(); } finally { bypass = false; }
             return true;
         }
-        const row = workspaceRows().find(row => projectContent(row)?.id === id);
         let button;
         switch (action) {
-        case 'chat':
-            button = document.getElementById(id);
-            if (!button?.matches('button.conversation-open') || !button.closest(workGroup)) return false;
-            break;
         case 'tool': button = sidebarTools().find(item => item.id === id)?.button; break;
         case 'newCloud': button = cloudAction('primary'); break;
         case 'importCloud': button = cloudAction('import'); break;
-        case 'newWork': button = row && newWorkspaceChat(row); break;
-        case 'more': button = row && projectContent(row).querySelector('.project-show-more'); break;
         case 'retry': button = document.querySelector(cloudGroup)?.querySelector('.conversation-row.placeholder button'); break;
         default: return false;
         }
@@ -359,13 +278,13 @@
     }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
     new MutationObserver(records => {
         if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
-        sidebarChanged ||= records.some(record => record.attributeName === 'data-remote-roster' ||
+        sidebarChanged ||= records.some(record =>
             (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside'));
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label', 'data-remote-roster']
+            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity);
     render();

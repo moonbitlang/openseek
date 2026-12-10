@@ -437,13 +437,19 @@ fn Model::work_sidebar_projects(
 }
 
 ///|
+fn Model::work_project_inputs(
+  self : Model,
+  dev : DeviceState,
+) -> Array[@project.Input] {
+  self.work_sidebar_projects(dev).map(WorkSidebarProject::project_input)
+}
+
+///|
 fn Model::work_overview_entries(
   self : Model,
   dev : DeviceState,
 ) -> Array[@section.Entry] {
-  self
-  .work_sidebar_projects(dev)
-  .map(project => @section.Project(project.project_input()))
+  self.work_project_inputs(dev).map(project => @section.Project(project))
 }
 
 ///|
@@ -490,8 +496,12 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
-fn Model::work_sidebar_sections(self : Model) -> Array[@section.Input] {
-  let project_focus = !self.native_sidebar &&
+fn Model::work_sidebar_sections(
+  self : Model,
+  overview? : Array[@project.Input],
+) -> Array[@section.Input] {
+  // Older mobile shells need every project mounted to read its controls.
+  let project_focus = (!self.native_sidebar || overview is Some(_)) &&
     self.display.work_sidebar_layout is RecentConversations
   if self.devices.is_empty() && !project_focus {
     return []
@@ -519,6 +529,8 @@ fn Model::work_sidebar_sections(self : Model) -> Array[@section.Input] {
       },
       entries: if project_focus {
         self.work_focus_entries()
+      } else if overview is Some(projects) {
+        projects.map(project => @section.Project(project))
       } else {
         let entries : Array[@section.Entry] = []
         for dev in self.devices {
@@ -554,7 +566,10 @@ fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
 /// composition and child state after that boundary. Work lists projects or
 /// conversations from every held device. In the browser, `?device=` still
 /// bounds which device this page is working on.
-fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
+fn Model::sidebar_component_input(
+  self : Model,
+  overview? : Array[@project.Input],
+) -> @sidebar.Input {
   let notices : Array[String] = []
   if self.cloud.notice is Some(notice) {
     notices.push(notice.text(self.locale))
@@ -575,7 +590,7 @@ fn Model::sidebar_component_input(self : Model) -> @sidebar.Input {
         }
     }
   }
-  let work_sections = self.work_sidebar_sections()
+  let work_sections = self.work_sidebar_sections(overview?)
   @sidebar.Input::{
     search: self.session_search,
     search_state: self.sidebar_search_state(),
@@ -2278,6 +2293,29 @@ fn conversation_load_failed_view(
 }
 
 ///|
+fn DeviceMeta::workspace_device(self : DeviceMeta, model : Model) -> Json {
+  let channel = @interop.ChannelId::of_device(self.id)
+  {
+    "id": channel.uri_authority(),
+    "name": self.name,
+    "hostname": self.hostname.map_or(Json::null(), Json::string),
+    "online": self.online,
+    "projectNotice": self.workspace_notice(
+      model.locale,
+      model.device_state(channel),
+    ),
+  }
+}
+
+///|
+fn Model::workspace_roster_error(self : Model) -> String? {
+  match self.console.roster_sync {
+    RosterFailed(failure) => Some(failure.text(self.locale))
+    _ => None
+  }
+}
+
+///|
 fn DeviceMeta::workspace_notice(
   self : DeviceMeta,
   locale : @i18n.Locale,
@@ -2314,7 +2352,7 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
-  native_sidebar~ : Bool = false,
+  legacy_workspace_dom~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   // Until the relay session and its device exist, the console frame —
@@ -2603,29 +2641,15 @@ fn view(
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
   let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
-  let sidebar_attrs = if native_sidebar {
+  let sidebar_attrs = if legacy_workspace_dom {
     // A paired computer can have zero projects. Give the native browser the
     // same roster and identity that own the WebView's project actions.
-    let devices : Array[Json] = model.console.roster.map(device => {
-      let channel = @interop.ChannelId::of_device(device.id)
-      {
-        "id": channel.uri_authority(),
-        "name": device.name,
-        "hostname": device.hostname.map_or(Json::null(), Json::string),
-        "online": device.online,
-        "projectNotice": device.workspace_notice(
-          model.locale,
-          model.device_state(channel),
-        ),
-      }
-    })
     let roster : Json = {
-      "devices": devices,
+      "devices": model.console.roster.map(device => {
+        device.workspace_device(model)
+      }),
       "loading": model.console.roster_sync.loading(),
-      "error": match model.console.roster_sync {
-        RosterFailed(failure) => Json::string(failure.text(model.locale))
-        _ => Json::null()
-      },
+      "error": model.workspace_roster_error().map_or(Json::null(), Json::string),
     }
     sidebar_attrs.data_set("remote-roster", roster.stringify())
   } else {
@@ -2752,7 +2776,7 @@ fn view(
     model.bridge_state() is BridgeLost(message) {
     children.push(bridge_lost_overlay(locale=model.locale, message))
   }
-  if native_sidebar && model.console.auth is AuthSignedIn(..) {
+  if legacy_workspace_dom && model.console.auth is AuthSignedIn(..) {
     // The native pull gesture invokes the same command as Settings. Its
     // completion follows the roster generation even for an unchanged reply.
     children.push(

@@ -65,7 +65,7 @@ import SwiftUI
         guard workspaces == nil, !closing else { return }
         view.endEditing(true)
         let host = UIHostingController(rootView: RemoteWorkspaces(
-            model: model, perform: perform, showSidebar: { [weak self] in self?.showSidebar() },
+            model: model, showSidebar: { [weak self] in self?.showSidebar() },
             close: { [weak self] in self?.settle(open: false) }))
         workspaces = host
         addChild(host)
