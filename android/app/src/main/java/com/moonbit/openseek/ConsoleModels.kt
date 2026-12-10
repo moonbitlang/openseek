@@ -15,6 +15,17 @@ internal data class CatalogChat(
     val channel: String?,
 )
 
+internal sealed interface RecentChatId : java.io.Serializable {
+    data class Cloud(val account: String, val session: String) : RecentChatId
+    data class Legacy(val elementId: String) : RecentChatId
+}
+
+internal data class RecentChat(
+    val id: RecentChatId,
+    val title: String,
+    val current: Boolean,
+)
+
 internal data class CatalogProject(
     val id: String,
     val title: String,
@@ -64,7 +75,7 @@ internal data class CatalogTool(
 )
 
 internal data class ConsoleCatalog(
-    val chats: List<CatalogChat>,
+    val chats: List<RecentChat>,
     val tools: List<CatalogTool>,
     val remote: CatalogRemote,
     val canCreate: Boolean,
@@ -182,12 +193,26 @@ internal sealed interface ConsoleBridgeEvent {
         val canvasRgb: List<Int>?,
         val commands: List<String>,
     ) : ConsoleBridgeEvent
+    data class CloudHistory(val chats: List<RecentChat>) : ConsoleBridgeEvent
     data class OpenDrawer(val catalog: ConsoleCatalog?) : ConsoleBridgeEvent
     data class Panel(val panel: ConsolePanel?) : ConsoleBridgeEvent
     data class RefreshDone(val token: String) : ConsoleBridgeEvent
 }
 
 internal object ConsoleBridgeParser {
+    fun parseCloudHistory(raw: String): ConsoleBridgeEvent.CloudHistory? = runCatching {
+        val rows = JSONArray(raw)
+        ConsoleBridgeEvent.CloudHistory(List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val id = row.getJSONObject("id")
+            RecentChat(
+                RecentChatId.Cloud(id.get("account") as String, id.get("session") as String),
+                row.get("title") as String,
+                row.get("current") as Boolean,
+            )
+        })
+    }.getOrNull()
+
     fun parse(raw: String): ConsoleBridgeEvent? = runCatching {
         val obj = JSONObject(raw)
         when (obj.optString("event")) {
@@ -282,7 +307,9 @@ internal object ConsoleBridgeParser {
             error = remoteObj?.optStringOrNull("error"),
         )
         return ConsoleCatalog(
-            chats = obj.optJSONArray("chats").mapObjects(::parseChat),
+            chats = obj.optJSONArray("chats").mapObjects { row ->
+                RecentChat(RecentChatId.Legacy(row.getString("id")), row.optString("title"), row.optBoolean("current"))
+            },
             tools = obj.optJSONArray("tools").mapObjects { tool ->
                 CatalogTool(
                     id = tool.getString("id"),

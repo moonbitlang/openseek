@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var loadErrorMessage by mutableStateOf<String?>(null)
     private var welcomeVisible by mutableStateOf(false)
     private var catalog by mutableStateOf<ConsoleCatalog?>(null)
+    // Null until this document publishes V1. Older frontend bundles supply recent chats in the catalog.
+    private var cloudHistory by mutableStateOf<List<RecentChat>?>(null)
     private var menuPlacement by mutableStateOf<MenuPlacement?>(null)
     private var headerCommands by mutableStateOf<List<String>>(emptyList())
     private var themeOverride by mutableStateOf("")
@@ -215,6 +217,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
+                cloudHistory = null
                 bridge.clearPendingRefreshes()
                 workspacesRefreshing = false
                 resetTransientOverlays()
@@ -422,6 +425,8 @@ class MainActivity : ComponentActivity() {
                             val dismissThresholdPx = with(LocalDensity.current) { 88.dp.toPx() }
                             SidebarDrawerPanel(
                                 catalog = currentCatalog,
+                                recentChats = cloudHistory ?: currentCatalog.chats,
+                                onOpenChat = ::openRecentChat,
                                 onAction = { action, id -> performAction(action, id) },
                                 onOpenWorkspaces = {
                                     drawerOpen = false
@@ -533,6 +538,7 @@ class MainActivity : ComponentActivity() {
                     workspacesOpen = false
                 }
             }
+            is ConsoleBridgeEvent.CloudHistory -> cloudHistory = event.chats
             is ConsoleBridgeEvent.OpenDrawer -> {
                 if (event.catalog != null) {
                     catalog = event.catalog
@@ -560,18 +566,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openRecentChat(id: RecentChatId) {
+        hideKeyboard()
+        bridge.openRecentChat(id) { handled -> finishNavigation(handled, close = true) }
+    }
+
     private fun performAction(action: String, id: String?) {
-        val shouldCloseNavigation = action != "more" && action != "retry" && action != "header"
         hideKeyboard()
         bridge.performNavAction(action, id) { handled ->
-            if (handled) {
-                if (shouldCloseNavigation) {
-                    drawerOpen = false
-                    workspacesOpen = false
-                }
-            } else if (drawerOpen || workspacesOpen) {
-                Toast.makeText(this, R.string.item_unavailable, Toast.LENGTH_SHORT).show()
-            }
+            finishNavigation(handled, close = action != "more" && action != "retry" && action != "header")
+        }
+    }
+
+    private fun finishNavigation(handled: Boolean, close: Boolean) {
+        if (handled && close) {
+            drawerOpen = false
+            workspacesOpen = false
+        } else if (!handled && (drawerOpen || workspacesOpen)) {
+            Toast.makeText(this, R.string.item_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 

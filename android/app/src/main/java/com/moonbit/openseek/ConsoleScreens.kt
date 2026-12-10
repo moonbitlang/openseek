@@ -411,6 +411,8 @@ internal fun FloatingMenuButton(
 @Composable
 internal fun SidebarDrawerPanel(
     catalog: ConsoleCatalog,
+    recentChats: List<RecentChat>,
+    onOpenChat: (RecentChatId) -> Unit,
     onAction: (String, String?) -> Unit,
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
@@ -418,9 +420,9 @@ internal fun SidebarDrawerPanel(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
-    val filteredChats = remember(catalog.chats, query) {
-        if (query.isBlank()) catalog.chats
-        else catalog.chats.filter { it.title.contains(query, ignoreCase = true) }
+    val filteredChats = remember(recentChats, query) {
+        if (query.isBlank()) recentChats
+        else recentChats.filter { it.title.contains(query, ignoreCase = true) }
     }
     val nonSettingsTools = remember(catalog.tools) {
         catalog.tools.filter { it.id != "settings" }
@@ -593,10 +595,10 @@ internal fun SidebarDrawerPanel(
                     )
                 }
 
-                items(filteredChats, key = { "chat_${it.id}" }) { chat ->
+                items(filteredChats, key = { it.id }) { chat ->
                     DrawerChatRow(
                         chat = chat,
-                        onClick = { onAction("chat", chat.id) },
+                        onClick = { onOpenChat(chat.id) },
                     )
                 }
 
@@ -721,7 +723,7 @@ private fun DrawerActionRow(
 
 @Composable
 private fun DrawerChatRow(
-    chat: CatalogChat,
+    chat: RecentChat,
     onClick: () -> Unit,
 ) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent

@@ -8,8 +8,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Installs the mobile stylesheet and DOM observer bridge into the trusted
- * console origin, forwarding structured events to the native Compose shell.
+ * Connects the trusted console to Compose for Cloud history, navigation and panels.
  */
 internal class ConsoleBridge(
     private val context: Context,
@@ -37,16 +36,32 @@ internal class ConsoleBridge(
                 onEvent(event)
             }
         }
+        WebViewCompat.addWebMessageListener(webView, HISTORY_CHANNEL, origins) { _, message, _, isMainFrame, _ ->
+            if (isMainFrame) message.data?.let(ConsoleBridgeParser::parseCloudHistory)?.let(onEvent)
+        }
         return true
     }
 
+    fun openRecentChat(id: RecentChatId, onResult: (Boolean) -> Unit) {
+        when (id) {
+            is RecentChatId.Legacy -> performNavAction("chat", id.elementId, onResult)
+            is RecentChatId.Cloud -> evaluateAction(
+                "window.consoleCloudHistoryV1?.open(${JSONObject.quote(id.account)}, ${JSONObject.quote(id.session)})",
+                onResult,
+            )
+        }
+    }
+
     fun performNavAction(action: String, id: String? = null, onResult: ((Boolean) -> Unit)? = null) {
+        evaluateAction("window.__openseekNavAction?.(${JSONObject.quote(action)}, ${JSONObject.quote(id ?: "")})", onResult)
+    }
+
+    private fun evaluateAction(script: String, onResult: ((Boolean) -> Unit)?) {
         if (!ConsoleOrigin.contains(webView.url)) {
             onResult?.invoke(false)
             return
         }
-        val script = "Boolean(window.__openseekNavAction?.(${JSONObject.quote(action)}, ${JSONObject.quote(id ?: "")}))"
-        webView.evaluateJavascript(script) { raw ->
+        webView.evaluateJavascript("Boolean($script)") { raw ->
             onResult?.invoke(raw == "true")
         }
     }
@@ -94,6 +109,7 @@ internal class ConsoleBridge(
 
     private companion object {
         const val CHANNEL = "openseekAndroidNav"
+        const val HISTORY_CHANNEL = "openseekAndroidCloudHistoryV1"
         const val BACK_SCRIPT =
             "!document.dispatchEvent(new Event('openseek-back', { cancelable: true }))"
     }
