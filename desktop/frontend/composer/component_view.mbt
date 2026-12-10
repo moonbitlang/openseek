@@ -119,6 +119,7 @@ fn GoalInput::view(
   self : GoalInput,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
+  disabled~ : Bool = false,
 ) -> @html.Html? {
   ignore(locale)
   if self.draft is Some(_) {
@@ -187,6 +188,7 @@ fn GoalInput::view(
         class="composer-goal-action",
         type_="button",
         title=ui(locale, EditGoal),
+        disabled~,
         on_click=action_emit(GoalEditStarted(identity~)),
         ui(locale, EditLabel),
       ),
@@ -208,6 +210,7 @@ fn GoalInput::view(
           class="composer-goal-action",
           type_="button",
           title=ui(locale, ClearGoal),
+          disabled~,
           on_click=action_emit(GoalCleared(identity~)),
           @icons.icon(@icons.icon_close),
         ),
@@ -232,7 +235,8 @@ fn Entry::action_buttons(
         id: "goal-set",
         class_name: "send-button",
         title: ui(locale, SetGoal),
-        disabled: self.goal_draft.unwrap_or("").is_blank(),
+        disabled: input.presentation.disabled ||
+        self.goal_draft.unwrap_or("").is_blank(),
         command: emit(SubmitRequested),
         content: @icons.icon(@icons.icon_target),
       },
@@ -351,10 +355,11 @@ fn Entry::view(
 ) -> @html.Html {
   ignore(locale)
   let goal_mode = input.goal.draft is Some(_)
+  let locked = input.presentation.disabled
   // An unmatched slash query can gain options as controls become available.
   // It owns neither the overlay nor Enter until it actually has a row.
   let completion = match self.completion {
-    Some(_) if goal_mode => None
+    Some(_) if goal_mode || locked => None
     Some({ kind: SlashCommands(_), menu, }) if menu.items.is_empty() => None
     other => other
   }
@@ -389,7 +394,8 @@ fn Entry::view(
       context[key] = html
     }
   }
-  if input.goal.view(locale~, self.identity(), action_emit) is Some(row) {
+  if input.goal.view(locale~, self.identity(), action_emit, disabled=locked)
+    is Some(row) {
     context["goal"] = row
   }
   let image_emit = emit.map(event => {
@@ -399,7 +405,7 @@ fn Entry::view(
       input.presentation.images_enabled ||
       (input.identity.owner.host() is Some(_) && input.root is Some(_))
     ) &&
-    !input.presentation.disabled &&
+    !locked &&
     !goal_mode &&
     shell_command is None
   // A permanent slot, so hiding the attachment button does not shift the
@@ -472,7 +478,7 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            disabled=input.presentation.disabled ||
+            disabled=locked ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),
             ui(locale, RetryLabel),
@@ -517,12 +523,8 @@ fn Entry::view(
     },
     before_inner: context,
     mentions: [
-      ..self.mention_chips(locale~, emit, disabled=input.presentation.disabled),
-      ..self.draft.image_previews(
-        locale~,
-        emit,
-        disabled=input.presentation.disabled,
-      ),
+      ..self.mention_chips(locale~, emit, disabled=locked),
+      ..self.draft.image_previews(locale~, emit, disabled=locked),
     ],
     value: if goal_mode {
       self.goal_draft.unwrap_or("")
@@ -552,7 +554,7 @@ fn Entry::view(
     keyboard: {
       menu_open: completion is Some(_),
       prediction: self.prediction_text(input).map(_ => emit(PredictionAccepted)),
-      history: if !goal_mode && self.can_recall_history(input) {
+      history: if !locked && !goal_mode && self.can_recall_history(input) {
         Some(delta => emit(HistoryMoved(delta)))
       } else {
         None
