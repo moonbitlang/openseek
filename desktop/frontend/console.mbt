@@ -80,10 +80,6 @@ priv struct ConsoleState {
   // releases retain their versioned frontend instead of falling through to
   // the relay's current `/console/` bundle.
   login_return_to : String
-  // Whether the first roster application has run the console's deferred
-  // boot half (session rotation, the transcript scroll watcher) — it waits
-  // for a device to focus, since no transcript DOM exists before sign-in.
-  booted : Bool
   // A sign-out on the wire; gates the account buttons.
   busy : Bool
   // The last page-access failure: the local console's own `/v1/auth/me`
@@ -105,7 +101,6 @@ fn empty_console_state(
     device_removal: Idle,
     page_device,
     login_return_to,
-    booted: false,
     busy: false,
     access_error: None,
   }
@@ -114,8 +109,8 @@ fn empty_console_state(
 ///|
 /// The desktop window's console: the page owns its host outright, so there
 /// is nobody to sign in to and nothing else to list. It starts where a
-/// browser console ends up after sign-in and its first roster — signed in,
-/// its one device `local` online, and booted — and never leaves that state.
+/// browser console ends up after sign-in and its first roster — signed in
+/// with its one device `local` online — and never leaves that state.
 fn local_console_state(login_return_to~ : String) -> ConsoleState {
   {
     auth: AuthSignedIn(login=@interop.LocalDeviceId, avatar=""),
@@ -134,7 +129,6 @@ fn local_console_state(login_return_to~ : String) -> ConsoleState {
     device_removal: Idle,
     page_device: Some(@interop.LocalDeviceId),
     login_return_to,
-    booted: true,
     busy: false,
     access_error: None,
   }
@@ -527,24 +521,12 @@ fn apply_roster(
     @interop.ChannelId::Local
   }
   let refocused = focused != model.focused
-  let focus_held = devices.any(dev => dev.channel == focused)
-  // The deferred boot half runs once the pinned device can take focus; if it
-  // disappears and later returns, refocusing re-rotates onto that same device.
-  let booted = model.console.booted || focus_held
-  if focus_held && (!model.console.booted || refocused) {
-    commands.push(rotate_session(dispatch, focused, model.navigation.revision))
-  }
   let reconciled = {
     ..model,
     devices,
     websocket_epoch,
     conversations,
-    console: {
-      ..model.console,
-      roster: metas,
-      roster_sync: RosterReady,
-      booted,
-    },
+    console: { ..model.console, roster: metas, roster_sync: RosterReady, },
   }
   // Use the same focus transition as a device-scoped action. Besides changing
   // the channel, it clears every focused-host mirror. Entering inert Local
@@ -957,9 +939,8 @@ test "a roster failure reports without leaving the signed-in frame" {
 
 ///|
 /// The signed-out reset, from a 401 anywhere: the page's device channel closes,
-/// and the account layer returns to the gate card. `booted` stays true —
-/// the page-lifetime watchers survive; a fresh sign-in refocuses and
-/// re-rotates through `apply_roster`.
+/// and the account layer returns to the gate card. A fresh sign-in reconnects
+/// through `apply_roster` and opens its first conversation once workspaces load.
 fn console_signed_out(
   dispatch : @cmd.Emit[Msg],
   model : Model,
