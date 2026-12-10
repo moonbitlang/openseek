@@ -195,7 +195,8 @@ test('Android sidebar V1 retries Cloud history and rejects shortcuts from a sign
   expect(await act('123', 'settings')).toBe(false);
   cloud.userId = '789';
   await account.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect.poll(catalog).toMatchObject({account: '789'});
+  // Sign-in replaces the document. Wait across the redirect for the new account's state.
+  await page.waitForFunction(id => window.sidebarCatalog?.account === id, cloud.userId);
   expect(await act('123', 'newCloud')).toBe(false);
   expect(await act('789', 'newCloud')).toBe(true);
 });
