@@ -312,6 +312,7 @@ pub impl ToJson for ProviderPatch with fn to_json(self) {
 /// Selecting a provider is independent of editing provider configuration.
 #derive(Debug, Eq)
 pub(all) struct SettingsSetPayload {
+  expected_revision : Int32?
   provider : String?
   providers : Map[String, ProviderPatch]?
   followup_behavior : String?
@@ -325,6 +326,7 @@ pub(all) struct SettingsSetPayload {
 pub impl FromJson for SettingsSetPayload with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "settings patch payload")
   {
+    expected_revision: object.optional_int("expected_revision"),
     provider: object.optional_string("provider"),
     providers: object
     .optional_json("providers")
@@ -341,6 +343,9 @@ pub impl FromJson for SettingsSetPayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for SettingsSetPayload with fn to_json(self) {
   let fields : Map[String, Json] = Map([])
+  if self.expected_revision is Some(value) {
+    fields["expected_revision"] = Json(value)
+  }
   if self.provider is Some(value) {
     fields["provider"] = Json(value)
   }

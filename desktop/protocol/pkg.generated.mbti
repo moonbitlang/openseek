@@ -2471,6 +2471,7 @@ pub impl @json.ToJson for SetSkillEnabledReply
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SettingsSetPayload {
+  expected_revision : Int32?
   provider : String?
   providers : Map[String, ProviderPatch]?
   followup_behavior : String?

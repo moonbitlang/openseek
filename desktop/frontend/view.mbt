@@ -1223,6 +1223,14 @@ fn api_settings_rows(
               on_input=dispatch.map(value => SetupApiKeyChanged(value)),
               attrs=@html.Attrs::build()
                 .aria_label(@settings.text(model.locale, ApiKey))
+                .on_keydown(event => {
+                  if event.key() == "Enter" && !event.is_composing() {
+                    event.prevent_default()
+                    dispatch(SaveApiKey)
+                  } else {
+                    @cmd.none
+                  }
+                })
                 .data_set("focus-owner", "")
                 .disabled(!settings_loaded),
             ),
@@ -2818,6 +2826,9 @@ fn api_setup_modal(
         OpenRouter => shell_text(model.locale, SetupOpenRouter)
         Custom => shell_text(model.locale, SetupEndpoint)
       }
+      let custom_ready = model.provider is Custom &&
+        model.ready &&
+        !model.models.is_empty()
       [
         @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
         @html.div(
@@ -2830,11 +2841,20 @@ fn api_setup_modal(
           ),
         ),
         @rui.dialog_footer([
-          @rui.button(
-            variant=Outline,
-            on_click=@dialog.close("api-setup-dialog"),
-            shell_text(model.locale, NotNow),
-          ),
+          if custom_ready {
+            @rui.button(
+              variant=Default,
+              disabled=model.saving || model.custom_model is Some(_),
+              on_click=dispatch(FinishApiSetup),
+              shell_text(model.locale, DoneLabel),
+            )
+          } else {
+            @rui.button(
+              variant=Outline,
+              on_click=@dialog.close("api-setup-dialog"),
+              shell_text(model.locale, NotNow),
+            )
+          },
         ]),
       ]
     })
