@@ -4,7 +4,7 @@
 #derive(Eq)
 priv struct NativeWorkspacesInput {
   account : String?
-  devices : Array[Json]
+  devices : Array[NativeWorkspaceDevice]
   projects : Array[@project.Input]
   loading : Bool
   error : String?
@@ -23,7 +23,7 @@ fn Model::native_workspaces_input(
   } else {
     None
   }
-  let devices : Array[Json] = []
+  let devices : Array[NativeWorkspaceDevice] = []
   let available : Set[String] = Set([])
   if account is Some(_) {
     for device in self.console.roster {
@@ -52,46 +52,42 @@ fn Model::native_workspaces_input(
 fn NativeWorkspacesInput::snapshot(
   self : NativeWorkspacesInput,
   limits : Map[@project.Id, Int32],
-) -> Json {
-  guard self.account is Some(account) else { return Json::null() }
-  let projects : Array[Json] = []
+) -> NativeWorkspacesSnapshot {
+  guard self.account is Some(account) else { return Unavailable }
+  let projects : Array[NativeWorkspaceProject] = []
   for project in self.projects {
     let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
-    let chats : Array[Json] = []
+    let chats : Array[NativeWorkspaceChat] = []
     let mut more = false
     for i, row in project.conversations {
       if i < limit || @project.stays_visible(row) {
         chats.push({
-          "session": row.id.conversation,
-          "title": row.label,
-          "current": row.active,
-          "canOpen": row.openable,
+          session: row.id.conversation,
+          title: row.label,
+          current: row.active,
+          can_open: row.openable,
         })
       } else {
         more = true
       }
     }
     projects.push({
-      "id": {
-        "account": account,
-        "channel": project.id.channel,
-        "root": project.id.root,
-      },
-      "title": project.label,
-      "current": project.activation is Some(_),
-      "canCreate": project.can_start,
-      "chats": chats,
-      "hasMore": more,
+      id: { account, channel: project.id.channel, root: project.id.root, },
+      title: project.label,
+      current: project.activation is Some(_),
+      can_create: project.can_start,
+      chats,
+      has_more: more,
     })
   }
-  {
-    "account": account,
-    "devices": self.devices,
-    "projects": projects,
-    "loading": self.loading,
-    "error": self.error.map_or(Json::null(), Json::string),
-    "inWorkspace": self.in_workspace,
-  }
+  Catalog(
+    account~,
+    devices=self.devices,
+    projects~,
+    loading=self.loading,
+    error=self.error,
+    in_workspace=self.in_workspace,
+  )
 }
 
 ///|
@@ -144,12 +140,12 @@ fn native_workspaces_subscription(
       guard payload is NativeWorkspacesBinding(initial) else { return None }
       let mut current = initial
       let limits : Map[@project.Id, Int32] = Map([])
-      let mut last : Json? = None
+      let mut last : NativeWorkspacesSnapshot? = None
       fn present() {
         let state = current.snapshot(limits)
         if last != Some(state) {
           last = Some(state)
-          publish(state.stringify())
+          publish(ToJson::to_json(state).stringify())
         }
       }
       let dispatcher : SidebarDispatcher = { emit, }

@@ -2293,14 +2293,17 @@ fn conversation_load_failed_view(
 }
 
 ///|
-fn DeviceMeta::workspace_device(self : DeviceMeta, model : Model) -> Json {
+fn DeviceMeta::workspace_device(
+  self : DeviceMeta,
+  model : Model,
+) -> NativeWorkspaceDevice {
   let channel = @interop.ChannelId::of_device(self.id)
   {
-    "id": channel.uri_authority(),
-    "name": self.name,
-    "hostname": self.hostname.map_or(Json::null(), Json::string),
-    "online": self.online,
-    "projectNotice": self.workspace_notice(
+    id: channel.uri_authority(),
+    name: self.name,
+    hostname: self.hostname,
+    online: self.online,
+    project_notice: self.workspace_notice(
       model.locale,
       model.device_state(channel),
     ),
@@ -2320,22 +2323,18 @@ fn DeviceMeta::workspace_notice(
   self : DeviceMeta,
   locale : @i18n.Locale,
   device : DeviceState?,
-) -> Json {
+) -> NativeWorkspaceNotice? {
   match device {
-    _ if !self.online => Json::null()
+    _ if !self.online => None
     Some({ bridge: HostIncompatible, .. }) =>
-      {
-        "kind": "incompatible",
-        "text": @settings.text(locale, DeviceIncompatible),
-      }
-    Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) =>
-      Json::null()
+      Some(Incompatible(@settings.text(locale, DeviceIncompatible)))
+    Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) => None
     Some({ bridge: BridgeLost(message), .. })
     | Some({ bridge: Connected, project_catalog: Some(Err(message)), .. }) =>
-      { "kind": "failed", "text": message }
+      Some(Failed(message))
     Some({ bridge: Connected, .. }) =>
-      { "kind": "loading", "text": @settings.text(locale, LoadingDevices) }
-    _ => { "kind": "loading", "text": ssh_text(locale, Connecting) }
+      Some(Loading(@settings.text(locale, LoadingDevices)))
+    _ => Some(Loading(ssh_text(locale, Connecting)))
   }
 }
 
