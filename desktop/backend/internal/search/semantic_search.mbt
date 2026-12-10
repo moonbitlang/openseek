@@ -8,9 +8,6 @@
 const MaxSemanticSearchResults : Int32 = 20000
 
 ///|
-const MaxSemanticSearchCancellationFrontiers : Int32 = 128
-
-///|
 const MaxSemanticSearchStderrBytes : Int32 = 1000000
 
 ///|
@@ -58,40 +55,6 @@ priv struct RunningSemanticSearch {
   root : String
   reply : @async.Queue[@protocol.SearchSemanticReply]
   task : @async.Task[Unit]
-}
-
-///|
-priv struct SemanticSearchCancellationFrontiers {
-  values : Map[String, Int32]
-  order : Array[String]
-}
-
-///|
-fn SemanticSearchCancellationFrontiers::SemanticSearchCancellationFrontiers() -> SemanticSearchCancellationFrontiers {
-  { values: Map([]), order: [], }
-}
-
-///|
-fn SemanticSearchCancellationFrontiers::get(
-  self : SemanticSearchCancellationFrontiers,
-  session_key : String,
-) -> Int32 {
-  self.values.get(session_key).unwrap_or(-1)
-}
-
-///|
-fn SemanticSearchCancellationFrontiers::record(
-  self : SemanticSearchCancellationFrontiers,
-  session_key : String,
-  generation : Int32,
-) -> Unit {
-  self.values[session_key] = self.get(session_key).max(generation)
-  self.order.retain(key => key != session_key)
-  self.order.push(session_key)
-  if self.order.length() > MaxSemanticSearchCancellationFrontiers {
-    let oldest = self.order.remove(0)
-    self.values.remove(oldest)
-  }
 }
 
 ///|
@@ -190,7 +153,7 @@ pub async fn SemanticSearchService::run(
 ) -> Unit {
   @async.with_task_group(group => {
     let running : Map[String, RunningSemanticSearch] = Map([])
-    let cancelled_through = SemanticSearchCancellationFrontiers::SemanticSearchCancellationFrontiers()
+    let cancelled_through = SearchCancellationFrontiers::SearchCancellationFrontiers()
     for ;; {
       match self.requests.get() {
         Search(command~, root~, payload~, reply~) => {
@@ -270,23 +233,6 @@ pub async fn SemanticSearchService::run(
       }
     }
   })
-}
-
-///|
-/// moongrep consumes the workspace root from the process working directory, so
-/// `scan .` emits `./relative/path.mbt` rows that this function rebases into
-/// slash-separated workspace-relative paths, matching text-search results.
-fn normalize_semantic_path(path : String) -> String {
-  let path = if @async.platform is Windows {
-    path.replace_all(old="\\", new="/")
-  } else {
-    path
-  }
-  if path.strip_prefix("./") is Some(rest) {
-    rest.to_owned()
-  } else {
-    path
-  }
 }
 
 ///|
@@ -377,68 +323,56 @@ fn semantic_path_is_included(
 }
 
 ///|
-fn nested_semantic_object(
-  fields : Map[String, Json],
-  key : String,
-) -> Map[String, Json]? {
-  match fields.get(key) {
-    Some(Object(value)) => Some(value)
-    _ => None
-  }
-}
-
-///|
-fn semantic_number(fields : Map[String, Json], key : String) -> Int32? {
-  match fields.get(key) {
-    Some(Number(value, ..)) => Some(value.to_int())
-    _ => None
-  }
-}
-
-///|
 fn parse_semantic_context_line(line : Json) -> ParsedSemanticContextLine? {
-  guard line is Object(fields) &&
-    semantic_number(fields, "line") is Some(line_number) &&
-    fields.get("text") is Some(String(text)) &&
-    fields.get("is_match") is Some(is_match) else {
+  guard line
+    is {
+      "line": Number(line_number, ..),
+      "text": String(text),
+      "is_match": True
+      | False as is_match,
+      ..
+    } else {
     return None
   }
   Some({
-    line: line_number,
+    line: line_number.to_int(),
     text: text.trim_end(chars="\r").to_owned(),
-    is_match: match is_match {
-      True => true
-      False => false
-      _ => return None
-    },
+    is_match: is_match is True,
   })
 }
 
 ///|
 fn parse_moongrep_match(line : String) -> ParsedSemanticMatch? {
   let json = @json.parse(line) catch { _ => return None }
-  guard json is Object(message) &&
-    message.get("type") is Some(String("finding")) &&
-    message.get("file") is Some(String(path)) &&
-    message.get("rule_id") is Some(String(rule_id)) &&
-    nested_semantic_object(message, "range") is Some(range) &&
-    nested_semantic_object(range, "start") is Some(start) &&
-    nested_semantic_object(range, "end") is Some(end) &&
-    semantic_number(start, "line") is Some(start_line) &&
-    semantic_number(start, "column") is Some(start_column) &&
-    semantic_number(end, "line") is Some(end_line) &&
-    semantic_number(end, "column") is Some(end_column) &&
-    message.get("matched_source") is Some(String(matched_source)) else {
+  guard json
+    is {
+      "type": "finding",
+      "file": String(path),
+      "rule_id": String(rule_id),
+      "range": {
+        "start": {
+          "line": Number(start_line, ..),
+          "column": Number(start_column, ..),
+          ..
+        },
+        "end": {
+          "line": Number(end_line, ..),
+          "column": Number(end_column, ..),
+          ..
+        },
+        ..
+      },
+      "matched_source": String(matched_source),
+      "source_context": Array(context_lines),
+      ..
+    } else {
     return None
   }
-  let description = match message.get("description") {
-    Some(String(value)) if !value.is_empty() => Some(value)
+  let description = match json {
+    { "description": String(value), .. } if !value.is_empty() => Some(value)
     _ => None
   }
   let source_context : Array[ParsedSemanticContextLine] = []
-  guard message.get("source_context") is Some(Array(context_lines)) else {
-    return None
-  }
   for raw_line in context_lines {
     // A malformed context row can be skipped without discarding the hit; the
     // match range and text are the primary result.
@@ -447,13 +381,13 @@ fn parse_moongrep_match(line : String) -> ParsedSemanticMatch? {
     }
   }
   Some({
-    path: normalize_semantic_path(path),
+    path: normalize_search_path(path),
     rule_id,
     description,
-    start_line,
-    start_column,
-    end_line,
-    end_column,
+    start_line: start_line.to_int(),
+    start_column: start_column.to_int(),
+    end_line: end_line.to_int(),
+    end_column: end_column.to_int(),
     matched_source,
     source_context,
   })
@@ -462,15 +396,13 @@ fn parse_moongrep_match(line : String) -> ParsedSemanticMatch? {
 ///|
 fn parse_moongrep_error(line : String) -> (String, String)? {
   let json = @json.parse(line) catch { _ => return None }
-  guard json is Object(fields) && fields.get("type") is Some(String("error")) else {
-    return None
-  }
-  let message = match fields.get("message") {
-    Some(String(value)) => value
+  guard json is { "type": "error", .. } else { return None }
+  let message = match json {
+    { "message": String(value), .. } => value
     _ => "moongrep reported an error"
   }
-  let reason = match fields.get("reason") {
-    Some(String(value)) if !value.is_empty() => " \{value}"
+  let reason = match json {
+    { "reason": String(value), .. } if !value.is_empty() => " \{value}"
     _ => ""
   }
   let code = project_moongrep_error_code(message)
@@ -678,20 +610,7 @@ async fn run_semantic_search(
       }
     }
     let stderr_task = group.spawn(() => {
-      defer stderr_reader.close()
-      let retained = @buffer.Buffer(capacity=4096)
-      let mut retained_bytes = 0
-      for ;; {
-        guard stderr_reader.read() is Some(chunk) else { break }
-        if retained_bytes < MaxSemanticSearchStderrBytes {
-          let length = chunk
-            .length()
-            .min(MaxSemanticSearchStderrBytes - retained_bytes)
-          retained.write_bytesview(chunk[:length])
-          retained_bytes += length
-        }
-      }
-      @utf8.decode_lossy(retained.contents())
+      drain_bounded_stderr(stderr_reader, MaxSemanticSearchStderrBytes)
     })
     let mut published_hits = 0
     defer stdout_reader.close()
@@ -756,10 +675,9 @@ async fn run_semantic_search(
     // crash on MoonBit syntax it does not parse yet. A nonzero exit alone is
     // therefore not fatal once some hits were already emitted: keep them, like
     // ripgrep's partial-results behavior, so the panel can use what it got.
-    let (code, message) = match json_error {
-      Some(pair) => pair
-      None => semantic_search_error(stderr)
-    }
+    let (code, message) = json_error.unwrap_or_else(() => {
+      semantic_search_error(stderr)
+    })
     if semantic_search_exit_is_fatal(exit_code, !hits.is_empty()) {
       failure = Some({ code, message, })
     } else if exit_code != 0 {

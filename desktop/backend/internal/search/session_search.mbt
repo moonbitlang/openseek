@@ -160,9 +160,7 @@ pub async fn SessionSearchService::run(self : SessionSearchService) -> Unit {
           running = Some({ generation, reply, task, })
         }
         Cancel(generation~, reply~) => {
-          if generation > cancelled_through {
-            cancelled_through = generation
-          }
+          cancelled_through = cancelled_through.max(generation)
           if running is Some(current) && current.generation <= generation {
             cancel_running_session_search(current)
             running = None
@@ -304,32 +302,35 @@ fn json_escape_aware_rg_pattern(query : String) -> String {
 fn strip_user_mentions_envelope(text : String) -> String {
   let trimmed = text.trim_end()
   guard trimmed.has_suffix("</user_mentions>") else { return text }
-  let (before, block) = if trimmed.has_prefix("<user_mentions>\n") {
-    ("", trimmed)
-  } else if trimmed.find("\n\n<user_mentions>\n") is Some(idx) {
-    (trimmed[:idx].to_owned(), trimmed[idx + 2:])
-  } else if trimmed.find("\n<user_mentions>\n") is Some(idx) {
-    (trimmed[:idx].to_owned(), trimmed[idx + 1:])
+  let (before, block) : (StringView, StringView) = if trimmed.strip_prefix(
+      "<user_mentions>\n",
+    )
+    is Some(rest) {
+    ("", rest)
+  } else if trimmed.split_once("\n\n<user_mentions>\n") is Some(pair) {
+    pair
+  } else if trimmed.split_once("\n<user_mentions>\n") is Some(pair) {
+    pair
   } else {
     return text
   }
   let parts : Array[String] = []
   if !before.is_blank() {
-    parts.push(before)
+    parts.push(before.to_owned())
   }
   // Extract verbatim `<user_comment>...</user_comment>` lines if any.
   let open_tag = "<user_comment>\n"
   let close_tag = "\n</user_comment>"
-  let mut cursor : StringView = block
+  let mut cursor = block
   for ;; {
-    guard cursor.find(open_tag) is Some(start) else { break }
-    let after_open = cursor[start + open_tag.length():]
-    guard after_open.find(close_tag) is Some(end) else { break }
-    let comment = after_open[:end].to_owned()
-    if !comment.is_blank() {
-      parts.push(comment)
+    guard cursor.split_once(open_tag) is Some((_, after_open)) else { break }
+    guard after_open.split_once(close_tag) is Some((comment, rest)) else {
+      break
     }
-    cursor = after_open[end + close_tag.length():]
+    if !comment.is_blank() {
+      parts.push(comment.to_owned())
+    }
+    cursor = rest
   }
   parts.join("\n")
 }
@@ -343,15 +344,8 @@ fn visible_user_text(raw : String) -> String {
     return match context {
       Message(text~, ..) => strip_user_mentions_envelope(text)
       DeliveryResult(..) => ""
-      UserQuestionResponse(answers=Some(answers), ..) => {
-        let values : Array[String] = []
-        for _, answer in answers {
-          if !answer.is_blank() {
-            values.push(answer)
-          }
-        }
-        values.join(" ")
-      }
+      UserQuestionResponse(answers=Some(answers), ..) =>
+        [ for _, answer in answers if !answer.is_blank() => answer ].join(" ")
       UserQuestionResponse(answers=None, ..) => ""
     }
   }
@@ -490,26 +484,16 @@ fn build_session_excerpt(
 ) -> @protocol.SessionSearchExcerpt? {
   // First verify against the decoded text directly (or normalized whitespace
   // when a query contains spaces matching collapsed line breaks).
-  let normalized = normalize_excerpt_whitespace(visible_text)
-  let normalized_query = normalize_excerpt_whitespace(query)
-  guard find_case_insensitive_span(visible_text, query) is Some(_) else {
+  guard find_case_insensitive_span(visible_text, query) is Some(raw_span) else {
     return None
   }
-  let (match_start, match_end) = match
+  let normalized = normalize_excerpt_whitespace(visible_text)
+  let normalized_query = normalize_excerpt_whitespace(query)
+  let (source, (match_start, match_end)) = match
     find_case_insensitive_span(normalized, normalized_query) {
-    Some(span) => span
-    None =>
-      // Fallback if normalization separated a control char: use raw single-line slice.
-      match find_case_insensitive_span(visible_text, query) {
-        Some(span) => span
-        None => return None
-      }
-  }
-  let source = if find_case_insensitive_span(normalized, normalized_query)
-    is Some(_) {
-    normalized
-  } else {
-    visible_text
+    Some(span) => (normalized, span)
+    // Fallback if normalization separated a control char: use raw single-line slice.
+    None => (visible_text, raw_span)
   }
   if source.length() <= MaxSessionExcerptUnits {
     return Some({ text: source, role, match_start, match_end, })
@@ -544,7 +528,7 @@ fn build_session_excerpt(
   let adjusted_end = (match_end - slice_start).max(0).min(body.length()) +
     prefix.length()
   Some({
-    text: prefix + body + suffix,
+    text: "\{prefix}\{body}\{suffix}",
     role,
     match_start: adjusted_start,
     match_end: adjusted_end,
@@ -565,11 +549,11 @@ fn normalize_native_path(path : String) -> String {
   } else {
     path
   }
-  let mut trimmed = path
-  while trimmed.length() > 1 && trimmed.has_suffix("/") {
-    trimmed = trimmed[:trimmed.length() - 1].to_owned()
+  let mut trimmed : StringView = path
+  while trimmed.length() > 1 && trimmed.strip_suffix("/") is Some(rest) {
+    trimmed = rest
   }
-  trimmed
+  trimmed.to_owned()
 }
 
 ///|
@@ -598,14 +582,12 @@ fn resolve_session_hit_path(
 ) -> (String, Bool, String)? {
   let normalized = normalize_native_path(matched_path)
   for store in indexed_stores {
-    let prefix = store.normalized_dir + "/"
-    guard normalized.strip_prefix(prefix) is Some(relative) else { continue }
-    let relative = relative.to_owned()
+    guard normalized.strip_prefix("\{store.normalized_dir}/") is Some(relative) else {
+      continue
+    }
     guard relative.split_once("/") is Some((session_id, file_name)) else {
       return None
     }
-    let session_id = session_id.to_owned()
-    let file_name = file_name.to_owned()
     if session_id.is_empty() ||
       session_id == "." ||
       session_id == ".." ||
@@ -613,7 +595,7 @@ fn resolve_session_hit_path(
       return None
     }
     if file_name == "openseek_session-\{session_id}.jsonl" {
-      return Some((store.workspace, store.archived, session_id))
+      return Some((store.workspace, store.archived, session_id.to_owned()))
     }
     return None
   }
@@ -694,10 +676,9 @@ pub async fn search_session_bodies(
     let batch_end = (batch_start + SessionSearchDirBatchSize).min(
       existing.length(),
     )
-    let dirs : Array[String] = []
-    for index in batch_start..<batch_end {
-      dirs.push(existing[index].sessions_dir.to_string())
-    }
+    let dirs = existing[batch_start:batch_end].map(store => {
+      store.sessions_dir.to_string()
+    })
     let cwd = dirs[0]
     let (stdout_reader, child_stdout) = @process.read_from_process()
     let (stderr_reader, child_stderr) = @process.read_from_process()
@@ -736,20 +717,7 @@ pub async fn search_session_bodies(
         }
       }
       let stderr_task = group.spawn(() => {
-        defer stderr_reader.close()
-        let retained = @buffer.Buffer(capacity=4096)
-        let mut retained_bytes = 0
-        for ;; {
-          guard stderr_reader.read() is Some(chunk) else { break }
-          if retained_bytes < MaxTextSearchStderrBytes {
-            let length = chunk
-              .length()
-              .min(MaxTextSearchStderrBytes - retained_bytes)
-            retained.write_bytesview(chunk[:length])
-            retained_bytes += length
-          }
-        }
-        @utf8.decode_lossy(retained.contents())
+        drain_bounded_stderr(stderr_reader, MaxTextSearchStderrBytes)
       })
       defer stdout_reader.close()
       for ;; {
