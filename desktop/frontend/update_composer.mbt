@@ -139,9 +139,7 @@ fn toggle_git_details(
 ) -> (@cmd.Cmd, Model) {
   let opening = !model.git_details_open
   let model = { ..model, git_details_open: opening, }
-  guard opening && model.cloud_identity() is None else {
-    return (@cmd.none, model)
-  }
+  guard opening else { return (@cmd.none, model) }
   // Opening it is a request for current information, and everything it shows
   // goes stale on its own: CI finishes minutes after the run that started it,
   // and the working tree keeps moving. Re-probing branch + PR keeps it fresh.
@@ -229,8 +227,6 @@ fn update_cloud_composer_action(
   let selected = model.cloud_identity() == Some(action.identity().owner) ||
     model.cloud_draft_identity() == Some(action.identity().owner)
   match action {
-    @composer.GitDetailsToggled(..) if selected =>
-      toggle_git_details(dispatch, model)
     @composer.ContextContinueRequested(identity~) => {
       guard selected &&
         model.cloud_display_status() is Some(Finished(ContextYield)) &&
