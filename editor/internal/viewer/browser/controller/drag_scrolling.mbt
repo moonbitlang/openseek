@@ -276,10 +276,8 @@ fn DragScrollingOperation::execute(self : DragScrollingOperation) -> Unit {
       // First, try to find a position that matches the horizontal position
       // of the mouse
       let mut mouse_target = self.probe_mouse_target(layout_info)
-      let position_matches_edge = match mouse_target.position() {
-        Some(position) => position.line_number == edge_line_number
-        None => false
-      }
+      let position_matches_edge = mouse_target.position() is Some(position) &&
+        position.line_number == edge_line_number
       if !position_matches_edge || cannot_scroll_anymore {
         mouse_target = if outside_position is Above {
           @editor_browser.MouseTarget::create_outside_editor(

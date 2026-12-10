@@ -34,7 +34,7 @@ fn TouchScrollTestHarness::runtime(
       self.next_handle += 1
       self.frames[handle] = callback
       @base_common.Disposable::from(() => {
-        if self.frames.get(handle) is Some(_) {
+        if self.frames.contains(handle) {
           self.frames.remove(handle)
           self.cancel_count += 1
         }
@@ -55,11 +55,9 @@ fn TouchScrollTestHarness::run_next_frame(
   self : TouchScrollTestHarness,
   now : Double,
 ) -> Unit {
-  let pending = self.frames.to_array()
-  guard pending.length() == 1 else {
+  guard self.frames.to_array() is [(handle, callback)] else {
     abort("expected exactly one pending animation frame")
   }
-  let (handle, callback) = pending[0]
   self.frames.remove(handle)
   self.now = now
   callback()

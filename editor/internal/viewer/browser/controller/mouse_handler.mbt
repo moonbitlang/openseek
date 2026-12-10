@@ -436,17 +436,14 @@ fn MouseHandler::on_mouse_down(
         // Do not steal focus
         e.prevent_default()
       } else if target_is_view_zone {
-        match t {
-          MouseTargetViewZone(detail~, ..) =>
-            if should_handle &&
-              (self.view_helper.should_suppress_mouse_down_on_view_zone)(
-                detail.view_zone_id,
-              ) {
-              focus()
-              self.mouse_down_operation.start(target_type, e, pointer_id)
-              e.prevent_default()
-            }
-          _ => ()
+        if t is MouseTargetViewZone(detail~, ..) &&
+          should_handle &&
+          (self.view_helper.should_suppress_mouse_down_on_view_zone)(
+            detail.view_zone_id,
+          ) {
+          focus()
+          self.mouse_down_operation.start(target_type, e, pointer_id)
+          e.prevent_default()
         }
       }
     },
@@ -766,10 +763,8 @@ fn MouseDownOperation::dispatch_mouse_target(
   reveal_type : NavigationCommandRevealType,
 ) -> Unit {
   guard position.position() is Some(target_position) else { return }
-  let on_injected_text = match position {
-    MouseTargetContentText(detail~, ..) => detail.injected_text is Some(_)
-    _ => false
-  }
+  let on_injected_text = position is MouseTargetContentText(detail~, ..) &&
+    detail.injected_text is Some(_)
   (self.view_helper.dispatch_mouse)({
     position: target_position,
     mouse_column: position.mouse_column(),
@@ -903,10 +898,7 @@ fn MouseDownState::try_set_count(
 ) -> Unit {
   let mut set_mouse_down_count = set_mouse_down_count
   // a. Invalidate multiple clicking if too much time has passed
-  let current_time = match now {
-    Some(now) => now
-    None => @base_browser.wall_clock_now_ms()
-  }
+  let current_time = now.unwrap_or_else(@base_browser.wall_clock_now_ms)
   if current_time - self.last_set_mouse_down_count_time >
     CLEAR_MOUSE_DOWN_COUNT_TIME {
     set_mouse_down_count = 1

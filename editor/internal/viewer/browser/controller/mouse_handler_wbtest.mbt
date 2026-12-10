@@ -47,10 +47,7 @@ test "pre-selection suppression preserves focus and public mousedown" {
     () => events.push("non-content"),
     () => events.push("emit-mousedown"),
   )
-  assert_eq(events.length(), 3)
-  assert_eq(events[0], "before-selection")
-  assert_eq(events[1], "focus")
-  assert_eq(events[2], "emit-mousedown")
+  assert_eq(events, ["before-selection", "focus", "emit-mousedown"])
 }
 
 ///|
@@ -68,9 +65,7 @@ test "pre-selection fallthrough preserves ordinary selection dispatch" {
     () => events.push("non-content"),
     () => events.push("emit-mousedown"),
   )
-  assert_eq(events.length(), 4)
-  assert_eq(events[0], "before-selection")
-  assert_eq(events[1], "focus")
-  assert_eq(events[2], "dispatch-selection")
-  assert_eq(events[3], "emit-mousedown")
+  assert_eq(events, [
+    "before-selection", "focus", "dispatch-selection", "emit-mousedown",
+  ])
 }
