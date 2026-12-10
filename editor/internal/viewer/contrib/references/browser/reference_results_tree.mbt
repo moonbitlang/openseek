@@ -129,21 +129,21 @@ fn ReferenceResultsTree::set_results(
     Some(item) if self.contains_reference(item) => Some(item)
     _ => model.references.get(0)
   }
-  self.selected_flat_index = match selected_item {
-    Some(item) => item.flat_index
-    None => -1
-  }
   match selected_item {
     Some(item) => {
+      self.selected_flat_index = item.flat_index
       if item.group_index >= 0 &&
         item.group_index < self.expanded_groups.length() {
         self.expanded_groups[item.group_index] = true
       }
       self.roving = Some(ReferenceRow(item.flat_index))
     }
-    None => self.roving = None
+    None => {
+      self.selected_flat_index = -1
+      self.roving = None
+    }
   }
-  if model.groups.length() == 1 && !model.groups[0].is_test {
+  if model.groups is [only] && !only.is_test {
     self.expanded_groups[0] = true
   }
   self.render()
@@ -177,11 +177,8 @@ fn ReferenceResultsTree::set_group_previews(
   }
   let had_tree_focus = @base_browser.element_contains_active_element(self.node)
   let restore_row_focus = had_tree_focus &&
-    (match self.roving {
-      Some(ReferenceRow(flat_index)) =>
-        model.references[flat_index].group_index == group_index
-      _ => false
-    })
+    self.roving is Some(ReferenceRow(flat_index)) &&
+    model.references[flat_index].group_index == group_index
   self.previews[group_index] = previews.copy()
   guard self.group_reference_container(group_index) is Some(container) else {
     return
@@ -215,14 +212,11 @@ fn ReferenceResultsTree::set_selected(
   self.selected_flat_index = selected.flat_index
   self.roving = Some(ReferenceRow(selected.flat_index))
   self.update_row_states()
-  match self.row_node(ReferenceRow(selected.flat_index)) {
-    Some(node) => {
-      self.reveal_row(node)
-      if had_tree_focus {
-        @base_browser.focus_prevent_scroll(node)
-      }
+  if self.row_node(ReferenceRow(selected.flat_index)) is Some(node) {
+    self.reveal_row(node)
+    if had_tree_focus {
+      @base_browser.focus_prevent_scroll(node)
     }
-    None => ()
   }
 }
 
@@ -265,7 +259,7 @@ fn ReferenceResultsTree::render(self : ReferenceResultsTree) -> Unit {
   self.group_rows = Array::make(model.groups.length(), None)
   self.group_children = Array::make(model.groups.length(), None)
   self.reference_rows = Array::make(model.references.length(), None)
-  if model.groups.length() == 1 && !model.groups[0].is_test {
+  if model.groups is [only] && !only.is_test {
     self.group_children[0] = Some(self.node)
     self.render_group_references(0, self.node)
   } else {
@@ -533,9 +527,8 @@ fn ReferenceResultsTree::handle_click(
       self.selected_flat_index = flat_index
       self.roving = Some(row)
       self.update_row_states()
-      match self.row_node(row) {
-        Some(node) => @base_browser.focus_prevent_scroll(node)
-        None => ()
+      if self.row_node(row) is Some(node) {
+        @base_browser.focus_prevent_scroll(node)
       }
       (self.callbacks.on_select)(reference)
     }
@@ -777,28 +770,21 @@ fn ReferenceResultsTree::set_group_expanded(
     return
   }
   self.expanded_groups[group_index] = expanded
-  match self.group_rows[group_index] {
-    Some(row) =>
-      row.set_attribute("aria-expanded", reference_results_bool(expanded))
-    None => ()
+  if self.group_rows[group_index] is Some(row) {
+    row.set_attribute("aria-expanded", reference_results_bool(expanded))
   }
-  match self.group_children[group_index] {
-    Some(children) =>
-      if expanded {
-        children.remove_attribute("hidden")
-      } else {
-        children.set_attribute("hidden", "")
-      }
-    None => ()
+  if self.group_children[group_index] is Some(children) {
+    if expanded {
+      children.remove_attribute("hidden")
+    } else {
+      children.set_attribute("hidden", "")
+    }
   }
   if expanded {
     self.request_group(group_index)
-  } else {
-    match self.roving {
-      Some(ReferenceRow(flat_index)) if model.references[flat_index].group_index ==
-        group_index => self.roving = Some(GroupRow(group_index))
-      _ => ()
-    }
+  } else if self.roving is Some(ReferenceRow(flat_index)) &&
+    model.references[flat_index].group_index == group_index {
+    self.roving = Some(GroupRow(group_index))
   }
   self.ensure_roving_visible()
   self.update_row_states()
@@ -825,7 +811,7 @@ fn ReferenceResultsTree::ensure_roving_visible(
   self : ReferenceResultsTree,
 ) -> Unit {
   let rows = self.visible_rows()
-  if rows.length() == 0 {
+  guard rows is [first, ..] else {
     self.roving = None
     return
   }
@@ -836,7 +822,7 @@ fn ReferenceResultsTree::ensure_roving_visible(
       self.roving = if reference_results_row_index(rows, preferred) >= 0 {
         Some(preferred)
       } else {
-        Some(rows[0])
+        Some(first)
       }
     }
   }
@@ -856,38 +842,32 @@ fn ReferenceResultsTree::update_row_states(self : ReferenceResultsTree) -> Unit 
     )
   }
   for group_index, row in self.group_rows {
-    match row {
-      Some(row) => {
-        row.set_attribute(
-          "tabindex",
-          reference_results_tabindex(
-            self.roving is Some(GroupRow(row_index)) && row_index == group_index,
-          ),
-        )
-        row.set_attribute(
-          "aria-expanded",
-          reference_results_bool(self.expanded_groups[group_index]),
-        )
-      }
-      None => ()
+    if row is Some(row) {
+      row.set_attribute(
+        "tabindex",
+        reference_results_tabindex(
+          self.roving is Some(GroupRow(row_index)) && row_index == group_index,
+        ),
+      )
+      row.set_attribute(
+        "aria-expanded",
+        reference_results_bool(self.expanded_groups[group_index]),
+      )
     }
   }
   for reference in model.references {
-    match self.reference_rows[reference.flat_index] {
-      Some(row) => {
-        let selected = reference.flat_index == self.selected_flat_index
-        row.set_attribute("class", reference_results_reference_class(selected))
-        row.set_attribute("aria-selected", reference_results_bool(selected))
-        row.set_attribute(
-          "tabindex",
-          reference_results_tabindex(
-            self.roving is Some(ReferenceRow(row_index)) &&
-            row_index == reference.flat_index &&
-            self.reference_is_visible(reference),
-          ),
-        )
-      }
-      None => ()
+    if self.reference_rows[reference.flat_index] is Some(row) {
+      let selected = reference.flat_index == self.selected_flat_index
+      row.set_attribute("class", reference_results_reference_class(selected))
+      row.set_attribute("aria-selected", reference_results_bool(selected))
+      row.set_attribute(
+        "tabindex",
+        reference_results_tabindex(
+          self.roving is Some(ReferenceRow(row_index)) &&
+          row_index == reference.flat_index &&
+          self.reference_is_visible(reference),
+        ),
+      )
     }
   }
 }
@@ -898,7 +878,7 @@ fn ReferenceResultsTree::visible_rows(
 ) -> Array[ReferenceResultsTreeRow] {
   let result : Array[ReferenceResultsTreeRow] = []
   guard self.model is Some(model) else { return result }
-  if model.groups.length() == 1 && !model.groups[0].is_test {
+  if model.groups is [only] && !only.is_test {
     for reference in model.references {
       result.push(ReferenceRow(reference.flat_index))
     }
@@ -930,13 +910,9 @@ fn ReferenceResultsTree::contains_reference(
   self : ReferenceResultsTree,
   reference : @references.ReferenceItem,
 ) -> Bool {
-  match self.model {
-    Some(model) =>
-      reference.flat_index >= 0 &&
-      reference.flat_index < model.references.length() &&
-      model.references[reference.flat_index] == reference
-    None => false
-  }
+  self.model is Some(model) &&
+  model.references.get(reference.flat_index) is Some(existing) &&
+  existing == reference
 }
 
 ///|
@@ -944,11 +920,7 @@ fn ReferenceResultsTree::reference_at(
   self : ReferenceResultsTree,
   flat_index : Int32,
 ) -> @references.ReferenceItem? {
-  match self.model {
-    Some(model) if flat_index >= 0 && flat_index < model.references.length() =>
-      Some(model.references[flat_index])
-    _ => None
-  }
+  self.model.bind(model => model.references.get(flat_index))
 }
 
 ///|
@@ -956,15 +928,12 @@ fn ReferenceResultsTree::reference_is_visible(
   self : ReferenceResultsTree,
   reference : @references.ReferenceItem,
 ) -> Bool {
-  match self.model {
-    Some(model) =>
-      (reference.is_test != Some(true) || self.tests_expanded) &&
-      (
-        (model.groups.length() == 1 && !model.groups[0].is_test) ||
-        self.expanded_groups[reference.group_index]
-      )
-    None => false
-  }
+  self.model is Some(model) &&
+  (!(reference.is_test is Some(true)) || self.tests_expanded) &&
+  (
+    (model.groups is [only] && !only.is_test) ||
+    self.expanded_groups[reference.group_index]
+  )
 }
 
 ///|
@@ -974,18 +943,8 @@ fn ReferenceResultsTree::row_node(
 ) -> @rdom.Element? {
   match row {
     TestSectionRow => self.test_row
-    GroupRow(index) =>
-      if index >= 0 && index < self.group_rows.length() {
-        self.group_rows[index]
-      } else {
-        None
-      }
-    ReferenceRow(index) =>
-      if index >= 0 && index < self.reference_rows.length() {
-        self.reference_rows[index]
-      } else {
-        None
-      }
+    GroupRow(index) => self.group_rows.get(index).unwrap_or(None)
+    ReferenceRow(index) => self.reference_rows.get(index).unwrap_or(None)
   }
 }
 
@@ -994,11 +953,7 @@ fn ReferenceResultsTree::group_reference_container(
   self : ReferenceResultsTree,
   group_index : Int32,
 ) -> @rdom.Element? {
-  if group_index >= 0 && group_index < self.group_children.length() {
-    self.group_children[group_index]
-  } else {
-    None
-  }
+  self.group_children.get(group_index).unwrap_or(None)
 }
 
 ///|
@@ -1012,20 +967,19 @@ fn ReferenceResultsTree::row_from_event(
     row.get_attribute("data-reference-row-kind") is Some(kind) else {
     return None
   }
-  if kind == "tests" {
-    Some(TestSectionRow)
-  } else if kind == "group" {
-    guard row.get_attribute("data-reference-group-index") is Some(raw) else {
-      return None
-    }
-    reference_results_parse_index(raw).map(index => GroupRow(index))
-  } else if kind == "reference" {
-    guard row.get_attribute("data-reference-flat-index") is Some(raw) else {
-      return None
-    }
-    reference_results_parse_index(raw).map(index => ReferenceRow(index))
-  } else {
-    None
+  match kind {
+    "tests" => Some(TestSectionRow)
+    "group" =>
+      row
+      .get_attribute("data-reference-group-index")
+      .bind(reference_results_parse_index)
+      .map(index => GroupRow(index))
+    "reference" =>
+      row
+      .get_attribute("data-reference-flat-index")
+      .bind(reference_results_parse_index)
+      .map(index => ReferenceRow(index))
+    _ => None
   }
 }
 
@@ -1115,24 +1069,18 @@ fn reference_accessible_label(
   reference : @references.ReferenceItem,
   display : String,
 ) -> String {
+  let basename = @base_common.basename_or_authority(reference.uri)
+  let line = reference.range.start_line_number
+  let column = reference.range.start_column
   match localization.language() {
     SimplifiedChinese =>
-      return "\{display}，\{@base_common.basename_or_authority(reference.uri)} 第 \{reference.range.start_line_number} 行第 \{reference.range.start_column} 列"
+      "\{display}，\{basename} 第 \{line} 行第 \{column} 列"
     TraditionalChinese =>
-      return "\{display}，\{@base_common.basename_or_authority(reference.uri)} 第 \{reference.range.start_line_number} 行第 \{reference.range.start_column} 列"
-    Japanese =>
-      return "\{display}、\{@base_common.basename_or_authority(reference.uri)} の \{reference.range.start_line_number} 行目、\{reference.range.start_column} 列目"
-    Spanish =>
-      return "\{display}, en \{@base_common.basename_or_authority(reference.uri)}, línea \{reference.range.start_line_number}, columna \{reference.range.start_column}"
-    English => ()
+      "\{display}，\{basename} 第 \{line} 行第 \{column} 列"
+    Japanese => "\{display}、\{basename} の \{line} 行目、\{column} 列目"
+    Spanish => "\{display}, en \{basename}, línea \{line}, columna \{column}"
+    English => "\{display} in \{basename} on line \{line} at column \{column}"
   }
-  display +
-  " in " +
-  @base_common.basename_or_authority(reference.uri) +
-  " on line " +
-  reference.range.start_line_number.to_string() +
-  " at column " +
-  reference.range.start_column.to_string()
 }
 
 ///|
@@ -1146,21 +1094,21 @@ fn reference_group_accessible_label(
   match localization.language() {
     SimplifiedChinese => {
       let result = "\{basename} 中的 \{count} 个结果"
-      return match parent {
+      match parent {
         None => result
         Some(parent) => "\{result}，完整路径：\{parent}"
       }
     }
     TraditionalChinese => {
       let result = "\{basename} 中的 \{count} 個結果"
-      return match parent {
+      match parent {
         None => result
         Some(parent) => "\{result}，完整路徑：\{parent}"
       }
     }
     Japanese => {
       let result = "\{basename} 内の \{count} 件の結果"
-      return match parent {
+      match parent {
         None => result
         Some(parent) => "\{result}、完全なパス：\{parent}"
       }
@@ -1171,21 +1119,22 @@ fn reference_group_accessible_label(
       } else {
         "\{count} resultados en \{basename}"
       }
-      return match parent {
+      match parent {
         None => result
         Some(parent) => "\{result}, ruta completa: \{parent}"
       }
     }
-    English => ()
-  }
-  let result = if count == 1 {
-    "1 result in \{basename}"
-  } else {
-    "\{count} results in \{basename}"
-  }
-  match parent {
-    None => result
-    Some(parent) => "\{result}, full path \{parent}"
+    English => {
+      let result = if count == 1 {
+        "1 result in \{basename}"
+      } else {
+        "\{count} results in \{basename}"
+      }
+      match parent {
+        None => result
+        Some(parent) => "\{result}, full path \{parent}"
+      }
+    }
   }
 }
 
@@ -1196,63 +1145,65 @@ fn reference_results_summary(
   resource_path_label~ : (@base_common.Uri) -> String? = _ => None,
 ) -> String {
   let reference_count = model.references.length()
-  let group_count = Set::from_array(model.groups.map(group => group.uri_string)).length()
-  if reference_count > 0 {
-    match localization.language() {
-      Spanish => {
-        if group_count == 1 {
-          let path = resource_path_label(model.groups[0].uri).unwrap_or(
-            model.groups[0].uri_string,
-          )
-          return if reference_count == 1 {
-            "1 resultado en \{path}"
-          } else {
-            "\{reference_count} resultados en \{path}"
-          }
-        }
-        return "\{reference_count} resultados en \{group_count} archivos"
-      }
-      English => ()
-      SimplifiedChinese =>
-        return if group_count == 1 {
-          "在 \{resource_path_label(model.groups[0].uri).unwrap_or(model.groups[0].uri_string)} 中找到 \{reference_count} 个结果"
-        } else {
-          "在 \{group_count} 个文件中找到 \{reference_count} 个结果"
-        }
-      TraditionalChinese =>
-        return if group_count == 1 {
-          "在 \{resource_path_label(model.groups[0].uri).unwrap_or(model.groups[0].uri_string)} 中找到 \{reference_count} 個結果"
-        } else {
-          "在 \{group_count} 個檔案中找到 \{reference_count} 個結果"
-        }
-      Japanese =>
-        return if group_count == 1 {
-          "\{resource_path_label(model.groups[0].uri).unwrap_or(model.groups[0].uri_string)} に \{reference_count} 件の結果"
-        } else {
-          "\{group_count} ファイルに \{reference_count} 件の結果"
-        }
-    }
-  }
   if reference_count == 0 {
-    localization.text(NoResults)
-  } else if reference_count == 1 {
-    "Found 1 result in " +
-    resource_path_label(model.references[0].uri).unwrap_or(
-      model.references[0].uri_string,
-    )
-  } else if group_count == 1 {
-    "Found " +
-    reference_count.to_string() +
-    " results in " +
-    resource_path_label(model.groups[0].uri).unwrap_or(
-      model.groups[0].uri_string,
-    )
-  } else {
-    "Found " +
-    reference_count.to_string() +
-    " results in " +
-    group_count.to_string() +
-    " files"
+    return localization.text(NoResults)
+  }
+  let group_count = Set::from_array(model.groups.map(group => group.uri_string)).length()
+  match localization.language() {
+    Spanish =>
+      if group_count == 1 {
+        let path = resource_path_label(model.groups[0].uri).unwrap_or(
+          model.groups[0].uri_string,
+        )
+        if reference_count == 1 {
+          "1 resultado en \{path}"
+        } else {
+          "\{reference_count} resultados en \{path}"
+        }
+      } else {
+        "\{reference_count} resultados en \{group_count} archivos"
+      }
+    SimplifiedChinese =>
+      if group_count == 1 {
+        let path = resource_path_label(model.groups[0].uri).unwrap_or(
+          model.groups[0].uri_string,
+        )
+        "在 \{path} 中找到 \{reference_count} 个结果"
+      } else {
+        "在 \{group_count} 个文件中找到 \{reference_count} 个结果"
+      }
+    TraditionalChinese =>
+      if group_count == 1 {
+        let path = resource_path_label(model.groups[0].uri).unwrap_or(
+          model.groups[0].uri_string,
+        )
+        "在 \{path} 中找到 \{reference_count} 個結果"
+      } else {
+        "在 \{group_count} 個檔案中找到 \{reference_count} 個結果"
+      }
+    Japanese =>
+      if group_count == 1 {
+        let path = resource_path_label(model.groups[0].uri).unwrap_or(
+          model.groups[0].uri_string,
+        )
+        "\{path} に \{reference_count} 件の結果"
+      } else {
+        "\{group_count} ファイルに \{reference_count} 件の結果"
+      }
+    English =>
+      if reference_count == 1 {
+        let path = resource_path_label(model.references[0].uri).unwrap_or(
+          model.references[0].uri_string,
+        )
+        "Found 1 result in \{path}"
+      } else if group_count == 1 {
+        let path = resource_path_label(model.groups[0].uri).unwrap_or(
+          model.groups[0].uri_string,
+        )
+        "Found \{reference_count} results in \{path}"
+      } else {
+        "Found \{reference_count} results in \{group_count} files"
+      }
   }
 }
 

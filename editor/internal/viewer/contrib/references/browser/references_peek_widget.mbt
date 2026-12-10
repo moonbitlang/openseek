@@ -408,7 +408,7 @@ fn ReferencesPeekWidget::show_status(
   self.status.remove_attribute("hidden")
   self.status.set_attribute(
     "class",
-    "moonbit-viewer-references-peek-status " + state_class,
+    "moonbit-viewer-references-peek-status \{state_class}",
   )
   self.status.set_inner_html("")
   self.status.append_child(@rdom.document().create_text_node(message).as_node())
@@ -424,23 +424,17 @@ fn ReferencesPeekWidget::set_result_count(
     self.title_meta.append_child(
       @rdom.document()
       .create_text_node(
-        if count == 1 {
-          match self.localization.language() {
-            SimplifiedChinese => "1 个结果"
-            TraditionalChinese => "1 個結果"
-            Japanese => "1 件の結果"
-            English => "1 result"
-            Spanish => "1 resultado"
-          }
-        } else {
-          count.to_string() +
-          (match self.localization.language() {
-            SimplifiedChinese => " 个结果"
-            TraditionalChinese => " 個結果"
-            Japanese => " 件の結果"
-            English => " results"
-            Spanish => " resultados"
-          })
+        match self.localization.language() {
+          SimplifiedChinese => "\{count} 个结果"
+          TraditionalChinese => "\{count} 個結果"
+          Japanese => "\{count} 件の結果"
+          English => if count == 1 { "1 result" } else { "\{count} results" }
+          Spanish =>
+            if count == 1 {
+              "1 resultado"
+            } else {
+              "\{count} resultados"
+            }
         },
       )
       .as_node(),
