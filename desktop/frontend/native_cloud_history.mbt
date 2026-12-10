@@ -1,16 +1,30 @@
 ///|
-#derive(Eq, ToJson)
+#derive(Eq)
 priv struct NativeCloudChatID {
   account : String
   session : String
 }
 
 ///|
-#derive(Eq, ToJson)
+impl ToJson for NativeCloudChatID with fn to_json(self) {
+  { "account": self.account, "session": self.session }
+}
+
+///|
+#derive(Eq)
 priv struct NativeCloudChat {
   id : NativeCloudChatID
   title : String
   current : Bool
+}
+
+///|
+impl ToJson for NativeCloudChat with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "title": self.title,
+    "current": self.current,
+  }
 }
 
 ///|
