@@ -1,9 +1,12 @@
 ///|
-fn github_review_patch_start(value : String, prefix : String) -> Int32 raise {
-  guard value.has_prefix(prefix) &&
-    value[1:].split(",").to_array() is [number, ..] else {
+fn github_review_patch_start(
+  value : StringView,
+  prefix : String,
+) -> Int32 raise {
+  guard value.strip_prefix(prefix) is Some(rest) else {
     raise InvalidResponse("GitHub returned an invalid diff hunk coordinate.")
   }
+  let number = rest.split_once(",").map(pair => pair.0).unwrap_or(rest)
   let start = @string.parse_int(number)
   guard start >= 0 else {
     raise InvalidResponse("GitHub returned a negative diff hunk coordinate.")
@@ -26,8 +29,8 @@ fn github_review_patch_lines(
       }
       cursor = Some(
         (
-          github_review_patch_start(old.to_owned(), "-"),
-          github_review_patch_start(new.to_owned(), "+"),
+          github_review_patch_start(old, "-"),
+          github_review_patch_start(new, "+"),
         ),
       )
       continue

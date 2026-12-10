@@ -76,13 +76,12 @@ async fn checkout_pull_request(
     }
     CheckoutSuccess(branch)
   })
-  match reply {
-    Some(reply) => reply
-    None =>
-      raise Unavailable(
-        "Pull request checkout timed out. Check the repository state before retrying.",
-      )
+  guard reply is Some(reply) else {
+    raise Unavailable(
+      "Pull request checkout timed out. Check the repository state before retrying.",
+    )
   }
+  reply
 }
 
 ///|
@@ -131,20 +130,17 @@ fn github_checkout_failure(details : String) -> GithubCheckoutReply {
     details.contains("already checked out at") {
     "This branch is already checked out in another worktree. Switch it there before trying again."
   } else {
-    let diagnostic = details
+    details
+    .split("\n")
+    .find_first(line => line.has_prefix("fatal:") || line.has_prefix("error:"))
+    .map(line => line.to_owned())
+    .unwrap_or_else(() => {
+      details
       .split("\n")
-      .filter(line => line.has_prefix("fatal:") || line.has_prefix("error:"))
-      .next()
-    match diagnostic {
-      Some(line) => line.to_owned()
-      None =>
-        details
-        .split("\n")
-        .filter(line => !line.trim().is_empty())
-        .next()
-        .map(line => line.to_owned())
-        .unwrap_or("Checkout failed.")
-    }
+      .find_first(line => !line.trim().is_empty())
+      .map(line => line.to_owned())
+      .unwrap_or("Checkout failed.")
+    })
   }
   CheckoutFailure(
     message,

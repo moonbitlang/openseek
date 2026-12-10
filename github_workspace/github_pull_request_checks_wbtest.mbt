@@ -29,13 +29,13 @@ async test "concurrent workspaces use their own gh environment through paginatio
     #|  test "$1 $2 $account" = 'pr view b'
     #|  printf '{"state":"OPEN","headRefOid":"%s","statusCheckRollup":[{"__typename":"StatusContext","state":"FAILURE"}]}\n' "$HEAD"
     #|fi
-  let bin = root + "/bin"
+  let bin = "\{root}/bin"
   @fs.mkdir(bin)
-  @fs.write_text(bin + "/gh", script, permission=0o755)
-  let homes = [root + "/a", root + "/b"]
+  @fs.write_text("\{bin}/gh", script, permission=0o755)
+  let homes = ["\{root}/a", "\{root}/b"]
   for i, home in homes {
     @fs.mkdir(home)
-    @fs.write_text(home + "/login", if i == 0 { "a" } else { "b" })
+    @fs.write_text("\{home}/login", if i == 0 { "a" } else { "b" })
   }
   @async.with_task_group(group => {
     for i, home in homes {

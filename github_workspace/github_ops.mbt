@@ -145,8 +145,7 @@ async fn branch_pull_request(
   }
   // Only this branch pays for the two extra calls.
   guard gh_json(gh, dir, ["repo", "view", "--json", "url"])
-    is Some(Object(repo)) &&
-    repo.get("url") is Some(String(url)) else {
+    is Some({ "url": String(url), .. }) else {
     return nothing
   }
   {
@@ -168,8 +167,7 @@ async fn branch_pull_request(
 /// being cross-repository.
 fn pick_pull_request(candidates : Array[Json]) -> GitPullRequest? {
   let own = candidates.filter(candidate => {
-    candidate is Object(fields) &&
-    fields.get("isCrossRepository") is Some(False)
+    candidate is { "isCrossRepository": False, .. }
   })
   let candidates = if own.is_empty() { candidates } else { own }
   let parsed = candidates.filter_map(parse_pull_request)
@@ -186,43 +184,44 @@ fn pick_pull_request(candidates : Array[Json]) -> GitPullRequest? {
 /// a record missing one is a gh version whose output this does not understand,
 /// which is worth showing nothing for rather than a half-filled chip.
 fn parse_pull_request(json : Json) -> GitPullRequest? {
-  guard json is Object(fields) else { return None }
-  guard fields.get("title") is Some(String(title)) else { return None }
-  guard fields.get("url") is Some(String(url)) else { return None }
-  guard fields.get("baseRefName") is Some(String(base)) else { return None }
-  guard json_count(fields, "number") is Some(number) else { return None }
-  guard json_count(fields, "additions") is Some(additions) else { return None }
-  guard json_count(fields, "deletions") is Some(deletions) else { return None }
-  guard json_count(fields, "changedFiles") is Some(changed_files) else {
+  guard json
+    is {
+      "title": String(title),
+      "url": String(url),
+      "baseRefName": String(base),
+      "number": Number(number, ..),
+      "additions": Number(additions, ..),
+      "deletions": Number(deletions, ..),
+      "changedFiles": Number(changed_files, ..),
+      "state": String(raw_state),
+      ..
+    } else {
     return None
   }
   // A draft is an open pull request that merely refuses to merge, so the two
   // stay separate fields rather than a fourth state.
-  let state = match fields.get("state") {
-    Some(String("OPEN")) => "open"
-    Some(String("MERGED")) => "merged"
-    Some(String("CLOSED")) => "closed"
+  let state = match raw_state {
+    "OPEN" => "open"
+    "MERGED" => "merged"
+    "CLOSED" => "closed"
     _ => return None
   }
   Some({
-    number,
+    number: number.to_int(),
     title,
     state,
-    draft: fields.get("isDraft") is Some(True),
+    draft: json is { "isDraft": True, .. },
     url,
     base,
-    additions,
-    deletions,
-    changed_files,
-    checks: parse_checks(fields.get("statusCheckRollup")),
+    additions: additions.to_int(),
+    deletions: deletions.to_int(),
+    changed_files: changed_files.to_int(),
+    checks: if json is { "statusCheckRollup": rollup, .. } {
+      parse_checks(Some(rollup))
+    } else {
+      None
+    },
   })
-}
-
-///|
-/// JSON has one number type; every count GitHub reports here is an integer.
-fn json_count(fields : Map[String, Json], key : String) -> Int32? {
-  guard fields.get(key) is Some(Number(value, ..)) else { return None }
-  Some(value.to_int())
 }
 
 ///|
@@ -235,8 +234,8 @@ fn parse_checks(rollup : Json?) -> GitChecks? {
   let (passed, failed, pending) = for
     entry in entries
     passed = 0, failed = 0, pending = 0 {
-    guard entry is Object(fields) else { continue passed, failed, pending }
-    match check_state(fields) {
+    guard entry is Object(_) else { continue passed, failed, pending }
+    match check_state(entry) {
       Passed => continue passed + 1, failed, pending
       Failed => continue passed, failed + 1, pending
       Pending => continue passed, failed, pending + 1
@@ -260,25 +259,23 @@ priv enum CheckState {
 /// and older integrations as commit statuses carrying a single state; only
 /// check runs have a `status` field. Skipped, neutral, and cancelled
 /// conclusions count as passed: they are finished and not something to act on.
-fn check_state(fields : Map[String, Json]) -> CheckState {
-  if fields.get("status") is Some(String(status)) {
-    guard status == "COMPLETED" else { return Pending }
-    return match fields.get("conclusion") {
-      Some(
-        String(
-          "FAILURE"
-          | "TIMED_OUT"
-          | "ACTION_REQUIRED"
-          | "STARTUP_FAILURE"
-          | "STALE",
-        ),
-      ) => Failed
-      _ => Passed
-    }
-  }
-  match fields.get("state") {
-    Some(String("FAILURE" | "ERROR")) => Failed
-    Some(String("PENDING" | "EXPECTED")) => Pending
+fn check_state(entry : Json) -> CheckState {
+  match entry {
+    {
+      "status": String("COMPLETED"),
+      "conclusion": String(
+        "FAILURE"
+        | "TIMED_OUT"
+        | "ACTION_REQUIRED"
+        | "STARTUP_FAILURE"
+        | "STALE",
+      ),
+      ..
+    } => Failed
+    { "status": String("COMPLETED"), .. } => Passed
+    { "status": String(_), .. } => Pending
+    { "state": String("FAILURE" | "ERROR"), .. } => Failed
+    { "state": String("PENDING" | "EXPECTED"), .. } => Pending
     _ => Passed
   }
 }
@@ -346,10 +343,9 @@ async fn resolve_gh(env? : Map[String, String]) -> @path.Path? {
     }
   }
   let executable_name = if @async.platform is Windows { "gh.exe" } else { "gh" }
-  for candidate in candidates {
+  for dir in candidates {
     // A relative path entry names something only from this process's own
     // working directory, which is not where gh would run.
-    let dir = candidate
     guard dir.is_absolute() else { continue }
     let executable = dir.join(Path(executable_name))
     if is_executable_file(executable) {

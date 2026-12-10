@@ -11,7 +11,7 @@ fn pull_request_json(
   {
     "number": Json(number.to_double()),
     "title": "Add a changed-files explorer",
-    "state": "\{state}",
+    "state": state,
     "url": "https://github.test/acme/app/pull/\{number}",
     "isDraft": Json(draft),
     "baseRefName": "main",

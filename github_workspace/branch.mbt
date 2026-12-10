@@ -427,17 +427,6 @@ async fn revision_commit(dir : @path.Path, revision : String) -> String? {
 
 ///|
 fn valid_commit_identity(revision : String) -> Bool {
-  if revision.length() != 40 && revision.length() != 64 {
-    return false
-  }
-  for character in revision {
-    let code = character.to_int()
-    let digit = code >= '0'.to_int() && code <= '9'.to_int()
-    let lower = code >= 'a'.to_int() && code <= 'f'.to_int()
-    let upper = code >= 'A'.to_int() && code <= 'F'.to_int()
-    if !(digit || lower || upper) {
-      return false
-    }
-  }
-  true
+  (revision.length() == 40 || revision.length() == 64) &&
+  revision.all(c => c is ('0'..<='9' | 'a'..<='f' | 'A'..<='F'))
 }
