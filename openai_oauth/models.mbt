@@ -109,10 +109,9 @@ pub fn parse_models_catalog(json : Json) -> Array[ModelInfo] {
   let seen : Map[String, Bool] = Map([])
   for index, item in items {
     guard item is Object(fields) else { continue }
-    match extract_optional_nonblank(fields, "visibility") {
-      Some(visibility) if visibility.to_lower() == "hide" ||
-        visibility.to_lower() == "none" => continue
-      _ => ()
+    if extract_optional_nonblank(fields, "visibility") is Some(visibility) &&
+      visibility.to_lower() is ("hide" | "none") {
+      continue
     }
     guard extract_optional_nonblank(fields, "slug") is Some(slug) else {
       continue
@@ -277,14 +276,14 @@ pub async fn fetch_models(
     (creds, first_status, first_text)
   }
   guard http_status >= 200 && http_status < 300 else {
-    let detail = match (Some(@json.parse(text)) catch { _ => None }) {
-      Some(json) => oauth_error_detail(json, "HTTP \{http_status}")
-      None => "HTTP \{http_status}"
+    let fallback = "HTTP \{http_status}"
+    let detail = oauth_error_detail(@json.parse(text), fallback) catch {
+      _ => fallback
     }
-    if http_status == 429 || http_status >= 500 {
-      raise OAuthTransientError("OpenAI models request failed: \{detail}")
-    }
-    raise OAuthError("OpenAI models request failed: \{detail}")
+    raise oauth_http_error(
+      http_status,
+      "OpenAI models request failed: \{detail}",
+    )
   }
   let json = @json.parse(text) catch {
     _ => raise OAuthError("OpenAI models endpoint returned invalid JSON")

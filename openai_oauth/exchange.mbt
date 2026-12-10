@@ -65,6 +65,15 @@ fn oauth_error_detail(json : Json, fallback : String) -> String {
 }
 
 ///|
+fn oauth_http_error(status : Int32, message : String) -> OAuthError {
+  if status == 429 || status >= 500 {
+    OAuthTransientError(message)
+  } else {
+    OAuthError(message)
+  }
+}
+
+///|
 fn parse_token_response(
   json : Json,
   fallback_refresh_token? : String,
@@ -76,13 +85,10 @@ fn parse_token_response(
     !access_token.is_blank() else {
     raise OAuthError("OpenAI OAuth response is missing access_token")
   }
-  let refresh_token = match json {
-    { "refresh_token": String(token), .. } if !token.is_blank() => token
-    _ =>
-      match fallback_refresh_token {
-        Some(token) if !token.is_blank() => token
-        _ => raise OAuthError("OpenAI OAuth response is missing refresh_token")
-      }
+  let refresh_token = match (json, fallback_refresh_token) {
+    ({ "refresh_token": String(token), .. }, _) if !token.is_blank() => token
+    (_, Some(token)) if !token.is_blank() => token
+    _ => raise OAuthError("OpenAI OAuth response is missing refresh_token")
   }
   let expires_in_sec = parse_expires_in_seconds(json)
   let now_ms = @env.now().reinterpret_as_int64()
@@ -144,13 +150,11 @@ async fn post_token_form(
       )
   }
   let json = @json.parse(text) catch {
-    _ => {
-      let message = "OpenAI OAuth returned HTTP \{response.code} with non-JSON body"
-      if response.code == 429 || response.code >= 500 {
-        raise OAuthTransientError(message)
-      }
-      raise OAuthError(message)
-    }
+    _ =>
+      raise oauth_http_error(
+        response.code,
+        "OpenAI OAuth returned HTTP \{response.code} with non-JSON body",
+      )
   }
   (response.code, json)
 }
@@ -171,11 +175,7 @@ pub async fn exchange_code(
   ])
   guard status >= 200 && status < 300 else {
     let detail = oauth_error_detail(json, "HTTP \{status}")
-    let message = "OpenAI token exchange failed: \{detail}"
-    if status == 429 || status >= 500 {
-      raise OAuthTransientError(message)
-    }
-    raise OAuthError(message)
+    raise oauth_http_error(status, "OpenAI token exchange failed: \{detail}")
   }
   parse_token_response(json)
 }
@@ -201,11 +201,7 @@ pub async fn refresh_tokens(
       )
     }
     let detail = oauth_error_detail(json, "HTTP \{status}")
-    let message = "OpenAI token refresh failed: \{detail}"
-    if status == 429 || status >= 500 {
-      raise OAuthTransientError(message)
-    }
-    raise OAuthError(message)
+    raise oauth_http_error(status, "OpenAI token refresh failed: \{detail}")
   }
   parse_token_response(
     json,

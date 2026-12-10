@@ -136,11 +136,7 @@ async fn read_credentials_unlocked(path : String) -> Credentials? {
 
 ///|
 async fn write_credentials_unlocked(path : String, creds : Credentials) -> Unit {
-  let previous_account = match
-    (read_credentials_unlocked(path) catch { _ => None }) {
-    Some(prev) => Some(prev.account_id)
-    None => None
-  }
+  let previous = read_credentials_unlocked(path) catch { _ => None }
   ensure_parent_dir(path)
   let encoded = encode_credentials(creds).stringify(indent=2)
   @atomic_file.write_atomic(
@@ -154,7 +150,7 @@ async fn write_credentials_unlocked(path : String, creds : Credentials) -> Unit 
   ) catch {
     error => raise OAuthError("cannot save OpenAI OAuth credentials: \{error}")
   }
-  if previous_account is Some(prev_id) && prev_id != creds.account_id {
+  if previous is Some(prev) && prev.account_id != creds.account_id {
     @fs.remove(models_cache_path(path), allow_missing=true) catch {
       _ => ()
     }
@@ -231,12 +227,10 @@ pub async fn resolve_valid_credentials(
   failed_access_token? : String,
 ) -> Credentials {
   let now_ms = @env.now().reinterpret_as_int64()
-  let initial = match read_credentials_unlocked(path) {
-    Some(creds) => creds
-    None =>
-      raise OAuthError(
-        "not signed in to OpenAI; sign in via Settings or `openseek auth login openai`",
-      )
+  guard read_credentials_unlocked(path) is Some(initial) else {
+    raise OAuthError(
+      "not signed in to OpenAI; sign in via Settings or `openseek auth login openai`",
+    )
   }
   if !force_refresh && !initial.needs_refresh(now_ms) {
     return initial
@@ -245,18 +239,14 @@ pub async fn resolve_valid_credentials(
   defer lock.release()
   // Re-read after taking the lock: another process may have already rotated
   // the refresh token while we waited.
-  let current = match read_credentials_unlocked(path) {
-    Some(creds) => creds
-    None =>
-      raise OAuthError(
-        "not signed in to OpenAI; sign in via Settings or `openseek auth login openai`",
-      )
+  guard read_credentials_unlocked(path) is Some(current) else {
+    raise OAuthError(
+      "not signed in to OpenAI; sign in via Settings or `openseek auth login openai`",
+    )
   }
   let now_locked = @env.now().reinterpret_as_int64()
-  let already_rotated = match failed_access_token {
-    Some(failed) => current.access_token != failed
-    None => current.access_token != initial.access_token
-  }
+  let already_rotated = current.access_token !=
+    failed_access_token.unwrap_or(initial.access_token)
   if !current.needs_refresh(now_locked) && (!force_refresh || already_rotated) {
     return current
   }
