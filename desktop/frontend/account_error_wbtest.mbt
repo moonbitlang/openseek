@@ -13,7 +13,7 @@ fn relay_console_test_model() -> Model {
 /// A local console page: the host's own sign-in plus an independent Cloud
 /// account.
 fn local_console_test_model() -> Model {
-  { ..console_test_model(), console: empty_console_state(Some("host"), None), }
+  { ..console_test_model(), console: empty_console_state(Some("host")), }
 }
 
 ///|
