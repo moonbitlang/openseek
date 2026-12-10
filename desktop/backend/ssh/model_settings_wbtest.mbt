@@ -5,23 +5,23 @@ async test "SSH bootstrap preserves its startup pipe and passes provider credent
   }
   let directory = @fs.tmpdir(prefix="ssh-model-settings-")
   defer @fs.remove(directory, recursive=true)
-  let home = directory + "/home with spaces"
-  let prepared = home + "/.openseek/ssh/v" + CliRelease
-  @fs.mkdir(prepared + "/bin", recursive=true)
-  @fs.write_text(prepared + "/.prepared", "")
+  let home = "\{directory}/home with spaces"
+  let prepared = "\{home}/.openseek/ssh/v\{CliRelease}"
+  @fs.mkdir("\{prepared}/bin", recursive=true)
+  @fs.write_text("\{prepared}/.prepared", "")
   @fs.write_text(
-    prepared + "/bin/openseek",
+    "\{prepared}/bin/openseek",
     "#!/bin/sh\nexit 0\n",
     permission=0o755,
   )
-  let server = prepared + "/bin/openseek-app-server"
+  let server = "\{prepared}/bin/openseek-app-server"
   @fs.write_text(
     server,
     "#!/bin/sh\n[ \"$#\" -eq 0 ] || exit 23\n[ -p /dev/fd/0 ] || exit 24\nprintf '%s\\n' \"$DEEPSEEK\" \"$KIMI\" \"$GLM\" > \"$HOME/captured\"\nprintf '%s\\n' '{\"port\":1234}'\ncat >/dev/null\ntouch \"$HOME/closed\"\n",
     permission=0o755,
   )
   let values : Map[String, String] = {
-    "DEEPSEEK": "secret-'\\\"中文-$(touch " + directory + "/executed)-`false`",
+    "DEEPSEEK": "secret-'\\\"中文-$(touch \{directory}/executed)-`false`",
   }
   let line = model_environment_input(values)
   let command = remote_command(model_environment=true)
@@ -54,16 +54,16 @@ async test "SSH bootstrap preserves its startup pipe and passes provider credent
         Some("{\"stage\":\"connecting\"}"),
       )
       assert_eq(reader.text.read_until("\n"), Some("{\"port\":1234}"))
-      assert_eq(@fs.read_text(home + "/captured"), expected)
+      assert_eq(@fs.read_text("\{home}/captured"), expected)
       assert_true(child.try_wait() is None)
       writer.close()
       assert_eq(child.wait(), 0)
-      while !@fs.exists(home + "/closed") {
+      while !@fs.exists("\{home}/closed") {
         @async.sleep(10)
       }
     })
   })
-  assert_false(@fs.exists(directory + "/executed"))
+  assert_false(@fs.exists("\{directory}/executed"))
 }
 
 ///|
