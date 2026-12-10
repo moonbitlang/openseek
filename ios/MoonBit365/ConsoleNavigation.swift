@@ -2,9 +2,19 @@ import SwiftUI
 import WebKit
 
 @MainActor final class ConsoleNavigation: NSObject, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+    private struct ChatHeaderMenu: Decodable, Equatable {
+        struct Item: Decodable, Equatable {
+            let id: String
+            let title: String
+        }
+        let token: String
+        let actions: [Item]
+    }
+
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
     private var menuButton: UIButton?
+    private var chatHeader: ChatHeaderMenu?
     private var menuBounds: CGRect?
     private var hostedGlass: ConsoleHostedGlass?
     private var pageCanvas: UIColor?
@@ -58,7 +68,10 @@ import WebKit
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
-        if menuButton != nil { scripts.add(self, contentWorld: .page, name: "consoleSkillsV1") }
+        if menuButton != nil {
+            scripts.add(self, contentWorld: .page, name: "consoleSkillsV1")
+            scripts.add(self, contentWorld: .page, name: "consoleChatHeaderV1")
+        }
         if parent.composer.web === web {
             scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
             scripts.addUserScript(WKUserScript(source: composer, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
@@ -76,6 +89,15 @@ import WebKit
                   let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
             cloudChats = chats
             if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
+            return
+        }
+        if message.name == "consoleChatHeaderV1" {
+            if message.body is NSNull { setChatHeader(nil) }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let menu = try? JSONDecoder().decode(ChatHeaderMenu.self, from: json) {
+                setChatHeader(menu)
+            }
             return
         }
         if message.name == "consoleSkillsV1" {
@@ -173,14 +195,6 @@ import WebKit
         updateWebBacking()
         canSwipe = body["canSwipe"] as? Bool == true
         if let menuButton {
-            let commands = body["commands"] as? [String] ?? []
-            if commands != (menuButton.menu?.children.map(\.title) ?? []) {
-                let actions = commands.map { title in
-                    UIAction(title: title) { [weak self] _ in self?.perform(.header(title)) }
-                }
-                menuButton.menu = actions.isEmpty ? nil : UIMenu(children: actions)
-                menuButton.accessibilityHint = actions.isEmpty ? nil : String(localized: "Touch and hold for conversation actions.")
-            }
             if let frame = body["menu"] as? [String: Any], let x = frame["x"] as? CGFloat,
                let y = frame["y"] as? CGFloat, let size = frame["size"] as? CGFloat {
                 menuBounds = CGRect(x: x, y: y, width: size, height: size)
@@ -240,6 +254,27 @@ import WebKit
         guard hostedGlass != nil, let web, Console.isPage(web.url) else { return }
         web.callAsyncJavaScript("window.consoleTransferKeyboard?.(moving, visible)",
             arguments: ["moving": moving, "visible": visible], in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    private func setChatHeader(_ menu: ChatHeaderMenu?) {
+        guard chatHeader != menu, let menuButton else { return }
+        chatHeader = menu
+        guard let menu, !menu.actions.isEmpty else {
+            menuButton.menu = nil
+            menuButton.accessibilityHint = nil
+            return
+        }
+        let actions = menu.actions.map { item in
+            UIAction(title: item.title, identifier: UIAction.Identifier(item.id)) { [weak self] _ in
+                guard let self, self.chatHeader?.token == menu.token, self.drawer == nil, self.canSwipe,
+                      self.menuButton?.isHidden == false, self.parent?.awaitingDocumentCommit == false,
+                      let web = self.web, Console.isPage(web.url) else { return }
+                web.callAsyncJavaScript("return window.consoleChatHeaderV1?.perform(token, id)",
+                    arguments: ["token": menu.token, "id": item.id], in: nil, in: .page, completionHandler: nil)
+            }
+        }
+        menuButton.menu = UIMenu(children: actions)
+        menuButton.accessibilityHint = String(localized: "Touch and hold for conversation actions.")
     }
 
     private func showSkillsBar(_ page: ConsoleSkillsBar.Page?) {
@@ -321,6 +356,7 @@ import WebKit
         pageCanvas = nil
         menuCovered = false
         updateWebBacking()
+        setChatHeader(nil)
         showSkillsBar(nil)
         showSettings(nil)
         canSwipe = false
@@ -453,7 +489,6 @@ import WebKit
         case cloudChat(ConsoleCloudChat.ID)
         case workspace(ConsoleWorkspaces.Action)
         case sidebar(String, ConsoleCatalog.Action)
-        case header(String)
     }
 
     private func perform(_ action: DrawerAction) {
@@ -462,16 +497,13 @@ import WebKit
         let source = drawer
         let command: String
         var arguments: [String: Any]
-        let world: WKContentWorld
         let closesDrawer: Bool
         switch action {
         case let .cloudChat(id):
             command = "window.consoleCloudHistoryV1?.open(account, session)"
             arguments = ["account": id.account, "session": id.session]
-            world = .page
             closesDrawer = source != nil
         case let .workspace(action):
-            world = .page
             let project: ConsoleWorkspaces.Project.ID
             arguments = [:]
             switch action {
@@ -493,13 +525,7 @@ import WebKit
         case let .sidebar(account, shortcut):
             command = "window.consoleSidebarV1?.perform(account, shortcut)"
             arguments = ["account": account, "shortcut": shortcut.id]
-            world = .page
             closesDrawer = source != nil && shortcut != .retry
-        case let .header(title):
-            command = "window.consoleHeaderAction?.(title)"
-            arguments = ["title": title]
-            world = .defaultClient
-            closesDrawer = false
         }
         arguments["closesDrawer"] = closesDrawer
         if closesDrawer { source?.holdConversation() }
@@ -513,7 +539,7 @@ import WebKit
                 }
                 return handled;
                 """,
-                arguments: arguments, in: nil, contentWorld: world)
+                arguments: arguments, in: nil, contentWorld: .page)
             guard source === drawer else { return }
             if result as? Bool == true {
                 if case let .sidebar(account, .tool("settings")) = action, model?.catalog.account == account {

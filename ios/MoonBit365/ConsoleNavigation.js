@@ -27,17 +27,6 @@
             Boolean(document.querySelector('.portal-card a[href^="/v2/auth/login"]'));
     }
 
-    function headerButtons(content) {
-        // A failed chat can be retried or left through the sidebar.
-        if (!content || content.querySelector('main > .conversation-load-state.failed')) return [];
-        return Array.from(content.querySelectorAll(
-            ':scope > main > .topbar button, :scope > button.right-panel-toggle'
-        )).filter(button => !button.disabled && !button.classList.contains('hidden') &&
-            button.getClientRects().length && headerLabel(button));
-    }
-
-    const headerLabel = button => button.getAttribute('aria-label') || button.title || button.textContent.trim();
-
     function update(chatLayout) {
         const gate = loginGate();
         if (gate !== lastGate) {
@@ -91,27 +80,18 @@
                 anchor.tabIndex = -1;
             }
         }
-        const commands = reachable ? headerButtons(content).map(headerLabel) : [];
         const menu = anchor ? {x: rect.x, y: rect.y, size: rect.width, covered: behindWeb} : null;
         const theme = document.documentElement.dataset.theme || '';
         const canvas = (content && consoleColorChannels(getComputedStyle(content, '::before').color)) ??
             consoleColorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
             consoleColorChannels(getComputedStyle(document.body).backgroundColor);
         const dialogDim = covered ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ios-dialog-dim')) / 100 : null;
-        const placement = JSON.stringify([menu, theme, canvas, dialogDim, commands, canSwipe]);
+        const placement = JSON.stringify([menu, theme, canvas, dialogDim, canSwipe]);
         if (placement !== lastPlacement) {
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', menu, theme, canvas, dialogDim, commands, canSwipe});
+            bridge.postMessage({event: 'update', menu, theme, canvas, dialogDim, canSwipe});
         }
     }
-
-    window.consoleHeaderAction = id => {
-        if (!isConsole() || !compactContent?.isConnected || document.querySelector('dialog[open]')) return false;
-        const button = headerButtons(compactContent).find(item => headerLabel(item) === id);
-        if (!button) return false;
-        button.click();
-        return true;
-    };
 
     // The shared app mounts its sidebar and header before it resolves a restored
     // route. Wait for the page itself, including a terminal error with recovery.

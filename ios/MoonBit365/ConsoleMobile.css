@@ -289,8 +289,8 @@ html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
 
 /* Reserve the navigation button's row above the transcript. UIKit offers
    the available chat actions on a long press of that same button. */
-.content[data-ios-chat-header] > main > .topbar,
-.content[data-ios-chat-header] > .right-panel-toggle { visibility: hidden; }
+.content[data-ios-chat-header][data-native-chat-header] > main > .topbar,
+.content[data-ios-chat-header][data-native-chat-header] > .right-panel-toggle { visibility: hidden; }
 
 .content[data-ios-chat-header] .conversation-load-state.failed {
     gap: 8px; padding: 20px 28px; box-sizing: border-box;

@@ -28,6 +28,11 @@ pub(all) struct Background {
 }
 
 ///|
+pub fn toggle_label(locale : @i18n.Locale, open : Bool) -> String {
+  text(locale, if open { HideOverview } else { ShowOverview })
+}
+
+///|
 /// The titlebar control that shows and hides the overview. One control owns
 /// both states, whether the overview is a rail or a panel over the
 /// conversation.
@@ -36,11 +41,7 @@ pub fn toggle(
   open : Bool,
   on_click : @cmd.Cmd,
 ) -> @html.Html {
-  let label = if open {
-    text(locale, HideOverview)
-  } else {
-    text(locale, ShowOverview)
-  }
+  let label = toggle_label(locale, open)
   @html.button(
     class=if open {
       "panel-toggle conv-overview-toggle active"

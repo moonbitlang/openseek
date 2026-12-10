@@ -39,33 +39,3 @@ fn Conversation::export_source(
     archived: self.is_archived_read_only(),
   }
 }
-
-///|
-fn Model::conversation_export_button(
-  self : Model,
-  dispatch : @cmd.Emit[Msg],
-) -> @html.Html {
-  let command = match self.chat_column() {
-    Transcript(conversation=conv, ..) if self.screen is Chat &&
-      !conv.messages.is_empty() =>
-      Some(
-        dispatch(
-          OpenExport(
-            conv.device,
-            conv.export_source(self.selected_conversation_title()),
-          ),
-        ),
-      )
-    _ => None
-  }
-  @html.button(
-    class="panel-toggle",
-    title=shell_text(self.locale, ExportConversation),
-    attrs=@html.Attrs::build().aria_label(
-      shell_text(self.locale, ExportConversation),
-    ),
-    disabled=command is None,
-    on_click=command.unwrap_or(@cmd.none),
-    icon(icon_chat_export),
-  )
-}

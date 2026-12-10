@@ -38,6 +38,7 @@ import XCTest
         _ = try await web.evaluateJavaScript("network.disconnect()")
         try await wait(for: "!!document.querySelector('.conversation-load-state.failed button')", in: web)
         let menu = try await visibleMenu(in: controller, window: window)
+        XCTAssertNil(menu.menu, "A failed conversation should only offer navigation and retry")
         let duplicateActions = try await web.evaluateJavaScript("""
             [...document.querySelectorAll('main > .topbar button, .content > .right-panel-toggle')].some(button => {
                 const rect = button.getBoundingClientRect();
@@ -98,6 +99,16 @@ import XCTest
         }, object: nil)
         await fulfillment(of: [selected], timeout: 8)
         try await wait(for: "\(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
+
+        func exportAction() -> UIAction? {
+            offlineMenu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" }
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in exportAction() != nil }, object: nil)
+        await fulfillment(of: [ready], timeout: 5)
+        let action = try XCTUnwrap(exportAction())
+        XCTAssertEqual(action.title, "导出")
+        offlineMenu.sendAction(action)
+        try await wait(for: "document.getElementById('conversation-export-dialog')?.open === true", in: reopened)
     }
 
     private func visibleMenu(in controller: ConsoleController, window: UIWindow) async throws -> ConsoleMenuButton {

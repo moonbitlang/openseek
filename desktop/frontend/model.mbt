@@ -2159,6 +2159,7 @@ priv enum Msg {
   // Show or hide the conversation overview, and the stored choice read back
   // at startup.
   ToggleOverview
+  InvokeChatHeader(NativeChatHeader, ChatHeaderAction)
   OverviewLoaded(Bool)
   MoonBit365PrivacyNoticeLoaded(Bool)
   Overview(@conversation_overview.Msg)
