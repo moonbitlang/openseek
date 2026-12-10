@@ -256,9 +256,10 @@ fn github_pull_request_summary_environment(
 /// The pull request a page under its address belongs to: a link copied from
 /// GitHub may carry a query, a fragment, or a tab such as `/files`.
 fn github_pull_request_summary_identity(url : String) -> GithubReviewIdentity? {
-  let path = url.split("#").collect()[0].split("?").collect()[0]
-  let parts = path.split("/").map(part => part.to_owned()).collect()
-  guard parts is ["https:", "", host, owner, repo, "pull", number, ..] else {
+  let path = url.split_once("#").map(pair => pair.0).unwrap_or(url)
+  let path = path.split_once("?").map(pair => pair.0).unwrap_or(path)
+  guard path.split("/").collect()
+    is ["https:", "", host, owner, repo, "pull", number, ..] else {
     return None
   }
   let canonical = "https://\{host}/\{owner}/\{repo}/pull/\{number}"

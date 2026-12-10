@@ -7,12 +7,7 @@
 /// git in. Matching is case-insensitive because Windows preserves arbitrary
 /// key casing; removing the whole namespace also covers future Git overrides.
 fn sanitize_environment(env : Map[String, String]) -> Unit {
-  let remove = [
-    for name, _ in env if name.to_upper().has_prefix("GIT_") => name
-  ]
-  for name in remove {
-    env.remove(name)
-  }
+  env.retain((name, _) => !name.to_upper().has_prefix("GIT_"))
 }
 
 ///|

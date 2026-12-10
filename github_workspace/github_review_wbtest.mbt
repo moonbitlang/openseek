@@ -52,7 +52,7 @@ test "review mutations use the requested host, side, revision and literal body" 
   assert_true(args.contains("github.example"))
   assert_true(args.contains("repos/owner/repo/pulls/42/comments"))
   assert_true(args.contains("side=LEFT") && args.contains("line=12"))
-  assert_true(args.contains("body=" + body))
+  assert_true(args.contains("body=\{body}"))
   assert_true(
     args.contains("commit_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
   )
@@ -129,7 +129,7 @@ async test "review file snapshots use pinned local commits across renames additi
     )
     git_test_run(dir, ["add", "."])
     git_test_commit(dir, "base")
-    let base = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+    let base = git_run(repo, ["rev-parse", "HEAD"])
     git_test_run(dir, ["mv", "old name.mbt", "new name.mbt"])
     @fs.write_text(
       "\{dir}/new name.mbt",
@@ -140,7 +140,7 @@ async test "review file snapshots use pinned local commits across renames additi
     @fs.write_text("\{dir}/added.mbt", "added\n", create_mode=CreateOrTruncate)
     git_test_run(dir, ["add", "."])
     git_test_commit(dir, "head")
-    let head = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+    let head = git_run(repo, ["rev-parse", "HEAD"])
     @fs.write_text(
       "\{dir}/new name.mbt",
       "uncommitted\n",
@@ -191,7 +191,7 @@ async test "review snapshots distinguish an absent side from an empty blob" {
       }
       git_test_run(dir, ["add", "."])
       git_test_commit(dir, "base")
-      let base = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+      let base = git_run(repo, ["rev-parse", "HEAD"])
       if added {
         @fs.write_text("\{dir}/empty.mbt", "", create_mode=CreateOrTruncate)
       } else {
@@ -199,7 +199,7 @@ async test "review snapshots distinguish an absent side from an empty blob" {
       }
       git_test_run(dir, ["add", "."])
       git_test_commit(dir, "head")
-      let head = git_output(repo, ["rev-parse", "HEAD"]).trim().to_owned()
+      let head = git_run(repo, ["rev-parse", "HEAD"])
       let reply = review_file({ cwd: dir, path: "empty.mbt", base, head, })
       guard reply is ReviewFileLoaded(Some(file)) else {
         fail("expected the empty file's revision snapshot")

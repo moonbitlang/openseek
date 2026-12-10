@@ -14,13 +14,12 @@ pub async fn pull_request(
   let reply = @async.with_timeout_opt(20000, () => {
     github_pull_request(payload, args => github_panel_json(gh, dir, args))
   })
-  match reply {
-    Some(reply) => reply
-    None =>
-      raise Unavailable(
-        "GitHub request timed out. Check your connection and retry.",
-      )
+  guard reply is Some(reply) else {
+    raise Unavailable(
+      "GitHub request timed out. Check your connection and retry.",
+    )
   }
+  reply
 }
 
 ///|
