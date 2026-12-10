@@ -32,11 +32,11 @@ fn log_entry_json(entry : @log.LogEntry) -> String {
   payload = "\{payload},\"category\":\{json_string(entry.category)}"
   payload = "\{payload},\"message\":\{json_string(entry.message)}"
   payload = "\{payload},\"details\":{"
-  for index in 0..<entry.details.length() {
+  for index, detail in entry.details {
     if index > 0 {
       payload = "\{payload},"
     }
-    let (key, value) = entry.details[index]
+    let (key, value) = detail
     payload = "\{payload}\{json_string(key)}:\{json_string(value)}"
   }
   payload = "\{payload}}}"
@@ -53,13 +53,12 @@ fn emit_render_event(
   build_ms : Double,
 ) -> Unit {
   let mut payload = "{"
-  payload = "\{payload}\"lineCount\":\{line_count.to_string()}"
-  payload = "\{payload},\"tokenCount\":\{token_count.to_string()}"
-  payload = "\{payload},\"diagnosticCount\":"
-  payload += diagnostic_count.to_string()
+  payload = "\{payload}\"lineCount\":\{line_count}"
+  payload = "\{payload},\"tokenCount\":\{token_count}"
+  payload = "\{payload},\"diagnosticCount\":\{diagnostic_count}"
   payload = "\{payload},\"revision\":\{json_string(revision)}"
-  payload = "\{payload},\"tokenizeMs\":\{tokenize_ms.to_string()}"
-  payload = "\{payload},\"buildMs\":\{build_ms.to_string()}"
+  payload = "\{payload},\"tokenizeMs\":\{tokenize_ms}"
+  payload = "\{payload},\"buildMs\":\{build_ms}"
   payload = "\{payload}}"
   emit_event("moonbit:render", payload)
 }
@@ -68,7 +67,7 @@ fn emit_render_event(
 fn emit_language_status(diagnostic_count : Int32, revision : String) -> Unit {
   emit_event(
     "language:diagnostics",
-    "{\"count\":\{diagnostic_count.to_string()},\"revision\":\{json_string(revision)}}",
+    "{\"count\":\{diagnostic_count},\"revision\":\{json_string(revision)}}",
   )
 }
 
@@ -78,7 +77,7 @@ fn emit_language_status(diagnostic_count : Int32, revision : String) -> Unit {
 fn emit_scroll_event(scroll_top : Double, scroll_left : Double) -> Unit {
   emit_event(
     "view:scroll",
-    "{\"scrollTop\":\{scroll_top.to_string()},\"scrollLeft\":\{scroll_left.to_string()}}",
+    "{\"scrollTop\":\{scroll_top},\"scrollLeft\":\{scroll_left}}",
   )
 }
 
@@ -86,7 +85,7 @@ fn emit_scroll_event(scroll_top : Double, scroll_left : Double) -> Unit {
 fn emit_hover_status(ok : Bool, revision : String) -> Unit {
   emit_event(
     "language:hover",
-    "{\"ok\":\{ok.to_string()},\"revision\":\{json_string(revision)}}",
+    "{\"ok\":\{ok},\"revision\":\{json_string(revision)}}",
   )
 }
 
@@ -98,12 +97,11 @@ fn emit_dom_mounted(
   patch_ms~ : Double?,
 ) -> Unit {
   let mut payload = "{"
-  payload = "\{payload}\"renderedLines\":\{rendered_lines.to_string()}"
-  payload = "\{payload},\"diagnostics\":\{diagnostics.to_string()}"
+  payload = "\{payload}\"renderedLines\":\{rendered_lines}"
+  payload = "\{payload},\"diagnostics\":\{diagnostics}"
   payload = "\{payload},\"status\":\{json_string(status)}"
-  match patch_ms {
-    Some(patch_ms) => payload = "\{payload},\"patchMs\":\{patch_ms.to_string()}"
-    None => ()
+  if patch_ms is Some(patch_ms) {
+    payload = "\{payload},\"patchMs\":\{patch_ms}"
   }
   payload = "\{payload}}"
   emit_event("dom:mounted", payload)

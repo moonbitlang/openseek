@@ -59,19 +59,15 @@ fn browse_repo_directory_update(
   model : WorkbenchModel,
   path : String,
 ) -> (@rabbita.Cmd, WorkbenchModel) {
-  match model.repo_picker {
-    Some(picker) => {
-      let generation = next_repo_picker_generation()
-      (
-        list_host_directory_cmd(emit, generation, path),
-        {
-          ..model,
-          repo_picker: Some({ ..picker, generation, loading: true, error: "", }),
-        },
-      )
-    }
-    None => (@rabbita.none, model)
-  }
+  guard model.repo_picker is Some(picker) else { return (@rabbita.none, model) }
+  let generation = next_repo_picker_generation()
+  (
+    list_host_directory_cmd(emit, generation, path),
+    {
+      ..model,
+      repo_picker: Some({ ..picker, generation, loading: true, error: "", }),
+    },
+  )
 }
 
 ///|
@@ -109,27 +105,19 @@ fn confirm_repo_picker_update(
   emit : @rabbita.Emit[WorkbenchMsg],
   model : WorkbenchModel,
 ) -> (@rabbita.Cmd, WorkbenchModel) {
-  match model.repo_picker {
-    Some(picker) =>
-      if picker.loading || picker.path == "" {
-        (@rabbita.none, model)
-      } else {
-        let generation = next_repo_picker_generation()
-        (
-          switch_workspace_cmd(emit, generation, picker.path),
-          {
-            ..model,
-            repo_picker: Some({
-              ..picker,
-              generation,
-              loading: true,
-              error: "",
-            }),
-          },
-        )
-      }
-    None => (@rabbita.none, model)
+  guard model.repo_picker is Some(picker) &&
+    !picker.loading &&
+    picker.path != "" else {
+    return (@rabbita.none, model)
   }
+  let generation = next_repo_picker_generation()
+  (
+    switch_workspace_cmd(emit, generation, picker.path),
+    {
+      ..model,
+      repo_picker: Some({ ..picker, generation, loading: true, error: "", }),
+    },
+  )
 }
 
 ///|
@@ -257,21 +245,19 @@ fn view_repo_picker(
   picker : RepoPickerModel,
 ) -> @html.Html {
   let rows : Array[@html.Html] = []
-  match picker.parent {
-    Some(parent) =>
-      rows.push(
-        @html.button(
-          type_="button",
-          class="repo-picker-entry repo-picker-parent",
-          on_click=emit(BrowseRepoDirectory(parent)),
-          attrs=@html.Attrs::build().data_set("repo-path", parent),
-          [
-            @html.span(class="repo-picker-entry-icon", icon_folder()),
-            @html.span(class="repo-picker-entry-label", ".."),
-          ],
-        ),
-      )
-    None => ()
+  if picker.parent is Some(parent) {
+    rows.push(
+      @html.button(
+        type_="button",
+        class="repo-picker-entry repo-picker-parent",
+        on_click=emit(BrowseRepoDirectory(parent)),
+        attrs=@html.Attrs::build().data_set("repo-path", parent),
+        [
+          @html.span(class="repo-picker-entry-icon", icon_folder()),
+          @html.span(class="repo-picker-entry-label", ".."),
+        ],
+      ),
+    )
   }
   for entry in picker.entries {
     let children : Array[@html.Html] = [

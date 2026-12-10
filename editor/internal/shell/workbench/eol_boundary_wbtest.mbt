@@ -35,13 +35,12 @@ test "workbench keeps documents raw and exposes normalized model text" {
     ("\u{FEFF}head\r\ntail", "\u{FEFF}head\ntail"),
   ]
   for index, sample in cases {
-    let raw = sample.0
-    let normalized = sample.1
+    let (raw, normalized) = sample
     let document = @workspace.DocumentSnapshot(
       eol_boundary_uri(),
       "eol-boundary.mbt",
       "moonbit",
-      "revision-\{index.to_string()}",
+      "revision-\{index}",
       raw,
     )
     assert_eq(document.text, raw)

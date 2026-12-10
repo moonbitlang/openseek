@@ -135,27 +135,21 @@ fn reload_active_document_cmd(
 
 ///|
 fn close_active_document_source() -> Unit {
-  match active_document_watch.val {
-    Some(watch) => watch.dispose()
-    None => ()
+  if active_document_watch.val is Some(watch) {
+    watch.dispose()
   }
   active_document_watch.val = None
-  match active_document_uri.val {
-    Some(uri) =>
-      if !preview_resource_retains_remote_document(uri) {
-        document_provider.close(uri)
-      }
-    None => ()
+  if active_document_uri.val is Some(uri) &&
+    !preview_resource_retains_remote_document(uri) {
+    document_provider.close(uri)
   }
   active_document_uri.val = None
 }
 
 ///|
 fn is_active_document_resource(uri : @base_common.Uri) -> Bool {
-  match active_document_uri.val {
-    Some(current) => current.to_string() == uri.to_string()
-    None => false
-  }
+  active_document_uri.val is Some(current) &&
+  current.to_string() == uri.to_string()
 }
 
 ///|
@@ -180,13 +174,8 @@ fn read_active_document(
 
 ///|
 fn is_active_document(uri : @base_common.Uri, generation : Int32) -> Bool {
-  if generation != active_document_generation.val {
-    return false
-  }
-  match active_document_uri.val {
-    Some(current) => current.to_string() == uri.to_string()
-    None => false
-  }
+  generation == active_document_generation.val &&
+  is_active_document_resource(uri)
 }
 
 ///|
@@ -197,9 +186,8 @@ fn route_watched_document_cmd(
   payload : @remote_protocol.DocumentPayload,
 ) -> @rabbita.Cmd {
   @cmd.custom_cmd(_ => {
-    match watch_listeners.get(payload.document.uri.to_string()) {
-      Some(listener) => listener(DocumentUpdated(payload.document))
-      None => ()
+    if watch_listeners.get(payload.document.uri.to_string()) is Some(listener) {
+      listener(DocumentUpdated(payload.document))
     }
   })
 }
@@ -217,38 +205,21 @@ fn route_watched_error_cmd(
   error : @remote_protocol.ProtocolError,
 ) -> @rabbita.Cmd {
   @cmd.custom_cmd(_ => {
-    match watch_listeners.get(uri_key) {
-      Some(listener) => {
-        let uri = Some(@base_common.Uri::parse(uri_key)) catch { _ => None }
-        let document_uri = match uri {
-          Some(uri) => uri
-          None =>
-            try! @base_common.Uri::from(
-              scheme=@base_common.schemas_in_memory,
-              authority="model",
-              path="/\{uri_key}",
-            )
-        }
-        let document_error = match uri {
-          Some(uri) =>
-            @workspace.DocumentError(
-              @workspace.FileSystemProviderErrorCode::from_string(
-                error.provider_code,
-              ),
-              error.message,
-              uri~,
-            )
-          None =>
-            DocumentError(
-              @workspace.FileSystemProviderErrorCode::from_string(
-                error.provider_code,
-              ),
-              error.message,
-            )
-        }
-        listener(DocumentChangeFailed(uri=document_uri, error=document_error))
-      }
-      None => ()
+    if watch_listeners.get(uri_key) is Some(listener) {
+      let uri = Some(@base_common.Uri::parse(uri_key)) catch { _ => None }
+      let document_uri = uri.unwrap_or_else(() => {
+        try! @base_common.Uri::from(
+          scheme=@base_common.schemas_in_memory,
+          authority="model",
+          path="/\{uri_key}",
+        )
+      })
+      let document_error = @workspace.DocumentError(
+        @workspace.FileSystemProviderErrorCode::from_string(error.provider_code),
+        error.message,
+        uri?,
+      )
+      listener(DocumentChangeFailed(uri=document_uri, error=document_error))
     }
   })
 }

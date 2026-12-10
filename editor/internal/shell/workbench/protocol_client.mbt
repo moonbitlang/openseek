@@ -28,16 +28,15 @@ let protocol_send : Ref[((@remote_protocol.ClientPacket) -> Unit)?] = Ref(None)
 
 ///|
 fn send_protocol_packet(packet : @remote_protocol.ClientPacket) -> Unit {
-  match protocol_send.val {
-    Some(send) => send(packet)
-    None => ()
+  if protocol_send.val is Some(send) {
+    send(packet)
   }
 }
 
 ///|
 fn next_request_id(prefix : String) -> String {
   request_counter.val += 1
-  "\{prefix}-\{request_counter.val.to_string()}"
+  "\{prefix}-\{request_counter.val}"
 }
 
 ///|
@@ -69,7 +68,7 @@ async fn protocol_request(
     // Cancellation can be delivered inline while the subscription is being
     // installed. In that case `cancel_pending_request` has already resumed
     // the suspension and the wire request must never be sent.
-    if pending_requests.get(id) is Some(_) {
+    if pending_requests.contains(id) {
       pending.sent = true
       send_protocol_packet(make_packet(id))
     } else {
@@ -101,23 +100,16 @@ fn cancelled_protocol_response(id : String) -> @remote_protocol.ServerPacket {
 
 ///|
 fn cancel_pending_request(id : String) -> Unit {
-  match pending_requests.get(id) {
-    Some(pending) => {
-      pending_requests.remove(id)
-      if pending.sent {
-        cancelled_request_ids[id] = ()
-      }
-      match pending.cancellation_subscription {
-        Some(subscription) => {
-          pending.cancellation_subscription = None
-          subscription.dispose()
-        }
-        None => ()
-      }
-      (pending.resolve)(cancelled_protocol_response(id))
-    }
-    None => ()
+  guard pending_requests.get(id) is Some(pending) else { return }
+  pending_requests.remove(id)
+  if pending.sent {
+    cancelled_request_ids[id] = ()
   }
+  if pending.cancellation_subscription is Some(subscription) {
+    pending.cancellation_subscription = None
+    subscription.dispose()
+  }
+  (pending.resolve)(cancelled_protocol_response(id))
 }
 
 ///|
@@ -131,12 +123,9 @@ fn resolve_pending_response(packet : @remote_protocol.ServerPacket) -> Bool {
   match pending_requests.get(id) {
     Some(pending) => {
       pending_requests.remove(id)
-      match pending.cancellation_subscription {
-        Some(subscription) => {
-          pending.cancellation_subscription = None
-          subscription.dispose()
-        }
-        None => ()
+      if pending.cancellation_subscription is Some(subscription) {
+        pending.cancellation_subscription = None
+        subscription.dispose()
       }
       (pending.resolve)(packet)
       true
@@ -158,23 +147,17 @@ fn fail_pending_requests(message : String) -> Unit {
   cancelled_request_ids.clear()
   let ids : Array[String] = [ for id, _ in pending_requests => id ]
   for id in ids {
-    match pending_requests.get(id) {
-      Some(pending) => {
-        pending_requests.remove(id)
-        match pending.cancellation_subscription {
-          Some(subscription) => {
-            pending.cancellation_subscription = None
-            subscription.dispose()
-          }
-          None => ()
-        }
-        (pending.resolve)(
-          RemoteError(
-            ProtocolError(ProtocolProviderError, message, request_id=id),
-          ),
-        )
+    if pending_requests.get(id) is Some(pending) {
+      pending_requests.remove(id)
+      if pending.cancellation_subscription is Some(subscription) {
+        pending.cancellation_subscription = None
+        subscription.dispose()
       }
-      None => ()
+      (pending.resolve)(
+        RemoteError(
+          ProtocolError(ProtocolProviderError, message, request_id=id),
+        ),
+      )
     }
   }
 }

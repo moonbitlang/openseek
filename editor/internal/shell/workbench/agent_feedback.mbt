@@ -155,7 +155,7 @@ fn feedback_item_from_json(
   }
   restored_feedback_count.val += 1
   Some({
-    id: "workbench-restored-\{restored_feedback_count.val.to_string()}",
+    id: "workbench-restored-\{restored_feedback_count.val}",
     text,
     resource,
     range: Range(sl.to_int(), sc.to_int(), el.to_int(), ec.to_int()),

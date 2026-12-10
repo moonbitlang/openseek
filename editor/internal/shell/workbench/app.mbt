@@ -106,9 +106,8 @@ let workbench_dispatch : Ref[((WorkbenchMsg) -> Unit)?] = Ref(None)
 
 ///|
 fn dispatch_workbench_msg(msg : WorkbenchMsg) -> Unit {
-  match workbench_dispatch.val {
-    Some(dispatch) => dispatch(msg)
-    None => ()
+  if workbench_dispatch.val is Some(dispatch) {
+    dispatch(msg)
   }
 }
 
@@ -238,31 +237,27 @@ fn workbench_markdown_viewer() -> @viewer.MarkdownViewer {
 
 ///|
 fn workbench_active_model() -> @model.TextModel? {
-  match markdown_viewer_cell.val {
-    Some(viewer) =>
-      match viewer.get_model() {
-        Some(model) => Some(model.model)
-        None => workbench_viewer().get_model()
-      }
-    None => workbench_viewer().get_model()
+  if markdown_viewer_cell.val is Some(viewer) &&
+    viewer.get_model() is Some(model) {
+    Some(model.model)
+  } else {
+    workbench_viewer().get_model()
   }
 }
 
 ///|
 fn layout_workbench_presentation() -> Unit {
   workbench_viewer().layout()
-  match markdown_viewer_cell.val {
-    Some(viewer) => viewer.layout()
-    None => ()
+  if markdown_viewer_cell.val is Some(viewer) {
+    viewer.layout()
   }
 }
 
 ///|
 fn clear_workbench_model() -> Unit {
   workbench_viewer().set_model(None)
-  match markdown_viewer_cell.val {
-    Some(viewer) => viewer.set_model(None) |> ignore
-    None => ()
+  if markdown_viewer_cell.val is Some(viewer) {
+    viewer.set_model(None) |> ignore
   }
   show_workbench_presentation("code")
 }
@@ -421,13 +416,11 @@ fn attach_workbench_viewer() -> Unit {
 /// Keeps the Viewer layout synchronized with every host-box change, including
 /// Explorer splitter gestures that do not emit a window resize event.
 fn install_workbench_resize_hooks() -> Unit {
-  match viewer_host_resize_observer.val {
-    Some(observer) => observer.dispose()
-    None => ()
+  if viewer_host_resize_observer.val is Some(observer) {
+    observer.dispose()
   }
-  match explorer_resize_dispose.val {
-    Some(dispose) => dispose()
-    None => ()
+  if explorer_resize_dispose.val is Some(dispose) {
+    dispose()
   }
   guard @rdom.document().query_selector(".viewer-host").to_option()
     is Some(host) else {
@@ -516,15 +509,11 @@ fn workbench_update(
     OpenDefinitionLocation(location) =>
       open_definition_location_update(model, location)
     AutoOpenResolved(found) =>
-      match found {
-        Some(uri) =>
-          if model.document is None {
-            select_workspace_update(model, uri)
-          } else {
-            (@rabbita.none, model)
-          }
+      if found is Some(uri) && model.document is None {
+        select_workspace_update(model, uri)
+      } else {
         // An empty workspace keeps the loading placeholder.
-        None => (@rabbita.none, model)
+        (@rabbita.none, model)
       }
     ActiveDocumentRead(result, view_state) =>
       active_document_read_update(model, result, view_state)
@@ -560,12 +549,8 @@ fn workbench_update(
           viewer_cmd(() => {
             let viewer = workbench_viewer()
             viewer.update_options(viewer.get_options().with_theme(theme))
-            match markdown_viewer_cell.val {
-              Some(markdown) =>
-                markdown.update_options(
-                  markdown.get_options().with_theme(theme),
-                )
-              None => ()
+            if markdown_viewer_cell.val is Some(markdown) {
+              markdown.update_options(markdown.get_options().with_theme(theme))
             }
           }),
         ]),
@@ -672,9 +657,8 @@ fn set_workbench_code_model(
   view_state : DocumentViewState,
 ) -> Unit {
   let viewer = workbench_viewer()
-  match markdown_viewer_cell.val {
-    Some(markdown) => markdown.set_model(None) |> ignore
-    None => ()
+  if markdown_viewer_cell.val is Some(markdown) {
+    markdown.set_model(None) |> ignore
   }
   let restored_view_state = match view_state {
     PreserveScroll => {
@@ -683,11 +667,7 @@ fn set_workbench_code_model(
       viewer.restore_view_state(state)
       state is Some(_)
     }
-    ResetScroll => {
-      viewer.set_model(Some(text_model))
-      false
-    }
-    RevealDefinition(_) => {
+    ResetScroll | RevealDefinition(_) => {
       viewer.set_model(Some(text_model))
       false
     }
@@ -723,9 +703,8 @@ fn set_workbench_code_model(
         ])
         @base_browser.schedule_timeout(
           () => {
-            match viewer.get_model() {
-              Some(current) if current.same(text_model) => decorations.clear()
-              _ => ()
+            if viewer.get_model() is Some(current) && current.same(text_model) {
+              decorations.clear()
             }
           },
           350,
@@ -827,18 +806,14 @@ fn viewer_event_update(
     DidChangeMarkers(uris) => {
       // The marker service reports per-resource changes; the status line only
       // tracks the open document.
-      match workbench_active_model() {
-        Some(text_model) =>
-          if uris.search_by(uri => uri.to_string() == text_model.uri.to_string())
-            is Some(_) {
-            emit_language_status(
-              workbench_services().markers
-              .diagnostics_for_resource(text_model.uri)
-              .length(),
-              text_model.revision,
-            )
-          }
-        None => ()
+      if workbench_active_model() is Some(text_model) &&
+        uris.any(uri => uri.to_string() == text_model.uri.to_string()) {
+        emit_language_status(
+          workbench_services().markers
+          .diagnostics_for_resource(text_model.uri)
+          .length(),
+          text_model.revision,
+        )
       }
       (@rabbita.none, model)
     }
@@ -1073,7 +1048,7 @@ fn text_model_harness_json(model : @model.TextModel) -> String {
   payload = "\{payload}\"uri\":\{json_string(model.uri.to_string())}"
   payload = "\{payload},\"displayName\":\{json_string(model.display_name)}"
   payload = "\{payload},\"languageId\":\{json_string(model.language_id)}"
-  payload = "\{payload},\"version\":\{model.version.to_string()}"
+  payload = "\{payload},\"version\":\{model.version}"
   payload = "\{payload},\"revision\":\{json_string(model.revision)}"
   payload = "\{payload},\"text\":\{json_string(model.snapshot.get_value())}"
   payload = "\{payload}}"
@@ -1098,9 +1073,8 @@ fn view_workbench(
     ]),
     view_diagnostics(model),
   ]
-  match model.repo_picker {
-    Some(picker) => children.push(view_repo_picker(emit, picker))
-    None => ()
+  if model.repo_picker is Some(picker) {
+    children.push(view_repo_picker(emit, picker))
   }
   @html.main_(class="editor-shell", attrs=shell_attrs(model), children)
 }
@@ -1112,9 +1086,8 @@ fn shell_attrs(model : WorkbenchModel) -> @html.Attrs {
   attrs = attrs.data_set("theme", model.theme)
   attrs = attrs.data_set("explorer-visible", model.explorer_visible.to_string())
   attrs = attrs.data_set("line-count", line_count_string(model))
-  match model.document {
-    Some(document) => attrs = attrs.data_set("source-uri", document.uri)
-    None => ()
+  if model.document is Some(document) {
+    attrs = attrs.data_set("source-uri", document.uri)
   }
   attrs
 }
@@ -1300,16 +1273,11 @@ fn document_meta(model : WorkbenchModel) -> String {
 
 ///|
 fn status_text(model : WorkbenchModel) -> String {
-  let count = if model.viewer_has_frame {
-    "\{model.line_count.to_string()} lines"
-  } else {
-    ""
-  }
   let label = status_label(model.status)
-  if count == "" {
-    label
+  if model.viewer_has_frame {
+    "\{label} - \{model.line_count} lines"
   } else {
-    "\{label} - \{count}"
+    label
   }
 }
 
