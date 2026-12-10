@@ -1,10 +1,6 @@
 import SwiftUI
 
 struct ConsoleSettings: Decodable {
-    struct Identity: Decodable {
-        let name: String
-        let avatar: URL?
-    }
     struct Control: Decodable, Identifiable {
         let id, sourceID, label, kind: String
         let selected, disabled, danger: Bool
@@ -27,7 +23,6 @@ struct ConsoleSettings: Decodable {
     }
     let title, section, close, theme: String
     let overview, hosted: Bool
-    let identity: Identity
     let canvas: [CGFloat]?
     let sections, actions: [Control]
     let rows: [Row]
@@ -50,6 +45,7 @@ struct ConsoleSettings: Decodable {
 
 struct ConsoleSettingsScreen: View {
     let page: ConsoleSettings
+    var identity: ConsoleCatalog.Identity?
     let overview: () -> Void
     let perform: (String) -> Void
     let filterArchive: (String, String) -> Void
@@ -148,15 +144,15 @@ struct ConsoleSettingsScreen: View {
     private func sectionButton(_ section: ConsoleSettings.Control, account: Bool) -> some View {
         Button { perform(section.id) } label: {
             HStack(spacing: 12) {
-                if account && !page.identity.name.isEmpty {
-                    AccountAvatar(name: page.identity.name, url: page.identity.avatar)
+                if account, let identity, !identity.login.isEmpty {
+                    AccountAvatar(name: identity.login, url: identity.avatar)
                 } else {
                     Image(systemName: symbol(for: section.sourceID)).frame(width: 32)
                 }
                 Text(verbatim: section.label)
                 Spacer(minLength: 8)
-                if account && !page.identity.name.isEmpty {
-                    Text(verbatim: page.identity.name).font(.subheadline).foregroundStyle(.secondary)
+                if account, let identity, !identity.login.isEmpty {
+                    Text(verbatim: identity.login).font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
                 }
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))

@@ -61,12 +61,10 @@ pub(all) struct Input {
   search_state : SearchState
   locale : @i18n.Locale
   mode : Mode
-  has_host : Bool
   // Whether the Work list has a device to show: the page's own, or any
   // device a browser page holds before it works on one.
   work_available : Bool
-  // A host's library or a signed-in Cloud account's.
-  skills_available : Bool
+  tools : Array[Tool]
   notices : Array[String]
   chat_sections : Array[@section.Input]
   work_sections : Array[@section.Input]
@@ -285,8 +283,7 @@ priv struct AccountMenu {
   account_action : AccountAction
   update_label : String?
   update_enabled : Bool
-  skills_available : Bool
-  has_host : Bool
+  tools : Array[Tool]
   downloads : Bool
 }
 
@@ -309,13 +306,59 @@ fn account_menu_item(
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum Tool {
+  SettingsTool
+  SkillsTool
+  SchedulesTool
+}
+
+///|
+pub fn Tool::id(self : Tool) -> String {
+  match self {
+    SettingsTool => "settings"
+    SkillsTool => "skills"
+    SchedulesTool => "scheduled"
+  }
+}
+
+///|
+pub fn Tool::title(self : Tool, locale : @i18n.Locale) -> String {
+  @messages.text(
+    locale,
+    match self {
+      SettingsTool => Settings
+      SkillsTool => Skills
+      SchedulesTool => Scheduled
+    },
+  )
+}
+
+///|
+fn Tool::icon(self : Tool) -> () -> @html.Html {
+  match self {
+    SettingsTool => @icons.icon_settings_gear
+    SkillsTool => @icons.icon_extensions
+    SchedulesTool => @icons.icon_clockface
+  }
+}
+
+///|
+pub fn Tool::command(self : Tool, actions : Actions) -> @cmd.Cmd {
+  match self {
+    SettingsTool => actions.open_settings
+    SkillsTool => actions.open_skills
+    SchedulesTool => actions.open_schedules
+  }
+}
+
+///|
 fn Actions::account_menu(
   self : Actions,
   scope : @rui.DropdownMenuScope,
   menu : AccountMenu,
 ) -> @html.Html {
   let account_title = @settings.text(menu.locale, Account)
-  let settings_title = @messages.text(menu.locale, Settings)
   let item = (id, label, icon, command) => {
     account_menu_item(scope, id, label, icon, command)
   }
@@ -325,32 +368,9 @@ fn Actions::account_menu(
       @rui.dropdown_menu_label(class="sidebar-label", title=login, login),
     )
   }
-  entries.push(
-    item(
-      "settings",
-      settings_title,
-      @icons.icon_settings_gear,
-      self.open_settings,
-    ),
-  )
-  if menu.skills_available {
+  for tool in menu.tools {
     entries.push(
-      item(
-        "skills",
-        @messages.text(menu.locale, Skills),
-        @icons.icon_extensions,
-        self.open_skills,
-      ),
-    )
-  }
-  if menu.has_host {
-    entries.push(
-      item(
-        "scheduled",
-        @messages.text(menu.locale, Scheduled),
-        @icons.icon_clockface,
-        self.open_schedules,
-      ),
+      item(tool.id(), tool.title(menu.locale), tool.icon(), tool.command(self)),
     )
   }
   if menu.downloads {
@@ -461,8 +481,7 @@ pub fn component(
       account_action: input.account_action,
       update_label: input.update_label,
       update_enabled: input.update_enabled,
-      skills_available: input.skills_available,
-      has_host: input.has_host,
+      tools: input.tools,
       downloads: input.downloads,
     })
     .switch_by(

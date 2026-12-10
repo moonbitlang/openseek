@@ -29,8 +29,8 @@ import XCTest
             .jump-latest {position:absolute;left:45%;bottom:15%} .editor-tabsbar,.codex-topbar {height:46px}
             .editor {display:none} .panel-open .editor {display:block;position:absolute;inset:0}
             dialog {width:70%;padding:22px} input {max-width:90%}
-            </style></head><body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
-            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
+            </style></head><body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
+            \(sidebarFixtureHTML)
             <div class="content"><main><div class="topbar codex-topbar"><h1>Hello</h1><span>Connected</span></div>
             <div id="transcript" class="transcript">
             <button class="jump-latest" title="Jump to latest" onclick="this.remove()">↓</button></div></main>

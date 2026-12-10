@@ -9,6 +9,7 @@ import WebKit
     private var hostedGlass: ConsoleHostedGlass?
     private var pageCanvas: UIColor?
     private var underPage: UIColor?
+    private var canSwipe = false
     private var menuCovered = false
     private var settings: UIHostingController<ConsoleSettingsScreen>?
     private let settingsViewport = UIView()
@@ -54,6 +55,7 @@ import WebKit
         let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
+        scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
         if parent.composer.web === web {
@@ -72,7 +74,7 @@ import WebKit
                   let json = try? JSONSerialization.data(withJSONObject: rows),
                   let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
             cloudChats = chats
-            model?.cloudChats = chats
+            if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
             return
         }
         if message.name == "consoleWorkspacesV1" {
@@ -82,10 +84,25 @@ import WebKit
                     let state = try? JSONDecoder().decode(ConsoleWorkspaces.self, from: json) {
                 workspaces = state
             } else { return }
-            model?.workspaces = workspaces
+            if let model { model.workspaces = workspaces.account == model.catalog.account ? workspaces : .waiting }
             return
         }
         guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
+        if message.name == "consoleSidebarV1" {
+            switch event {
+            case "state":
+                if body["data"] is NSNull { setCatalog(nil) }
+                else if let data = body["data"] as? [String: Any],
+                        let json = try? JSONSerialization.data(withJSONObject: data),
+                        let catalog = try? JSONDecoder().decode(ConsoleCatalog.self, from: json) {
+                    setCatalog(catalog)
+                }
+            case "open":
+                if let model, body["account"] as? String == model.catalog.account { openNavigation() }
+            default: break
+            }
+            return
+        }
         if message.name == "consoleComposerV1" {
             if event == "state" {
                 if body["data"] is NSNull { parent?.setComposer(nil) }
@@ -140,49 +157,25 @@ import WebKit
             }
             return
         }
-        guard event == "open" || event == "update" else { return }
-        if event == "update" {
-            switch body["theme"] as? String {
-            case "dark": web?.overrideUserInterfaceStyle = .dark
-            case "light": web?.overrideUserInterfaceStyle = .light
-            default: web?.overrideUserInterfaceStyle = .unspecified
-            }
-            if let rgb = body["canvas"] as? [CGFloat], rgb.count == 3 {
-                pageCanvas = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
-            } else { pageCanvas = nil }
-            parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
-            parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
-            menuCovered = (body["menu"] as? [String: Any])?["covered"] as? Bool == true
-            updateWebBacking()
+        guard event == "update" else { return }
+        switch body["theme"] as? String {
+        case "dark": web?.overrideUserInterfaceStyle = .dark
+        case "light": web?.overrideUserInterfaceStyle = .light
+        default: web?.overrideUserInterfaceStyle = .unspecified
         }
-        guard let data = body["data"] as? [String: Any],
-              let json = try? JSONSerialization.data(withJSONObject: data),
-              let catalog = try? JSONDecoder().decode(ConsoleCatalog.self, from: json) else {
-            resetCatalog(dismissDrawer: !acting)
-            if event == "open" { perform("webSidebar", nil) }
-            return
-        }
-        if let model { model.catalog = catalog }
-        else {
-            model = NavigationModel(catalog, cloudChats: cloudChats, workspaces: workspaces, workspaceAction: { [weak self] action in
-                self?.perform(.workspace(action))
-            }, openCloudChat: { [weak self] id in
-                self?.perform(.cloudChat(id))
-            }) { [weak web = self.web] account in
-                _ = try? await web?.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
-                    arguments: ["account": account], in: nil, contentWorld: .page)
-            }
-        }
-        if event == "open" {
-            openNavigation()
-            return
-        }
-        edge.isEnabled = body["canSwipe"] as? Bool == true
+        if let rgb = body["canvas"] as? [CGFloat], rgb.count == 3 {
+            pageCanvas = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
+        } else { pageCanvas = nil }
+        parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
+        parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
+        menuCovered = (body["menu"] as? [String: Any])?["covered"] as? Bool == true
+        updateWebBacking()
+        canSwipe = body["canSwipe"] as? Bool == true
         if let menuButton {
             let commands = body["commands"] as? [String] ?? []
             if commands != (menuButton.menu?.children.map(\.title) ?? []) {
                 let actions = commands.map { title in
-                    UIAction(title: title) { [weak self] _ in self?.perform("header", title) }
+                    UIAction(title: title) { [weak self] _ in self?.perform(.header(title)) }
                 }
                 menuButton.menu = actions.isEmpty ? nil : UIMenu(children: actions)
                 menuButton.accessibilityHint = actions.isEmpty ? nil : String(localized: "Touch and hold for conversation actions.")
@@ -204,8 +197,8 @@ import WebKit
                 default: menuButton.overrideUserInterfaceStyle = .unspecified
                 }
             } else { menuBounds = nil }
-            layoutControls()
         }
+        layoutControls()
         if !acting && !edge.isEnabled && menuBounds == nil { drawer?.settle(open: false) }
     }
 
@@ -225,7 +218,8 @@ import WebKit
             host.view.frame = view.bounds
         }
         let inset = web.scrollView.adjustedContentInset
-        menuButton?.isHidden = menuBounds == nil
+        edge.isEnabled = canSwipe && model != nil && welcome == nil
+        menuButton?.isHidden = model == nil || menuBounds == nil || welcome != nil
         if let menuBounds {
             menuButton?.frame = web.convert(menuBounds.offsetBy(dx: inset.left, dy: inset.top), to: menuButton?.superview)
         }
@@ -288,7 +282,7 @@ import WebKit
             parent.conversationView.accessibilityElementsHidden = drawer != nil || welcome != nil
             return
         }
-        let screen = ConsoleSettingsScreen(page: page, overview: { [weak self] in
+        let screen = ConsoleSettingsScreen(page: page, identity: model?.catalog.identity, overview: { [weak self] in
             self?.web?.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
                 in: nil, in: .defaultClient, completionHandler: nil)
         }, perform: { [weak self] id in
@@ -328,7 +322,9 @@ import WebKit
         updateWebBacking()
         showSkillsBar(nil)
         showSettings(nil)
-        resetCatalog()
+        canSwipe = false
+        menuBounds = nil
+        setCatalog(nil)
         showWelcome(false)
     }
 
@@ -349,7 +345,7 @@ import WebKit
             welcome = nil
             parent.conversationView.accessibilityElementsHidden = drawer != nil || settingsCoversPage
         } else if welcome == nil {
-            resetCatalog()
+            drawer?.settle(open: false, animated: false)
             let host = UIHostingController(rootView: WelcomeScreen { [weak parent] method in parent?.beginSignIn(method: method) })
             parent.addChild(host)
             host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -365,14 +361,28 @@ import WebKit
             parent.conversationView.accessibilityElementsHidden = true
             UIAccessibility.post(notification: .screenChanged, argument: host.view)
         }
+        layoutControls()
     }
 
-    private func resetCatalog(dismissDrawer: Bool = true) {
-        model = nil
-        menuBounds = nil
-        menuButton?.isHidden = true
-        edge.isEnabled = false
-        if dismissDrawer { drawer?.settle(open: false, animated: false) }
+    private func setCatalog(_ catalog: ConsoleCatalog?) {
+        if model?.catalog.account != catalog?.account {
+            drawer?.settle(open: false, animated: false)
+            model = nil
+        }
+        if let catalog {
+            if let model { model.catalog = catalog }
+            else {
+                model = NavigationModel(catalog, cloudChats: cloudChats.filter { $0.id.account == catalog.account },
+                    workspaces: workspaces.account == catalog.account ? workspaces : .waiting,
+                    workspaceAction: { [weak self] in self?.perform(.workspace($0)) },
+                    openCloudChat: { [weak self] in self?.perform(.cloudChat($0)) }) { [weak web] account in
+                        _ = try? await web?.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
+                            arguments: ["account": account], in: nil, contentWorld: .page)
+                    }
+            }
+        }
+        settings?.rootView.identity = catalog?.identity
+        layoutControls()
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -413,8 +423,8 @@ import WebKit
         guard let parent, let web, let model, parent.presentedViewController == nil,
               drawer == nil, welcome == nil else { return nil }
         parent.view.endEditing(true)
-        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self] action, id in
-            self?.perform(action, id)
+        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self, account = model.catalog.account] action in
+            self?.perform(.sidebar(account, action))
         }) { [weak self] in
             guard let self, let drawer else { return }
             drawer.willMove(toParent: nil)
@@ -441,10 +451,9 @@ import WebKit
     private enum DrawerAction {
         case cloudChat(ConsoleCloudChat.ID)
         case workspace(ConsoleWorkspaces.Action)
-        case web(String, String?)
+        case sidebar(String, ConsoleCatalog.Action)
+        case header(String)
     }
-
-    private func perform(_ action: String, _ id: String?) { perform(.web(action, id)) }
 
     private func perform(_ action: DrawerAction) {
         guard !acting, let web, Console.isPage(web.url) else { return }
@@ -480,11 +489,16 @@ import WebKit
                 closesDrawer = false
             }
             arguments["project"] = ["account": project.account, "channel": project.channel, "root": project.root]
-        case let .web(name, id):
-            command = "window.consoleNavigationAction?.(action, id)"
-            arguments = ["action": name, "id": id ?? ""]
+        case let .sidebar(account, shortcut):
+            command = "window.consoleSidebarV1?.perform(account, shortcut)"
+            arguments = ["account": account, "shortcut": shortcut.id]
+            world = .page
+            closesDrawer = source != nil && shortcut != .retry
+        case let .header(title):
+            command = "window.consoleHeaderAction?.(title)"
+            arguments = ["title": title]
             world = .defaultClient
-            closesDrawer = source != nil && name != "retry"
+            closesDrawer = false
         }
         arguments["closesDrawer"] = closesDrawer
         if closesDrawer { source?.holdConversation() }
@@ -501,6 +515,10 @@ import WebKit
                 arguments: arguments, in: nil, contentWorld: world)
             guard source === drawer else { return }
             if result as? Bool == true {
+                if case let .sidebar(account, .tool("settings")) = action, model?.catalog.account == account {
+                    _ = try? await web.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
+                        in: nil, contentWorld: .defaultClient)
+                }
                 if closesDrawer { source?.settle(open: false) }
             } else if let drawer, drawer.presentedViewController == nil {
                 drawer.releaseConversation()

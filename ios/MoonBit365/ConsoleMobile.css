@@ -53,25 +53,25 @@
     border-radius: 24px; background: var(--ios-glass); box-shadow: var(--ios-shadow); pointer-events: none;
 }
 
-.app.sidebar-collapsed:has(.sidebar-toggle[data-ios-navigation]) {
+.app.sidebar-collapsed:has(#native-sidebar-toggle) {
     --ios-navigation-size: max(36px, var(--titlebar-control-size));
     --sidebar-toggle-reserved-width: calc(var(--sidebar-toggle-inline-inset) + var(--ios-navigation-size) + var(--sidebar-toggle-trailing-gap));
 }
-.sidebar-collapsed .sidebar-toggle[data-ios-navigation] {
+.sidebar-collapsed #native-sidebar-toggle {
     --titlebar-control-size: var(--ios-navigation-size);
 }
-.sidebar-collapsed .sidebar-toggle[data-ios-navigation] > * { display: none; }
+.sidebar-collapsed #native-sidebar-toggle > * { display: none; }
 /* Keep the web anchor measurable while UIKit draws its Liquid Glass button. */
 .sidebar-toggle[data-ios-native-menu] { opacity: 0 !important; }
-.sidebar-collapsed .sidebar-toggle[data-ios-navigation]::before {
+.sidebar-collapsed #native-sidebar-toggle::before {
     content: ''; width: 20px; height: 11px;
     background: linear-gradient(currentColor, currentColor) left top / 20px 2px no-repeat,
                 linear-gradient(currentColor, currentColor) left bottom / 13px 2px no-repeat;
 }
-.sidebar-collapsed .sidebar-toggle[data-ios-navigation]::after {
+.sidebar-collapsed #native-sidebar-toggle::after {
     content: ''; position: absolute; width: max(100%, 44px); height: max(100%, 44px);
 }
-.sidebar-collapsed .sidebar-toggle[data-ios-navigation], .topbar button.panel-toggle, .right-panel-toggle,
+.sidebar-collapsed #native-sidebar-toggle, .topbar button.panel-toggle, .right-panel-toggle,
 :is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;

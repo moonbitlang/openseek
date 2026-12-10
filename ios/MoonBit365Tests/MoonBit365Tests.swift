@@ -7,6 +7,27 @@ import WebKit
 import XCTest
 @testable import MoonBit365
 
+// Stand-in for the page component in isolated UIKit layout and panel fixtures.
+let sidebarFixtureHTML = """
+    <script>
+    window.consoleSidebarV1 = {perform(account, action) {
+        if (account !== 'fixture') return false;
+        const dialog = document.getElementById(action + '-dialog');
+        if (!dialog) return false;
+        dialog.showModal();
+        return true;
+    }};
+    addEventListener('load', () => {
+        const tools = ['settings', 'skills'].filter(id => document.getElementById(id + '-dialog'))
+            .map(id => ({id, title: id}));
+        webkit.messageHandlers.consoleSidebarV1.postMessage({event: 'state', data: {
+            account: 'fixture', identity: {login: 'Fixture', avatar: null}, tools,
+            canCreate: true, canImport: true, canRetry: false, notice: null
+        }});
+    });
+    </script>
+    """
+
 @MainActor final class MoonBit365Tests: XCTestCase {
     private lazy var pageDefaults: UserDefaults = {
         let name = "MoonBit365Tests.routes." + UUID().uuidString
@@ -125,8 +146,8 @@ import XCTest
             <style>[data-theme=dark]{color-scheme:dark} [data-theme=light]{color-scheme:light}
             .sidebar-toggle { position:fixed; left:15px; top:8px; width:36px; height:36px }
             .composer-inner {position:absolute;bottom:10px;height:50px;width:90%}</style></head>
-            <body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
-            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
+            <body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
+            \(sidebarFixtureHTML)
             <div class="content"><button class="right-panel-toggle" title="Files">Files</button>
             <main><div class="topbar"><h1>New chat</h1><span>Ready</span>
             <button title="Export" onclick="document.querySelector('dialog').showModal()">Export</button>
@@ -165,7 +186,7 @@ import XCTest
                 .every(selector => getComputedStyle(document.querySelector(selector)).visibility === 'hidden')
             """)
         XCTAssertEqual(hidden as? Bool, true)
-        let opened = try await web.callAsyncJavaScript("return window.consoleNavigationAction('header', 'Export')",
+        let opened = try await web.callAsyncJavaScript("return window.consoleHeaderAction('Export')",
             arguments: [:], in: nil, contentWorld: .defaultClient)
         XCTAssertEqual(opened as? Bool, true)
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isUserInteractionEnabled }, object: nil)
@@ -222,10 +243,8 @@ import XCTest
         controller.loadLocalHTML("""
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>:root{color-scheme:dark;--color-bg-canvas:#191919}</style>
-            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
-            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
-            <div id="sidebar-account-menu-content"><button id="sidebar-menu-settings"
-            onclick="document.querySelector('#settings-dialog').showModal()">Settings</button></div></aside>
+            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
+            \(sidebarFixtureHTML)
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer" data-native-draft></section></main></div></div>
             <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
@@ -321,7 +340,7 @@ import XCTest
         menu.sendActions(for: .primaryActionTriggered)
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-        sidebar.rootView.perform("tool", "settings")
+        sidebar.rootView.perform(.tool("settings"))
         await waitUntil { settings()?.rootView.page.overview == true && drawer.parent == nil }
         let reopened = try XCTUnwrap(settings()?.rootView)
         reopened.perform(reopened.page.close)
@@ -382,8 +401,8 @@ import XCTest
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
         try await waitForFrontend(web, at: Console.home)
-        _ = try await web.callAsyncJavaScript("return window.consoleNavigationAction('newCloud', '')",
-            arguments: [:], in: nil, contentWorld: .defaultClient)
+        let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
+        XCTAssertEqual(accepted as? Bool, true)
         await waitUntil { !composer.isHidden && composer.buttons["attach"]?.isHidden == false }
         let attach = try XCTUnwrap(composer.buttons["attach"])
         func select(_ title: String) throws {
@@ -499,12 +518,14 @@ import XCTest
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         await waitUntil { !menu.isHidden }
+        _ = try await web.evaluateJavaScript("document.querySelector('aside').remove()")
         menu.sendActions(for: .primaryActionTriggered)
         let sidebar = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first?.children
             .compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-        sidebar.rootView.perform("tool", "settings")
+        sidebar.rootView.perform(.tool("settings"))
         await waitUntil { settings()?.page.overview == true }
         let home = try XCTUnwrap(settings())
+        XCTAssertEqual(home.identity?.login, "Lin")
         home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-connectors" }).id)
         await waitUntil { settings()?.page.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
@@ -618,10 +639,8 @@ import XCTest
         try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
-            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div>
-            <div id="sidebar-account-menu-content"><button id="sidebar-menu-skills"
-            onclick="document.querySelector('#skills-dialog').showModal()">Skills</button></div></aside>
+            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
+            \(sidebarFixtureHTML)
             <div class="content"><main><div class="topbar"></div><div id="transcript">My chat</div></main></div></div>
             <dialog id="skills-dialog"><header data-slot="dialog-header"><h1 data-slot="dialog-title">Skills</h1></header>
             <button data-slot="dialog-close" onclick="this.closest('dialog').close()">Close</button>
@@ -635,7 +654,7 @@ import XCTest
         menu.sendActions(for: .primaryActionTriggered)
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-        sidebar.rootView.perform("tool", "skills")
+        sidebar.rootView.perform(.tool("skills"))
         func toolbar() -> UIHostingController<ConsoleSkillsBar>? {
             controller.children.compactMap { $0 as? UIHostingController<ConsoleSkillsBar> }.first
         }
@@ -827,8 +846,8 @@ import XCTest
         try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <div class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
-            <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
+            <div class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
+            \(sidebarFixtureHTML)
             <div class="content"><main><header class="topbar"></header><section id="transcript">Ready</section>
             <div class="composer" data-native-draft></div></main></div></div>
             """, at: Console.home)
@@ -1139,10 +1158,10 @@ import XCTest
 
         let remote = ConsoleWorkspaces(account: "123", devices: [], projects: [], loading: false, inWorkspace: false, error: nil)
         let catalog = ConsoleCatalog(tools: [], canCreate: true, canImport: true,
-                                     canRetry: false, notice: "", account: "", avatar: nil)
+                                     canRetry: false, notice: nil, account: "123", identity: .init(login: "", avatar: nil))
         let closed = expectation(description: "Sidebar closed")
         let model = NavigationModel(catalog, cloudChats: [], workspaces: remote, workspaceAction: { _ in }, openCloudChat: { _ in }, refreshDevices: { _ in })
-        let drawer = SidebarDrawer(model: model, conversation: web, perform: { _, _ in }) { closed.fulfill() }
+        let drawer = SidebarDrawer(model: model, conversation: web, perform: { _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })
@@ -1222,8 +1241,8 @@ import XCTest
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         try await waitForFrontend(web, at: Console.home)
-        _ = try await web.callAsyncJavaScript("return window.consoleNavigationAction('newCloud', '')",
-            arguments: [:], in: nil, contentWorld: .defaultClient)
+        let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
+        XCTAssertEqual(accepted as? Bool, true)
         let composer = controller.composer
         let send = try XCTUnwrap(composer.buttons["send"])
         func waitUntil(_ condition: @escaping () -> Bool) async {
