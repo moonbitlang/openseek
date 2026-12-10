@@ -734,19 +734,24 @@ async fn revert_guarded_response(
     extra["check_all"] = after.to_json()
     extra["baseline_all"] = baseline_json(before.all)
   }
+  let all_projects = if check_paths.length() > 1 {
+    "\nall \{check_paths.length()} project(s): \{after.error_count} error(s), \{after.warning_count} warning(s)"
+  } else {
+    ""
+  }
   let caveat = if before.all.error_count > 0 {
     "\nnote: errors can change which packages moon check reaches; a lower count does not prove no new problems."
   } else {
     ""
   }
+  let summary = keep_response(
+    success_summary(writes),
+    after,
+    threshold,
+    error_delta~,
+  )
   @agent_tool.respond(
-    keep_response(success_summary(writes), after, threshold, error_delta~) +
-    (if check_paths.length() > 1 {
-      "\nall \{check_paths.length()} project(s): \{after.error_count} error(s), \{after.warning_count} warning(s)"
-    } else {
-      ""
-    }) +
-    caveat,
+    "\{summary}\{all_projects}\{caveat}",
     brief=success_brief(writes),
     data=batch_data("applied", writes, extra),
   )
@@ -757,12 +762,11 @@ async fn revert_guarded_response(
 /// Written paths and symlink targets use canonical check identities so aliases
 /// share a check, but distinct scripts in one directory remain independent.
 async fn batch_check_paths(writes : Array[PreparedWrite]) -> Array[String] {
-  let seen : Map[String, Bool] = Map([])
+  let seen : Set[String] = Set([])
   let representatives : Array[String] = []
   async fn consider(path : String) -> Unit {
     guard @auto_check.check_identity(path) is Some(key) else { return }
-    if !seen.contains(key) {
-      seen[key] = true
+    if seen.insert_and_check(key) {
       representatives.push(path)
     }
   }
@@ -946,8 +950,7 @@ fn reverted_by_warnings(
   let shown = delta.warnings[:count.min(IntroducedDisplayLimit)]
   let warning_delta = after.warning_count - before.warning_count
   let head = "reverted: applied \{total_edit_count(writes)} edit(s) across \{writes.length()} file(s), but the warning count changed by \{warning_delta} (>= revert_if_warning_delta_greater_or_equal=\{limit}); all \{writes.length()} file(s) were rolled back to their pre-batch contents."
-  let listed = "\nintroduced:\n" +
-    [ for site in shown => site.line() ].join("\n")
+  let listed = "\nintroduced:\n\{[ for site in shown => site.line() ].join("\n")}"
   let more = if count > shown.length() {
     "\n… \{count - shown.length()} more"
   } else {
@@ -1156,18 +1159,18 @@ fn check_contiguity(edits : Array[ResolvedEdit]) -> String? {
   let ended : Set[String] = Set([])
   let mut current : String? = None
   for edit in edits {
-    let same = current is Some(path) && path == edit.path
-    if !same {
-      if ended.contains(edit.path) {
-        return Some(
-          "error multi_editing: edits for \{edit.file} must be contiguous; it reappears at edit[\{edit.index}] after another file's edits; list all edits for a file together",
-        )
-      }
-      if current is Some(path) {
-        ended.insert(path)
-      }
-      current = Some(edit.path)
+    if current is Some(path) && path == edit.path {
+      continue
     }
+    if ended.contains(edit.path) {
+      return Some(
+        "error multi_editing: edits for \{edit.file} must be contiguous; it reappears at edit[\{edit.index}] after another file's edits; list all edits for a file together",
+      )
+    }
+    if current is Some(path) {
+      ended.insert(path)
+    }
+    current = Some(edit.path)
   }
   None
 }

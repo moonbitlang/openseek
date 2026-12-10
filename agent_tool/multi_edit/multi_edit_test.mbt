@@ -859,7 +859,7 @@ async test "multi_edit caps file context blocks when many edits fail in one batc
   @vfs.with_tmpdir(dir => {
     let path = "\{dir}/many.mbt"
     let lines = [ for i in 1..<=20 => "let x\{i} = \{i}" ]
-    @fs.write_text(path, lines.join("\n") + "\n", create_mode=CreateOrTruncate)
+    @fs.write_text(path, "\{lines.join("\n")}\n", create_mode=CreateOrTruncate)
     let edits : Array[Json] = [
       for i in 1..<=10 => {
         {
