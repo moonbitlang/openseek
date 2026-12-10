@@ -581,6 +581,9 @@ fn main {
   let native_header = mobile_publisher(
     "consoleChatHeaderV1", "openseekAndroidChatHeaderV1",
   )
+  let native_settings_devices = mobile_publisher(
+    "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
+  )
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
   let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
@@ -857,6 +860,10 @@ fn main {
         if native_header is Some(publish) &&
           model.native_chat_header() is Some(header) {
           subs.push(header.subscription(emit, publish))
+        }
+        if native_settings_devices is Some(publish) &&
+          model.native_settings_devices() is Some(devices) {
+          subs.push(devices.subscription(emit, publish))
         }
         if native_skills is Some(publish) &&
           model.skills_dialog_open &&
@@ -1310,7 +1317,14 @@ fn main {
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
-    let settings = settings_dialog_view(state, device, api, locale, emit)
+    let settings = settings_dialog_view(
+      state,
+      device,
+      api,
+      locale,
+      emit,
+      native_devices=native_settings_devices is Some(_),
+    )
     let skills = skills_dialog_views(
       state,
       locale,

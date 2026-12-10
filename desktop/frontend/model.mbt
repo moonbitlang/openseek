@@ -1935,6 +1935,7 @@ priv enum Msg {
   AppInfoLoaded(version~ : String, console_url~ : String?)
   OpenSetup
   OpenSettingsAt(SettingsSection)
+  InvokeSettingsDevice(NativeSettingsDevices, SettingsDeviceAction)
   CloseSettings
   ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings

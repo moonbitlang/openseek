@@ -32,6 +32,9 @@ enum SettingsCloudFixture {
             const request = new Request(input, options);
             const path = new URL(request.url).pathname;
             if (path === '/v2/auth/me') return Response.json({user_id:'123', login:'Lin', avatar_url:''});
+            if (path === '/v2/devices') return Response.json({devices:[
+                {id:'settings-mac', name:'Office Mac', hostname:'office.local', online:true}
+            ]});
             if (path === '/v1/me/preferences') {
                 if (request.method === 'PATCH') allowContentImprovement = (await request.json()).allow_content_improvement;
                 return Response.json({allow_content_improvement:allowContentImprovement});

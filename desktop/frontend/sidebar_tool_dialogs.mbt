@@ -53,6 +53,7 @@ fn settings_dialog_view(
   api : @rabbita.Val[ApiSettingsInput],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
+  native_devices~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
     dev is Some({ bridge: HostIncompatible, .. })
@@ -67,17 +68,29 @@ fn settings_dialog_view(
     },
     by=incompatible => incompatible.to_string(),
   )
-  page.view4(
+  page.view5(
     locale,
     incompatible,
     state.map(model => model.delete_confirm is Open(_)),
-    (content, locale, incompatible, deleting) => {
+    state.map(model => {
+      native_devices && model.settings_devices_account() is Some(_)
+    }),
+    (content, locale, incompatible, deleting, devices) => {
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
         close_label=shell_text(locale, DismissLabel),
         on_close=_ => emit(CloseSettings),
-        attrs=@html.Attrs::build().aria_labelledby("settings-dialog-title"),
+        attrs={
+          let attrs = @html.Attrs::build().aria_labelledby(
+            "settings-dialog-title",
+          )
+          if devices {
+            attrs.data_set("native-settings-devices", "")
+          } else {
+            attrs
+          }
+        },
         on_cancel=emit(
           if deleting {
             CancelDeleteSession

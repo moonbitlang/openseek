@@ -33,6 +33,7 @@ async function installIPhoneConsole(page) {
       consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
       consoleSkillsV1: { postMessage(snapshot) { window.iphone.skills = snapshot; } },
       consoleChatHeaderV1: { postMessage(snapshot) { window.iphone.header = snapshot; } },
+      consoleSettingsDevicesV1: { postMessage(snapshot) { window.iphone.devices = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
@@ -66,7 +67,7 @@ const performSidebar = (page, action) =>
     return handled;
   }, action);
 
-async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = false } = {}) {
+async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = false, settingsDevicesV1 = false } = {}) {
   const cloud = new CloudHarness(page);
   await cloud.install();
   const bridge = await readFile(new URL('../../../android/app/src/main/res/raw/console_bridge.js', import.meta.url), 'utf8');
@@ -82,6 +83,9 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     } };
     if (${workspacesV1}) {
       window.openseekAndroidWorkspacesV1 = { postMessage(raw) { window.workspaceSnapshot = JSON.parse(raw); } };
+    }
+    if (${settingsDevicesV1}) {
+      window.openseekAndroidSettingsDevicesV1 = { postMessage(raw) { window.androidDevices = JSON.parse(raw); } };
     }
     if (${historyV1}) {
       window.openseekAndroidCloudHistoryV1 = { postMessage(raw) { window.androidHistory = JSON.parse(raw); } };
@@ -226,6 +230,114 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
     data: {overview: true, hosted: true, section: 'settings-panel-general'},
   });
   await expect(page.locator('aside')).toHaveCount(0);
+});
+
+test('iPhone device settings use roster IDs and yield to the active dialog', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  let devices = [{id: 'device-a', name: 'Office Mac', online: true}];
+  await page.route('**/v2/devices', route => route.fulfill({json: {devices}}));
+  const removed = [];
+  await page.route('**/v2/devices/standby', route => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    removed.push('standby');
+    devices = devices.filter(device => device.id !== 'standby');
+    return route.fulfill({status: 204});
+  });
+  await page.route('**/desktop/releases/latest.json', route => route.fulfill({status: 404}));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  const panel = () => page.evaluate(() => window.iphone.panel?.data);
+  const snapshot = () => page.evaluate(() => window.iphone.devices);
+  const perform = (token, id) => page.evaluate(([t, a]) => window.consoleSettingsDevicesV1?.perform(t, a) ?? false, [token, id]);
+  const section = name => page.evaluate(name => {
+    const tab = window.iphone.panel.data.sections.find(tab => tab.sourceID === 'settings-tab-' + name);
+    return window.consoleSettingsAction(tab.id);
+  }, name);
+  await expect.poll(panel).toMatchObject({overview: true});
+  expect(await section('remote')).toBe(true);
+  await expect.poll(snapshot).toMatchObject({refresh: {enabled: true}, devices: [{id: 'device-a'}]});
+  // The legacy form reader and its simulated button clicks have no targets.
+  await page.locator('#settings-panel-remote .form-section').evaluate(form => {
+    form.classList.remove('form-section');
+    form.addEventListener('click', event => event.stopImmediatePropagation(), true);
+  });
+  const first = await snapshot();
+  devices.push({id: 'standby', name: 'Office Mac', online: false});
+  expect(await perform(first.token, first.refresh.id)).toBe(true);
+  await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby', status: 'Offline'}]});
+  expect(await perform(first.token, first.devices[0].remove.id)).toBe(false);
+  const both = await snapshot();
+  expect(await page.evaluate(form => {
+    const opened = window.consoleSettingsDevicesV1.perform(form.token, form.add.id);
+    window.consoleSettingsDevicesV1.perform(form.token, form.devices[1].remove.id);
+    return opened;
+  }, both)).toBe(true);
+  const add = page.getByRole('dialog', {name: 'Add a device'});
+  await expect(add).toBeVisible();
+  await expect.poll(snapshot).toBeNull();
+  expect(await perform(both.token, both.devices[1].remove.id)).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(add).toBeHidden();
+  await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby'}]});
+  expect(removed).toEqual([]);
+  const current = await snapshot();
+  expect(await perform(current.token, current.devices[0].remove.id)).toBe(true);
+  const confirmation = page.getByRole('dialog', {name: 'Remove', exact: true});
+  await expect(confirmation).toContainText('Office Mac');
+  await expect.poll(snapshot).toBeNull();
+  await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby'}]});
+  expect(removed).toEqual([]);
+  const resumed = await snapshot();
+  await expect.poll(panel).toMatchObject({nativeDevices: true, overview: false});
+  expect(await page.evaluate(form => {
+    const tab = window.iphone.panel.data.sections.find(tab => tab.sourceID === 'settings-tab-general');
+    const switched = window.consoleSettingsAction(tab.id);
+    window.consoleSettingsDevicesV1.perform(form.token, form.devices[1].remove.id);
+    return switched;
+  }, resumed)).toBe(true);
+  await expect.poll(snapshot).toBeNull();
+  expect(await perform(resumed.token, resumed.refresh.id)).toBe(false);
+  await expect.poll(panel).toMatchObject({section: 'settings-panel-general'});
+  expect(await section('remote')).toBe(true);
+  await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby'}]});
+  const returned = await snapshot();
+  expect(await perform(returned.token, returned.devices[1].remove.id)).toBe(true);
+  await expect.poll(() => removed).toEqual(['standby']);
+  await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}]});
+});
+
+async function openAndroidDeviceSettings(page) {
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'settings'))).toBe(true);
+  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'settings'))).toBe(true);
+  const panel = () => page.evaluate(() => window.androidPanel?.data);
+  await expect.poll(panel).toMatchObject({sections: expect.any(Array)});
+  const tab = (await panel()).sections.find(tab => tab.sourceID === 'settings-tab-remote');
+  expect(await page.evaluate(id => window.__openseekSettingsAction(id), tab.id)).toBe(true);
+  return panel;
+}
+
+test('Android opens the device form with its existing Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  const panel = await openAndroidDeviceSettings(page);
+  await expect.poll(panel).toMatchObject({rows: expect.arrayContaining([expect.objectContaining({title: 'Test Mac'})])});
+  const row = (await panel()).rows.find(row => row.title === 'Test Mac');
+  expect(await page.evaluate(() => typeof window.consoleSettingsDevicesV1)).toBe('undefined');
+  expect(await page.evaluate(id => window.__openseekSettingsAction(id), row.controls[0].id)).toBe(true);
+  await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toBeVisible();
+});
+
+test('Android can opt into the shared device settings actions', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page, {settingsDevicesV1: true});
+  await openAndroidDeviceSettings(page);
+  const snapshot = () => page.evaluate(() => window.androidDevices);
+  await expect.poll(snapshot).toMatchObject({devices: [expect.objectContaining({name: 'Test Mac'})]});
+  const form = await snapshot();
+  expect(await page.evaluate(({token, devices}) => window.consoleSettingsDevicesV1.perform(token, devices[0].remove.id), form)).toBe(true);
+  await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toContainText('Test Mac');
+  await expect.poll(snapshot).toBeNull();
 });
 
 test('native Skills actions operate only on the current list or detail', { tag: '@webkit-layout' }, async ({ page }) => {

@@ -2494,6 +2494,13 @@ fn update_msg(
       )
       (cmd, { ..model, connectors, })
     }
+    InvokeSettingsDevice(owner, action) => {
+      // A tab switch or a roster update may already be queued ahead of the tap.
+      guard model.native_settings_devices() == Some(owner) else {
+        return (@cmd.none, model)
+      }
+      update_msg(dispatch, action.message(), model)
+    }
     OpenSettingsAt(section) => {
       let archived_chats_query = if section is Data &&
         (!model.settings_open || !(model.settings_section is Data)) {

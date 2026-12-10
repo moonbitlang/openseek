@@ -23,6 +23,7 @@ struct ConsoleSettings: Decodable {
     }
     let title, section, close, theme: String
     let overview, hosted: Bool
+    let nativeDevices: Bool?
     let canvas: [CGFloat]?
     let sections, actions: [Control]
     let rows: [Row]
@@ -32,6 +33,7 @@ struct ConsoleSettings: Decodable {
     let archive: Archive?
 
     var showsWebContent: Bool { hosted && !overview }
+    var showsDevices: Bool { nativeDevices == true && !overview }
 
     var accountPreferences: [Row] {
         guard !hosted, section == "settings-panel-general", let account = sections.first(where: { $0.sourceID == "settings-tab-general" }),
@@ -46,8 +48,10 @@ struct ConsoleSettings: Decodable {
 struct ConsoleSettingsScreen: View {
     let page: ConsoleSettings
     var identity: ConsoleCatalog.Identity?
+    var devices: ConsoleSettingsDevices?
     let overview: () -> Void
     let perform: (String) -> Void
+    let performDevice: (String, String) -> Void
     let filterArchive: (String, String) -> Void
 
     private enum Level: Hashable { case section, choices }
@@ -194,26 +198,27 @@ struct ConsoleSettingsScreen: View {
                         }
                     }.consoleGlass(in: RoundedRectangle(cornerRadius: 20))
                 } else {
+                    let sectionActions = devices?.actions ?? page.actions
                     if let title = page.heading {
                         ViewThatFits(in: .horizontal) {
                             HStack {
                                 Text(verbatim: title).font(.headline).fixedSize()
                                 Spacer()
-                                actions(page.actions)
+                                actions(sectionActions)
                             }
                             VStack(alignment: .leading) {
                                 Text(verbatim: title).font(.headline)
-                                actions(page.actions)
+                                actions(sectionActions)
                             }
                         }
-                    } else if !page.actions.isEmpty {
+                    } else if !sectionActions.isEmpty {
                         ViewThatFits(in: .horizontal) {
-                            HStack { actions(page.actions) }
-                            VStack(alignment: .leading) { actions(page.actions) }
+                            HStack { actions(sectionActions) }
+                            VStack(alignment: .leading) { actions(sectionActions) }
                         }
                     }
                     let preferences = Set(page.accountPreferences.map(\.id))
-                    ForEach(page.rows.filter { !preferences.contains($0.id) }) { row in
+                    ForEach((devices?.rows ?? page.rows).filter { !preferences.contains($0.id) }) { row in
                         VStack(alignment: .leading, spacing: 9) {
                             Text(verbatim: row.title).font(.headline)
                             if !row.detail.isEmpty {
@@ -262,7 +267,7 @@ struct ConsoleSettingsScreen: View {
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
                     }
-                    ForEach(Array(page.alerts.enumerated()), id: \.offset) { _, alert in
+                    ForEach(Array((devices?.alerts ?? page.alerts).enumerated()), id: \.offset) { _, alert in
                         Text(verbatim: alert).foregroundStyle(.red)
                     }
                 }
@@ -272,13 +277,19 @@ struct ConsoleSettingsScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
     }
 
+    func performControl(_ id: String) {
+        if page.showsDevices {
+            if let devices { performDevice(devices.token, id) }
+        } else { perform(id) }
+    }
+
     @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {
         ForEach(controls) { control in
             if control.kind == "toggle" {
-                Toggle(control.label, isOn: Binding(get: { control.selected }, set: { _ in perform(control.id) }))
+                Toggle(control.label, isOn: Binding(get: { control.selected }, set: { _ in performControl(control.id) }))
                     .labelsHidden().disabled(control.disabled)
             } else {
-                Button(role: control.danger ? .destructive : nil) { perform(control.id) } label: {
+                Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: {
                     HStack(spacing: 8) {
                         Text(verbatim: control.label)
                         if control.kind == "picker" { Image(systemName: "chevron.up.chevron.down").font(.caption) }

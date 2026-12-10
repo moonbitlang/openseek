@@ -216,7 +216,7 @@ let sidebarFixtureHTML = """
     }
 
     @available(iOS 26.0, *)
-    func testComposerAndNativeDeviceSettingsShareTheLivePage() async throws {
+    func testComposerAndHostedDeviceSettingsShareTheLivePage() async throws {
         let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -299,12 +299,9 @@ let sidebarFixtureHTML = """
         await waitUntil { settings() != nil && composer.isHidden }
         XCTAssertFalse(editor.isFirstResponder)
         let screen = try XCTUnwrap(settings()?.rootView)
-        let row = try XCTUnwrap(screen.page.rows.first)
-        XCTAssertEqual(row.title, "Test Mac")
-        XCTAssertEqual(row.values, ["Online"])
-        let remove = try XCTUnwrap(row.controls.first)
-        XCTAssertTrue(remove.danger)
-        screen.perform(remove.id)
+        // An older frontend supplies its own usable form beneath the native navigation bar.
+        XCTAssertTrue(screen.page.showsWebContent)
+        _ = try await web.evaluateJavaScript("document.querySelector('#settings-panel-remote .form-row button').click()")
         await waitUntil { settings() == nil }
         let confirming = try await web.evaluateJavaScript("confirmDevice.open")
         XCTAssertEqual(confirming as? Bool, true)
@@ -494,6 +491,50 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
         dismiss.sendActions(for: .primaryActionTriggered)
         await waitUntil { !editor.isFirstResponder }
+    }
+
+    func testNativeDeviceActionsUseTheVisibleFormInThePackagedConsole() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let previous = scene.keyWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        func screen() -> ConsoleSettingsScreen? {
+            controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first
+        }
+        func waitUntil(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
+        }
+        try await waitForFrontend(web, at: Console.home)
+        _ = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'settings')")
+        await waitUntil { screen() != nil }
+        let home = try XCTUnwrap(screen())
+        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-remote" }).id)
+        await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
+        let first = try XCTUnwrap(screen())
+        let form = try XCTUnwrap(first.devices)
+        first.performControl(try XCTUnwrap(form.add).id)
+        first.performControl(try XCTUnwrap(form.rows.first?.controls.first).id)
+        await waitUntil { screen() == nil }
+        let adding = try await web.evaluateJavaScript("document.getElementById('add-device-dialog').open")
+        XCTAssertEqual(adding as? Bool, true)
+        _ = try await web.evaluateJavaScript("document.getElementById('add-device-dialog').close()")
+        await waitUntil { screen()?.devices.map { $0.token != form.token } == true }
+        let devices = try XCTUnwrap(screen())
+        let row = try XCTUnwrap(devices.devices?.rows.first)
+        let remove = try XCTUnwrap(row.controls.first)
+        XCTAssertTrue(remove.danger)
+        _ = try await web.evaluateJavaScript("document.querySelectorAll('#settings-panel-remote button').forEach(b => b.remove())")
+        devices.performControl(remove.id)
+        await waitUntil { screen() == nil }
+        let confirming = try await web.evaluateJavaScript("""
+            const dialog = document.getElementById('remove-device-dialog');
+            dialog.open && dialog.textContent.includes('Office Mac')
+            """)
+        XCTAssertEqual(confirming as? Bool, true)
     }
 
     func testNativeMCPAndArchivedChatsUseThePackagedConsole() async throws {
