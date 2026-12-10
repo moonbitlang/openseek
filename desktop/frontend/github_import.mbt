@@ -434,11 +434,8 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           owners,
           owner => Owner(owner),
         ),
-      ]),
-    )
-    body.push(
-      @html.div(class="picker-location-bar", [
         @rui.input(
+          class="toolbar-filter",
           placeholder=search,
           attrs=@html.Attrs::build().aria_label(search),
           value=p.query,

@@ -1163,7 +1163,7 @@ button.git-history-file.selected {
   font-size: var(--font-size-sm);
 }
 
-.review-type-filter {
+.toolbar-filter {
   min-width: 0;
   flex: 1;
 }
