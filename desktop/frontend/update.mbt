@@ -3712,12 +3712,6 @@ fn update_msg(
     }
     OpenPathResolved(context, reply) =>
       finish_open_path(dispatch, model, context, reply)
-    CloudGitLoaded(generation, value) =>
-      if generation == model.cloud_git_generation {
-        (@cmd.none, { ..model, cloud_git: value, })
-      } else {
-        (@cmd.none, model)
-      }
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
     ToggleOverview => {
       let overview_open = !model.overview_open

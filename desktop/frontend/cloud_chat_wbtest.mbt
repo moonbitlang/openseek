@@ -362,6 +362,7 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   assert_true(model.quote_screen() is Some(ChatQuote))
   assert_true(input.quote_target() is Some(_))
   assert_true(input.presentation.context.is_empty())
+  assert_true(input.presentation.status.is_empty())
   assert_true(
     input.presentation.primary_action is @composer.Send(available=true),
   )

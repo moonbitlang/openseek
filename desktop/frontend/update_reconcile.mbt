@@ -403,12 +403,7 @@ fn reconcile_transient_overlays(
     (
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
-      previous.cloud_identity() != model.cloud_identity() ||
-      !(if model.cloud_identity() is Some(_) {
-        model.cloud_git is Some(_)
-      } else {
-        model.active_conversation() is Some(conv) && conv.shows_git_chip()
-      })
+      !(model.active_conversation() is Some(conv) && conv.shows_git_chip())
     ) {
     { ..model, git_details_open: false, }
   } else {
@@ -485,8 +480,8 @@ fn reconcile_quick_open(
 }
 
 ///|
-/// Reconcile pending previews, right-panel visibility, GitHub/Cloud Git
-/// scopes, the file panel, and dock strip focus/visibility.
+/// Reconcile pending previews, right-panel visibility, GitHub scopes, the file
+/// panel, and dock strip focus/visibility.
 fn reconcile_right_panel_and_github(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
@@ -581,13 +576,7 @@ fn reconcile_right_panel_and_github(
     review_busy=model.file_panel.github_review.busy &&
       model.file_panel.github_review.checkout == checkout,
   )
-  let (cloud_git_cmd, model) = refresh_cloud_git(
-    dispatch,
-    { ..model, github, },
-    previous,
-    checkout,
-  )
-  let (model, panel_cmd) = sync_file_panel(dispatch, model)
+  let (model, panel_cmd) = sync_file_panel(dispatch, { ..model, github, })
   let model = {
     ..model,
     pending_review_context: model.pending_review_context.filter(pending => {
@@ -616,8 +605,8 @@ fn reconcile_right_panel_and_github(
   )
   (
     @cmd.batch([
-      preview_open_cmd, panel_visibility_cmd, panel_cmd, feedback_cmd, cloud_git_cmd,
-      github_cmd, dock_focus_cmd, dock_visibility_cmd,
+      preview_open_cmd, panel_visibility_cmd, panel_cmd, feedback_cmd, github_cmd,
+      dock_focus_cmd, dock_visibility_cmd,
     ]),
     model,
   )
