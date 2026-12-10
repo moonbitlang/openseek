@@ -17,7 +17,7 @@ fn output_fixture(unix : String, windows : String) -> (String, Array[String]) {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + windows,
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\{windows}",
     ],
   )
 }
@@ -98,7 +98,7 @@ async test "compiler capture preserves literal arguments and the working directo
   )
   @fs.remove(dir, recursive=true)
   assert_eq(output.exit_code, Some(0))
-  assert_eq(output.text, literal + "cwd-ok")
+  assert_eq(output.text, "\{literal}cwd-ok")
   assert_false(output.output_limit_reached)
 }
 
