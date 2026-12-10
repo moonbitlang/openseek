@@ -40,10 +40,13 @@ pub async fn content(
 }
 
 ///|
-fn resolve_library(library_dir : String?) -> @skill_library.SkillLibrary raise {
+fn resolve_library(
+  library_dir : String?,
+  builtin_dir : String?,
+) -> @skill_library.SkillLibrary {
   match library_dir {
-    Some(dir) => SkillLibrary(dir)
-    None => @skill_library.SkillLibrary::global()
+    Some(dir) => SkillLibrary(root=dir, builtin_dir?)
+    None => @skill_library.SkillLibrary::global(builtin_dir?)
   }
 }
 
@@ -52,39 +55,30 @@ fn resolve_library(library_dir : String?) -> @skill_library.SkillLibrary raise {
 pub async fn installed_content(
   payload : @protocol.UninstallSkillPayload,
   library_dir? : String,
+  builtin_dir? : String,
 ) -> @protocol.SkillContentReply {
-  let content = resolve_library(library_dir).read_content(payload.id) catch {
+  let content = resolve_library(library_dir, builtin_dir).read_content(
+    payload.id,
+  ) catch {
     error => return SkillContentError("\{error}")
   }
   SkillContent(content)
 }
 
 ///|
-/// Install a registry skill. A successful manual install also clears that
-/// skill's built-in sync failure before `on_committed` notifies clients.
+/// Install a registry skill.
 pub async fn install(
-  builtins : @skill_library.BuiltinSkills?,
   payload : @protocol.InstallSkillPayload,
   on_committed : () -> Unit,
   library_dir? : String,
+  builtin_dir? : String,
 ) -> @protocol.InstallSkillReply {
-  let installed = match builtins {
-    Some(builtins) =>
-      builtins.install(
-        module_name=payload.module_name,
-        version=payload.version,
-        on_committed~,
-      ) catch {
-        error => return SkillInstallError("\{error}")
-      }
-    None =>
-      resolve_library(library_dir).install(
-        module_name=payload.module_name,
-        version=payload.version,
-        on_committed~,
-      ) catch {
-        error => return SkillInstallError("\{error}")
-      }
+  let installed = resolve_library(library_dir, builtin_dir).install(
+    module_name=payload.module_name,
+    version=payload.version,
+    on_committed~,
+  ) catch {
+    error => return SkillInstallError("\{error}")
   }
   SkillInstalled(to_protocol_skill(installed))
 }
@@ -99,7 +93,7 @@ fn to_protocol_skill(
     description: skill.description,
     source: skill.source.unwrap_or(""),
     enabled: skill.enabled,
-    builtin: skill.is_builtin(),
+    builtin: skill.builtin,
     registry: skill.registry.map(registry => {
       module_name: registry.module_name,
     }),
@@ -107,29 +101,15 @@ fn to_protocol_skill(
 }
 
 ///|
-/// The library's skills, with every built-in skill that failed to sync.
+/// The library's skills, combining read-only bundled built-ins with user entries.
 pub async fn installed(
-  builtins : @skill_library.BuiltinSkills?,
   library_dir? : String,
+  builtin_dir? : String,
 ) -> @protocol.InstalledSkillsReply {
-  let skills = resolve_library(library_dir).installed() catch {
+  let skills = resolve_library(library_dir, builtin_dir).installed() catch {
     error => return InstalledSkillsError("\{error}")
   }
-  InstalledSkills(
-    [
-      for skill in skills => to_protocol_skill(skill)
-    ],
-    builtin_errors=match builtins {
-      Some(builtins) =>
-        builtins
-        .errors()
-        .map(error => {
-          registry: { module_name: error.registry.module_name, },
-          message: error.message,
-        })
-      None => []
-    },
-  )
+  InstalledSkills([ for skill in skills => to_protocol_skill(skill) ], builtin_errors=[])
 }
 
 ///|
@@ -137,8 +117,9 @@ pub async fn uninstall(
   payload : @protocol.UninstallSkillPayload,
   on_committed : () -> Unit,
   library_dir? : String,
+  builtin_dir? : String,
 ) -> @protocol.UninstallSkillReply {
-  resolve_library(library_dir).uninstall(payload.id, on_committed~) catch {
+  resolve_library(library_dir, builtin_dir).uninstall(payload.id, on_committed~) catch {
     error => return SkillUninstallError("\{error}")
   }
   SkillUninstalled
@@ -149,8 +130,9 @@ pub async fn set_enabled(
   payload : @protocol.SetSkillEnabledPayload,
   on_committed : () -> Unit,
   library_dir? : String,
+  builtin_dir? : String,
 ) -> @protocol.SetSkillEnabledReply {
-  resolve_library(library_dir).set_enabled(
+  resolve_library(library_dir, builtin_dir).set_enabled(
     payload.id,
     enabled=payload.enabled,
     on_committed~,

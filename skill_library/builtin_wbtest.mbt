@@ -1,222 +1,259 @@
 ///|
-fn widget_identity() -> RegistrySkillIdentity {
-  { module_name: "acme/widget", }
+async fn write_builtin_fixture(
+  dir : String,
+  slug : String,
+  name~ : String,
+  module_name~ : String,
+  version~ : String,
+  body~ : String,
+) -> Unit {
+  let target = "\{dir}/\{slug}"
+  @fs.mkdir(target, recursive=true)
+  @fs.write_text(
+    "\{target}/SKILL.md",
+    "---\nname: \{name}\ndescription: Built-in \{name}.\n---\n\{body}\n",
+    create_mode=CreateOrTruncate,
+  )
+  let sidecar : Json = {
+    "kind": "standalone",
+    "module": module_name,
+    "version": version,
+  }
+  @fs.write_text(
+    "\{target}/.mooncakes.json",
+    sidecar.stringify(),
+    create_mode=CreateOrTruncate,
+  )
 }
 
 ///|
-fn test_builtins(
-  library : SkillLibrary,
-  entries : Array[RegistrySkillIdentity],
-) -> BuiltinSkills {
-  { library, entries, errors: [], }
+async test "read-only built-in layer creates no locks and works without a user root" {
+  let root = @fs.tmpdir(prefix="builtin-readonly-")
+  defer @fs.remove(root, recursive=true)
+  let builtins = "\{root}/share/skills"
+  write_builtin_fixture(
+    builtins,
+    "moonbitlang-typst",
+    name="typst",
+    module_name="moonbitlang/typst",
+    version="0.1.11",
+    body="Bundled typst docs",
+  )
+  let readonly_lib = SkillLibrary(builtin_dir=builtins)
+  guard readonly_lib.installed() is [skill] else {
+    fail("expected one built-in skill")
+  }
+  assert_eq(skill.id, "moonbitlang-typst")
+  assert_eq(skill.name, "typst")
+  assert_eq(skill.source, Some("moonbitlang/typst@0.1.11"))
+  assert_true(skill.enabled && skill.builtin)
+  assert_true(
+    readonly_lib
+    .read_content("moonbitlang-typst")
+    .contains("Bundled typst docs"),
+  )
+  assert_false(@fs.exists(library_lock_path(builtins)))
+  // Built-in mutations are refused before checking for a writable user root.
+  let disable_err = try {
+    readonly_lib.set_enabled("moonbitlang-typst", enabled=false)
+    ""
+  } catch {
+    error => "\{error}"
+  }
+  assert_true(disable_err.contains("built-in skills cannot be disabled"))
+  let uninstall_err = try {
+    readonly_lib.uninstall("moonbitlang-typst")
+    ""
+  } catch {
+    error => "\{error}"
+  }
+  assert_true(uninstall_err.contains("built-in skills cannot be uninstalled"))
+  let install_builtin_err = try {
+    ignore(
+      readonly_lib.install(
+        module_name="moonbitlang/typst",
+        version="0.1.12",
+        registry="http://127.0.0.1:1",
+      ),
+    )
+    ""
+  } catch {
+    error => "\{error}"
+  }
+  assert_true(
+    install_builtin_err.contains(
+      "built-in skills are managed by OpenSeek and cannot be updated from the marketplace",
+    ),
+  )
+  // Non-built-in mutations with `user: None` fail with configuration guidance.
+  let missing_root_err = try {
+    readonly_lib.set_enabled("custom-skill", enabled=false)
+    ""
+  } catch {
+    error => "\{error}"
+  }
+  assert_true(
+    missing_root_err.contains("set OPENSEEK_GLOBAL_SKILLS_DIR"),
+    msg=missing_root_err,
+  )
+  // Works identically when user root is configured but absent on disk.
+  let missing_user = "\{root}/missing-user-skills"
+  let with_missing_user = SkillLibrary(root=missing_user, builtin_dir=builtins)
+  assert_eq(with_missing_user.installed().length(), 1)
+  assert_true(
+    with_missing_user
+    .read_content("moonbitlang-typst")
+    .contains("Bundled typst docs"),
+  )
+  assert_false(@fs.exists(missing_user))
 }
 
 ///|
-async test "startup installs and updates skills while preserving disablement and skipping matching versions" {
+async test "built-in slugs always win over user copies while renamed directories remain user-owned" {
+  let root = @fs.tmpdir(prefix="builtin-precedence-")
+  defer @fs.remove(root, recursive=true)
+  let builtins = "\{root}/share/skills"
+  let user = "\{root}/user/skills"
+  write_builtin_fixture(
+    builtins,
+    "moonbitlang-typst",
+    name="typst",
+    module_name="moonbitlang/typst",
+    version="0.1.11",
+    body="Fresh bundled typst",
+  )
+  write_builtin_fixture(
+    builtins,
+    "moonbitlang-office-cli",
+    name="office-cli",
+    module_name="moonbitlang/office-cli",
+    version="0.3.4",
+    body="Fresh bundled office",
+  )
+  // Stale enabled copy at reserved slug.
+  write_builtin_fixture(
+    user,
+    "moonbitlang-typst",
+    name="typst",
+    module_name="moonbitlang/typst",
+    version="0.1.0",
+    body="Stale user typst",
+  )
+  // Disabled copy at reserved slug.
+  write_builtin_fixture(
+    "\{user}/.disabled",
+    "moonbitlang-office-cli",
+    name="office-cli",
+    module_name="moonbitlang/office-cli",
+    version="0.1.0",
+    body="Disabled user office",
+  )
+  // Renamed user directory keeps user ownership and can be read/uninstalled.
+  write_builtin_fixture(
+    "\{user}/.disabled",
+    "moonbitlang-office",
+    name="office-renamed",
+    module_name="moonbitlang/office-cli",
+    version="0.1.0",
+    body="Renamed copy",
+  )
+  let library = SkillLibrary(root=user, builtin_dir=builtins)
+  let listed = library
+    .installed()
+    .map(skill => (skill.id, skill.source, skill.enabled, skill.builtin))
+  assert_eq(listed.length(), 3)
+  assert_true(
+    listed.contains(
+      ("moonbitlang-typst", Some("moonbitlang/typst@0.1.11"), true, true),
+    ),
+  )
+  assert_true(
+    listed.contains(
+      (
+        "moonbitlang-office-cli",
+        Some("moonbitlang/office-cli@0.3.4"),
+        true,
+        true,
+      ),
+    ),
+  )
+  assert_true(
+    listed.contains(
+      ("moonbitlang-office", Some("moonbitlang/office-cli@0.1.0"), false, false),
+    ),
+  )
+  assert_true(
+    library.read_content("moonbitlang-typst").contains("Fresh bundled typst"),
+  )
+  assert_true(
+    library
+    .read_content("moonbitlang-office-cli")
+    .contains("Fresh bundled office"),
+  )
+  assert_true(
+    library.read_content("moonbitlang-office").contains("Renamed copy"),
+  )
+  library.uninstall("moonbitlang-office")
+  assert_eq(library.installed().length(), 2)
+}
+
+///|
+async test "install refuses module and slug collisions with built-ins before network fetch" {
   @async.with_task_group() <| group => {
     let requests : Array[String] = []
-    guard fake_registry(group, requests~) is Some(v1) else { return }
-    guard fake_registry(group, catalog_version="2.0.0", requests~) is Some(v2) else {
+    guard fake_registry(group, include_builtins=true, requests~) is Some(base) else {
       return
     }
-    let lib = @fs.tmpdir(prefix="builtin-skills-")
-    defer @fs.remove(lib, recursive=true)
-    let library = SkillLibrary(lib)
-    let builtins = test_builtins(library, [widget_identity()])
-    let mut callbacks = 0
-    assert_eq(builtins.sync(registry=v1, on_changed=() => callbacks += 1), 1)
-    guard library.installed() is [installed] else {
-      fail("expected new installation")
-    }
-    assert_eq(installed.source, Some("acme/widget@1.0.0"))
-    assert_true(installed.enabled)
-    library.set_enabled(installed.id, enabled=false)
-    assert_eq(builtins.sync(registry=v2, on_changed=() => callbacks += 1), 1)
-    guard library.installed() is [updated] else {
-      fail("expected updated installation")
-    }
-    assert_eq(updated.source, Some("acme/widget@2.0.0"))
-    assert_false(updated.enabled)
-    assert_true(builtins.errors().is_empty())
-    assert_eq(callbacks, 2)
-    requests.clear()
-    assert_eq(builtins.sync(registry=v2, on_changed=() => callbacks += 1), 0)
-    assert_eq(callbacks, 2)
-    assert_eq(requests, ["/api/v0/skills"])
-  }
-}
-
-///|
-async test "one missing catalog entry leaves other built-ins installable and offline errors return zero commits" {
-  @async.with_task_group() <| group => {
-    guard fake_registry(group) is Some(base) else { return }
-    let lib = @fs.tmpdir(prefix="builtin-skills-partial-")
-    defer @fs.remove(lib, recursive=true)
-    let library = SkillLibrary(lib)
-    let builtins = test_builtins(library, [
-      { module_name: "acme/missing", },
-      widget_identity(),
-    ])
-    let mut notifications = 0
-    let committed = builtins.sync(registry=base, on_changed=() => {
-      notifications += 1
-    })
-    assert_eq(committed, 1)
-    // One notification for the recorded error, one for the committed install.
-    assert_eq(notifications, 2)
-    guard builtins.errors() is [error] else {
-      fail("expected only missing skill error")
-    }
-    assert_eq(error.registry.module_name, "acme/missing")
-    assert_eq(library.installed().length(), 1)
-    // Offline / unreachable registry notifies error listeners for UI refresh
-    // while reporting zero committed installs.
-    let offline = BuiltinSkills(library)
-    let mut offline_notifications = 0
-    let offline_commits = offline.sync(registry="http://127.0.0.1:1", on_changed=() => {
-      offline_notifications += 1
-    })
-    assert_eq(offline_commits, 0)
-    assert_eq(offline_notifications, 3)
-    assert_eq(offline.errors().length(), 3)
-  }
-}
-
-///|
-async test "automatic commit skips an installation completed during download" {
-  for updating in [false, true] {
-    @async.with_task_group() <| group => {
-      let gate : ArchiveGate = {
-        arrived: Queue(kind=Blocking(1)),
-        release: Queue(kind=Blocking(1)),
-      }
-      let version = if updating { "2.0.0" } else { "1.0.0" }
-      guard fake_registry(
-          group,
-          catalog_version=version,
-          archive_gate=gate,
-          gate_entry="acme/widget@\{version}",
-        )
-        is Some(base) else {
-        return
-      }
-      let lib = @fs.tmpdir(prefix="builtin-skills-race-")
-      defer @fs.remove(lib, recursive=true)
-      let library = SkillLibrary(lib)
-      if updating {
-        ignore(
-          library.install(
-            module_name="acme/widget",
-            version="1.0.0",
-            registry=base,
-          ),
-        )
-      }
-      let builtins = test_builtins(library, [widget_identity()])
-      let finished : @async.Queue[Int32] = Queue(kind=Blocking(1))
-      let mut commits = 0
-      group.spawn_bg(() => {
-        let count = builtins.sync(registry=base, on_changed=() => commits += 1)
-        finished.put(count)
-      })
-      gate.arrived.get()
+    let root = @fs.tmpdir(prefix="builtin-install-guard-")
+    defer @fs.remove(root, recursive=true)
+    let builtins = "\{root}/share/skills"
+    let user = "\{root}/user/skills"
+    write_builtin_fixture(
+      builtins,
+      "moonbitlang-typst",
+      name="typst",
+      module_name="moonbitlang/typst",
+      version="0.1.11",
+      body="Bundled",
+    )
+    write_builtin_fixture(
+      builtins,
+      "custom-dir",
+      name="widget",
+      module_name="acme/widget",
+      version="1.0.0",
+      body="Bundled under custom dir",
+    )
+    let library = SkillLibrary(root=user, builtin_dir=builtins)
+    // Collides by both slug and module_name.
+    let slug_err = try {
       ignore(
         library.install(
-          module_name="acme/widget",
-          version="3.0.0",
+          module_name="moonbitlang/typst",
+          version="1.0.0",
           registry=base,
         ),
       )
-      gate.release.put(())
-      assert_eq(finished.get(), 0)
-      assert_eq(commits, 0)
-      assert_true(builtins.errors().is_empty())
-      guard library.installed() is [installed] else {
-        fail("expected manual installation")
-      }
-      assert_eq(installed.source, Some("acme/widget@3.0.0"))
+      ""
+    } catch {
+      error => "\{error}"
     }
-  }
-}
-
-///|
-async test "sync installs at standard paths despite matching records in other directories" {
-  @async.with_task_group() <| group => {
-    guard fake_registry(group, include_builtins=true) is Some(base) else {
-      return
-    }
-    let lib = @fs.tmpdir(prefix="builtin-locations-")
-    defer @fs.remove(lib, recursive=true)
-    for
-      (id, sidecar) in [
-        (
-          "moonbitlang-typst-cli",
-          (
-            {
-              "module": "moonbitlang/typst",
-              "package": "cli",
-              "version": "1.0.0",
-            } : Json),
+    assert_true(slug_err.contains("managed by OpenSeek"))
+    // Collides by module_name recorded in sidecar even with different directory name.
+    let mod_err = try {
+      ignore(
+        library.install(
+          module_name="acme/widget",
+          version="2.0.0",
+          registry=base,
         ),
-        (
-          "moonbitlang-office",
-          {
-            "kind": "standalone",
-            "module": "moonbitlang/office-cli",
-            "version": "1.0.0",
-          },
-        ),
-      ] {
-      let directory = "\{lib}/.disabled/\{id}"
-      @fs.mkdir(directory, recursive=true)
-      @fs.write_text(
-        "\{directory}/SKILL.md",
-        "Old instructions",
-        create_mode=CreateNew,
       )
-      @fs.write_text(
-        "\{directory}/.mooncakes.json",
-        sidecar.stringify(),
-        create_mode=CreateNew,
-      )
+      ""
+    } catch {
+      error => "\{error}"
     }
-    let library = SkillLibrary(lib)
-    let builtins = BuiltinSkills(library)
-    assert_eq(builtins.sync(registry=base), 3)
-    assert_true(builtins.errors().is_empty())
-    let installed = library
-      .installed()
-      .map(skill => (skill.id, skill.source, skill.enabled, skill.is_builtin()))
-    assert_eq(installed.length(), 5)
-    for
-      expected in [
-        (
-          "moonbit-community-proton",
-          Some("moonbit-community/proton@0.1.0"),
-          true,
-          true,
-        ),
-        (
-          "moonbitlang-office",
-          Some("moonbitlang/office-cli@1.0.0"),
-          false,
-          false,
-        ),
-        (
-          "moonbitlang-office-cli",
-          Some("moonbitlang/office-cli@1.0.0"),
-          true,
-          true,
-        ),
-        ("moonbitlang-typst", Some("moonbitlang/typst@1.0.0"), true, true),
-        ("moonbitlang-typst-cli", None, false, false),
-      ] {
-      assert_true(installed.contains(expected))
-    }
-    for id in ["moonbitlang-office", "moonbitlang-typst-cli"] {
-      assert_eq(library.read_content(id), "Old instructions")
-      library.uninstall(id)
-    }
+    assert_true(mod_err.contains("managed by OpenSeek"))
+    assert_eq(requests, [])
   }
 }
 
@@ -228,7 +265,7 @@ async test "library aliases share a lock and missing-library reads create no sto
   assert_eq(library_lock_path(lib), library_lock_path("\{lib}/."))
   // Reading a nonexistent directory must not create it or a lock file.
   let missing = "\{lib}/not-created"
-  assert_eq(SkillLibrary(missing).installed().length(), 0)
+  assert_eq(SkillLibrary(root=missing).installed().length(), 0)
   assert_false(@fs.exists(missing))
   assert_false(@fs.exists(library_lock_path(missing)))
   // Non-AlreadyExists errors from open_lock_file must not be misreported as
@@ -248,54 +285,9 @@ async test "library aliases share a lock and missing-library reads create no sto
     "---\nname: notes\ndescription: Local note.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  assert_eq(SkillLibrary("\{lib}/.").installed().length(), 1)
+  assert_eq(SkillLibrary(root="\{lib}/.").installed().length(), 1)
   // Discovery skips `.lock` cleanly because it contains no SKILL.md.
   assert_true(@fs.exists(library_lock_path(lib)))
   let discovered = @agent_skill.discover_skills(lib)
   assert_eq(discovered.map(skill => skill.name()), ["notes"])
-}
-
-///|
-async test "manual installation clears its startup failure before on_committed runs" {
-  @async.with_task_group() <| group => {
-    guard fake_registry(group) is Some(base) else { return }
-    let lib = @fs.tmpdir(prefix="builtin-manual-install-")
-    defer @fs.remove(lib, recursive=true)
-    let library = SkillLibrary(lib)
-    let builtins = BuiltinSkills(library)
-    assert_eq(builtins.sync(registry=base), 0)
-    let before = builtins.errors()
-    assert_true(
-      before.any(error => error.registry.module_name == "moonbitlang/office-cli"),
-    )
-    let mut cleared_at_commit = false
-    let skill = builtins.install(
-      module_name="moonbitlang/office-cli",
-      version="1.0.0",
-      registry=base,
-      on_committed=() => {
-        cleared_at_commit = builtins
-          .errors()
-          .all(error => error.registry.module_name != "moonbitlang/office-cli")
-      },
-    )
-    assert_true(cleared_at_commit)
-    assert_true(skill.is_builtin() && skill.enabled)
-    assert_eq(
-      builtins.errors(),
-      before.filter(error => {
-        error.registry.module_name != "moonbitlang/office-cli"
-      }),
-    )
-    for enabled in [true, false] {
-      library.set_enabled(skill.id, enabled~)
-      assert_true(
-        uninstall_failure(lib, skill.id).contains("disable the skill instead"),
-      )
-      guard library.installed() is [retained] else {
-        fail("expected retained built-in skill")
-      }
-      assert_eq(retained.enabled, enabled)
-    }
-  }
 }

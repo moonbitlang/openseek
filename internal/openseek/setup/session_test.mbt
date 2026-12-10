@@ -351,3 +351,41 @@ async test "resuming an existing session preserves its prompt and stored file" {
     assert_eq(@fs.read_binary(store.session_file(id)), before)
   })
 }
+
+///|
+async test "load_or_new_session forwards resources policy to fresh sessions" {
+  @vfs.with_tmpdir(prefix="openseek-session-resources-", root => {
+    let share = "\{root}/share"
+    @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
+    @fs.write_text(
+      "\{share}/skills/moonbitlang-typst/SKILL.md",
+      "---\nname: typst\ndescription: Typeset PDFs.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    let store = @store.SessionStore("\{root}/sessions")
+    let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={
+      "DEEPSEEK": "test-key",
+      "OPENSEEK_GLOBAL_SKILLS_DIR": "\{root}/no-global-skills",
+    })
+    let disabled = @setup.load_or_new_session(
+      store,
+      SessionId("disabled-session"),
+      parsed,
+      Deepseek(V4Pro),
+      workspace_root=root,
+      resources=Disabled,
+    )
+    assert_false(disabled.system_prompt().contains("## Skills"))
+    assert_false(disabled.system_prompt().contains("Bundled resources:"))
+    let bundled = @setup.load_or_new_session(
+      store,
+      SessionId("bundled-session"),
+      parsed,
+      Deepseek(V4Pro),
+      workspace_root=root,
+      resources=Bundled(share),
+    )
+    assert_true(bundled.system_prompt().contains("## Skills"))
+    assert_true(bundled.system_prompt().contains("typst — Typeset PDFs."))
+  })
+}

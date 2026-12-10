@@ -43,13 +43,6 @@ fn Library::key(self : Library) -> String {
 }
 
 ///|
-/// Cloud's built-ins are always on: the service refuses to disable, update or
-/// uninstall them, so the page offers none of those actions.
-fn Library::locks_builtins(self : Library) -> Bool {
-  self is Cloud(_)
-}
-
-///|
 /// The root-owned facts the page draws against. Each choice names a specific
 /// device's library or the account's Cloud library.
 /// `locale` renders request failures the page reports.

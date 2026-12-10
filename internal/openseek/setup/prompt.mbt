@@ -97,7 +97,7 @@ pub async fn configured_system_prompt(
   // edited), so they must sit after all globally shared text to keep it
   // prefix-cache hittable.
   let skills_section = @agent_skill.skills_prompt_section(
-    skill_library(matches, workspace_root~),
+    skill_library(matches, workspace_root~, resources~),
   )
   if skills_section is Some(section) {
     prompt <+ "\n\n\{section}"
@@ -253,19 +253,34 @@ fn default_global_skills_dir() -> String? {
 }
 
 ///|
-/// The skills this agent has: those of each `--skills-dir`, then the
-/// user-level library (`--global-skills-dir`, defaulting to
-/// `$HOME/.openseek/skills` or `%USERPROFILE%/.openseek/skills` when empty),
-/// then the workspace library under `.openseek/skills`, listing
-/// `<name>/SKILL.md` layouts. A later library shadows a same-named
-/// skill of an earlier one, so a project can specialize a shared playbook.
-/// Empty or absent directories hold nothing — and eval harnesses point the
-/// user-level library at a path inside the trial workspace so the developer's
-/// own library never leaks into trials. The system prompt advertises these,
-/// and the MCP servers a skill brings come from them.
+fn skill_entry_id(skill : @agent_skill.Skill) -> String? {
+  let path = @path.Path(skill.path())
+  guard path.basename() == "SKILL.md" else { return None }
+  let entry = path.dirname().basename().to_owned()
+  if entry.is_empty() {
+    None
+  } else {
+    Some(entry)
+  }
+}
+
+///|
+/// The skills this agent has: bundled built-ins from `resources.skills_dir()`,
+/// then those of each `--skills-dir`, then the user-level library
+/// (`--global-skills-dir`, defaulting to `$HOME/.openseek/skills` or
+/// `%USERPROFILE%/.openseek/skills` when empty, skipping any directory whose
+/// name is reserved by the bundled built-ins), then the workspace library under
+/// `.openseek/skills`, listing `<name>/SKILL.md` layouts. A later library
+/// shadows a same-named skill of an earlier one, so a project can specialize a
+/// shared playbook. Empty or absent directories hold nothing — and eval
+/// harnesses point the user-level library at a path inside the trial workspace
+/// and disable bundled resources so the developer's own libraries never leak
+/// into trials. The system prompt advertises these, and the MCP servers a skill
+/// brings come from them.
 pub async fn skill_library(
   matches : @argparse.Matches,
   workspace_root~ : String,
+  resources~ : @resources.Resources = @resources.default,
 ) -> Array[@agent_skill.Skill] {
   let global_dir = match matches.values.get("global-skills-dir") {
     Some([dir, ..]) if dir != "" =>
@@ -273,6 +288,16 @@ pub async fn skill_library(
     _ => default_global_skills_dir()
   }
   let mut skills : Array[@agent_skill.Skill] = []
+  let reserved_ids : Set[String] = Set([])
+  if resources.skills_dir() is Some(dir) {
+    let builtins = @agent_skill.discover_skills(dir)
+    for skill in builtins {
+      if skill_entry_id(skill) is Some(id) {
+        reserved_ids.insert(id)
+      }
+    }
+    skills = builtins
+  }
   for dir in @options.skills_dirs(matches) {
     skills = @agent_skill.merge_skills(
       skills,
@@ -282,10 +307,13 @@ pub async fn skill_library(
     )
   }
   if global_dir is Some(dir) {
-    skills = @agent_skill.merge_skills(
-      skills,
-      overrides=@agent_skill.discover_skills(dir),
-    )
+    let global_skills = @agent_skill.discover_skills(dir).filter(skill => {
+      match skill_entry_id(skill) {
+        Some(id) => !reserved_ids.contains(id)
+        None => true
+      }
+    })
+    skills = @agent_skill.merge_skills(skills, overrides=global_skills)
   }
   @agent_skill.merge_skills(
     skills,

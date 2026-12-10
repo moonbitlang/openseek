@@ -124,42 +124,53 @@ async fn[T] with_existing_library_lock(
 }
 
 ///|
-/// A handle to one local skills library directory. Hidden control directories
-/// below `root` encode transactional state; no separate transaction record is
-/// needed.
-struct SkillLibrary {
+/// A concrete writable skills directory. Hidden control directories below
+/// `root` encode transactional state; no separate transaction record is needed.
+priv struct WritableLibrary {
   root : @path.Path
 }
 
 ///|
-/// Open a handle to the skills library rooted at `root`.
-pub fn SkillLibrary::SkillLibrary(root : String) -> SkillLibrary {
-  { root: Path(root), }
+/// A handle to a skills library combining an optional writable user directory
+/// with an optional read-only bundled built-in skills directory.
+struct SkillLibrary {
+  user : WritableLibrary?
+  builtin_dir : @path.Path?
+}
+
+///|
+/// Open a handle to the skills library with an optional writable user `root`,
+/// optionally layered over a read-only `builtin_dir`.
+pub fn SkillLibrary::SkillLibrary(
+  root? : String,
+  builtin_dir? : String,
+) -> SkillLibrary {
+  {
+    user: root.map(dir => { root: Path(dir), }),
+    builtin_dir: builtin_dir.map(dir => Path(dir)),
+  }
 }
 
 ///|
 /// Resolve the global skills library from `OPENSEEK_GLOBAL_SKILLS_DIR` or the
-/// user's home directory.
-pub fn SkillLibrary::global() -> SkillLibrary raise {
-  guard global_library_dir() is Some(dir) else {
-    raise SkillsError(
-      "cannot locate the skills library; set OPENSEEK_GLOBAL_SKILLS_DIR",
-    )
-  }
-  SkillLibrary(dir)
+/// user's home directory, optionally layered over a read-only `builtin_dir`.
+/// When no user library location can be determined, read operations still serve
+/// `builtin_dir` while user-library mutations fail with a configuration error.
+pub fn SkillLibrary::global(builtin_dir? : String) -> SkillLibrary {
+  SkillLibrary(root?=global_library_dir(), builtin_dir?)
 }
 
 ///|
-async fn[T] SkillLibrary::with_lock(
-  self : SkillLibrary,
+async fn[T] WritableLibrary::with_lock(
+  self : WritableLibrary,
   action : async () -> T,
 ) -> T {
   with_library_lock(self.root.to_string(), action)
 }
 
 ///|
-async fn[T] SkillLibrary::with_existing_lock(
-  self : SkillLibrary,
+async fn[T] WritableLibrary::with_existing_lock(
+  self : WritableLibrary,
   action : async () -> T,
 ) -> T? {
   with_existing_library_lock(self.root.to_string(), action)
@@ -167,22 +178,22 @@ async fn[T] SkillLibrary::with_existing_lock(
 
 ///|
 priv struct SkillLocation {
-  library : SkillLibrary
+  library : WritableLibrary
   enabled : Bool
 }
 
 ///|
-fn SkillLibrary::child(self : SkillLibrary, name : String) -> String {
+fn WritableLibrary::child(self : WritableLibrary, name : String) -> String {
   self.root.join(Path(name)).to_string()
 }
 
 ///|
-fn SkillLibrary::disabled(self : SkillLibrary) -> SkillLibrary {
+fn WritableLibrary::disabled(self : WritableLibrary) -> WritableLibrary {
   { root: self.root.join(Path(DisabledDirectory)), }
 }
 
 ///|
-fn SkillLibrary::skill_file(self : SkillLibrary, id : String) -> String {
+fn WritableLibrary::skill_file(self : WritableLibrary, id : String) -> String {
   self.root.join(Path(id)).join(Path(SkillFile)).to_string()
 }
 
@@ -195,7 +206,10 @@ async fn path_exists_under(path : String, id~ : String) -> Bool {
 }
 
 ///|
-async fn SkillLibrary::has_skill(self : SkillLibrary, id : String) -> Bool {
+async fn WritableLibrary::has_skill(
+  self : WritableLibrary,
+  id : String,
+) -> Bool {
   path_exists_under(self.skill_file(id), id~)
 }
 
@@ -203,8 +217,8 @@ async fn SkillLibrary::has_skill(self : SkillLibrary, id : String) -> Bool {
 /// Resolve an entry at commit time: an enable/disable request may have moved
 /// it while an update was downloading. The app keeps each entry in one region;
 /// new installs default to enabled.
-async fn SkillLibrary::locate(
-  self : SkillLibrary,
+async fn WritableLibrary::locate(
+  self : WritableLibrary,
   id : String,
 ) -> SkillLocation {
   let disabled = self.disabled()
@@ -213,28 +227,28 @@ async fn SkillLibrary::locate(
 }
 
 ///|
-async fn SkillLibrary::recover_all(self : SkillLibrary) -> Unit {
+async fn WritableLibrary::recover_all(self : WritableLibrary) -> Unit {
   self.recover()
   self.disabled().recover()
 }
 
 ///|
-fn SkillLibrary::target(self : SkillLibrary, id : String) -> String {
+fn WritableLibrary::target(self : WritableLibrary, id : String) -> String {
   self.child(id)
 }
 
 ///|
-fn SkillLibrary::staging(self : SkillLibrary, id : String) -> String {
+fn WritableLibrary::staging(self : WritableLibrary, id : String) -> String {
   self.root.join(Path(StagingDirectory)).join(Path(id)).to_string()
 }
 
 ///|
-fn SkillLibrary::backup(self : SkillLibrary, id : String) -> String {
+fn WritableLibrary::backup(self : WritableLibrary, id : String) -> String {
   self.root.join(Path(BackupDirectory)).join(Path(id)).to_string()
 }
 
 ///|
-fn SkillLibrary::trash(self : SkillLibrary, id : String) -> String {
+fn WritableLibrary::trash(self : WritableLibrary, id : String) -> String {
   self.root.join(Path(TrashDirectory)).join(Path(id)).to_string()
 }
 
@@ -264,7 +278,7 @@ async fn collect_slug_dirs(path : String) -> Array[String] {
 /// The caller holds the library lock. Each action is repeatable, so
 /// cancellation can stop recovery and the next library operation safely
 /// resumes it.
-async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
+async fn WritableLibrary::recover(self : WritableLibrary) -> Unit {
   for id in collect_slug_dirs(self.child(BackupDirectory)) {
     let backup = self.backup(id)
     let target = self.target(id)
@@ -303,8 +317,8 @@ async fn SkillLibrary::recover(self : SkillLibrary) -> Unit {
 /// archive file below one staged directory, then the provenance sidecar.
 /// Cancellation or an I/O error may leave an incomplete staging directory;
 /// `recover` removes it before any later read or mutation.
-async fn SkillLibrary::stage(
-  self : SkillLibrary,
+async fn WritableLibrary::stage(
+  self : WritableLibrary,
   id : String,
   files : Map[String, Bytes],
   provenance : String,
@@ -330,8 +344,8 @@ async fn SkillLibrary::stage(
 /// Make a complete staged entry live. Only the short same-filesystem switch,
 /// its rollback, and the synchronous invalidation callback are cancellation-
 /// shielded. Downloading, staging, and old-backup cleanup remain cancellable.
-async fn SkillLibrary::activate(
-  self : SkillLibrary,
+async fn WritableLibrary::activate(
+  self : WritableLibrary,
   id : String,
   on_committed? : () -> Unit,
 ) -> Unit {
@@ -381,8 +395,8 @@ async fn SkillLibrary::activate(
 /// Remove a live entry with one same-filesystem rename. Once it is under
 /// `.trash`, readers and the engine no longer discover it; deletion is an
 /// immediate best effort and `recover` retries any leftover.
-async fn SkillLibrary::move_to_trash(
-  self : SkillLibrary,
+async fn WritableLibrary::move_to_trash(
+  self : WritableLibrary,
   id : String,
   on_committed? : () -> Unit,
 ) -> Unit {

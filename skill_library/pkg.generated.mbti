@@ -12,23 +12,9 @@ pub async fn fetch_skill_content(module_name~ : String, version~ : String, regis
 
 pub fn global_library_dir() -> String?
 
-pub fn is_builtin(RegistrySkillIdentity) -> Bool
-
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub(all) struct BuiltinSkillError {
-  registry : RegistrySkillIdentity
-  message : String
-}
-
-type BuiltinSkills
-pub fn BuiltinSkills::BuiltinSkills(SkillLibrary) -> Self
-pub fn BuiltinSkills::errors(Self) -> Array[BuiltinSkillError]
-pub async fn BuiltinSkills::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : () -> Unit) -> InstalledSkill
-pub async fn BuiltinSkills::sync(Self, registry? : String, on_changed? : () -> Unit) -> Int32
-
 pub struct InstalledSkill {
   id : String
   name : String
@@ -36,8 +22,8 @@ pub struct InstalledSkill {
   source : String?
   registry : RegistrySkillIdentity?
   enabled : Bool
+  builtin : Bool
 }
-pub fn InstalledSkill::is_builtin(Self) -> Bool
 
 pub struct MarketSkill {
   name : String
@@ -54,8 +40,8 @@ pub(all) struct RegistrySkillIdentity {
 }
 
 type SkillLibrary
-pub fn SkillLibrary::SkillLibrary(String) -> Self
-pub fn SkillLibrary::global() -> Self raise
+pub fn SkillLibrary::SkillLibrary(root? : String, builtin_dir? : String) -> Self
+pub fn SkillLibrary::global(builtin_dir? : String) -> Self
 pub async fn SkillLibrary::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : () -> Unit) -> InstalledSkill
 pub async fn SkillLibrary::installed(Self) -> Array[InstalledSkill]
 pub async fn SkillLibrary::read_content(Self, String) -> String

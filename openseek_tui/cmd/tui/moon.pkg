@@ -4,6 +4,7 @@ import {
   "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/openseek/agent_skill",
+  "moonbitlang/openseek/resources",
   "moonbitlang/openseek/skill_library",
   "moonbitlang/openseek_tui/cmd/tui/internal/command_context",
   "moonbitlang/openseek_tui/cmd/tui/internal/event",

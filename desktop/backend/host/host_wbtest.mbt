@@ -65,3 +65,56 @@ async test "native preference read propagates filesystem errors" {
     _ => fail("expected preference read failure for a non-directory ancestor")
   }
 }
+
+///|
+async test "host skills endpoints isolate bundled_resources and surface non-directory skills errors as typed replies" {
+  let root = @fs.tmpdir(prefix="host-skills-resources-")
+  defer @fs.remove(root, recursive=true)
+  let user_dir = @pathx.Path("\{root}/user-skills")
+  let share = "\{root}/share"
+  @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
+  @fs.write_text(
+    "\{share}/skills/moonbitlang-typst/SKILL.md",
+    "---\nname: typst\ndescription: Bundled.\n---\nBody\n",
+    create_mode=CreateOrTruncate,
+  )
+  let manager = @engine.new_engine_actor("unused").manager()
+  let disabled_state = new_host_state(
+    "unused",
+    global_skills_dir=user_dir,
+    bundled_resources=Disabled,
+  )
+  let disabled_ep = endpoints(disabled_state, HostConnection(), manager, () => {
+    ()
+  })
+  let list_ep = disabled_ep.filter(ep => ep.name() == "skills.installed")[0]
+  assert_eq(list_ep.invoke({}), { "skills": [], "builtin_errors": [] })
+  let bundled_state = new_host_state(
+    "unused",
+    global_skills_dir=user_dir,
+    bundled_resources=Bundled(share),
+  )
+  let bundled_ep = endpoints(bundled_state, HostConnection(), manager, () => ())
+  let bundled_list = bundled_ep.filter(ep => ep.name() == "skills.installed")[0]
+  guard bundled_list.invoke({})
+    is { "skills": [skill], "builtin_errors": [], .. } else {
+    fail("expected one bundled skill")
+  }
+  assert_true(skill is { "id": "moonbitlang-typst", "builtin": true, .. })
+  // Corrupt share/skills (regular file instead of directory) yields typed error replies.
+  let bad_share = "\{root}/bad-share"
+  @fs.mkdir(bad_share, recursive=true)
+  @fs.write_text(
+    "\{bad_share}/skills",
+    "not-a-dir",
+    create_mode=CreateOrTruncate,
+  )
+  let bad_state = new_host_state(
+    "unused",
+    global_skills_dir=user_dir,
+    bundled_resources=Bundled(bad_share),
+  )
+  let bad_ep = endpoints(bad_state, HostConnection(), manager, () => ())
+  let bad_list = bad_ep.filter(ep => ep.name() == "skills.installed")[0]
+  assert_true(bad_list.invoke({}) is { "error": String(_), .. })
+}

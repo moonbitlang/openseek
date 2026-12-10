@@ -47,7 +47,7 @@ struct HostState {
   moon : @language.MoonCliState
   updates : SelfUpdate
   resources : HostResources
-  skills : @skill_library.BuiltinSkills?
+  bundled_resources : @bundled_resources.Resources
 }
 
 ///|
@@ -106,11 +106,8 @@ pub fn new_host_state(
   app_version~ : String = "development",
   resources~ : HostResources = HostResources::from_path(),
   global_skills_dir? : @pathx.Path,
+  bundled_resources~ : @bundled_resources.Resources = @bundled_resources.default,
 ) -> HostState {
-  let skills_dir = match global_skills_dir {
-    Some(dir) => Some(dir.to_string())
-    None => @skill_library.global_library_dir()
-  }
   {
     engine,
     runtime_dir,
@@ -118,7 +115,7 @@ pub fn new_host_state(
     moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
-    skills: skills_dir.map(dir => BuiltinSkills(SkillLibrary(dir))),
+    bundled_resources,
   }
 }
 
@@ -128,15 +125,8 @@ fn HostState::skills_library_dir(self : HostState) -> String? {
 }
 
 ///|
-/// Install or update the built-in skills once for this host, reporting each
-/// library change through `on_changed`.
-pub async fn HostState::sync_builtin_skills(
-  self : HostState,
-  on_changed : () -> Unit,
-) -> Unit {
-  if self.skills is Some(skills) {
-    ignore(skills.sync(on_changed~))
-  }
+async fn HostState::builtin_skills_dir(self : HostState) -> String? {
+  self.bundled_resources.skills_dir()
 }
 
 ///|
@@ -368,34 +358,52 @@ pub fn endpoints(
     Endpoint(@commands.skills_catalog, _ => @skills.catalog()),
     Endpoint(@commands.skills_content, payload => @skills.content(payload)),
     Endpoint(@commands.skills_installed_content, payload => {
+      let builtin_dir = state.builtin_skills_dir() catch {
+        error => return SkillContentError("\{error}")
+      }
       @skills.installed_content(
         payload,
         library_dir?=state.skills_library_dir(),
+        builtin_dir?,
       )
     }),
     Endpoint(@commands.skills_installed, _ => {
-      @skills.installed(state.skills, library_dir?=state.skills_library_dir())
+      let builtin_dir = state.builtin_skills_dir() catch {
+        error => return InstalledSkillsError("\{error}")
+      }
+      @skills.installed(library_dir?=state.skills_library_dir(), builtin_dir?)
     }),
     Endpoint(@commands.skills_install, payload => {
+      let builtin_dir = state.builtin_skills_dir() catch {
+        error => return SkillInstallError("\{error}")
+      }
       @skills.install(
-        state.skills,
         payload,
         on_skills_changed,
         library_dir?=state.skills_library_dir(),
+        builtin_dir?,
       )
     }),
     Endpoint(@commands.skills_uninstall, payload => {
+      let builtin_dir = state.builtin_skills_dir() catch {
+        error => return SkillUninstallError("\{error}")
+      }
       @skills.uninstall(
         payload,
         on_skills_changed,
         library_dir?=state.skills_library_dir(),
+        builtin_dir?,
       )
     }),
     Endpoint(@commands.skills_set_enabled, payload => {
+      let builtin_dir = state.builtin_skills_dir() catch {
+        error => return SkillEnabledError("\{error}")
+      }
       @skills.set_enabled(
         payload,
         on_skills_changed,
         library_dir?=state.skills_library_dir(),
+        builtin_dir?,
       )
     }),
     Endpoint(@commands.update_check, _ => state.updates.check()),

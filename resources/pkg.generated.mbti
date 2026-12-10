@@ -12,8 +12,10 @@ pub(all) enum Resources {
   Disabled
   Bundled(String)
 }
+pub fn Resources::apply_to_env(Self, Map[String, String]) -> Unit
 pub async fn Resources::directory(Self) -> String?
 pub async fn Resources::list(Self) -> Array[String]
+pub async fn Resources::skills_dir(Self) -> String?
 
 // Type aliases
 

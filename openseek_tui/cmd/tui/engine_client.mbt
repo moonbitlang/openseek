@@ -87,6 +87,7 @@ async fn EngineClient::start(
   if self.library_dir is Some(dir) {
     child_env["OPENSEEK_GLOBAL_SKILLS_DIR"] = dir
   }
+  @resources.default.apply_to_env(child_env)
   let proc = @process.spawn(
     group,
     self.config.engine,

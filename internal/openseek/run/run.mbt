@@ -214,6 +214,11 @@ async fn run_general(
     )
   }
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
+  let resources : @resources.Resources = if delegate {
+    @resources.default
+  } else {
+    Disabled
+  }
   match @setup.resolved_session_id(matches) {
     None => {
       let resolved = @setup.resolve_chat_runtime(matches, None)
@@ -227,6 +232,7 @@ async fn run_general(
         model,
         workspace_root~,
         session_scratch_dir~,
+        resources~,
       )
       let session = @agent_session.Session(
         @agent_session.SessionId::generated(
@@ -305,6 +311,7 @@ async fn run_general(
         matches,
         model,
         workspace_root~,
+        resources~,
       )
       turn.session = Some(id.value())
       turn.started_after = session.last_sequence()

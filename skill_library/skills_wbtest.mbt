@@ -129,8 +129,6 @@ async fn fake_registry(
   group : @async.TaskGroup,
   probe? : RegistryProbe,
   archive_gate? : ArchiveGate,
-  gate_entry~ : String = "acme/widget@2.0.0",
-  catalog_version~ : String = "1.0.0",
   requests? : Array[String],
   catalog_response? : Json,
   preview? : String,
@@ -188,7 +186,7 @@ async fn fake_registry(
     },
   }
   let catalog : Array[Json] = [
-    skill_record(base, "acme/widget@\{catalog_version}", digest_of(widget_v1)),
+    skill_record(base, "acme/widget@1.0.0", digest_of(widget_v1)),
   ]
   for
     (entry, name) in [
@@ -274,7 +272,7 @@ async fn fake_registry(
           blob.strip_suffix(ZipSuffix) is Some(entry) &&
           skills.get(entry.to_owned()) is Some(skill) &&
           skill.archive is Some(archive) {
-          if entry == gate_entry && archive_gate is Some(gate) {
+          if entry == "acme/widget@2.0.0" && archive_gate is Some(gate) {
             gate.arrived.put(())
             gate.release.get()
           }
@@ -299,7 +297,7 @@ async fn install_failure(
   module_name : String,
 ) -> String {
   try {
-    let _ = SkillLibrary(lib).install(
+    let _ = SkillLibrary(root=lib).install(
       module_name~,
       version="1.0.0",
       registry=base,
@@ -315,7 +313,7 @@ async fn install_failure(
 /// Run an uninstall that must fail and return its user-facing message.
 async fn uninstall_failure(lib : String, id : String) -> String {
   try {
-    SkillLibrary(lib).uninstall(id)
+    SkillLibrary(root=lib).uninstall(id)
     fail("uninstall of \{id} should have failed")
   } catch {
     SkillsError(message) => message
@@ -343,7 +341,7 @@ async test "install verifies the archive and writes every file it holds" {
   @async.with_task_group() <| group => {
     guard fake_registry(group) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="skillmarket-")
-    let library = SkillLibrary(lib)
+    let library = SkillLibrary(root=lib)
     let installed = library.install(
       module_name="acme/widget",
       version="1.0.0",
@@ -485,7 +483,7 @@ async test "concurrent upgrades of one slug are serialized" {
     let probe : RegistryProbe = { lock: Mutex(), active: 0, max_active: 0, }
     guard fake_registry(group, probe~) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="skillmarket-")
-    let library = SkillLibrary(lib)
+    let library = SkillLibrary(root=lib)
     let completed : @async.Queue[Unit] = Queue(kind=Blocking(2))
     for version in ["1.0.0", "2.0.0"] {
       group.spawn_bg() <| () => {
@@ -538,7 +536,7 @@ async test "uninstall removes registry installs and nothing else" {
   @async.with_task_group() <| group => {
     guard fake_registry(group) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="skillmarket-")
-    let library = SkillLibrary(lib)
+    let library = SkillLibrary(root=lib)
     let mut changes = 0
     let _ = library.install(
       module_name="acme/widget",
@@ -599,7 +597,7 @@ async test "listing recovers interrupted local skill changes" {
     "already uninstalled",
     create_mode=CreateOrTruncate,
   )
-  let library = SkillLibrary(lib)
+  let library = SkillLibrary(root=lib)
   guard library.installed() is [recovered] else {
     fail("the parked skill was not restored")
   }
@@ -703,7 +701,7 @@ async test "listing is name-sorted regardless of creation order" {
       create_mode=CreateOrTruncate,
     )
   }
-  let ids = SkillLibrary(lib).installed().map(skill => skill.id)
+  let ids = SkillLibrary(root=lib).installed().map(skill => skill.id)
   assert_eq(ids, ["aaa", "bbb", "ccc", "ddd", "eee"])
 }
 
@@ -716,7 +714,7 @@ async test "listing mirrors the engine's discovery for hand-written skills" {
     "no frontmatter",
     create_mode=CreateOrTruncate,
   )
-  let skills = SkillLibrary(lib).installed()
+  let skills = SkillLibrary(root=lib).installed()
   guard skills is [dir_skill] else {
     fail("expected one library entry, got \{skills.length()}")
   }
@@ -724,7 +722,7 @@ async test "listing mirrors the engine's discovery for hand-written skills" {
   assert_eq(dir_skill.name, "local")
   assert_eq(dir_skill.source, None)
   // A missing library is an empty one.
-  assert_eq(SkillLibrary("\{lib}/does-not-exist").installed().length(), 0)
+  assert_eq(SkillLibrary(root="\{lib}/does-not-exist").installed().length(), 0)
 }
 
 ///|
@@ -732,7 +730,7 @@ async test "disabled registry skills retain their content, update state and unin
   @async.with_task_group() <| group => {
     guard fake_registry(group) is Some(base) else { return }
     let lib = @fs.tmpdir(prefix="skillmarket-disabled-")
-    let library = SkillLibrary(lib)
+    let library = SkillLibrary(root=lib)
     let first = library.install(
       module_name="acme/widget",
       version="1.0.0",
@@ -784,7 +782,7 @@ async test "disabled registry skills retain their content, update state and unin
 ///|
 async test "hand-written directory skills can move without rewriting their files" {
   let lib = @fs.tmpdir(prefix="skillmarket-handwritten-")
-  let library = SkillLibrary(lib)
+  let library = SkillLibrary(root=lib)
   @fs.mkdir("\{lib}/node.js/reference", recursive=true)
   @fs.write_text(
     "\{lib}/node.js/SKILL.md",
@@ -838,7 +836,7 @@ async test "an interrupted disabled update recovers inside the disabled library"
     "Incomplete",
     create_mode=CreateOrTruncate,
   )
-  guard SkillLibrary(lib).installed() is [skill] else {
+  guard SkillLibrary(root=lib).installed() is [skill] else {
     fail("the disabled backup must be restored")
   }
   assert_false(skill.enabled)
@@ -863,7 +861,7 @@ async test "an update commits to the current location after an in-flight enablem
         return
       }
       let lib = @fs.tmpdir(prefix="skillmarket-update-switch-")
-      let library = SkillLibrary(lib)
+      let library = SkillLibrary(root=lib)
       ignore(
         library.install(
           module_name="acme/widget",
@@ -961,7 +959,7 @@ async test "set_skill_enabled only moves discoverable skill entries" {
     create_mode=CreateOrTruncate,
   )
   // Unrelated directories and reserved control directories are rejected.
-  let library = SkillLibrary(lib)
+  let library = SkillLibrary(root=lib)
   for bad in ["scripts", ".staging", ".lock"] {
     let failed = try {
       library.set_enabled(bad, enabled=false)
@@ -1029,7 +1027,7 @@ async test "unreadable skill directories surface inspection errors instead of mi
 
     let upgrade_lib = @fs.tmpdir(prefix="skillmarket-upgrade-perm-")
     defer @fs.remove(upgrade_lib, recursive=true)
-    let upgrade_library = SkillLibrary(upgrade_lib)
+    let upgrade_library = SkillLibrary(root=upgrade_lib)
     ignore(
       upgrade_library.install(
         module_name="acme/widget",

@@ -19,7 +19,11 @@ async test "environment section names the cwd and appends the layout outline" {
     "OPENSEEK_GLOBAL_SKILLS_DIR": "no-global-skills",
   })
   let (_, section) = split_composed_prompt(
-    @setup.configured_system_prompt(parsed, Deepseek(V4Flash)),
+    @setup.configured_system_prompt(
+      parsed,
+      Deepseek(V4Flash),
+      resources=Disabled,
+    ),
   )
   let cwd = @fs.realpath(".")
   // Normalise the machine-specific CWD so the snapshot is portable across
@@ -133,7 +137,11 @@ async test "configured system prompt can replace and append files" {
     // Environment last: base and addendum form the cache-shared prefix; the
     // per-project cwd is the only divergence point.
     let (prefix, _) = split_composed_prompt(
-      @setup.configured_system_prompt(parsed, Deepseek(V4Flash)),
+      @setup.configured_system_prompt(
+        parsed,
+        Deepseek(V4Flash),
+        resources=Disabled,
+      ),
     )
     assert_eq(prefix, "base prompt\n\n\naddendum\n\n\n")
   })
@@ -163,7 +171,11 @@ async test "configured system prompt advertises global skills" {
         "OPENSEEK_GLOBAL_SKILLS_DIR": "\{dir}/skills",
       },
     )
-    let prompt = @setup.configured_system_prompt(parsed, Deepseek(V4Flash))
+    let prompt = @setup.configured_system_prompt(
+      parsed,
+      Deepseek(V4Flash),
+      resources=Disabled,
+    )
     assert_true(prompt.contains("## Skills"))
     assert_true(
       prompt.contains(
@@ -207,6 +219,7 @@ async test "configured system prompt uses the selected workspace root" {
       parsed,
       Deepseek(V4Flash),
       workspace_root=real_workspace,
+      resources=Disabled,
     )
     assert_true(prompt.has_prefix("workspace prompt"))
     assert_true(prompt.contains("Working directory: \{real_workspace}"))
@@ -227,7 +240,7 @@ async test "configured system prompt uses the selected built-in prompt" {
   let models : Array[@deepseek.Model] = [Deepseek(V4Flash), Deepseek(V4Pro)]
   for model in models {
     let (prefix, _) = split_composed_prompt(
-      @setup.configured_system_prompt(parsed, model),
+      @setup.configured_system_prompt(parsed, model, resources=Disabled),
     )
     assert_eq(prefix, "\{@prompt.system_prompt_for_model(model)}\n\n")
   }
@@ -251,7 +264,11 @@ async test "skills directories are advertised, shadowed by the user-level librar
         "OPENSEEK_GLOBAL_SKILLS_DIR": "\{dir}/global",
       },
     )
-    let skills = @setup.skill_library(parsed, workspace_root=dir)
+    let skills = @setup.skill_library(
+      parsed,
+      workspace_root=dir,
+      resources=Disabled,
+    )
     assert_eq(skills.map(skill => skill.path()), [
       "\{dir}/global/release/SKILL.md",
       "\{dir}/host/seekmoon/SKILL.md",
@@ -287,6 +304,7 @@ async test "configured system prompt injects MEMORY.md after AGENTS.md and befor
       parsed,
       Deepseek(V4Flash),
       workspace_root=root,
+      resources=Disabled,
     )
     guard prompt.find("<project_instructions") is Some(agents_pos) else {
       fail("missing AGENTS.md section")
@@ -304,9 +322,17 @@ async test "configured system prompt injects MEMORY.md after AGENTS.md and befor
 ///|
 async test "configured system prompt includes bundled resources when overridden" {
   @vfs.with_tmpdir(prefix="openseek-prompt-resources-", root => {
+    let workspace = "\{root}/workspace"
     let share = "\{root}/share"
+    @fs.mkdir(workspace, recursive=true)
     @fs.mkdir("\{share}/doc/moonbit", recursive=true)
     @fs.mkdir("\{share}/artifact/rabbita", recursive=true)
+    @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
+    @fs.write_text(
+      "\{share}/skills/moonbitlang-typst/SKILL.md",
+      "---\nname: typst\ndescription: Typeset PDFs.\n---\nbundled\n",
+      create_mode=CreateOrTruncate,
+    )
     @fs.write_text("\{share}/.hash", "abc\n", create_mode=CreateOrTruncate)
     let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={
       "DEEPSEEK": "test-key",
@@ -315,13 +341,120 @@ async test "configured system prompt includes bundled resources when overridden"
     let prompt = @setup.configured_system_prompt(
       parsed,
       Deepseek(V4Flash),
-      workspace_root=root,
+      workspace_root=workspace,
       resources=Bundled(share),
     )
     let real_share = @fs.realpath(share)
-    assert_true(prompt.contains("Bundled resources: \{real_share}"))
-    assert_true(prompt.contains("├── artifact"))
-    assert_true(prompt.contains("└── doc"))
-    assert_false(prompt.contains(".hash"))
+    let real_skills = @fs.realpath("\{share}/skills")
+    let real_workspace = @fs.realpath(workspace)
+    let (_, section) = split_composed_prompt(prompt)
+    let normalized = section
+      .replace_all(old=real_skills, new="{share}/skills")
+      .replace_all(old=real_share, new="{share}")
+      .replace_all(old=real_workspace, new="{workspace}")
+    inspect(
+      normalized,
+      content=(
+        #|## Environment
+        #|
+        #|Working directory: {workspace}
+        #|Relative paths resolve against it; treat it as the workspace root and stay inside it.
+        #|Parent and sibling directories belong to other projects. Never pass a cwd you have not verified exists.
+        #|Project layout (directories; hidden, build, and vendored dirs omitted):
+        #|(empty directory): use `moon new` to create a new project here
+        #|
+        #|Bundled resources: {share}
+        #|
+        #|Directory layout relative to `Bundled resources`:
+        #|
+        #|```text
+        #|.
+        #|├── artifact
+        #|│   └── rabbita
+        #|└── doc
+        #|    └── moonbit
+        #|```
+        #|
+        #|## Skills
+        #|
+        #|Reusable skills are available. When a task matches one, read its file through mbtx (filename="@builtin/read.mbtx", args=[the file path]) BEFORE doing the work, then follow it. Listed skill files are pre-approved reads even when they sit outside the working directory.
+        #|- typst — Typeset PDFs. (file: {share}/skills/moonbitlang-typst/SKILL.md)
+      ),
+    )
+  })
+}
+
+///|
+async test "bundled skills precedence skips reserved global slugs and allows workspace overrides" {
+  @vfs.with_tmpdir(prefix="openseek-builtin-precedence-", root => {
+    let share = "\{root}/share"
+    let host_dir = "\{root}/host"
+    let global_dir = "\{root}/home/.openseek/skills"
+    let workspace = "\{root}/project"
+    let real_skills = {
+      @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
+      @fs.mkdir("\{share}/skills/moonbitlang-office-cli", recursive=true)
+      @fs.mkdir("\{share}/skills/moonbit-community-proton", recursive=true)
+      @fs.realpath("\{share}/skills")
+    }
+    @fs.write_text(
+      "\{share}/skills/moonbitlang-typst/SKILL.md",
+      "---\nname: typst\ndescription: Bundled typst.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{share}/skills/moonbitlang-office-cli/SKILL.md",
+      "---\nname: office-cli\ndescription: Bundled office.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{share}/skills/moonbit-community-proton/SKILL.md",
+      "---\nname: proton\ndescription: Bundled proton.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{host_dir}/seekmoon", recursive=true)
+    @fs.write_text(
+      "\{host_dir}/seekmoon/SKILL.md",
+      "---\nname: seekmoon\ndescription: Host tools.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{global_dir}/moonbitlang-typst", recursive=true)
+    @fs.write_text(
+      "\{global_dir}/moonbitlang-typst/SKILL.md",
+      "---\nname: typst\ndescription: Stale global copy.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{global_dir}/custom-global", recursive=true)
+    @fs.write_text(
+      "\{global_dir}/custom-global/SKILL.md",
+      "---\nname: custom-global\ndescription: User global skill.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.mkdir("\{workspace}/.openseek/skills/proton-override", recursive=true)
+    @fs.write_text(
+      "\{workspace}/.openseek/skills/proton-override/SKILL.md",
+      "---\nname: proton\ndescription: Workspace proton.\n---\n",
+      create_mode=CreateOrTruncate,
+    )
+    let parsed = @testkit.run_matches(
+      argv=["--skills-dir", host_dir, "write", "MoonBit"],
+      env={ "DEEPSEEK": "test-key", "OPENSEEK_GLOBAL_SKILLS_DIR": global_dir },
+    )
+    let skills = @setup.skill_library(
+      parsed,
+      workspace_root=workspace,
+      resources=Bundled(share),
+    )
+    let workspace_skills = @path.Path(workspace)
+      .join(Path(".openseek/skills"))
+      .normalize()
+      .to_string()
+    assert_eq(skills.map(skill => (skill.name(), skill.path())), [
+      ("typst", "\{real_skills}/moonbitlang-typst/SKILL.md"),
+      ("proton", "\{workspace_skills}/proton-override/SKILL.md"),
+      ("seekmoon", "\{host_dir}/seekmoon/SKILL.md"),
+      ("office-cli", "\{real_skills}/moonbitlang-office-cli/SKILL.md"),
+      ("custom-global", "\{global_dir}/custom-global/SKILL.md"),
+    ])
   })
 }

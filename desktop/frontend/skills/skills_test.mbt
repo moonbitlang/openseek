@@ -440,43 +440,39 @@ fn builtin_widget() -> @skills.InstalledItem {
 }
 
 ///|
-test "Cloud built-ins offer no enablement or update" {
-  let cloud : @skills.Input = {
-    library: cloud_library(),
-    installed: [builtin_widget()],
-    choices: [
-      { library: cloud_library(), name: None, available: true, },
-      {
-        library: @skills.Host(@interop.ChannelId::Local),
-        name: None,
-        available: true,
-      },
-    ],
-    locale: English,
+test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
+  let choices : Array[@skills.LibraryChoice] = [
+    { library: cloud_library(), name: None, available: true, },
+    {
+      library: @skills.Host(@interop.ChannelId::Local),
+      name: None,
+      available: true,
+    },
+  ]
+  for library in [cloud_library(), @skills.Host(@interop.ChannelId::Local)] {
+    let env : @skills.Input = {
+      library,
+      installed: [builtin_widget()],
+      choices,
+      locale: English,
+    }
+    let (_, ready, _) = @skills.State::empty().handle(
+      emit(),
+      @skills.CatalogLoaded(library~, items=[market_item()]),
+      env,
+    )
+    for
+      msg in [
+        @skills.ToggleEnabled("acme-widget"),
+        @skills.Install(market_item()),
+        @skills.Update(market_item()),
+        @skills.Uninstall(builtin_widget()),
+      ] {
+      let (_, after, outcome) = ready.handle(emit(), msg, env)
+      assert_true(after == ready)
+      assert_true(outcome is None)
+    }
   }
-  let (_, ready, _) = @skills.State::empty().handle(
-    emit(),
-    @skills.CatalogLoaded(library=cloud_library(), items=[market_item()]),
-    cloud,
-  )
-  for
-    msg in [
-      @skills.ToggleEnabled("acme-widget"),
-      @skills.Update(market_item()),
-      @skills.Uninstall(builtin_widget()),
-    ] {
-    let (_, after, outcome) = ready.handle(emit(), msg, cloud)
-    assert_true(after == ready)
-    assert_true(outcome is None)
-  }
-  // A device library's built-in can still be switched off.
-  let device = { ..cloud, library: @skills.Host(@interop.ChannelId::Local), }
-  let (_, toggled, _) = ready.handle(
-    emit(),
-    @skills.ToggleEnabled("acme-widget"),
-    device,
-  )
-  assert_true(toggled != ready)
 }
 
 ///|

@@ -22,6 +22,7 @@ import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/openseek/internal/openseek/options",
   "moonbitlang/openseek/internal/openseek/setup",
+  "moonbitlang/openseek/resources",
   "moonbitlang/core/async/stdio",
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/core/json",
