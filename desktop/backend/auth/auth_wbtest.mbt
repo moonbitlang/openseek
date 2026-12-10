@@ -186,21 +186,11 @@ async test "a device refusal preserves the account and parks its connector" {
   assert_true(store.desired_connector() is None)
   let override_store : AuthStore = {
     ..AuthStore::empty(),
-    runtime_dir: None,
     env_override: Some({
       relay_url: "ws://127.0.0.1:8080/v1/tunnel",
       device_token: "dev",
       device_name: "desktop",
     }),
-    wakeups: Queue(kind=DiscardOldest(1)),
-    session: None,
-    connected: false,
-    override_device: None,
-    rejected: false,
-    persist_mutex: Mutex(),
-    remote_generation: 0,
-    sign_in_active: false,
-    sign_in_abort: Queue(kind=DiscardOldest(1)),
   }
   assert_true(override_store.desired_connector() is Some(_))
   override_store.handle_refusal()
@@ -372,7 +362,7 @@ async test "account code exchange uses v2 without registering a device" {
       connection.end_response()
     })
     let session = exchange_code(
-      server_url=origin + "/",
+      server_url="\{origin}/",
       code="ac_fixture",
       verifier="verifier",
     )

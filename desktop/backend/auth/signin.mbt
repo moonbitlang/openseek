@@ -24,10 +24,8 @@ pub async fn AuthStore::sign_in(self : AuthStore, server_url~ : String) -> Unit 
     self.sign_in_active = false
   }
   // A cancel poked after the previous flow ended must not kill this one.
-  for ;; {
-    guard (self.sign_in_abort.try_get() catch { _ => None }) is Some(_) else {
-      break
-    }
+  while (self.sign_in_abort.try_get() catch { _ => None }) is Some(_) {
+
   }
 
   // Secrets first: no OS entropy is a hard failure, never weak randomness.
@@ -292,7 +290,7 @@ async fn exchange_code(
     Some(origin) => origin.to_owned()
     None => server_url
   }
-  let body : Json = { "code": Json(code), "code_verifier": Json(verifier) }
+  let body : Json = { "code": code, "code_verifier": verifier }
   guard @async.with_timeout_opt(ExchangeTimeoutMs, () => {
       @http.post_text("\{origin}/v2/auth/account/exchange", body.stringify(), headers={
         "Content-Type": "application/json",

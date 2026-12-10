@@ -96,8 +96,8 @@ async fn register_device(session : AuthSession) -> DeviceRegistration {
   let name = @platform.machine_hostname().unwrap_or("Desktop")
   guard @async.with_timeout_opt(ExchangeTimeoutMs, () => {
       let body : Json = { "name": name, "hostname": name }
-      @http.post_text(session.server_url + "/v2/devices", body.stringify(), headers={
-        "Authorization": "Bearer " + session.account.token,
+      @http.post_text("\{session.server_url}/v2/devices", body.stringify(), headers={
+        "Authorization": "Bearer \{session.account.token}",
       })
     })
     is Some((response, body)) else {

@@ -73,9 +73,9 @@ async fn revoke_session(session : AuthSession) -> Unit {
   }
   guard @async.with_timeout_opt(RevokeTimeoutMs, () => {
       let (response, _) = @http.post_text(
-        session.server_url + "/v2/auth/logout",
+        "\{session.server_url}/v2/auth/logout",
         "",
-        headers={ "Authorization": "Bearer " + session.account.token },
+        headers={ "Authorization": "Bearer \{session.account.token}" },
       )
       response.code
     })

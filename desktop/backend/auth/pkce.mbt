@@ -11,10 +11,7 @@ fn start_url(
   challenge~ : String,
   port~ : Int32,
 ) -> String {
-  let origin = match server_url.strip_suffix("/") {
-    Some(origin) => origin
-    None => server_url
-  }
+  let origin = server_url.strip_suffix("/").unwrap_or(server_url)
   "\{origin}/v2/auth/account/start" +
   "?state=\{oauth_state}" +
   "&code_challenge=\{challenge}" +
@@ -39,10 +36,7 @@ priv enum Callback {
 /// Parse one request target against the expected redirect: path `/cb`,
 /// matching `state`, and either `code` or `error`.
 fn parse_callback(target : String, oauth_state~ : String) -> Callback {
-  let (path, query) = match target.split_once("?") {
-    Some((path, query)) => (path, query)
-    None => (target, "".clamped_view())
-  }
+  let (path, query) = target.split_once("?").unwrap_or((target, ""))
   guard path == "/cb" else { return Stray }
   let mut code : String? = None
   let mut error_ : String? = None

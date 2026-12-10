@@ -49,18 +49,16 @@ fn session_from_json(json : Json) -> AuthSession? {
   guard json
     is {
       "version": 2,
-      "server_url": String(server_url),
+      "server_url": String(
+        AccountOrigin
+        | PreviousAccountOrigin
+        | LegacyAccountOrigin,
+      ),
       "account": account,
       ..
-    } &&
-    (
-      server_url == AccountOrigin ||
-      server_url == PreviousAccountOrigin ||
-      server_url == LegacyAccountOrigin
-    ) else {
+    } else {
     return None
   }
-  let server_url = AccountOrigin
   let account : @protocol.AccountSession = @json.from_json(account) catch {
     _ => return None
   }
@@ -82,7 +80,7 @@ fn session_from_json(json : Json) -> AuthSession? {
     Object(fields) if fields.contains("device") => return None
     _ => None
   }
-  Some({ server_url, account, device, })
+  Some({ server_url: AccountOrigin, account, device, })
 }
 
 ///|
