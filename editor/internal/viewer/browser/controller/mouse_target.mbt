@@ -653,19 +653,16 @@ fn HitTestRequest::get_mouse_column(
   self : HitTestRequest,
   position? : @base_common.Position,
 ) -> Int32 {
-  match position {
-    Some(position) =>
-      if position.column <
-        self.ctx.view_model.get_line_max_column(position.line_number) {
-        // Most likely, the line contains foreign decorations...
-        return @core.visible_column_from_column(
-            self.ctx.view_model.get_line_content(position.line_number),
-            position.column,
-            self.ctx.view_model.options.tab_size,
-          ) +
-          1
-      }
-    None => ()
+  if position is Some(position) &&
+    position.column <
+    self.ctx.view_model.get_line_max_column(position.line_number) {
+    // Most likely, the line contains foreign decorations...
+    return @core.visible_column_from_column(
+        self.ctx.view_model.get_line_content(position.line_number),
+        position.column,
+        self.ctx.view_model.options.tab_size,
+      ) +
+      1
   }
   self.mouse_column
 }
@@ -935,22 +932,19 @@ fn hit_test_view_cursor(
   ctx : HitTestContext,
   request : HitTestRequest,
 ) -> @editor_browser.MouseTarget? {
-  match request.target() {
-    Some(target) => {
-      // Check if we've hit a painted cursor
-      let last_view_cursors_render_data = ctx.last_render_data.last_view_cursors_render_data
-      for d in last_view_cursors_render_data {
-        if target.is_same_node(d.dom_node.as_node()) {
-          return Some(
-            request.fulfill_content_text(d.position, None, {
-              might_be_foreign_element: false,
-              injected_text: None,
-            }),
-          )
-        }
+  if request.target() is Some(target) {
+    // Check if we've hit a painted cursor
+    let last_view_cursors_render_data = ctx.last_render_data.last_view_cursors_render_data
+    for d in last_view_cursors_render_data {
+      if target.is_same_node(d.dom_node.as_node()) {
+        return Some(
+          request.fulfill_content_text(d.position, None, {
+            might_be_foreign_element: false,
+            injected_text: None,
+          }),
+        )
       }
     }
-    None => ()
   }
   if request.is_in_content_area {
     // Edge has a bug when hit-testing the exact position of a cursor,
@@ -992,23 +986,22 @@ fn hit_test_view_zone(
   ctx : HitTestContext,
   request : HitTestRequest,
 ) -> @editor_browser.MouseTarget? {
-  match ctx.get_zone_at_coord(request.mouse_vertical_offset) {
-    Some(view_zone_data) => {
-      let mouse_target_type : @editor_browser.MouseTargetType = if request.is_in_content_area {
-        ContentViewZone
-      } else {
-        GutterViewZone
-      }
-      Some(
-        request.fulfill_view_zone(
-          mouse_target_type,
-          view_zone_data.position,
-          view_zone_data,
-        ),
-      )
-    }
-    None => None
+  guard ctx.get_zone_at_coord(request.mouse_vertical_offset)
+    is Some(view_zone_data) else {
+    return None
   }
+  let mouse_target_type : @editor_browser.MouseTargetType = if request.is_in_content_area {
+    ContentViewZone
+  } else {
+    GutterViewZone
+  }
+  Some(
+    request.fulfill_view_zone(
+      mouse_target_type,
+      view_zone_data.position,
+      view_zone_data,
+    ),
+  )
 }
 
 ///|
@@ -1510,12 +1503,7 @@ fn do_hit_test(ctx : HitTestContext, request : HitTestRequest) -> HitTestResult 
 /// The source's `/\b(slider|scrollbar)\b/` test (mouseTarget.ts:837), as a
 /// word-boundary check over space-separated class names.
 fn class_name_has_word(class_name : String, word : String) -> Bool {
-  for candidate in class_name.split(" ") {
-    if candidate == word {
-      return true
-    }
-  }
-  false
+  class_name.split(" ").any(candidate => candidate == word)
 }
 
 ///|
