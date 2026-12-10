@@ -1394,9 +1394,6 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
-  // A Custom API key bundled into an in-flight setup-modal model save so it
-  // can be restored to `setup_api_key` if the host rejects the patch.
-  bundled_api_key : String?
   // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
   openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
@@ -2285,7 +2282,11 @@ priv enum DeviceMsg {
   // A `settings.set` this client sent came back with the post-write state.
   HostSettingsApplied(HostSettings, connection_generation~ : Int32)
   // A `settings.set` this client sent failed; the message pops as a toast.
-  HostSettingsSaveFailed(String, connection_generation~ : Int32)
+  HostSettingsSaveFailed(
+    String,
+    connection_generation~ : Int32,
+    restored_api_key~ : (ApiProvider, String)?,
+  )
   // Authoritative OpenAI OAuth status from `openai_auth.*` RPCs or
   // `openai_auth.changed` broadcasts (`request_generation=None`).
   OpenAIOAuthStatusLoaded(
@@ -2844,7 +2845,6 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
-    bundled_api_key: None,
     openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
@@ -3244,7 +3244,6 @@ fn Model::reset_api_setup(self : Model) -> Model {
     ..self,
     api_setup: self.api_setup.close(),
     setup_api_key: "",
-    bundled_api_key: None,
     openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3305,10 +3304,10 @@ fn Model::apply_host_settings(
   // or the host switched away from Custom.
   let custom_model = if channel == next.focused {
     match next.custom_model {
-      Some({ original: Some(original), .. }) if !(settings.endpoint.provider
-        is Custom) ||
-        !settings.models.any(entry => entry.id == original) => None
       Some(_) if !(settings.endpoint.provider is Custom) => None
+      Some({ original: Some(original), .. }) if !settings.models.any(entry => {
+          entry.id == original
+        }) => None
       other => other
     }
   } else {
@@ -3320,11 +3319,6 @@ fn Model::apply_host_settings(
       ""
     } else {
       next.setup_api_key
-    },
-    bundled_api_key: if provider_changed {
-      None
-    } else {
-      next.bundled_api_key
     },
     custom_model,
   }

@@ -1940,23 +1940,9 @@ fn update_msg(
         }
         _ => return (@cmd.none, model)
       }
-      let patch : @protocol.SettingsSetPayload = {
-        expected_revision: None,
-        provider: None,
-        providers: None,
-        followup_behavior: None,
-        prompt_source: source,
-        custom_prompt: text,
-        models: None,
-      }
+      let patch = settings_patch(prompt_source?=source, custom_prompt?=text)
       (
-        push_host_settings(
-          dispatch,
-          model.focused,
-          patch,
-          model.focused_connection_generation(),
-          expected_revision?=model.host_settings_expected_revision(),
-        ),
+        model.push_focused_settings(dispatch, patch),
         {
           ..model.map_host_settings(model.focused, mirror => mirror.write_sent()),
           select_menu: None,
@@ -1977,17 +1963,13 @@ fn update_msg(
       // the hosted chat proxy was retired; self-update and the relay stay
       // on the SeekMoon origin), so a provider switch leaves the update
       // answer alone.
-      let push = push_host_settings(
+      let push = model.push_focused_settings(
         dispatch,
-        model.focused,
         provider_settings_patch(provider),
-        model.focused_connection_generation(),
-        expected_revision?=model.host_settings_expected_revision(),
       )
       let next = {
         ..model.edit_host_endpoint({ ..endpoint, provider, }),
         setup_api_key: "",
-        bundled_api_key: None,
         openai_oauth_callback_input: "",
         select_menu: None,
       }.align_new_chats_with_provider(model.focused)
@@ -2172,13 +2154,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       (
-        push_host_settings(
-          dispatch,
-          model.focused,
-          followup_behavior_patch(behavior),
-          model.focused_connection_generation(),
-          expected_revision?=model.host_settings_expected_revision(),
-        ),
+        model.push_focused_settings(dispatch, followup_behavior_patch(behavior)),
         {
           ..model.edit_host_endpoint({
             ..endpoint,
@@ -2207,15 +2183,9 @@ fn update_msg(
         }),
       })
       (
-        push_host_settings(
-          dispatch,
-          model.focused,
-          custom_url_settings_patch(value),
-          model.focused_connection_generation(),
-          expected_revision?=model.host_settings_expected_revision(),
-        ),
+        model.push_focused_settings(dispatch, custom_url_settings_patch(value)),
         if replacing_existing {
-          { ..edited, setup_api_key: "", bundled_api_key: None, }
+          { ..edited, setup_api_key: "", }
         } else {
           edited
         },
@@ -2432,7 +2402,6 @@ fn update_msg(
           settings_open: true,
           settings_section: Engine,
           setup_api_key: "",
-          bundled_api_key: None,
           openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
@@ -2448,7 +2417,6 @@ fn update_msg(
           settings_open: true,
           settings_section: General,
           setup_api_key: "",
-          bundled_api_key: None,
           openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
@@ -2532,40 +2500,10 @@ fn update_msg(
     FinishApiSetup if !model.api_setup.is_open() ||
       model.custom_model is Some(_) ||
       model.host_settings_saving() => (@cmd.none, model)
-    FinishApiSetup => {
-      let closed = { ..model, api_setup: Armed, select_menu: None, }
-      guard model.host_settings() is Some({ endpoint, .. }) else {
-        return (@cmd.none, closed)
-      }
-      let api_key = model.setup_api_key.trim().to_owned()
-      if api_key.is_empty() {
-        (@cmd.none, closed)
-      } else {
-        match endpoint.provider {
-          MoonBit365 | OpenAIOAuth => (@cmd.none, closed)
-          Deepseek | Glm | OpenRouter | Custom as provider =>
-            (
-              push_host_settings(
-                dispatch,
-                model.focused,
-                api_key_settings_patch(provider, api_key),
-                model.focused_connection_generation(),
-                expected_revision?=model.host_settings_expected_revision(),
-              ),
-              {
-                ..closed.edit_host_endpoint({
-                  ..endpoint,
-                  providers: endpoint.providers.insert(provider, {
-                    ..endpoint.config(provider),
-                    has_api_key: true,
-                  }),
-                }),
-                setup_api_key: "",
-              },
-            )
-        }
-      }
-    }
+    FinishApiSetup =>
+      { ..model, api_setup: Armed, select_menu: None, }.commit_staged_api_key(
+        dispatch,
+      )
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     SidebarModeSelected(sidebar_mode) => {
@@ -2702,49 +2640,7 @@ fn update_msg(
         },
       )
     }
-    SaveApiKey => {
-      guard model.host_settings() is Some({ endpoint, .. }) else {
-        return (@cmd.none, model)
-      }
-      let api_key = model.setup_api_key.trim().to_owned()
-      if api_key.is_empty() {
-        (@cmd.none, model)
-      } else {
-        match endpoint.provider {
-          // The key goes straight to the host's store; the mirror keeps
-          // only its presence. The save never navigates — it lands on
-          // whatever page the form (Settings or the modal over any screen)
-          // was open over. A save that completes the setup retires the
-          // modal optimistically; one that leaves it incomplete (Custom
-          // with no URL yet) keeps the modal up mid-setup. A failed save
-          // comes back as a toast.
-          MoonBit365 | OpenAIOAuth => (@cmd.none, model)
-          Deepseek | Glm | OpenRouter | Custom as provider => {
-            let next = {
-              ..model.edit_host_endpoint({
-                ..endpoint,
-                providers: endpoint.providers.insert(provider, {
-                  ..endpoint.config(provider),
-                  has_api_key: true,
-                }),
-              }),
-              setup_api_key: "",
-            }
-            let next = next.settle_api_setup()
-            (
-              push_host_settings(
-                dispatch,
-                model.focused,
-                api_key_settings_patch(provider, api_key),
-                model.focused_connection_generation(),
-                expected_revision?=model.host_settings_expected_revision(),
-              ),
-              next,
-            )
-          }
-        }
-      }
-    }
+    SaveApiKey => model.commit_staged_api_key(dispatch, settle_setup=true)
     OpenDownloads => {
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
       (cmd, { ..model, downloads, })
@@ -5108,11 +5004,6 @@ fn update_device_msg(
       if mirror.saves > 0 {
         (@cmd.none, next)
       } else {
-        let next = if channel == next.focused {
-          { ..next, bundled_api_key: None, }
-        } else {
-          next
-        }
         next.flush_host_settings(channel).settled(dispatch, channel)
       }
     }
@@ -5176,25 +5067,18 @@ fn update_device_msg(
       })
       (@cmd.none, next)
     }
-    HostSettingsSaveFailed(message, connection_generation~) => {
+    HostSettingsSaveFailed(message, connection_generation~, restored_api_key~) => {
       guard connection_generation == dev.connection_generation else {
         return (@cmd.none, model)
       }
       let mirror = dev.host_settings.write_settled()
       let settled = mirror.saves == 0
       let next = model.map_host_settings(channel, _ => mirror)
-      let next = if channel == next.focused && next.bundled_api_key is Some(key) {
-        {
-          ..next,
-          setup_api_key: if next.setup_api_key.is_empty() {
-            key
-          } else {
-            next.setup_api_key
-          },
-          bundled_api_key: None,
-        }
-      } else {
-        next
+      let next = match restored_api_key {
+        Some((provider, key)) if channel == next.focused &&
+          next.setup_api_key.is_empty() &&
+          next.api_provider() == provider => { ..next, setup_api_key: key, }
+        _ => next
       }
       let next = if settled { next.flush_host_settings(channel) } else { next }
       let (notice, notified) = next.notify_notice(
@@ -14601,18 +14485,21 @@ test "custom setup modal stays open across URL, key, and model saves until Finis
   let (_, submitted) = update(dispatch, CustomModel(Submit), named)
   assert_true(submitted.api_setup.is_open())
   assert_eq(submitted.setup_api_key, "")
-  assert_eq(submitted.bundled_api_key, Some("sk-custom-bundled"))
   assert_true(submitted.custom_models().is_empty())
   inspect(submitted.host_settings_mirror().saves, content="1")
 
-  // A rejected bundled save restores the staged key so the user can retry.
+  // A rejected save carrying an API key restores `setup_api_key` so the user
+  // can retry without re-typing.
   let (_, rejected_bundle) = update_dev(
     dispatch,
-    HostSettingsSaveFailed("too many saved models", connection_generation=0),
+    HostSettingsSaveFailed(
+      "too many saved models",
+      connection_generation=0,
+      restored_api_key=Some((Custom, "sk-custom-bundled")),
+    ),
     submitted,
   )
   assert_eq(rejected_bundle.setup_api_key, "sk-custom-bundled")
-  assert_true(rejected_bundle.bundled_api_key is None)
 
   // FinishApiSetup waits until the host settles in-flight writes.
   let (_, still_saving) = update(dispatch, FinishApiSetup, submitted)
@@ -14641,7 +14528,6 @@ test "custom setup modal stays open across URL, key, and model saves until Finis
   assert_true(model_applied.api_setup.is_open())
   assert_true(model_applied.test_endpoint().config(Custom).has_api_key)
   assert_eq(model_applied.custom_models().map(m => m.id), ["gemini-4-hydrogen"])
-  assert_true(model_applied.bundled_api_key is None)
   inspect(model_applied.host_settings_mirror().saves, content="0")
 
   // 3. FinishApiSetup is ignored while an inline model edit is open so it
@@ -14848,7 +14734,11 @@ test "settings custom model edits keep staged API key untouched and defer draft 
   assert_eq(realigned_mid_save.default_model.to_string(), "model-a")
   let (_, rejected) = update_dev(
     dispatch,
-    HostSettingsSaveFailed("disk full", connection_generation=0),
+    HostSettingsSaveFailed(
+      "disk full",
+      connection_generation=0,
+      restored_api_key=None,
+    ),
     deleting,
   )
   let (_, restored) = update_dev(
@@ -15098,7 +14988,11 @@ test "a settings write settles on the device it was sent to" {
     dispatch,
     FromDevice(
       Local,
-      HostSettingsSaveFailed("old host failed", connection_generation=0),
+      HostSettingsSaveFailed(
+        "old host failed",
+        connection_generation=0,
+        restored_api_key=None,
+      ),
     ),
     applied,
   )

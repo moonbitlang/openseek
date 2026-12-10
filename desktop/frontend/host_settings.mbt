@@ -178,6 +178,19 @@ fn fetch_host_settings(
 }
 
 ///|
+fn patch_api_key(
+  patch : @protocol.SettingsSetPayload,
+) -> (ApiProvider, String)? {
+  guard patch.providers is Some(providers) else { return None }
+  for name, edit in providers {
+    if edit.api_key is Some(key) && !key.is_blank() {
+      return Some((ApiProvider::parse(name), key))
+    }
+  }
+  None
+}
+
+///|
 /// Push one settings patch to the host. The reply carries the post-write
 /// state (`HostSettingsApplied` reconciles the mirror once no more writes
 /// are in flight); a failure surfaces as a toast and leaves the host store
@@ -191,6 +204,7 @@ fn push_host_settings(
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   let patch = { ..patch, expected_revision, }
+  let restored_api_key = patch_api_key(patch)
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let reply = @interop.bridge_request_in_order(
@@ -202,6 +216,7 @@ fn push_host_settings(
               HostSettingsSaveFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
+                restored_api_key~,
               ),
             ),
           )
@@ -222,33 +237,93 @@ fn push_host_settings(
 }
 
 ///|
-fn provider_settings_patch(
-  provider : ApiProvider,
+fn Model::push_focused_settings(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  patch : @protocol.SettingsSetPayload,
+) -> @cmd.Cmd {
+  push_host_settings(
+    dispatch,
+    self.focused,
+    patch,
+    self.focused_connection_generation(),
+    expected_revision?=self.host_settings_expected_revision(),
+  )
+}
+
+///|
+/// Persist a non-blank staged API key for the focused host's active provider.
+/// When `settle_setup` is true, completing setup retires the modal (Custom
+/// remains open until explicitly finished).
+fn Model::commit_staged_api_key(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  settle_setup~ : Bool = false,
+) -> (@cmd.Cmd, Model) {
+  guard self.host_settings() is Some({ endpoint, .. }) else {
+    return (@cmd.none, self)
+  }
+  let api_key = self.setup_api_key.trim().to_owned()
+  if api_key.is_empty() {
+    return (@cmd.none, self)
+  }
+  match endpoint.provider {
+    MoonBit365 | OpenAIOAuth => (@cmd.none, self)
+    Deepseek | Glm | OpenRouter | Custom as provider => {
+      let next = {
+        ..self.edit_host_endpoint({
+          ..endpoint,
+          providers: endpoint.providers.insert(provider, {
+            ..endpoint.config(provider),
+            has_api_key: true,
+          }),
+        }),
+        setup_api_key: "",
+      }
+      let next = if settle_setup { next.settle_api_setup() } else { next }
+      (
+        self.push_focused_settings(
+          dispatch,
+          api_key_settings_patch(provider, api_key),
+        ),
+        next,
+      )
+    }
+  }
+}
+
+///|
+fn settings_patch(
+  provider? : String,
+  providers? : Map[String, @protocol.ProviderPatch],
+  followup_behavior? : String,
+  prompt_source? : String,
+  custom_prompt? : String,
+  models? : Array[@protocol.CustomModel],
 ) -> @protocol.SettingsSetPayload {
   {
     expected_revision: None,
-    provider: Some(provider.wire()),
-    providers: None,
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
+    provider,
+    providers,
+    followup_behavior,
+    prompt_source,
+    custom_prompt,
+    models,
   }
+}
+
+///|
+fn provider_settings_patch(
+  provider : ApiProvider,
+) -> @protocol.SettingsSetPayload {
+  settings_patch(provider=provider.wire())
 }
 
 ///|
 /// The URL is sent verbatim (not omitted when blank): a present-but-empty
 /// field is the wire's "clear the stored value".
 fn custom_url_settings_patch(url : String) -> @protocol.SettingsSetPayload {
-  {
-    expected_revision: None,
-    provider: None,
-    providers: Some({ "custom": { api_url: Some(url), api_key: None, } }),
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(providers={ "custom": { api_url: Some(url), api_key: None, } })
 }
 
 ///|
@@ -256,17 +331,9 @@ fn api_key_settings_patch(
   provider : ApiProvider,
   key : String,
 ) -> @protocol.SettingsSetPayload {
-  {
-    expected_revision: None,
-    provider: None,
-    providers: Some(
-      Map([(provider.wire(), { api_url: None, api_key: Some(key), })]),
-    ),
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(
+    providers=Map([(provider.wire(), { api_url: None, api_key: Some(key), })]),
+  )
 }
 
 ///|
@@ -312,15 +379,7 @@ test "OpenRouter has independent settings" {
 fn followup_behavior_patch(
   behavior : FollowupBehavior,
 ) -> @protocol.SettingsSetPayload {
-  {
-    expected_revision: None,
-    provider: None,
-    providers: None,
-    followup_behavior: Some(behavior.wire()),
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(followup_behavior=behavior.wire())
 }
 
 ///|
