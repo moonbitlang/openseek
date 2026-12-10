@@ -10,23 +10,53 @@ fn handle_skills_command(arguments : String, cmds : Array[Cmd]) -> Unit {
 
 ///|
 /// Render a concise summary of global and workspace skills.
-async fn format_skills_summary(cwd~ : String, library_dir? : String) -> String {
+async fn format_skills_summary(
+  cwd~ : String,
+  library_dir? : String,
+  resources~ : @resources.Resources = @resources.default,
+) -> String {
   let workspace_dir = if cwd.has_suffix("/") || cwd.has_suffix("\\") {
     "\{cwd}.openseek/skills"
   } else {
     "\{cwd}/.openseek/skills"
   }
   let workspace = @agent_skill.discover_skills(workspace_dir)
-  let (global, global_error) : (Array[@skill_library.InstalledSkill], String?) = match
-    library_dir {
-    Some(dir) =>
-      try @skill_library.SkillLibrary(dir).installed() catch {
-        error => ([], Some("\{error}"))
-      } noraise {
-        skills => (skills, None)
-      }
-    None => ([], None)
+  let (global, global_error) : (Array[@skill_library.InstalledSkill], String?) = {
+    let builtin_dir = resources.skills_dir() catch {
+      error =>
+        return format_skills_sections(
+          workspace_dir~,
+          workspace~,
+          library_dir~,
+          global=[],
+          global_error=Some("\{error}"),
+        )
+    }
+    try
+      @skill_library.SkillLibrary(root?=library_dir, builtin_dir?).installed()
+    catch {
+      error => ([], Some("\{error}"))
+    } noraise {
+      skills => (skills, None)
+    }
   }
+  format_skills_sections(
+    workspace_dir~,
+    workspace~,
+    library_dir~,
+    global~,
+    global_error~,
+  )
+}
+
+///|
+fn format_skills_sections(
+  workspace_dir~ : String,
+  workspace~ : Array[@agent_skill.Skill],
+  library_dir~ : String?,
+  global~ : Array[@skill_library.InstalledSkill],
+  global_error~ : String?,
+) -> String {
   let lines : Array[String] = []
   if !workspace.is_empty() {
     lines.push("Workspace skills (\{workspace_dir}):")
@@ -53,7 +83,7 @@ async fn format_skills_summary(cwd~ : String, library_dir? : String) -> String {
     lines.push(header)
     for skill in global {
       let tags : Array[String] = []
-      if skill.is_builtin() {
+      if skill.builtin {
         tags.push("built-in")
       }
       if !skill.enabled {

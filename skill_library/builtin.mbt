@@ -1,184 +1,76 @@
-///|
-let builtin_catalog : ReadOnlyArray[RegistrySkillIdentity] = [
-  { module_name: "moonbitlang/typst", },
-  { module_name: "moonbitlang/office-cli", },
-  { module_name: "moonbit-community/proton", },
-]
+// Read-only bundled built-in skills: pure directory scanning without creating
+// locks, control directories, or performing recovery. Built-in slugs are
+// reserved: when a bundled directory provides `<id>/SKILL.md`, it always takes
+// precedence over any same-named entry in the user's writable library.
 
 ///|
-/// Whether `identity` is one of OpenSeek's registry-synced built-in skills.
-pub fn is_builtin(identity : RegistrySkillIdentity) -> Bool {
-  builtin_catalog.contains(identity)
-}
-
-///|
-fn is_builtin_install(id : String, identity : RegistrySkillIdentity) -> Bool {
-  is_builtin(identity) && id == slugify(identity.module_name)
-}
-
-///|
-/// Whether this installation is managed by built-in sync. Only the standard
-/// library entry for a built-in registry identity is managed.
-pub fn InstalledSkill::is_builtin(self : InstalledSkill) -> Bool {
-  self.registry is Some(identity) && is_builtin_install(self.id, identity)
-}
-
-///|
-/// A recorded sync failure for one built-in skill.
-#derive(Eq, Debug)
-pub(all) struct BuiltinSkillError {
-  /// The built-in skill that failed to sync.
-  registry : RegistrySkillIdentity
-  /// Human-readable reason for the failure.
-  message : String
-}
-
-///|
-/// Tracks the built-in skills managed by an OpenSeek host for one library and
-/// any sync errors encountered while installing or updating them.
-struct BuiltinSkills {
-  library : SkillLibrary
-  entries : Array[RegistrySkillIdentity]
-  mut errors : Array[BuiltinSkillError]
-}
-
-///|
-/// Create a built-in skills tracker for OpenSeek's default built-in catalog
-/// bound to `library`.
-pub fn BuiltinSkills::BuiltinSkills(library : SkillLibrary) -> BuiltinSkills {
-  { library, entries: builtin_catalog.iter().collect(), errors: [], }
-}
-
-///|
-/// Current built-in sync failures (copy).
-pub fn BuiltinSkills::errors(self : BuiltinSkills) -> Array[BuiltinSkillError] {
-  self.errors.copy()
-}
-
-///|
-fn BuiltinSkills::clear_error(
-  self : BuiltinSkills,
-  module_name~ : String,
-) -> Unit {
-  self.errors = self.errors.filter(error => {
-    error.registry.module_name != module_name
-  })
-}
-
-///|
-fn BuiltinSkills::record_error(
-  self : BuiltinSkills,
-  identity : RegistrySkillIdentity,
-  error : Error,
-  on_changed : (() -> Unit)?,
-) -> Unit {
-  let message = "\{error}"
-  self.clear_error(module_name=identity.module_name)
-  self.errors.push({ registry: identity, message, })
-  if on_changed is Some(callback) {
-    callback()
+/// List every readable `<id>/SKILL.md` under `builtin_dir` without creating
+/// `.lock/` or mutating the directory. Missing or unreadable directories return
+/// an empty array. Entries are sorted by display name to match `installed()`.
+async fn read_builtins(builtin_dir : String) -> Array[InstalledSkill] {
+  let root = @path.Path(builtin_dir)
+  let entries = @fs.readdir(builtin_dir) catch { _ => return [] }
+  let skills : Array[InstalledSkill] = []
+  for entry in entries {
+    guard valid_skill_id(entry) else { continue }
+    let skill_path = root.join(Path(entry)).join(Path(SkillFile)).to_string()
+    guard try_read_text(skill_path) is Some(text) else { continue }
+    let (name, description) = @agent_skill.parse_frontmatter(text, entry)
+    let installed_source = read_installed_source(
+      root.join(Path(entry)).to_string(),
+    )
+    skills.push({
+      id: entry,
+      name,
+      description,
+      source: installed_source.map(source => source.label),
+      registry: installed_source.map(source => source.registry),
+      enabled: true,
+      builtin: true,
+    })
   }
-}
-
-///|
-fn installed_source(
-  skills : Array[InstalledSkill],
-  identity : RegistrySkillIdentity,
-) -> String? {
-  let id = slugify(identity.module_name)
+  skills.sort_by((a, b) => a.name.compare(b.name))
   skills
-  .iter()
-  .find_first(skill => skill.id == id && skill.registry == Some(identity))
-  .bind(skill => skill.source)
 }
 
 ///|
-/// Install a registry skill into this tracker's library and clear any recorded
-/// built-in sync failure for that skill before `on_committed` runs.
-pub async fn BuiltinSkills::install(
-  self : BuiltinSkills,
+fn builtin_skill_file(builtin_dir : @path.Path, id : String) -> String {
+  builtin_dir.join(Path(id)).join(Path(SkillFile)).to_string()
+}
+
+///|
+async fn builtin_has_skill(builtin_dir : @path.Path, id : String) -> Bool {
+  guard valid_skill_id(id) else { return false }
+  try_read_text(builtin_skill_file(builtin_dir, id)) is Some(_)
+}
+
+///|
+async fn builtin_matches_install(
+  builtin_dir : @path.Path,
   module_name~ : String,
-  version~ : String,
-  registry~ : String = DefaultRegistry,
-  on_committed? : () -> Unit,
-) -> InstalledSkill {
-  self.library.install(module_name~, version~, registry~, on_committed=() => {
-    self.clear_error(module_name~)
-    if on_committed is Some(callback) {
-      callback()
+  slug~ : String,
+) -> Bool {
+  if builtin_has_skill(builtin_dir, slug) {
+    return true
+  }
+  for skill in read_builtins(builtin_dir.to_string()) {
+    if skill.registry is Some(identity) && identity.module_name == module_name {
+      return true
     }
-  })
+  }
+  false
 }
 
 ///|
-/// Run one built-in skills sync pass against this tracker's library and return
-/// the number of committed installs or updates. `on_changed` fires on both
-/// committed updates and newly recorded sync errors so UI hosts can invalidate
-/// their view.
-pub async fn BuiltinSkills::sync(
-  self : BuiltinSkills,
-  registry~ : String = DefaultRegistry,
-  on_changed? : () -> Unit,
-) -> Int32 {
-  guard !self.entries.is_empty() else { return 0 }
-  let before = self.library.installed() catch {
-    error => {
-      for identity in self.entries {
-        self.record_error(identity, error, on_changed)
-      }
-      return 0
-    }
+async fn read_builtin_content(builtin_dir : @path.Path, id : String) -> String {
+  let path = builtin_skill_file(builtin_dir, id)
+  let content = @fs.read_text(path) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) =>
+      raise SkillsError("skill \{id} has no readable SKILL.md")
+    error => raise SkillsError("cannot read SKILL.md for \{id}: \{error}")
   }
-  let catalog = fetch_catalog(registry~) catch {
-    error => {
-      let current = self.library.installed() catch { _ => before }
-      for identity in self.entries {
-        if installed_source(current, identity) ==
-          installed_source(before, identity) {
-          self.record_error(identity, error, on_changed)
-        }
-      }
-      return 0
-    }
+  guard @utf8.encode(content).length() <= MaxPreviewBytes else {
+    raise SkillsError("SKILL.md is too large to preview")
   }
-  let mut committed = 0
-  for identity in self.entries {
-    let expected = installed_source(before, identity)
-    try {
-      guard catalog
-        .iter()
-        .find_first(skill => skill.module_name == identity.module_name)
-        is Some(skill) else {
-        raise SkillsError("built-in skill is missing from the registry catalog")
-      }
-      let desired = skill_reference(skill.module_name, skill.version)
-      if expected == Some(desired) {
-        self.clear_error(module_name=identity.module_name)
-        continue
-      }
-      ignore(
-        self.library.install_impl(
-          module_name=identity.module_name,
-          version=skill.version,
-          registry~,
-          mode=IfUnchanged(expected),
-          on_committed=() => {
-            self.clear_error(module_name=identity.module_name)
-            committed += 1
-            if on_changed is Some(callback) {
-              callback()
-            }
-          },
-        ),
-      )
-    } catch {
-      error => {
-        let current = self.library.installed() catch { _ => before }
-        if installed_source(current, identity) == expected {
-          self.record_error(identity, error, on_changed)
-        }
-      }
-    }
-  }
-  committed
+  content
 }

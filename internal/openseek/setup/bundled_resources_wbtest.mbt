@@ -6,6 +6,7 @@ async test "resource layout is sorted, directory-only, skips build output and tu
     @fs.mkdir("\{root}/z")
     @fs.mkdir("\{root}/doc/moonbit/language", recursive=true)
     @fs.mkdir("\{root}/.hidden")
+    @fs.mkdir("\{root}/skills/moonbitlang-typst", recursive=true)
     @fs.mkdir("\{root}/workflow/_build/wasm", recursive=true)
     @fs.mkdir("\{root}/doc/moonbit/gmachine-tutorial")
     @fs.write_text("\{root}/doc/moonbit/index.md", "docs")

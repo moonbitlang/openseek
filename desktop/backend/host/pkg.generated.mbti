@@ -8,7 +8,6 @@ import {
   "openseek_desktop/backend/endpoint",
   "openseek_desktop/backend/engine",
   "openseek_desktop/backend/moonbit",
-  "openseek_desktop/backend/resources",
   "openseek_desktop/protocol",
 }
 
@@ -17,13 +16,13 @@ pub fn app_bundle_path(String) -> String?
 
 pub async fn chat_workspace_root() -> @protocol.ChatWorkspaceRoot
 
-pub fn desktop_resources(@resources.Resources) -> HostResources
+pub fn desktop_resources(@openseek_desktop/backend/resources.Resources) -> HostResources
 
 pub fn endpoints(HostState, HostConnection, @engine.EngineManager, () -> Unit) -> Array[@endpoint.Endpoint]
 
-pub async fn frontend_entry_path(@resources.Resources) -> String
+pub async fn frontend_entry_path(@openseek_desktop/backend/resources.Resources) -> String
 
-pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources, global_skills_dir? : @pathx.Path) -> HostState
+pub fn new_host_state(String, runtime_dir? : @pathx.Path, executable? : String, app_version? : String, resources? : HostResources, global_skills_dir? : @pathx.Path, bundled_resources? : @moonbitlang/openseek/resources.Resources) -> HostState
 
 pub async fn open_path_preview(@protocol.OpenPathPayload) -> @protocol.OpenPathReply
 
@@ -58,7 +57,6 @@ pub fn HostResources::from_path() -> Self
 
 type HostState
 pub fn HostState::set_windows_updater(Self, WindowsUpdater) -> Unit
-pub async fn HostState::sync_builtin_skills(Self, () -> Unit) -> Unit
 pub async fn HostState::sync_bundled_share(Self) -> Unit
 pub async fn HostState::viz_assets(Self) -> VizAssets
 

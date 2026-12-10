@@ -211,28 +211,22 @@ skill discovery and the composer's skill completion. Updates replace the
 entry in its current location, preserving its enabled state. Existing chats
 keep their saved system prompt; toggling does not refresh that prompt.
 
-The desktop backend automatically installs and updates its built-in skills:
-`moonbitlang/typst`, `moonbitlang/office-cli`, and `moonbit-community/proton`.
-At each local or remote host startup, a background task reads the registry
-catalog and installs missing or changed versions in each skill's standard
-directory, derived from its registry name. Sync leaves entries in other
-directories untouched, even if their installation record has the same registry
-identity. Matching versions keep their existing files. Built-in entries carry
-a badge, support manual updates and enablement, and stay installed while listed
-in [`skill_library/builtin.mbt`](../skill_library/builtin.mbt).
-Disabled entries continue receiving updates and remain disabled. A skill removed
-from that list becomes an ordinary installed skill with its files and enabled
-state preserved.
+OpenSeek ships its built-in skills (`moonbitlang/typst`,
+`moonbitlang/office-cli`, and `moonbit-community/proton`) as checked-in
+documentation assets under `share/skills/`. Desktop syncs its bundled
+`seekmoon/share/` seed to `~/.openseek/share/` synchronously on startup (and
+the native CLI installer copies the same tree during `openseek setup`). Both
+the engine and the Skills UI read built-in skills from
+`OPENSEEK_RESOURCES_DIR/skills` or `~/.openseek/share/skills` without runtime
+network downloads.
 
-Startup sync failures appear on the Skills page and preserve any installed
-version. After connectivity returns, refresh the market and install or update
-manually, or let the next startup retry. Automatic and manual installs have the
-same built-in status. First-time availability depends on downloading the docs;
-sessions created earlier keep their original skill listing. Updates replace
-managed files in place, so existing sessions can read newer contents later.
-Use workspace skills for customizations that should survive automatic updates.
-Standalone CLI/TUI processes consume the shared library; the desktop backend
-owns automatic synchronization.
+Built-in skills carry a badge and are always enabled: they cannot be disabled,
+updated through the marketplace, or uninstalled on either Host or Cloud. Their
+directory slugs are reserved in the global library so stale legacy copies under
+`~/.openseek/skills/<slug>` yield automatically to the bundled version for
+newly created sessions and forks (existing saved sessions keep their recorded
+prompt paths). Use workspace skills under `.openseek/skills/` for project
+customizations that override a built-in skill.
 
 The panel also lists what is already in the library. Hand-written
 `<name>/SKILL.md` skills are shown and can be enabled or disabled. Installs

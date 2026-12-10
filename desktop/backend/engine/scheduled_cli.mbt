@@ -147,6 +147,7 @@ async fn Schedules::run_cli(
     self.manager.runtime_dir,
     host_mcp?=self.manager.mcp.server,
     global_skills_dir?=self.manager.global_skills_dir(),
+    bundled_resources=self.manager.bundled_resources,
     source=self.manager.moonbit,
   )
   let args = ["run", "--session=\{run.session}", "--dir=.", "--approval=never"]

@@ -13,7 +13,7 @@ import {
   "openseek_desktop/backend/internal/language",
   "openseek_desktop/backend/internal/search",
   "moonbitlang/openseek/installation",
-  "moonbitlang/openseek/skill_library",
+  "moonbitlang/openseek/resources" @bundled_resources,
   "openseek_desktop/protocol",
   "openseek_desktop/backend/internal/skills",
   "openseek_desktop/backend/internal/files",

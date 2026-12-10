@@ -627,7 +627,14 @@ pub fn approve_run(
 /// message rather than a bare exit code when one is available.
 async fn engine_stdout(manager : EngineManager, args : Array[String]) -> String {
   let engine = manager.engine
-  let result = @processx.collect_output_no_stdin(engine, args) catch {
+  let env = @sys.get_env_vars()
+  manager.bundled_resources.apply_to_env(env)
+  let result = @processx.collect_output_no_stdin(
+    engine,
+    args,
+    extra_env=env,
+    inherit_env=false,
+  ) catch {
     error => raise EngineError("failed to run engine: \{error}")
   }
   let code = result.exit_code

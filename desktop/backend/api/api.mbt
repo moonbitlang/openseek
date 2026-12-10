@@ -84,6 +84,7 @@ fn new_api_state(
   on_finished? : (@protocol.FinishedPayload) -> Unit,
   workspaces? : @workspaces.Registry,
   global_skills_dir? : @pathx.Path,
+  bundled_resources~ : @bundled_resources.Resources = @bundled_resources.default,
 ) -> ApiState {
   let auth_store = match auth {
     Some(store) => store
@@ -94,6 +95,7 @@ fn new_api_state(
     runtime_dir?,
     host_mcp?,
     global_skills_dir?,
+    bundled_resources~,
     workspaces?,
     moonbit=resources.moonbit,
     skills_dir?=resources.skills,
@@ -117,6 +119,7 @@ fn new_api_state(
       app_version~,
       resources~,
       global_skills_dir?,
+      bundled_resources~,
     ),
     hub: Hub(),
     auth: auth_store,

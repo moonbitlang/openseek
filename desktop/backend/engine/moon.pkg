@@ -29,6 +29,7 @@ import {
   "openseek_desktop/backend/internal/search",
   "openseek_desktop/backend/internal/session_record",
   "openseek_desktop/backend/internal/session_store",
+  "moonbitlang/openseek/resources" @bundled_resources,
   "moonbitlang/openseek/skill_library",
   "openseek_desktop/backend/internal/subrun",
   "openseek_desktop/backend/internal/workflow",

@@ -376,8 +376,7 @@ fn installed_controls(
   })
   let enablement_locked = state.pending_enabled(library, item.id) ||
     pending.map_or(false, action => action.blocks_enablement())
-  let locked = item.builtin && library.locks_builtins()
-  let toggle = if locked {
+  let toggle = if item.builtin {
     @html.nothing
   } else {
     @ui.switch_control(
@@ -388,13 +387,7 @@ fn installed_controls(
       on_click=emit(ToggleEnabled(item.id)),
     )
   }
-  let menu = if identity is Some(_) &&
-    !locked &&
-    (
-      !item.builtin ||
-      state.update_candidate(library, item) is Some(_) ||
-      pending is Some(_)
-    ) {
+  let menu = if identity is Some(_) && !item.builtin {
     if pending is Some(action) {
       @rui.button(
         variant=Ghost,
@@ -438,8 +431,7 @@ fn installed_status(
       ui(locale, action.label()),
     )
   }
-  guard !(item.builtin && library.locks_builtins()) &&
-    state.update_candidate(library, item) is Some(_) else {
+  guard !item.builtin && state.update_candidate(library, item) is Some(_) else {
     return @html.nothing
   }
   @html.span(class="skill-update-badge", [

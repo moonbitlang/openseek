@@ -15,7 +15,21 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
     for (const path of ["artifact/init.mbtx", "artifact/write.mbtx", "artifact/rabbita/moon.mod", "artifact/rabbita/moon.pkg", "artifact/rabbita/main.mbt", "artifact/rabbita/model.mbt", "artifact/rabbita/model_wbtest.mbt", "artifact/rabbita/bridge.mbt", "artifact/rabbita/index.html"]) {
       assert.deepEqual(await readFile(join(staged, path)), await readFile(join(source, path)));
     }
-    for (const path of ["doc/moonbit/index.md", "doc/moonbit.commit", "workflow/read.mbtx", "workflow/review.mbtx", "artifact/build.mbtx"]) {
+    for (const path of [
+      "doc/moonbit/index.md",
+      "doc/moonbit.commit",
+      "workflow/read.mbtx",
+      "workflow/review.mbtx",
+      "artifact/build.mbtx",
+      "skills/moonbitlang-typst/SKILL.md",
+      "skills/moonbitlang-typst/.mooncakes.json",
+      "skills/moonbitlang-office-cli/SKILL.md",
+      "skills/moonbitlang-office-cli/references/office-pdf.md",
+      "skills/moonbitlang-office-cli/references/office-pptx.md",
+      "skills/moonbitlang-office-cli/.mooncakes.json",
+      "skills/moonbit-community-proton/SKILL.md",
+      "skills/moonbit-community-proton/.mooncakes.json",
+    ]) {
       assert.deepEqual(await readFile(join(staged, path)), await readFile(join(source, path)));
     }
     assert.equal(hash, await stageResources(staged, join(temp, "copy")));
@@ -23,7 +37,28 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
     const docsHash = await stageResources(staged, join(temp, "updated-docs"));
     assert.notEqual(docsHash, hash);
     await writeFile(join(staged, "workflow/read.mbtx"), "updated workflow");
-    assert.notEqual(await stageResources(staged, join(temp, "updated-workflow")), docsHash);
+    const workflowHash = await stageResources(staged, join(temp, "updated-workflow"));
+    assert.notEqual(workflowHash, docsHash);
+    await writeFile(join(staged, "skills/moonbitlang-typst/SKILL.md"), "updated typst skill");
+    assert.notEqual(await stageResources(staged, join(temp, "updated-skill")), workflowHash);
+
+    await writeFile(join(staged, "skills/moonbitlang-typst/mcp.json"), "{}");
+    await assert.rejects(stageResources(staged, join(temp, "extra-mcp")), /Unexpected file/);
+    await rm(join(staged, "skills/moonbitlang-typst/mcp.json"));
+
+    const originalSidecar = await readFile(join(staged, "skills/moonbitlang-typst/.mooncakes.json"));
+    await writeFile(join(staged, "skills/moonbitlang-typst/.mooncakes.json"), "{broken");
+    await assert.rejects(stageResources(staged, join(temp, "bad-sidecar")), /Invalid JSON/);
+    await writeFile(
+      join(staged, "skills/moonbitlang-typst/.mooncakes.json"),
+      JSON.stringify({ kind: "standalone", module: "other/typst", version: "0.1.11" }),
+    );
+    await assert.rejects(stageResources(staged, join(temp, "wrong-sidecar")), /Unexpected metadata/);
+    await writeFile(join(staged, "skills/moonbitlang-typst/.mooncakes.json"), originalSidecar);
+
+    await rm(join(staged, "skills/moonbitlang-office-cli/references/office-pdf.md"));
+    await assert.rejects(stageResources(staged, join(temp, "missing-ref")), { code: "ENOENT" });
+
     await rm(join(staged, "doc/moonbit/index.md"));
     await assert.rejects(stageResources(staged, join(temp, "incomplete")), { code: "ENOENT" });
   } finally {

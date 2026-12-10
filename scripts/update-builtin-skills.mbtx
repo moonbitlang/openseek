@@ -1,0 +1,49 @@
+---
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/shell",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+let builtin_skills : Array[(String, String, String)] = [
+  ("moonbitlang-typst", "moonbitlang/typst", "0.1.11"),
+  ("moonbitlang-office-cli", "moonbitlang/office-cli", "0.3.4"),
+  ("moonbit-community-proton", "moonbit-community/proton", "0.1.0"),
+]
+
+///|
+fn main {
+  guard @fs.exists("desktop/package/build.mjs") && @fs.exists("share/workflow") else {
+    fail("Run this command from the OpenSeek repository root")
+  }
+  let temp = @fs.tmpdir(prefix="openseek-builtin-skills-")
+  defer @fs.rmdir(temp, recursive=true)
+  let staged_root = "\{temp}/skills"
+  @fs.mkdir(staged_root, recursive=true)
+  for entry in builtin_skills {
+    let (slug, module_name, version) = entry
+    let reference = "\{module_name}@\{version}"
+    let staged = "\{staged_root}/\{slug}"
+    println("Downloading \{reference} -> share/skills/\{slug}")
+    @shell.Cmd("moonx", [
+      "moonbit-community/skills@0.2.0", "download", reference, "--extract", staged,
+    ]).run()
+    guard @fs.exists("\{staged}/SKILL.md") else {
+      fail("Downloaded skill \{reference} is missing SKILL.md")
+    }
+    let sidecar : Json = {
+      "kind": "standalone",
+      "module": module_name,
+      "version": version,
+    }
+    @fs.write_file("\{staged}/.mooncakes.json", "\{sidecar.stringify()}\n")
+  }
+  if @fs.exists("share/skills") {
+    @fs.rmdir("share/skills", recursive=true)
+  }
+  @shell.Cmd("cp", ["-R", staged_root, "share/skills"]).run()
+  println("Updated share/skills; review the diff before committing.")
+}

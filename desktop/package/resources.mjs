@@ -4,6 +4,95 @@ import { join } from "node:path";
 
 export const ShareHashFile = ".hash";
 
+const ExpectedBuiltinSkills = {
+  "moonbitlang-typst": {
+    module: "moonbitlang/typst",
+    version: "0.1.11",
+    files: ["SKILL.md", ".mooncakes.json"],
+  },
+  "moonbitlang-office-cli": {
+    module: "moonbitlang/office-cli",
+    version: "0.3.4",
+    files: [
+      "SKILL.md",
+      "references/office-pdf.md",
+      "references/office-pptx.md",
+      ".mooncakes.json",
+    ],
+  },
+  "moonbit-community-proton": {
+    module: "moonbit-community/proton",
+    version: "0.1.0",
+    files: ["SKILL.md", ".mooncakes.json"],
+  },
+};
+
+async function collectRegularFiles(directory, prefix = "") {
+  const entries = await readdir(directory, { withFileTypes: true });
+  entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const files = [];
+  for (const entry of entries) {
+    const name = `${prefix}${entry.name}`;
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "_build") continue;
+      files.push(...await collectRegularFiles(path, `${name}/`));
+    } else if (entry.isFile()) {
+      files.push(name);
+    } else {
+      throw new Error(`Bundled built-in skills must be regular files or directories: skills/${name}`);
+    }
+  }
+  return files;
+}
+
+async function validateBuiltinSkills(source) {
+  const skillsRoot = join(source, "skills");
+  const rootStat = await stat(skillsRoot);
+  if (!rootStat.isDirectory()) {
+    throw new Error(`Bundled built-in skills path is not a directory: ${skillsRoot}`);
+  }
+  const actualFiles = await collectRegularFiles(skillsRoot);
+  const expectedFiles = [];
+  for (const [slug, spec] of Object.entries(ExpectedBuiltinSkills)) {
+    for (const rel of spec.files) {
+      expectedFiles.push(`${slug}/${rel}`);
+    }
+  }
+  expectedFiles.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  for (const file of expectedFiles) {
+    const fullPath = join(skillsRoot, file);
+    const info = await stat(fullPath);
+    if (!info.isFile()) {
+      throw new Error(`Bundled built-in skill entry is not a regular file: skills/${file}`);
+    }
+  }
+  const expectedSet = new Set(expectedFiles);
+  for (const file of actualFiles) {
+    if (!expectedSet.has(file)) {
+      throw new Error(`Unexpected file under bundled built-in skills: skills/${file}`);
+    }
+  }
+  for (const [slug, spec] of Object.entries(ExpectedBuiltinSkills)) {
+    const sidecarPath = join(skillsRoot, slug, ".mooncakes.json");
+    let parsed;
+    try {
+      parsed = JSON.parse(await readFile(sidecarPath, "utf8"));
+    } catch (error) {
+      throw new Error(`Invalid JSON in skills/${slug}/.mooncakes.json: ${error.message}`);
+    }
+    if (
+      parsed?.kind !== "standalone" ||
+      parsed?.module !== spec.module ||
+      parsed?.version !== spec.version
+    ) {
+      throw new Error(
+        `Unexpected metadata in skills/${slug}/.mooncakes.json: expected standalone ${spec.module}@${spec.version}`,
+      );
+    }
+  }
+}
+
 // Validate and copy the installation resource tree. The returned content hash
 // identifies the copied snapshot independently of the MoonBit toolchain.
 //
@@ -14,6 +103,7 @@ export async function stageResources(source, destination) {
   for (const entry of ["doc/moonbit/index.md", "doc/moonbit/language", "doc/moonbit/toolchain", "workflow"]) {
     await stat(join(source, entry));
   }
+  await validateBuiltinSkills(source);
   const hash = createHash("sha256");
   async function visit(directory, prefix = "") {
     const entries = await readdir(directory, { withFileTypes: true });

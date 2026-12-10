@@ -13,6 +13,7 @@ on:
       - "indexeddb/**"
       - "protocol/**"
       - "share/artifact/**"
+      - "share/skills/**"
       - "agent_tool/edit_diff/**"
       - "agent_tool/mbtx/html/**"
       - "jsonrpc/**"

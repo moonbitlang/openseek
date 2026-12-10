@@ -761,34 +761,27 @@ these are ordinary command replies, with no transport-level wrapper.
 | method | params | result |
 |---|---|---|
 | `skills.catalog` | `{}` | `{skills: […]}` — the registry's installable skills |
-| `skills.installed` | `{}` | `{skills: […], builtin_errors: [{registry: {module_name}, message}]}` — the global library and current startup sync failures |
+| `skills.installed` | `{}` | `{skills: […], builtin_errors: []}` — bundled read-only built-ins merged with the user global library (`builtin_errors` is retained as an empty array for wire compatibility) |
 | `skills.content` | `{module_name, version}` | `{content}` — the published SKILL.md |
 | `skills.installed_content` | `{id}` | `{content}` — the installed SKILL.md |
 | `skills.install` | `{module_name, version}` | `{installed}` |
 | `skills.uninstall` | `{id}` | `{removed}` |
-| `skills.set_enabled` | `{id, enabled: boolean}` | `{ok: true}` — move an installed entry into or out of `skills/.disabled/` |
+| `skills.set_enabled` | `{id, enabled: boolean}` | `{ok: true}` — move a user-installed entry into or out of `skills/.disabled/` |
 
 `module_name` is the standalone skill's `owner/name` in the registry. Installed
 entries with a standalone installation record include `registry: {module_name}`;
 other entries omit `registry`. Every installed entry includes a required
-`enabled: boolean`, derived from its location. Both enabled and disabled entries
-are listed and can be previewed; hand-written entries can also be toggled.
-Every installed entry also includes a required `builtin: boolean`, derived from
-its standard directory, registry identity, and the current host built-in list.
-Built-in entries can be toggled and updated; `skills.uninstall` returns an error
-directing the user to disable them instead. The installed-library success reply
-includes a required `builtin_errors` array (empty on success), whose entries pair
-a registry identity with a startup-sync failure message. These failures coexist
-with installed entries, including an empty library, and clear when the
-corresponding manual installation or update commits.
-
-Each desktop backend checks the built-in list once at startup in a background
-task. It installs missing entries and updates entries whose source differs from
-the catalog. Existing enablement and installation transactions are preserved;
-if a manual install changes the local source during an automatic download, the
-automatic commit is skipped. A failed sync leaves existing installations usable
-and retries at the next startup; users can refresh the market and install or
-update manually while the app remains open.
+`enabled: boolean` and `builtin: boolean`. Built-in entries are served from the
+host's bundled `share/skills/` tree (`OPENSEEK_RESOURCES_DIR/skills` →
+`~/.openseek/share/skills`), are always enabled (`enabled: true, builtin: true`),
+and take precedence over any same-`id` directory in the user library.
+`skills.set_enabled`, `skills.install`, and `skills.uninstall` refuse mutations
+targeting built-in skills; clients hide toggle, update, and uninstall controls
+for built-in entries across both Host and Cloud (protected by bumping
+`HostProtocolRevision` to `25`). User-installed and hand-written entries remain
+toggleable and previewable in both enabled and disabled states. The
+installed-library reply retains the required `builtin_errors` array as `[]` for
+wire compatibility.
 
 The Installed update action reuses `skills.install` with the catalog's module,
 package, and displayed version. The trusted registry guarantees that published
@@ -805,7 +798,7 @@ Notification:
 
 | method | params |
 |---|---|
-| `skills.changed` | `{}` — broadcast after a library mutation commits or built-in sync failures change; every client re-reads `skills.installed`, including clients that did not make the request |
+| `skills.changed` | `{}` — broadcast after a library mutation commits; every client re-reads `skills.installed`, including clients that did not make the request |
 
 ### auth.* — account and independent remote access
 

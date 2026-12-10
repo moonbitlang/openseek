@@ -21,9 +21,6 @@ pub async fn ApiState::start_services(
       self.deliver_actions_notice(notice)
     })
   })
-  group.spawn_bg(allow_failure=true, () => {
-    self.host.sync_builtin_skills(() => self.publish(SkillsChanged))
-  })
   group.spawn_bg(() => self.run_session_messages())
   group.spawn_bg(() => self.run_user_questions())
   group.spawn_bg(allow_failure=true, () => {

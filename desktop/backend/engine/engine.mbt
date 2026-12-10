@@ -731,6 +731,7 @@ struct EngineManager {
   runtime_dir : @pathx.Path?
   skills_dir : @pathx.Path?
   global_skills_dir : @pathx.Path?
+  bundled_resources : @bundled_resources.Resources
   workspaces : @workspaces.Registry
   // Active MoonBit 365 account session for the hosted DeepSeek proxy provider,
   // supplied by the host's AuthStore.
@@ -1088,6 +1089,7 @@ fn new_engine_manager(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   global_skills_dir? : @pathx.Path,
+  bundled_resources~ : @bundled_resources.Resources = @bundled_resources.default,
   workspaces~ : @workspaces.Registry = Registry(),
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
   account_session~ : () -> ProxyAccount? = () => None,
@@ -1097,6 +1099,7 @@ fn new_engine_manager(
     runtime_dir,
     skills_dir,
     global_skills_dir,
+    bundled_resources,
     workspaces,
     account_session,
     moonbit,
@@ -1120,6 +1123,7 @@ pub fn new_engine_actor(
   host_mcp? : @mcp.Server,
   skills_dir? : @pathx.Path,
   global_skills_dir? : @pathx.Path,
+  bundled_resources~ : @bundled_resources.Resources = @bundled_resources.default,
   workspaces? : @workspaces.Registry,
   moonbit~ : @moonbit.ToolchainSource = DesktopBundle,
   account_session~ : () -> ProxyAccount? = () => None,
@@ -1132,6 +1136,7 @@ pub fn new_engine_actor(
       host_mcp?,
       skills_dir?,
       global_skills_dir?,
+      bundled_resources~,
       workspaces~,
       moonbit~,
       account_session~,
@@ -1466,6 +1471,7 @@ async fn engine_process_env(
   runtime_dir : @pathx.Path?,
   host_mcp? : @mcp.Server,
   global_skills_dir? : String,
+  bundled_resources~ : @bundled_resources.Resources = @bundled_resources.default,
   source~ : @moonbit.ToolchainSource = DesktopBundle,
 ) -> Map[String, String] {
   // Build a complete environment and pass it with `inherit_env=false`.
@@ -1516,6 +1522,7 @@ async fn engine_process_env(
   } else {
     env.remove("OPENSEEK_GLOBAL_SKILLS_DIR")
   }
+  bundled_resources.apply_to_env(env)
   // The official endpoint leaves `api_url` unset; an `OPENSEEK_API_URL`
   // exported in the parent shell must not leak through and redirect the
   // official key at a stale custom URL.
@@ -1637,6 +1644,7 @@ async fn start_serve_engine(
     manager.runtime_dir,
     host_mcp?=manager.mcp.server,
     global_skills_dir?=manager.global_skills_dir(),
+    bundled_resources=manager.bundled_resources,
     source=manager.moonbit,
   )
   let program = config.engine

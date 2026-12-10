@@ -20,7 +20,7 @@ pub async fn first_free_child_ordinal(@store.SessionStore, String) -> Int32
 
 pub async fn generated_session_id() -> @agent_session.SessionId
 
-pub async fn load_or_new_session(@store.SessionStore, @agent_session.SessionId, @argparse.Matches, @deepseek.Model, workspace_root? : String) -> @agent_session.Session
+pub async fn load_or_new_session(@store.SessionStore, @agent_session.SessionId, @argparse.Matches, @deepseek.Model, workspace_root? : String, resources? : @resources.Resources) -> @agent_session.Session
 
 pub async fn new_scratch_lab(String) -> String
 
@@ -40,7 +40,7 @@ pub fn session_agent_settings(@argparse.Matches, @store.SessionModel?) -> (@deep
 
 pub fn session_root(@argparse.Matches, workspace_root? : String) -> String raise
 
-pub async fn skill_library(@argparse.Matches, workspace_root~ : String) -> Array[@agent_skill.Skill]
+pub async fn skill_library(@argparse.Matches, workspace_root~ : String, resources? : @resources.Resources) -> Array[@agent_skill.Skill]
 
 pub fn workflow_launch(String) -> (String, Array[String])
 

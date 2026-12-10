@@ -19,7 +19,7 @@ fn installed_menu_input(
     library: input.library.key(),
     locale,
     item,
-    update: if item.builtin && input.library.locks_builtins() {
+    update: if item.builtin {
       None
     } else {
       state.update_candidate(input.library, item)

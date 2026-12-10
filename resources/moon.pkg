@@ -8,6 +8,7 @@ import {
 
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/path",
 } for "test"
 
 supported_targets = "+native+wasm"

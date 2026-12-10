@@ -49,35 +49,63 @@ async test "format_skills_summary renders workspace, global, built-in, and disab
   defer @fs.remove(root, recursive=true)
   let ws = "\{root}/ws"
   let lib = "\{root}/global"
+  let share = "\{root}/share"
   @fs.mkdir("\{ws}/.openseek/skills/deploy", recursive=true)
   @fs.write_text(
     "\{ws}/.openseek/skills/deploy/SKILL.md",
     "---\nname: deploy\ndescription: Release workflow.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
-  @fs.mkdir("\{lib}/moonbitlang-typst", recursive=true)
+  @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
   @fs.write_text(
-    "\{lib}/moonbitlang-typst/SKILL.md",
+    "\{share}/skills/moonbitlang-typst/SKILL.md",
     "---\nname: typst\ndescription: Typeset PDFs.\n---\nbody",
     create_mode=CreateOrTruncate,
   )
   @fs.write_text(
-    "\{lib}/moonbitlang-typst/.mooncakes.json",
-    "{\"kind\":\"standalone\",\"module\":\"moonbitlang/typst\",\"version\":\"1.0.0\"}",
+    "\{share}/skills/moonbitlang-typst/.mooncakes.json",
+    "{\"kind\":\"standalone\",\"module\":\"moonbitlang/typst\",\"version\":\"0.1.11\"}",
     create_mode=CreateOrTruncate,
   )
-  @skill_library.SkillLibrary(lib).set_enabled(
-    "moonbitlang-typst",
-    enabled=false,
+  // Stale global copy at reserved slug yields to bundled built-in.
+  @fs.mkdir("\{lib}/moonbitlang-typst", recursive=true)
+  @fs.write_text(
+    "\{lib}/moonbitlang-typst/SKILL.md",
+    "---\nname: typst\ndescription: Stale copy.\n---\nold",
+    create_mode=CreateOrTruncate,
   )
-  let summary = format_skills_summary(cwd=ws, library_dir=lib)
+  @fs.mkdir("\{lib}/acme-notes", recursive=true)
+  @fs.write_text(
+    "\{lib}/acme-notes/SKILL.md",
+    "---\nname: notes\ndescription: Local notes.\n---\nbody",
+    create_mode=CreateOrTruncate,
+  )
+  @skill_library.SkillLibrary(root=lib).set_enabled("acme-notes", enabled=false)
+  let summary = format_skills_summary(
+    cwd=ws,
+    library_dir=lib,
+    resources=Bundled(share),
+  )
   inspect(
     summary.replace_all(old=root, new="<root>"),
     content=(
       #|Workspace skills (<root>/ws/.openseek/skills):
       #|  - deploy — Release workflow.
       #|Global skills (<root>/global):
-      #|  - typst [built-in, disabled] — Typeset PDFs.
+      #|  - notes [disabled] — Local notes.
+      #|  - typst [built-in] — Typeset PDFs.
+    ),
+  )
+  // Built-ins still render under the same section when library_dir is absent.
+  let readonly_summary = format_skills_summary(
+    cwd="\{root}/empty-ws",
+    resources=Bundled(share),
+  )
+  inspect(
+    readonly_summary,
+    content=(
+      #|Global skills:
+      #|  - typst [built-in] — Typeset PDFs.
     ),
   )
 }
@@ -97,7 +125,11 @@ async test "format_skills_summary preserves workspace skills when global library
   // A directory at `.lock/lock` makes locking the global library fail,
   // exercising the same fallback as a read-only global directory.
   @fs.mkdir("\{broken_global}/.lock/lock", recursive=true)
-  let summary = format_skills_summary(cwd=ws, library_dir=broken_global)
+  let summary = format_skills_summary(
+    cwd=ws,
+    library_dir=broken_global,
+    resources=Disabled,
+  )
   let normalized = summary.replace_all(old=root, new="<root>")
   assert_true(
     normalized.has_prefix(

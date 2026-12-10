@@ -87,9 +87,73 @@ pub async fn Resources::directory(self : Resources) -> String? {
 }
 
 ///|
-/// List non-hidden, non-`_build` subdirectories under `self` as relative
-/// forward-slash paths in lexical pre-order. Returns an empty array when
-/// bundled resources are disabled or absent.
+fn env_key_matches(name : String, target : String) -> Bool {
+  if @async.platform is Windows {
+    name.to_upper() == target.to_upper()
+  } else {
+    name == target
+  }
+}
+
+///|
+fn set_resources_env(env : Map[String, String], value : String) -> Unit {
+  let duplicates = [
+    for name in env.keys() if env_key_matches(name, ResourcesDirEnv) => name
+  ]
+  for name in duplicates {
+    env.remove(name)
+  }
+  env[ResourcesDirEnv] = value
+}
+
+///|
+fn normalize_resources_path(raw : String) -> String {
+  let trimmed = raw.trim().to_owned()
+  if trimmed.is_empty() {
+    return ""
+  }
+  (@path.Path(trimmed).resolve() catch { _ => @path.Path(trimmed).normalize() }).to_string()
+}
+
+///|
+/// Apply this resource lookup policy to a child process environment block so a
+/// child spawned in another working directory resolves the same resource tree:
+/// - `Disabled`: sets `OPENSEEK_RESOURCES_DIR=""`.
+/// - `Bundled(path)`: sets `OPENSEEK_RESOURCES_DIR` to the resolved absolute path.
+/// - `Default`: normalizes any existing non-empty relative `OPENSEEK_RESOURCES_DIR`
+///   to an absolute path while preserving blank (disabled) and unset values.
+pub fn Resources::apply_to_env(
+  self : Resources,
+  env : Map[String, String],
+) -> Unit {
+  match self {
+    Disabled => set_resources_env(env, "")
+    Bundled(dir) => set_resources_env(env, normalize_resources_path(dir))
+    Default =>
+      for name, raw in env {
+        if env_key_matches(name, ResourcesDirEnv) {
+          set_resources_env(env, normalize_resources_path(raw))
+          break
+        }
+      }
+  }
+}
+
+///|
+/// Locate the bundled skills directory (`<resources>/skills`) for `self`.
+///
+/// A missing resources root or missing `skills` subdirectory returns `None`.
+/// A non-directory `skills` entry or other filesystem failure propagates.
+pub async fn Resources::skills_dir(self : Resources) -> String? {
+  guard self.directory() is Some(root) else { return None }
+  let skills = @path.Path(root).join(Path("skills")).normalize().to_string()
+  resolve_existing_directory(skills)
+}
+
+///|
+/// List non-hidden, non-`_build`, non-top-level-`skills` subdirectories under
+/// `self` as relative forward-slash paths in lexical pre-order. Returns an
+/// empty array when bundled resources are disabled or absent.
 pub async fn Resources::list(self : Resources) -> Array[String] {
   guard self.directory() is Some(root) else { return [] }
   let result : Array[String] = []
@@ -98,6 +162,7 @@ pub async fn Resources::list(self : Resources) -> Array[String] {
     for name in @fs.readdir(directory) {
       if !name.has_prefix(".") &&
         name != "_build" &&
+        !(prefix.is_empty() && name == "skills") &&
         @fs.kind("\{directory}/\{name}", follow_symlink=false) is Directory {
         children.push(name)
       }

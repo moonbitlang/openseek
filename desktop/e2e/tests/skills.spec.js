@@ -32,8 +32,14 @@ class SkillsHarness extends DesktopBrowserHarness {
         ? { error: this.catalogError }
         : { skills: this.catalogSkills };
       case 'skills.content':
-      case 'skills.installed_content':
         return { kind: 'content', content: '# Wayfinder\n\nPlan uncertain work.', absolute: '', sig: '' };
+      case 'skills.installed_content':
+        return {
+          kind: 'content',
+          content: '# Wayfinder\n\nPlan uncertain work.\n\nInstalled body preview.',
+          absolute: '',
+          sig: '',
+        };
       case 'skills.install': {
         const previous = this.installedSkills.find(skill => skill.id === installed.id);
         const updated = {
@@ -211,32 +217,21 @@ test('enablement remains independent while updating an initially enabled skill',
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
 });
 
-test('failed builtin startup stays visible with an empty library and recovers through catalog refresh and manual install', async ({ page }) => {
-  const app = new SkillsHarness(page);
-  app.builtin = true;
-  app.builtinSkillErrors = [{
-    registry: installed.registry,
-    message: 'Startup sync failed: registry offline. Refresh the catalog and install manually.',
-  }];
-  app.catalogError = 'Catalog unavailable while offline';
-  await app.install();
-  await app.goto();
-  await app.openSkills();
-  const skillsPage = page.locator('.skills-page');
-  await expect(skillsPage).toContainText('Catalog unavailable while offline');
-  app.catalogError = null;
-  await page.getByRole('button', { name: 'Refresh catalog', exact: true }).click();
-  await expect(skillsPage).not.toContainText('Catalog unavailable while offline');
-  await page.locator('.skill-summary').click();
-  await expect(page.locator('.skill-detail-page .skills-notice')).toContainText('Yoorkin/wayfinder: Startup sync failed');
-
-  // The host invalidation refreshes both the library and startup errors,
-  // independently of when the original install reply reaches this client.
-  const release = app.holdReplyAfterCommit('skills.install');
-  await details(page).getByRole('button', { name: 'Install', exact: true }).click();
-  await expect(page.locator('.skill-detail-page .skills-notice')).toHaveCount(0);
-  release();
-  await expect(details(page).getByRole('switch')).toBeEnabled();
+test('bundled Host built-ins preview normally and lock enablement, update, and uninstall controls', async ({ page }) => {
+  const app = new SkillsHarness(page, true);
+  app.installedSkills = [{ ...structuredClone(installed), builtin: true, enabled: true }];
+  app.catalogSkills = [{ ...structuredClone(market), version: '0.2.0' }];
+  await app.openDetails('Installed');
+  const detail = page.locator('.skill-detail-page');
+  await expect(detail).toContainText('Built-in');
+  await expect(detail).toContainText('Installed body preview.');
+  expect(app.requests.filter(r => r.method === 'skills.installed_content').map(r => r.params))
+    .toEqual([{ id: installed.id }]);
+  expect(app.requests.filter(r => r.method === 'skills.content')).toHaveLength(0);
+  await expect(details(page).getByRole('switch')).toHaveCount(0);
+  await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toHaveCount(0);
+  await expect(detail.locator('.skill-update-badge')).toHaveCount(0);
   await details(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(page.locator('.skills-notice')).toHaveCount(0);
+  await expect(library(page).getByRole('switch')).toHaveCount(0);
+  await expect(library(page).locator('.skill-update-badge')).toHaveCount(0);
 });
