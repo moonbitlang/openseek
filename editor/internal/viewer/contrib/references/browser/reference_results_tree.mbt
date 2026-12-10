@@ -911,7 +911,8 @@ fn ReferenceResultsTree::contains_reference(
   reference : @references.ReferenceItem,
 ) -> Bool {
   self.model is Some(model) &&
-  model.references.get(reference.flat_index) == Some(reference)
+  model.references.get(reference.flat_index) is Some(existing) &&
+  existing == reference
 }
 
 ///|
@@ -928,7 +929,7 @@ fn ReferenceResultsTree::reference_is_visible(
   reference : @references.ReferenceItem,
 ) -> Bool {
   self.model is Some(model) &&
-  (reference.is_test != Some(true) || self.tests_expanded) &&
+  (!(reference.is_test is Some(true)) || self.tests_expanded) &&
   (
     (model.groups is [only] && !only.is_test) ||
     self.expanded_groups[reference.group_index]

@@ -446,7 +446,8 @@ fn ReferencesController::group_is_current(
 ) -> Bool {
   self.session_is_current(generation) &&
   self.model is Some(model) &&
-  model.groups.get(group.group_index) == Some(group)
+  model.groups.get(group.group_index) is Some(existing) &&
+  existing == group
 }
 
 ///|
@@ -868,7 +869,8 @@ fn ReferencesController::item_is_current(
   item : @references.ReferenceItem,
 ) -> Bool {
   self.model is Some(model) &&
-  model.references.get(item.flat_index) == Some(item)
+  model.references.get(item.flat_index) is Some(existing) &&
+  existing == item
 }
 
 ///|
