@@ -748,15 +748,15 @@ async test "host chooses durable placement from workspace state" {
   // the tmpdir's physical spelling (`/tmp` is a symlink on macOS).
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-config-workspace-"))
   defer @fs.remove(dir, recursive=true)
-  let home = dir + "/home"
-  let global_root = home + "/.openseek"
-  let workspace = dir + "/workspace"
+  let home = "\{dir}/home"
+  let global_root = "\{home}/.openseek"
+  let workspace = "\{dir}/workspace"
   let workspace_resource = @pathx.Path(workspace).resolve().resource_path()
   let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
-  @fsx.ensure_dir(Path(workspace + "/.openseek/sessions/s-workspace"))
+  @fsx.ensure_dir(Path("\{workspace}/.openseek/sessions/s-workspace"))
   @fs.write_text(
-    global_root + "/workspaces.json",
+    "\{global_root}/workspaces.json",
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
@@ -776,7 +776,7 @@ async test "host chooses durable placement from workspace state" {
   })
   assert_eq(
     config.session_root.map(root => root.to_string()),
-    Some(workspace + "/.openseek"),
+    Some("\{workspace}/.openseek"),
   )
   assert_eq(config.cwd.map(cwd => cwd.to_string()), Some(workspace))
   // A hint-less session that no attached workspace claims has nowhere to run.
@@ -819,7 +819,7 @@ async test "host chooses durable placement from workspace state" {
   })
   assert_eq(
     attached.session_root.map(root => root.to_string()),
-    Some(workspace + "/.openseek"),
+    Some("\{workspace}/.openseek"),
   )
   assert_eq(attached.cwd.map(cwd => cwd.to_string()), Some(workspace))
 }

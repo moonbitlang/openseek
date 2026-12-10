@@ -38,7 +38,7 @@ async test "prediction loads offline by exact transcript version and follows arc
   }
   assert_true(record.outcome is Completed(text=Some("commit"), ..))
   assert_true(load_prediction(root, "cached", 3) is None)
-  @fs.mkdir(dir + "/archived")
-  @fs.rename(dir + "/sessions", dir + "/archived/sessions")
+  @fs.mkdir("\{dir}/archived")
+  @fs.rename("\{dir}/sessions", "\{dir}/archived/sessions")
   assert_eq(load_prediction(root.join("archived"), "cached", 2), Some(record))
 }

@@ -286,9 +286,7 @@ fn ServeEngine::settle_turn_commands(
   reason : String,
 ) -> Unit {
   let survivors : Array[EngineCommand] = []
-  for ;; {
-    let next = self.commands.try_get() catch { _ => break }
-    guard next is Some(queued) else { break }
+  while (self.commands.try_get() catch { _ => None }) is Some(queued) {
     if ends_with_turn(queued.command) {
       queued.settle(Some(EngineError(reason)))
       self.drop_unwritten_message(queued.command)
@@ -312,9 +310,7 @@ fn ServeEngine::settle_turn_commands(
 /// reach stdin, whatever it was addressed to. Synchronous, so it is safe on a
 /// cancellation path, and idempotent, because a drained queue is empty.
 fn ServeEngine::settle_queued(self : ServeEngine, reason : String) -> Unit {
-  for ;; {
-    let next = self.commands.try_get() catch { _ => break }
-    guard next is Some(queued) else { break }
+  while (self.commands.try_get() catch { _ => None }) is Some(queued) {
     queued.settle(Some(EngineError(reason)))
     self.drop_unwritten_message(queued.command)
   }
@@ -1415,9 +1411,9 @@ async fn handle_spawn_command(
 ///|
 fn first_path_entry(path : String?) -> String {
   guard path is Some(path) else { return "" }
-  match [..path.split(@env.path_sep)] {
-    [first, ..] => first.to_owned()
-    [] => ""
+  match path.split_once(@env.path_sep) {
+    Some((first, _)) => first.to_owned()
+    None => path
   }
 }
 
@@ -1573,7 +1569,7 @@ async fn engine_process_args(
   // Attach values so a leading `-` remains part of the value.
   let args = ["serve", "--session=\{config.session}"]
   if config.session_root is Some(root) {
-    args.push("--session-root=\{root.to_string()}")
+    args.push("--session-root=\{root}")
   }
   args.append(
     engine_mcp_args(config?=config.mcp_config, skills_dir?, env~, host_mcp~),
@@ -1586,7 +1582,7 @@ async fn engine_process_args(
         config.system_prompt,
       )
       is Some(path) {
-      args.push("--system-prompt-file=\{path.to_string()}")
+      args.push("--system-prompt-file=\{path}")
     }
   }
   args.append(["--dir", ".", "--approval", config.approval.wire()])
@@ -1809,11 +1805,7 @@ async fn ServeEngine::run(
       self.process.cancel()
       // A wait that errors yields no status; absence stays absent rather
       // than becoming a fabricated exit code downstream.
-      let code : Int32? = try self.process.wait() catch {
-        _ => None
-      } noraise {
-        code => Some(code)
-      }
+      let code : Int32? = Some(self.process.wait()) catch { _ => None }
       if self.pending_failure is None {
         self.pending_failure = Some(
           "the engine's event consumer failed: \{error}",
@@ -1935,8 +1927,7 @@ async fn ServeEngine::consume(
       sink(StreamEvent({ run_id, session: engine.session_key, event, }))
     }
 
-    for ;; {
-      guard reader.text.read_until("\n") is Some(line) else { break }
+    while reader.text.read_until("\n") is Some(line) {
       for json in @jsonl.parse(line) {
         // Every stdout event is a hint that the engine may just have
         // appended to the durable record — the follower's low-latency
@@ -2099,11 +2090,10 @@ async fn ServeEngine::consume(
               // the tail's next poll may be a whole interval away. The grace
               // guarantees one full poll over the final files, so a child
               // that finished is never left showing as running.
-              group.spawn(no_wait=true, allow_failure=true, () => {
+              group.spawn_bg(no_wait=true, allow_failure=true, () => {
                 @async.sleep(@workflow.drain_grace_ms)
                 tail.cancel()
               })
-              |> ignore
             }
           _ => ()
         }
@@ -2138,72 +2128,68 @@ async fn ServeEngine::consume(
           manager.followers.get(engine.session_key) is Some(follower) {
           await_follower_barrier(follower)
         }
-        match wire_event {
-          Some(event) => {
-            // Terminal failures are published as the run's Error/Finished
-            // pair below; forwarding their raw event as well would make the
-            // frontend render the same failure twice. With no run to close
-            // (no id recorded yet) that close cannot happen, so the raw
-            // event is the report.
-            if !host_reports_terminal_error(event) || run_id is None {
-              sink(StreamEvent({ run_id, session: engine.session_key, event, }))
+        guard wire_event is Some(event) else { continue }
+        // Terminal failures are published as the run's Error/Finished
+        // pair below; forwarding their raw event as well would make the
+        // frontend render the same failure twice. With no run to close
+        // (no id recorded yet) that close cannot happen, so the raw
+        // event is the report.
+        if !host_reports_terminal_error(event) || run_id is None {
+          sink(StreamEvent({ run_id, session: engine.session_key, event, }))
+        }
+        match event {
+          // A compaction queued behind an open turn begins only now, so
+          // the engine's own event is what flips the phase; entering
+          // from anything but Idle would clobber a run's state.
+          CompactionStarted(..) =>
+            if engine.phase is Idle(last_run~) {
+              engine.phase = Compacting(last_run~)
             }
-            match event {
-              // A compaction queued behind an open turn begins only now, so
-              // the engine's own event is what flips the phase; entering
-              // from anything but Idle would clobber a run's state.
-              CompactionStarted(..) =>
-                if engine.phase is Idle(last_run~) {
-                  engine.phase = Compacting(last_run~)
-                }
-              // Either way the engine is done writing the record's summary,
-              // so operations gated on compaction (starts, archiving) may
-              // proceed.
-              CompactionFinished(..) | CompactionFailed(..) =>
-                engine.phase = engine.phase.to_idle()
-              _ => ()
-            }
-            // Closing a run is a state transition, not merely a raw event
-            // shape. In particular agent_setup_failed may be followed by
-            // turn_failed when its delayed Terminal append itself fails; once
-            // the first event idled the run, the second is diagnostic only and
-            // must not emit a duplicate Finished for the old run id. The phase
-            // flip (into a queued compaction when one is pending, back between
-            // turns otherwise) and the steer ledger's terminal cut share this
-            // block with the announcement, so no suspension separates them.
-            if engine.phase is Running(..) &&
-              run_id is Some(id) &&
-              close_run_from_stream(sink, id, event) {
-              let next_queue = if !turn_died(event) &&
-                engine.phase is Running(compact_queued=false, ..) &&
-                !engine.queued_runs.is_empty() {
-                Some(engine.queued_runs[0])
-              } else {
-                None
-              }
-              engine.phase = engine.phase.after_run_close()
-              engine.steer_runs.record_terminal(id)
-              // A command still queued for the turn that just ended would be
-              // misread by the engine, so it is answered here rather than
-              // written. What was queued to run AFTER the turn — the
-              // compaction `compact_queued` above just entered, a goal —
-              // stays: dropping it is what strands a conversation. The sink
-              // is a synchronous handoff, so this shares one uninterruptible
-              // block with the close above.
-              engine.settle_turn_commands(
-                "the engine finished its turn before this command was written",
-              )
-              if next_queue is Some(next) &&
-                engine.submit(
-                  @protocol.prompt(next.content, submission_id=next.id),
-                  failure_reason="failed to promote queued prompt",
-                ) {
-                ignore(engine.queued_runs.remove(0))
-                engine.open_run(sink, next.run_id, Some(next.id))
-              }
-            }
+          // Either way the engine is done writing the record's summary,
+          // so operations gated on compaction (starts, archiving) may
+          // proceed.
+          CompactionFinished(..) | CompactionFailed(..) =>
+            engine.phase = engine.phase.to_idle()
+          _ => ()
+        }
+        // Closing a run is a state transition, not merely a raw event
+        // shape. In particular agent_setup_failed may be followed by
+        // turn_failed when its delayed Terminal append itself fails; once
+        // the first event idled the run, the second is diagnostic only and
+        // must not emit a duplicate Finished for the old run id. The phase
+        // flip (into a queued compaction when one is pending, back between
+        // turns otherwise) and the steer ledger's terminal cut share this
+        // block with the announcement, so no suspension separates them.
+        if engine.phase is Running(..) &&
+          run_id is Some(id) &&
+          close_run_from_stream(sink, id, event) {
+          let next_queue = if !turn_died(event) &&
+            engine.phase is Running(compact_queued=false, ..) &&
+            !engine.queued_runs.is_empty() {
+            Some(engine.queued_runs[0])
+          } else {
+            None
           }
-          None => ()
+          engine.phase = engine.phase.after_run_close()
+          engine.steer_runs.record_terminal(id)
+          // A command still queued for the turn that just ended would be
+          // misread by the engine, so it is answered here rather than
+          // written. What was queued to run AFTER the turn — the
+          // compaction `compact_queued` above just entered, a goal —
+          // stays: dropping it is what strands a conversation. The sink
+          // is a synchronous handoff, so this shares one uninterruptible
+          // block with the close above.
+          engine.settle_turn_commands(
+            "the engine finished its turn before this command was written",
+          )
+          if next_queue is Some(next) &&
+            engine.submit(
+              @protocol.prompt(next.content, submission_id=next.id),
+              failure_reason="failed to promote queued prompt",
+            ) {
+            ignore(engine.queued_runs.remove(0))
+            engine.open_run(sink, next.run_id, Some(next.id))
+          }
         }
       }
     }
@@ -2805,8 +2791,7 @@ async test "a run's close spares the commands queued to outlive its turn" {
 
     // The survivors are still queued, still in arrival order.
     let queued = []
-    for ;; {
-      guard engine.commands.try_get() is Some(next) else { break }
+    while engine.commands.try_get() is Some(next) {
       queued.push(next.command)
     }
     assert_eq(queued, [
@@ -3250,7 +3235,7 @@ async test "native engine env has one authoritative bundled moon path" {
     [
       "serve",
       "--session=s-env",
-      "--session-root=\{explicit_root.to_string()}",
+      "--session-root=\{explicit_root}",
       "--dir",
       ".",
       "--approval",
@@ -3268,7 +3253,7 @@ async test "native engine env has one authoritative bundled moon path" {
       [
         "serve",
         "--session=s-env",
-        "--mcp-config=\{mcp_path.to_string()}",
+        "--mcp-config=\{mcp_path}",
         "--dir",
         ".",
         "--approval",
@@ -3301,7 +3286,7 @@ async test "native engine env has one authoritative bundled moon path" {
       env=fallback,
       host_mcp=true,
     ),
-    ["--skills-dir=\{skills_dir}", "--mcp-config=\{mcp_path.to_string()}"],
+    ["--skills-dir=\{skills_dir}", "--mcp-config=\{mcp_path}"],
   )
   assert_eq(engine_mcp_args(skills_dir=skills, env=fallback, host_mcp=false), [])
   let moon_bin = moon_home.join("bin").to_string()
@@ -3371,7 +3356,7 @@ async fn write_fake_executable(path : @pathx.Path) -> Unit {
 async test "engine startup rolls back follower on pre-spawn failure" {
   let dir = @fs.tmpdir(prefix="openseek-engine-startup-")
   defer @fs.remove(dir, recursive=true)
-  let baseline_engine = dir + "/baseline.sh"
+  let baseline_engine = "\{dir}/baseline.sh"
   @fs.write_text(
     baseline_engine,
     "#!/bin/sh\nprintf '%s' '{\"events\":[]}'\n",
@@ -3397,10 +3382,10 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     reasoning_effort: None,
     approval: ApprovalAsk,
     max_steps: 1,
-    engine: dir + "/missing/openseek",
+    engine: "\{dir}/missing/openseek",
     cwd: None,
     session: "s-startup-failure",
-    session_root: Some(@pathx.Path(dir + "/root").resolve()),
+    session_root: Some(@pathx.Path("\{dir}/root").resolve()),
     mcp_config: None,
   }
   @async.with_task_group(group => {
@@ -3556,7 +3541,7 @@ async test "pump reset acks active and queued spawn requests" {
   assert_true(queued_ack.try_get() is Some(Some(EngineError(_))))
   assert_true(manager.commands.try_get() is None)
   // Ack completion, not reset itself, lets each requester release its claim.
-  assert_true(active_claim.is_current(manager) == false)
+  assert_false(active_claim.is_current(manager))
   assert_true(queued_claim.active)
   active_claim.release(manager)
   queued_claim.release(manager)

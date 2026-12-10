@@ -233,17 +233,13 @@ async fn EngineManager::claim_session_family_move(
   let (workspace, workspace_token) = if selected is Some(selected) {
     (Some(selected.workspace), selected.workspace_token)
   } else {
-    let mut workspace : @pathx.Absolute? = None
-    for project in manager.workspaces.registered() {
-      if @workspaces.store_root(project) == root {
-        workspace = Some(project)
-        break
-      }
-    }
-    let workspace_token = match workspace {
-      Some(project) => project.resource_path()
-      None => ""
-    }
+    let workspace = manager.workspaces
+      .registered()
+      .iter()
+      .find_first(project => @workspaces.store_root(project) == root)
+    let workspace_token = workspace
+      .map(project => project.resource_path())
+      .unwrap_or("")
     (workspace, workspace_token)
   }
   for session_id in members {
@@ -815,10 +811,10 @@ let ambient_env_test_lock : @async.Mutex = Mutex()
 async test "archive refuses a durable record while the pump is stopped" {
   let dir = @fs.tmpdir(prefix="openseek-archive-stopped-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   ignore(attach_run_workspace(workspaces, Path(dir)))
-  let store = dir + "/ws/.openseek"
-  @fsx.ensure_dir(Path(store + "/sessions/s-stopped"))
+  let store = "\{dir}/ws/.openseek"
+  @fsx.ensure_dir(Path("\{store}/sessions/s-stopped"))
   let manager = new_engine_manager("unused", workspaces~)
   let committed = Ref(false)
   let detail = try {
@@ -834,8 +830,8 @@ async test "archive refuses a durable record while the pump is stopped" {
   }
   assert_true(detail.contains("not connected"))
   assert_false(committed.val)
-  assert_true(@fsx.is_dir(Path(store + "/sessions/s-stopped")))
-  assert_false(@fsx.is_dir(Path(store + "/archived/sessions/s-stopped")))
+  assert_true(@fsx.is_dir(Path("\{store}/sessions/s-stopped")))
+  assert_false(@fsx.is_dir(Path("\{store}/archived/sessions/s-stopped")))
 }
 
 ///|
@@ -886,20 +882,20 @@ async test "archive publishes its move before a cancelled listing reply" {
 async test "archive and restore move a subagent session family together" {
   let dir = @fs.tmpdir(prefix="openseek-archive-family-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   ignore(attach_run_workspace(workspaces, Path(dir)))
-  let store = dir + "/ws/.openseek"
-  let live = store + "/sessions/"
-  let archived = store + "/archived/sessions/"
+  let store = "\{dir}/ws/.openseek"
+  let live = "\{store}/sessions/"
+  let archived = "\{store}/archived/sessions/"
   let family = ["chat", "chat-sr-1", "chat-sr-1-sr-3", "chat-sr-2"]
   for session_id in family {
-    @fsx.ensure_dir(Path(live + session_id + "/scratch"))
-    @fs.write_text(live + session_id + "/scratch/marker.txt", "retained")
+    @fsx.ensure_dir(Path("\{live}\{session_id}/scratch"))
+    @fs.write_text("\{live}\{session_id}/scratch/marker.txt", "retained")
   }
   // Text that resembles the marker and an unrelated conversation must not be
   // swept into the family.
-  @fsx.ensure_dir(Path(live + "chat-sr-x"))
-  @fsx.ensure_dir(Path(live + "other"))
+  @fsx.ensure_dir(Path("\{live}chat-sr-x"))
+  @fsx.ensure_dir(Path("\{live}other"))
   let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let archived_events : Array[String] = []
@@ -913,14 +909,14 @@ async test "archive and restore move a subagent session family together" {
     assert_true(archived_events.contains(session_id))
   }
   for session_id in family {
-    assert_false(@fsx.is_dir(Path(live + session_id)))
+    assert_false(@fsx.is_dir(Path("\{live}\{session_id}")))
     assert_eq(
-      @fs.read_text(archived + session_id + "/scratch/marker.txt"),
+      @fs.read_text("\{archived}\{session_id}/scratch/marker.txt"),
       "retained",
     )
   }
-  assert_true(@fsx.is_dir(Path(live + "chat-sr-x")))
-  assert_true(@fsx.is_dir(Path(live + "other")))
+  assert_true(@fsx.is_dir(Path("\{live}chat-sr-x")))
+  assert_true(@fsx.is_dir(Path("\{live}other")))
   let restored_events : Array[String] = []
   unarchive_session_commit(manager, "chat", (id, _) => restored_events.push(id))
   assert_eq(restored_events.length(), family.length())
@@ -930,10 +926,10 @@ async test "archive and restore move a subagent session family together" {
   }
   for session_id in family {
     assert_eq(
-      @fs.read_text(live + session_id + "/scratch/marker.txt"),
+      @fs.read_text("\{live}\{session_id}/scratch/marker.txt"),
       "retained",
     )
-    assert_false(@fsx.is_dir(Path(archived + session_id)))
+    assert_false(@fsx.is_dir(Path("\{archived}\{session_id}")))
   }
   assert_true(manager.record_guards.is_empty())
 }
@@ -943,24 +939,24 @@ async test "archive and restore move a subagent session family together" {
 async test "permanent deletion removes one archived session family only" {
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-family-")
   defer @fs.remove(dir, recursive=true)
-  let home = dir + "/home"
-  let global_root = home + "/.openseek"
-  let workspace = dir + "/workspace"
+  let home = "\{dir}/home"
+  let global_root = "\{home}/.openseek"
+  let workspace = "\{dir}/workspace"
   let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fs.write_text(
-    global_root + "/workspaces.json",
+    "\{global_root}/workspaces.json",
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
-  let store = workspace + "/.openseek"
-  let archived = store + "/archived/sessions/"
+  let store = "\{workspace}/.openseek"
+  let archived = "\{store}/archived/sessions/"
   let family = ["chat", "chat-sr-1", "chat-sr-1-sr-2", "chat-sr-4"]
   for session_id in family {
-    @fsx.ensure_dir(Path(archived + session_id + "/scratch"))
-    @fs.write_text(archived + session_id + "/scratch/marker.txt", "retained")
+    @fsx.ensure_dir(Path("\{archived}\{session_id}/scratch"))
+    @fs.write_text("\{archived}\{session_id}/scratch/marker.txt", "retained")
   }
-  @fsx.ensure_dir(Path(archived + "other"))
+  @fsx.ensure_dir(Path("\{archived}other"))
   let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let registered = workspaces.registered()
@@ -976,11 +972,11 @@ async test "permanent deletion removes one archived session family only" {
   assert_true(deleted is [.., "chat"])
   for session_id in family {
     assert_true(deleted.contains(session_id))
-    assert_false(@fsx.exists(Path(archived + session_id)))
+    assert_false(@fsx.exists(Path("\{archived}\{session_id}")))
   }
-  assert_true(@fsx.is_dir(Path(archived + "other")))
+  assert_true(@fsx.is_dir(Path("\{archived}other")))
   for session_id in family {
-    assert_false(@fsx.exists(Path(store + "/archived/deleting/" + session_id)))
+    assert_false(@fsx.exists(Path("\{store}/archived/deleting/\{session_id}")))
   }
   assert_true(manager.record_guards.is_empty())
 }
@@ -990,15 +986,15 @@ async test "permanent deletion removes one archived session family only" {
 async test "permanent deletion uses the selected archived store" {
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-selected-store-")
   defer @fs.remove(dir, recursive=true)
-  let home = dir + "/home"
-  let global_root = home + "/.openseek"
-  let workspace = dir + "/workspace"
+  let home = "\{dir}/home"
+  let global_root = "\{home}/.openseek"
+  let workspace = "\{dir}/workspace"
   let workspaces = @workspaces.Registry(home=Path(home))
-  @fsx.ensure_dir(Path(global_root + "/sessions/chat"))
-  @fsx.ensure_dir(Path(global_root + "/archived/sessions/chat"))
-  @fsx.ensure_dir(Path(workspace + "/.openseek/archived/sessions/chat"))
+  @fsx.ensure_dir(Path("\{global_root}/sessions/chat"))
+  @fsx.ensure_dir(Path("\{global_root}/archived/sessions/chat"))
+  @fsx.ensure_dir(Path("\{workspace}/.openseek/archived/sessions/chat"))
   @fs.write_text(
-    global_root + "/workspaces.json",
+    "\{global_root}/workspaces.json",
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
@@ -1011,10 +1007,10 @@ async test "permanent deletion uses the selected archived store" {
   delete_archived_session_commit(manager, "chat", workspace_token, (_, owner) => {
     deleted_workspaces.push(owner)
   })
-  assert_true(@fsx.is_dir(Path(global_root + "/sessions/chat")))
-  assert_true(@fsx.is_dir(Path(global_root + "/archived/sessions/chat")))
+  assert_true(@fsx.is_dir(Path("\{global_root}/sessions/chat")))
+  assert_true(@fsx.is_dir(Path("\{global_root}/archived/sessions/chat")))
   assert_false(
-    @fsx.exists(Path(workspace + "/.openseek/archived/sessions/chat")),
+    @fsx.exists(Path("\{workspace}/.openseek/archived/sessions/chat")),
   )
   assert_eq(deleted_workspaces, [workspace_token])
 }
@@ -1024,15 +1020,15 @@ async test "permanent deletion uses the selected archived store" {
 async test "permanent deletion refuses a live twin in the selected store" {
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-live-twin-")
   defer @fs.remove(dir, recursive=true)
-  let home = dir + "/home"
-  let global_root = home + "/.openseek"
-  let workspace = dir + "/workspace"
+  let home = "\{dir}/home"
+  let global_root = "\{home}/.openseek"
+  let workspace = "\{dir}/workspace"
   let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
-  @fsx.ensure_dir(Path(workspace + "/.openseek/sessions/chat"))
-  @fsx.ensure_dir(Path(workspace + "/.openseek/archived/sessions/chat"))
+  @fsx.ensure_dir(Path("\{workspace}/.openseek/sessions/chat"))
+  @fsx.ensure_dir(Path("\{workspace}/.openseek/archived/sessions/chat"))
   @fs.write_text(
-    global_root + "/workspaces.json",
+    "\{global_root}/workspaces.json",
     ({ "workspaces": [workspace] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
@@ -1051,9 +1047,9 @@ async test "permanent deletion refuses a live twin in the selected store" {
     error => "\{error}"
   }
   assert_true(detail.contains("live record"))
-  assert_true(@fsx.is_dir(Path(workspace + "/.openseek/sessions/chat")))
+  assert_true(@fsx.is_dir(Path("\{workspace}/.openseek/sessions/chat")))
   assert_true(
-    @fsx.is_dir(Path(workspace + "/.openseek/archived/sessions/chat")),
+    @fsx.is_dir(Path("\{workspace}/.openseek/archived/sessions/chat")),
   )
 }
 
@@ -1062,19 +1058,19 @@ async test "permanent deletion refuses a live twin in the selected store" {
 async test "startup sweep erases condemned records" {
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-sweep-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   ignore(attach_run_workspace(workspaces, Path(dir)))
-  let store = dir + "/ws/.openseek"
+  let store = "\{dir}/ws/.openseek"
   // A leading dot is a valid session id; the sweep must include hidden
   // entries instead of silently stranding this leftover.
-  @fsx.ensure_dir(Path(store + "/archived/deleting/.chat/events"))
-  @fsx.ensure_dir(Path(store + "/archived/deleting/chat-sr-1"))
-  @fsx.ensure_dir(Path(store + "/archived/sessions/other"))
+  @fsx.ensure_dir(Path("\{store}/archived/deleting/.chat/events"))
+  @fsx.ensure_dir(Path("\{store}/archived/deleting/chat-sr-1"))
+  @fsx.ensure_dir(Path("\{store}/archived/sessions/other"))
   let manager = new_engine_manager("unused", workspaces~)
   manager.sweep_archived_deletions()
-  assert_false(@fsx.exists(Path(store + "/archived/deleting/.chat")))
-  assert_false(@fsx.exists(Path(store + "/archived/deleting/chat-sr-1")))
-  assert_true(@fsx.is_dir(Path(store + "/archived/sessions/other")))
+  assert_false(@fsx.exists(Path("\{store}/archived/deleting/.chat")))
+  assert_false(@fsx.exists(Path("\{store}/archived/deleting/chat-sr-1")))
+  assert_true(@fsx.is_dir(Path("\{store}/archived/sessions/other")))
 }
 
 ///|
@@ -1082,14 +1078,14 @@ async test "startup sweep erases condemned records" {
 async test "selected archived store is revalidated after detachment" {
   let dir = @fs.tmpdir(prefix="openseek-archive-delete-detached-selection-")
   defer @fs.remove(dir, recursive=true)
-  let home = dir + "/home"
-  let global_root = home + "/.openseek"
-  let workspace = @pathx.Path(dir + "/workspace").resolve()
+  let home = "\{dir}/home"
+  let global_root = "\{home}/.openseek"
+  let workspace = @pathx.Path("\{dir}/workspace").resolve()
   let workspaces = @workspaces.Registry(home=Path(home))
   @fsx.ensure_dir(Path(global_root))
   @fsx.ensure_dir(workspace.join(".openseek/archived/sessions/chat").to_path())
   @fs.write_text(
-    global_root + "/workspaces.json",
+    "\{global_root}/workspaces.json",
     ({ "workspaces": [workspace.to_string()] } : Json).stringify(),
     create_mode=CreateOrTruncate,
   )
@@ -1124,11 +1120,11 @@ async test "selected archived store is revalidated after detachment" {
 async test "a claimed child prevents a partial family archive" {
   let dir = @fs.tmpdir(prefix="openseek-archive-family-busy-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   ignore(attach_run_workspace(workspaces, Path(dir)))
-  let store = dir + "/ws/.openseek"
-  @fsx.ensure_dir(Path(store + "/sessions/chat"))
-  @fsx.ensure_dir(Path(store + "/sessions/chat-sr-1"))
+  let store = "\{dir}/ws/.openseek"
+  @fsx.ensure_dir(Path("\{store}/sessions/chat"))
+  @fsx.ensure_dir(Path("\{store}/sessions/chat-sr-1"))
   let manager = new_engine_manager("unused", workspaces~)
   let sessions : Map[String, SessionSlot] = Map([])
   manager.pump = Serving(sessions~)
@@ -1146,9 +1142,9 @@ async test "a claimed child prevents a partial family archive" {
     error => "\{error}"
   }
   assert_true(detail.contains("already starting"))
-  assert_true(@fsx.is_dir(Path(store + "/sessions/chat")))
-  assert_true(@fsx.is_dir(Path(store + "/sessions/chat-sr-1")))
-  assert_false(@fsx.exists(Path(store + "/archived/sessions")))
+  assert_true(@fsx.is_dir(Path("\{store}/sessions/chat")))
+  assert_true(@fsx.is_dir(Path("\{store}/sessions/chat-sr-1")))
+  assert_false(@fsx.exists(Path("\{store}/archived/sessions")))
   assert_true(manager.record_guards.is_empty())
 }
 

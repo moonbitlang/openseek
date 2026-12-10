@@ -12,7 +12,7 @@ fn is_excluded_chat_workspace(
   guard exclude_chat_root is Some(root) && !root.is_empty() else {
     return false
   }
-  let prefix = if root.has_suffix("/") { root } else { root + "/" }
+  let prefix = if root.has_suffix("/") { root } else { "\{root}/" }
   workspace == root || workspace.has_prefix(prefix)
 }
 
@@ -184,10 +184,7 @@ pub async fn search_sessions(
       }
     }
   }
-  let hits : Array[@protocol.SessionSearchHit] = []
-  for _, hit in hits_by_key {
-    hits.push(hit)
-  }
+  let hits = [ for _, hit in hits_by_key => hit ]
   hits.sort_by((a, b) => {
     let order = b.updated_at_ms
       .unwrap_or(0)

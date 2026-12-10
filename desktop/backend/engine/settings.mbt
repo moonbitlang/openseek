@@ -50,17 +50,17 @@ const MoonBit365WebSearchProxyPath : String = "/v1/deepseek/tools/search"
 
 ///|
 fn moonbit365_proxy_url(server_url : String) -> String {
-  server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekProxyPath
+  "\{server_url.trim_end(chars="/")}\{MoonBit365DeepseekProxyPath}"
 }
 
 ///|
 fn moonbit365_status_url(server_url : String) -> String {
-  server_url.trim_end(chars="/").to_owned() + MoonBit365DeepseekStatusPath
+  "\{server_url.trim_end(chars="/")}\{MoonBit365DeepseekStatusPath}"
 }
 
 ///|
 fn moonbit365_web_search_url(server_url : String) -> String {
-  server_url.trim_end(chars="/").to_owned() + MoonBit365WebSearchProxyPath
+  "\{server_url.trim_end(chars="/")}\{MoonBit365WebSearchProxyPath}"
 }
 
 ///|
@@ -162,13 +162,12 @@ fn settings_file(runtime_dir : @pathx.Path) -> @pathx.Path {
 /// broken file only costs the stored values, never the app; it is not
 /// overwritten until the next explicit save.
 async fn load_engine_settings(runtime_dir : @pathx.Path?) -> EngineSettings {
-  let fields : Map[String, Json] = Map([])
-  if runtime_dir is Some(dir) &&
+  let fields : Map[String, Json] = if runtime_dir is Some(dir) &&
     (@fsx.try_read_text(settings_file(dir)) catch { _ => None }) is Some(text) &&
     (@json.parse(text) catch { _ => null }) is Object(parsed) {
-    for key, value in parsed {
-      fields[key] = value
-    }
+    parsed
+  } else {
+    Map([])
   }
   decode_settings(fields)
 }

@@ -148,7 +148,7 @@ async fn prepare_session_edit(
     workspaces=manager.workspaces,
   )
   ignore(@session_record.read_document(selected.root, payload.session))
-  let session = "desktop-" + @uuid.mint()
+  let session = "desktop-\{@uuid.mint()}"
   let store = @store.SessionStore(selected.root.to_string())
   let source_prompt = saved_session_prompt(store, SessionId(payload.session))
   let id : @agent_session.SessionId = SessionId(session)
