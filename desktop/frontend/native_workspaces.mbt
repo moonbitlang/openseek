@@ -29,9 +29,11 @@ fn Model::native_workspaces_input(
     for device in self.console.roster {
       let channel = @interop.ChannelId::of_device(device.id)
       guard channel is Remote(_) else { continue }
-      devices.push(device.workspace_device(self))
-      if device.online &&
-        !(self.device_state(channel) is Some({ bridge: HostIncompatible, .. })) {
+      let state = self.device_state(channel)
+      // A held channel can reconnect after the last roster response.
+      let online = device.online || state is Some({ bridge: Connected, .. })
+      devices.push(device.workspace_device(self.locale, state, online~))
+      if online && !(state is Some({ bridge: HostIncompatible, .. })) {
         available.insert(channel.uri_authority())
       }
     }

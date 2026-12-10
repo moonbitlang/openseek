@@ -2295,18 +2295,20 @@ fn conversation_load_failed_view(
 ///|
 fn DeviceMeta::workspace_device(
   self : DeviceMeta,
-  model : Model,
+  locale : @i18n.Locale,
+  state : DeviceState?,
+  online~ : Bool,
 ) -> NativeWorkspaceDevice {
-  let channel = @interop.ChannelId::of_device(self.id)
   {
-    id: channel.uri_authority(),
+    id: @interop.ChannelId::of_device(self.id).uri_authority(),
     name: self.name,
     hostname: self.hostname,
-    online: self.online,
-    project_notice: self.workspace_notice(
-      model.locale,
-      model.device_state(channel),
-    ),
+    online,
+    project_notice: if online {
+      workspace_project_notice(locale, state)
+    } else {
+      None
+    },
   }
 }
 
@@ -2319,13 +2321,11 @@ fn Model::workspace_roster_error(self : Model) -> String? {
 }
 
 ///|
-fn DeviceMeta::workspace_notice(
-  self : DeviceMeta,
+fn workspace_project_notice(
   locale : @i18n.Locale,
   device : DeviceState?,
 ) -> NativeWorkspaceNotice? {
   match device {
-    _ if !self.online => None
     Some({ bridge: HostIncompatible, .. }) =>
       Some(Incompatible(@settings.text(locale, DeviceIncompatible)))
     Some({ bridge: Connected, project_catalog: Some(Ok(_)), .. }) => None
@@ -2645,7 +2645,12 @@ fn view(
     // same roster and identity that own the WebView's project actions.
     let roster : Json = {
       "devices": model.console.roster.map(device => {
-        device.workspace_device(model)
+        let channel = @interop.ChannelId::of_device(device.id)
+        device.workspace_device(
+          model.locale,
+          model.device_state(channel),
+          online=device.online,
+        )
       }),
       "loading": model.console.roster_sync.loading(),
       "error": model.workspace_roster_error().map_or(Json::null(), Json::string),

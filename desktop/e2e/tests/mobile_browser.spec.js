@@ -403,6 +403,41 @@ test('iPhone workspaces distinguish a pending or failed project read from an emp
   await expect.poll(remote).toMatchObject({devices: [{projectNotice: null}], projects: []});
 });
 
+test('iPhone workspaces can open chats after a reconnect while the device roster still reports offline', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.device.liveSessions = [{id: 'session-1', title: 'Design notes', updated_at_ms: 1000}];
+  let online = true;
+  await page.route('**/v2/devices', route => route.fulfill({
+    json: {devices: [{id: 'device-a', name: 'Test Mac', online}]},
+  }));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const remote = () => page.evaluate(() => window.workspaceSnapshot);
+  await expect.poll(remote).toMatchObject({projects: [{chats: [{session: 'session-1'}]}]});
+  const [original] = (await remote()).projects;
+
+  cloud.device.connectionAvailable = false;
+  await cloud.device.socket.close({code: 1001, reason: 'fixture offline'});
+  online = false;
+  await page.evaluate(() => window.consoleWorkspacesV1.refreshDevices(window.workspaceSnapshot.account));
+  await expect.poll(remote).toMatchObject({devices: [{online: false}], projects: []});
+
+  // Only the host comes back. Its next project list includes a new workspace.
+  cloud.device.workspaces.push('/after-reconnect');
+  cloud.device.connectionAvailable = true;
+  const returned = {...original.id, root: '/after-reconnect'};
+  await expect.poll(remote).toMatchObject({
+    devices: [{online: true, projectNotice: null}],
+    projects: expect.arrayContaining([expect.objectContaining({id: returned, canCreate: true})]),
+  });
+  expect(await page.evaluate(({id, chats}) =>
+    window.consoleWorkspacesV1.openConversation(id, chats[0].session), original)).toBe(true);
+  await expect(page).toHaveURL(/\/device\/device-a\/chat\/session\/session-1/);
+  expect(await page.evaluate(id => window.consoleWorkspacesV1.newConversation(id), returned)).toBe(true);
+  await expect.poll(remote).toMatchObject({
+    projects: expect.arrayContaining([expect.objectContaining({id: returned, current: true})]),
+  });
+});
+
 test('iPhone workspace refresh picks up a restarted computer and rechecks a rejected handshake', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   const supported = cloud.device.hostProtocol;
