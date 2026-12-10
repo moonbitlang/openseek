@@ -423,12 +423,10 @@ fn parse_check_document(text : String) -> CheckDocument? {
       _ => ()
     }
   }
-  let moon_errors : Array[String] = []
-  for message in messages {
-    if message is { "level": "error", "message": String(text), .. } {
-      moon_errors.push(text)
-    }
-  }
+  let moon_errors = [
+    for message in messages if message
+    is { "level": "error", "message": String(text), .. } => text
+  ]
   Some({
     failed: status != "success",
     moon_errors,
@@ -573,7 +571,7 @@ fn check_args(path : String, options : Array[String]) -> Array[String] {
       "--warn-list",
       @warn_list.WarnOffList,
       ..options,
-      "./" + @workspace_path.path_basename(path),
+      "./\{@workspace_path.path_basename(path)}",
     ]
   } else {
     ["check", ..options]

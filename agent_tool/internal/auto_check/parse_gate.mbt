@@ -213,12 +213,6 @@ fn decide_parse_gate(
 }
 
 ///|
-/// Split `text` on `sep`, returning each piece as an owned `String`.
-fn split_owned(text : String, sep : StringView) -> Array[String] {
-  text.split(sep).map(s => s.to_owned()).collect()
-}
-
-///|
 /// Render up to `ParseErrorDisplayLimit` gate errors as
 /// `path:loc: message` lines, each followed by a numbered excerpt of the
 /// offending lines — the rejected content never lands at its destination, so
@@ -230,10 +224,10 @@ pub fn format_parse_gate_errors(
   content : String,
   errors : Array[ParseGateError],
 ) -> Array[String] {
-  let lines = split_owned(content, "\n")
+  let lines = content.split("\n").collect()
   let shown = errors.length().min(ParseErrorDisplayLimit)
   [
-    for error in errors[0:shown] => {
+    for error in errors[:shown] => {
       let header = if error.loc == "" {
         "\{display_path}: \{error.message}"
       } else {
@@ -259,7 +253,7 @@ pub fn format_parse_gate_errors(
 /// produces — interior blank lines, should moonc ever emit them, are kept so
 /// the excerpt stays faithful.
 fn indent_context(context : String) -> String {
-  let lines = split_owned(context, "\n")
+  let lines = context.split("\n").collect()
   if lines is [.., ""] {
     let _ = lines.pop()
   }
@@ -270,7 +264,7 @@ fn indent_context(context : String) -> String {
 /// Numbered source excerpt for a `line:col-line:col` location: one line of
 /// leading context plus the error span (capped), in the compiler's own
 /// `N |text` shape indented by two spaces.
-fn excerpt_for_loc(lines : Array[String], loc : String) -> String {
+fn excerpt_for_loc(lines : Array[StringView], loc : String) -> String {
   guard loc_line_span(loc) is Some((start_line, end_line)) else { return "" }
   let first = (start_line - 1).max(1)
   if first > lines.length() {
@@ -304,7 +298,7 @@ fn loc_line_span(loc : String) -> (Int32, Int32)? {
     re"(:.*)?$" => {
       let start = @string.parse_int(start) catch { _ => return None }
       let end_ = @string.parse_int(end_) catch { _ => return None }
-      Some((start, if end_ < start { start } else { end_ }))
+      Some((start, end_.max(start)))
     }
     (re"^[0-9]+" as start) + re"(:.*|-.*)?$" => {
       let start = @string.parse_int(start) catch { _ => return None }

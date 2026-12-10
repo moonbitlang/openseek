@@ -116,10 +116,7 @@ fn decode_complete_chars(bytes : Bytes) -> (String, Bytes) {
 /// character boundary, or on bytes no later byte could complete.
 fn incomplete_tail_length(bytes : Bytes) -> Int32 {
   let length = bytes.length()
-  for back in 1..<=3 {
-    if back > length {
-      break
-    }
+  for back in 1..<=length.min(3) {
     let byte = bytes[length - back].to_int()
     // A continuation byte: the lead is further back.
     if byte is (0x80..<=0xBF) {

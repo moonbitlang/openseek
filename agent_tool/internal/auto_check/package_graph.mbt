@@ -141,7 +141,7 @@ fn normalize_dir(path : String) -> String {
       ".." =>
         match parts {
           [.., last] if last != ".." => ignore(parts.pop())
-          _ => if absolute { () } else { parts.push("..") }
+          _ => if !absolute { parts.push("..") }
         }
       segment => parts.push(segment.to_owned())
     }
@@ -183,31 +183,17 @@ fn parse_module_source(text : String, json~ : Bool) -> String {
       _ => return ""
     }
   } else {
-    let mut found = ""
     for line in text.split("\n") {
-      let line = line.trim()
-      guard line.has_prefix("source") else { continue }
-      let rest = line[6:].trim()
-      guard rest.has_prefix("=") else { continue }
-      let value = rest[1:].trim()
-      guard value.has_prefix("\"") && value.length() >= 2 else { continue }
-      match value[1:].find("\"") {
-        Some(end) => {
-          found = value[1:1 + end].to_owned()
-          break
-        }
-        None => continue
-      }
+      guard line.trim().strip_prefix("source") is Some(rest) else { continue }
+      guard rest.trim().strip_prefix("=") is Some(value) else { continue }
+      guard value.trim().strip_prefix("\"") is Some(quoted) else { continue }
+      guard quoted.split_once("\"") is Some((source, _)) else { continue }
+      break source.to_owned()
+    } nobreak {
+      ""
     }
-    found
   }
-  let mut source = raw[:]
-  if source.has_prefix("./") {
-    source = source[2:]
-  }
-  while source.has_suffix("/") {
-    source = source[:source.length() - 1]
-  }
+  let source = raw.strip_prefix("./").unwrap_or(raw).trim_end(chars="/")
   if source == "." {
     ""
   } else {
