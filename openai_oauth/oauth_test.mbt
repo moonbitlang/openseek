@@ -5,30 +5,18 @@ fn make_test_jwt(
   plan_type~ : String,
 ) -> String {
   fn b64url(text : String) -> String {
-    let encoded = @base64.encode(@utf8.encode(text), padding=false)
-    let out = StringBuilder()
-    for ch in encoded {
-      out.write_char(
-        match ch {
-          '+' => '-'
-          '/' => '_'
-          ch => ch
-        },
-      )
-    }
-    out.to_string()
+    @base64.encode(@utf8.encode(text), padding=false, url_safe=true)
   }
 
-  let auth_claim : Map[String, Json] = {
-    "chatgpt_account_id": Json(account_id),
-    "chatgpt_plan_type": Json(plan_type),
-  }
-  let payload : Map[String, Json] = {
-    "https://api.openai.com/auth": Json::object(auth_claim),
-    "email": Json(email),
+  let payload : Json = {
+    "https://api.openai.com/auth": {
+      "chatgpt_account_id": account_id,
+      "chatgpt_plan_type": plan_type,
+    },
+    "email": email,
   }
   let header = b64url("{\"alg\":\"RS256\",\"typ\":\"JWT\"}")
-  let body = b64url(Json::object(payload).stringify())
+  let body = b64url(payload.stringify())
   "\{header}.\{body}.sig"
 }
 

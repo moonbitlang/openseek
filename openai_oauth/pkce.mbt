@@ -22,23 +22,12 @@ pub(all) enum CallbackParse {
 ///|
 /// Encode bytes using unpadded URL-safe Base64 (RFC 4648 Section 5).
 fn base64url_encode(bytes : Bytes) -> String {
-  let standard = @base64.encode(bytes, padding=false)
-  let out = StringBuilder()
-  for ch in standard {
-    out.write_char(
-      match ch {
-        '+' => '-'
-        '/' => '_'
-        ch => ch
-      },
-    )
-  }
-  out.to_string()
+  @base64.encode(bytes, padding=false, url_safe=true)
 }
 
 ///|
 /// Decode unpadded or padded URL-safe Base64 into raw bytes.
-fn base64url_decode(input : String) -> Bytes raise OAuthError {
+fn base64url_decode(input : StringView) -> Bytes raise OAuthError {
   let standard = StringBuilder()
   for ch in input {
     standard.write_char(
@@ -67,18 +56,13 @@ fn base64url_decode(input : String) -> Bytes raise OAuthError {
 fn form_encode_component(text : String) -> String {
   let out = StringBuilder()
   for b in @utf8.encode(text) {
-    let n = b.to_int()
-    if (n >= 65 && n <= 90) ||
-      (n >= 97 && n <= 122) ||
-      (n >= 48 && n <= 57) ||
-      n == 45 ||
-      n == 46 ||
-      n == 95 ||
-      n == 126 {
-      out.write_char(n.unsafe_to_char())
-    } else {
-      let hex = n.to_string(radix=16).to_upper().pad_start(2, '0')
-      out.write_string("%\{hex}")
+    match b {
+      b'A'..<=b'Z' | b'a'..<=b'z' | b'0'..<=b'9' | b'-' | b'.' | b'_' | b'~' =>
+        out.write_char(b.to_int().unsafe_to_char())
+      _ => {
+        let hex = b.to_int().to_string(radix=16).to_upper().pad_start(2, '0')
+        out.write_string("%\{hex}")
+      }
     }
   }
   out.to_string()
@@ -89,21 +73,18 @@ fn form_encode_component(text : String) -> String {
 fn encode_form(fields : Array[(String, String)]) -> String {
   fields
   .map(pair => {
-    form_encode_component(pair.0) + "=" + form_encode_component(pair.1)
+    "\{form_encode_component(pair.0)}=\{form_encode_component(pair.1)}"
   })
   .join("&")
 }
 
 ///|
 fn hex_nibble(ch : Char) -> Int32? {
-  if ch >= '0' && ch <= '9' {
-    Some(ch.to_int() - '0'.to_int())
-  } else if ch >= 'a' && ch <= 'f' {
-    Some(ch.to_int() - 'a'.to_int() + 10)
-  } else if ch >= 'A' && ch <= 'F' {
-    Some(ch.to_int() - 'A'.to_int() + 10)
-  } else {
-    None
+  match ch {
+    '0'..<='9' => Some(ch.to_int() - '0'.to_int())
+    'a'..<='f' => Some(ch.to_int() - 'a'.to_int() + 10)
+    'A'..<='F' => Some(ch.to_int() - 'A'.to_int() + 10)
+    _ => None
   }
 }
 
@@ -118,19 +99,12 @@ fn decode_query_value(text : StringView) -> String {
     if ch == '+' {
       bytes.push(b' ')
       i += 1
-    } else if ch == '%' && i + 2 < chars.length() {
-      match (hex_nibble(chars[i + 1]), hex_nibble(chars[i + 2])) {
-        (Some(hi), Some(lo)) => {
-          bytes.push(((hi << 4) | lo).to_byte())
-          i += 3
-        }
-        _ => {
-          for b in @utf8.encode(ch.to_string()) {
-            bytes.push(b)
-          }
-          i += 1
-        }
-      }
+    } else if ch == '%' &&
+      i + 2 < chars.length() &&
+      hex_nibble(chars[i + 1]) is Some(hi) &&
+      hex_nibble(chars[i + 2]) is Some(lo) {
+      bytes.push(((hi << 4) | lo).to_byte())
+      i += 3
     } else {
       for b in @utf8.encode(ch.to_string()) {
         bytes.push(b)
@@ -205,7 +179,7 @@ fn parse_query_params(query : StringView) -> Map[String, String] {
 
 ///|
 fn parse_callback_query(
-  query : String,
+  query : StringView,
   expected_state~ : String,
   missing_code_message~ : String,
 ) -> CallbackParse {
@@ -233,13 +207,10 @@ pub fn parse_callback_target(
   target : String,
   expected_state~ : String,
 ) -> CallbackParse {
-  let (path, query) = match target.split_once("?") {
-    Some((path, query)) => (path, query)
-    None => (target, "")
-  }
+  let (path, query) = target.split_once("?").unwrap_or((target, ""))
   guard path == "/auth/callback" else { return Invalid("unexpected path") }
   parse_callback_query(
-    query.to_owned(),
+    query,
     expected_state~,
     missing_code_message="missing authorization code",
   )
@@ -262,10 +233,7 @@ pub fn parse_manual_input(
     if !prefix.is_empty() && !prefix.has_suffix("/auth/callback") {
       return Invalid("unexpected callback URL path")
     }
-    let query = match after_q.split_once("#") {
-      Some((q, _)) => q.to_owned()
-      None => after_q.to_owned()
-    }
+    let query = after_q.split_once("#").map(p => p.0).unwrap_or(after_q)
     return parse_callback_query(
       query,
       expected_state~,
@@ -274,10 +242,7 @@ pub fn parse_manual_input(
   }
   // Bare `code=...&state=...` query fragment (strip any trailing `#fragment`).
   if trimmed.contains("code=") || trimmed.contains("error=") {
-    let query = match trimmed.split_once("#") {
-      Some((q, _)) => q.to_owned()
-      None => trimmed
-    }
+    let query = trimmed.split_once("#").map(p => p.0).unwrap_or(trimmed)
     return parse_callback_query(
       query,
       expected_state~,
@@ -286,7 +251,7 @@ pub fn parse_manual_input(
   }
   // `code#state` form.
   if trimmed.split_once("#") is Some((code, state)) {
-    if state.is_empty() || state.to_owned() != expected_state {
+    if state.is_empty() || state != expected_state {
       return Invalid("OAuth state mismatch")
     }
     let code = code.trim().to_owned()
@@ -315,11 +280,10 @@ pub fn parse_manual_input(
 /// Decode the payload segment of a JWT and extract `chatgpt_account_id` plus
 /// optional display metadata (`email`, `chatgpt_plan_type`).
 pub fn parse_jwt_claims(jwt : String) -> JwtClaims raise OAuthError {
-  let parts = jwt.split(".").collect()
-  guard parts.length() == 3 else {
+  guard jwt.split(".").collect() is [_, payload, _] else {
     raise OAuthError("invalid JWT format in OpenAI OAuth token")
   }
-  let payload_bytes = base64url_decode(parts[1].to_owned())
+  let payload_bytes = base64url_decode(payload)
   let payload_text = @utf8.decode(payload_bytes) catch {
     _ => raise OAuthError("invalid UTF-8 in JWT payload")
   }
@@ -337,17 +301,11 @@ pub fn parse_jwt_claims(jwt : String) -> JwtClaims raise OAuthError {
     Some(String(id)) if !id.is_blank() => id
     _ => raise OAuthError("JWT payload missing chatgpt_account_id")
   }
-  let email = match root.get("email") {
-    Some(String(v)) if !v.is_blank() => Some(v)
-    _ =>
-      match root.get("https://api.openai.com/profile") {
-        Some(Object(profile)) =>
-          match profile.get("email") {
-            Some(String(v)) if !v.is_blank() => Some(v)
-            _ => None
-          }
-        _ => None
-      }
+  let email = match json {
+    { "email": String(v), .. } if !v.is_blank() => Some(v)
+    { "https://api.openai.com/profile": { "email": String(v), .. }, .. } if !v.is_blank() =>
+      Some(v)
+    _ => None
   }
   let plan_type = match auth_claim.get("chatgpt_plan_type") {
     Some(String(v)) if !v.is_blank() => Some(v)
