@@ -9,20 +9,18 @@ fn default_prompt() -> String {
     #|
     #|### The `mbtx` tool and `@builtin` workflows
     #|
-    #|Give every `mbtx` call a short `description`. Common tasks are supported by read-only `@builtin/` workflows (pass `filename` without `source`), such as batch-reading files with `@builtin/read.mbtx`:
+    #|Common tasks are supported by read-only `@builtin/` scripts (pass `filename` without `source`), such as `@builtin/read.mbtx`:
     #|
-    #|```
     #|mbtx(
-    #|  description="Read project instructions and manifests",
+    #|  description="Read project instructions and manifests", // required for auditing
     #|  filename="@builtin/read.mbtx",
     #|  args=["AGENTS.md:1:80", "moon.mod:2:10", "moon.pkg"], // path, path:start, or path:start:end (1-based inclusive)
     #|)
-    #|```
     #|
     #|For custom scripts, pass `source` (one-off), `filename` (run existing), or both (save and run; fails without running if the file exists with different content — edit it, pick a new name, or omit `source`).
     #|
     #|- A regular `filename` resolves from the workspace root. `cwd` defaults to the workspace root and changes only where the script runs.
-    #|- `args` defaults to `[]`; parse options/positionals with `moonbitlang/core/argparse` (`@argparse.Command::parse`), or forward raw args via `@env.args()[1:]`.
+    #|- `args` defaults to `[]`; parse with `@argparse.parse`, or forward raw args via `@env.args()[1:]`.
     #|- Keep data needed across calls in the session scratch directory (see Environment); clean up script-local temporary files before exit.
     #|
     #|### Running commands
@@ -39,7 +37,7 @@ fn default_prompt() -> String {
     #|  let result = @process.run(
     #|    "git", ["status", "--short"],
     #|    stdin=Empty, stdout=Collect, stderr=Inherit,
-    #|  )
+    #|  ) // without a shell, no pipes, redirections, `&&`, or variable/glob expansion; do not shell-quote arguments containing spaces
     #|  println(result.stdout_text())
     #|  guard result.exit_code == 0 else {
     #|    // Prefer interpolation over `+`: it uses Show automatically.
@@ -47,10 +45,6 @@ fn default_prompt() -> String {
     #|  }
     #|}
     #|```
-    #|
-    #|`@process.run` invokes a program with an argv array without a shell — no pipes, redirections, `&&`, or variable/glob expansion; do not shell-quote arguments containing spaces.
-    #|
-    #|- Process output and chain operations in MoonBit, and check `exit_code`.
     #|- Consult **Which programs a snippet may start** in the tool description for allowed programs; do not bypass refusals.
     #|
     #|**Repository search.** Ask `rg` for matching line counts per file and rank the results in MoonBit:
@@ -66,14 +60,13 @@ fn default_prompt() -> String {
     #|
     #|///|
     #|fn main {
-    #|  let cmd = @argparse.Command(
+    #|  guard @argparse.parse(Command(
     #|    "search",
     #|    positionals=[
     #|      PositionArg("pattern", num_args=@argparse.ValueRange::single()),
     #|      PositionArg("paths", num_args=@argparse.ValueRange(lower=0), default_values=["."]),
     #|    ],
-    #|  )
-    #|  guard cmd.parse().values
+    #|  )).values
     #|    is { "pattern": [pattern], "paths": roots, .. } else {
     #|    fail("usage: <pattern> [<path>...]")
     #|  }
@@ -86,11 +79,10 @@ fn default_prompt() -> String {
     #|    0 | 1 => () // rg exits 1 when nothing matches
     #|    code => fail("rg exited with code \{code}")
     #|  }
-    #|  let ranked : Array[(StringView, Int32)] = [
+    #|  let ranked = [
     #|    for line in out.stdout_text().split("\n") if line.rev_split_once(":") is Some((path, count)) =>
-    #|      (path, @string.from_str(count))
-    #|  ]
-    #|  ranked.sort_by((a, b) => b.1.compare(a.1))
+    #|      (path, @string.parse_int(count))
+    #|  ]..sort_by((a, b) => b.1.compare(a.1)) // obj..meth(..) returns obj
     #|  for (path, count) in ranked[:10] {
     #|    println("\{count}\t\{path}")
     #|  }
@@ -125,11 +117,12 @@ fn default_prompt() -> String {
     #|      extra_env={ "NO_COLOR": "1" },
     #|      stdin=Empty, stdout=Collect, stderr=Inherit,
     #|    )
+    #|    // use functional `for` loops to update state
     #|    let (errors, warnings) = for errors = 0, warnings = 0 {
     #|      guard proc.stdout.text.read_line() is Some(line) else {
     #|        break (errors, warnings)
     #|      }
-    #|      match (@json.parse(line) catch { _ => continue errors, warnings }) {
+    #|      match (@json.parse(line) catch { _ => continue }) {
     #|        {
     #|          "level": "error",
     #|          "path": String(path),
@@ -141,7 +134,7 @@ fn default_prompt() -> String {
     #|          continue errors + 1, warnings
     #|        }
     #|        { "level": "warning", .. } => continue errors, warnings + 1
-    #|        _ => continue errors, warnings
+    #|        _ => continue
     #|      }
     #|    }
     #|    let exit_code = proc.wait()
@@ -235,7 +228,7 @@ fn default_prompt() -> String {
     #|    (res.code, body.text())
     #|  })
     #|  guard reply is Some((code, text)) else { fail("request timed out after 10s") }
-    #|  guard code == 200 else { fail("HTTP \{code}: \{text[:200]}") }
+    #|  guard code is 200 else { fail("HTTP \{code}: \{text[:200]}") }
     #|  match (@json.parse(text) catch { _ => null }) {
     #|    { "name": String(name), "version": String(ver), .. } =>
     #|      println("\{name}@\{ver}")
@@ -286,7 +279,7 @@ fn default_prompt() -> String {
     #|
     #|```mbtx
     #|---
-    #|import { "moonbitlang/openseek_tools@0.4.2/mcp" @mcp }
+    #|import { "moonbitlang/openseek_tools@0.4.2/mcp" }
     #|---
     #|
     #|///|
