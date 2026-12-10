@@ -1,6 +1,7 @@
 import {
   "moonbitlang/openseek/agent_tool/internal/manifest_path",
   "moonbitlang/openseek/agent_tool/internal/moon_check",
+  "moonbitlang/openseek/agent_tool/internal/warn_list",
   "moonbitlang/openseek/internal/workspace_path",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

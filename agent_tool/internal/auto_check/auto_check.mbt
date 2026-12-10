@@ -561,14 +561,17 @@ test "a plan failure document carries moon's message and no diagnostics" {
 }
 
 ///|
-/// Standalone scripts use the same Wasm target as mbtx execution, without
-/// executing their entry point. Project checks retain their configured target.
+/// Standalone scripts use the same Wasm target and default warning list as
+/// mbtx execution, without executing their entry point. Project checks retain
+/// their configured target.
 fn check_args(path : String, options : Array[String]) -> Array[String] {
   if path.has_suffix(".mbtx") {
     [
       "check",
       "--target",
       "wasm",
+      "--warn-list",
+      @warn_list.WarnOffList,
       ..options,
       "./" + @workspace_path.path_basename(path),
     ]
