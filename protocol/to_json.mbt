@@ -5,7 +5,10 @@
 /// array `[v]`, which every decoder's lookup rejects, silently turning a
 /// present field into an absent one.
 fn[T : ToJson] or_null(value : T?) -> Json {
-  value.map_or(null, ToJson::to_json)
+  match value {
+    Some(value) => value.to_json()
+    None => null
+  }
 }
 
 ///|
@@ -167,7 +170,7 @@ pub fn Event::to_json(self : Event) -> Json {
       if unaccounted is Some(unaccounted) {
         fields["unaccounted"] = Json(unaccounted)
       }
-      Json(fields)
+      Json::object(fields)
     }
     WorkflowStarted(id~, journal~, events~, first_child~, child_count~) =>
       {
