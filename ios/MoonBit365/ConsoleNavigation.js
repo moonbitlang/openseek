@@ -40,7 +40,7 @@
         return cloud && !cloud.querySelector('.cloud-sign-in') && !document.querySelector('.cloud-home') ? cloud : null;
     }
 
-    function conversations(container) {
+    function projectConversations(container) {
         return Array.from(container.querySelectorAll('button.conversation-open[id]'))
             .filter(button => !button.closest('.conversation-children'))
             .map(button => ({
@@ -114,7 +114,7 @@
             const create = newWorkspaceChat(row);
             return [{
                 id: content.id, title, channel, current: row.classList.contains('active'),
-                chats: conversations(content), canCreate: Boolean(create && !create.disabled),
+                chats: projectConversations(content), canCreate: Boolean(create && !create.disabled),
                 hasMore: Boolean(content.querySelector('.project-show-more'))
             }];
         });
@@ -128,7 +128,7 @@
         const importButton = cloudAction('import');
         const identity = accountIdentity();
         return {
-            chats: conversations(cloud), remote: remoteWorkspaces(), canCreate: Boolean(create && !create.disabled),
+            remote: remoteWorkspaces(), canCreate: Boolean(create && !create.disabled),
             canImport: Boolean(importButton && !importButton.disabled),
             notice: status?.querySelector('.sidebar-label')?.textContent.trim() || '',
             canRetry: Boolean(status?.querySelector('button:enabled')),
@@ -274,7 +274,7 @@
         switch (action) {
         case 'chat':
             button = document.getElementById(id);
-            if (!button?.matches('aside button.conversation-open')) return false;
+            if (!button?.matches('button.conversation-open') || !button.closest(workGroup)) return false;
             break;
         case 'tool': button = sidebarTools().find(item => item.id === id)?.button; break;
         case 'newCloud': button = cloudAction('primary'); break;
