@@ -92,7 +92,9 @@ test('a disconnected GitHub account can authorize organizations and cannot selec
   await cloud.goto();
   await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
-  await expect(dialog.getByText('Authorize organizations', { exact: true })).toBeVisible();
+  const access = dialog.getByRole('link', { name: 'Manage organization access on GitHub' });
+  await expect(access).toBeVisible();
+  await expect(access).toHaveAttribute('href', authorize);
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
 });

@@ -403,7 +403,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     on_click=emit(Refresh),
     @icons.icon(@icons.icon_sync),
   )
-  let toolbar : Array[@html.Html] = []
   let body : Array[@html.Html] = []
   if p.connected {
     let owners = [
@@ -423,61 +422,19 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         owners.push((r.owner, r.owner))
       }
     }
-    toolbar.push(
-      pick(
-        text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
-        p.owner,
-        owners,
-        owner => Owner(owner),
-      ),
-    )
-  }
-  fn authorization_link(url : String, label : String) -> Unit {
-    toolbar.push(
-      if model.is_desktop {
-        @rui.button(
-          variant=Ghost,
-          disabled=busy,
-          on_click=open_external_link(dispatch, url),
-          label,
-        )
-      } else {
-        @ui.button_link(
-          href=url,
-          escape=true,
-          target=Blank,
-          rel="noopener noreferrer",
-          label,
-        )
-      },
-    )
-  }
-  if p.authorize is Some(url) {
-    authorization_link(
-      url,
-      text(
-        "Authorize organizations", "授权组织", "授權組織", "組織を承認",
-        "Autorizar organizaciones",
-      ),
-    )
-  }
-  if p.sso is Some(url) {
-    authorization_link(
-      url,
-      text(
-        "Authorize SSO", "授权单点登录", "授權單一登入", "SSO を承認",
-        "Autorizar SSO",
-      ),
-    )
-  }
-  if !p.connected {
-    toolbar.push(refresh_button)
-  }
-  body.push(@html.div(class="picker-location-bar", toolbar))
-  if p.connected {
     let search = text(
       "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
       "Filtrar repositorios",
+    )
+    body.push(
+      @html.div(class="picker-location-bar", [
+        pick(
+          text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
+          p.owner,
+          owners,
+          owner => Owner(owner),
+        ),
+      ]),
     )
     body.push(
       @html.div(class="picker-location-bar", [
@@ -583,10 +540,28 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     }
     body.push(@html.div(class="picker-location-bar", branch_controls))
   }
+  fn access_link(url : String, label : String) -> @html.Html {
+    @html.a(
+      class="github-detail-link",
+      href=url,
+      target=Blank,
+      rel="noopener noreferrer",
+      escape=true,
+      attrs=@html.Attrs::build().on_click(event => {
+        if model.is_desktop {
+          event.prevent_default()
+          open_external_link(dispatch, url)
+        } else {
+          @cmd.none
+        }
+      }),
+      label,
+    )
+  }
+  let access : Array[@html.Html] = []
   if p.partial {
-    body.push(
-      @html.div(
-        class="picker-location-bar",
+    access.push(
+      @html.span(
         text(
           "Some organizations require authorization.", "部分组织需要授权。",
           "部分組織需要授權。", "一部の組織には承認が必要です。",
@@ -594,6 +569,44 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         ),
       ),
     )
+  } else if p.connected && p.authorize is Some(_) {
+    access.push(
+      @html.span(
+        text(
+          "Missing a repository?", "找不到仓库？", "找不到儲存庫？",
+          "リポジトリが見つかりませんか？", "¿Falta un repositorio?",
+        ),
+      ),
+    )
+  }
+  if p.authorize is Some(url) {
+    access.push(
+      access_link(
+        url,
+        text(
+          "Manage organization access on GitHub", "在 GitHub 管理组织授权",
+          "在 GitHub 管理組織授權", "GitHub で組織のアクセスを管理",
+          "Gestionar el acceso de organizaciones en GitHub",
+        ),
+      ),
+    )
+  }
+  if p.sso is Some(url) {
+    access.push(
+      access_link(
+        url,
+        text(
+          "Authorize SSO", "授权单点登录", "授權單一登入", "SSO を承認",
+          "Autorizar SSO",
+        ),
+      ),
+    )
+  }
+  if !p.connected {
+    access.push(refresh_button)
+  }
+  if !access.is_empty() {
+    body.push(@html.div(class="picker-location-bar picker-subtitle", access))
   }
   if p.error is Some(error) {
     body.push(
