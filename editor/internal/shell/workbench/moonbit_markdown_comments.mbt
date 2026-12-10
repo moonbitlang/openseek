@@ -56,17 +56,13 @@ fn moonbit_markdown_comments_in_snapshot(
     if anchor_content != "" {
       contents.push(anchor_content)
     }
-    while line_number <= line_count {
-      match
-        moonbit_markdown_comment_line_content(
-          snapshot.get_line_content(line_number),
-        ) {
-        Some(content) => {
-          contents.push(content)
-          line_number += 1
-        }
-        None => break
-      }
+    while line_number <= line_count &&
+          moonbit_markdown_comment_line_content(
+            snapshot.get_line_content(line_number),
+          )
+          is Some(content) {
+      contents.push(content)
+      line_number += 1
     }
     let mut block_start = moonbit_markdown_comment_leading_blank_start(
       snapshot, start_line_number, previous_end,
@@ -119,14 +115,9 @@ fn moonbit_markdown_comment_leading_blank_start(
 /// bare `///|` separator, the remaining text (after at most one ASCII space)
 /// for the file-header form `///| Summary …`, and `None` for any other line.
 fn moonbit_markdown_comment_anchor_content(line : String) -> String? {
-  if !line.has_prefix("///|") {
-    return None
-  }
-  let mut content_start = 4
-  if content_start < line.length() && line[content_start].to_int() == 32 {
-    content_start += 1
-  }
-  Some(line[content_start:].to_owned())
+  guard line.strip_prefix("///|") is Some(rest) else { return None }
+  let rest = rest.strip_prefix(" ").unwrap_or(rest)
+  Some(rest.to_owned())
 }
 
 ///|
@@ -134,12 +125,9 @@ fn moonbit_markdown_comment_anchor_content(line : String) -> String? {
 /// `///|` marker — bare or carrying text — is a new item boundary, not
 /// documentation owned by the current one.
 fn moonbit_markdown_comment_line_content(line : String) -> String? {
-  if line.has_prefix("///|") || !line.has_prefix("///") {
+  guard line.strip_prefix("///") is Some(rest) && !rest.has_prefix("|") else {
     return None
   }
-  let mut content_start = 3
-  if content_start < line.length() && line[content_start].to_int() == 32 {
-    content_start += 1
-  }
-  Some(line[content_start:].to_owned())
+  let rest = rest.strip_prefix(" ").unwrap_or(rest)
+  Some(rest.to_owned())
 }

@@ -259,11 +259,9 @@ async test "remote definition provider preserves ordered locations and cancellat
     match packet {
       OpenDocument(request) => {
         shutdown_open_count += 1
-        match preview_resources.get(request.uri.to_string()) {
-          Some(state) =>
-            shutdown_saw_real_in_flight = state.in_flight == 1 &&
-              state.lifecycle == PreviewResourceOpen
-          None => ()
+        if preview_resources.get(request.uri.to_string()) is Some(state) {
+          shutdown_saw_real_in_flight = state.in_flight == 1 &&
+            state.lifecycle == PreviewResourceOpen
         }
         // This is the real synchronous `Viewer::on_did_dispose` boundary:
         // the wire request has started, but its continuation has not resumed.

@@ -218,22 +218,20 @@ fn RemoteLanguageClient::emit_remote_error(
   model : @model.TextModel,
   packet : @remote_protocol.ServerPacket,
 ) -> Unit {
-  match packet {
-    RemoteError(error) =>
-      self.log_service.error(
-        "language.protocol",
-        "remote protocol provider error",
-        details=[
-          ("operation", operation),
-          ("model", model.uri.to_string()),
-          ("revision", model.revision),
-          ("code", error.code.label()),
-          ("providerCode", error.provider_code),
-          ("message", error.message),
-          ("requestId", error.request_id),
-        ],
-      )
-    _ => ()
+  if packet is RemoteError(error) {
+    self.log_service.error(
+      "language.protocol",
+      "remote protocol provider error",
+      details=[
+        ("operation", operation),
+        ("model", model.uri.to_string()),
+        ("revision", model.revision),
+        ("code", error.code.label()),
+        ("providerCode", error.provider_code),
+        ("message", error.message),
+        ("requestId", error.request_id),
+      ],
+    )
   }
 }
 
@@ -332,12 +330,9 @@ impl @language.ReferencesProvider for RemoteLanguageClient with fn provide_refer
   match response {
     ReferencesResult(payload) =>
       payload.references.map(item => {
-        let location : @language.Location = {
-          is_test: item.is_test,
-          uri: item.uri,
-          range: item.range,
-        }
-        location
+        is_test: item.is_test,
+        uri: item.uri,
+        range: item.range,
       })
     packet => {
       self.emit_remote_error("references", model, packet)

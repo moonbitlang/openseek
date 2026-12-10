@@ -166,19 +166,15 @@ fn retire_preview_resource_if_unused(state : PreviewResourceState) -> Unit {
   }
   state.lifecycle = PreviewResourceDisposed
   let key = state.uri.to_string()
-  match preview_resources.get(key) {
-    Some(current) if physical_equal(current, state) =>
-      preview_resources.remove(key)
-    _ => ()
+  if preview_resources.get(key) is Some(current) &&
+    physical_equal(current, state) {
+    preview_resources.remove(key)
   }
-  match state.model {
-    Some(model) => {
-      state.model = None
-      if !model.is_disposed() {
-        model.dispose()
-      }
+  if state.model is Some(model) {
+    state.model = None
+    if !model.is_disposed() {
+      model.dispose()
     }
-    None => ()
   }
   if !is_active_document_resource(state.uri) {
     document_provider.close(state.uri)
@@ -189,10 +185,8 @@ fn retire_preview_resource_if_unused(state : PreviewResourceState) -> Unit {
 /// Active-document teardown consults this before closing the shared remote
 /// document cache entry. The final preview lease performs the deferred close.
 fn preview_resource_retains_remote_document(uri : @base_common.Uri) -> Bool {
-  match preview_resources.get(uri.to_string()) {
-    Some(state) => state.in_flight > 0 || state.leases > 0
-    None => false
-  }
+  preview_resources.get(uri.to_string()) is Some(state) &&
+  (state.in_flight > 0 || state.leases > 0)
 }
 
 ///|
