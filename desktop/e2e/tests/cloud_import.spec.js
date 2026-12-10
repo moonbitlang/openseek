@@ -63,10 +63,10 @@ test('GitHub import retries the selected branch and opens a chat without sending
   const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
   const filter = dialog.getByRole('textbox', { name: 'Filter repositories' });
   await filter.fill(repository.full_name);
-  await expect(dialog.getByRole('combobox', { name: 'Repository', exact: true }).locator('option')).toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: repository.full_name })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Load more' }).click();
-  await dialog.getByRole('combobox', { name: 'Repository', exact: true }).selectOption(repository.full_name);
+  await dialog.getByRole('button', { name: repository.full_name }).click();
   await dialog.getByRole('combobox', { name: 'Branch' }).selectOption('topic');
   const creates = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions').map(r => JSON.parse(r.body));
   expect(creates()).toHaveLength(0);

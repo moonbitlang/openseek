@@ -10,6 +10,10 @@ import {
 }
 
 // Values
+pub fn picker_list(String, String, attrs~ : @html.Attrs, Array[@html.Html]) -> @html.Html
+
+pub fn picker_row(String, @html.Html, selected~ : Bool, disabled~ : Bool, on_click~ : @cmd.Cmd, attrs~ : @html.Attrs, trailing? : @html.Html) -> @html.Html
+
 pub fn subscriptions(State?, @cmd.Emit[Msg]) -> @sub.Sub
 
 pub fn view(locale? : @i18n.Locale, @cmd.Emit[Msg], State?, location? : @html.Html) -> @html.Html

@@ -376,158 +376,64 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     options : Array[(String, String)],
     change : (String) -> GithubPickerMsg,
   ) -> @html.Html {
-    @ui.form_row(label, [
-      @html.select(
-        attrs=@html.Attrs::build().aria_label(label),
-        disabled=busy,
-        on_change=emit.map(change),
-        options.map(o => @html.option(value=o.0, selected=o.0 == current, o.1)),
-      ),
-    ])
+    @rui.native_select(
+      aria_label=label,
+      value=current,
+      disabled=busy,
+      on_change=emit.map(change),
+      options.map(o => @rui.native_select_option(value=o.0, o.1)),
+    )
   }
   let more = text(
     "Load more", "加载更多", "載入更多", "さらに読み込む", "Cargar más",
   )
-  let owner_options = [
-    ("", text("All", "全部", "全部", "すべて", "Todos")),
-  ]
-  if !p.login.is_empty() {
-    owner_options.push((p.login, p.login))
-  }
-  for r in p.repos {
-    if r.owner_type == "Organization" && !owner_options.any(o => o.0 == r.owner) {
-      owner_options.push((r.owner, r.owner))
-    }
-  }
-  let controls : Array[@html.Html] = [
-    @rui.dialog_header([
-      @rui.dialog_title(
-        id="github-import-title",
-        @sidebar_messages.text(locale, ImportGithub),
-      ),
-    ]),
-  ]
+  let repo_label = text(
+    "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
+  )
+  let loading = text(
+    "Loading…", "正在加载…", "載入中…", "読み込み中…", "Cargando…",
+  )
+  let refresh = @sidebar_messages.text(locale, Refresh)
+  let refresh_button = @rui.button(
+    variant=Ghost,
+    size=IconSm,
+    disabled=busy,
+    title=refresh,
+    attrs=@html.Attrs::build().aria_label(refresh),
+    on_click=emit(Refresh),
+    @icons.icon(@icons.icon_sync),
+  )
+  let toolbar : Array[@html.Html] = []
+  let body : Array[@html.Html] = []
   if p.connected {
-    let search = text(
-      "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
-      "Filtrar repositorios",
-    )
-    controls.push(
-      @rui.input(
-        placeholder=search,
-        attrs=@html.Attrs::build().aria_label(search),
-        value=p.query,
-        disabled=busy,
-        on_input=emit.map(q => Search(q)),
-      ),
-    )
-    controls.push(
-      pick(
-        text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
-        p.owner,
-        owner_options,
-        owner => Owner(owner),
-      ),
-    )
-    let options = [
+    let owners = [
       (
         "",
         text(
-          "Select repository", "选择仓库", "選擇儲存庫", "リポジトリを選択",
-          "Seleccionar repositorio",
+          "All owners", "全部所有者", "所有擁有者", "すべての所有者",
+          "Todos los propietarios",
         ),
       ),
     ]
+    if !p.login.is_empty() {
+      owners.push((p.login, p.login))
+    }
     for r in p.repos {
-      if (p.owner.is_empty() || r.owner == p.owner) &&
-        r.full_name.to_lower().contains(p.query.to_lower()) {
-        options.push((r.full_name, r.full_name))
+      if r.owner_type == "Organization" && !owners.any(o => o.0 == r.owner) {
+        owners.push((r.owner, r.owner))
       }
     }
-    if p.selected is Some(repo) && !options.any(o => o.0 == repo.full_name) {
-      options.push((repo.full_name, repo.full_name))
-    }
-    controls.push(
-      @ui.form_row(
-        text(
-          "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
-        ),
-        [
-          @html.select(
-            disabled=busy,
-            attrs=@html.Attrs::build().aria_label(
-              text(
-                "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
-              ),
-            ),
-            on_change=@cmd.Emit(value => {
-              for r in p.repos {
-                if r.full_name == value {
-                  return emit(Select(r))
-                }
-              }
-              @cmd.none
-            }),
-            options.map(o => {
-              @html.option(
-                value=o.0,
-                disabled=o.0.is_empty(),
-                selected=o.0 == p.selected.map_or("", r => r.full_name),
-                o.1,
-              )
-            }),
-          ),
-        ],
-      ),
-    )
-    if p.next_page is Some(_) {
-      controls.push(
-        @rui.button(variant=Ghost, on_click=emit(More), disabled=busy, more),
-      )
-    }
-  } else if p.authorize is Some(_) {
-    controls.push(
-      @connectors.view(
-        dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
-        model.cloud_connectors,
-        locale,
-        cloud=true,
-      ),
-    )
-  }
-  if p.selected is Some(_) {
-    controls.push(
+    toolbar.push(
       pick(
-        text("Branch", "分支", "分支", "ブランチ", "Rama"),
-        p.branch,
-        p.branches.map(b => (b, b)),
-        b => Branch(b),
-      ),
-    )
-    if p.next_branch_page is Some(_) {
-      controls.push(
-        @rui.button(
-          variant=Ghost,
-          on_click=emit(MoreBranches),
-          disabled=busy,
-          more,
-        ),
-      )
-    }
-  }
-  if p.partial {
-    controls.push(
-      @html.p(
-        text(
-          "Some organizations require authorization.", "部分组织需要授权。",
-          "部分組織需要授權。", "一部の組織には承認が必要です。",
-          "Algunas organizaciones requieren autorización.",
-        ),
+        text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
+        p.owner,
+        owners,
+        owner => Owner(owner),
       ),
     )
   }
   fn authorization_link(url : String, label : String) -> Unit {
-    controls.push(
+    toolbar.push(
       if model.is_desktop {
         @rui.button(
           variant=Ghost,
@@ -536,7 +442,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           label,
         )
       } else {
-        @html.a(
+        @ui.button_link(
           href=url,
           escape=true,
           target=Blank,
@@ -564,8 +470,139 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   }
+  if !p.connected {
+    toolbar.push(refresh_button)
+  }
+  body.push(@html.div(class="picker-location-bar", toolbar))
+  if p.connected {
+    let search = text(
+      "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
+      "Filtrar repositorios",
+    )
+    body.push(
+      @html.div(class="picker-location-bar", [
+        @rui.input(
+          placeholder=search,
+          attrs=@html.Attrs::build().aria_label(search),
+          value=p.query,
+          disabled=busy,
+          on_input=emit.map(q => Search(q)),
+        ),
+        refresh_button,
+      ]),
+    )
+    let repos = p.repos.filter(r => {
+      (p.owner.is_empty() || p.owner == r.owner) &&
+      r.full_name.to_lower().contains(p.query.to_lower())
+    })
+    if p.selected is Some(repo) &&
+      !repos.any(r => r.full_name == repo.full_name) {
+      repos.push(repo)
+    }
+    let rows = repos.map(r => {
+      let selected = p.selected is Some(repo) && r.full_name == repo.full_name
+      @project_picker.picker_row(
+        r.full_name,
+        @icons.icon(@icons.icon_github),
+        selected~,
+        disabled=busy,
+        on_click=emit(Select(r)),
+        attrs=@html.Attrs::build().aria_pressed(selected.to_string()),
+      )
+    })
+    if rows.is_empty() {
+      rows.push(
+        @html.div(
+          class="picker-empty",
+          attrs=@html.Attrs::build().role("status"),
+          @html.span(
+            class="picker-empty-title",
+            text(
+              "No repositories found", "未找到仓库", "找不到儲存庫", "リポジトリが見つかりません",
+              "No se encontraron repositorios",
+            ),
+          ),
+        ),
+      )
+    }
+    if p.next_page is Some(_) {
+      rows.push(
+        @rui.button(variant=Ghost, on_click=emit(More), disabled=busy, more),
+      )
+    }
+    body.push(
+      @project_picker.picker_list(
+        repo_label,
+        if p.busy is Some(Repositories(_)) {
+          loading
+        } else {
+          repos.length().to_string()
+        },
+        attrs=@html.Attrs::build().aria_label(repo_label),
+        rows,
+      ),
+    )
+  } else if p.authorize is Some(_) {
+    body.push(
+      @html.div(
+        class="dialog-content",
+        @connectors.view(
+          dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
+          model.cloud_connectors,
+          locale,
+          cloud=true,
+        ),
+      ),
+    )
+  } else if busy {
+    body.push(
+      @html.div(
+        class="picker-empty",
+        attrs=@html.Attrs::build().role("status"),
+        loading,
+      ),
+    )
+  }
+  if p.selected is Some(_) {
+    let branch_label = text(
+      "Branch", "分支", "分支", "ブランチ", "Rama",
+    )
+    let branch_controls = [
+      @html.span(branch_label),
+      pick(branch_label, p.branch, p.branches.map(b => (b, b)), b => Branch(b)),
+    ]
+    if p.next_branch_page is Some(_) {
+      branch_controls.push(
+        @rui.button(
+          variant=Ghost,
+          on_click=emit(MoreBranches),
+          disabled=busy,
+          more,
+        ),
+      )
+    }
+    body.push(@html.div(class="picker-location-bar", branch_controls))
+  }
+  if p.partial {
+    body.push(
+      @html.div(
+        class="picker-location-bar",
+        text(
+          "Some organizations require authorization.", "部分组织需要授权。",
+          "部分組織需要授權。", "一部の組織には承認が必要です。",
+          "Algunas organizaciones requieren autorización.",
+        ),
+      ),
+    )
+  }
   if p.error is Some(error) {
-    controls.push(@html.p(attrs=@html.Attrs::build().role("alert"), error))
+    body.push(
+      @html.div(
+        class="picker-location-bar",
+        attrs=@html.Attrs::build().role("alert"),
+        error,
+      ),
+    )
   }
   let caption = if p.busy is Some(Create(_, repo, branch)) {
     text("Preparing", "正在准备", "正在準備", "準備中", "Preparando") +
@@ -577,28 +614,42 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   } else {
     @sidebar_messages.text(locale, Import)
   }
-  controls.push(
-    @rui.dialog_footer([
-      @rui.button(
-        variant=Outline,
-        disabled=busy,
-        on_click=emit(Refresh),
-        @sidebar_messages.text(locale, Refresh),
-      ),
-      @rui.button(
-        disabled=busy || p.selected is None,
-        on_click=emit(Confirm),
-        caption,
-      ),
-    ]),
-  )
+  let title = @sidebar_messages.text(locale, ImportGithub)
   @rui.dialog(
     id="github-import-dialog",
-    class="dialog-size-medium",
+    class="dialog-size-medium dialog-scroll-layout",
     close_label=text("Close", "关闭", "關閉", "閉じる", "Cerrar"),
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
     attrs=@html.Attrs::build().aria_labelledby("github-import-title"),
-    controls,
+    [
+      @rui.dialog_header([@rui.dialog_title(id="github-import-title", title)]),
+      @html.div(class="picker-content dialog-scroll-body dialog-content", body),
+      @rui.dialog_footer(class="picker-footer", [
+        @html.div(
+          class="picker-current-location",
+          if p.selected is Some(repo) {
+            [
+              @html.span(class="picker-current-label", repo_label),
+              @html.span(class="picker-current-path", repo.full_name),
+            ]
+          } else {
+            []
+          },
+        ),
+        @html.div(class="picker-actions", [
+          @rui.button(
+            variant=Outline,
+            on_click=emit(Close),
+            text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
+          ),
+          @rui.button(
+            disabled=busy || p.selected is None,
+            on_click=emit(Confirm),
+            caption,
+          ),
+        ]),
+      ]),
+    ],
   )
 }
