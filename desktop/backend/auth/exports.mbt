@@ -34,21 +34,13 @@ pub async fn AuthStore::load(
     None => None
   }
   {
+    ..AuthStore::empty(),
     runtime_dir,
     cloud_history_runtime: match cloud_history_runtime {
       Some(dir) => Some(dir)
       None => runtime_dir
     },
-    cloud_history_deleted: Set([]),
     env_override,
-    wakeups: Queue(kind=DiscardOldest(1)),
     session,
-    connected: false,
-    override_device: None,
-    rejected: false,
-    persist_mutex: Mutex(),
-    remote_generation: 0,
-    sign_in_active: false,
-    sign_in_abort: Queue(kind=DiscardOldest(1)),
   }
 }

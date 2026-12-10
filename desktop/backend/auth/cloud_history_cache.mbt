@@ -70,13 +70,9 @@ pub async fn AuthStore::cloud_history_cache(
         None => Map([])
       }
       Entries(
-        sessions
-        .iter()
-        .map(session => @protocol.CloudHistoryCacheEntry::{
-          session,
-          title: titles.get(session),
-        })
-        .to_array(),
+        [
+          for session in sessions => { session, title: titles.get(session), }
+        ],
       )
     }
     SaveTitles(titles) => {
@@ -95,7 +91,7 @@ pub async fn AuthStore::cloud_history_cache(
         !self.cloud_history_deleted.contains((user, session)) else {
         return Page(None)
       }
-      Page(read_cloud_history(pages(view).join(session + ".json")))
+      Page(read_cloud_history(pages(view).join("\{session}.json")))
     }
     Write(session~, page~, view~) => {
       if valid_cache_id(session) &&
@@ -105,7 +101,7 @@ pub async fn AuthStore::cloud_history_cache(
           error => raise error
         }
         @openseek/atomic_file.write_text_atomic(
-          pages(view).join(session + ".json").to_string(),
+          pages(view).join("\{session}.json").to_string(),
           page.to_json().stringify(),
         )
       }
@@ -115,9 +111,9 @@ pub async fn AuthStore::cloud_history_cache(
       if valid_cache_id(session) {
         self.cloud_history_deleted.insert((user, session))
         for view in [@protocol.CloudHistoryView::Detail, Minimal] {
-          @fsx.remove_if_exists(pages(view).join(session + ".json"))
+          @fsx.remove_if_exists(pages(view).join("\{session}.json"))
         }
-        @fsx.remove_if_exists(dir.join(session + ".label"))
+        @fsx.remove_if_exists(dir.join("\{session}.label"))
       }
       Done
     }
