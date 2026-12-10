@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/github_workspace/repository"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/github_workspace/types",
+}
+
+// Values
+pub async fn branches(String, page~ : Int32, token? : String) -> @types.BranchPage
+
+pub async fn clone_branch(String, branch~ : String, directory~ : String, token? : String) -> Unit
+
+pub fn http_error(Error, sso_link? : Bool) -> (Int32, @json.Json)
+
+pub async fn list(page~ : Int32, client_id~ : String, token? : String) -> @types.RepositoryPage
+
+// Errors
+pub(all) suberror ImportError {
+  InvalidSelection
+  NotFound
+  AccessDenied(String?)
+  GithubUnavailable
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

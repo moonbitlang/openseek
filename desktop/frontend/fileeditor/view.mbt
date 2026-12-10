@@ -3841,7 +3841,7 @@ fn change_extension_filter(
     Some(selected) =>
       selected.map(value => extension_label(locale~, value)).join(", ")
   }
-  @html.div(class="review-type-filter", [
+  @html.div(class="toolbar-filter", [
     @rui.button(
       variant=Outline,
       class="review-type-trigger",

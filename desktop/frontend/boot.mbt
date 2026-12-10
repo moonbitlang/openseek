@@ -464,6 +464,7 @@ fn SidebarDispatcher::section_action(
       @section.PickProject(channel) => PickProject(channel)
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
+      ImportGithubRepository => GithubImport(Show)
       ImportCloudConversation => OpenCloudImport
       CloudSignIn => RemoteConnectClicked
       CancelCloudSignIn => RemoteCancelClicked

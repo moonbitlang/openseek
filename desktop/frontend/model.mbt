@@ -1440,6 +1440,7 @@ priv struct Model {
   api_setup : ApiSetupState
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
+  github_import : GithubPicker?
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -2068,6 +2069,7 @@ priv enum Msg {
   OpenCloudExport
   OpenSessionImport(@interop.ChannelId, @common.Uri)
   OpenCloudImport
+  GithubImport(GithubPickerMsg)
   SessionImport(@session_import.Msg)
   ExportDialog(@export_dialog.Msg)
   FileShareDialog(@export_dialog.Msg)
@@ -2959,6 +2961,7 @@ fn initial_model(
     api_setup: Armed,
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
+    github_import: None,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,

@@ -22,6 +22,7 @@ pub fn view(
   state : State,
   locale : @i18n.Locale,
   cloud~ : Bool = false,
+  disconnected? : String,
 ) -> @html.Html {
   let busy = !(state.operation is Idle)
   let rows : Map[String, @html.Html] = Map([])
@@ -72,14 +73,15 @@ pub fn view(
     }
     if row.auth == "oauth" {
       if row.error is None {
+        let authorized = row.connected && disconnected != Some(row.name)
         controls.push(
           @html.span(
-            class=if row.connected {
+            class=if authorized {
               "form-row-status success"
             } else {
               "form-row-status"
             },
-            if row.connected && cloud {
+            if authorized && cloud {
               text(
                 locale,
                 en="Connected to Cloud",
@@ -88,7 +90,7 @@ pub fn view(
                 tw="已連線至 Cloud",
                 ja="Cloud に接続済み",
               )
-            } else if row.connected {
+            } else if authorized {
               text(
                 locale,
                 en="Authorized on this computer",

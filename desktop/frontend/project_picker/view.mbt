@@ -84,21 +84,18 @@ fn picker_contents(
       row_attrs
     }
     rows.push(
-      @html.button(
-        class=if selected { "picker-row selected" } else { "picker-row" },
-        type_="button",
+      picker_row(
+        name.to_string(),
+        @icons.icon(@icons.icon_folder),
+        attrs=row_attrs,
+        selected~,
         disabled=picker.loading,
         on_click=emit(Navigate(target)),
-        attrs=row_attrs,
-        [
-          @html.span(class="picker-row-icon", @icons.icon(@icons.icon_folder)),
-          @html.span(class="picker-row-name", name),
-          @html.span(
-            class="picker-row-chevron",
-            attrs=@html.Attrs::build().aria_hidden("true"),
-            @icons.icon(@icons.icon_chevron_down),
-          ),
-        ],
+        trailing=@html.span(
+          class="picker-row-chevron",
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          @icons.icon(@icons.icon_chevron_down),
+        ),
       ),
     )
   }
@@ -156,22 +153,16 @@ fn picker_contents(
             [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewFolder))],
           ),
         ]),
-        @html.div(class="picker-browser", [
-          @html.div(class="picker-list", attrs=list_attrs, [
-            @html.div(class="picker-list-heading", [
-              @html.span(ui(locale, NameLabel)),
-              @html.span(
-                class="picker-list-count",
-                if picker.loading {
-                  ui(locale, LoadingLabel)
-                } else {
-                  folder_count_label
-                },
-              ),
-            ]),
-            @html.div(class="picker-list-rows", rows),
-          ]),
-        ]),
+        picker_list(
+          ui(locale, NameLabel),
+          if picker.loading {
+            ui(locale, LoadingLabel)
+          } else {
+            folder_count_label
+          },
+          attrs=list_attrs,
+          rows,
+        ),
       ],
     ),
     picker_footer(locale~, emit, picker),

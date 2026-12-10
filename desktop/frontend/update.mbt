@@ -2453,7 +2453,21 @@ fn update_msg(
         cloud_token=account.token,
         open_external=url => open_external_link(dispatch, url),
       )
-      (cmd, { ..model, cloud_connectors, })
+      let reload = if model.github_import is Some({ connected: false, .. }) &&
+        msg
+        is Received(
+          _,
+          Some(id),
+          { authorization: None, error: None, connectors, },
+        ) &&
+        connectors.any(row => {
+          row.id == id && row.name == "github" && row.connected
+        }) {
+        dispatch(GithubImport(Refresh))
+      } else {
+        @cmd.none
+      }
+      (@cmd.batch([cmd, reload]), { ..model, cloud_connectors, })
     }
     RefreshConnectors =>
       (
@@ -2565,7 +2579,12 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      (cmd, model.mark_visible_conversation_read())
+      let reload = if focused && model.github_import is Some({ busy: None, .. }) {
+        dispatch(GithubImport(Refresh))
+      } else {
+        @cmd.none
+      }
+      (@cmd.batch([cmd, reload]), model.mark_visible_conversation_read())
     }
     PageVisibilityChanged(hidden~) =>
       if hidden {
@@ -2586,7 +2605,13 @@ fn update_msg(
             dev
           }
         })
-        (@cmd.none, { ..model, page_hidden: false, devices, })
+        let reload = if model.page_hidden &&
+          model.github_import is Some({ busy: None, .. }) {
+          dispatch(GithubImport(Refresh))
+        } else {
+          @cmd.none
+        }
+        (reload, { ..model, page_hidden: false, devices, })
       }
     ViewportResized(width~) => {
       // A minimized native window can report an empty client area.
@@ -4388,6 +4413,7 @@ fn update_msg(
       )
       (cmd, { ..model, session_import_dialog, })
     }
+    GithubImport(message) => update_github_picker(dispatch, model, message)
     OpenCloudImport => {
       guard model.cloud_account() is Some(account) else {
         return (@cmd.none, model)

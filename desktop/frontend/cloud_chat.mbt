@@ -68,7 +68,13 @@ fn Model::cloud_title(self : Model) -> String {
     self.cloud.user_id == Some(account) {
     for item in self.cloud.sidebar_sessions() {
       if item.id == session {
-        return item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
+        return match item.github_resource {
+          Some((repo, branch)) =>
+            item.title.map_or(repo, title => title + " · " + repo) +
+            " · " +
+            branch
+          None => item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
+        }
       }
     }
   }
@@ -701,7 +707,12 @@ fn cloud_chat_stamp(item : @cloud.Session) -> RowStamp {
 
 ///|
 fn cloud_chat_title(item : @cloud.Session, locale : @i18n.Locale) -> String {
-  item.title.unwrap_or(shell_text(locale, NewChatLabel))
+  match (item.title, item.github_resource) {
+    (Some(title), Some((repo, _))) =>
+      title + " · " + repo.split("/").last().unwrap().to_owned()
+    (None, Some((repo, _))) => repo
+    (title, None) => title.unwrap_or(shell_text(locale, NewChatLabel))
+  }
 }
 
 ///|
@@ -717,7 +728,6 @@ fn cloud_chat_row(
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
-  let title = cloud_chat_title(item, locale)
   let id = @conversation.Id(
     source=if archived {
       @conversation.CloudArchived
@@ -731,8 +741,10 @@ fn cloud_chat_row(
     cloud_chat_stamp(item),
     {
       id,
-      title,
-      label: title,
+      title: item.title.unwrap_or(
+        item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0),
+      ),
+      label: cloud_chat_title(item, locale),
       nested: false,
       active,
       loading: active && conversation is Some({ loading: true, .. }),

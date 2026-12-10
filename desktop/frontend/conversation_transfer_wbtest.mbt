@@ -117,12 +117,18 @@ test "Cloud import belongs to the signed-in account's Chats section" {
   )
   assert_true(opened.session_import_dialog == dialog)
   let chats = model.sidebar_component_input().chat_sections[0]
-  assert_eq(chats.secondary_actions, [ImportConversation(disabled=false)])
+  assert_eq(chats.secondary_actions, [
+    GithubRepository(disabled=false),
+    ImportConversation(disabled=false),
+  ])
   let signed_out = { ..model, account: None, }
   let (_, refused) = update(test_dispatch(), OpenCloudImport, signed_out)
   assert_false(refused.session_import_dialog.is_open())
   let chats = signed_out.sidebar_component_input().chat_sections[0]
-  assert_eq(chats.secondary_actions, [ImportConversation(disabled=true)])
+  assert_eq(chats.secondary_actions, [
+    GithubRepository(disabled=true),
+    ImportConversation(disabled=true),
+  ])
 }
 
 ///|

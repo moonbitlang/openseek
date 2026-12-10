@@ -68,6 +68,7 @@ pub(all) enum Intent {
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation
+  ImportGithubRepository
   CloudSignIn
   CancelCloudSignIn
   RefreshCloudConversations
@@ -84,6 +85,7 @@ pub(all) struct Action {
 ///|
 #derive(Debug, Eq)
 pub(all) enum SecondaryAction {
+  GithubRepository(disabled~ : Bool)
   ImportConversation(disabled~ : Bool)
 }
 
@@ -117,6 +119,18 @@ fn SecondaryAction::button(
   locale : @i18n.Locale,
 ) -> @html.Html {
   match self {
+    GithubRepository(disabled~) => {
+      let action : Action = {
+        title: @messages.text(locale, ImportGithub),
+        disabled,
+        intent: ImportGithubRepository,
+      }
+      action.tool_button(
+        key + ":github-import",
+        @icons.icon(@icons.icon_github),
+        actions,
+      )
+    }
     ImportConversation(disabled~) => {
       let action : Action = {
         title: @messages.text(locale, Import),
