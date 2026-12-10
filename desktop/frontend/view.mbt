@@ -597,9 +597,8 @@ fn Model::sidebar_component_input(
     notices,
     locale: self.locale,
     mode: self.sidebar_mode,
-    has_host: self.has_host(),
     work_available: self.work_available(),
-    skills_available: self.has_host() || self.account is Some(_),
+    tools: self.sidebar_tools(),
     chat_sections: self.chat_sidebar_sections(),
     work_sections,
     update_label: self.self_update.sidebar_label(locale=self.locale),
@@ -2352,6 +2351,7 @@ fn view(
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   legacy_workspace_dom~ : Bool = false,
+  native_sidebar_toggle~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   // Until the relay session and its device exist, the console frame —
@@ -2640,6 +2640,11 @@ fn view(
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
   let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
+  let sidebar_attrs = if native_sidebar_toggle {
+    sidebar_attrs.id("native-sidebar-toggle")
+  } else {
+    sidebar_attrs
+  }
   let sidebar_attrs = if legacy_workspace_dom {
     // A paired computer can have zero projects. Give the native browser the
     // same roster and identity that own the WebView's project actions.
@@ -2997,6 +3002,38 @@ test "the token pill reads the same count as the composer's running row" {
 }
 
 ///|
+fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
+  guard self.cloud.list_status is (@cloud.Retrying | @cloud.Failed) else {
+    return None
+  }
+  let loading = self.cloud.list_status is @cloud.Retrying
+  let label = shell_text(
+    self.locale,
+    if loading {
+      LoadingConversations
+    } else {
+      CannotLoadConversations
+    },
+  )
+  Some({
+    id: "cloud-list-status",
+    label,
+    class_name: "",
+    nested: false,
+    action: Some({
+      title: shell_text(self.locale, RetryLabel),
+      disabled: loading,
+      intent: RefreshCloudConversations,
+    }),
+  })
+}
+
+///|
+fn Model::can_create_cloud_conversation(self : Model) -> Bool {
+  self.cloud_account() is Some(_) && !self.cloud.creating_session()
+}
+
+///|
 fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   let entries : Array[@section.Entry] = []
   if self.account is None {
@@ -3033,29 +3070,8 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
         }),
       }),
     )
-  } else if self.cloud.list_status is (@cloud.Retrying | @cloud.Failed) {
-    let loading = self.cloud.list_status is @cloud.Retrying
-    let label = shell_text(
-      self.locale,
-      if loading {
-        LoadingConversations
-      } else {
-        CannotLoadConversations
-      },
-    )
-    entries.push(
-      @section.Placeholder({
-        id: "cloud-list-status",
-        label,
-        class_name: "",
-        nested: false,
-        action: Some({
-          title: shell_text(self.locale, RetryLabel),
-          disabled: loading,
-          intent: RefreshCloudConversations,
-        }),
-      }),
-    )
+  } else if self.cloud_list_placeholder() is Some(row) {
+    entries.push(@section.Placeholder(row))
   }
   for row in ordered_by_recency(self.cloud_chat_rows()) {
     entries.push(@section.Conversation(row))
@@ -3066,7 +3082,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
     project_row_scope: None,
     action: Some({
       title: @sidebar_messages.text(self.locale, New),
-      disabled: self.cloud_account() is None || self.cloud.creating_session(),
+      disabled: !self.can_create_cloud_conversation(),
       intent: NewCloudConversation,
     }),
     secondary_actions: [
@@ -3130,6 +3146,18 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     attrs=@html.Attrs::build().aria_busy(checking.to_string()),
     [@html.div(class="empty", children)],
   )
+}
+
+///|
+fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
+  let tools = [@sidebar.SettingsTool]
+  if self.has_host() || self.account is Some(_) {
+    tools.push(SkillsTool)
+  }
+  if self.has_host() {
+    tools.push(SchedulesTool)
+  }
+  tools
 }
 
 ///|

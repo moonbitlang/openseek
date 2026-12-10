@@ -81,7 +81,7 @@ import XCTest
             return (drawer, host.rootView)
         }
         let (firstDrawer, navigator) = try sidebar()
-        navigator.perform("newCloud", nil)
+        navigator.perform(.newCloud)
         let draft = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             reopened.url?.path.hasPrefix("/cloud/draft/") == true && firstDrawer.parent == nil
         }, object: nil)

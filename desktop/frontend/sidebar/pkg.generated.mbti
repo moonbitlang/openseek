@@ -54,9 +54,8 @@ pub(all) struct Input {
   search_state : SearchState
   locale : @i18n.Locale
   mode : Mode
-  has_host : Bool
   work_available : Bool
-  skills_available : Bool
+  tools : Array[Tool]
   notices : Array[String]
   chat_sections : Array[@section.Input]
   work_sections : Array[@section.Input]
@@ -86,6 +85,16 @@ pub(all) struct SearchState {
   coverage_note : String?
 }
 pub fn SearchState::empty() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Tool {
+  SettingsTool
+  SkillsTool
+  SchedulesTool
+}
+pub fn Tool::command(Self, Actions) -> @cmd.Cmd
+pub fn Tool::id(Self) -> String
+pub fn Tool::title(Self, @i18n.Locale) -> String
 
 // Type aliases
 

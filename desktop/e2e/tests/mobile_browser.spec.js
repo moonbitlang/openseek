@@ -26,6 +26,10 @@ async function installIPhoneConsole(page) {
     window.iphone = {};
     window.webkit = { messageHandlers: {
       consoleComposerV1: {postMessage(message) { if (message.event === 'state') window.iphone.composer = message; }},
+      consoleSidebarV1: { postMessage(message) {
+        if (message.event === 'state') window.iphone.sidebar = message.data;
+        if (message.event === 'open') window.iphone.openedSidebar = message.account;
+      } },
       consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
@@ -42,6 +46,14 @@ async function installIPhoneConsole(page) {
   ` });
   return cloud;
 }
+
+const performSidebar = (page, action) =>
+  page.evaluate(action => {
+    const handled = window.consoleSidebarV1.perform(window.iphone.sidebar.account, action);
+    // UIKit presents its Settings overview after the component accepts the shortcut.
+    if (handled && action === 'settings') window.consoleSettingsOverview();
+    return handled;
+  }, action);
 
 async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = false } = {}) {
   const cloud = new CloudHarness(page);
@@ -101,6 +113,7 @@ test('Android with only the original navigation channel opens Cloud history', { 
   const chat = () => page.evaluate(() => window.androidCatalog?.chats.find(row => row.title === 'Cloud fixture B'));
   await expect.poll(chat).toMatchObject({ current: false });
   expect(await page.evaluate(() => typeof window.consoleCloudHistoryV1)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.consoleSidebarV1)).toBe('undefined');
   const { id } = await chat();
   expect(await page.evaluate(id => window.__openseekNavAction('chat', id), id)).toBe(true);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
@@ -116,26 +129,76 @@ test('Android with only the original navigation channel opens Cloud history', { 
 test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page);
   await page.goto(authOrigin + '/cloud');
-  const act = (action, id = '') => page.evaluate(([a, i]) => window.consoleNavigationAction(a, i), [action, id]);
-  await expect.poll(() => page.evaluate(() => window.iphone.update?.data)).toMatchObject({
-    account: 'octocat', canCreate: true, canImport: true,
-    tools: expect.arrayContaining([{id: 'skills', title: expect.any(String), enabled: true},
-      {id: 'settings', title: expect.any(String), enabled: true}]),
+  const act = action => performSidebar(page, action);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar)).toMatchObject({
+    account: '123', identity: {login: 'octocat', avatar: null}, canCreate: true, canImport: true,
+    tools: expect.arrayContaining([{id: 'skills', title: expect.any(String)},
+      {id: 'settings', title: expect.any(String)}]),
   });
+  await page.locator('aside').evaluate(sidebar => sidebar.remove());
+  await page.locator('#native-sidebar-toggle').dispatchEvent('click');
+  await expect.poll(() => page.evaluate(() => window.iphone.openedSidebar)).toBe('123');
+  expect(await page.evaluate(() => window.consoleSidebarV1.perform('previous-account', 'newCloud'))).toBe(false);
+  expect(await act('scheduled')).toBe(false);
   expect(await act('newCloud')).toBe(true);
   await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
-  expect(await act('tool', 'skills')).toBe(true);
+  expect(await act('skills')).toBe(true);
   const panel = () => page.evaluate(() => window.iphone.panel);
   await expect.poll(panel).toMatchObject({mode: 'list'});
   expect(await page.evaluate(() => window.consoleSkillsAction(window.iphone.panel.data.close.id))).toBe(true);
   await expect(page.locator('#skills-dialog')).toBeHidden();
   await expect.poll(panel).toMatchObject({mode: null, data: null});
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-  expect(await act('tool', 'settings')).toBe(true);
+  expect(await act('settings')).toBe(true);
   await expect.poll(panel).toMatchObject({
     mode: 'settings',
-    data: {overview: true, hosted: true, section: 'settings-panel-general', identity: {name: 'octocat'}},
+    data: {overview: true, hosted: true, section: 'settings-panel-general'},
   });
+  await expect(page.locator('aside')).toHaveCount(0);
+});
+
+test('Android sidebar V1 retries Cloud history and rejects shortcuts from a signed-out account', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.listOffline = true;
+  await cloud.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: navigator.userAgent + ' SeekMoonAndroid/0.1.0'});
+    window.openseekAndroidSidebarV1 = {postMessage(raw) {
+      const message = JSON.parse(raw);
+      if (message.event === 'state') window.sidebarCatalog = message.data;
+      if (message.event === 'open') window.openedSidebar = message.account;
+    }};
+  });
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const catalog = () => page.evaluate(() => window.sidebarCatalog);
+  const act = (account, action) =>
+    page.evaluate(([owner, id]) => window.consoleSidebarV1.perform(owner, id), [account, action]);
+  await expect.poll(catalog).toMatchObject({account: '123', canRetry: true, notice: expect.any(String)});
+  await page.locator('aside').evaluate(sidebar => sidebar.remove());
+  await page.locator('#native-sidebar-toggle').click();
+  await expect.poll(() => page.evaluate(() => window.openedSidebar)).toBe('123');
+  cloud.listOffline = false;
+  const pending = Promise.withResolvers();
+  cloud.pauseList = pending.promise;
+  try {
+    expect(await act('123', 'retry')).toBe(true);
+    await expect.poll(catalog).toMatchObject({canRetry: false, notice: expect.any(String)});
+    expect(await act('123', 'retry')).toBe(false);
+  } finally { pending.resolve(); }
+  await expect.poll(catalog).toMatchObject({canRetry: false, notice: null});
+  expect(await act('123', 'scheduled')).toBe(true);
+  await expect(page.getByRole('heading', {name: 'Scheduled tasks'})).toBeVisible();
+  expect(await act('123', 'settings')).toBe(true);
+  const account = page.getByRole('region', {name: 'MoonBit 365 account', exact: true});
+  await account.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await expect.poll(catalog).toBeNull();
+  expect(await act('123', 'settings')).toBe(false);
+  cloud.userId = '789';
+  await account.getByRole('button', {name: 'Sign in', exact: true}).click();
+  // Sign-in replaces the document. Wait across the redirect for the new account's state.
+  await page.waitForFunction(id => window.sidebarCatalog?.account === id, cloud.userId);
+  expect(await act('123', 'newCloud')).toBe(false);
+  expect(await act('789', 'newCloud')).toBe(true);
 });
 
 test('iPhone native edits and actions reach only the mounted Cloud draft', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -150,7 +213,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   const text = '第一行 🌙\nSecond line';
   const edit = {revision: 1, text};
   const dialog = page.getByRole('dialog');
-  expect(await page.evaluate(() => window.consoleNavigationAction('tool', 'settings'))).toBe(true);
+  expect(await performSidebar(page, 'settings')).toBe(true);
   await expect(dialog).toBeVisible();
   expect(await act(token, 'edit', edit)).toBe(true);
   expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
@@ -170,7 +233,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', intent: 'stop', label: 'Stop', enabled: true}])});
   expect(await act(token, 'stop', {intent: 'stop', text: ''})).toBe(true);
   await expect.poll(() => cloud.controlState(sessionA).data.status).toBe('stopping');
-  expect(await page.evaluate(() => window.consoleNavigationAction('newCloud', ''))).toBe(true);
+  expect(await performSidebar(page, 'newCloud')).toBe(true);
   await expect.poll(state).toMatchObject({token: expect.not.stringMatching(token), text: ''});
   expect(await act(token, 'edit', {...edit, revision: 2})).toBe(false);
   expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
@@ -262,8 +325,8 @@ test('iPhone hands a provisional Cloud message over to history exactly once', { 
   let release;
   cloud.pauseCreate = new Promise(done => { release = done; });
   await page.goto(authOrigin + '/cloud');
-  await expect.poll(() => page.evaluate(() => window.iphone.update?.data?.canCreate)).toBe(true);
-  await page.evaluate(() => window.consoleNavigationAction('newCloud', ''));
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.canCreate)).toBe(true);
+  await performSidebar(page, 'newCloud');
   const state = () => page.evaluate(() => window.iphone.composer?.data);
   await expect.poll(state).toMatchObject({disabled: false, text: ''});
   const {token} = await state();
@@ -502,7 +565,8 @@ test('iPhone imports a Cloud conversation from JSON and shares a workspace file'
   const cloud = await installIPhoneConsole(page);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-  await page.evaluate(() => window.consoleNavigationAction('importCloud', ''));
+  await page.locator('aside').evaluate(sidebar => sidebar.remove());
+  expect(await performSidebar(page, 'importCloud')).toBe(true);
   const dialog = page.locator('#session-import-dialog:modal');
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', {name: 'Import JSON file'}).click();
@@ -519,7 +583,7 @@ test('iPhone imports a Cloud conversation from JSON and shares a workspace file'
   cloud.device.mockRpc({ 'fs.share_file': { status: 'shared', url: shareUrl } });
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
-  expect(await page.evaluate(() => window.consoleNavigationAction('header', 'Show panel'))).toBe(true);
+  expect(await page.evaluate(() => window.consoleHeaderAction('Show panel'))).toBe(true);
   await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
   await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
   await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();

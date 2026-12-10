@@ -141,7 +141,7 @@ function installHostedGlass(bridge) {
     return update;
 }
 
-function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity) {
+function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
     const root = document.documentElement;
     const hostedGlass = mobile.hostedGlass ? installHostedGlass(bridge) : null;
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -201,7 +201,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate, accountIdentity)
         const close = dialog.querySelector('[data-slot="dialog-close"]');
         if (!close) return null;
         const page = {
-            overview, identity: accountIdentity(), title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
+            overview, title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
             sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
         };
         const connectors = panel.id === 'settings-panel-connectors';

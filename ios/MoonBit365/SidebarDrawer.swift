@@ -3,7 +3,7 @@ import SwiftUI
 /// Keeps the live conversation visible to the right as the sidebar slides in.
 @MainActor final class SidebarDrawer: UIViewController, UIGestureRecognizerDelegate {
     private let model: NavigationModel
-    private let perform: (String, String?) -> Void
+    private let perform: (ConsoleCatalog.Action) -> Void
     private lazy var panel = UIHostingController(rootView: ConsoleNavigator(
         model: model, perform: perform, openWorkspaces: { [weak self] in self?.showWorkspaces() }))
     private var workspaces: UIHostingController<RemoteWorkspaces>?
@@ -15,7 +15,7 @@ import SwiftUI
     private var progress: CGFloat = 0
     private var closing = false
 
-    init(model: NavigationModel, conversation: UIView, perform: @escaping (String, String?) -> Void,
+    init(model: NavigationModel, conversation: UIView, perform: @escaping (ConsoleCatalog.Action) -> Void,
          onDismiss: @escaping () -> Void) {
         self.model = model
         self.perform = perform

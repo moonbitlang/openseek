@@ -569,6 +569,9 @@ fn main {
   let native_history = mobile_publisher(
     "consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1",
   )
+  let sidebar_publisher = mobile_publisher(
+    "consoleSidebarV1", "openseekAndroidSidebarV1",
+  )
   let native_workspaces = mobile_publisher(
     "consoleWorkspacesV1", "openseekAndroidWorkspacesV1",
   )
@@ -614,6 +617,16 @@ fn main {
       },
       update=(model, msg, emit) => {
         let (cmd, next) = match msg {
+          ToggleSidebar if sidebar_publisher is Some(publish) &&
+            model.native_sidebar_opener() is Some(account) =>
+            (
+              @cmd.custom_cmd(_ => {
+                publish(
+                  ToJson::to_json(NativeSidebarEvent::Open(account)).stringify(),
+                )
+              }),
+              model,
+            )
           ComposerReply(reply) => ((composer_reply.val)(reply), model)
           ComposerCommandResult(result) => {
             let result = match result {
@@ -831,6 +844,9 @@ fn main {
         )
         if native_history is Some(publish) {
           subs.push(native_cloud_history_subscription(model, emit, publish))
+        }
+        if sidebar_publisher is Some(publish) {
+          subs.push(native_sidebar_subscription(model, emit, publish))
         }
         if native_workspaces is Some(publish) {
           subs.push(
@@ -1246,6 +1262,8 @@ fn main {
           shell_overlays,
           workspace_settings_html,
           legacy_workspace_dom=native_sidebar && native_workspaces is None,
+          native_sidebar_toggle=sidebar_publisher is Some(_) &&
+            model.native_sidebar_opener() is Some(_),
         )
       },
     )
