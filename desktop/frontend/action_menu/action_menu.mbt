@@ -222,7 +222,8 @@ fn focus_element(id : String, after_render : Bool) -> @cmd.Cmd {
       if element.to_html_element() is Some(element) {
         element.focus()
       }
-      if element.get_attribute(TemporaryFocusAttribute) == Some(id) {
+      if element.get_attribute(TemporaryFocusAttribute) is Some(focus_id) &&
+        focus_id == id {
         element.remove_attribute(TemporaryFocusAttribute)
         element.remove_attribute("id")
       }
