@@ -28,18 +28,17 @@ fn prepare_lines_decorations_render(
   decorations_left~ : Double,
   decorations_width~ : Double,
 ) -> Array[String] {
-  let output : Array[String] = []
   if decorations_width <= 0.0 {
     return Array::make(class_names_per_line.length(), "")
   }
-  let common = "\" style=\"left:\{decorations_left.to_string()}px;width:\{decorations_width.to_string()}px;\"></div>"
-  for class_names in class_names_per_line {
-    let line_output = for class_name in class_names; line_output = "" {
-      continue "\{line_output}<div class=\"cldr \{class_name}\{common}"
-    } nobreak {
-      line_output
+  let common = "\" style=\"left:\{decorations_left}px;width:\{decorations_width}px;\"></div>"
+  [
+    for class_names in class_names_per_line => {
+      for class_name in class_names; line_output = "" {
+        continue "\{line_output}<div class=\"cldr \{class_name}\{common}"
+      } nobreak {
+        line_output
+      }
     }
-    output.push(line_output)
-  }
-  output
+  ]
 }

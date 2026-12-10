@@ -63,12 +63,9 @@ pub fn OverlayWidgets::remove_widget(
   self : OverlayWidgets,
   widget_id : String,
 ) -> Unit {
-  match self.widgets.get(widget_id) {
-    Some(node) => {
-      self.dom_node.remove_child(node.as_node())
-      self.widgets.remove(widget_id)
-    }
-    None => ()
+  if self.widgets.get(widget_id) is Some(node) {
+    self.dom_node.remove_child(node.as_node())
+    self.widgets.remove(widget_id)
   }
 }
 

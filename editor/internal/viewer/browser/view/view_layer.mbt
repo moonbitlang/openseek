@@ -177,9 +177,8 @@ fn[T] ViewLayerRenderer::remove_lines_before(
   remove_count : Int32,
 ) -> Unit {
   for index in 0..<remove_count {
-    match (self.get_dom_node)(ctx.lines[index]) {
-      Some(node) => self.dom_node.remove_child(node.as_node())
-      None => ()
+    if (self.get_dom_node)(ctx.lines[index]) is Some(node) {
+      self.dom_node.remove_child(node.as_node())
     }
   }
   for _ in 0..<remove_count {
@@ -207,9 +206,8 @@ fn[T] ViewLayerRenderer::remove_lines_after(
 ) -> Unit {
   let remove_index = ctx.lines_length - remove_count
   for index in 0..<remove_count {
-    match (self.get_dom_node)(ctx.lines[remove_index + index]) {
-      Some(node) => self.dom_node.remove_child(node.as_node())
-      None => ()
+    if (self.get_dom_node)(ctx.lines[remove_index + index]) is Some(node) {
+      self.dom_node.remove_child(node.as_node())
     }
   }
   for _ in 0..<remove_count {

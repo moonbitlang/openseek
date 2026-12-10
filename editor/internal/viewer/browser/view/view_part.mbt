@@ -84,8 +84,5 @@ extern "js" fn read_data_mprt(el : @rdom.Element) -> Int32 =
 
 ///|
 fn parent_element(el : @rdom.Element) -> @rdom.Element? {
-  match el.get_parent_node().to_option() {
-    Some(node) => node.to_element()
-    None => None
-  }
+  el.get_parent_node().to_option().bind(node => node.to_element())
 }

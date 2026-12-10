@@ -243,8 +243,7 @@ fn render_normal_decoration(
       continue
     }
     let mut widened_first : (Double, Double)? = None
-    if show_if_collapsed && ranges.length() == 1 {
-      let (left, width) = ranges[0]
+    if show_if_collapsed && ranges is [(left, width)] {
       if width < typical_half_width {
         // collapsed/very small range case => make the decoration visible by
         // expanding its width; expand its size on both sides (both to the
@@ -321,10 +320,10 @@ fn prepare_decorations_render(
       "left:0;width:100%;"
     } else {
       let width = match piece.width {
-        Some(width) => "\{width.to_string()}px;"
+        Some(width) => "\{width}px;"
         None => "100%;"
       }
-      "left:\{piece.left.to_string()}px;width:\{width}"
+      "left:\{piece.left}px;width:\{width}"
     }
     output[piece.line_index] = "\{output[piece.line_index]}<div class=\"cdr \{piece.class_name}\" style=\"\{style}\"></div>"
   }

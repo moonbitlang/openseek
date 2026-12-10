@@ -331,16 +331,12 @@ pub fn ContentWidgets::set_widget_position(
     self.model_position_to_valid_view_position,
   )
   widget.preference = placement.bind(position => position.preference)
-  let display = match widget.preference {
-    Some(preferences) =>
-      if !widget.use_display_none &&
-        widget.primary_anchor.view_position is Some(_) &&
-        preferences.length() > 0 {
-        "block"
-      } else {
-        "none"
-      }
-    None => "none"
+  let display = if !widget.use_display_none &&
+    widget.primary_anchor.view_position is Some(_) &&
+    widget.preference is Some([_, ..]) {
+    "block"
+  } else {
+    "none"
   }
   @base_browser.set_style_property(widget.dom_node, "display", display)
   widget.cached_dom_node_offset_width = -1.0
@@ -513,7 +509,7 @@ fn Widget::apply_max_width(self : Widget) -> Unit {
   @base_browser.set_style_property(
     self.dom_node,
     "max-width",
-    "\{self.max_width.to_string()}px",
+    "\{self.max_width}px",
   )
 }
 
@@ -932,29 +928,19 @@ fn Widget::render(
       } else {
         coordinate.top + scroll_top - big_numbers_delta
       }
-      @base_browser.set_style_property(
-        self.dom_node,
-        "top",
-        "\{top.to_string()}px",
-      )
+      @base_browser.set_style_property(self.dom_node, "top", "\{top}px")
       @base_browser.set_style_property(
         self.dom_node,
         "left",
-        "\{coordinate.left.to_string()}px",
+        "\{coordinate.left}px",
       )
       if !self.is_visible {
         @base_browser.set_style_property(self.dom_node, "visibility", "inherit")
         self.dom_node.set_attribute("monaco-visible-content-widget", "true")
         self.is_visible = true
       }
-      match self.actual.after_render {
-        Some(after_render) =>
-          safe_invoke_after_render(
-            after_render,
-            Some(position),
-            Some(coordinate),
-          )
-        None => ()
+      if self.actual.after_render is Some(after_render) {
+        safe_invoke_after_render(after_render, Some(position), Some(coordinate))
       }
     }
     Some(OffViewport(preserve_focus~)) => {
@@ -971,9 +957,8 @@ fn Widget::render(
           )
         }
       }
-      match self.actual.after_render {
-        Some(after_render) => safe_invoke_after_render(after_render, None, None)
-        None => ()
+      if self.actual.after_render is Some(after_render) {
+        safe_invoke_after_render(after_render, None, None)
       }
     }
     None => {
@@ -982,9 +967,8 @@ fn Widget::render(
         self.is_visible = false
         @base_browser.set_style_property(self.dom_node, "visibility", "hidden")
       }
-      match self.actual.after_render {
-        Some(after_render) => safe_invoke_after_render(after_render, None, None)
-        None => ()
+      if self.actual.after_render is Some(after_render) {
+        safe_invoke_after_render(after_render, None, None)
       }
     }
   }
@@ -1058,16 +1042,13 @@ fn body_client_dimension(node : @rdom.Element, horizontal~ : Bool) -> Double {
   let touches : @js.Nullable[Double] = optional_dom_property(
     navigator, "maxTouchPoints",
   ).cast()
-  let is_ios = match agent.to_option() {
-    Some(agent) =>
-      (
-        agent.contains("Macintosh") ||
-        agent.contains("iPad") ||
-        agent.contains("iPhone")
-      ) &&
-      touches.to_option().unwrap_or(0.0) > 0.0
-    None => false
-  }
+  let is_ios = agent.to_option() is Some(agent) &&
+    (
+      agent.contains("Macintosh") ||
+      agent.contains("iPad") ||
+      agent.contains("iPhone")
+    ) &&
+    touches.to_option().unwrap_or(0.0) > 0.0
   let visual : @js.Nullable[@js.Value] = window.get_with_string(
     "visualViewport",
   )

@@ -113,14 +113,11 @@ fn ViewEventDispatcher::enqueue(
   self : ViewEventDispatcher,
   events : Array[ViewEvent],
 ) -> Unit {
-  if events.length() == 0 {
+  if events.is_empty() {
     return
   }
   match self.pending_view_events {
-    Some(pending) =>
-      for event in events {
-        pending.push(event)
-      }
+    Some(pending) => pending.append(events)
     None => self.pending_view_events = Some(events.copy())
   }
   self.consume()
@@ -137,15 +134,12 @@ fn ViewEventDispatcher::consume(self : ViewEventDispatcher) -> Unit {
   // every possible return.  A reentrant emit installs a fresh pending array;
   // clearing before delivery prevents callbacks from interleaving batches.
   while true {
-    match self.pending_view_events {
-      Some(events) => {
-        self.pending_view_events = None
-        (self.deliver)(events)
-        continue
-      }
-      None => ()
+    if self.pending_view_events is Some(events) {
+      self.pending_view_events = None
+      (self.deliver)(events)
+      continue
     }
-    if self.after_view_events.length() == 0 {
+    if self.after_view_events.is_empty() {
       break
     }
     let callbacks = self.after_view_events
