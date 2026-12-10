@@ -217,116 +217,6 @@ fn GoalInput::view(
 }
 
 ///|
-fn Entry::action_buttons(
-  locale~ : @i18n.Locale = English,
-  self : Entry,
-  emit : @cmd.Emit[Msg],
-  action_emit : @cmd.Emit[Action],
-  input : Input,
-) -> Array[ActionButton] {
-  let goal_mode = input.goal.draft is Some(_)
-  if goal_mode {
-    guard !self.goal_draft.unwrap_or("").is_blank() else { return [] }
-    return [
-      {
-        id: "goal-set",
-        class_name: "send-button",
-        title: ui(locale, SetGoal),
-        disabled: self.goal_draft.unwrap_or("").is_blank(),
-        command: emit(SubmitRequested),
-        content: @icons.icon(@icons.icon_target),
-      },
-    ]
-  }
-  let feedback_button : ActionButton? = self
-    .feedback_submission(input)
-    .map(submission => {
-      id: "send",
-      class_name: "send-button",
-      title: ui(locale, SendLabel),
-      disabled: submission is Disabled,
-      command: emit(SubmitRequested),
-      content: @icons.icon(@icons.icon_newline),
-    })
-  match input.presentation.primary_action {
-    Send(available~) | SaveQueuedInput(available~) => {
-      if feedback_button is Some(button) {
-        return [button]
-      }
-      guard !self.draft.is_blank() || !self.attachment_requests.is_empty() else {
-        return []
-      }
-      let (label, glyph) = if input.presentation.primary_action
-        is SaveQueuedInput(..) {
-        (SaveQueued, @icons.icon_save)
-      } else {
-        (SendLabel, @icons.icon_newline)
-      }
-      [
-        {
-          id: "send",
-          class_name: "send-button",
-          title: ui(locale, label),
-          disabled: !available ||
-          self.image_reads > 0 ||
-          !self.attachment_requests.all(request => {
-            request.phase is AttachmentStaged(_)
-          }) ||
-          (self.draft.is_blank() && self.attachment_requests.is_empty()) ||
-          (
-            input.shell_command(self.draft) is Some(command) &&
-            command.is_blank()
-          ),
-          command: emit(SubmitRequested),
-          content: @icons.icon(glyph),
-        },
-      ]
-    }
-    Running(can_stop~, submit~, ..) => {
-      let submit = self.running_submit(submit)
-      let actions : Array[ActionButton] = [
-        {
-          id: "stop",
-          class_name: "stop-button",
-          title: ui(locale, StopLabel),
-          disabled: !can_stop,
-          command: action_emit(StopRequested(identity=self.identity())),
-          content: @icons.icon(@icons.icon_stop_circle),
-        },
-      ]
-      if feedback_button is Some(button) {
-        actions.push(button)
-        return actions
-      }
-      // A draft keeps its submit action at the end, where Send was, even
-      // while the run cannot take a follow-up yet; it stays disabled until it
-      // can. Leaving the slot to Stop would turn a press aimed at Send into a
-      // cancellation of the run that has just started.
-      if !self.draft.is_blank() ||
-        (
-          self.owner is @interop.Cloud(..) &&
-          !self.attachment_requests.is_empty()
-        ) {
-        let (label, glyph) = match submit {
-          Steer => (SteerTask, @icons.icon_newline)
-          Queue => (QueueNextTurn, @icons.icon_newline)
-          SaveQueue => (SaveQueued, @icons.icon_save)
-        }
-        actions.push({
-          id: "send",
-          class_name: "send-button",
-          title: ui(locale, label),
-          disabled: !self.can_send(input),
-          command: emit(SubmitRequested),
-          content: @icons.icon(glyph),
-        })
-      }
-      actions
-    }
-  }
-}
-
-///|
 fn Entry::effective_status(
   self : Entry,
   component : StatusComponent,
@@ -348,18 +238,10 @@ fn Entry::view(
   emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
   input : Input,
+  native~ : Bool = false,
 ) -> @html.Html {
-  ignore(locale)
-  let goal_mode = input.goal.draft is Some(_)
-  // An unmatched slash query can gain options as controls become available.
-  // It owns neither the overlay nor Enter until it actually has a row.
-  let completion = match self.completion {
-    Some(_) if goal_mode => None
-    Some({ kind: SlashCommands(_), menu, }) if menu.items.is_empty() => None
-    other => other
-  }
-  let shell_command = input.shell_command(self.draft)
-  let actions = self.action_buttons(locale~, emit, action_emit, input)
+  let editor = self.editor_controls(locale, input)
+  let completion = self.visible_completion(editor.goal_mode)
   // Notices can appear ahead of open disclosures. Key their parent panels as
   // well as their rows so inserting a notice preserves native DOM state.
   let context : Map[String, @html.Html] = Map([])
@@ -392,28 +274,18 @@ fn Entry::view(
   if input.goal.view(locale~, self.identity(), action_emit) is Some(row) {
     context["goal"] = row
   }
-  let image_emit = emit.map(event => {
-    ImageRead(self.identity(), self.root, event)
-  })
-  let can_attach = (
-      input.presentation.images_enabled ||
-      (input.identity.owner.host() is Some(_) && input.root is Some(_))
-    ) &&
-    !input.presentation.disabled &&
-    !goal_mode &&
-    shell_command is None
   // A permanent slot, so hiding the attachment button does not shift the
   // input wrapper that follows it.
   let attach = @html.div(
     class="composer-add",
-    if can_attach {
+    if editor.can_attach {
       [
         @ui.icon_button(
           ui(locale, AttachImages),
           @icons.icon(@icons.icon_add),
           id="composer-attach",
           title=ui(locale, AttachHint),
-          on_click=pick_attachments(input, image_emit),
+          on_click=pick_attachments(input, editor.image_events(emit)),
         ),
       ]
     } else {
@@ -508,13 +380,8 @@ fn Entry::view(
   for (id, confirmation) in self.attachment_confirmations(locale, emit) {
     context["attachment-\{id}"] = confirmation
   }
-  View::{
-    allow_images: input.presentation.images_enabled,
-    images: if can_attach {
-      Some(image_emit)
-    } else {
-      None
-    },
+  let view : View = {
+    editor,
     before_inner: context,
     mentions: [
       ..self.mention_chips(locale~, emit, disabled=input.presentation.disabled),
@@ -524,69 +391,24 @@ fn Entry::view(
         disabled=input.presentation.disabled,
       ),
     ],
-    value: if goal_mode {
-      self.goal_draft.unwrap_or("")
-    } else {
-      self.draft.task
-    },
-    owner: self.identity().message_owner_key(),
-    goal_mode,
-    shell: shell_command is Some(_),
-    placeholder: if self.prediction_text(input) is Some(text) {
-      text
-    } else if !goal_mode && self.submission_choice(input) is Some(choice) {
-      match choice {
-        SteerNow => ui(locale, SteerPlaceholder)
-        QueueNext => ui(locale, QueuePlaceholder)
-      }
-    } else {
-      input.presentation.placeholder
-    },
-    disabled: input.presentation.disabled,
-    input: emit.map(value => TextChanged(value)),
-    history: if goal_mode {
+    history: if editor.goal_mode {
       None
     } else {
       self.history_label(locale, input)
     },
-    keyboard: {
-      menu_open: completion is Some(_),
-      prediction: self.prediction_text(input).map(_ => emit(PredictionAccepted)),
-      history: if !goal_mode && self.can_recall_history(input) {
-        Some(delta => emit(HistoryMoved(delta)))
-      } else {
-        None
-      },
-      navigate: delta => emit(CompletionMove(delta)),
-      complete: if completion is Some({ kind: SlashCommands(_), menu, }) &&
-        menu.current() is Some(item) &&
-        !(item.choice is PrepareCommand(_)) {
-        emit(TextChanged(item.label))
-      } else {
-        emit(CompletionAccept)
-      },
-      accept: emit(CompletionAccept),
-      dismiss: emit(CompletionDismiss),
-      submit: emit(SubmitRequested),
-      cancel: if goal_mode {
-        Some(emit(GoalCancelled))
-      } else {
-        None
-      },
-    },
     attach,
     leading,
     trailing,
-    actions,
     // A command is not a follow-up: it never steers or queues behind the turn.
-    followup_menu: if shell_command is Some(_) ||
+    followup_menu: if editor.shell ||
       input.feedback_message(self.draft) is Some(_) {
       None
     } else {
       self.followup_menu(locale~, input, emit)
     },
     overlay: completion.map(completion => completion.view(locale~, emit)),
-  }.render(locale~)
+  }
+  view.render(locale~, native~, emit)
 }
 
 ///|

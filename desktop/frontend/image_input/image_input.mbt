@@ -45,7 +45,7 @@ extern "js" fn BrowserFile::native_path(
 
 ///|
 #external
-priv type BrowserFile
+pub type BrowserFile
 
 ///|
 priv struct Selection(FixedArray[BrowserFile])
@@ -188,6 +188,17 @@ pub fn dropped(
 pub fn dragged(event : @dom.DragEvent) -> @cmd.Cmd {
   Selection::dragged(event)
   @cmd.none
+}
+
+///|
+/// Read one selection from a native picker using the same size, format and
+/// all-or-nothing batch validation as a browser paste or drop.
+pub fn read_files(
+  files : FixedArray[BrowserFile],
+  allow_images~ : Bool,
+  emit : @cmd.Emit[Event],
+) -> @cmd.Cmd {
+  Selection(files).read(allow_images~, emit)
 }
 
 ///|

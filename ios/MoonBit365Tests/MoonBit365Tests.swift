@@ -227,12 +227,7 @@ import XCTest
             <div id="sidebar-account-menu-content"><button id="sidebar-menu-settings"
             onclick="document.querySelector('#settings-dialog').showModal()">Settings</button></div></aside>
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
-            <section class="composer"><div class="composer-inner"><div class="composer-add">
-            <button id="composer-attach" title="Attach">+</button></div>
-            <div class="composer-input"><textarea id="task" data-draft-owner="message:a" data-attachment-accept=".pdf"
-            data-attachment-byte-limit="20971520" placeholder="Message"></textarea></div>
-            <div class="composer-actions"><button id="send" title="Send" onclick="window.sent = task.value">Send</button></div>
-            </div></section></main></div></div>
+            <section class="composer" data-native-draft></section></main></div></div>
             <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
             <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
             <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
@@ -246,6 +241,15 @@ import XCTest
             <section id="settings-panel-engine" hidden><input type="password" value="local-test-value"></section></dialog>
             <dialog id="confirmDevice"><button onclick="confirmDevice.close()">Cancel</button></dialog>
             <script>
+            const draft = {text:'', placeholder:'Message', disabled:false, sending:false, goal:false,
+                completion:false, history:false, prediction:false, attachments:{accept:'.pdf',maxBytes:20971520},
+                actions:[{id:'attach',intent:'attach',label:'Attach',enabled:true},{id:'send',intent:'send',label:'Send',enabled:true}]};
+            const draw = () => consoleComposerV1.present('device:fixture', JSON.stringify(draft), {
+                edit(text, rendered) { draft.text = text; draw(); rendered(); },
+                activate(intent) { window.sent = draft.text; return intent === 'send'; }
+            });
+            window.fixtureDraft = draft;
+            window.addEventListener('load', draw, {once:true});
             for (const tab of document.querySelectorAll('.settings-tab')) tab.onclick = () => {
                 for (const item of document.querySelectorAll('.settings-tab')) {
                     item.setAttribute('aria-selected', String(item === tab));
@@ -309,7 +313,7 @@ import XCTest
         XCTAssertTrue((profile as? String)?.contains("Test user") == true)
         home.perform(home.page.close)
         await waitUntil { settings() == nil && !composer.isHidden }
-        let draft = try await web.evaluateJavaScript("task.value")
+        let draft = try await web.evaluateJavaScript("window.fixtureDraft.text")
         XCTAssertEqual(draft as? String, "草稿 🌓\nSecond line\nThird line")
         XCTAssertEqual(editor.text, draft as? String)
 
@@ -406,17 +410,20 @@ import XCTest
         let urls = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png") }
         defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
         for url in urls { try png.write(to: url) }
-        _ = try await web.evaluateJavaScript("""
-            window.selectedFiles = new Promise(resolve => document.querySelector('#task').addEventListener('paste', async event => {
-                const files = Array.from(event.clipboardData.files);
-                resolve(await Promise.all(files.map(async file => ({name: file.name, bytes: btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())))}))));
-            }, {once:true})); void 0
-            """)
+        func attachedImages(_ count: Int) async throws -> [[String: String]] {
+            let until = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < until {
+                let value = try await web.evaluateJavaScript("""
+                    Array.from(document.querySelectorAll('.composer-image img'), img => ({name: img.alt, src: img.src}))
+                    """)
+                if let images = value as? [[String: String]], images.count == count { return images }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw CocoaError(.coderValueNotFound)
+        }
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
-        let selected = try await web.callAsyncJavaScript("""
-            return await Promise.race([window.selectedFiles, new Promise(resolve => setTimeout(() => resolve(null), 4000))])
-            """, arguments: [:], in: nil, contentWorld: .page) as? [[String: String]]
-        XCTAssertEqual(selected, urls.map { ["name": $0.lastPathComponent, "bytes": png.base64EncodedString()] })
+        let selected = try await attachedImages(2)
+        XCTAssertEqual(selected, urls.map { ["name": $0.lastPathComponent, "src": "data:image/png;base64," + png.base64EncodedString()] })
         await waitUntil { controller.presentedViewController == nil }
 
         let editor = composer.editor
@@ -446,20 +453,13 @@ import XCTest
         await waitUntil { window.bounds.width > window.bounds.height }
         XCTAssertTrue(editor.becomeFirstResponder())
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
-        let shared = try await web.evaluateJavaScript("document.querySelector('#task').value")
-        XCTAssertEqual(shared as? String, draft)
+        await waitUntil { composer.state?.text == draft }
         XCTAssertEqual(editor.text, draft)
         await openMenu()
         composer.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
         editor.insertText(String(repeating: "\n长草稿", count: 20))
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
 
-        _ = try await web.evaluateJavaScript("""
-            window.pastedFile = new Promise(resolve => document.querySelector('#task').addEventListener('paste', async event => {
-                const file = event.clipboardData?.files[0];
-                resolve(file && [file.name, file.type, btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())))]);
-            }, {once:true})); void 0
-            """)
         let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { _ in }
         let other = NSMutableData()
         let tiff = try XCTUnwrap(CGImageDestinationCreateWithData(other, UTType.tiff.identifier as CFString, 1, nil))
@@ -474,10 +474,8 @@ import XCTest
         }
         provider.suggestedName = "sample.tiff"
         editor.paste(itemProviders: [provider])
-        let pasted = try await web.callAsyncJavaScript("""
-            return await Promise.race([window.pastedFile, new Promise(resolve => setTimeout(() => resolve(null), 4000))])
-            """, arguments: [:], in: nil, contentWorld: .page) as? [String]
-        XCTAssertEqual(pasted, ["sample.png", "image/png", image.base64EncodedString()])
+        let pasted = try await attachedImages(3)
+        XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
         dismiss.sendActions(for: .primaryActionTriggered)
         await waitUntil { !editor.isFirstResponder }
     }
@@ -832,7 +830,7 @@ import XCTest
             <div class="app sidebar-collapsed"><button class="sidebar-toggle">Menu</button>
             <aside><div class="sidebar-group-content" id="section:cloud.chats:fixture"></div></aside>
             <div class="content"><main><header class="topbar"></header><section id="transcript">Ready</section>
-            <div class="composer"><textarea id="task"></textarea></div></main></div></div>
+            <div class="composer" data-native-draft></div></main></div></div>
             """, at: Console.home)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             web.url == Console.home && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
@@ -1182,51 +1180,60 @@ import XCTest
     }
 
     func testSlowCloudSendShowsOneBubbleAndRestoresDraftOnRejection() async throws {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 800), configuration: config)
         let controller = testConsole()
-        let navigation = ConsoleNavigation()
-        navigation.attach(to: controller, web: web)
-        let document = DocumentLoaded()
-        web.navigationDelegate = document
-        web.loadHTMLString("""
-            <!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-            <div id="app"><main><section id="transcript" data-transcript-session="draft:1">
-            <div id="stream"><div class="empty">Welcome</div></div></section>
-            <section class="composer"><div class="composer-inner"><div class="composer-input">
-            <textarea id="task">Same message</textarea></div><div class="composer-actions">
-            <button id="send" title="Send" onclick="window.sends++; setTimeout(() => { task.disabled = send.disabled = true }, 0)">Send</button>
-            </div></div></section></main></div>
-            """, baseURL: Console.home)
-        await fulfillment(of: [document.loaded], timeout: 10)
-        let states = try await web.callAsyncJavaScript("""
-            const tick = () => new Promise(resolve => setTimeout(resolve, 30));
-            const pending = () => stream.getAttribute('data-ios-outgoing') === task.value;
-            window.sends = 0;
-            send.click();
-            send.click();
-            await tick();
-            const sending = window.sends === 1 && pending() && getComputedStyle(stream.firstElementChild).display === 'none'
-                && getComputedStyle(task).opacity === '0' && task.value === 'Same message';
-            task.disabled = send.disabled = false;
-            await tick();
-            const retry = !pending() && task.value === 'Same message' && getComputedStyle(task).opacity === '1';
-            send.click();
-            await tick();
-            const resent = pending();
-            task.value = '';
-            task.disabled = false;
-            send.outerHTML = '<button id="stop">Stop</button>';
-            await tick();
-            const awaitingHistory = stream.getAttribute('data-ios-outgoing') === 'Same message'
-                && !document.querySelector('[data-ios-sending]');
-            stream.innerHTML = '<div id="turn-s1" class="msg user"><div class="user-bubble">Same message</div></div>';
-            await tick();
-            return [sending, retry, resent, awaitingHistory, !stream.hasAttribute('data-ios-outgoing') && stream.children.length === 1];
-            """, arguments: [:], in: nil, contentWorld: .page)
-        XCTAssertEqual(states as? [Bool], [true, true, true, true, true])
-        withExtendedLifetime(controller) {}
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const fixtureFetch = window.fetch;
+            window.creations = 0;
+            window.fetch = async (url, options) => {
+                const request = new Request(url, options);
+                if (new URL(request.url).pathname === '/v1/sessions' && request.method === 'POST') {
+                    ++window.creations;
+                    await new Promise(resolve => window.rejectCreation = resolve);
+                    return Response.json({}, {status: 503});
+                }
+                return fixtureFetch(url, options);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        try await waitForFrontend(web, at: Console.home)
+        _ = try await web.callAsyncJavaScript("return window.consoleNavigationAction('newCloud', '')",
+            arguments: [:], in: nil, contentWorld: .defaultClient)
+        let composer = controller.composer
+        let send = try XCTUnwrap(composer.buttons["send"])
+        func waitUntil(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
+        }
+        await waitUntil { !composer.isHidden && composer.editor.isEditable }
+        XCTAssertTrue(composer.editor.becomeFirstResponder())
+        let editor = composer.editor
+        editor.insertText("你好，")
+        editor.setMarkedText("shijie", selectedRange: NSRange(location: 6, length: 0))
+        await waitUntil { composer.state?.text == "你好，shijie" && !send.isHidden && send.isEnabled }
+        // Deliver the tap before UITextView's final change notification.
+        editor.delegate = nil
+        editor.insertText("世界")
+        editor.unmarkText()
+        editor.delegate = composer
+        send.sendActions(for: .primaryActionTriggered)
+        send.sendActions(for: .primaryActionTriggered)
+        await waitUntil { !send.isEnabled && !composer.editor.isFirstResponder }
+        func bubbleCount() async throws -> Int {
+            try await web.evaluateJavaScript("Array.from(document.querySelectorAll('#transcript .msg.user')).filter(row => row.textContent.includes('你好，世界')).length") as? Int ?? -1
+        }
+        let pending = try await bubbleCount()
+        XCTAssertEqual(pending, 1)
+        let attempts = try await web.evaluateJavaScript("window.creations")
+        XCTAssertEqual(attempts as? Int, 1)
+        _ = try await web.evaluateJavaScript("window.rejectCreation()")
+        await waitUntil { !send.isHidden && send.isEnabled && composer.editor.text == "你好，世界" }
+        let rejected = try await bubbleCount()
+        XCTAssertEqual(rejected, 0)
     }
 
     func testIPhoneHidesClientInstallPromotionsAndPreservesFileDownloads() async throws {

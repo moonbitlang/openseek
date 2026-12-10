@@ -497,6 +497,8 @@ fn Model::with_entry(self : Model, entry : Entry) -> Model {
 
 ///|
 priv enum Msg {
+  NativeControl(Identity, goal~ : Bool, Msg)
+  ActionPressed(Identity, ActionIntent)
   PredictionAccepted
   TextChanged(String)
   CompletionMove(Int32)
@@ -846,6 +848,25 @@ fn Model::update(
     )
   }
   match msg {
+    NativeControl(owner, goal~, event) => {
+      // Navigation and switching to a goal can retire a queued native event.
+      guard owner == entry.identity() && goal == (input.goal.draft is Some(_)) else {
+        return (self, @cmd.none)
+      }
+      self.update(input, event, emit, action_emit, locale~)
+    }
+    ActionPressed(owner, intent) => {
+      guard entry.identity() == owner &&
+        entry
+        .action_buttons(locale~, input)
+        .any(button => button.intent == intent && !button.disabled) else {
+        return (self, @cmd.none)
+      }
+      match intent {
+        StopRun => (self, action_emit(StopRequested(identity=entry.identity())))
+        _ => self.update(input, SubmitRequested, emit, action_emit, locale~)
+      }
+    }
     CommandResultReceived(result) =>
       self.command_result(result, emit, action_emit)
     NoticeExpired(id) => {
@@ -1554,12 +1575,20 @@ pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   action_emit : @cmd.Emit[Action],
+  native_editor? : @rabbita.Val[NativeEditorPresentation],
 ) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult]) {
+  let surface = native_editor.unwrap_or(@rabbita.Val::constant(Hidden))
+  let context = input.map3(locale, surface, (input, locale, surface) => {
+    (input, locale, surface)
+  })
   let (state, emit) = @rabbita.create_state_with_input(
-    input=input.map2(locale, (input, locale) => (input, locale)),
+    input=context,
     init=(_, context) => (Model(context.0), @cmd.none),
     update=(state, context, msg, emit) => {
-      let (input, locale) = context
+      let (input, locale, surface) = context
+      if msg is NativeControl(_, _, ..) && surface is Hidden {
+        return (state, @cmd.none)
+      }
       let (next, command) = state.update(input, msg, emit, action_emit, locale~)
       let entry = next.active(input)
       let snapshot = if entry.owner is @interop.Cloud(..) {
@@ -1580,10 +1609,26 @@ pub fn component(
         @cmd.batch([command, context]),
       )
     },
-    subscriptions=(state, context, emit) => state.subscriptions(context.0, emit),
+    subscriptions=(state, context, emit) => {
+      let (input, locale, surface) = context
+      let subs = state.subscriptions(input, emit)
+      match surface {
+        Hidden => subs
+        Editing(sending~) =>
+          @sub.batch([
+            subs,
+            state
+            .active(input)
+            .native_editor_subscription(input, locale, sending~, emit),
+          ])
+      }
+    },
   )
-  let html = state.view3(input, locale, (state, input, locale) => {
-    state.active(input).view(locale~, emit, action_emit, input)
+  let html = state.view2(context, (state, context) => {
+    let (input, locale, surface) = context
+    state
+    .active(input)
+    .view(locale~, emit, action_emit, input, native=surface is Editing(..))
   })
   (
     html,

@@ -25,15 +25,16 @@ async function installIPhoneConsole(page) {
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonIOS/0.1.0' });
     window.iphone = {};
     window.webkit = { messageHandlers: {
+      consoleComposerV1: {postMessage(message) { if (message.event === 'state') window.iphone.composer = message; }},
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
       window.iphone[message.event] = message;
       if (message.event === 'glass' && message.data.transfer)
         queueMicrotask(() => window.consoleGlassPrepared(message.data.transfer.token, true));
     } } } };
+    ${composer}
     document.addEventListener('DOMContentLoaded', () => {
-      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, nativeComposer: true, hostedGlass: true};
-      ${composer}
+      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, hostedGlass: true};
       ${surfaces}
       ${navigation}
     }, { once: true });
@@ -91,7 +92,7 @@ for (const [platform, install, readHistory] of [
 }
 
 test('Android with only the original navigation channel opens Cloud history', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page, { historyV1: false });
+  const cloud = await installAndroidConsole(page, { historyV1: false });
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   const chat = () => page.evaluate(() => window.androidCatalog?.chats.find(row => row.title === 'Cloud fixture B'));
   await expect.poll(chat).toMatchObject({ current: false });
@@ -100,6 +101,12 @@ test('Android with only the original navigation channel opens Cloud history', { 
   expect(await page.evaluate(id => window.__openseekNavAction('chat', id), id)).toBe(true);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
   await expect.poll(chat).toMatchObject({ current: true });
+  await page.locator('#task').fill('From the Android editor');
+  await page.locator('#send').click();
+  await expect.poll(() => cloud.postCount).toBe(1);
+  expect(cloud.histories.get(sessionB).messages.find(message => message.kind === 'user').data.content).toBe('From the Android editor');
+  await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');
+  await expect(page.locator('#stop')).toHaveCount(0);
 });
 
 test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -132,32 +139,77 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   cloud.manualTasks = true;
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   const state = () => page.evaluate(() => window.iphone.composer?.data);
-  const act = (token, action, payload) => page.evaluate(([t, a, p]) => window.consoleComposerAction(t, a, p), [token, action, payload]);
+  const act = (token, action, payload) => page.evaluate(([t, a, p]) => window.consoleComposerV1.perform(t, a, p),
+    [token, action, {revision: 1, ...payload}]);
   await expect.poll(state).toMatchObject({disabled: false, text: ''});
   const {token} = await state();
   const text = '第一行 🌙\nSecond line';
-  const edit = {revision: 1, text, start: text.length, end: text.length, composing: false};
+  const edit = {revision: 1, text};
   const dialog = page.getByRole('dialog');
   expect(await page.evaluate(() => window.consoleNavigationAction('tool', 'settings'))).toBe(true);
   await expect(dialog).toBeVisible();
   expect(await act(token, 'edit', edit)).toBe(true);
-  expect(await act(token, 'send', {label: 'Send', text})).toBe(false);
+  expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
   await expect.poll(() => page.evaluate(() => window.iphone.panel?.mode)).toBe('settings');
   expect(await page.evaluate(() => window.consoleSettingsAction(window.iphone.panel.data.close))).toBe(true);
   await expect(dialog).toBeHidden();
-  await expect.poll(state).toMatchObject({text, actions: expect.arrayContaining([{id: 'send', label: 'Send', enabled: true}])});
-  expect(await act(token, 'send', {label: 'Send', text})).toBe(true);
+  await expect.poll(state).toMatchObject({text, actions: expect.arrayContaining([{id: 'send', intent: 'send', label: 'Send', enabled: true}])});
+  // The native renderer owns these controls. Opening, editing and sending a
+  // draft must work when the web composer renders only its supplementary UI.
+  await expect(page.locator('.composer textarea, .composer #send')).toHaveCount(0);
+  expect(await act(token, 'edit', {...edit, text: 'late UIKit echo'})).toBe(false);
+  expect(await act(token, 'send', {intent: 'send', revision: 0, text})).toBe(false);
+  expect(await act(token, 'send', {intent: 'queue', text})).toBe(false);
+  expect(await act(token, 'send', {intent: 'send', text})).toBe(true);
   await expect.poll(() => cloud.postCount).toBe(1);
   expect(cloud.histories.get(sessionA).messages.find(message => message.kind === 'user').data.content).toBe(text);
-  await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', label: 'Stop', enabled: true}])});
-  expect(await act(token, 'stop', {label: 'Stop', text: ''})).toBe(true);
+  await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', intent: 'stop', label: 'Stop', enabled: true}])});
+  expect(await act(token, 'stop', {intent: 'stop', text: ''})).toBe(true);
   await expect.poll(() => cloud.controlState(sessionA).data.status).toBe('stopping');
   expect(await page.evaluate(() => window.consoleNavigationAction('newCloud', ''))).toBe(true);
   await expect.poll(state).toMatchObject({token: expect.not.stringMatching(token), text: ''});
   expect(await act(token, 'edit', {...edit, revision: 2})).toBe(false);
-  expect(await act(token, 'send', {label: 'Send', text})).toBe(false);
-  await expect(page.locator('#task')).toHaveValue('');
+  expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
+  await expect.poll(state).toMatchObject({text: '', revision: 0});
   expect(cloud.postCount).toBe(1);
+});
+
+test('iPhone commits the last IME text to A once when switching immediately back to B', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.manualTasks = true;
+  await page.goto(authOrigin + '/cloud/session/' + sessionB);
+  const state = () => page.evaluate(() => window.iphone.composer?.data);
+  await expect.poll(state).toMatchObject({ disabled: false, text: '' });
+  const draftB = 'B 自己的草稿';
+  const tokenB = (await state()).token;
+  await page.evaluate(([token, text]) => window.consoleComposerV1.perform(token, 'edit', { revision: 1, text }), [tokenB, draftB]);
+  await expect.poll(state).toMatchObject({ text: draftB, revision: 1 });
+  expect(await page.evaluate(id => window.consoleCloudHistoryV1.open('123', id), sessionA)).toBe(true);
+  await expect.poll(state).toMatchObject({ token: expect.not.stringMatching(tokenB), disabled: false, text: '' });
+  const tokenA = (await state()).token;
+  const finalText = '明天一起看月亮 🌙';
+  const result = await page.evaluate(async ({ token, text, next }) => {
+    const { perform } = window.consoleComposerV1;
+    await perform(token, 'edit', { revision: 1, text: '明天一起看 yue' });
+    // UIKit can commit its marked range before the final edit callback is delivered.
+    const sent = await perform(token, 'send', { revision: 2, text, intent: 'send' });
+    const switched = window.consoleCloudHistoryV1.open('123', next);
+    return { sent, switched };
+  }, { token: tokenA, text: finalText, next: sessionB });
+  expect(result).toEqual({ sent: true, switched: true });
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect.poll(state).toMatchObject({ text: draftB, revision: 0 });
+  const late = await page.evaluate(async ({ token, text }) => {
+    const { perform } = window.consoleComposerV1;
+    return [await perform(token, 'edit', { revision: 3, text }),
+      await perform(token, 'send', { revision: 2, text, intent: 'send' })];
+  }, { token: tokenA, text: finalText });
+  expect(late).toEqual([false, false]);
+  const prompts = id => (cloud.histories.get(id)?.messages || []).filter(row => row.kind === 'user').map(row => row.data.content);
+  await expect.poll(() => prompts(sessionA)).toEqual([finalText]);
+  expect(prompts(sessionB)).toEqual([]);
+  expect(cloud.postCount).toBe(1);
+  expect((await state()).text).toBe(draftB);
 });
 
 test('iPhone passes pasted images and Return to the active workspace composer', {tag: '@webkit-layout'}, async ({ page }) => {
@@ -167,15 +219,66 @@ test('iPhone passes pasted images and Return to the active workspace composer', 
   await expect.poll(current).toMatchObject({disabled: false, actions: expect.arrayContaining([expect.objectContaining({id: 'attach'})])});
   const {token} = await current();
   const image = {name: 'sample.png', type: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII='};
-  expect(await page.evaluate(([t, file]) => window.consoleComposerAction(t, 'paste', file), [token, image])).toBe(true);
+  expect(await page.evaluate(([t, file]) => window.consoleComposerV1.perform(t, 'paste', file), [token, image])).toBe(true);
   await expect(page.locator('.composer-image img')).toBeVisible();
   const text = '检查这张图';
-  const caret = {text, start: text.length, end: text.length};
-  expect(await page.evaluate(([t, edit]) => window.consoleComposerAction(t, 'edit', edit), [token, {...caret, revision: 1}])).toBe(true);
-  expect(await page.evaluate(([t, key]) => window.consoleComposerAction(t, 'key', key), [token, {...caret, key: 'Enter'}])).toBe(true);
+  expect(await page.evaluate(([t, text]) => window.consoleComposerV1.perform(t, 'edit', {text, revision: 1}), [token, text])).toBe(true);
+  expect(await page.evaluate(([t, text]) => window.consoleComposerV1.perform(t, 'key', {text, revision: 1, key: 'Enter'}), [token, text])).toBe(true);
   await expect.poll(() => cloud.device.requests.filter(r => r.method === 'agent.start').map(r => r.params)).toEqual([
     expect.objectContaining({task: text, images: ['data:image/png;base64,' + image.base64]}),
   ]);
+});
+
+test('iPhone Return accepts a completion and only the goal editor can set the goal', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const state = () => page.evaluate(() => window.iphone.composer?.data);
+  const perform = (token, action, args) => page.evaluate(([t, a, p]) => window.consoleComposerV1.perform(t, a, p), [token, action, args]);
+  await expect.poll(state).toMatchObject({disabled: false, goal: false});
+  const message = await state();
+  const command = {revision: 1, text: '/goal'};
+  expect(await perform(message.token, 'edit', command)).toBe(true);
+  await expect.poll(state).toMatchObject({completion: true});
+  expect(await perform(message.token, 'key', {...command, key: 'Enter'})).toBe(true);
+  await expect.poll(state).toMatchObject({goal: true, revision: 0});
+  const goal = await state();
+  expect(goal.token).not.toBe(message.token);
+  expect(await perform(message.token, 'edit', {revision: 2, text: 'late message'})).toBe(false);
+  const edit = {revision: 1, text: '把第二批交给 review'};
+  expect(await perform(goal.token, 'edit', edit)).toBe(true);
+  expect(await perform(goal.token, 'goal', {...edit, intent: 'setGoal'})).toBe(true);
+  await expect.poll(() => cloud.device.requests.filter(r => r.method === 'agent.command').map(r => r.params.command))
+    .toEqual([{command: 'goal', action: 'set', text: edit.text}]);
+  expect(cloud.device.requests.some(r => r.method === 'agent.start')).toBe(false);
+});
+
+test('iPhone hands a provisional Cloud message over to history exactly once', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.manualTasks = true;
+  let release;
+  cloud.pauseCreate = new Promise(done => { release = done; });
+  await page.goto(authOrigin + '/cloud');
+  await expect.poll(() => page.evaluate(() => window.iphone.update?.data?.canCreate)).toBe(true);
+  await page.evaluate(() => window.consoleNavigationAction('newCloud', ''));
+  const state = () => page.evaluate(() => window.iphone.composer?.data);
+  await expect.poll(state).toMatchObject({disabled: false, text: ''});
+  const {token} = await state();
+  const text = 'Keep one copy of this turn';
+  const command = (action, args) => page.evaluate(([t, a, p]) => window.consoleComposerV1.perform(t, a, p), [token, action, {text, revision: 1, ...args}]);
+  const bubbles = page.locator('#transcript .msg.user').filter({hasText: text});
+  try {
+    expect(await command('edit')).toBe(true);
+    await expect.poll(state).toMatchObject({text, revision: 1});
+    expect(await command('send', {intent: 'send'})).toBe(true);
+    await expect.poll(state).toMatchObject({sending: true});
+    await expect(bubbles).toHaveCount(1);
+    expect(await command('send', {intent: 'send'})).toBe(false);
+  } finally { release(); }
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionC);
+  await expect.poll(() => cloud.postCount).toBe(1);
+  await expect.poll(state).toMatchObject({text: '', sending: false});
+  await expect(bubbles).toHaveCount(1);
+  expect(cloud.histories.get(sessionC).messages.filter(message => message.kind === 'user')).toHaveLength(1);
 });
 
 test('iPhone remote projects keep device identities, project history and actions together', async ({ page }) => {
@@ -229,7 +332,7 @@ test('iPhone remote projects keep device identities, project history and actions
   await expect(page).toHaveURL(/\/device\/device-b\/chat\/session\/session-1/);
   expect(await act('newWork', first.id)).toBe(true);
   await expect(page).toHaveURL(/\/device\/device-a\/chat(?!\/session)/);
-  await expect(page.locator('#task')).toBeEditable();
+  await expect.poll(() => page.evaluate(() => window.iphone.composer?.data?.disabled)).toBe(false);
 
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(async () => (await remote())?.projects.length).toBe(2);

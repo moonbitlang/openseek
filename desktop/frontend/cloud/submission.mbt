@@ -1,4 +1,38 @@
 ///|
+/// The local user turn awaiting a history row. Command acknowledgements and
+/// queued follow-ups have their own presentation.
+pub fn Conversation::pending_prompt(
+  self : Conversation,
+) -> (Int32, @composer.Draft)? {
+  guard self.notice is None else { return None }
+  if self.outgoing
+    is Some({ request, input: Prompt(draft~, attachments~, ..), }) {
+    Some((request, prompt_preview(draft, attachments)))
+  } else {
+    self.pending.map(prompt => (self.send_request, prompt.preview))
+  }
+}
+
+///|
+/// Files awaiting upload have a selected name before they have a workspace path.
+fn prompt_preview(
+  draft : @composer.Draft,
+  files : Array[@protocol.AttachmentSource],
+) -> @composer.Draft {
+  guard !files.is_empty() else { return draft }
+  let lines = files.map(file => {
+    match file {
+      AttachmentBytes(name~, ..) => name
+      AttachmentPath(path) => path
+    }
+  })
+  if !draft.task.is_empty() {
+    lines.push(draft.task)
+  }
+  { ..draft, task: lines.join("\n"), }
+}
+
+///|
 /// Keep one pending command on the conversation across session creation.
 fn State::submit_command(
   self : State,
@@ -73,7 +107,7 @@ fn State::send_pending(
   }
   let conversation = match submission.input {
     Native(_) | Terminal(_) => conversation
-    Prompt(content~, ..) => {
+    Prompt(content~, draft~, attachments~) => {
       let tasks = conversation.records
         .filter(record => record.kind == "user")
         .map(record => record.task_id)
@@ -92,7 +126,12 @@ fn State::send_pending(
         }),
         history_required: true,
         notice: None,
-        pending: Some({ content, known_tasks: tasks, result_id: None, }),
+        pending: Some({
+          content,
+          preview: prompt_preview(draft, attachments),
+          known_tasks: tasks,
+          result_id: None,
+        }),
       }
     }
   }

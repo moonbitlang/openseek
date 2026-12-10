@@ -49,11 +49,15 @@ import WebKit
               let composerURL = Bundle.main.url(forResource: "ConsoleComposer", withExtension: "js"),
               let composer = try? String(contentsOf: composerURL, encoding: .utf8),
               let options = try? JSONSerialization.data(withJSONObject: ["style": css, "nativeMenu": menuButton != nil,
-                  "nativeComposer": parent.composer.web === web, "hostedGlass": hostedGlass != nil]) else { return }
-        let script = "((mobile) => {\n" + composer + "\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
+                  "hostedGlass": hostedGlass != nil]) else { return }
+        let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
+        if parent.composer.web === web {
+            scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
+            scripts.addUserScript(WKUserScript(source: composer, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
         scripts.addScriptMessageHandler(self, contentWorld: .page, name: "consoleHistoryCache")
         scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
     }
@@ -70,6 +74,19 @@ import WebKit
             return
         }
         guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
+        if message.name == "consoleComposerV1" {
+            if event == "state" {
+                if body["data"] is NSNull { parent?.setComposer(nil) }
+                else if let data = body["data"] as? [String: Any],
+                        let json = try? JSONSerialization.data(withJSONObject: data),
+                        let state = try? JSONDecoder().decode(ConsoleComposer.State.self, from: json) {
+                    parent?.setComposer(state)
+                }
+            } else if event == "focus", let token = body["token"] as? String {
+                parent?.composer.revealEnd(token: token)
+            }
+            return
+        }
         if event == "ready" || event == "loading" {
             guard let href = body["href"] as? String, let rendered = URL(string: href),
                   Console.isPage(rendered), rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
@@ -84,15 +101,6 @@ import WebKit
         if event == "login", let visible = body["visible"] as? Bool {
             if visible { parent?.retireAccountIfSignedOut() }
             showWelcome(visible)
-            return
-        }
-        if event == "composer" {
-            let data = (body["data"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-            parent?.setComposer(data.flatMap { try? JSONDecoder().decode(ConsoleComposer.State.self, from: $0) })
-            return
-        }
-        if event == "composerFocus", let token = body["token"] as? String {
-            parent?.composer.revealEnd(token: token)
             return
         }
         if event == "transferBackdrop" {

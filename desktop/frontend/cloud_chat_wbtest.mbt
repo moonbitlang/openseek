@@ -87,6 +87,79 @@ fn Model::with_cloud_baseline(self : Model, session : String) -> Model {
 }
 
 ///|
+test "a second identical prompt survives pagination until its own Cloud history arrives" {
+  let model = integrated_cloud_model().with_cloud_baseline("cloud-a")
+  let text = "same request"
+  let draft : @composer.Draft = { task: text, mentions: [], images: [], }
+  let (_, sent) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=model.composer_input().identity, draft~),
+    ),
+    model,
+  )
+  let previous : @cloud.Record = {
+    task_id: "first",
+    kind: "user",
+    data: { "content": text },
+    created_at: 10,
+    engine_sequence: None,
+  }
+  let conversation = {
+    ..sent.cloud.conversations["cloud-a"],
+    records: [previous],
+  }
+  let preview = Ref(None)
+  fn copies(conversation : @cloud.Conversation) -> Int32 {
+    cloud_transcript_rows(
+      Some(conversation),
+      conversation.items(English),
+      Some(preview),
+    )
+    .filter(row => row.item.kind is User(content~) && content.text() == text)
+    .length()
+  }
+  assert_eq(copies(conversation), 2)
+  let older = {
+    ..previous,
+    task_id: "older",
+    created_at: 1,
+    data: { "content": "older" },
+  }
+  assert_eq(copies({ ..conversation, records: [older, previous], }), 2)
+  let linked = { ..previous, engine_sequence: Some(7), }
+  let conversation = {
+    ..conversation,
+    records: [older, linked],
+    document: {
+      ..conversation.document,
+      events: Some([
+        {
+          sequence: 7,
+          ts: Some(10),
+          item: @protocol.User({
+            content: Content([Text(text)]),
+            submission_id: None,
+          }),
+        },
+      ]),
+    },
+  }
+  assert_eq(copies(conversation), 2)
+  let next = { ..previous, task_id: "second", created_at: 11, }
+  assert_eq(
+    copies({
+      ..conversation,
+      records: [older, linked, next],
+      pending: None,
+      submission_sequence: conversation.submission_sequence + 1,
+    }),
+    2,
+  )
+  assert_true(preview.val is None)
+}
+
+///|
 test "Cloud selection after Settings wins over the previous navigation destination" {
   let dispatch = test_dispatch()
   let model = integrated_cloud_model()

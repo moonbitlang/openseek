@@ -6,7 +6,7 @@ import WebKit
 /// determine the space left for the transcript.
 @MainActor final class ConsoleComposer: UIView, UITextViewDelegate, UITextPasteDelegate {
     struct Action: Decodable {
-        let id, label: String
+        let id, intent, label: String
         let enabled: Bool
     }
     struct State: Decodable {
@@ -25,8 +25,9 @@ import WebKit
     private let row = UIStackView()
     private(set) var buttons: [String: UIButton] = [:]
     private var editorHeight: NSLayoutConstraint!
-    private var state: State?
+    private(set) var state: State?
     private var revision = 0
+    private var revisionText = ""
     private var readingAttachments = 0
 
     init() {
@@ -132,6 +133,7 @@ import WebKit
             editor.resignFirstResponder()
             editor.undoManager?.removeAllActions()
             revision = next?.revision ?? 0
+            revisionText = next?.text ?? ""
             readingAttachments = 0
         }
         state = next
@@ -156,6 +158,7 @@ import WebKit
         // Echoes can arrive several keystrokes behind UIKit. Leave selection,
         // marked text and undo intact when the shared draft already agrees.
         if changedOwner || (next.revision >= revision && next.text != editor.text && editor.markedTextRange == nil) {
+            revisionText = next.text
             editor.text = next.text
             editor.selectedRange = NSRange(location: next.text.utf16.count, length: 0)
         }
@@ -219,12 +222,20 @@ import WebKit
         updateTextLayout()
     }
     func textViewDidChange(_ textView: UITextView) {
-        guard let state else { return }
-        revision += 1
-        let range = editor.selectedRange
-        call(state.token, "edit", ["revision": revision, "text": editor.text ?? "", "start": range.location,
-                                   "end": NSMaxRange(range), "composing": editor.markedTextRange != nil])
+        guard let state, editor.text != revisionText else { return }
+        call(state.token, "edit", draftPayload())
         updateTextLayout()
+    }
+
+    // IME confirmation may change the text before the delegate delivers its edit.
+    // Capture the same revision in the action that uses the final text.
+    private func draftPayload() -> [String: Any] {
+        let text = editor.text ?? ""
+        if text != revisionText {
+            revisionText = text
+            revision += 1
+        }
+        return ["revision": revision, "text": text]
     }
 
     private func activate(_ id: String) {
@@ -235,7 +246,9 @@ import WebKit
             return
         }
         editor.unmarkText()
-        call(state.token, id, ["label": action.label, "text": editor.text ?? ""])
+        var payload = draftPayload()
+        payload["intent"] = action.intent
+        call(state.token, id, payload)
     }
 
     private func chooseAttachment(_ source: ConsoleAttachmentPicker.Source, token: String) {
@@ -255,9 +268,9 @@ import WebKit
                         let payload = try await file.payload(for: policy)
                         guard let web = self.web, Console.isPage(web.url), self.state?.token == token else { return }
                         let accepted = try await web.callAsyncJavaScript("""
-                            return await window.consoleComposerAction?.(token, 'pickFile', {batch, file, last})
+                            return await window.consoleComposerV1?.perform(token, 'pickFile', {batch, file, last})
                             """, arguments: ["token": token, "batch": batch, "file": payload, "last": index == files.count - 1],
-                            in: nil, contentWorld: .defaultClient)
+                            in: nil, contentWorld: .page)
                         guard accepted as? Bool == true else { return }
                     }
                 } catch {
@@ -272,9 +285,10 @@ import WebKit
     }
 
     private func key(_ key: String) {
-        guard let state, key != "Enter" || state.completion || readingAttachments == 0 else { return }
-        let range = editor.selectedRange
-        call(state.token, "key", ["key": key, "text": editor.text ?? "", "start": range.location, "end": NSMaxRange(range)])
+        guard let state, editor.markedTextRange == nil, key != "Enter" || state.completion || readingAttachments == 0 else { return }
+        var payload = draftPayload()
+        payload["key"] = key
+        call(state.token, "key", payload)
     }
 
     private func updateEnabledActions() {
@@ -291,8 +305,8 @@ import WebKit
 
     private func call(_ token: String, _ action: String, _ payload: [String: Any], completion: (@MainActor @Sendable () -> Void)? = nil) {
         guard let web, Console.isPage(web.url) else { completion?(); return }
-        web.callAsyncJavaScript("return window.consoleComposerAction?.(token, action, payload)",
-            arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .defaultClient,
+        web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
+            arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page,
             completionHandler: { _ in completion?() })
     }
 

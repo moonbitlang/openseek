@@ -316,17 +316,13 @@ html[data-ios-covered-menu] :is(body, #app, .app, .content, main, main > .compos
 
 /* UIKit lays out the editing row below this viewport. The remaining chips,
    completion list, follow-up picker and model controls stay in the web flow. */
-main > .composer:has([data-ios-native-draft]) { padding-bottom: 0; }
-main > .composer .composer-inner[data-ios-native-draft] {
+main > .composer:has([data-native-draft]) { padding-bottom: 0; }
+main > .composer .composer-inner[data-native-draft] {
     display: flex; align-items: center; justify-content: space-between;
     gap: 4px; padding: 0; border: 0; background: none; box-shadow: none;
 }
-.composer-inner[data-ios-native-draft]::before,
-.composer-inner[data-ios-native-draft] > .composer-add,
-.composer-inner[data-ios-native-draft] .composer-input > #task,
-.composer-inner[data-ios-native-draft] .composer-actions > :is(#send, #stop, #goal-set),
-.composer-inner[data-ios-native-draft][data-ios-sending] .composer-input::after { display: none !important; }
-.composer-inner[data-ios-native-draft] > .composer-input { flex: 1; padding: 0; }
+.composer-inner[data-native-draft]::before { display: none; }
+.composer-inner[data-native-draft] > .composer-input { flex: 1; padding: 0; }
 main > .composer .composer-input > textarea#task {
     background: transparent; box-shadow: none; border-color: transparent;
     /* WebKit zooms focused fields below 16px, moving the entire chat viewport. */
@@ -343,37 +339,6 @@ main > .composer #composer-followup-select {
 }
 main > .composer #composer-followup-select:is(:active, [aria-expanded="true"]) { color: var(--color-text-primary); }
 main > .composer #composer-followup-select:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
-
-/* This extra flex item is presentation only. The hosted renderer can still
-   replace its keyed children, and owns the original draft through a rejection. */
-#stream[data-ios-outgoing] > .empty { display: none; }
-#stream[data-ios-outgoing]::after {
-    content: attr(data-ios-outgoing); align-self: flex-end; max-width: 85%;
-    margin-top: 8px; padding: 13px 17px; border-radius: var(--radius-surface);
-    background: var(--color-bg-content); color: var(--color-text-primary);
-    font-size: var(--font-size-md); line-height: var(--line-height-relaxed);
-    white-space: pre-wrap; overflow-wrap: anywhere;
-}
-@media (prefers-reduced-motion: no-preference) {
-    #stream[data-ios-outgoing]::after { animation: riseIn 160ms ease-out; }
-}
-#stream .msg.user[data-ios-admitted] { animation: none; }
-.composer-inner[data-ios-sending] .composer-input:not(:focus-within) {
-    position: relative;
-}
-.composer-inner[data-ios-sending] .composer-input:not(:focus-within) > #task {
-    opacity: 0; height: var(--composer-control-size) !important; min-height: 0;
-}
-.composer-inner[data-ios-sending] .composer-input:not(:focus-within) > .mention-tray { display: none; }
-.composer-inner[data-ios-sending] .composer-input:not(:focus-within)::after {
-    content: var(--ios-sending, "Sending…"); pointer-events: none;
-    position: absolute; inset: 0; display: flex; align-items: center; padding-inline: var(--space-2);
-    color: var(--color-text-muted); font-size: max(16px, var(--font-size-md, 1em));
-}
-.composer:lang(zh) { --ios-sending: "正在发送…"; }
-.composer:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --ios-sending: "正在傳送…"; }
-.composer:lang(ja) { --ios-sending: "送信中…"; }
-.composer:lang(es) { --ios-sending: "Enviando…"; }
 
 /* Hosted-only settings such as the engine can have text fields and secrets.
    Keep their editors in WebKit and give forms room to wrap on iPhone. */

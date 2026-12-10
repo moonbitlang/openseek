@@ -98,11 +98,7 @@ test "document attachment confirmation blocks send and cancel preserves the draf
   assert_eq(model.active(input).draft.task, "keep this text")
   assert_true(model.active(input).draft.mentions.is_empty())
   assert_false(model.active(input).can_send(input))
-  assert_true(
-    model
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[0].disabled,
-  )
+  assert_true(model.active(input).action_buttons(input)[0].disabled)
   let waiting = attachment_step(
     model,
     input,
@@ -115,11 +111,7 @@ test "document attachment confirmation blocks send and cancel preserves the draf
   )
   let blocked = attachment_step(waiting, input, SubmitRequested)
   assert_true(blocked.active(input).pending_submission is None)
-  assert_true(
-    waiting
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[0].disabled,
-  )
+  assert_true(waiting.active(input).action_buttons(input)[0].disabled)
   let cancelled = attachment_step(
     waiting,
     input,
@@ -128,11 +120,7 @@ test "document attachment confirmation blocks send and cancel preserves the draf
   assert_eq(cancelled.active(input).draft, input.draft)
   assert_true(cancelled.active(input).can_send(input))
   assert_true(cancelled.active(input).attachment_requests.is_empty())
-  assert_false(
-    cancelled
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[0].disabled,
-  )
+  assert_false(cancelled.active(input).action_buttons(input)[0].disabled)
 }
 
 ///|
@@ -152,10 +140,8 @@ test "pending document attachments disable steering while Stop remains available
   }
   let model = attachment_reading(input)
   let request = model.active(input).attachment_requests[0]
-  let actions = model
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)
-  assert_eq(actions.map(action => action.id), ["stop", "send"])
+  let actions = model.active(input).action_buttons(input)
+  assert_eq(actions.map(action => action.dom_id()), ["stop", "send"])
   assert_false(actions[0].disabled)
   assert_true(actions[1].disabled)
   let waiting = attachment_step(
@@ -173,11 +159,7 @@ test "pending document attachments disable steering while Stop remains available
     input,
     AttachmentCancelled(input.identity, request.root, request.id),
   )
-  assert_false(
-    cancelled
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[1].disabled,
-  )
+  assert_false(cancelled.active(input).action_buttons(input)[1].disabled)
 }
 
 ///|
@@ -518,9 +500,7 @@ test "running follow-ups submit staged attachments with mixed or attachment-only
         },
       }
       let model = Model(input)
-      let buttons = model
-        .active(input)
-        .action_buttons(Msg::test_emit(), Action::test_emit(), input)
+      let buttons = model.active(input).action_buttons(input)
       assert_eq(buttons.length(), 2)
       assert_false(buttons[1].disabled)
       let entry = model.active(input)
@@ -535,11 +515,7 @@ test "running follow-ups submit staged attachments with mixed or attachment-only
           entry.attachment_failed(1, Cloud(Unreachable)),
         ] {
         let unready = model.with_entry(blocked_entry)
-        assert_true(
-          unready
-          .active(input)
-          .action_buttons(Msg::test_emit(), Action::test_emit(), input)[1].disabled,
-        )
+        assert_true(unready.active(input).action_buttons(input)[1].disabled)
         let blocked : Array[Action] = []
         ignore(
           unready.update(input, SubmitRequested, Msg::test_emit(), action => {
@@ -712,11 +688,7 @@ test "Local running attachment readiness remains unchanged" {
   }
   let model = Model(input)
   assert_false(model.active(input).can_send(input))
-  assert_true(
-    model
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)[1].disabled,
-  )
+  assert_true(model.active(input).action_buttons(input)[1].disabled)
   let actions : Array[Action] = []
   ignore(
     model.update(input, SubmitRequested, Msg::test_emit(), action => {
@@ -739,11 +711,9 @@ test "idle queue editing reuses draft submission without Stop or follow-up contr
     },
   }
   let model = Model(input)
-  let buttons = model
-    .active(input)
-    .action_buttons(Msg::test_emit(), Action::test_emit(), input)
+  let buttons = model.active(input).action_buttons(input)
   assert_eq(buttons.length(), 1)
-  assert_eq(buttons[0].id, "send")
+  assert_eq(buttons[0].dom_id(), "send")
   assert_eq(buttons[0].title, "Save queued message")
   assert_false(buttons[0].disabled)
   let actions : Array[Action] = []
