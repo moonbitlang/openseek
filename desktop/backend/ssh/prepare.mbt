@@ -75,12 +75,10 @@ fn prepare_command(release_url : String, protocols : String) -> String {
     #|# may observe it: before initialize it cancels startup; afterwards only
     #|# this script exits, leaving ownership with the WebSocket.
     #|cat >/dev/null
-  let prelude = "url=" +
-    shell_quote(release_url) +
-    "\nprotocols=" +
-    shell_quote(protocols) +
-    "\nroot=\"$HOME/.openseek/ssh/v" +
-    CliRelease +
-    "\"\n"
-  "exec sh -c " + shell_quote(prelude + script)
+  let prelude =
+    $|url=\{shell_quote(release_url)}
+    $|protocols=\{shell_quote(protocols)}
+    $|root="$HOME/.openseek/ssh/v\{CliRelease}"
+    $|
+  "exec sh -c \{shell_quote(prelude + script)}"
 }

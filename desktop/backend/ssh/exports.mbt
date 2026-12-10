@@ -70,32 +70,28 @@ pub async fn save(profile : @protocol.SshProfile) -> @protocol.SshProfile {
   profile_write_lock.acquire()
   defer profile_write_lock.release()
   ignore(arguments(profile.command))
-  let profile = {
-    ..profile,
-    id: if profile.id.is_empty() {
-      "ssh-" + @uuid.mint()
-    } else {
-      profile.id
-    },
+  let id = if profile.id.is_empty() {
+    "ssh-\{@uuid.mint()}"
+  } else {
+    profile.id
   }
   let current = profiles()
   // Renaming a profile must not overwrite a newer project snapshot with the
   // frontend's old copy. Only remember_projects writes this cache.
+  let existing = current.hosts.iter().find_first(host => host.id == id)
   let profile = {
     ..profile,
-    projects: current.hosts
-    .iter()
-    .find_first(host => host.id == profile.id)
-    .bind(host => host.projects),
+    id,
+    projects: existing.bind(host => host.projects),
   }
   let hosts = current.hosts.map(host => {
-    if host.id == profile.id {
+    if host.id == id {
       profile
     } else {
       host
     }
   })
-  if !current.hosts.any(host => host.id == profile.id) {
+  if existing is None {
     hosts.push(profile)
   }
   save_profiles(hosts)
@@ -381,11 +377,13 @@ pub async fn Connection::run(
       let reservation = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
       let address = reservation.local_addr()
       reservation.close()
-      let forward = arguments(self.profile.command)
-      forward.insert(0, "127.0.0.1:\{address.port}:127.0.0.1:\{port}")
-      forward.insert(0, "-L")
-      forward.insert(0, "-N")
-      forward.insert(0, "-oExitOnForwardFailure=yes")
+      let forward = [
+        "-oExitOnForwardFailure=yes",
+        "-N",
+        "-L",
+        "127.0.0.1:\{address.port}:127.0.0.1:\{port}",
+        ..arguments(self.profile.command),
+      ]
       let tunnel = @process.spawn(
         group,
         "ssh",
@@ -494,12 +492,16 @@ pub async fn Connection::run(
     error => Err(error)
   }
   self.rpc = None
-  let detail = @utf8.decode_lossy(stderr.to_bytes()).trim().to_owned()
-  let message = (match result {
-      Ok(_) => "SSH disconnected"
-      Err(SshError(reason)) => "SSH connection failed: \{reason}"
-      Err(error) => "SSH connection failed: \{error}"
-    }) +
-    (if detail.is_empty() { "" } else { "\n" + detail })
+  let detail = @utf8.decode_lossy(stderr.to_bytes()).trim()
+  let summary = match result {
+    Ok(_) => "SSH disconnected"
+    Err(SshError(reason)) => "SSH connection failed: \{reason}"
+    Err(error) => "SSH connection failed: \{error}"
+  }
+  let message = if detail.is_empty() {
+    summary
+  } else {
+    "\{summary}\n\{detail}"
+  }
   emit({ "disconnected": message })
 }

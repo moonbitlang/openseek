@@ -14,7 +14,7 @@ fn arguments(command : String) -> Array[String] raise {
 ///|
 fn remote_command(model_environment~ : Bool = false) -> String {
   let command = prepare_command(
-    "https://cli.moonbitlang.com/openseek/cli/releases/v" + CliRelease,
+    "https://cli.moonbitlang.com/openseek/cli/releases/v\{CliRelease}",
     "=https",
   )
   if model_environment {
@@ -24,12 +24,10 @@ fn remote_command(model_environment~ : Bool = false) -> String {
     let reads = model_environment_names
       .map(name => {
         "IFS= read -r _openseek_key || exit 1; " +
-        "if [ -n \"$_openseek_key\" ]; then export " +
-        name +
-        "=\"$_openseek_key\"; fi; "
+        "if [ -n \"$_openseek_key\" ]; then export \{name}=\"$_openseek_key\"; fi; "
       })
       .join("")
-    reads + "unset _openseek_key; " + command
+    "\{reads}unset _openseek_key; \{command}"
   } else {
     command
   }

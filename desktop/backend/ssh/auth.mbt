@@ -31,11 +31,10 @@ fn auth_request(
   let (kind, target) : (@protocol.SshAuthKind, String?) = if hint == "confirm" ||
     prompt.contains("Are you sure you want to continue connecting") {
     (Confirm, None)
-  } else if prompt.has_prefix("Enter passphrase for key '") &&
-    prompt.has_suffix("': ") {
-    (Passphrase, Some(prompt[26:prompt.length() - 3].to_owned()))
-  } else if prompt.has_suffix("'s password: ") {
-    (Password, Some(prompt[:prompt.length() - 13].to_owned()))
+  } else if prompt is [.. "Enter passphrase for key '", .. key, .. "': "] {
+    (Passphrase, Some(key.to_owned()))
+  } else if prompt is [.. user, .. "'s password: "] {
+    (Password, Some(user.to_owned()))
   } else {
     (Challenge, None)
   }

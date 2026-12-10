@@ -26,7 +26,7 @@ async test "saved SSH profiles survive an existing directory and subsequent addi
     Some(value) => @env.set_env_var("SEEKMOON_SSH_PROFILES", value)
     None => @env.unset_env_var("SEEKMOON_SSH_PROFILES")
   })
-  @env.set_env_var("SEEKMOON_SSH_PROFILES", directory + "/profiles.json")
+  @env.set_env_var("SEEKMOON_SSH_PROFILES", "\{directory}/profiles.json")
   let first = @ssh.save({
     id: "",
     command: "ssh first",
@@ -43,7 +43,7 @@ async test "saved SSH profiles survive an existing directory and subsequent addi
   assert_eq(loaded.hosts.length(), 2)
   assert_true(loaded.hosts.contains(first) && loaded.hosts.contains(second))
   assert_true(first.id != second.id)
-  let projects = ["openseek://remote." + first.id + "/tmp/project"]
+  let projects = ["openseek://remote.\{first.id}/tmp/project"]
   @ssh.remember_projects({ id: first.id, projects, })
   assert_eq(@ssh.profiles().hosts[0].projects, Some(projects))
   // The rename request predates the registry snapshot; it must preserve it.
