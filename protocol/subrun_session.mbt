@@ -16,23 +16,9 @@
 /// simply not a child id, which is the fail-closed reading (it renders as an
 /// ordinary session rather than folding under a parent it may not have).
 pub fn split_child_session_id(id : String) -> (String, Int32)? {
-  let marker = "-sr-"
-  let mut offset = 0
-  let mut last = None
-  while offset < id.length() {
-    match id[offset:].find(marker) {
-      Some(found) => {
-        let start = offset + found
-        last = Some(start)
-        offset = start + marker.length()
-      }
-      None => break
-    }
-  }
-  guard last is Some(start) else { return None }
-  guard start > 0 else { return None }
-  let digits = id[start + marker.length():]
-  guard !digits.is_empty() &&
+  guard id.rev_split_once("-sr-") is Some((parent, digits)) &&
+    !parent.is_empty() &&
+    !digits.is_empty() &&
     digits.length() <= 9 &&
     digits.all(c => c.is_ascii_digit()) else {
     return None
@@ -40,5 +26,5 @@ pub fn split_child_session_id(id : String) -> (String, Int32)? {
   let ordinal = digits.fold(init=0, (ordinal, c) => {
     ordinal * 10 + (c.to_int() - '0'.to_int())
   })
-  Some((id[:start].to_owned(), ordinal))
+  Some((parent.to_owned(), ordinal))
 }
