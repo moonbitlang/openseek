@@ -141,8 +141,7 @@ fn normalize_string(
   let mut last_slash = -1
   let mut dots = 0
   let mut code = 0
-  let mut i = 0
-  while i <= path.length() {
+  for i in 0..<=path.length() {
     if i < path.length() {
       code = path[i].to_int()
     } else if is_path_separator_fn(code) {
@@ -171,14 +170,12 @@ fn normalize_string(
             }
             last_slash = i
             dots = 0
-            i += 1
             continue
           } else if res.length() != 0 {
             res = ""
             last_segment_length = 0
             last_slash = i
             dots = 0
-            i += 1
             continue
           }
         }
@@ -188,7 +185,7 @@ fn normalize_string(
         }
       } else {
         if res.length() > 0 {
-          res = res + separator + js_slice(path, last_slash + 1, end=i)
+          res = "\{res}\{separator}\{js_slice(path, last_slash + 1, end=i)}"
         } else {
           res = js_slice(path, last_slash + 1, end=i)
         }
@@ -201,7 +198,6 @@ fn normalize_string(
     } else {
       dots = -1
     }
-    i += 1
   }
   res
 }
@@ -222,14 +218,12 @@ fn Win32::resolve_impl(path_segments : Array[String]) -> String {
   let mut resolved_device = ""
   let mut resolved_tail = ""
   let mut resolved_absolute = false
-  let mut i = path_segments.length() - 1
-  while i >= -1 {
+  for i in path_segments.length()>..-1 {
     let mut path = ""
     if i >= 0 {
       path = path_segments[i]
       // Skip empty entries
       if path is "" {
-        i -= 1
         continue
       }
     } else if resolved_device is "" {
@@ -240,10 +234,7 @@ fn Win32::resolve_impl(path_segments : Array[String]) -> String {
       // absolute path, get cwd for that drive, or the process cwd if
       // the drive cwd is not available. We're sure the device is not
       // a UNC path at this points, because UNC paths are always absolute.
-      path = match env("=\{resolved_device}") {
-        Some(value) => value
-        None => cwd()
-      }
+      path = env("=\{resolved_device}").unwrap_or_else(cwd)
       // Verify that a cwd was found and that it actually points
       // to our drive. If not, default to the drive's root.
       if to_lower_js(js_slice(path, 0, end=2)) != to_lower_js(resolved_device) &&
@@ -319,7 +310,6 @@ fn Win32::resolve_impl(path_segments : Array[String]) -> String {
       if resolved_device.length() > 0 {
         if to_lower_js(device) != to_lower_js(resolved_device) {
           // This path points to another device so it is not applicable
-          i -= 1
           continue
         }
       } else {
@@ -337,7 +327,6 @@ fn Win32::resolve_impl(path_segments : Array[String]) -> String {
         break
       }
     }
-    i -= 1
   }
 
   // At this point the path should be resolved to a full absolute path,
@@ -582,34 +571,34 @@ fn Win32::relative_impl(from : String, to : String) -> String {
   if from_orig.length() != from.length() || to_orig.length() != to.length() {
     let from_split = js_split_char(from_orig, char_backward_slash)
     let to_split = js_split_char(to_orig, char_backward_slash)
-    if from_split[from_split.length() - 1] == "" {
+    if from_split is [.., ""] {
       ignore(from_split.pop())
     }
-    if to_split[to_split.length() - 1] == "" {
+    if to_split is [.., ""] {
       ignore(to_split.pop())
     }
     let from_len = from_split.length()
     let to_len = to_split.length()
     let length = from_len.min(to_len)
-    let mut i = 0
-    while i < length {
+    let i = for i in 0..<length {
       if to_lower_js(from_split[i]) != to_lower_js(to_split[i]) {
-        break
+        break i
       }
-      i += 1
+    } nobreak {
+      length
     }
     if i == 0 {
       return to_orig
     } else if i == length {
       if to_len > length {
-        return join_range(to_split[:], i, "\\")
+        return to_split[i:].join("\\")
       }
       if from_len > length {
         return "\{"..\\".repeat(from_len - 1 - i)}.."
       }
       return ""
     }
-    return "..\\".repeat(from_len - i) + join_range(to_split[:], i, "\\")
+    return "..\\".repeat(from_len - i) + to_split[i:].join("\\")
   }
 
   // Trim any leading backslashes
@@ -643,15 +632,15 @@ fn Win32::relative_impl(from : String, to : String) -> String {
   // Compare paths to find the longest common path from root
   let length = from_len.min(to_len)
   let mut last_common_sep = -1
-  let mut i = 0
-  while i < length {
+  let i = for i in 0..<length {
     let from_code = char_code_at(from, from_start + i)
     if from_code != char_code_at(to, to_start + i) {
-      break
+      break i
     } else if from_code == char_backward_slash {
       last_common_sep = i
     }
-    i += 1
+  } nobreak {
+    length
   }
 
   // We found a mismatch before the first common path separator was seen, so
@@ -691,12 +680,10 @@ fn Win32::relative_impl(from : String, to : String) -> String {
   let mut out = ""
   // Generate the relative path based on the path difference between `to` and
   // `from`
-  let mut i2 = from_start + last_common_sep + 1
-  while i2 <= from_end {
+  for i2 in (from_start + last_common_sep + 1)..<=from_end {
     if i2 == from_end || char_code_at(from, i2) == char_backward_slash {
       out += if out is "" { ".." } else { "\\.." }
     }
-    i2 += 1
   }
   let mut to_start = to_start + last_common_sep
 
@@ -709,19 +696,6 @@ fn Win32::relative_impl(from : String, to : String) -> String {
     to_start += 1
   }
   js_slice(to_orig, to_start, end=to_end)
-}
-
-///|
-/// `toSplit.slice(i).join('\\')` helper for `Win32::relative`.
-fn join_range(parts : ArrayView[String], start : Int32, sep : String) -> String {
-  let sb = StringBuilder()
-  for i in start..<parts.length() {
-    if i > start {
-      sb.write_string(sep)
-    }
-    sb.write_string(parts[i])
-  }
-  sb.to_string()
 }
 
 ///|
@@ -794,8 +768,7 @@ fn Win32::dirname_impl(path : String) -> String {
   }
   let mut end = -1
   let mut matched_slash = true
-  let mut i = len - 1
-  while i >= offset {
+  for i in len>..offset {
     if is_path_separator(char_code_at(path, i)) {
       if !matched_slash {
         end = i
@@ -805,7 +778,6 @@ fn Win32::dirname_impl(path : String) -> String {
       // We saw the first non-path separator
       matched_slash = false
     }
-    i -= 1
   }
   if end == -1 {
     if root_end == -1 {
@@ -839,8 +811,7 @@ fn Win32::basename_impl(path : String, suffix? : String) -> String {
       }
       let mut ext_idx = suffix.length() - 1
       let mut first_non_slash_end = -1
-      let mut i = path.length() - 1
-      while i >= start {
+      for i in path.length()>..start {
         let code = char_code_at(path, i)
         if is_path_separator(code) {
           // If we reached a path separator that was not part of a set of path
@@ -873,7 +844,6 @@ fn Win32::basename_impl(path : String, suffix? : String) -> String {
             }
           }
         }
-        i -= 1
       }
       if start == end {
         end = first_non_slash_end
@@ -883,8 +853,7 @@ fn Win32::basename_impl(path : String, suffix? : String) -> String {
       js_slice(path, start, end~)
     }
     _ => {
-      let mut i = path.length() - 1
-      while i >= start {
+      for i in path.length()>..start {
         if is_path_separator(char_code_at(path, i)) {
           // If we reached a path separator that was not part of a set of path
           // separators at the end of the string, stop now
@@ -898,7 +867,6 @@ fn Win32::basename_impl(path : String, suffix? : String) -> String {
           matched_slash = false
           end = i + 1
         }
-        i -= 1
       }
       if end == -1 {
         return ""
@@ -929,8 +897,7 @@ fn Win32::extname_impl(path : String) -> String {
     start = 2
     start_part = 2
   }
-  let mut i = path.length() - 1
-  while i >= start {
+  for i in path.length()>..start {
     let code = char_code_at(path, i)
     if is_path_separator(code) {
       // If we reached a path separator that was not part of a set of path
@@ -939,7 +906,6 @@ fn Win32::extname_impl(path : String) -> String {
         start_part = i + 1
         break
       }
-      i -= 1
       continue
     }
     if end == -1 {
@@ -960,7 +926,6 @@ fn Win32::extname_impl(path : String) -> String {
       // have a good chance at having a non-empty extension
       pre_dot_state = -1
     }
-    i -= 1
   }
   if start_dot == -1 ||
     end == -1 ||
@@ -1004,17 +969,17 @@ fn posix_cwd() -> String {
 fn Posix::resolve_impl(path_segments : Array[String]) -> String {
   let mut resolved_path = ""
   let mut resolved_absolute = false
-  let mut i = path_segments.length() - 1
-  while i >= 0 && !resolved_absolute {
+  for i in path_segments.length()>..0 {
     let path = path_segments[i]
     // Skip empty entries
     if path is "" {
-      i -= 1
       continue
     }
     resolved_path = "\{path}/\{resolved_path}"
     resolved_absolute = char_code_at(path, 0) == char_forward_slash
-    i -= 1
+    if resolved_absolute {
+      break
+    }
   }
   if !resolved_absolute {
     let cwd = posix_cwd()
@@ -1086,7 +1051,7 @@ fn Posix::join_impl(paths : Array[String]) -> String {
   if path is [] {
     return "."
   }
-  Posix::normalize(join_range(path[:], 0, "/"))
+  Posix::normalize(path.join("/"))
 }
 
 ///|
@@ -1111,15 +1076,15 @@ fn Posix::relative_impl(from : String, to : String) -> String {
   // Compare paths to find the longest common path from root
   let length = from_len.min(to_len)
   let mut last_common_sep = -1
-  let mut i = 0
-  while i < length {
+  let i = for i in 0..<length {
     let from_code = char_code_at(from, from_start + i)
     if from_code != char_code_at(to, to_start + i) {
-      break
+      break i
     } else if from_code == char_forward_slash {
       last_common_sep = i
     }
-    i += 1
+  } nobreak {
+    length
   }
   if i == length {
     if to_len > length {
@@ -1148,12 +1113,10 @@ fn Posix::relative_impl(from : String, to : String) -> String {
   let mut out = ""
   // Generate the relative path based on the path difference between `to`
   // and `from`.
-  let mut i2 = from_start + last_common_sep + 1
-  while i2 <= from_end {
+  for i2 in (from_start + last_common_sep + 1)..<=from_end {
     if i2 == from_end || char_code_at(from, i2) == char_forward_slash {
       out += if out is "" { ".." } else { "/.." }
     }
-    i2 += 1
   }
 
   // Lastly, append the rest of the destination (`to`) path that comes after
@@ -1170,8 +1133,7 @@ fn Posix::dirname_impl(path : String) -> String {
   let has_root = char_code_at(path, 0) == char_forward_slash
   let mut end = -1
   let mut matched_slash = true
-  let mut i = path.length() - 1
-  while i >= 1 {
+  for i in path.length()>..1 {
     if char_code_at(path, i) == char_forward_slash {
       if !matched_slash {
         end = i
@@ -1181,7 +1143,6 @@ fn Posix::dirname_impl(path : String) -> String {
       // We saw the first non-path separator
       matched_slash = false
     }
-    i -= 1
   }
   if end == -1 {
     return if has_root { "/" } else { "." }
@@ -1205,8 +1166,7 @@ fn Posix::basename_impl(path : String, suffix? : String) -> String {
       }
       let mut ext_idx = suffix.length() - 1
       let mut first_non_slash_end = -1
-      let mut i = path.length() - 1
-      while i >= 0 {
+      for i in path.length()>..0 {
         let code = char_code_at(path, i)
         if code == char_forward_slash {
           // If we reached a path separator that was not part of a set of path
@@ -1239,7 +1199,6 @@ fn Posix::basename_impl(path : String, suffix? : String) -> String {
             }
           }
         }
-        i -= 1
       }
       if start == end {
         end = first_non_slash_end
@@ -1249,8 +1208,7 @@ fn Posix::basename_impl(path : String, suffix? : String) -> String {
       js_slice(path, start, end~)
     }
     _ => {
-      let mut i = path.length() - 1
-      while i >= 0 {
+      for i in path.length()>..0 {
         if char_code_at(path, i) == char_forward_slash {
           // If we reached a path separator that was not part of a set of path
           // separators at the end of the string, stop now
@@ -1264,7 +1222,6 @@ fn Posix::basename_impl(path : String, suffix? : String) -> String {
           matched_slash = false
           end = i + 1
         }
-        i -= 1
       }
       if end == -1 {
         return ""
@@ -1284,8 +1241,7 @@ fn Posix::extname_impl(path : String) -> String {
   // Track the state of characters (if any) we see before our first dot and
   // after any path separator we find
   let mut pre_dot_state = 0
-  let mut i = path.length() - 1
-  while i >= 0 {
+  for i in path.length()>..0 {
     let code = char_code_at(path, i)
     if code == char_forward_slash {
       // If we reached a path separator that was not part of a set of path
@@ -1294,7 +1250,6 @@ fn Posix::extname_impl(path : String) -> String {
         start_part = i + 1
         break
       }
-      i -= 1
       continue
     }
     if end == -1 {
@@ -1315,7 +1270,6 @@ fn Posix::extname_impl(path : String) -> String {
       // have a good chance at having a non-empty extension
       pre_dot_state = -1
     }
-    i -= 1
   }
   if start_dot == -1 ||
     end == -1 ||

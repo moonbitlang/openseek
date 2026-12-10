@@ -782,12 +782,12 @@ fn as_formatted(uri : Uri, skip_encoding : Bool) -> String {
       char_code_at(path, 2) == char_colon {
       let code = char_code_at(path, 1)
       if code >= 'A'.to_int() && code <= 'Z'.to_int() {
-        path = "/\{Int::unsafe_to_char(code + 32).to_string()}:\{js_slice(path, 3)}" // "/c:".length === 3
+        path = "/\{Int::unsafe_to_char(code + 32)}:\{js_slice(path, 3)}" // "/c:".length === 3
       }
     } else if path.length() >= 2 && char_code_at(path, 1) == char_colon {
       let code = char_code_at(path, 0)
       if code >= 'A'.to_int() && code <= 'Z'.to_int() {
-        path = "\{Int::unsafe_to_char(code + 32).to_string()}:\{js_slice(path, 2)}" // "/c:".length === 3
+        path = "\{Int::unsafe_to_char(code + 32)}:\{js_slice(path, 2)}" // "/c:".length === 3
       }
     }
     // encode the rest of the path

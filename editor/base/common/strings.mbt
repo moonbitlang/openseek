@@ -108,13 +108,7 @@ pub fn compare(a : String, b : String) -> Int32 {
       return order
     }
   }
-  if a_len < b_len {
-    -1
-  } else if a_len > b_len {
-    1
-  } else {
-    0
-  }
+  a_len.compare(b_len)
 }
 
 ///|
@@ -137,13 +131,7 @@ fn compare_substring_impl(
       return order
     }
   }
-  if a_len < b_len {
-    -1
-  } else if a_len > b_len {
-    1
-  } else {
-    0
-  }
+  a_len.compare(b_len)
 }
 
 ///|
@@ -321,13 +309,7 @@ fn compare_substring_ignore_case_impl(
     }
     return diff
   }
-  if a_len < b_len {
-    -1
-  } else if a_len > b_len {
-    1
-  } else {
-    0
-  }
+  a_len.compare(b_len)
 }
 
 ///|
