@@ -122,7 +122,7 @@ async fn upload_grant(
   }
   let body : Json = { "device_id": device, "idempotency_key": idempotency_key }
   let (response, result) = @http.post(url, body.stringify(), headers={
-    "Authorization": "Bearer " + token,
+    "Authorization": "Bearer \{token}",
     "Content-Type": "application/json",
   })
   if response.code == 401 {
