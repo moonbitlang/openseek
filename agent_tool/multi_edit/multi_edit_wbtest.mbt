@@ -139,7 +139,7 @@ test "display_context_line truncates on a character boundary" {
 ///|
 test "build_file_context expands for multiline old_string and clamps wide ranges" {
   let lines = [ for i in 1..<=40 => "line \{i}" ]
-  let index = FileContextIndex::new(lines.join("\n") + "\n")
+  let index = FileContextIndex::new("\{lines.join("\n")}\n")
   // Multiline old_string (4 lines) with end_line=None covers lines 8..15.
   let multi = build_file_context(index, 10, None, 4)
   assert_true(multi.contains("    8 |line 8"))
@@ -160,7 +160,7 @@ test "find_other_match_hint picks nearest matches across one-sided clusters and 
   let lines = [
     for i in 1..<=20 => if i % 2 == 0 { "needle" } else { "other \{i}" }
   ]
-  let content = lines.join("\n") + "\n"
+  let content = "\{lines.join("\n")}\n"
   // Matches are at even lines 2, 4, 6, 8, 10, 12, 14, 16, 18, 20.
   let hint = find_other_match_hint(content, "needle", 11)
   guard hint is Some(text) else { fail("expected a match hint") }
@@ -186,7 +186,7 @@ test "find_other_match_hint picks nearest matches across one-sided clusters and 
     }
   ]
   assert_eq(
-    find_other_match_hint(clustered_lines.join("\n") + "\n", "target", 100),
+    find_other_match_hint("\{clustered_lines.join("\n")}\n", "target", 100),
     Some("exact match found at lines 101, 102, 103, 104, 105 (and more)"),
   )
   // Overlapping multiline matches: `a\na` in `a\na\na\n` matches both 1-2 and 2-3.

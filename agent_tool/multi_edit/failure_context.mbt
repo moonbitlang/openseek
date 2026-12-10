@@ -134,12 +134,8 @@ fn line_text_at(
   } else {
     content.length()
   }
-  let text = content.unsafe_substring(start~, end~)
-  if text.has_suffix("\n") {
-    text.unsafe_substring(start=0, end=text.length() - 1)
-  } else {
-    text
-  }
+  let end = if end > start && content[end - 1] == '\n' { end - 1 } else { end }
+  content.unsafe_substring(start~, end~)
 }
 
 ///|
@@ -231,10 +227,9 @@ fn build_file_context(
     return out.to_string()
   }
   let span_lines = old_string_lines.max(1)
-  let focus_end = match end_line {
-    Some(end) => end.min(total_lines)
-    None => (start_line + span_lines - 1).min(total_lines)
-  }
+  let focus_end = end_line
+    .unwrap_or(start_line + span_lines - 1)
+    .min(total_lines)
   let first_line = (start_line - FailureContextLinesBefore).max(1)
   let unclamped_last = (focus_end + FailureContextLinesAfter).min(total_lines)
   let display_last = unclamped_last.min(first_line + FailureContextMaxLines - 1)
@@ -316,10 +311,8 @@ fn find_match_spans(
   }
 
   let extra_lines = needle_extra_lines(needle)
-  let needle_view = needle[:]
   let mut from = 0
-  while from < haystack.length() &&
-        haystack[from:].find(needle_view) is Some(found) {
+  while from < haystack.length() && haystack[from:].find(needle) is Some(found) {
     let offset = from + found
     let first_line = line_at(offset)
     let span = (first_line, first_line + extra_lines)
@@ -337,32 +330,23 @@ fn find_match_spans(
       break
     }
     // Advance to the start of the line after `first_line`.
-    let mut next_from = offset
-    while next_from < haystack.length() && haystack[next_from] != '\n' {
-      next_from += 1
-    }
-    from = if next_from < haystack.length() {
-      next_from + 1
-    } else {
-      haystack.length()
+    match haystack[offset:].find("\n") {
+      Some(nl) => from = offset + nl + 1
+      None => break
     }
   }
-  let combined : Array[(Int32, Int32)] = [..before, ..at_or_after]
-  let truncated = combined.length() > MatchHintDisplayLimit
-  let chosen = if truncated {
-    let by_distance = combined.copy()
-    by_distance.sort_by((a, b) => {
+  let spans : Array[(Int32, Int32)] = [..before, ..at_or_after]
+  let truncated = spans.length() > MatchHintDisplayLimit
+  if truncated {
+    spans.sort_by((a, b) => {
       let da = (a.0 - start_line).abs()
       let db = (b.0 - start_line).abs()
       (da, a.0, a.1).compare((db, b.0, b.1))
     })
-    let top = [ for span in by_distance[:MatchHintDisplayLimit] => span ]
-    top.sort_by((a, b) => a.compare(b))
-    top
-  } else {
-    combined
+    spans.truncate(MatchHintDisplayLimit)
+    spans.sort()
   }
-  { spans: chosen, has_more: dropped_before || has_more_after || truncated, }
+  { spans, has_more: dropped_before || has_more_after || truncated, }
 }
 
 ///|
@@ -379,9 +363,11 @@ fn format_line_span(span : (Int32, Int32)) -> String {
 fn format_match_hint(kind : String, matches : MatchSpans) -> String? {
   guard !matches.spans.is_empty() else { return None }
   let labels = [ for span in matches.spans => format_line_span(span) ]
-  let plural = matches.spans.length() > 1 ||
-    matches.spans[0].0 != matches.spans[0].1
-  let noun = if plural { "lines" } else { "line" }
+  let noun = if matches.spans is [(first, last)] && first == last {
+    "line"
+  } else {
+    "lines"
+  }
   let more = if matches.has_more { " (and more)" } else { "" }
   Some("\{kind} found at \{noun} \{labels.join(", ")}\{more}")
 }
