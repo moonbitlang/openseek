@@ -43,7 +43,7 @@ test "removing SSH retires only that host and ignores late connection and profil
       base.device_state(Remote(other.id)),
     )
     assert_true(removed.conversations == local_conversations)
-    assert_false(removed.console.roster.any(host => host.id == profile.id))
+    assert_false(removed.devices.any(host => host.id() == profile.id))
     assert_eq(removed.focused, if focused == channel { Local } else { focused })
     assert_eq(@interop.current_ssh_epoch(channel), None)
     assert_true(@interop.is_native_ssh(channel))
@@ -320,8 +320,8 @@ test "renaming SSH preserves connected projects and host ordering" {
     is Some({ name: "Build server", online: true, details: true, }),
   )
   assert_true(
-    saved.console.roster.iter().find_first(h => h.id == profile.id)
-    is Some({ name: "Build server", online: true, .. }),
+    saved.device_by_id(profile.id)
+    is Some({ name: "Build server", state: Some({ online: true, .. }), .. }),
   )
 }
 

@@ -7,15 +7,16 @@ fn Model::terminal_input(self : Model) -> @terminal.Input {
     ctx=terminal_ctx(self),
     live_channels=self.devices
       .iter()
-      .filter_map(dev => {
-        if dev.bridge is Connected && dev.reconnect_failures == 0 {
-          Some(dev.channel)
+      .filter_map(device => {
+        if device.state
+          is Some({ bridge: Connected, reconnect_failures: 0, .. }) {
+          Some(device.channel)
         } else {
           None
         }
       })
       .to_array(),
-    has_devices=!self.devices.is_empty(),
+    has_devices=self.has_active_devices(),
     cloud_access?=self.account.map(account => {
       (account.user.user_id, account.token, self.cloud.epoch)
     }),

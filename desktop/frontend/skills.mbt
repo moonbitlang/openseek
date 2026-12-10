@@ -9,16 +9,17 @@ fn Model::skills_library_choices(self : Model) -> Array[@skills.LibraryChoice] {
   if self.cloud_skills_access() is Some(access) {
     choices.push({ library: Cloud(access), name: None, available: true, })
   }
-  if self.devices.any(device => device.channel is Local) {
-    let available = self.device_state(Local) is Some({ bridge: Connected, .. })
-    choices.push({ library: Host(Local), name: None, available, })
-  }
-  for device in self.console.roster {
-    let channel = @interop.ChannelId::of_device(device.id)
-    guard channel is Remote(_) else { continue }
-    let available = self.device_state(channel)
-      is Some({ bridge: Connected, .. })
-    choices.push({ library: Host(channel), name: Some(device.name), available, })
+  for device in self.devices {
+    let available = device.state is Some({ bridge: Connected, .. })
+    match device.channel {
+      Local => choices.push({ library: Host(Local), name: None, available, })
+      Remote(_) =>
+        choices.push({
+          library: Host(device.channel),
+          name: Some(device.name),
+          available,
+        })
+    }
   }
   choices
 }

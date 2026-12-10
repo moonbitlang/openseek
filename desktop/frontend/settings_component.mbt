@@ -191,12 +191,15 @@ fn settings_section_component(
           )
         },
       )
+      let device_rows = state
+        .map(m => m.devices)
+        .map(devices => devices.map(Device::settings_summary))
       let devices = locale.view4(
         state.map(m => m.console),
         state.map(Model::is_relay_console),
-        bridges,
-        (locale, console, relay, bridges) => {
-          settings_devices(locale, console, relay, bridges).view(dispatch)
+        device_rows,
+        (locale, console, relay, device_rows) => {
+          settings_devices(locale, console, relay, device_rows).view(dispatch)
         },
       )
       state

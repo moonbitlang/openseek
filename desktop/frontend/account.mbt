@@ -497,7 +497,9 @@ test "a local browser account reset preserves the host and rejects stale results
     is_desktop: false,
     account: Some(account),
     account_epoch: 2,
-    devices: [{ ..empty_device_state(channel), bridge: Connected, }],
+    devices: [
+      Device::active({ ..empty_device_state(channel), bridge: Connected, }),
+    ],
     focused: channel,
     conversations: [{ ..test_conversation(), device: channel, }],
     console: {

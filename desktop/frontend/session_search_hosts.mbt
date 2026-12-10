@@ -207,8 +207,9 @@ fn Model::session_search_subscriptions(
     return @sub.none
   }
   let subs : Array[@sub.Sub] = []
-  for dev in self.devices {
-    guard dev.bridge is Connected &&
+  for device in self.devices {
+    guard device.state is Some(dev) &&
+      dev.bridge is Connected &&
       state.hosts.get(dev.channel) is Some(Pending) else {
       continue
     }
@@ -253,10 +254,7 @@ fn Model::search_host_label(
   if channel == Local {
     return None
   }
-  self.console.roster
-  .iter()
-  .find_first(host => host.id == channel.device_id())
-  .map(host => host.name)
+  self.device(channel).map(device => device.name)
 }
 
 ///|
@@ -284,10 +282,8 @@ fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
       None => message
     }
   }
-  for dev in self.devices {
-    if !(dev.bridge is Connected) {
-      continue
-    }
+  for device in self.devices {
+    guard device.state is Some(dev) && dev.bridge is Connected else { continue }
     match state.hosts.get(dev.channel) {
       Some(Pending) | None => searching_bodies = true
       Some(Failed(problem)) =>

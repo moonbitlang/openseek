@@ -5,7 +5,10 @@ fn focused_device_value(
   state
   .map(model => model.devices)
   .map2(state.map(model => model.focused), (devices, channel) => {
-    devices.iter().find_first(dev => dev.channel == channel)
+    devices
+    .iter()
+    .find_first(device => device.channel == channel)
+    .bind(device => device.state)
   })
 }
 
@@ -614,8 +617,10 @@ fn main {
         return entries
       }
       let projects : Array[@project.Input] = []
-      for dev in model.devices {
-        projects.append(model.work_project_inputs(dev))
+      for device in model.devices {
+        if device.state is Some(dev) {
+          projects.append(model.work_project_inputs(dev))
+        }
       }
       last_overview = Some((model, projects))
       projects

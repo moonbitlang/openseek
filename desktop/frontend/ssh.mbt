@@ -267,18 +267,34 @@ fn Model::register_ssh(self : Model, profile : @protocol.SshProfile) -> Model {
   guard !self.ssh_ui.removed_hosts.contains(profile.id) else { return self }
   @interop.register_ssh_profile(profile)
   let channel : @interop.ChannelId = Remote(profile.id)
-  let devices = if self.device_state(channel) is Some(_) {
-    self.devices
+  let devices = if self.devices.any(device => device.channel == channel) {
+    self.devices.map(device => {
+      if device.channel == channel {
+        {
+          ..device,
+          name: profile.display_label(),
+          state: device.state.map(dev => {
+            ..dev,
+            online: dev.bridge is Connected,
+          }),
+        }
+      } else {
+        device
+      }
+    })
   } else {
     self.devices +
     [
-      {
-        ..empty_device_state(channel),
-        workspaces: profile.projects
-        .map(parse_ssh_projects)
-        .unwrap_or([])
-        .map(uri => Workspace(uri)),
-      },
+      Device::active(
+        {
+          ..empty_device_state(channel, online=false),
+          workspaces: profile.projects
+          .map(parse_ssh_projects)
+          .unwrap_or([])
+          .map(uri => Workspace(uri)),
+        },
+        name=profile.display_label(),
+      ),
     ]
   }
   {
@@ -291,18 +307,6 @@ fn Model::register_ssh(self : Model, profile : @protocol.SshProfile) -> Model {
       } else {
         self.ssh_ui.hosts + [profile]
       },
-    },
-    console: {
-      ..self.console,
-      roster: self.console.roster.filter(p => p.id != profile.id) +
-      [
-        {
-          id: profile.id,
-          name: profile.display_label(),
-          hostname: None,
-          online: self.device_state(channel) is Some({ bridge: Connected, .. }),
-        },
-      ],
     },
   }
 }
@@ -342,10 +346,6 @@ fn forget_ssh(
     pending_project_adoption: model.pending_project_adoption.filter(pending => {
       pending.channel != channel
     }),
-    console: {
-      ..model.console,
-      roster: model.console.roster.filter(host => host.id != id),
-    },
     ssh_ui: {
       ..ui,
       hosts: ui.hosts.filter(host => host.id != id),
