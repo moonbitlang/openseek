@@ -39,9 +39,10 @@ pub fn DiagramRenderers::refresh(
       .iter()
       .any(element => {
         entry.element.is_same_node(element.as_node()) &&
-        element.get_attribute("data-transcript-diagram-source") ==
-        Some(entry.source) &&
-        element.get_attribute("data-transcript-diagram") == Some(entry.language)
+        element.get_attribute("data-transcript-diagram-source") is Some(source) &&
+        source == entry.source &&
+        element.get_attribute("data-transcript-diagram") is Some(language) &&
+        language == entry.language
       }) {
       retained.push(entry)
     } else {
