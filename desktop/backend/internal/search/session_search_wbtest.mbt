@@ -122,9 +122,9 @@ test "build_session_excerpt bounds long messages and computes exact highlight sp
 async test "search_session_bodies finds escaped JSON text, filters metadata, and picks first verified match" {
   let dir = @fs.tmpdir(prefix="openseek-session-body-search-")
   defer @fs.remove(dir, recursive=true)
-  let sessions_dir = dir + "/.openseek/sessions"
+  let sessions_dir = "\{dir}/.openseek/sessions"
   // Session 1: acceptance example + earlier false positive in tool_result + second assistant match.
-  let s1_dir = sessions_dir + "/s-release"
+  let s1_dir = "\{sessions_dir}/s-release"
   @fs.mkdir(s1_dir, recursive=true)
   let s1_lines = [
     "{\"version\":1,\"id\":\"s-release\",\"system_prompt\":\"ceramic gasket in system prompt\"}",
@@ -134,31 +134,31 @@ async test "search_session_bodies finds escaped JSON text, filters metadata, and
     "{\"sequence\":4,\"ts\":4,\"item\":{\"kind\":\"assistant\",\"payload\":{\"content\":\"Second ceramic gasket mention.\",\"tool_calls\":[]}}}",
   ]
   @fs.write_text(
-    s1_dir + "/openseek_session-s-release.jsonl",
-    s1_lines.join("\n") + "\n",
+    "\{s1_dir}/openseek_session-s-release.jsonl",
+    "\{s1_lines.join("\n")}\n",
     create_mode=CreateOrTruncate,
   )
   // Session 2: phrase appears ONLY in tool_result and reasoning -> must NOT match.
-  let s2_dir = sessions_dir + "/s-tool-only"
+  let s2_dir = "\{sessions_dir}/s-tool-only"
   @fs.mkdir(s2_dir, recursive=true)
   let s2_lines = [
     "{\"version\":1,\"id\":\"s-tool-only\",\"system_prompt\":\"\"}", "{\"sequence\":1,\"ts\":1,\"item\":{\"kind\":\"assistant\",\"payload\":{\"content\":\"Done.\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"sh\",\"arguments\":\"ceramic gasket\"}],\"reasoning_content\":\"ceramic gasket\"}}}",
     "{\"sequence\":2,\"ts\":2,\"item\":{\"kind\":\"tool_result\",\"payload\":{\"tool_call_id\":\"c1\",\"tool_name\":\"sh\",\"content\":\"ceramic gasket\",\"is_error\":false}}}",
   ]
   @fs.write_text(
-    s2_dir + "/openseek_session-s-tool-only.jsonl",
-    s2_lines.join("\n") + "\n",
+    "\{s2_dir}/openseek_session-s-tool-only.jsonl",
+    "\{s2_lines.join("\n")}\n",
     create_mode=CreateOrTruncate,
   )
   // Session 3: JSON-escaped quotes, backslash, newline, and \uXXXX unicode.
-  let s3_dir = sessions_dir + "/s-escaped"
+  let s3_dir = "\{sessions_dir}/s-escaped"
   @fs.mkdir(s3_dir, recursive=true)
   let s3_lines = [
     "{\"version\":1,\"id\":\"s-escaped\",\"system_prompt\":\"\"}", "{\"sequence\":1,\"ts\":1,\"item\":{\"kind\":\"user\",\"payload\":{\"content\":\"Path is \\\"C:\\\\work\\\\gasket\\\" and \\u4e2d\\u6587\"}}}",
   ]
   @fs.write_text(
-    s3_dir + "/openseek_session-s-escaped.jsonl",
-    s3_lines.join("\n") + "\n",
+    "\{s3_dir}/openseek_session-s-escaped.jsonl",
+    "\{s3_lines.join("\n")}\n",
     create_mode=CreateOrTruncate,
   )
   let store : SessionSearchStore = {

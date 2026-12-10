@@ -9,7 +9,7 @@ const MaxTextSearchResults : Int32 = 20000
 const MaxTextSearchFileSizeBytes : String = "17179869184"
 
 ///|
-const MaxTextSearchCancellationFrontiers : Int32 = 128
+const MaxSearchCancellationFrontiers : Int32 = 128
 
 ///|
 /// VS Code drains all stderr but retains at most one million characters for
@@ -62,34 +62,34 @@ priv struct RunningTextSearch {
 /// transport boundary. Retain a bounded LRU of per-session generation
 /// frontiers so that race stays safe without growing for the whole connection
 /// lifetime.
-priv struct TextSearchCancellationFrontiers {
+priv struct SearchCancellationFrontiers {
   values : Map[String, Int32]
   order : Array[String]
 }
 
 ///|
-fn TextSearchCancellationFrontiers::TextSearchCancellationFrontiers() -> TextSearchCancellationFrontiers {
+fn SearchCancellationFrontiers::SearchCancellationFrontiers() -> SearchCancellationFrontiers {
   { values: Map([]), order: [], }
 }
 
 ///|
-fn TextSearchCancellationFrontiers::get(
-  self : TextSearchCancellationFrontiers,
+fn SearchCancellationFrontiers::get(
+  self : SearchCancellationFrontiers,
   session_key : String,
 ) -> Int32 {
   self.values.get(session_key).unwrap_or(-1)
 }
 
 ///|
-fn TextSearchCancellationFrontiers::record(
-  self : TextSearchCancellationFrontiers,
+fn SearchCancellationFrontiers::record(
+  self : SearchCancellationFrontiers,
   session_key : String,
   generation : Int32,
 ) -> Unit {
   self.values[session_key] = self.get(session_key).max(generation)
   self.order.retain(key => key != session_key)
   self.order.push(session_key)
-  if self.order.length() > MaxTextSearchCancellationFrontiers {
+  if self.order.length() > MaxSearchCancellationFrontiers {
     let oldest = self.order.remove(0)
     self.values.remove(oldest)
   }
@@ -184,7 +184,7 @@ async fn cancel_running_text_search(
 pub async fn TextSearchService::run(self : TextSearchService) -> Unit {
   @async.with_task_group(group => {
     let running : Map[String, RunningTextSearch] = Map([])
-    let cancelled_through = TextSearchCancellationFrontiers::TextSearchCancellationFrontiers()
+    let cancelled_through = SearchCancellationFrontiers::SearchCancellationFrontiers()
     for ;; {
       match self.requests.get() {
         Search(command~, root~, payload~, reply~) => {
@@ -322,7 +322,7 @@ fn expand_text_search_view_globs(value : String) -> Array[String] {
       }
       push_unique_text_search_glob(expanded, seen, rooted)
       if !rooted.has_suffix("**") {
-        push_unique_text_search_glob(expanded, seen, rooted + "/**")
+        push_unique_text_search_glob(expanded, seen, "\{rooted}/**")
       }
       continue
     }
@@ -331,7 +331,7 @@ fn expand_text_search_view_globs(value : String) -> Array[String] {
     if pattern.is_empty() {
       continue
     }
-    let pattern = if pattern.has_prefix(".") { "*" + pattern } else { pattern }
+    let pattern = if pattern.has_prefix(".") { "*\{pattern}" } else { pattern }
     for glob in expand_text_search_global_glob(pattern) {
       push_unique_text_search_glob(expanded, seen, glob)
     }
@@ -345,11 +345,8 @@ fn expand_text_search_view_globs(value : String) -> Array[String] {
 /// those location-changing entries must not be miscompiled as ordinary globs.
 fn external_text_search_path(value : String) -> String? {
   for entry in split_text_search_globs(value) {
-    let chars = entry.to_array()
-    let windows_absolute = chars.length() >= 3 &&
-      chars[0].is_ascii_alphabetic() &&
-      chars[1] == ':' &&
-      (chars[2] == '/' || chars[2] == '\\')
+    let windows_absolute = entry is [drive, ':', '/' | '\\', ..] &&
+      drive.is_ascii_alphabetic()
     if entry == ".." ||
       entry.has_prefix("../") ||
       entry.has_prefix("..\\") ||
@@ -370,7 +367,7 @@ fn anchor_text_search_glob(glob : String) -> String {
   if glob.has_prefix("**") || glob.has_prefix("/") {
     glob
   } else {
-    "/" + glob
+    "/\{glob}"
   }
 }
 
@@ -445,11 +442,7 @@ fn split_text_search_braces(pattern : String) -> (String?, String, String?) {
         } else if in_braces {
           return (
             None,
-            fixed_start.to_string() +
-            "{" +
-            str_in_braces.to_string() +
-            "{" +
-            pattern[offset:].to_owned(),
+            "\{fixed_start}{\{str_in_braces}{\{pattern[offset:]}",
             None,
           )
         } else {
@@ -490,8 +483,11 @@ fn split_text_search_braces(pattern : String) -> (String?, String, String?) {
   }
   (
     None,
-    fixed_start.to_string() +
-    (if in_braces { "{" + str_in_braces.to_string() } else { "" }),
+    if in_braces {
+      "\{fixed_start}{\{str_in_braces}"
+    } else {
+      fixed_start.to_string()
+    },
     None,
   )
 }
@@ -512,7 +508,7 @@ fn expand_text_search_braces(pattern : String) -> Array[String] {
   let expanded : Array[String] = []
   for alternative in alternatives {
     for end in expanded_end {
-      expanded.push(fixed_start + alternative + end)
+      expanded.push("\{fixed_start}\{alternative}\{end}")
     }
   }
   expanded
@@ -657,15 +653,10 @@ fn text_search_word_pattern(payload : @protocol.SearchTextPayload) -> String {
   } else {
     text_search_regex_escape(payload.query)
   }
-  let chars = pattern.to_array()
-  guard !chars.is_empty() else { return pattern }
-  let prefix = if text_search_word_char(chars[0]) { "\\b" } else { "" }
-  let suffix = if text_search_word_char(chars[chars.length() - 1]) {
-    "\\b"
-  } else {
-    ""
-  }
-  prefix + pattern + suffix
+  guard pattern is [first, ..] && pattern is [.., last] else { return pattern }
+  let prefix = if text_search_word_char(first) { "\\b" } else { "" }
+  let suffix = if text_search_word_char(last) { "\\b" } else { "" }
+  "\{prefix}\{pattern}\{suffix}"
 }
 
 ///|
@@ -691,10 +682,10 @@ fn text_search_args(payload : @protocol.SearchTextPayload) -> Array[String] {
   // `getRgArgs` emits all exclusions after includes. This ordering matters to
   // ripgrep because the last matching glob decides whether a path is searched.
   for glob in default_text_search_excludes {
-    args.append(["-g", "!" + anchor_text_search_glob(glob)])
+    args.append(["-g", "!\{anchor_text_search_glob(glob)}"])
   }
   for glob in expand_text_search_view_globs(payload.exclude_glob) {
-    args.append(["-g", "!" + anchor_text_search_glob(glob)])
+    args.append(["-g", "!\{anchor_text_search_glob(glob)}"])
   }
   args.append([
     "--max-filesize",
@@ -728,8 +719,7 @@ fn text_search_args(payload : @protocol.SearchTextPayload) -> Array[String] {
 }
 
 ///|
-fn nested_json_text(fields : Map[String, Json], key : String) -> String? {
-  guard fields.get(key) is Some(Object(value)) else { return None }
+fn json_text(value : Json) -> String? {
   match value {
     { "text": String(text), .. } => Some(text)
     { "bytes": String(encoded), .. } => {
@@ -741,7 +731,7 @@ fn nested_json_text(fields : Map[String, Json], key : String) -> String? {
 }
 
 ///|
-fn normalize_text_search_path(path : String) -> String {
+fn normalize_search_path(path : String) -> String {
   let path = if @async.platform is Windows {
     path.replace_all(old="\\", new="/")
   } else {
@@ -757,33 +747,38 @@ fn normalize_text_search_path(path : String) -> String {
 ///|
 fn parse_ripgrep_match(line : String) -> ParsedTextMatch? {
   let json = @json.parse(line) catch { _ => return None }
-  guard json is Object(message) &&
-    message.get("type") is Some(String("match")) &&
-    message.get("data") is Some(Object(data)) &&
-    nested_json_text(data, "path") is Some(path) &&
-    nested_json_text(data, "lines") is Some(source_line) &&
-    data.get("line_number") is Some(Number(line_number, ..)) &&
-    data.get("submatches") is Some(Array(submatches)) else {
+  guard json
+    is {
+      "type": "match",
+      "data": {
+        "path": path_json,
+        "lines": lines_json,
+        "line_number": Number(line_number, ..),
+        "submatches": Array(submatches),
+        ..
+      },
+      ..
+    } &&
+    json_text(path_json) is Some(path) &&
+    json_text(lines_json) is Some(source_line) else {
     return None
   }
   let source_line = source_line.trim_end(chars="\r\n").to_owned()
   let ranges : Array[(Int32, Int32)] = []
   for submatch in submatches {
-    if submatch is Object(fields) &&
-      fields.get("start") is Some(Number(start, ..)) &&
-      fields.get("end") is Some(Number(end, ..)) {
+    if submatch is { "start": Number(start, ..), "end": Number(end, ..), .. } {
       ranges.push((start.to_int(), end.to_int()))
     }
   }
   if ranges.is_empty() {
-    let first_char_bytes = match source_line.to_array() {
-      [] => 0
+    let first_char_bytes = match source_line {
       [first, ..] => @utf8.encode(first.to_string()).length()
+      "" => 0
     }
     ranges.push((0, first_char_bytes))
   }
   Some({
-    path: normalize_text_search_path(path),
+    path: normalize_search_path(path),
     line: source_line,
     line_number: line_number.to_int(),
     byte_ranges: ranges,
@@ -986,6 +981,25 @@ fn text_search_exit_is_fatal(
 }
 
 ///|
+async fn drain_bounded_stderr(
+  stderr_reader : @process.ReadFromProcess,
+  max_bytes : Int32,
+) -> String {
+  defer stderr_reader.close()
+  let retained = @buffer.Buffer(capacity=4096)
+  let mut retained_bytes = 0
+  for ;; {
+    guard stderr_reader.read() is Some(chunk) else { break }
+    if retained_bytes < max_bytes {
+      let length = chunk.length().min(max_bytes - retained_bytes)
+      retained.write_bytesview(chunk[:length])
+      retained_bytes += length
+    }
+  }
+  @utf8.decode_lossy(retained.contents())
+}
+
+///|
 async fn run_text_search(
   command : @moonbit.MoonxProvider,
   root : @pathx.Absolute,
@@ -1069,20 +1083,7 @@ async fn run_text_search(
       }
     }
     let stderr_task = group.spawn(() => {
-      defer stderr_reader.close()
-      let retained = @buffer.Buffer(capacity=4096)
-      let mut retained_bytes = 0
-      for ;; {
-        guard stderr_reader.read() is Some(chunk) else { break }
-        if retained_bytes < MaxTextSearchStderrBytes {
-          let length = chunk
-            .length()
-            .min(MaxTextSearchStderrBytes - retained_bytes)
-          retained.write_bytesview(chunk[:length])
-          retained_bytes += length
-        }
-      }
-      @utf8.decode_lossy(retained.contents())
+      drain_bounded_stderr(stderr_reader, MaxTextSearchStderrBytes)
     })
     let mut got_output = false
     defer stdout_reader.close()
@@ -1449,7 +1450,7 @@ test "ripgrep byte records and empty submatches remain visible" {
 ///|
 test "long-line previews remain bounded around the first match" {
   let prefix = "x".repeat(600)
-  let line = prefix + "moon" + prefix
+  let line = "\{prefix}moon\{prefix}"
   let parsed : ParsedTextMatch = {
     path: "long.mbt",
     line,
@@ -1567,15 +1568,15 @@ async test "cancel-before-search frontier rejects the stale generation" {
 
 ///|
 test "cancellation frontiers stay bounded across long-lived connections" {
-  let frontiers = TextSearchCancellationFrontiers::TextSearchCancellationFrontiers()
-  for index in 0..<(MaxTextSearchCancellationFrontiers + 5) {
+  let frontiers = SearchCancellationFrontiers::SearchCancellationFrontiers()
+  for index in 0..<(MaxSearchCancellationFrontiers + 5) {
     frontiers.record("session:\{index}", index)
   }
-  assert_eq(frontiers.values.length(), MaxTextSearchCancellationFrontiers)
-  assert_eq(frontiers.order.length(), MaxTextSearchCancellationFrontiers)
+  assert_eq(frontiers.values.length(), MaxSearchCancellationFrontiers)
+  assert_eq(frontiers.order.length(), MaxSearchCancellationFrontiers)
   assert_eq(frontiers.get("session:0"), -1)
   assert_eq(
-    frontiers.get("session:\{MaxTextSearchCancellationFrontiers + 4}"),
-    MaxTextSearchCancellationFrontiers + 4,
+    frontiers.get("session:\{MaxSearchCancellationFrontiers + 4}"),
+    MaxSearchCancellationFrontiers + 4,
   )
 }
