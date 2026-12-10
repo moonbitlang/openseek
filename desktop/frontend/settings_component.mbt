@@ -23,11 +23,7 @@ fn settings_component(
       ]
       sections.filter(section => section.available(desktop~, host~, account~))
     })
-  let bridges = state
-    .map(m => m.devices)
-    .map(devices => {
-      Map::from_array(devices.map(dev => (dev.channel, dev.bridge)))
-    })
+  let bridges = state.map(m => m.devices).map(settings_device_bridges)
   @settings_tabs.component(
     state.map(m => m.settings_section),
     locale,
@@ -193,7 +189,7 @@ fn settings_section_component(
         state.map(Model::is_relay_console),
         bridges,
         (locale, console, relay, bridges) => {
-          settings_devices(dispatch, locale, console, relay, bridges)
+          settings_devices(locale, console, relay, bridges).view(dispatch)
         },
       )
       state

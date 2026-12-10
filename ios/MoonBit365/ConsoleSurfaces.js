@@ -148,8 +148,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
     media.addEventListener('change', scheduleUpdate);
     let lastPanel, panelMode, panelFrame, panelMessage;
 
-    // Only represent recognized settings forms. Retain the live elements for
-    // actions so an item which disappears or becomes disabled cannot be invoked.
+    // Settings navigation and the MCP form still use their live web controls.
     const identities = new WeakMap();
     const pageID = crypto.randomUUID();
     let nextID = 0;
@@ -197,17 +196,17 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
         const tab = dialog.querySelector('.settings-tab[aria-selected="true"]');
         const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
         if (!panel || !panel.getClientRects().length || !dialog.contains(panel)) return null;
-        const section = panel.querySelector('.form-section');
         const close = dialog.querySelector('[data-slot="dialog-close"]');
         if (!close) return null;
         const page = {
             overview, title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
             sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
         };
-        const connectors = panel.id === 'settings-panel-connectors';
-        // General and Appearance own cards outside this row projection; Data also owns privacy.
-        if ((!connectors && panel.id !== 'settings-panel-remote') ||
-            !section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
+        if (dialog.hasAttribute('data-native-settings-devices')) {
+            return {...page, nativeDevices: true, hosted: false, actions: [], rows: [], alerts: [], picker: null};
+        }
+        const section = panel.id === 'settings-panel-connectors' && panel.querySelector('.form-section');
+        if (!section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
             Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
             return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
                 actions: [], rows: [], alerts: [], picker: null};
@@ -216,7 +215,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
             const controls = row.querySelector('.form-row-controls');
             const texts = Array.from(controls?.children || [])
                 .filter(el => !el.matches('button,img,a') && !el.querySelector('button') &&
-                    !(connectors && el.matches('.form-row-status')))
+                    !el.matches('.form-row-status'))
                 .map(label).filter(Boolean);
             const img = controls?.querySelector('img.console-avatar');
             const src = img && URL.canParse(img.src) ? new URL(img.src) : null;
@@ -224,17 +223,17 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
                 id: controlID(row), title: label(row.querySelector('.form-row-label')),
                 detail: label(row.querySelector('.form-row-description:not(.form-row-controls *)')),
                 values: texts, avatar: src?.protocol === 'https:' && !src.username && !src.password ? src.href : null,
-                statuses: connectors ? Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
+                statuses: Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
                     text: label(el), kind: el.matches('code') ? 'code' : el.matches('.danger') ? 'error' :
                         el.matches('.success') ? 'success' : 'status'
-                })) : [],
+                })),
                 controls: Array.from(controls?.querySelectorAll('button:not([role=option]),a.button[href]') || [], buttonData)
             };
         });
         const trigger = panel.querySelector('button[aria-haspopup=listbox][aria-expanded=true]');
         const list = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
         return {
-            ...page, hosted: false, heading: connectors ? label(section.querySelector('.form-section-header h2')) : null,
+            ...page, hosted: false, heading: label(section.querySelector('.form-section-header h2')),
             actions: Array.from(section.querySelectorAll('.form-section-actions button'), buttonData),
             rows, alerts: Array.from(section.querySelectorAll('[role=alert]')).filter(el => !el.closest('.form-row')).map(label),
             picker: list ? {title: trigger.getAttribute('aria-label') || label(trigger), close: controlID(trigger),

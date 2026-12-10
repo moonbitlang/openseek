@@ -22,6 +22,7 @@ import WebKit
     private var canSwipe = false
     private var menuCovered = false
     private var settings: UIHostingController<ConsoleSettingsScreen>?
+    private var settingsDevices: ConsoleSettingsDevices?
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
     private var settingsCoversPage: Bool { settings?.rootView.page.showsWebContent == false }
@@ -71,6 +72,7 @@ import WebKit
         if menuButton != nil {
             scripts.add(self, contentWorld: .page, name: "consoleSkillsV1")
             scripts.add(self, contentWorld: .page, name: "consoleChatHeaderV1")
+            scripts.add(self, contentWorld: .page, name: "consoleSettingsDevicesV1")
         }
         if parent.composer.web === web {
             scripts.add(self, contentWorld: .page, name: "consoleComposerV1")
@@ -98,6 +100,16 @@ import WebKit
                     let menu = try? JSONDecoder().decode(ChatHeaderMenu.self, from: json) {
                 setChatHeader(menu)
             }
+            return
+        }
+        if message.name == "consoleSettingsDevicesV1" {
+            if message.body is NSNull { settingsDevices = nil }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let devices = try? JSONDecoder().decode(ConsoleSettingsDevices.self, from: json) {
+                settingsDevices = devices
+            } else { return }
+            if let settings, settings.rootView.page.showsDevices { settings.rootView.devices = settingsDevices }
             return
         }
         if message.name == "consoleSkillsV1" {
@@ -318,12 +330,18 @@ import WebKit
             parent.conversationView.accessibilityElementsHidden = drawer != nil || welcome != nil
             return
         }
-        let screen = ConsoleSettingsScreen(page: page, identity: model?.catalog.identity, overview: { [weak self] in
+        let screen = ConsoleSettingsScreen(page: page, identity: model?.catalog.identity,
+                                          devices: page.showsDevices ? settingsDevices : nil, overview: { [weak self] in
             self?.web?.callAsyncJavaScript("window.consoleSettingsOverview?.()", arguments: [:],
                 in: nil, in: .defaultClient, completionHandler: nil)
         }, perform: { [weak self] id in
             self?.web?.callAsyncJavaScript("return window.consoleSettingsAction?.(id)", arguments: ["id": id],
                 in: nil, in: .defaultClient, completionHandler: nil)
+        }, performDevice: { [weak self] token, id in
+            guard let self, self.settingsDevices?.token == token, self.settings?.rootView.page.showsDevices == true,
+                  self.parent?.awaitingDocumentCommit == false, let web = self.web, Console.isPage(web.url) else { return }
+            web.callAsyncJavaScript("return window.consoleSettingsDevicesV1?.perform(token, id)",
+                arguments: ["token": token, "id": id], in: nil, in: .page, completionHandler: nil)
         }) { [weak self] id, value in
             self?.web?.callAsyncJavaScript("return window.consoleArchiveFilter?.(id, value)", arguments: ["id": id, "value": value],
                 in: nil, in: .defaultClient, completionHandler: nil)
@@ -349,6 +367,7 @@ import WebKit
 
     func reset() {
         cloudChats = []
+        settingsDevices = nil
         workspaces = .waiting
         hostedGlass?.update(nil)
         parent?.setComposer(nil)
