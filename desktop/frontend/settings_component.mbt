@@ -1,4 +1,21 @@
 ///|
+fn available_settings_sections(
+  desktop : Bool,
+  host : Bool,
+  account : Bool,
+) -> Array[SettingsSection] {
+  let sections : Array[SettingsSection] = [
+    General,
+    Appearance,
+    Engine,
+    Connectors,
+    Remote,
+    Data,
+  ]
+  sections.filter(section => section.available(desktop~, host~, account~))
+}
+
+///|
 fn settings_component(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
@@ -8,21 +25,11 @@ fn settings_component(
   let locale = state.map(model => model.locale)
   let available = state
     .map(m => m.is_desktop)
-    .map3(state.map(Model::has_host), state.map(m => m.account is Some(_)), (
-      desktop,
-      host,
-      account,
-    ) => {
-      let sections : Array[SettingsSection] = [
-        General,
-        Appearance,
-        Engine,
-        Connectors,
-        Remote,
-        Data,
-      ]
-      sections.filter(section => section.available(desktop~, host~, account~))
-    })
+    .map3(
+      state.map(Model::has_host),
+      state.map(m => m.account is Some(_)),
+      available_settings_sections,
+    )
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
   @settings_tabs.component(
     state.map(m => m.settings_section),

@@ -1589,6 +1589,7 @@ priv struct Model {
   pending_project_adoption : ProjectAdoption?
   screen : Screen
   settings_open : Bool
+  settings_overview : Bool
   settings_section : SettingsSection
   archived_chats_query : String
   skills_dialog_open : Bool
@@ -1934,6 +1935,8 @@ priv enum Msg {
   // Proton package metadata returned by the native host.
   AppInfoLoaded(version~ : String, console_url~ : String?)
   OpenSetup
+  OpenSettingsOverview
+  InvokeSettingsNavigation(NativeSettingsNavigation, SettingsNavigationAction)
   OpenSettingsAt(SettingsSection)
   InvokeSettingsDevice(NativeSettingsDevices, SettingsDeviceAction)
   CloseSettings
@@ -2929,6 +2932,7 @@ fn initial_model(
     conversation_load_failure: None,
     screen: Chat,
     settings_open: false,
+    settings_overview: false,
     settings_section: General,
     archived_chats_query: "",
     skills_dialog_open: false,

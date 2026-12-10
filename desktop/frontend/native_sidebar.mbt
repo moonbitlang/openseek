@@ -183,6 +183,7 @@ fn native_sidebar_subscription(
     (payload, scheduler) => {
       guard payload is NativeSidebar(initial) else { return None }
       let actions = SidebarDispatcher::{ emit, }.actions()
+      let actions = { ..actions, open_settings: emit(OpenSettingsOverview), }
       let mut current = initial
       let close = native_sidebar_listen((account, id) => {
         guard current is Some(catalog) &&

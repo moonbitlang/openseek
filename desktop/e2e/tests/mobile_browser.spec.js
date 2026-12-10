@@ -13,7 +13,7 @@ async function installConsole(page) {
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
-async function installIPhoneConsole(page) {
+async function installIPhoneConsole(page, { settingsNavigationV1 = true } = {}) {
   const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
   const [composer, surfaces, navigation, style] = await Promise.all(
     ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
@@ -40,6 +40,9 @@ async function installIPhoneConsole(page) {
       if (message.event === 'glass' && message.data.transfer)
         queueMicrotask(() => window.consoleGlassPrepared(message.data.transfer.token, true));
     } } } };
+    if (${settingsNavigationV1}) {
+      window.webkit.messageHandlers.consoleSettingsNavigationV1 = {postMessage(snapshot) { window.iphone.settingsNavigation = snapshot; }};
+    }
     ${composer}
     document.addEventListener('DOMContentLoaded', () => {
       const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, hostedGlass: true};
@@ -60,12 +63,11 @@ async function openHeaderPanel(page) {
 }
 
 const performSidebar = (page, action) =>
-  page.evaluate(action => {
-    const handled = window.consoleSidebarV1.perform(window.iphone.sidebar.account, action);
-    // UIKit presents its Settings overview after the component accepts the shortcut.
-    if (handled && action === 'settings') window.consoleSettingsOverview();
-    return handled;
-  }, action);
+  page.evaluate(action => window.consoleSidebarV1.perform(window.iphone.sidebar.account, action), action);
+
+const settingsNavigation = page => page.evaluate(() => window.iphone.settingsNavigation);
+const navigateSettings = (page, action, token) => page.evaluate(([id, token]) =>
+  window.consoleSettingsNavigationV1?.perform(token ?? window.iphone.settingsNavigation?.token, id) ?? false, [action, token]);
 
 async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = false, settingsDevicesV1 = false } = {}) {
   const cloud = new CloudHarness(page);
@@ -227,9 +229,49 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
   expect(await act('settings')).toBe(true);
   await expect.poll(panel).toMatchObject({
     mode: 'settings',
-    data: {overview: true, hosted: true, section: 'settings-panel-general'},
+    data: {hosted: true, section: 'overview'},
   });
   await expect(page.locator('aside')).toHaveCount(0);
+});
+
+test('native Settings can select, go back and close without web navigation controls', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  const navigation = () => settingsNavigation(page);
+  await expect.poll(navigation).toMatchObject({page: 'overview', sections: expect.arrayContaining([{id: 'data', label: expect.any(String)}])});
+  const home = await navigation();
+  expect(home.sections.map(section => section.id)).not.toContain('engine');
+  expect(await navigateSettings(page, 'engine', home.token)).toBe(false);
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await dialog.locator('[role=tablist], [data-slot=dialog-close]').evaluateAll(nodes => nodes.forEach(node => node.remove()));
+  expect(await navigateSettings(page, 'data', home.token)).toBe(true);
+  await expect(page.locator('#settings-panel-data')).toBeVisible();
+  await expect.poll(navigation).toMatchObject({page: 'data'});
+  expect(await navigateSettings(page, 'close', home.token)).toBe(false);
+  const data = await navigation();
+  expect(await navigateSettings(page, 'back', data.token)).toBe(true);
+  await expect.poll(navigation).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect(dialog).toBeHidden();
+  await expect.poll(navigation).toBeNull();
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(navigation).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'close', data.token)).toBe(false);
+  await expect(dialog).toBeVisible();
+});
+
+test('Settings keeps its web navigation when the host does not request native navigation', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page, {settingsNavigationV1: false});
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await dialog.getByRole('tab', {name: 'Data', exact: true}).click();
+  await expect(dialog.locator('#settings-panel-data')).toBeVisible();
+  await dialog.locator('[data-slot=dialog-close]').click();
+  await expect(dialog).toBeHidden();
 });
 
 test('iPhone device settings use roster IDs and yield to the active dialog', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -250,11 +292,8 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   const panel = () => page.evaluate(() => window.iphone.panel?.data);
   const snapshot = () => page.evaluate(() => window.iphone.devices);
   const perform = (token, id) => page.evaluate(([t, a]) => window.consoleSettingsDevicesV1?.perform(t, a) ?? false, [token, id]);
-  const section = name => page.evaluate(name => {
-    const tab = window.iphone.panel.data.sections.find(tab => tab.sourceID === 'settings-tab-' + name);
-    return window.consoleSettingsAction(tab.id);
-  }, name);
-  await expect.poll(panel).toMatchObject({overview: true});
+  const section = name => navigateSettings(page, name);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
   expect(await section('remote')).toBe(true);
   await expect.poll(snapshot).toMatchObject({refresh: {enabled: true}, devices: [{id: 'device-a'}]});
   // The legacy form reader and its simulated button clicks have no targets.
@@ -270,12 +309,15 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   const both = await snapshot();
   expect(await page.evaluate(form => {
     const opened = window.consoleSettingsDevicesV1.perform(form.token, form.add.id);
+    window.consoleSettingsNavigationV1.perform(window.iphone.settingsNavigation.token, 'back');
     window.consoleSettingsDevicesV1.perform(form.token, form.devices[1].remove.id);
     return opened;
   }, both)).toBe(true);
   const add = page.getByRole('dialog', {name: 'Add a device'});
   await expect(add).toBeVisible();
   await expect.poll(snapshot).toBeNull();
+  await expect.poll(() => settingsNavigation(page)).toBeNull();
+  expect(await navigateSettings(page, 'close')).toBe(false);
   expect(await perform(both.token, both.devices[1].remove.id)).toBe(false);
   await page.keyboard.press('Escape');
   await expect(add).toBeHidden();
@@ -290,16 +332,15 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby'}]});
   expect(removed).toEqual([]);
   const resumed = await snapshot();
-  await expect.poll(panel).toMatchObject({nativeDevices: true, overview: false});
+  await expect.poll(panel).toMatchObject({nativeDevices: true, section: 'remote'});
   expect(await page.evaluate(form => {
-    const tab = window.iphone.panel.data.sections.find(tab => tab.sourceID === 'settings-tab-general');
-    const switched = window.consoleSettingsAction(tab.id);
+    const switched = window.consoleSettingsNavigationV1.perform(window.iphone.settingsNavigation.token, 'general');
     window.consoleSettingsDevicesV1.perform(form.token, form.devices[1].remove.id);
     return switched;
   }, resumed)).toBe(true);
   await expect.poll(snapshot).toBeNull();
   expect(await perform(resumed.token, resumed.refresh.id)).toBe(false);
-  await expect.poll(panel).toMatchObject({section: 'settings-panel-general'});
+  await expect.poll(panel).toMatchObject({section: 'general'});
   expect(await section('remote')).toBe(true);
   await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}, {id: 'standby'}]});
   const returned = await snapshot();
@@ -308,12 +349,17 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}]});
 });
 
-async function openAndroidDeviceSettings(page) {
+async function openAndroidSettings(page) {
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'settings'))).toBe(true);
   expect(await page.evaluate(() => window.__openseekNavAction('tool', 'settings'))).toBe(true);
   const panel = () => page.evaluate(() => window.androidPanel?.data);
   await expect.poll(panel).toMatchObject({sections: expect.any(Array)});
+  return panel;
+}
+
+async function openAndroidDeviceSettings(page) {
+  const panel = await openAndroidSettings(page);
   const tab = (await panel()).sections.find(tab => tab.sourceID === 'settings-tab-remote');
   expect(await page.evaluate(id => window.__openseekSettingsAction(id), tab.id)).toBe(true);
   return panel;
@@ -322,11 +368,29 @@ async function openAndroidDeviceSettings(page) {
 test('Android opens the device form with its existing Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
   await installAndroidConsole(page);
   const panel = await openAndroidDeviceSettings(page);
+  expect(await page.evaluate(() => typeof window.consoleSettingsNavigationV1)).toBe('undefined');
   await expect.poll(panel).toMatchObject({rows: expect.arrayContaining([expect.objectContaining({title: 'Test Mac'})])});
   const row = (await panel()).rows.find(row => row.title === 'Test Mac');
   expect(await page.evaluate(() => typeof window.consoleSettingsDevicesV1)).toBe('undefined');
   expect(await page.evaluate(id => window.__openseekSettingsAction(id), row.controls[0].id)).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toBeVisible();
+});
+
+test('Android can opt into Settings navigation from a direct section entry', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.addInitScript(() => {
+    window.openseekAndroidSettingsNavigationV1 = {postMessage(raw) { window.androidSettingsNavigation = JSON.parse(raw); }};
+  });
+  await openAndroidSettings(page);
+  const navigation = () => page.evaluate(() => window.androidSettingsNavigation);
+  await expect.poll(navigation).toMatchObject({page: 'general'});
+  const direct = await navigation();
+  expect(await page.evaluate(token => window.consoleSettingsNavigationV1.perform(token, 'back'), direct.token)).toBe(true);
+  await expect.poll(navigation).toMatchObject({page: 'overview'});
+  const home = await navigation();
+  expect(await page.evaluate(token => window.consoleSettingsNavigationV1.perform(token, 'close'), home.token)).toBe(true);
+  await expect(page.getByRole('dialog', {name: 'Settings', exact: true})).toBeHidden();
+  await expect.poll(navigation).toBeNull();
 });
 
 test('Android can opt into the shared device settings actions', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -550,7 +614,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   expect(await act(token, 'edit', edit)).toBe(true);
   expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
   await expect.poll(() => page.evaluate(() => window.iphone.panel?.mode)).toBe('settings');
-  expect(await page.evaluate(() => window.consoleSettingsAction(window.iphone.panel.data.close))).toBe(true);
+  expect(await navigateSettings(page, 'close')).toBe(true);
   await expect(dialog).toBeHidden();
   await expect.poll(state).toMatchObject({text, actions: expect.arrayContaining([{id: 'send', intent: 'send', label: 'Send', enabled: true}])});
   // The native renderer owns these controls. Opening, editing and sending a

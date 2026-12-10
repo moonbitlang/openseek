@@ -245,9 +245,6 @@ let sidebarFixtureHTML = """
             <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
             <section class="composer" data-native-draft></section></main></div></div>
             <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
-            <button class="settings-tab" aria-selected="true" aria-controls="settings-panel-remote">Devices</button>
-            <button class="settings-tab" aria-selected="false" aria-controls="settings-panel-engine">Engine</button>
-            <button class="settings-tab" id="settings-tab-general" aria-selected="false" aria-controls="settings-panel-general">General</button>
             <section id="settings-panel-general" hidden><section class="form-section">
             <div class="form-row"><span class="form-row-label">Account</span><div class="form-row-controls"><span>Test user</span></div></div>
             </section></section>
@@ -266,12 +263,27 @@ let sidebarFixtureHTML = """
             });
             window.fixtureDraft = draft;
             window.addEventListener('load', draw, {once:true});
-            for (const tab of document.querySelectorAll('.settings-tab')) tab.onclick = () => {
-                for (const item of document.querySelectorAll('.settings-tab')) {
-                    item.setAttribute('aria-selected', String(item === tab));
-                    document.getElementById(item.getAttribute('aria-controls')).hidden = item !== tab;
+            const settings = document.getElementById('settings-dialog');
+            const sections = [{id:'remote', label:'Devices'}, {id:'engine', label:'Engine'}, {id:'general', label:'General'}];
+            let token;
+            function show(page) {
+                settings.dataset.nativeSettingsPage = page;
+                for (const section of sections) {
+                    document.getElementById('settings-panel-' + section.id).hidden = section.id !== page;
                 }
-            };
+                token = crypto.randomUUID();
+                webkit.messageHandlers.consoleSettingsNavigationV1.postMessage(
+                    settings.open && !confirmDevice.open ? {token, page, sections} : null);
+            }
+            show('remote');
+            settings.addEventListener('toggle', () => show(settings.open ? settings.dataset.nativeSettingsPage : 'overview'));
+            confirmDevice.addEventListener('toggle', () => show(settings.dataset.nativeSettingsPage));
+            window.consoleSettingsNavigationV1 = {perform(owner, id) {
+                if (token !== owner || !settings.open || confirmDevice.open) return false;
+                if (id === 'close') settings.close();
+                else show(id === 'back' ? 'overview' : id);
+                return true;
+            }};
             </script>
             """, at: try XCTUnwrap(controller.accountWeb.url))
         await waitUntil { !composer.isHidden }
@@ -299,7 +311,7 @@ let sidebarFixtureHTML = """
         await waitUntil { settings() != nil && composer.isHidden }
         XCTAssertFalse(editor.isFirstResponder)
         let screen = try XCTUnwrap(settings()?.rootView)
-        // An older frontend supplies its own usable form beneath the native navigation bar.
+        // A hosted device form stays usable beneath the native navigation bar.
         XCTAssertTrue(screen.page.showsWebContent)
         _ = try await web.evaluateJavaScript("document.querySelector('#settings-panel-remote .form-row button').click()")
         await waitUntil { settings() == nil }
@@ -307,8 +319,8 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(confirming as? Bool, true)
         _ = try await web.evaluateJavaScript("confirmDevice.querySelector('button').click()")
         await waitUntil { settings() != nil }
-        screen.perform(try XCTUnwrap(screen.page.sections.first { $0.label == "Engine" }).id)
-        await waitUntil { settings()?.rootView.page.hosted == true && !shell.accessibilityElementsHidden }
+        try XCTUnwrap(settings()?.rootView).navigate("engine")
+        await waitUntil { settings()?.rootView.page.section == "engine" && !shell.accessibilityElementsHidden }
         let settingsView = try XCTUnwrap(settings()?.view)
         XCTAssertEqual(settingsView.bounds.height, controller.view.bounds.height, accuracy: 1)
         let editorPoint = CGPoint(x: web.bounds.midX, y: web.bounds.midY)
@@ -316,15 +328,15 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(settings()?.rootView.page.rows.count, 0)
         let value = try await web.evaluateJavaScript("document.querySelector('#settings-panel-engine input').value")
         XCTAssertEqual(value as? String, "local-test-value")
-        screen.overview()
+        try XCTUnwrap(settings()?.rootView).navigate("back")
         await waitUntil { settings()?.rootView.page.overview == true && shell.accessibilityElementsHidden }
         let home = try XCTUnwrap(settings()?.rootView)
-        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-general" }).id)
-        await waitUntil { settings()?.rootView.page.section == "settings-panel-general" &&
+        home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "general" }).id)
+        await waitUntil { settings()?.rootView.page.section == "general" &&
             settings()?.rootView.page.showsWebContent == true && !shell.accessibilityElementsHidden }
         let profile = try await web.evaluateJavaScript("document.querySelector('#settings-panel-general').innerText")
         XCTAssertTrue((profile as? String)?.contains("Test user") == true)
-        home.perform(home.page.close)
+        try XCTUnwrap(settings()?.rootView).navigate("close")
         await waitUntil { settings() == nil && !composer.isHidden }
         let draft = try await web.evaluateJavaScript("window.fixtureDraft.text")
         XCTAssertEqual(draft as? String, "草稿 🌓\nSecond line\nThird line")
@@ -337,7 +349,7 @@ let sidebarFixtureHTML = """
         sidebar.rootView.perform(.tool("settings"))
         await waitUntil { settings()?.rootView.page.overview == true && drawer.parent == nil }
         let reopened = try XCTUnwrap(settings()?.rootView)
-        reopened.perform(reopened.page.close)
+        reopened.navigate("close")
         await waitUntil { settings() == nil && !menu.isHidden }
     }
 
@@ -512,11 +524,13 @@ let sidebarFixtureHTML = """
         _ = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'settings')")
         await waitUntil { screen() != nil }
         let home = try XCTUnwrap(screen())
-        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-remote" }).id)
+        _ = try await web.evaluateJavaScript("document.querySelectorAll('#settings-dialog [role=tab], #settings-dialog [data-slot=dialog-close]').forEach(node => node.remove())")
+        home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "remote" }).id)
         await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
         let first = try XCTUnwrap(screen())
         let form = try XCTUnwrap(first.devices)
         first.performControl(try XCTUnwrap(form.add).id)
+        first.navigate("back")
         first.performControl(try XCTUnwrap(form.rows.first?.controls.first).id)
         await waitUntil { screen() == nil }
         let adding = try await web.evaluateJavaScript("document.getElementById('add-device-dialog').open")
@@ -564,7 +578,7 @@ let sidebarFixtureHTML = """
         await waitUntil { settings()?.page.overview == true }
         let home = try XCTUnwrap(settings())
         XCTAssertEqual(home.identity?.login, "Lin")
-        home.perform(try XCTUnwrap(home.page.sections.first { $0.sourceID == "settings-tab-connectors" }).id)
+        home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "connectors" }).id)
         await waitUntil { settings()?.page.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
         XCTAssertFalse(mcp.page.showsWebContent)
@@ -586,11 +600,11 @@ let sidebarFixtureHTML = """
         mcp.perform(try XCTUnwrap(waiting.controls.last).id)
         await waitUntil { settings()?.page.actions.first?.disabled == false }
 
-        home.overview()
+        try XCTUnwrap(settings()).navigate("back")
         await waitUntil { settings()?.page.overview == true }
         let overview = try XCTUnwrap(settings())
-        overview.perform(try XCTUnwrap(overview.page.sections.first { $0.sourceID == "settings-tab-data" }).id)
-        await waitUntil { settings()?.page.section == "settings-panel-data" &&
+        overview.navigate(try XCTUnwrap(overview.navigation.sections.first { $0.id == "data" }).id)
+        await waitUntil { settings()?.page.section == "data" &&
             settings()?.page.showsWebContent == true && !chat.accessibilityElementsHidden }
 
         func expectWeb<T: Equatable>(_ expression: String, _ expected: T, line: UInt = #line) async throws {

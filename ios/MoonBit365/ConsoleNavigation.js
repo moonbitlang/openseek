@@ -159,7 +159,7 @@
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'id', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
+            'data-native-settings-page', 'data-native-settings-devices', 'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate);
     render();

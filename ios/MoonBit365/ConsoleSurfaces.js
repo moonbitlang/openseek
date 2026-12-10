@@ -148,7 +148,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
     media.addEventListener('change', scheduleUpdate);
     let lastPanel, panelMode, panelFrame, panelMessage;
 
-    // Settings navigation and the MCP form still use their live web controls.
+    // The MCP form still uses its live web controls.
     const identities = new WeakMap();
     const pageID = crypto.randomUUID();
     let nextID = 0;
@@ -168,44 +168,17 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
         selected: ['aria-selected','aria-checked','aria-pressed'].some(attr => b.getAttribute(attr) === 'true'),
         disabled: b.disabled === true, danger: b.matches('.danger,[data-variant="destructive"]')
     });
-    let overview = false;
-    let selectGeneral = false;
-    window.consoleSettingsOverview = () => {
-        overview = true;
-        selectGeneral = true;
-        scheduleUpdate();
-    };
-    document.addEventListener('close', event => {
-        if (event.target.id === 'settings-dialog' && !event.target.open) {
-            overview = false;
-            selectGeneral = false;
-            scheduleUpdate();
-        }
-    }, true);
-
     const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
-        const dialog = document.querySelector('#settings-dialog[open]');
-        if (!dialog) return null;
-        if (document.querySelector('dialog[open]:not(#settings-dialog)')) return null;
-        if (selectGeneral) {
-            selectGeneral = false;
-            const general = dialog.querySelector('#settings-tab-general:enabled');
-            if (general && general.getAttribute('aria-selected') !== 'true') general.click();
-        }
-        const tab = dialog.querySelector('.settings-tab[aria-selected="true"]');
-        const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
-        if (!panel || !panel.getClientRects().length || !dialog.contains(panel)) return null;
-        const close = dialog.querySelector('[data-slot="dialog-close"]');
-        if (!close) return null;
-        const page = {
-            overview, title: label(tab), section: panel.id, close: controlID(close), theme: root.dataset.theme || 'system',
-            sections: Array.from(dialog.querySelectorAll('.settings-tab'), buttonData)
-        };
+        const dialogs = document.querySelectorAll('dialog[open]');
+        const dialog = dialogs.length === 1 && dialogs[0];
+        if (!dialog || !dialog.hasAttribute('data-native-settings-page')) return null;
+        const page = {section: dialog.dataset.nativeSettingsPage, theme: root.dataset.theme || 'system'};
         if (dialog.hasAttribute('data-native-settings-devices')) {
             return {...page, nativeDevices: true, hosted: false, actions: [], rows: [], alerts: [], picker: null};
         }
-        const section = panel.id === 'settings-panel-connectors' && panel.querySelector('.form-section');
+        const panel = page.section === 'connectors' && dialog.querySelector('#settings-panel-connectors');
+        const section = panel && panel.querySelector('.form-section');
         if (!section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
             Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
             return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
@@ -240,14 +213,13 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
                 options: Array.from(list.querySelectorAll('button[role=option]'), buttonData)} : null
         };
     }
-    window.consoleSettingsAction = id => {
+    window.consoleSettingsFormAction = id => {
         const node = actions.get(id);
         if (!node?.isConnected || node.disabled ||
             !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
-            (!node.getClientRects().length && !node.matches('.settings-tab,[data-slot="dialog-close"]'))) return false;
+            !node.getClientRects().length) return false;
         if (document.querySelector('dialog[open]:not(#settings-dialog)') ||
-            !node.closest('#settings-dialog[open]')) return false;
-        if (node.matches('.settings-tab')) overview = false;
+            !node.closest('dialog[open][data-native-settings-page="connectors"]')) return false;
         node.click();
         scheduleUpdate();
         return true;
@@ -257,7 +229,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
         hostedGlass?.();
         actions.clear();
         const page = settings();
-        const mode = page ? (page.hosted && !page.overview ? 'toolbar' : 'settings') : null;
+        const mode = page ? (page.hosted && page.section !== 'overview' ? 'toolbar' : 'settings') : null;
         const message = {event: 'panel', mode, data: page};
         const key = JSON.stringify(message);
         if (key === lastPanel) return;

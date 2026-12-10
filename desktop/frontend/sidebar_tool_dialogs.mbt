@@ -15,6 +15,7 @@ fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
   {
     ..self,
     settings_open: false,
+    settings_overview: false,
     skills_dialog_open: false,
     schedules_dialog_open: false,
   }
@@ -54,6 +55,7 @@ fn settings_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
   native_devices~ : Bool,
+  native_navigation~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
     dev is Some({ bridge: HostIncompatible, .. })
@@ -73,9 +75,14 @@ fn settings_dialog_view(
     incompatible,
     state.map(model => model.delete_confirm is Open(_)),
     state.map(model => {
-      native_devices && model.settings_devices_account() is Some(_)
+      let page = if native_navigation {
+        model.settings_navigation_page()
+      } else {
+        None
+      }
+      (native_devices && model.settings_devices_account() is Some(_), page)
     }),
-    (content, locale, incompatible, deleting, devices) => {
+    (content, locale, incompatible, deleting, native) => {
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
@@ -85,10 +92,14 @@ fn settings_dialog_view(
           let attrs = @html.Attrs::build().aria_labelledby(
             "settings-dialog-title",
           )
-          if devices {
+          let attrs = if native.0 {
             attrs.data_set("native-settings-devices", "")
           } else {
             attrs
+          }
+          match native.1 {
+            Some(page) => attrs.data_set("native-settings-page", page)
+            None => attrs
           }
         },
         on_cancel=emit(

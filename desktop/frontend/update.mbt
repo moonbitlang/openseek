@@ -2428,7 +2428,7 @@ fn update_msg(
         },
       )
     }
-    OpenSetup =>
+    OpenSetup | OpenSettingsOverview =>
       // The global Settings shortcut still works from inside another dialog.
       (
         @cmd.none,
@@ -2436,6 +2436,7 @@ fn update_msg(
           ..model.close_sidebar_tool_dialogs(),
           settings_open: true,
           settings_section: General,
+          settings_overview: msg is OpenSettingsOverview,
           setup_api_key: "",
           openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
@@ -2501,6 +2502,19 @@ fn update_msg(
       }
       update_msg(dispatch, action.message(), model)
     }
+    InvokeSettingsNavigation(owner, action) => {
+      guard model.native_settings_navigation() == Some(owner) else {
+        return (@cmd.none, model)
+      }
+      match action {
+        Select(section) => update_msg(dispatch, OpenSettingsAt(section), model)
+        Back => {
+          let (cmd, next) = update_msg(dispatch, OpenSettingsAt(General), model)
+          (cmd, { ..next, settings_overview: true, })
+        }
+        Close => update_msg(dispatch, CloseSettings, model)
+      }
+    }
     OpenSettingsAt(section) => {
       let archived_chats_query = if section is Data &&
         (!model.settings_open || !(model.settings_section is Data)) {
@@ -2520,7 +2534,8 @@ fn update_msg(
         },
       )
     }
-    CloseSettings => (@cmd.none, { ..model, settings_open: false, })
+    CloseSettings =>
+      (@cmd.none, { ..model, settings_open: false, settings_overview: false, })
     ArchivedChatsQueryChanged(query) =>
       (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)
