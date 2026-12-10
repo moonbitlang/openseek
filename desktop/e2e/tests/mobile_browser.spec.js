@@ -226,6 +226,50 @@ test('native Skills actions operate only on the current list or detail', { tag: 
   await expect.poll(snapshot).toBeNull();
 });
 
+test('iPhone Skills toolbar yields to the checkout confirmation and resumes after Cancel', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const checkout = Promise.withResolvers();
+  const repo = 'https://github.com/acme/repo';
+  const pr = {number: 42, title: 'Example change', url: repo + '/pull/42', draft: false};
+  cloud.device.mockRpc({
+    'github.list': ({params}) => ({
+      repository: 'acme/repo', repository_url: repo, has_more: false, items: params.kind === 'all_open' ? [pr] : [],
+    }),
+    'github.checkout': () => checkout.promise,
+  });
+  const toolbar = () => page.evaluate(() => window.iphone.skills);
+  const act = (token, id) => page.evaluate(([token, id]) => window.consoleSkillsV1?.perform(token, id) ?? false, [token, id]);
+  const installed = page.getByRole('tabpanel', {name: 'Installed', exact: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+  expect(await page.evaluate(() => window.consoleHeaderAction('Show panel'))).toBe(true);
+  await page.locator('.dock-launcher').getByRole('button', {name: /GitHub/}).click();
+  let originalToken;
+  try {
+    await page.getByRole('button', {name: 'Check out PR #42 locally'}).click();
+    await page.getByRole('button', {name: 'Hide panel', exact: true}).click();
+    await expect(page.locator('[data-ios-native-menu]')).toBeAttached();
+    expect(await performSidebar(page, 'skills')).toBe(true);
+    await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+    originalToken = (await toolbar()).token;
+    expect(await act(originalToken, 'installed')).toBe(true);
+    await expect(installed).toBeVisible();
+  } finally {
+    checkout.resolve({status: 'uncommitted_changes'});
+  }
+
+  const confirmation = page.getByRole('dialog', {name: 'Uncommitted changes before checking out PR #42'});
+  await expect(confirmation).toBeVisible();
+  await expect.poll(toolbar).toBeNull();
+  expect(await act(originalToken, 'close')).toBe(false);
+  await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(installed).toBeVisible();
+  await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+  expect(await act(originalToken, 'close')).toBe(false);
+  expect(await act((await toolbar()).token, 'close')).toBe(true);
+  await expect(page.getByRole('dialog', {name: 'Skills', exact: true})).toBeHidden();
+});
+
 test('Android with its existing Skills toolbar can browse the installed library', { tag: '@webkit-layout' }, async ({ page }) => {
   await installAndroidConsole(page);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
