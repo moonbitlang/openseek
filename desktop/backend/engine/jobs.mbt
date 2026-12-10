@@ -508,10 +508,7 @@ async fn read_job_page(
     raise EngineError("job output is not a regular file")
   }
   let size = file.size()
-  let start = match offset {
-    Some(offset) => offset
-    None => (size - limit.to_int64()).max(0L)
-  }
+  let start = offset.unwrap_or((size - limit.to_int64()).max(0L))
   guard start <= size else {
     raise EngineError("job output was truncated; reload its tail")
   }
@@ -588,7 +585,7 @@ async fn await_job_settlement(
 fn job_id_order_key(id : String) -> String {
   guard id.length() == 22 else { return id }
   let encoded = id.replace_all(old="-", new="+").replace_all(old="_", new="/")
-  @x_uuid.from_bytes(@base64.decode(encoded + "==")).to_string() catch {
+  @x_uuid.from_bytes(@base64.decode("\{encoded}==")).to_string() catch {
     _ => id
   }
 }

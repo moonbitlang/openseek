@@ -230,8 +230,7 @@ fn parse_moonbit365_quota(
     (Monthly, monthly_used, monthly_limit),
     (Total, total_used, total_limit),
   ]
-  for entry in candidates {
-    let (period, used, limit) = entry
+  for (period, used, limit) in candidates {
     if limit is Some(_) {
       windows.push({ period, used, limit, })
     }

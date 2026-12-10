@@ -126,7 +126,7 @@ fn extract_json_error_message(body : String) -> String? {
   if cleaned.is_empty() {
     None
   } else if cleaned.length() > 200 {
-    Some(cleaned[:200].to_owned() + "…")
+    Some("\{cleaned[:200]}…")
   } else {
     Some(cleaned)
   }
@@ -134,10 +134,10 @@ fn extract_json_error_message(body : String) -> String? {
 
 ///|
 fn format_http_probe_error(status : Int32, body : String) -> String {
-  match extract_json_error_message(body) {
-    Some(msg) => "HTTP \{status}: \{msg}"
-    None => "HTTP \{status}: \{GenericProbeErrorMessage}"
-  }
+  let detail = extract_json_error_message(body).unwrap_or(
+    GenericProbeErrorMessage,
+  )
+  "HTTP \{status}: \{detail}"
 }
 
 ///|
@@ -170,11 +170,8 @@ pub async fn test_api_connection(
     client.chat(messages, stream~)
   }) catch {
     EngineError(message) => return { error: Some(message), }
-    @openai_oauth.OAuthError(message) => {
-      log_probe_failure(message)
-      return { error: Some(message), }
-    }
-    @openai_oauth.OAuthTransientError(message) => {
+    @openai_oauth.OAuthError(message)
+    | @openai_oauth.OAuthTransientError(message) => {
       log_probe_failure(message)
       return { error: Some(message), }
     }

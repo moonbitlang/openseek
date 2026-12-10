@@ -153,13 +153,10 @@ async test "MCP configs report broken files once" {
   let source = "/home/.openseek/mcp.json"
   // What reached pages: the error of each report that was forwarded.
   fn reported() -> Array[String] {
-    let errors : Array[String] = []
-    for event in emitted {
-      if event is StreamEvent({ event: McpConfigInvalid(error~, ..), .. }) {
-        errors.push(error)
-      }
-    }
-    errors
+    [
+      for event in emitted if event
+      is StreamEvent({ event: McpConfigInvalid(error~, ..), .. }) => error
+    ]
   }
 
   fn finished(session : String) -> Bool {
@@ -321,13 +318,11 @@ fn engine_mcp_args(
   host_mcp~ : Bool,
 ) -> Array[String] raise @pathx.ResolveError {
   let args : Array[String] = []
-  if host_mcp {
-    if skills_dir is Some(skills) {
-      args.push("--skills-dir=\{skills.resolve().to_string()}")
-    }
+  if host_mcp && skills_dir is Some(skills) {
+    args.push("--skills-dir=\{skills.resolve()}")
   }
   if config is Some(mcp) {
-    args.push("--mcp-config=\{mcp.path.to_string()}")
+    args.push("--mcp-config=\{mcp.path}")
   } else if host_mcp &&
     env.get("OPENSEEK_MCP_CONFIG") is Some(path) &&
     !path.is_empty() {

@@ -107,7 +107,7 @@ async fn fork_session_in(
     }
     candidate
   } else {
-    "desktop-" + @uuid.mint()
+    "desktop-\{@uuid.mint()}"
   }
   let id : @agent_session.SessionId = SessionId(session)
   let workspace_token = workspace.resource_path()
@@ -278,12 +278,12 @@ test "a new worktree's notice lists what was left behind" {
 async test "fork validates its request before spawning and releases its reader lease" {
   let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-desktop-fork-"))
   defer @fs.remove(dir, recursive=true)
-  let workspace = dir + "/workspace"
-  let workspaces = @workspaces.Registry(home=Path(dir + "/home"))
-  @fs.mkdir(dir + "/home/.openseek", recursive=true)
-  @fs.mkdir(workspace + "/.openseek", recursive=true)
+  let workspace = "\{dir}/workspace"
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/home"))
+  @fs.mkdir("\{dir}/home/.openseek", recursive=true)
+  @fs.mkdir("\{workspace}/.openseek", recursive=true)
   @fs.write_text(
-    dir + "/home/.openseek/workspaces.json",
+    "\{dir}/home/.openseek/workspaces.json",
     ({ "workspaces": [workspace] } : Json).stringify(),
   )
   // A successful /bin/echo spawn gets as far as the identity check. This
@@ -313,7 +313,7 @@ async test "fork validates its request before spawning and releases its reader l
   assert_true(manager.record_guards.get("source") is None)
   // A worktree conversation's fork starts from its checkout's HEAD, so one
   // whose checkout is gone is refused before anything is spawned or made.
-  let registry = workspace + "/.openseek/worktrees.json"
+  let registry = "\{workspace}/.openseek/worktrees.json"
   @fs.write_text(
     registry,
     (

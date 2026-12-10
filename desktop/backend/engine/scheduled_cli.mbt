@@ -151,7 +151,7 @@ async fn Schedules::run_cli(
   )
   let args = ["run", "--session=\{run.session}", "--dir=.", "--approval=never"]
   if config.session_root is Some(root) {
-    args.push("--session-root=\{root.to_string()}")
+    args.push("--session-root=\{root}")
   }
   // A scheduled run uses the same MCP servers a conversation does.
   args.append(
@@ -180,18 +180,16 @@ async fn Schedules::run_cli(
     if self.stopped.contains(run.id) {
       return
     }
-    ignore(
-      match sink {
-        Some(sink) =>
-          ensure_follower(
-            sink~,
-            group=follower_group,
-            manager=self.manager,
-            config~,
-          )
-        None => None
-      },
-    )
+    if sink is Some(sink) {
+      ignore(
+        ensure_follower(
+          sink~,
+          group=follower_group,
+          manager=self.manager,
+          config~,
+        ),
+      )
+    }
     let process = @process.spawn(
       group,
       config.engine,

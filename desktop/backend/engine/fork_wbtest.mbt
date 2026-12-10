@@ -267,7 +267,7 @@ async test "a fork of a worktree conversation works in a checkout of its own" {
       @fsx.read_text(
         @workspaces.store_root(repo).join("mcp-\{reply.session}").to_path(),
       ),
-      "\{mcp_path.to_string()}\n",
+      "\{mcp_path}\n",
     )
     assert_eq(created, [reply.session])
     guard placements is [[source, own]] else {
@@ -282,7 +282,7 @@ async test "a fork of a worktree conversation works in a checkout of its own" {
     // host told it what the source had uncommitted there.
     assert_eq(
       store.load(SessionId(reply.session)).system_prompt(),
-      "dir=\{fork_checkout.to_string()} model=fork-model through=2",
+      "dir=\{fork_checkout} model=fork-model through=2",
     )
     assert_eq(
       @fsx.read_text(
@@ -331,7 +331,7 @@ async test "a later-message edit takes over its source's checkout" {
     )
     assert_eq(
       store.load(SessionId(reply.session)).system_prompt(),
-      "dir=\{checkout.to_string()} model=edit-model through=2",
+      "dir=\{checkout} model=edit-model through=2",
     )
     // An edit works where its source did; the host has nothing to add.
     assert_false(

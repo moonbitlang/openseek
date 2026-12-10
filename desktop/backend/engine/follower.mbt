@@ -224,20 +224,14 @@ async fn SessionFollower::run(
           // Blocking(1) queues, so these puts do not suspend; every caller
           // that joined before the queue is observed empty receives this
           // one snapshot. A later caller queues the next Load generation.
-          for ;; {
-            let request = follower.load_requests.try_get() catch { _ => None }
-            match request {
-              Some(request) =>
-                if request.active {
-                  request.active = false
-                  request.reply.put(response)
-                }
-              None => {
-                follower.load_pending = false
-                break
-              }
+          while (follower.load_requests.try_get() catch { _ => None })
+                is Some(request) {
+            if request.active {
+              request.active = false
+              request.reply.put(response)
             }
           }
+          follower.load_pending = false
         }
         Barrier(reply) => {
           let failure = try {
@@ -320,15 +314,10 @@ fn retire_follower_actor(
   // Defensive completion for any request that crossed retirement. Normal
   // Stop ordering drains every pre-Stop Load first; startup cancellation can
   // happen earlier, so those readers get an explicit retry signal here.
-  for ;; {
-    let request = follower.load_requests.try_get() catch { _ => None }
-    match request {
-      Some(request) =>
-        if request.active {
-          request.active = false
-          ignore(request.reply.try_put(LoadStopped) catch { _ => false })
-        }
-      None => break
+  while (follower.load_requests.try_get() catch { _ => None }) is Some(request) {
+    if request.active {
+      request.active = false
+      ignore(request.reply.try_put(LoadStopped) catch { _ => false })
     }
   }
 }
@@ -375,19 +364,14 @@ async fn ensure_follower(
   // A predecessor draining its final scan removes itself from the map when
   // done; wait for that rather than racing it with a second broadcaster for
   // the same session (per-session commit order is the design's backbone).
-  for ;; {
-    match manager.followers.get(session) {
-      Some(follower) => {
-        if !follower.stopping && follower.root == root {
-          return None
-        }
-        // Join an in-flight drain, or retire an active follower attached to
-        // another session root. A failed final scan propagates and prevents
-        // a child for the new root from being spawned.
-        stop_follower(manager, session, writer_exited=false)
-      }
-      None => break
+  while manager.followers.get(session) is Some(follower) {
+    if !follower.stopping && follower.root == root {
+      return None
     }
+    // Join an in-flight drain, or retire an active follower attached to
+    // another session root. A failed final scan propagates and prevents
+    // a child for the new root from being spawned.
+    stop_follower(manager, session, writer_exited=false)
   }
   let follower : SessionFollower = {
     session,
@@ -699,9 +683,9 @@ async fn install_test_follower(
 async test "a follower barrier broadcasts the durable tail before returning" {
   let dir = @fs.tmpdir(prefix="openseek-follower-barrier-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
+  let engine = "\{dir}/engine.sh"
   let session = "s-barrier"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   write_session_record(root, session, [])
   let manager = new_engine_manager(engine)
   let emitted : Array[EngineEvent] = []
@@ -731,8 +715,8 @@ async test "a follower barrier broadcasts the durable tail before returning" {
 async test "an unreadable existing record refuses the spawn baseline" {
   let dir = @fs.tmpdir(prefix="openseek-follower-baseline-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let engine = "\{dir}/engine.sh"
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   let manager = new_engine_manager(engine)
   let sink = EventSink(_ => ())
   @async.with_task_group(group => {
@@ -766,8 +750,8 @@ async test "an unreadable existing record refuses the spawn baseline" {
 async test "failed final scan keeps the follower active and propagates" {
   let dir = @fs.tmpdir(prefix="openseek-follower-stop-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let engine = "\{dir}/engine.sh"
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   // The record must be readable while the follower baselines — a spawn over
   // one that is not is refused outright. Damaging it afterwards is the case
   // this test is about: a record that goes bad under a live follower.
@@ -806,9 +790,9 @@ async test "failed final scan keeps the follower active and propagates" {
 async test "an absent record retires as an empty drain" {
   let dir = @fs.tmpdir(prefix="openseek-follower-durable-absent-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
+  let engine = "\{dir}/engine.sh"
   let session = "s-durable-absent"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   // No record at all: the writer was cancelled before creating one.
   let manager = new_engine_manager(engine)
   let sink = EventSink(_ => ())
@@ -829,9 +813,9 @@ async test "an absent record retires as an empty drain" {
 async test "the drain that finally succeeds broadcasts what it could not read" {
   let dir = @fs.tmpdir(prefix="openseek-follower-durable-tail-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
+  let engine = "\{dir}/engine.sh"
   let session = "s-durable-tail"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   write_session_record(root, session, [])
   let manager = new_engine_manager(engine)
   let emitted : Array[EngineEvent] = []
@@ -872,14 +856,14 @@ async test "a committed terminal does not settle a run the stream never ended" {
   let dir = @fs.tmpdir(prefix="openseek-eof-durable-close-")
   defer @fs.remove(dir, recursive=true)
   let session = "s-eof-close"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   write_session_record(root, session, [])
-  let manager = new_engine_manager(dir + "/engine.sh")
+  let manager = new_engine_manager("\{dir}/engine.sh")
   let emitted : Array[EngineEvent] = []
   let sink = EventSink(event => emitted.push(event))
   @async.with_task_group(group => {
     install_test_follower(
-      dir + "/engine.sh",
+      "\{dir}/engine.sh",
       session,
       root,
       sink~,
@@ -944,9 +928,9 @@ async test "a committed terminal does not settle a run the stream never ended" {
 async test "abrupt EOF leaves a failed drain for a later caller to retry" {
   let dir = @fs.tmpdir(prefix="openseek-follower-abrupt-eof-")
   defer @fs.remove(dir, recursive=true)
-  let engine_path = dir + "/engine.sh"
+  let engine_path = "\{dir}/engine.sh"
   let session = "s-abrupt-eof"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   write_session_record(root, session, [])
   let manager = new_engine_manager(engine_path)
   let emitted : Array[EngineEvent] = []
@@ -988,14 +972,9 @@ async test "abrupt EOF leaves a failed drain for a later caller to retry" {
     // `run` returning is retirement: the dead handle left its slot, and its
     // run was closed without a record position it could not read.
     assert_true(slot.engine is None)
-    let finishes = for event in emitted; finishes = 0 {
-      if event is Finished(payload) && payload.run_id == "r-abrupt-eof" {
-        continue finishes + 1
-      }
-      continue finishes
-    } nobreak {
-      finishes
-    }
+    let finishes = emitted.count_if(event => {
+      event is Finished(payload) && payload.run_id == "r-abrupt-eof"
+    })
     assert_eq(finishes, 1)
     // The follower outlived the engine precisely so a later caller can drain
     // it; once the record is readable again, that retry retires it.
@@ -1015,11 +994,11 @@ async test "abrupt EOF leaves a failed drain for a later caller to retry" {
 async test "workspace detach drains an orphaned pending follower before commit" {
   let dir = @fs.tmpdir(prefix="openseek-detach-orphan-follower-")
   defer @fs.remove(dir, recursive=true)
-  let global_root : @pathx.Absolute = @pathx.Path(dir + "/global").resolve()
-  let workspace : @pathx.Absolute = @pathx.Path(dir + "/workspace").resolve()
+  let global_root : @pathx.Absolute = @pathx.Path("\{dir}/global").resolve()
+  let workspace : @pathx.Absolute = @pathx.Path("\{dir}/workspace").resolve()
   let workspaces = @workspaces.Registry(home=global_root.to_path())
   let root = @workspaces.store_root(workspace)
-  let engine_path = dir + "/engine.sh"
+  let engine_path = "\{dir}/engine.sh"
   let session = "s-detach-orphan"
   @fsx.ensure_dir(workspace.to_path())
   let manager = new_engine_manager(engine_path, workspaces~)
@@ -1063,9 +1042,9 @@ async test "workspace detach drains an orphaned pending follower before commit" 
 async test "workspace detach refuses an idle engine whose follower cannot drain" {
   let dir = @fs.tmpdir(prefix="openseek-detach-follower-stop-")
   defer @fs.remove(dir, recursive=true)
-  let workspace : @pathx.Absolute = @pathx.Path(dir + "/workspace").resolve()
+  let workspace : @pathx.Absolute = @pathx.Path("\{dir}/workspace").resolve()
   let root = @workspaces.store_root(workspace)
-  let engine_path = dir + "/engine.sh"
+  let engine_path = "\{dir}/engine.sh"
   let session = "s-detach-fail"
   // Readable at baseline, damaged once the follower is watching: a spawn
   // over an unreadable record is refused before it gets this far.
@@ -1128,8 +1107,8 @@ async test "workspace detach refuses an idle engine whose follower cannot drain"
 async test "record stat failure is not mistaken for an empty final drain" {
   let dir = @fs.tmpdir(prefix="openseek-follower-stat-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let engine = "\{dir}/engine.sh"
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   // Opening the pinned record beneath a regular file deterministically raises
   // ENOTDIR. That failure must complete Stop as failed and leave the actor
   // installed, never masquerade as the ENOENT of a record never created.
@@ -1177,11 +1156,11 @@ async test "record stat failure is not mistaken for an empty final drain" {
 async test "root change retires the old follower before installing another" {
   let dir = @fs.tmpdir(prefix="openseek-follower-root-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
+  let engine = "\{dir}/engine.sh"
   let manager = new_engine_manager(engine)
   let sink = EventSink(_ => ())
-  let root_a : @pathx.Absolute = @pathx.Path(dir + "/a").resolve()
-  let root_b : @pathx.Absolute = @pathx.Path(dir + "/b").resolve()
+  let root_a : @pathx.Absolute = @pathx.Path("\{dir}/a").resolve()
+  let root_b : @pathx.Absolute = @pathx.Path("\{dir}/b").resolve()
   // The same session id under two stores: installing the second follower
   // drains the first, which needs a readable record of its own.
   write_session_record(root_a, "s-root", [])
@@ -1206,8 +1185,8 @@ async test "root change retires the old follower before installing another" {
 async test "one Load control message answers a bounded request batch" {
   let dir = @fs.tmpdir(prefix="openseek-follower-load-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let engine = "\{dir}/engine.sh"
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   write_session_record(root, "s-load", [session_user_event(1, "hello")])
   let manager = new_engine_manager(engine)
   let sink = EventSink(_ => ())
@@ -1324,8 +1303,8 @@ async test "identity-scoped stop never retires a successor" {
 async test "cancelling follower baseline removes its startup identity" {
   let dir = @fs.tmpdir(prefix="openseek-follower-cancel-")
   defer @fs.remove(dir, recursive=true)
-  let engine = dir + "/engine.sh"
-  let root : @pathx.Absolute = @pathx.Path(dir + "/root").resolve()
+  let engine = "\{dir}/engine.sh"
+  let root : @pathx.Absolute = @pathx.Path("\{dir}/root").resolve()
   // A record long enough that its baseline spans many reads, so the cancel
   // below lands inside one instead of racing a read that already finished.
   write_session_record(
@@ -1411,9 +1390,7 @@ async test "stop requires its generation proof when follower identity vanishes" 
         error => "\{error}"
       }
     })
-    guard follower.inbox.get() is Stop(generation~, ..) else {
-      fail("expected Stop")
-    }
+    guard follower.inbox.get() is Stop(..) else { fail("expected Stop") }
     manager.followers.remove("s-stop-proof")
     let detail = caller.wait()
     assert_true(detail.contains("without completing"))
@@ -1431,6 +1408,5 @@ async test "stop requires its generation proof when follower identity vanishes" 
     completed.completed_stop_error = None
     manager.followers.remove("s-stop-complete")
     assert_true(successful.wait())
-    ignore(generation)
   })
 }

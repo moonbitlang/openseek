@@ -1071,7 +1071,7 @@ async test "start echoes the client submission id in Started" {
   let emitted : Array[EngineEvent] = []
   // Starts are durable now, so each test owns a fresh conversation record
   // instead of sharing a fixed id across test processes.
-  let session = "s-" + mint_run_id()
+  let session = "s-\{mint_run_id()}"
   let sink = EventSink(event => emitted.push(event))
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
@@ -1147,7 +1147,7 @@ async test "native commands share writer delivery and preserve turn ownership" {
   )
   let manager = actor.manager()
   configure_custom_provider(manager)
-  let session = "s-" + mint_run_id()
+  let session = "s-\{mint_run_id()}"
   let active : Ref[String?] = Ref(None)
   let sink = EventSink(event => {
     if event is Started(payload) {
@@ -1282,7 +1282,7 @@ async test "native commands share writer delivery and preserve turn ownership" {
     // must preserve the draft's creation choice through the shared command API.
     assert_true(
       session_command(sink, manager, {
-        settings: { ..settings, session: session + "-prompt", },
+        settings: { ..settings, session: "\{session}-prompt", },
         run_id: None,
         command: Prompt(
           content=Content([Text("first native prompt")]),
@@ -1386,7 +1386,7 @@ async test "setup failure retires the writer before an immediate next start" {
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []
-  let session = "s-" + mint_run_id()
+  let session = "s-\{mint_run_id()}"
   let sink = EventSink(event => emitted.push(event))
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
@@ -1441,14 +1441,9 @@ async test "setup failure retires the writer before an immediate next start" {
       })
       is Some(_),
     )
-    let first_finishes = for event in emitted; first_finishes = 0 {
-      if event is Finished(payload) && payload.run_id == first {
-        continue first_finishes + 1
-      }
-      continue first_finishes
-    } nobreak {
-      first_finishes
-    }
+    let first_finishes = emitted.count_if(event => {
+      event is Finished(payload) && payload.run_id == first
+    })
     assert_eq(first_finishes, 1)
     assert_true(has_finished_run(emitted, second.run_id))
     group.return_immediately()
@@ -1495,7 +1490,7 @@ async test "a prompt bigger than the pipe still settles exactly once" {
   let manager = actor.manager()
   configure_custom_provider(manager)
   let emitted : Array[EngineEvent] = []
-  let session = "s-" + mint_run_id()
+  let session = "s-\{mint_run_id()}"
   let started : Ref[String?] = Ref(None)
   let sink = EventSink(event => {
     if event is Started(payload) {
@@ -1524,14 +1519,9 @@ async test "a prompt bigger than the pipe still settles exactly once" {
     )
     // Both the writer's failed write and the consumer's EOF want to settle
     // this run; they share the engine's phase, so only one of them does.
-    let finishes = for event in emitted; finishes = 0 {
-      if event is Finished(payload) && payload.run_id == run_id {
-        continue finishes + 1
-      }
-      continue finishes
-    } nobreak {
-      finishes
-    }
+    let finishes = emitted.count_if(event => {
+      event is Finished(payload) && payload.run_id == run_id
+    })
     assert_eq(finishes, 1)
     assert_true(open_run_engine(manager, run_id~) is None)
     group.return_immediately()
@@ -1555,7 +1545,7 @@ async test "named session retries after its first prompt creates no record" {
   let store = root.join("ws/.openseek")
   let count = root.join("serve-count")
   let first_ready = root.join("first-ready")
-  let session = "s-" + mint_run_id()
+  let session = "s-\{mint_run_id()}"
   prepare_fake_moonbit_seed(seed, version="0.10.0-test")
   prepare_fake_bundled_moonbit_home(
     runtime.join("toolchains/moonbit/macos-arm64"),
@@ -1650,12 +1640,12 @@ async test "named session retries after its first prompt creates no record" {
 async test "session load preserves a future item without hiding known events" {
   let dir = @fs.tmpdir(prefix="openseek-load-future-item-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   // A hint-less load resolves the store from where the record actually
   // lives, so the record goes in an attached workspace's own store.
   ignore(attach_run_workspace(workspaces, Path(dir)))
   write_session_record(
-    @pathx.Path(dir + "/ws/.openseek").resolve(),
+    @pathx.Path("\{dir}/ws/.openseek").resolve(),
     "s-future",
     [
       session_user_event(1, "question"),
@@ -1666,7 +1656,7 @@ async test "session load preserves a future item without hiding known events" {
   // The engine path is never resolved: an idle conversation's transcript is
   // read in this process.
   let reply = load_session(
-    new_engine_manager(dir + "/engine.sh", workspaces~),
+    new_engine_manager("\{dir}/engine.sh", workspaces~),
     { session: "s-future", workspace: None, },
   )
   guard reply.session.events is Some(events) else {
@@ -1682,20 +1672,20 @@ async test "session load preserves a future item without hiding known events" {
 async test "archived session load reads without restoring the record" {
   let dir = @fs.tmpdir(prefix="openseek-load-archived-")
   defer @fs.remove(dir, recursive=true)
-  let workspaces = @workspaces.Registry(home=Path(dir + "/global"))
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
   // A hint-less load resolves the store from where the record actually
   // lives, so the record goes in an attached workspace's own store.
   ignore(attach_run_workspace(workspaces, Path(dir)))
-  let store = dir + "/ws/.openseek"
+  let store = "\{dir}/ws/.openseek"
   write_session_record(
-    @pathx.Path(store + "/archived").resolve(),
+    @pathx.Path("\{store}/archived").resolve(),
     "s-archived",
     [
       session_user_event(1, "question"),
       "{\"sequence\":2,\"item\":{\"kind\":\"assistant\",\"payload\":{\"content\":\"answer\"}}}",
     ],
   )
-  let manager = new_engine_manager(dir + "/engine.sh", workspaces~)
+  let manager = new_engine_manager("\{dir}/engine.sh", workspaces~)
   let reply = load_archived_session(manager, {
     session: "s-archived",
     workspace: None,
@@ -1705,8 +1695,8 @@ async test "archived session load reads without restoring the record" {
   }
   assert_eq(events.length(), 2)
   assert_eq(reply.watermark, Some(2))
-  assert_true(@fsx.is_dir(Path(store + "/archived/sessions/s-archived")))
-  assert_false(@fsx.exists(Path(store + "/sessions/s-archived")))
+  assert_true(@fsx.is_dir(Path("\{store}/archived/sessions/s-archived")))
+  assert_false(@fsx.exists(Path("\{store}/sessions/s-archived")))
   assert_true(manager.record_guards.is_empty())
 }
 
@@ -1715,10 +1705,10 @@ async test "archived session load reads without restoring the record" {
 async test "load rejects a detached workspace hint instead of probing global" {
   let dir = @fs.tmpdir(prefix="openseek-load-detached-")
   defer @fs.remove(dir, recursive=true)
-  let marker = dir + "/engine-ran"
-  let engine = dir + "/engine.sh"
+  let marker = "\{dir}/engine-ran"
+  let engine = "\{dir}/engine.sh"
   let workspaces = @workspaces.Registry(home=Path(dir))
-  @fsx.ensure_dir(Path(dir + "/sessions/s-detached"))
+  @fsx.ensure_dir(Path("\{dir}/sessions/s-detached"))
   @fs.write_text(
     engine,
     "#!/bin/sh\nprintf '' > '\{marker}'\nprintf '%s' '{\"events\":[]}'\n",
@@ -1730,7 +1720,7 @@ async test "load rejects a detached workspace hint instead of probing global" {
     ignore(
       load_session(manager, {
         session: "s-detached",
-        workspace: Some(dir + "/detached-workspace"),
+        workspace: Some("\{dir}/detached-workspace"),
       }),
     )
     "no error"

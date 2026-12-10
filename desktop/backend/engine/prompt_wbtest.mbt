@@ -13,7 +13,7 @@ async test "creation prompts survive retries and cannot be overwritten on resume
       system_prompt: Some(text),
     }
     let path = session_prompt_path(store, id)
-    let flag = "--system-prompt-file=\{path.to_string()}"
+    let flag = "--system-prompt-file=\{path}"
     assert_true(engine_process_args(config).contains(flag))
     for incoming in [Some("changed page preference"), None] {
       let args = engine_process_args({ ..config, system_prompt: incoming, })

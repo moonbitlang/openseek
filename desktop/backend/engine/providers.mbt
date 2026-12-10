@@ -78,7 +78,7 @@ fn normalize_custom_api_url(value : String) -> String raise EngineError {
   }
   let path = url.pathname().trim_end(chars="/").to_owned()
   if path.is_empty() || path =~ re"/v[0-9]+$" {
-    url.set_pathname(path + "/chat/completions")
+    url.set_pathname("\{path}/chat/completions")
     url.to_string()
   } else {
     value.to_owned()
