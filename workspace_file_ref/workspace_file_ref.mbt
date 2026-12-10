@@ -78,7 +78,7 @@ pub fn parse(
   source : String,
   closed~ : Bool,
 ) -> WorkspaceFileRef? {
-  let info = language.trim().to_owned()
+  let info = language.trim()
   let artifact = info == ArtifactFenceLanguage
   guard closed && (info == FenceLanguage || artifact) else { return None }
   let path = source.trim().to_owned()
@@ -103,7 +103,7 @@ pub fn parse(
   guard !name.is_empty() && name != "." && name != ".." else { return None }
   let extension = extension_of(name)
   let kind = file_kind(name)
-  { path, name, extension, kind, artifact, } |> Some
+  Some({ path, name, extension, kind, artifact, })
 }
 
 ///|
@@ -126,25 +126,15 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
   let mut pending : Array[String] = []
   let mut index = 0
   while index < lines.length() {
-    match opening_fence(lines[index]) {
-      Some((fence_length, info)) =>
-        match closing_fence(lines, index + 1, fence_length) {
-          Some(close) => {
-            let body = lines[index + 1:close].join("\n")
-            match parse(info, body, closed=true) {
-              Some(reference) => {
-                flush_text(parts, pending)
-                parts.push(File(reference))
-                pending = []
-                index = close + 1
-                continue
-              }
-              None => ()
-            }
-          }
-          None => ()
-        }
-      None => ()
+    if opening_fence(lines[index]) is Some((fence_length, info)) &&
+      closing_fence(lines, index + 1, fence_length) is Some(close) &&
+      parse(info, lines[index + 1:close].join("\n"), closed=true)
+      is Some(reference) {
+      flush_text(parts, pending)
+      parts.push(File(reference))
+      pending = []
+      index = close + 1
+      continue
     }
     pending.push(lines[index])
     index += 1
@@ -202,13 +192,12 @@ fn closing_fence(
 
 ///|
 fn is_absolute_or_uri(path : String) -> Bool {
-  let lower = path.to_lower()
   path.has_prefix("/") ||
   path.has_prefix("\\") ||
   path == "~" ||
   path.has_prefix("~/") ||
   path.has_prefix("~\\") ||
-  lower.has_prefix("file:") ||
+  path.to_lower().has_prefix("file:") ||
   (path.length() >= 2 && path[1] == ':')
 }
 
@@ -222,36 +211,53 @@ fn extension_of(name : String) -> String? {
 }
 
 ///|
-
-///|
 /// Return the icon category for a workspace entry name. This is a rendering
 /// hint shared by the transcript cards, exported viewer, and file tree; it
 /// never checks whether the named entry exists.
 pub fn file_kind(name : String) -> FileKind {
-  let extension = extension_of(name)
+  guard extension_of(name) is Some(extension) else { return Generic }
   match extension {
-    Some(extension) if ["xls", "xlsx", "csv", "tsv", "ods"].contains(extension) =>
-      Spreadsheet
-    Some(extension) if ["doc", "docx", "odt", "rtf"].contains(extension) =>
-      Document
-    Some(extension) if ["ppt", "pptx", "odp"].contains(extension) =>
-      Presentation
-    Some(extension) if ["png", "jpg", "jpeg", "gif", "webp", "svg"].contains(
-        extension,
-      ) => Image
-    Some(extension) if extension == "pdf" => Pdf
-    Some(extension) if ["zip", "tar", "gz", "tgz", "bz2", "7z", "rar"].contains(
-        extension,
-      ) => Archive
-    Some(extension) if [
-        "mbt", "mbti", "mbtx", "js", "ts", "jsx", "tsx", "py", "rs", "go", "java",
-        "kt", "rb", "php", "swift", "cs", "lua", "sh", "css", "scss", "html", "htm",
-        "sql", "xml",
-      ].contains(extension) => Code
-    Some(extension) if [
-        "txt", "md", "markdown", "json", "yaml", "yml", "toml", "ini", "cfg", "conf",
-        "log",
-      ].contains(extension) => Text
+    "xls" | "xlsx" | "csv" | "tsv" | "ods" => Spreadsheet
+    "doc" | "docx" | "odt" | "rtf" => Document
+    "ppt" | "pptx" | "odp" => Presentation
+    "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => Image
+    "pdf" => Pdf
+    "zip" | "tar" | "gz" | "tgz" | "bz2" | "7z" | "rar" => Archive
+    "mbt"
+    | "mbti"
+    | "mbtx"
+    | "js"
+    | "ts"
+    | "jsx"
+    | "tsx"
+    | "py"
+    | "rs"
+    | "go"
+    | "java"
+    | "kt"
+    | "rb"
+    | "php"
+    | "swift"
+    | "cs"
+    | "lua"
+    | "sh"
+    | "css"
+    | "scss"
+    | "html"
+    | "htm"
+    | "sql"
+    | "xml" => Code
+    "txt"
+    | "md"
+    | "markdown"
+    | "json"
+    | "yaml"
+    | "yml"
+    | "toml"
+    | "ini"
+    | "cfg"
+    | "conf"
+    | "log" => Text
     _ => Generic
   }
 }
