@@ -591,14 +591,14 @@ fn Win32::relative_impl(from : String, to : String) -> String {
       return to_orig
     } else if i == length {
       if to_len > length {
-        return to_split[i:].iter().join("\\")
+        return to_split[i:].join("\\")
       }
       if from_len > length {
         return "\{"..\\".repeat(from_len - 1 - i)}.."
       }
       return ""
     }
-    return "..\\".repeat(from_len - i) + to_split[i:].iter().join("\\")
+    return "..\\".repeat(from_len - i) + to_split[i:].join("\\")
   }
 
   // Trim any leading backslashes
