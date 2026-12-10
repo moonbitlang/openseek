@@ -53,7 +53,7 @@ fn parse_callback(target : String, oauth_state~ : String) -> Callback {
       _ => ()
     }
   }
-  guard state == Some(oauth_state) else { return Stray }
+  guard state is Some(state) && state == oauth_state else { return Stray }
   if error_ is Some(reason) {
     return Denied(reason)
   }
