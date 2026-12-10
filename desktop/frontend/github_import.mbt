@@ -1,18 +1,9 @@
 ///|
 #derive(Eq)
-priv struct GithubRepo {
-  name : String
-  owner : String
-  organization : Bool
-  default_branch : String
-}
-
-///|
-#derive(Eq)
 priv enum GithubRequest {
   Repositories(Int32)
   Lookup(String)
-  Branches(GithubRepo, Int32)
+  Branches(@github_types.Repository, Int32)
   Create(String, String, String)
 }
 
@@ -27,11 +18,11 @@ priv struct GithubPicker {
   sso : String?
   partial : Bool
   login : String
-  repos : Array[GithubRepo]
+  repos : Array[@github_types.Repository]
   next_page : Int32?
   query : String
   owner : String
-  selected : GithubRepo?
+  selected : @github_types.Repository?
   branches : Array[String]
   next_branch_page : Int32?
   branch : String
@@ -47,7 +38,7 @@ priv enum GithubPickerMsg {
   More
   Search(String)
   Owner(String)
-  Select(GithubRepo)
+  Select(@github_types.Repository)
   Exact
   MoreBranches
   Branch(String)
@@ -56,90 +47,16 @@ priv enum GithubPickerMsg {
 }
 
 ///|
-fn github_repo(value : Json) -> GithubRepo raise {
-  guard value
-    is {
-      "full_name": String(name),
-      "owner": String(owner),
-      "owner_type": String(kind),
-      "default_branch": String(default_branch),
-      ..
-    } else {
-    raise @cloud_client.RequestError(Malformed)
-  }
-  { name, owner, organization: kind == "Organization", default_branch, }
-}
-
-///|
-fn github_repo_path(name : String) -> String? {
+fn github_repo_name(name : String) -> String? {
   let value = name.trim().trim_end(chars="/").to_owned()
   let slug = match value.strip_prefix("https://github.com/") {
     Some(path) => path.strip_suffix(".git").unwrap_or(path).to_owned()
     None => value
   }
-  guard slug.split("/").to_array() is [owner, repo] &&
-    !owner.is_empty() &&
-    !repo.is_empty() &&
-    owner != "." &&
-    owner != ".." &&
-    repo != "." &&
-    repo != ".." else {
-    return None
-  }
-  Some(
-    "/v1/me/github/repos/" +
-    @uri.encode_component(owner.to_owned()) +
-    "/" +
-    @uri.encode_component(repo.to_owned()),
-  )
-}
-
-///|
-async fn github_lookup(path : String, token : String) -> Json {
-  let (response, data) = @http.request(
-    @cloud_client.cloud_origin + path,
-    Get,
-    { "Authorization": "Bearer " + token },
-    "",
-  ) catch {
-    _ => raise @cloud_client.RequestError(Unreachable)
-  }
-  if response.code == 403 {
-    let payload = data.json() catch { _ => Json::null() }
-    if payload is { "sso_url": url, .. } && github_link(url) is Some(_) {
-      return payload
-    }
-  }
-  @cloud_client.check_status(response.code)
-  data.json() catch {
-    _ => raise @cloud_client.RequestError(Malformed)
-  }
-}
-
-///|
-async fn GithubRequest::fetch(self : GithubRequest, token : String) -> Json {
-  let origin = @cloud_client.cloud_origin
-  match self {
-    Repositories(page) =>
-      @cloud_client.request(
-        origin,
-        "/v1/me/github/repos?page=" + page.to_string(),
-        Get,
-        token~,
-      )
-    Lookup(path) => github_lookup(path, token)
-    Branches(repo, page) => {
-      guard github_repo_path(repo.name) is Some(path) else {
-        raise @cloud_client.RequestError(Malformed)
-      }
-      github_lookup(path + "/branches?page=" + page.to_string(), token)
-    }
-    Create(key, repo, branch) =>
-      @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
-        "creation_id": Json(key),
-        "approval": "review",
-        "github_resource": { "repo": Json(repo), "branch": Json(branch) },
-      })
+  if @github_types.valid_repository_name(slug) {
+    Some(slug)
+  } else {
+    None
   }
 }
 
@@ -155,7 +72,7 @@ fn GithubPicker::load(
   let cmd = @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let result : Result[Json, @cloud_client.Failure] = Ok(
-        request.fetch(account.token),
+        request.fetch_cloud(account.token),
       ) catch {
         @cloud_client.RequestError(error) => Err(error)
         _ => Err(@cloud_client.Unreachable)
@@ -205,7 +122,7 @@ fn GithubPicker::list_reply(
   }
   let connected : Bool = @json.from_json(connected_value)
   let more : Bool = @json.from_json(more_value)
-  let rows = values.map(github_repo)
+  let rows = values.map(v => @json.from_json(v))
   {
     ..self,
     connected,
@@ -276,7 +193,7 @@ fn update_github_picker(
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     (@cmd.none, { ..model, github_import: Some(p), })
   }
-  fn select(repo : GithubRepo) -> (@cmd.Cmd, Model) {
+  fn select(repo : @github_types.Repository) -> (@cmd.Cmd, Model) {
     {
       ..p,
       selected: Some(repo),
@@ -314,22 +231,10 @@ fn update_github_picker(
       try {
         match request {
           Repositories(page) => save(p.list_reply(page, json))
-          Lookup(_) => select(github_repo(json))
+          Lookup(_) => select(@json.from_json(json))
           Branches(repo, page) => {
-            guard json
-              is { "branches": Array(values), "has_more": more_value, .. } else {
-              raise @cloud_client.RequestError(Malformed)
-            }
-            let more : Bool = @json.from_json(more_value)
-            let rows : Array[String] = []
-            for value in values {
-              guard value is String(branch) else {
-                raise @cloud_client.RequestError(Malformed)
-              }
-              if branch != repo.default_branch {
-                rows.push(branch)
-              }
-            }
+            let result : @github_types.BranchPage = @json.from_json(json)
+            let rows = result.branches.filter(b => b != repo.default_branch)
             save({
               ..p,
               branches: (if page == 1 {
@@ -338,7 +243,7 @@ fn update_github_picker(
                 p.branches
               }) +
               rows,
-              next_branch_page: if more {
+              next_branch_page: if result.has_more {
                 Some(page + 1)
               } else {
                 None
@@ -378,8 +283,8 @@ fn update_github_picker(
         (@cmd.none, model)
       }
     Exact =>
-      if github_repo_path(p.query) is Some(path) {
-        p.load(Lookup(path), dispatch, model)
+      if github_repo_name(p.query) is Some(name) {
+        p.load(Lookup(name), dispatch, model)
       } else {
         (@cmd.none, model)
       }
@@ -404,7 +309,7 @@ fn update_github_picker(
         None => @repo_uuid.mint()
       }
       { ..p, creation_id: Some(key), }.load(
-        Create(key, repo.name, p.branch),
+        Create(key, repo.full_name, p.branch),
         dispatch,
         model,
       )
@@ -510,7 +415,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     owner_options.push((p.login, p.login))
   }
   for r in p.repos {
-    if r.organization && !owner_options.any(o => o.0 == r.owner) {
+    if r.owner_type == "Organization" && !owner_options.any(o => o.0 == r.owner) {
       owner_options.push((r.owner, r.owner))
     }
   }
@@ -534,7 +439,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       on_input=emit.map(q => Search(q)),
     ),
   ]
-  if github_repo_path(p.query) is Some(_) {
+  if github_repo_name(p.query) is Some(_) {
     controls.push(
       @rui.button(
         variant=Outline,
@@ -567,12 +472,12 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     ]
     for r in p.repos {
       if (p.owner.is_empty() || r.owner == p.owner) &&
-        r.name.to_lower().contains(p.query.to_lower()) {
-        options.push((r.name, r.name))
+        r.full_name.to_lower().contains(p.query.to_lower()) {
+        options.push((r.full_name, r.full_name))
       }
     }
-    if p.selected is Some(repo) && !options.any(o => o.0 == repo.name) {
-      options.push((repo.name, repo.name))
+    if p.selected is Some(repo) && !options.any(o => o.0 == repo.full_name) {
+      options.push((repo.full_name, repo.full_name))
     }
     controls.push(
       @ui.form_row(
@@ -589,7 +494,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
             ),
             on_change=@cmd.Emit(value => {
               for r in p.repos {
-                if r.name == value {
+                if r.full_name == value {
                   return emit(Select(r))
                 }
               }
@@ -599,7 +504,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
               @html.option(
                 value=o.0,
                 disabled=o.0.is_empty(),
-                selected=o.0 == p.selected.map_or("", r => r.name),
+                selected=o.0 == p.selected.map_or("", r => r.full_name),
                 o.1,
               )
             }),
@@ -624,7 +529,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   }
   if p.selected is Some(repo) {
     if !p.connected {
-      controls.push(@html.p(repo.name))
+      controls.push(@html.p(repo.full_name))
     }
     controls.push(
       pick(

@@ -23,6 +23,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "openseek_desktop/frontend/sidebar/messages" @sidebar_messages,
   "openseek_desktop/frontend/i18n",
+  "moonbitlang/github_workspace/types" @github_types,
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/openseek_protocol/command_context",
   "openseek_desktop/frontend/jobs",

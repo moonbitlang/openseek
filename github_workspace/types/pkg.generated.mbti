@@ -7,10 +7,17 @@ import {
 }
 
 // Values
+pub fn valid_repository_name(String) -> Bool
 
 // Errors
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct BranchPage {
+  branches : Array[String]
+  has_more : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct GitBranchReply {
   branch : String?
@@ -341,6 +348,23 @@ pub(all) struct GithubReviewer {
 pub fn GithubReviewer::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubReviewer
 pub impl @json.ToJson for GithubReviewer
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Repository {
+  full_name : String
+  owner : String
+  owner_type : String
+  default_branch : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RepositoryPage {
+  repos : Array[Repository]
+  has_more : Bool
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
 
 // Type aliases
 

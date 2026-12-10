@@ -3,6 +3,7 @@ name = "openseek_desktop/frontend"
 version = "0.1.5"
 
 import {
+  "moonbitlang/github_workspace@0.1.3",
   "moonbitlang/openseek_protocol@0.6.0",
   "moonbit-community/cmark@0.4.19",
   "moonbit-community/fuzzy_match@0.2.6",

@@ -1,0 +1,25 @@
+import {
+  "moonbitlang/github_workspace/types",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/percent",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/http",
+    "moonbitlang/core/async/process",
+    "moonbitlang/core/async/fs",
+  ],
+)
+
+import {
+  "moonbitlang/core/async/fs",
+} for "wbtest"
