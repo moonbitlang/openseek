@@ -90,3 +90,16 @@ test "branch selection offers SSO while clone errors keep their text body" {
     (403, "GitHub authorization or API access is required"),
   )
 }
+
+///|
+async test "a rejected GitHub credential returns the disconnected picker on either page" {
+  for page in [1, 2] {
+    let result = repository_page(page, "test-app", _ => raise RejectedCredential)
+    assert_false(result.connected)
+    assert_eq(result.repos.length(), 0)
+    assert_eq(
+      result.authorize_url,
+      "https://github.com/settings/connections/applications/test-app",
+    )
+  }
+}

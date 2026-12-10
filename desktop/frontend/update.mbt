@@ -2456,10 +2456,16 @@ fn update_msg(
         cloud_token=account.token,
         open_external=url => open_external_link(dispatch, url),
       )
-      let reload = if model.github_import
-        is Some({ connected: false, busy: None, .. }) &&
-        msg is Received(_, _, reply) &&
-        reply.connectors.any(row => row.name == "github" && row.connected) {
+      let reload = if model.github_import is Some({ connected: false, .. }) &&
+        msg
+        is Received(
+          _,
+          Some(id),
+          { authorization: None, error: None, connectors, },
+        ) &&
+        connectors.any(row => {
+          row.id == id && row.name == "github" && row.connected
+        }) {
         dispatch(GithubImport(Refresh))
       } else {
         @cmd.none
@@ -2602,7 +2608,13 @@ fn update_msg(
             dev
           }
         })
-        (@cmd.none, { ..model, page_hidden: false, devices, })
+        let reload = if model.page_hidden &&
+          model.github_import is Some({ busy: None, .. }) {
+          dispatch(GithubImport(Refresh))
+        } else {
+          @cmd.none
+        }
+        (reload, { ..model, page_hidden: false, devices, })
       }
     ViewportResized(width~) => {
       // A minimized native window can report an empty client area.

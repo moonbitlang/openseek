@@ -7,6 +7,11 @@ pub(all) suberror ImportError {
 }
 
 ///|
+priv suberror RejectedCredential {
+  RejectedCredential
+}
+
+///|
 /// HTTP status and response body for repository errors. Branch queries
 /// can return an organization SSO link for the picker.
 pub fn http_error(error : Error, sso_link~ : Bool = false) -> (Int32, Json) {
@@ -14,7 +19,8 @@ pub fn http_error(error : Error, sso_link~ : Bool = false) -> (Int32, Json) {
     InvalidSelection => (400, "invalid GitHub repository or branch")
     NotFound => (404, "repository or branch not found or inaccessible")
     AccessDenied(Some(url)) if sso_link => (403, { "sso_url": Json(url) })
-    AccessDenied(_) => (403, "GitHub authorization or API access is required")
+    RejectedCredential | AccessDenied(_) =>
+      (403, "GitHub authorization or API access is required")
     _ => (502, "GitHub request failed")
   }
 }
@@ -62,7 +68,8 @@ async fn get(path : String, token : String?) -> Page {
         partial: sso.has_prefix("partial-results"),
         sso: sso_link(sso),
       }
-    401 | 403 => raise AccessDenied(sso_link(sso))
+    401 => raise RejectedCredential
+    403 => raise AccessDenied(sso_link(sso))
     404 => raise NotFound
     _ => raise GithubUnavailable
   }
@@ -88,38 +95,50 @@ pub async fn list(
   client_id~ : String,
   token? : String,
 ) -> @types.RepositoryPage {
+  repository_page(page, client_id, path => {
+    guard token is Some(_) else { raise RejectedCredential }
+    get(path, token)
+  })
+}
+
+///|
+async fn repository_page(
+  page : Int32,
+  client_id : String,
+  fetch : async (String) -> Page,
+) -> @types.RepositoryPage {
   guard page > 0 else { raise InvalidSelection }
   let authorize_url = "https://github.com/settings/connections/applications/" +
     client_id
-  guard token is Some(_) else {
-    return {
-      connected: false,
-      authorize_url,
-      repos: [],
-      has_more: false,
-      login: None,
-      partial: false,
-      sso_url: None,
-    }
+  let disconnected : @types.RepositoryPage = {
+    connected: false,
+    authorize_url,
+    repos: [],
+    has_more: false,
+    login: None,
+    partial: false,
+    sso_url: None,
   }
   let login = if page == 1 {
-    guard get("/user", token).data is { "login": String(name), .. } else {
+    let user = fetch("/user") catch {
+      RejectedCredential => return disconnected
+      error => raise error
+    }
+    guard user.data is { "login": String(name), .. } else {
       raise GithubUnavailable
     }
     Some(name)
   } else {
     None
   }
-  let result = get(
+  let result = fetch(
     "/user/repos?sort=updated&per_page=100&page=" + page.to_string(),
-    token,
   ) catch {
+    RejectedCredential => return disconnected
     AccessDenied(Some(url)) =>
       return {
+        ..disconnected,
         connected: true,
-        authorize_url,
-        repos: [],
-        has_more: false,
         login,
         partial: true,
         sso_url: Some(url),

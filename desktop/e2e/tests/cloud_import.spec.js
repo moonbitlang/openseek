@@ -70,9 +70,21 @@ test('GitHub import retries the selected branch and opens a chat without sending
   await dialog.getByRole('combobox', { name: 'Branch' }).selectOption('topic');
   const creates = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions').map(r => JSON.parse(r.body));
   expect(creates()).toHaveLength(0);
+  let release;
+  cloud.pauseCreate = new Promise(resolve => { release = resolve; });
   cloud.createStatus = 409;
   await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  try {
+    await expect.poll(() => creates().length).toBe(1);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+  } finally {
+    release();
+  }
   await expect(dialog.getByRole('alert')).toContainText('Retry');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   cloud.createStatus = 201;
   await dialog.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -97,4 +109,40 @@ test('a disconnected GitHub account can authorize organizations and cannot selec
   await expect(access).toHaveAttribute('href', authorize);
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+});
+
+test('GitHub import recovers a revoked grant and refreshes after returning from organization authorization', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const connector = { id: 'github-id', name: 'github', skill: 'github', source: 'github/mcp.json', auth: 'oauth', connected: true, error: null };
+  const reply = { connectors: [connector], authorization: null, error: null };
+  let connected = false;
+  let orgAccess = false;
+  await page.route('**/v1/me/connectors/list', route => route.fulfill({ json: reply }));
+  await page.route('**/v1/me/connectors/connect', route => route.fulfill({
+    json: { ...reply, authorization: { attempt: 'attempt', code: 'TEST-CODE', url: 'https://github.com/login/device' } },
+  }));
+  await page.route('**/v1/me/connectors/poll', route => {
+    connected = true;
+    return route.fulfill({ json: reply });
+  });
+  await page.route('**/v1/me/github/repos?*', route => route.fulfill({ json: {
+    connected, login: 'octo', has_more: false, authorize_url: 'https://github.com/settings/connections/applications/example',
+    repos: orgAccess ? [{ full_name: 'org/private', owner: 'org', owner_type: 'Organization', default_branch: 'main' }] : [],
+  } }));
+  await cloud.goto();
+  await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
+  await expect(dialog.getByText('Not authorized', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Filter repositories' })).toBeVisible();
+  orgAccess = true;
+  for (const hidden of [true, false]) {
+    await page.evaluate(hidden => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+  await expect(dialog.getByRole('button', { name: 'org/private' })).toBeVisible();
 });

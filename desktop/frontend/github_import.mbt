@@ -184,6 +184,7 @@ fn update_github_picker(
   }
   match msg {
     Show => (@cmd.none, model)
+    Close if p.busy is Some(Create(_, _, _)) => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
     Received(id, n, reply) => {
       guard id == p.dialog_id && n == p.request && p.busy is Some(request) else {
@@ -252,8 +253,12 @@ fn update_github_picker(
           save({ ..p, error: Some(github_failure(model.locale, Malformed)), })
       }
     }
+    Refresh =>
+      match p.busy {
+        None | Some(Repositories(_)) => p.load(Repositories(1), dispatch, model)
+        _ => (@cmd.none, model)
+      }
     _ if p.busy is Some(_) => (@cmd.none, model)
-    Refresh => p.load(Repositories(1), dispatch, model)
     More =>
       if p.next_page is Some(page) {
         p.load(Repositories(page), dispatch, model)
@@ -505,6 +510,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           model.cloud_connectors,
           locale,
           cloud=true,
+          disconnected="github",
         ),
       ),
     )
@@ -614,6 +620,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   }
+  let creating = p.busy is Some(Create(_, _, _))
   let caption = if p.busy is Some(Create(_, repo, branch)) {
     text("Preparing", "正在准备", "正在準備", "準備中", "Preparando") +
     " " +
@@ -628,6 +635,8 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   @rui.dialog(
     id="github-import-dialog",
     class="dialog-size-medium dialog-scroll-layout",
+    show_close=!creating,
+    closedby=if creating { "none" } else { "any" },
     close_label=text("Close", "关闭", "關閉", "閉じる", "Cerrar"),
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
@@ -650,6 +659,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         @html.div(class="picker-actions", [
           @rui.button(
             variant=Outline,
+            disabled=creating,
             on_click=emit(Close),
             text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
           ),
