@@ -84,8 +84,7 @@ pub impl ToJson for PredictionRecord with fn to_json(self) {
 
 ///|
 pub impl FromJson for PredictionRecord with fn from_json(json, path) {
-  guard json is { "version": 1, "outcome": outcome, .. } &&
-    json is Object(fields) &&
+  guard json is Object({ "version": 1, "outcome": outcome, .. } as fields) &&
     int(fields, "source_sequence") is Some(source_sequence) &&
     source_sequence > 0 else {
     raise JsonDecodeError((path, "invalid prediction record"))

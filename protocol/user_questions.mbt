@@ -95,12 +95,11 @@ pub impl FromJson for AskUserPayload with fn from_json(json, path) {
   guard !questions.is_empty() else {
     raise JsonDecodeError((path, "at least one question is required"))
   }
-  let ids : Map[String, Unit] = Map([])
+  let ids : Set[String] = Set([])
   for question in questions {
-    guard !ids.contains(question.id) else {
+    guard ids.insert_and_check(question.id) else {
       raise JsonDecodeError((path, "question ids must be unique"))
     }
-    ids[question.id] = ()
   }
   { questions, }
 }
@@ -142,11 +141,7 @@ pub impl FromJson for UserQuestionSnapshot with fn from_json(json, path) {
 
 ///|
 pub impl ToJson for UserQuestionAnswer with fn to_json(self) {
-  {
-    "id": self.id,
-    "session": self.session,
-    "answers": self.answers.map_or(null, answers => Json(answers)),
-  }
+  { "id": self.id, "session": self.session, "answers": or_null(self.answers) }
 }
 
 ///|
@@ -338,7 +333,7 @@ pub(all) struct QuestionInput {
 
 ///|
 pub fn UserQuestionAnswer::submission_id(self : UserQuestionAnswer) -> String {
-  self.id + "-result"
+  "\{self.id}-result"
 }
 
 ///|

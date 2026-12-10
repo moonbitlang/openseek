@@ -159,7 +159,7 @@ fn subagent_count(
 ) -> Int32 raise @json.JsonDecodeError {
   let value = job_uint(fields, name, path)
   guard value <= 2147483647L else {
-    raise JsonDecodeError((path, "subagent count out of range: " + name))
+    raise JsonDecodeError((path, "subagent count out of range: \{name}"))
   }
   value.to_int()
 }

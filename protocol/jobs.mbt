@@ -105,7 +105,7 @@ fn job_field(
 ) -> Json raise @json.JsonDecodeError {
   match fields.get(name) {
     Some(value) => value
-    None => raise JsonDecodeError((path, "missing job field: " + name))
+    None => raise JsonDecodeError((path, "missing job field: \{name}"))
   }
 }
 
@@ -131,14 +131,6 @@ fn[T : FromJson] job_required(
 }
 
 ///|
-fn[T : ToJson] job_optional_json(value : T?) -> Json {
-  match value {
-    Some(value) => value.to_json()
-    None => null
-  }
-}
-
-///|
 fn job_uint(
   fields : Map[String, Json],
   name : String,
@@ -149,7 +141,7 @@ fn job_uint(
       value <= 9007199254740991.0 &&
       value.to_int64().to_double() == value => value.to_int64()
     _ =>
-      raise JsonDecodeError((path, "invalid nonnegative job integer: " + name))
+      raise JsonDecodeError((path, "invalid nonnegative job integer: \{name}"))
   }
 }
 
@@ -168,46 +160,39 @@ fn job_optional_uint(
 ///|
 /// An artifact component, never a path supplied by output text.
 pub fn valid_job_component(value : String) -> Bool {
-  !value.is_empty() &&
-  value != "." &&
-  value != ".." &&
+  !(value is ("" | "." | "..")) &&
   value.length() <= 200 &&
-  value.all(c => {
-    c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9') ||
-    c == '-' ||
-    c == '_' ||
-    c == '.'
-  })
+  value.all(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_' | '.'))
 }
 
 ///|
 pub impl ToJson for JobRecord with fn to_json(self) {
   let fields : Map[String, Json] = {
     "schema_version": 1,
-    "cleanup_error": job_optional_json(self.cleanup_error),
+    "cleanup_error": or_null(self.cleanup_error),
     "generation": Json(self.generation),
     "id": Json(self.id),
     "revision": Json(self.revision),
     "command": Json(self.command),
-    "description": job_optional_json(self.description),
-    "cwd": job_optional_json(self.cwd),
+    "description": or_null(self.description),
+    "cwd": or_null(self.cwd),
     "state": self.state.to_json(),
     "started_at_ms": Json(self.started_at_ms.to_double()),
     "backgrounded_at_ms": Json(self.backgrounded_at_ms.to_double()),
-    "finished_at_ms": job_optional_json(
+    "finished_at_ms": or_null(
       self.finished_at_ms.map(value => value.to_double()),
     ),
-    "last_output_at_ms": job_optional_json(
+    "last_output_at_ms": or_null(
       self.last_output_at_ms.map(value => value.to_double()),
     ),
-    "output_file": job_optional_json(self.output_file),
+    "output_file": or_null(self.output_file),
     "output_persistent": Json(self.output_persistent),
     "output_bytes": Json(self.output_bytes.to_double()),
     "output_chars": Json(self.output_chars),
     "output_truncated": Json(self.output_truncated),
     "invalid_utf8": Json(self.invalid_utf8),
-    "output_error": job_optional_json(self.output_error),
-    "persistence_error": job_optional_json(self.persistence_error),
+    "output_error": or_null(self.output_error),
+    "persistence_error": or_null(self.persistence_error),
   }
   if self.data is Some(data) {
     fields["data"] = data

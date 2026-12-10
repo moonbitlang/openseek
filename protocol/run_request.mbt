@@ -81,11 +81,9 @@ pub fn parse_run_request(json : Json) -> RunRequest raise RunRequestError {
     Some(Object(limits)) =>
       match limits.get("max_steps") {
         None => None
-        Some(_) =>
-          match int(limits, "max_steps") {
-            Some(steps) if steps >= 1 => Some(steps)
-            _ => raise Malformed("limits.max_steps")
-          }
+        Some(value) if json_int(value) is Some(steps) && steps >= 1 =>
+          Some(steps)
+        Some(_) => raise Malformed("limits.max_steps")
       }
     Some(_) => raise Malformed("limits")
   }
