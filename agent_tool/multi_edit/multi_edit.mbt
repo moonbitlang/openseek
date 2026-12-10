@@ -1159,7 +1159,7 @@ fn check_contiguity(edits : Array[ResolvedEdit]) -> String? {
   let ended : Set[String] = Set([])
   let mut current : String? = None
   for edit in edits {
-    if current == Some(edit.path) {
+    if current is Some(path) && path == edit.path {
       continue
     }
     if ended.contains(edit.path) {
