@@ -3,7 +3,10 @@ extern "js" fn is_domestic_site() -> Bool =
   #| () => globalThis.location?.origin === "https://moonbit365.cn"
 
 ///|
-pub let cloud_origin : String = if is_domestic_site() {
+pub let domestic_site : Bool = is_domestic_site()
+
+///|
+pub let cloud_origin : String = if domestic_site {
   "https://cloud.moonbit365.cn"
 } else {
   @protocol.CloudOrigin

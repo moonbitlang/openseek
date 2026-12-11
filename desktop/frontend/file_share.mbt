@@ -4,6 +4,7 @@ fn Model::share_file(
   dispatch : @cmd.Emit[Msg],
   path : String,
 ) -> (@cmd.Cmd, Model) {
+  guard !self.is_domestic_web() else { return (@cmd.none, self) }
   let ctx = file_ctx(self)
   guard self.workspace_file(path) is Some(file) else {
     return (@cmd.none, self)

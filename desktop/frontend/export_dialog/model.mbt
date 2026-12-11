@@ -131,6 +131,7 @@ pub fn Model::update(
   msg : Msg,
   account? : @protocol.AccountSession,
   desktop~ : Bool = true,
+  allow_share~ : Bool = true,
   sign_in~ : @cmd.Cmd = @cmd.none,
 ) -> (@cmd.Cmd, Model) {
   guard self.content is Some(content) else { return (@cmd.none, self) }
@@ -174,7 +175,7 @@ pub fn Model::update(
         self.download(emit, content.source, account, desktop~),
         self.showing({ ..content, operation: Downloading, }),
       )
-    Share if !busy && content.publication is None =>
+    Share if allow_share && !busy && content.publication is None =>
       if content.source
         is (Host(Remote("host"), _) | File(HostFile(Remote("host"), _))) {
         (

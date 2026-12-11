@@ -158,9 +158,13 @@ fn panel_view(
         } else {
           None
         },
-        share=input.file_ctx.active_file.map(path => {
-          (actions.share_file)(path.to_string())
-        }),
+        share=if input.share_files {
+          input.file_ctx.active_file.map(path => {
+            (actions.share_file)(path.to_string())
+          })
+        } else {
+          None
+        },
         reveal=match (input.reveal_label, input.file_ctx.active_file) {
           (Some(label), Some(path)) =>
             Some((label, (actions.reveal_file)(path.path)))

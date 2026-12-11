@@ -10,6 +10,7 @@ priv enum UiMessage {
   CloseLabel
   CloseDialog
   ExportDescription
+  ExportDownloadDescription
   SavingLabel
   DownloadLabel
   SharingLabel
@@ -112,6 +113,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "下載儲存 HTML；分享上傳 HTML 和 JSON（含工具資料），持連結者 7 天內可檢視與下載。分享前請檢查隱私資訊。"
     (Japanese, ExportDescription) =>
       "ダウンロードは HTML を保存、共有は HTML と JSON（ツール入出力を含む）を 7 日間リンク共有します。共有前に機密情報をご確認ください。"
+    (English, ExportDownloadDescription) => "Download saves HTML."
+    (Spanish, ExportDownloadDescription) => "Descargar guarda HTML."
+    (SimplifiedChinese, ExportDownloadDescription) => "下载保存 HTML。"
+    (TraditionalChinese, ExportDownloadDescription) => "下載儲存 HTML。"
+    (Japanese, ExportDownloadDescription) =>
+      "ダウンロードは HTML を保存します。"
     (English, SavingLabel) => "Saving…"
     (Spanish, SavingLabel) => "Guardando…"
     (SimplifiedChinese, SavingLabel) => "正在保存…"

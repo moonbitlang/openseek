@@ -16,6 +16,8 @@ pub let cloud_origin : String
 
 pub async fn create_preview(String, String, String) -> String
 
+pub let domestic_site : Bool
+
 pub async fn download_file(String, String, String) -> Bytes
 
 pub async fn file_signature(String, String, String, cached? : String) -> @protocol.FileSignature

@@ -42,3 +42,23 @@ test "the dialog reuses a loaded list and retries an unreadable one" {
   let (_, retried) = @downloads.Model::update(FetchFailed).open(@cmd.none)
   assert_true(retried is Loading)
 }
+
+///|
+test "visible_targets can exclude the Android APK entry" {
+  let body =
+    #|{"version":"0.3.1","url":"https://example.com/r/0.3.1","platforms":{
+    #|  "macos-arm64-dmg":{"url":"https://example.com/mac.dmg"},
+    #|  "windows-x64":{"url":"https://example.com/win.exe"},
+    #|  "android":{"url":"https://example.com/app.apk"}
+    #|}}
+  let ready = @downloads.Model::update(Fetched(status=200, body~))
+  assert_eq(ready.visible_targets().map(target => target.os), [
+    MacOS,
+    Windows,
+    Android,
+  ])
+  assert_eq(
+    ready.visible_targets(include_android=false).map(target => target.os),
+    [MacOS, Windows],
+  )
+}
