@@ -59,14 +59,8 @@ fn sidebar_tool_host_gate(
   state
   .map(model => (model.console, model.account_controls.error))
   .view2(locale, (input, locale) => {
-    console_gate_view(
-      locale~,
-      emit,
-      input.0,
-      account_error=input.1.map(failure => failure.text(locale)),
-      host_incompatible=true,
-      mobile_page=false,
-    ).0
+    let gate = input.0.device_access_gate(input.1, host_incompatible=true)
+    gate.web_view(emit, input.0, locale, mobile_page=false)
   })
 }
 

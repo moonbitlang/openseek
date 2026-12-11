@@ -29,6 +29,17 @@ const route = (id) => origin + '/cloud/session/' + id;
 
 const { nativeControls, tap } = androidControls(page, adb);
 
+async function returnFromBrowser() {
+  let resumed;
+  for (let i = 0; i < 30; i++) {
+    resumed = adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity[^\n]+/)?.[0] ?? '';
+    if (/webview_shell|chrome|browser/i.test(resumed)) break;
+    await delay(100);
+  }
+  assert.match(resumed, /webview_shell|chrome|browser/i);
+  adb('shell', 'input', 'keyevent', '4');
+}
+
 async function panels(cloud) {
   const requests = [];
   let authorization = null;
@@ -84,14 +95,7 @@ async function panels(cloud) {
   await tap('MCP');
   await tap('Connect');
   await tap('Open authorization page');
-  let resumed;
-  for (let i = 0; i < 30; i++) {
-    resumed = adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity[^\n]+/)?.[0] ?? '';
-    if (/webview_shell|chrome|browser/i.test(resumed)) break;
-    await delay(100);
-  }
-  assert.match(resumed, /webview_shell|chrome|browser/i);
-  adb('shell', 'input', 'keyevent', '4');
+  await returnFromBrowser();
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith('/connectors/cancel')),
     tap('Cancel'),
@@ -126,7 +130,6 @@ async function run() {
     title: 'Workspace chat ' + (index + 1),
     updated_at_ms: 10 - index,
   }));
-  cloud.accountSignedIn = true;
   cloud.titles.set(sessionA, 'Identical fixture title');
   cloud.titles.set(sessionB, 'Identical fixture title');
   const content = Array.from({ length: 80 }, (_, i) => 'Transcript line ' + i).join('  \n');
@@ -145,6 +148,34 @@ async function run() {
       try { return new URL(input, base); } catch { return null; }
     };
   });
+  await page.route('**/v2/auth/me', request => request.fulfill({status: 503}), {times: 1});
+  await page.goto(origin + '/cloud');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/v2/auth/me') && response.status() === 401),
+    page.getByRole('button', {name: 'Try again', exact: true}).click(),
+  ]);
+  assert.ok(await page.evaluate(() =>
+    window.consoleMobileShellV2?.capabilities.includes('page') && !window.__openseekNavAction
+  ), 'the app negotiated Page and retired legacy navigation');
+  await tap('Continue with GitHub');
+  await returnFromBrowser();
+  assert.equal((await nativeControls('Continue with GitHub')).length, 1);
+  console.log('PASS: the Web account retry opens native Welcome and its sign-in button launches the browser');
+
+  cloud.accountSignedIn = true;
+  const unavailable = origin + '/device/device-a/not-a-page';
+  await page.goto(unavailable);
+  const documentId = await page.evaluate(() => window.consoleMobileShellV2.documentId);
+  await tap('Retry');
+  await page.waitForFunction(id => {
+    const current = window.consoleMobileShellV2?.documentId;
+    return current && current !== id;
+  }, documentId);
+  assert.equal(page.url(), unavailable);
+  await tap('Open Cloud');
+  await page.waitForURL(origin + '/cloud');
+  console.log('PASS: native recovery retries the same device link and opens Cloud');
+
   await page.goto(route(sessionA));
   await page.locator('#task').waitFor();
   const expectedDigest = process.env.SHELL_WEB_SHA256;

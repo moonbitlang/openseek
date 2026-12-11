@@ -86,13 +86,26 @@ priv enum ChatColumn {
   LoadFailed(message~ : String, retry~ : Bool)
   Loading
   Onboarding
-  CloudHome
+  Access(AccessGate)
   Transcript(slot~ : TranscriptSlot, conversation~ : Conversation)
   CloudTranscript(slot~ : TranscriptSlot)
 }
 
 ///|
 fn Model::chat_column(self : Model) -> ChatColumn {
+  if !self.cloud_selected() && self.is_console_gated() {
+    return Access(
+      Device(
+        self.console.device_access_gate(
+          self.account_controls.error,
+          selected_device?=self.console.page_device.bind(id => {
+            self.device_by_id(id)
+          }),
+          host_incompatible=self.host_incompatible(),
+        ),
+      ),
+    )
+  }
   if self.cloud_draft_identity() is Some(owner) {
     return CloudTranscript(slot=CloudTranscriptSlot(owner))
   }
@@ -116,7 +129,7 @@ fn Model::chat_column(self : Model) -> ChatColumn {
     return CloudTranscript(slot=CloudTranscriptSlot(owner))
   }
   if self.cloud_selected() {
-    return CloudHome
+    return Access(Cloud(self.cloud_account_gate()))
   }
   if self.conversation_load_failure is Some(failure) &&
     self.host_selection() is Some(selected) &&
@@ -142,10 +155,9 @@ fn Model::chat_column(self : Model) -> ChatColumn {
 
 ///|
 fn Model::transcript_slot(self : Model) -> TranscriptSlot? {
-  guard self.cloud_selected() || !self.is_console_gated() else { return None }
   match self.chat_column() {
     Transcript(slot~, ..) | CloudTranscript(slot~) => Some(slot)
-    LoadFailed(..) | Loading | Onboarding | CloudHome => None
+    LoadFailed(..) | Loading | Onboarding | Access(_) => None
   }
 }
 
