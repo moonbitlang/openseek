@@ -54,10 +54,47 @@ priv struct SettingsDevices {
 }
 
 ///|
+#derive(Eq)
+priv struct SettingsDeviceSummary {
+  id : String
+  name : String
+  online : Bool
+  bridge : BridgeState?
+}
+
+///|
+fn Device::settings_summary(self : Device) -> SettingsDeviceSummary {
+  {
+    id: self.id(),
+    name: self.name,
+    online: self.is_online(),
+    bridge: self.bridge(),
+  }
+}
+
+///|
+fn SettingsDeviceSummary::connection_label(
+  self : SettingsDeviceSummary,
+  locale : @i18n.Locale,
+) -> String {
+  match self.bridge {
+    Some(Connected) => ssh_text(locale, Connected)
+    Some(HostIncompatible) => @settings.text(locale, DeviceIncompatible)
+    _ if !self.online => @settings.text(locale, DeviceOffline)
+    Some(BridgeLost(_)) => ssh_text(locale, Disconnected)
+    _ => ssh_text(locale, Connecting)
+  }
+}
+
+///|
 fn settings_device_bridges(
-  devices : Array[DeviceState],
+  devices : Array[Device],
 ) -> Map[@interop.ChannelId, BridgeState] {
-  Map::from_array(devices.map(dev => (dev.channel, dev.bridge)))
+  Map::from_array(
+    devices.filter_map(device => {
+      device.state.map(dev => (device.channel, dev.bridge))
+    }),
+  )
 }
 
 ///|
@@ -65,32 +102,29 @@ fn settings_devices(
   locale : @i18n.Locale,
   console : ConsoleState,
   relay : Bool,
-  bridges : Map[@interop.ChannelId, BridgeState],
+  devices : Array[SettingsDeviceSummary],
 ) -> SettingsDevices {
-  let rows : Array[SettingsDeviceRow] = console.roster.map(meta => {
-    let bridge = bridges.get(@interop.ChannelId::of_device(meta.id))
-    {
-      id: meta.id,
-      name: meta.name,
-      status: meta.connection_label(locale, bridge),
-      connected: bridge is Some(Connected),
-      remove: if relay {
-        Some({
-          action: Remove(meta.id),
-          label: @settings.text(
-            locale,
-            if console.device_removal is Removing(id) && id == meta.id {
-              RemovingDevice
-            } else {
-              RemoveDevice
-            },
-          ),
-          enabled: !(console.device_removal is Removing(_)),
-        })
-      } else {
-        None
-      },
-    }
+  let rows : Array[SettingsDeviceRow] = devices.map(device => {
+    id: device.id,
+    name: device.name,
+    status: device.connection_label(locale),
+    connected: device.bridge is Some(Connected),
+    remove: if relay {
+      Some({
+        action: Remove(device.id),
+        label: @settings.text(
+          locale,
+          if console.device_removal is Removing(id) && id == device.id {
+            RemovingDevice
+          } else {
+            RemoveDevice
+          },
+        ),
+        enabled: !(console.device_removal is Removing(_)),
+      })
+    } else {
+      None
+    },
   })
   let alerts = []
   if console.device_removal is Failed(failure) {

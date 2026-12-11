@@ -1,9 +1,9 @@
 ///|
 test "HostSessionSearchState fences generations, discards stale replies, and resets on mode switch" {
-  let local_dev = {
+  let local_dev = Device::active({
     ..empty_device_state(@interop.ChannelId::Local),
     bridge: BridgeState::Connected,
-  }
+  })
   let state = HostSessionSearchState::empty().reconcile(
     WorkMode,
     "ceramic gasket",
@@ -117,7 +117,7 @@ test "sidebar body search deduplicates title+body hits, keeps live-only scope, a
   let model = {
     ..initial_model(desktop=true),
     sidebar_mode: WorkMode,
-    devices: [dev],
+    devices: [Device::active(dev)],
   }
   let (_, model) = update(
     dispatch,

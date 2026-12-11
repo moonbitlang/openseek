@@ -1,19 +1,4 @@
 ///|
-fn DeviceMeta::connection_label(
-  self : DeviceMeta,
-  locale : @i18n.Locale,
-  bridge : BridgeState?,
-) -> String {
-  match bridge {
-    Some(Connected) => ssh_text(locale, Connected)
-    Some(HostIncompatible) => @settings.text(locale, DeviceIncompatible)
-    _ if !self.online => @settings.text(locale, DeviceOffline)
-    Some(BridgeLost(_)) => ssh_text(locale, Disconnected)
-    _ => ssh_text(locale, Connecting)
-  }
-}
-
-///|
 fn remove_device_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   @rui.dialog(
     id="remove-device-dialog",
@@ -30,7 +15,7 @@ fn remove_device_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
       @html.div(
         match model.console.device_removal {
-          Confirming(meta) => meta.name
+          Confirming(name~, ..) => name
           _ => ""
         },
       ),

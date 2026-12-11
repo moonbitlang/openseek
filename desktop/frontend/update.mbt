@@ -2629,20 +2629,21 @@ fn update_msg(
       if hidden {
         (@cmd.none, { ..model, page_hidden: true, })
       } else {
-        let devices = model.devices.map(dev => {
-          if dev.reconnect_paused {
-            if dev.bridge is Connected || dev.bridge is HostIncompatible {
-              { ..dev, reconnect_paused: false, }
-            } else {
-              {
-                ..dev,
-                reconnect_attempt: dev.reconnect_attempt + 1,
-                reconnect_paused: false,
-              }
-            }
-          } else {
-            dev
+        let devices = model.devices.map(device => {
+          guard device.state is Some(dev) && dev.reconnect_paused else {
+            return device
           }
+          let next_dev = if dev.bridge is Connected ||
+            dev.bridge is HostIncompatible {
+            { ..dev, reconnect_paused: false, }
+          } else {
+            {
+              ..dev,
+              reconnect_attempt: dev.reconnect_attempt + 1,
+              reconnect_paused: false,
+            }
+          }
+          { ..device, state: Some(next_dev), }
         })
         let reload = if model.page_hidden &&
           model.github_import is Some({ busy: None, .. }) {
@@ -7722,21 +7723,24 @@ fn test_model() -> Model {
     // desktop-shaped: on an explicit Local channel, signed in to its own host.
     ,
     devices: [
-      {
-        ..empty_device_state(@interop.ChannelId::Local),
-        bridge: Connected,
-        workspaces: [@interop.ChannelId::Local.test_workspace()],
-        project_catalog: Some(Ok(())),
-        // The shared fixture represents a connected desktop after its
-        // initial settings snapshot. Loading-state tests opt back into
-        // `HostSettingsMirror::loading()`. BYOK means a ready app has a key
-        // saved: without one, the composer's send gate stays shut and every
-        // submission test would first need to configure an endpoint.
-        // Setup-flow tests load their own keyless settings payloads instead.
-        host_settings: HostSettingsMirror::loading().apply(
-          host_settings(provider="deepseek", has_deepseek_key=true),
-        ),
-      },
+      Device::active(
+        {
+          ..empty_device_state(@interop.ChannelId::Local),
+          bridge: Connected,
+          workspaces: [@interop.ChannelId::Local.test_workspace()],
+          project_catalog: Some(Ok(())),
+          // The shared fixture represents a connected desktop after its
+          // initial settings snapshot. Loading-state tests opt back into
+          // `HostSettingsMirror::loading()`. BYOK means a ready app has a key
+          // saved: without one, the composer's send gate stays shut and every
+          // submission test would first need to configure an endpoint.
+          // Setup-flow tests load their own keyless settings payloads instead.
+          host_settings: HostSettingsMirror::loading().apply(
+            host_settings(provider="deepseek", has_deepseek_key=true),
+          ),
+        },
+        name="MoonBit 365",
+      ),
     ],
     focused: @interop.ChannelId::Local,
     console: local_console_state(login_return_to="/console/"),
@@ -8096,7 +8100,7 @@ test "an approval notification click opens its local conversation" {
     ..home,
     devices: [
       home.devices[0],
-      { ..empty_device_state(remote), bridge: Connected, },
+      Device::active({ ..empty_device_state(remote), bridge: Connected, }),
     ],
     focused: remote,
     active_session: "",
@@ -9346,8 +9350,11 @@ test "a delayed rotation cannot steal focus from another channel" {
   let model = {
     ..test_model(),
     devices: [
-      { ..empty_device_state(@interop.ChannelId::Local), bridge: Connected, },
-      { ..empty_device_state(remote), bridge: Connected, },
+      Device::active({
+        ..empty_device_state(@interop.ChannelId::Local),
+        bridge: Connected,
+      }),
+      Device::active({ ..empty_device_state(remote), bridge: Connected, }),
     ],
   }
   let (_, next) = update(
@@ -9678,8 +9685,11 @@ test "a background session list updates only its channel's same-id workspace" {
   let model = {
     ..test_model(),
     devices: [
-      { ..empty_device_state(@interop.ChannelId::Local), bridge: Connected, },
-      { ..empty_device_state(remote), bridge: Connected, },
+      Device::active({
+        ..empty_device_state(@interop.ChannelId::Local),
+        bridge: Connected,
+      }),
+      Device::active({ ..empty_device_state(remote), bridge: Connected, }),
     ],
     active_session: "shared",
     conversations: [local_conv, remote_conv],
@@ -10368,7 +10378,9 @@ test "device focus retires the outgoing watcher and file index" {
   }
   let root = @interop.ChannelId::Local.test_project()
   let devices = model.devices.copy()
-  devices.push({ ..empty_device_state(remote), bridge: Connected, })
+  devices.push(
+    Device::active({ ..empty_device_state(remote), bridge: Connected, }),
+  )
   let conversations = model.conversations.copy()
   conversations.push(
     empty_conversation(remote, "remote-session", remote.test_project()),
@@ -10456,8 +10468,11 @@ test "BridgeReady resets only conversations owned by its channel" {
   let model = {
     ..test_model(),
     devices: [
-      { ..empty_device_state(@interop.ChannelId::Local), bridge: Connected, },
-      { ..empty_device_state(background), bridge: Connected, },
+      Device::active({
+        ..empty_device_state(@interop.ChannelId::Local),
+        bridge: Connected,
+      }),
+      Device::active({ ..empty_device_state(background), bridge: Connected, }),
     ],
     active_session: "shared",
     conversations: [local_conv, remote],
@@ -10480,7 +10495,9 @@ test "socket losses mark the bridge lost at the third consecutive drop" {
   let channel : @interop.ChannelId = Remote("d1")
   let model = {
     ..initial_model(desktop=false),
-    devices: [{ ..empty_device_state(channel), bridge: Connected, }],
+    devices: [
+      Device::active({ ..empty_device_state(channel), bridge: Connected, }),
+    ],
     focused: channel,
   }
   let (_, one) = update(
@@ -10538,11 +10555,11 @@ test "BridgeReady resets the reconnect failure count" {
   let model = {
     ..initial_model(desktop=false),
     devices: [
-      {
+      Device::active({
         ..empty_device_state(channel),
         reconnect_failures: 2,
         bridge: BridgeLost("gone"),
-      },
+      }),
     ],
     focused: channel,
   }
@@ -10625,13 +10642,21 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   let model = {
     ..initial_model(desktop=false),
     devices: [
-      { ..empty_device_state(offline), bridge: Connected, websocket_epoch: 1, },
-      { ..empty_device_state(online), bridge: Connected, websocket_epoch: 2, },
-      {
+      Device::active({
+        ..empty_device_state(offline),
+        bridge: Connected,
+        websocket_epoch: 1,
+      }),
+      Device::active({
+        ..empty_device_state(online),
+        bridge: Connected,
+        websocket_epoch: 2,
+      }),
+      Device::active({
         ..empty_device_state(incompatible),
         bridge: HostIncompatible,
         websocket_epoch: 3,
-      },
+      }),
     ],
     focused: offline,
   }
@@ -10913,8 +10938,11 @@ test "same-id session loads are fenced by channel owner" {
   let model = {
     ..test_model(),
     devices: [
-      { ..empty_device_state(@interop.ChannelId::Local), bridge: Connected, },
-      { ..empty_device_state(remote), bridge: Connected, },
+      Device::active({
+        ..empty_device_state(@interop.ChannelId::Local),
+        bridge: Connected,
+      }),
+      Device::active({ ..empty_device_state(remote), bridge: Connected, }),
     ],
     active_session: "shared",
     conversations: [local_conv, remote_conv],
@@ -14545,7 +14573,7 @@ test "a background device's settings broadcast lands on its own mirror" {
     ..home,
     devices: [
       home.devices[0],
-      { ..empty_device_state(background), bridge: Connected, },
+      Device::active({ ..empty_device_state(background), bridge: Connected, }),
     ],
   }
   let (_, settled) = update(
@@ -14656,13 +14684,13 @@ test "focusing a host with cached settings aligns the default model first" {
     ..home,
     devices: [
       home.devices[0],
-      {
+      Device::active({
         ..empty_device_state(remote),
         bridge: Connected,
         host_settings: HostSettingsMirror::loading().apply(
           host_settings(provider="glm", has_glm_key=true),
         ),
-      },
+      }),
     ],
     default_model: Deepseek(V4Pro),
   }
@@ -14688,13 +14716,13 @@ test "a background host's provider change aligns its retained draft" {
     ..home,
     devices: [
       home.devices[0],
-      {
+      Device::active({
         ..empty_device_state(remote),
         bridge: Connected,
         host_settings: HostSettingsMirror::loading().apply(
           host_settings(provider="deepseek", has_deepseek_key=true),
         ),
-      },
+      }),
     ],
     focused: remote,
   }
@@ -14725,13 +14753,10 @@ test "a settings write settles on the device it was sent to" {
   // The user saved on Local twice, then moved to `d_b` while the writes
   // were out; `d_b` has a write of its own in flight.
   let model = {
-    ..home,
-    devices: [
-      {
-        ..home.devices[0],
-        host_settings: { ..home.devices[0].host_settings, saves: 2, },
-      },
-      {
+    ..home.with_host_settings(mirror => { ..mirror, saves: 2, }),
+    devices: home.with_host_settings(mirror => { ..mirror, saves: 2, }).devices +
+    [
+      Device::active({
         ..empty_device_state(remote),
         bridge: Connected,
         host_settings: {
@@ -14740,7 +14765,7 @@ test "a settings write settles on the device it was sent to" {
           ),
           saves: 1,
         },
-      },
+      }),
     ],
     focused: remote,
   }
@@ -16777,8 +16802,11 @@ test "a background archive removes only its channel's same-id conversation" {
   let model = {
     ..test_model(),
     devices: [
-      { ..empty_device_state(@interop.ChannelId::Local), bridge: Connected, },
-      { ..empty_device_state(remote), bridge: Connected, },
+      Device::active({
+        ..empty_device_state(@interop.ChannelId::Local),
+        bridge: Connected,
+      }),
+      Device::active({ ..empty_device_state(remote), bridge: Connected, }),
     ],
     active_session: "shared",
     conversations: [local_conv, remote_conv],
@@ -17202,7 +17230,7 @@ test "an unreadable library becomes the focused page's notice" {
     ..home,
     devices: [
       home.devices[0],
-      { ..empty_device_state(Remote("d_b")), bridge: Connected, },
+      Device::active({ ..empty_device_state(Remote("d_b")), bridge: Connected, }),
     ],
   }
   let (_, noticed) = update(
@@ -17231,13 +17259,11 @@ test "installed skills replies are scoped to their source device" {
     ..home,
     devices: [
       home.devices[0],
-      { ..empty_device_state(Remote("d_b")), bridge: Connected, },
+      Device::active(
+        { ..empty_device_state(Remote("d_b")), bridge: Connected, },
+        name="Device B",
+      ),
     ],
-    console: {
-      ..home.console,
-      roster: home.console.roster +
-      [{ id: "d_b", name: "Device B", hostname: None, online: true, }],
-    },
     focused: Remote("d_b"),
     installed_skills: [],
   }

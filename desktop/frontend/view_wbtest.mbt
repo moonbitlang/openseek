@@ -11,10 +11,10 @@ test "sidebar preserves the focused host storage error in desktop and browser vi
       },
       devices: test_model().devices +
       [
-        {
+        Device::active({
           ..empty_device_state(remote),
           chat_root: Some(Err("remote disk unavailable")),
-        },
+        }),
       ],
     }
     let base = base.replace_device({
@@ -174,4 +174,46 @@ test "a conversation with a ! command in flight has begun and is kept" {
   }
   assert_true(running.has_begun())
   assert_false(running.draft_empty())
+}
+
+///|
+test "ICP filing link only shows on moonbit365.cn Cloud views" {
+  assert_true(is_icp_filing_host(desktop=false, Some("moonbit365.cn")))
+  assert_false(is_icp_filing_host(desktop=true, Some("moonbit365.cn")))
+  assert_false(
+    is_icp_filing_host(desktop=false, android=true, Some("moonbit365.cn")),
+  )
+  assert_false(
+    is_icp_filing_host(
+      desktop=false,
+      native_sidebar=true,
+      Some("moonbit365.cn"),
+    ),
+  )
+  assert_false(is_icp_filing_host(desktop=false, Some("moonbit365.com")))
+  assert_false(is_icp_filing_host(desktop=false, Some("www.moonbit365.cn")))
+  assert_false(is_icp_filing_host(desktop=false, None))
+
+  let base = { ..test_model(), is_desktop: false, show_icp_filing: true, }
+  assert_false(base.cloud_icp_filing_visible())
+
+  let signed_out_cloud = {
+    ..base,
+    selected_conversation: None,
+    navigation: {
+      ..base.navigation,
+      location: @routes.parse("/cloud").to_option(),
+    },
+  }
+  assert_true(signed_out_cloud.cloud_icp_filing_visible())
+  assert_false(
+    { ..signed_out_cloud, show_icp_filing: false, }.cloud_icp_filing_visible(),
+  )
+
+  let signed_in_cloud = {
+    ..integrated_cloud_model(),
+    is_desktop: false,
+    show_icp_filing: true,
+  }
+  assert_true(signed_in_cloud.cloud_icp_filing_visible())
 }

@@ -402,10 +402,7 @@ fn Model::work_sidebar_projects(
     let host_name = if dev.channel == Local {
       None
     } else {
-      self.console.roster
-      .iter()
-      .find_first(host => host.id == dev.channel.device_id())
-      .map(host => host.name)
+      self.device(dev.channel).map(host => host.name)
     }
     projects.push({
       workspace: ws.uri,
@@ -456,7 +453,8 @@ fn Model::work_overview_entries(
 fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
   let mut current : @project.Input? = None
   let recent : Array[(RowStamp, @conversation.Input)] = []
-  for dev in self.devices {
+  for device in self.devices {
+    guard device.state is Some(dev) else { continue }
     for project in self.work_sidebar_projects(dev) {
       let is_current = dev.channel == self.focused &&
         dev.active_project == Some(project.workspace)
@@ -503,7 +501,7 @@ fn Model::work_sidebar_sections(
   // Older mobile shells need every project mounted to read its controls.
   let project_focus = (!self.native_sidebar || overview is Some(_)) &&
     self.display.work_sidebar_layout is RecentConversations
-  if self.devices.is_empty() && !project_focus {
+  if !self.has_active_devices() && !project_focus {
     return []
   }
   // A relay can browse projects from several devices, but can only add to
@@ -511,7 +509,7 @@ fn Model::work_sidebar_sections(
   let picker_owner = if self.is_relay_console() {
     self.focused_device()
   } else {
-    self.devices.get(0)
+    self.devices.get(0).bind(device => device.state)
   }
   [
     @section.Input::{
@@ -533,8 +531,10 @@ fn Model::work_sidebar_sections(
         projects.map(project => @section.Project(project))
       } else {
         let entries : Array[@section.Entry] = []
-        for dev in self.devices {
-          entries.append(self.work_overview_entries(dev))
+        for device in self.devices {
+          if device.state is Some(dev) {
+            entries.append(self.work_overview_entries(dev))
+          }
         }
         entries
       },
@@ -577,13 +577,13 @@ fn Model::sidebar_component_input(
   if self.focused_device() is Some({ chat_root: Some(Err(message)), .. }) {
     notices.push(dynamic_text(self.locale, DStorageUnavailable(message)))
   }
-  if self.devices.is_empty() && self.console.page_device is Some(_) {
+  if !self.has_active_devices() && self.console.page_device is Some(_) {
     match self.console.roster_sync {
       RosterLoading | RosterRefreshing =>
         notices.push(shell_text(self.locale, LoadingDevice))
       RosterFailed(message) => notices.push(message.text(self.locale))
       RosterReady =>
-        if self.console.roster.is_empty() {
+        if self.devices.is_empty() {
           notices.push(shell_text(self.locale, NoDevices))
         } else {
           notices.push(shell_text(self.locale, NoOnlineDevice))
@@ -2047,6 +2047,7 @@ fn console_gate_view(
   dispatch : @cmd.Emit[Msg],
   console : ConsoleState,
   account_error~ : String?,
+  selected_device? : Device,
   host_incompatible~ : Bool = false,
   mobile_page~ : Bool,
 ) -> (@html.Html, ConsolePage) {
@@ -2062,7 +2063,7 @@ fn console_gate_view(
     host_incompatible {
     card.push(@html.h2(shell_text(locale, DeviceUnavailable)))
     card.push(@html.p(shell_text(locale, HostIncompatibleNotice)))
-  } else if console.page_device is Some(id) {
+  } else if console.page_device is Some(_) {
     match console.auth {
       AuthChecking => {
         if error is None {
@@ -2113,22 +2114,17 @@ fn console_gate_view(
             )
           }
           RosterReady => {
-            let selected = console.roster
-              .iter()
-              .find_first(meta => meta.id == id)
-            if selected is Some(meta) {
-              if meta.online {
+            if selected_device is Some(device) {
+              if device.is_online() {
                 if error is None {
                   page = Checking
                 }
                 card.push(
-                  @html.h2(
-                    dynamic_text(locale, DConnecting(meta.name.to_string())),
-                  ),
+                  @html.h2(dynamic_text(locale, DConnecting(device.name))),
                 )
                 card.push(@html.p(shell_text(locale, WaitingConnection)))
               } else {
-                card.push(@html.h2("\{meta.name} is offline"))
+                card.push(@html.h2("\{device.name} is offline"))
                 card.push(@html.p(shell_text(locale, BringOnline)))
               }
             } else {
@@ -2270,19 +2266,18 @@ fn conversation_load_failed_view(
 }
 
 ///|
-fn DeviceMeta::workspace_device(
-  self : DeviceMeta,
+fn Device::workspace_device(
+  self : Device,
   locale : @i18n.Locale,
-  state : DeviceState?,
   online~ : Bool,
 ) -> NativeWorkspaceDevice {
   {
-    id: @interop.ChannelId::of_device(self.id).uri_authority(),
+    id: self.channel.uri_authority(),
     name: self.name,
     hostname: self.hostname,
     online,
     project_notice: if online {
-      workspace_project_notice(locale, state)
+      workspace_project_notice(locale, self.state)
     } else {
       None
     },
@@ -2389,6 +2384,9 @@ fn view(
       account_error=model.account_controls.error.map(failure => {
         failure.text(model.locale)
       }),
+      selected_device?=model.console.page_device.bind(id => {
+        model.device_by_id(id)
+      }),
       host_incompatible=model.host_incompatible(),
       mobile_page=native_page is Some(_),
     )
@@ -2425,6 +2423,7 @@ fn view(
           } else {
             composer_html
           },
+          cloud_icp_filing_view(model),
           if model.overview_open &&
             model.cloud_identity() is Some(owner) &&
             model.file_panel.owner == Some(owner) {
@@ -2587,15 +2586,10 @@ fn view(
   }
   let sidebar_attrs = if legacy_workspace_dom {
     // A paired computer can have zero projects. Give the native browser the
-    // same roster and identity that own the WebView's project actions.
+    // same device list and identity that own the WebView's project actions.
     let roster : Json = {
-      "devices": model.console.roster.map(device => {
-        let channel = @interop.ChannelId::of_device(device.id)
-        device.workspace_device(
-          model.locale,
-          model.device_state(channel),
-          online=device.online,
-        )
+      "devices": model.devices.map(device => {
+        device.workspace_device(model.locale, online=device.is_online())
       }),
       "loading": model.console.roster_sync.loading(),
       "error": model.workspace_roster_error().map_or(Json::null(), Json::string),
@@ -3096,7 +3090,7 @@ fn cloud_home_view(
   let home = @html.section(
     class="cloud-home management-page",
     attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
-    [@html.div(class="empty", children)],
+    [@html.div(class="empty", children), cloud_icp_filing_view(model)],
   )
   (home, page)
 }
@@ -3111,6 +3105,22 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
     tools.push(SchedulesTool)
   }
   tools
+}
+
+///|
+fn cloud_icp_filing_view(model : Model) -> @html.Html {
+  guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  @html.div(class="cloud-icp-filing", [
+    @html.div(class="cloud-icp-filing-inner", [
+      @html.a(
+        href="https://beian.miit.gov.cn/",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "粤ICP备2026176002号",
+      ),
+    ]),
+  ])
 }
 
 ///|

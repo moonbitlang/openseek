@@ -4,10 +4,9 @@ fn Model::archive_groups_for_test(
   cloud_rows~ : Array[@conversation.Input] = [],
 ) -> Array[@archived_chats.Group] {
   archived_groups(
-    self.devices.map(DeviceState::archive),
+    self.devices.filter_map(Device::archive),
     self.focused,
     self.is_desktop,
-    self.console.roster,
     cloud_rows,
     self.locale,
   )

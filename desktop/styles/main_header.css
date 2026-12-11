@@ -30,7 +30,8 @@ main {
     );
   }
 
-  main > .user-question-region {
+  main > .user-question-region,
+  main > .cloud-icp-filing {
     --conversation-inline-inset: calc(
       var(--conversation-padding-inline) + var(--scrollbar-lane)
     );
@@ -40,6 +41,7 @@ main {
   .composer > :is(
     .composer-context, .composer-inner, .composer-toolbar, .archived-read-only-bar
   ),
+  main > .cloud-icp-filing > .cloud-icp-filing-inner,
   .user-question-region > .user-question-card {
     margin-inline-start: clamp(
       0px,

@@ -37,10 +37,8 @@ fn RosterSync::loading(self : RosterSync) -> Bool {
 }
 
 ///|
-/// One device as `/v2/devices` (or the local Dev roster) reports it. Roster metadata stays separate
-/// from `DeviceState`: state exists only for channels this page connected,
-/// while the roster also names offline devices.
-#derive(Eq)
+/// One device entry as `/v2/devices` (or the local Dev roster) reports it on
+/// the wire. Folded into `Model::devices` by `apply_roster`.
 priv struct DeviceMeta {
   id : String
   name : String
@@ -52,7 +50,7 @@ priv struct DeviceMeta {
 #derive(Eq)
 priv enum DeviceRemoval {
   Idle
-  Confirming(DeviceMeta)
+  Confirming(id~ : String, name~ : String)
   Removing(String)
   Failed(@account_failure.Failure)
 }
@@ -63,9 +61,6 @@ priv enum DeviceRemoval {
 #derive(Eq)
 priv struct ConsoleState {
   auth : ConsoleAuth
-  // The account's devices in the relay's order: the page connects the
-  // online ones and names each in the Work list.
-  roster : Array[DeviceMeta]
   device_removal : DeviceRemoval
   roster_sync : RosterSync
   // The newest device-roster request. Replies carry this generation so a
@@ -95,7 +90,6 @@ fn empty_console_state(
 ) -> ConsoleState {
   {
     auth: AuthChecking,
-    roster: [],
     roster_sync: RosterLoading,
     roster_request_generation: 0,
     device_removal: Idle,
@@ -114,16 +108,6 @@ fn empty_console_state(
 fn local_console_state(login_return_to~ : String) -> ConsoleState {
   {
     auth: AuthSignedIn(login=@interop.LocalDeviceId, avatar=""),
-    // The name is what the desktop window has always called its own host in
-    // the page (`focused_device_name`); no roster UI shows it there.
-    roster: [
-      {
-        id: @interop.LocalDeviceId,
-        name: "MoonBit 365",
-        hostname: None,
-        online: true,
-      },
-    ],
     roster_sync: RosterReady,
     roster_request_generation: 0,
     device_removal: Idle,
@@ -287,18 +271,18 @@ fn update_console_msg(
       guard model.is_relay_console() &&
         !(model.console.device_removal is Removing(_)) &&
         model.account is Some(_) &&
-        model.console.roster.iter().find_first(meta => meta.id == id)
-        is Some(meta) else {
+        model.device_by_id(id) is Some(device) else {
         return (@cmd.none, model)
       }
-      if meta.online ||
-        model.device_state(@interop.ChannelId::of_device(id))
-        is Some({ bridge: Connected, .. }) {
+      if device.is_online() || device.state is Some({ bridge: Connected, .. }) {
         (
           @cmd.none,
           {
             ..model,
-            console: { ..model.console, device_removal: Confirming(meta), },
+            console: {
+              ..model.console,
+              device_removal: Confirming(id=device.id(), name=device.name),
+            },
           },
         )
       } else {
@@ -311,10 +295,10 @@ fn update_console_msg(
         { ..model, console: { ..model.console, device_removal: Idle, }, },
       )
     ConfirmRemoveDevice => {
-      guard model.console.device_removal is Confirming(meta) else {
+      guard model.console.device_removal is Confirming(id~, ..) else {
         return (@cmd.none, model)
       }
-      remove_console_device(dispatch, model, meta.id)
+      remove_console_device(dispatch, model, id)
     }
     DeviceRemoved(id~, token~) => {
       guard model.account.map(account => account.token) == Some(token) else {
@@ -328,11 +312,14 @@ fn update_console_msg(
           roster_request_generation: model.console.roster_request_generation + 1,
         },
       }
-      let (cmd, model) = apply_roster(
-        dispatch,
-        model,
-        model.console.roster.filter(meta => meta.id != id),
-      )
+      let remaining = model.devices.filter_map(device => {
+        if device.id() == id {
+          None
+        } else {
+          Some(device.to_meta())
+        }
+      })
+      let (cmd, model) = apply_roster(dispatch, model, remaining)
       (
         @cmd.batch([
           cmd,
@@ -454,68 +441,90 @@ fn apply_roster(
   let page_channel : @interop.ChannelId? = model.console.page_device.map(id => {
     @interop.ChannelId::of_device(id)
   })
-  // Retire first: a device the roster no longer grants drops its state and
-  // conversations and disposes its PTYs. Removing the device also removes
-  // its root subscription, whose unload closes the socket before update's
-  // commands run.
-  let devices = model.devices.filter_map(dev => {
-    guard metas.iter().find_first(meta => meta.id == dev.channel.device_id())
-      is Some(meta) else {
-      return None
-    }
-    // Only an explicit refresh retries a rejected handshake. Keep healthy
-    // sockets and their conversations in place and fence old retry callbacks.
-    guard model.console.roster_sync is RosterRefreshing && meta.online else {
-      return Some(dev)
-    }
-    if dev.bridge is (HostIncompatible | BridgeLost(_)) ||
-      (dev.bridge is Connecting && dev.reconnect_failures > 0) {
-      websocket_epoch += 1
-      Some({
-        ..dev,
-        bridge: Connecting,
-        websocket_epoch,
-        reconnect_attempt: 0,
-        reconnect_failures: 0,
-        reconnect_paused: false,
-      })
-    } else if dev.bridge is Connected && dev.project_catalog is Some(Err(_)) {
-      let generation = dev.projects_request_generation + 1
-      commands.push(
-        fetch_projects(
-          dispatch,
-          dev.channel,
-          dev.connection_generation,
-          generation,
-        ),
-      )
-      Some({
-        ..dev,
-        projects_request_generation: generation,
-        project_catalog: None,
-      })
-    } else {
-      Some(dev)
-    }
-  })
-  let conversations = model.conversations.filter(conv => {
-    devices.any(dev => dev.channel == conv.device)
-  })
-  // Connect every device the roster reports online. A held device keeps its
-  // reconnect loop when the advisory `online` flag drops; one first listed
-  // while offline waits for a later refresh.
-  for meta in metas {
-    let channel = @interop.ChannelId::of_device(meta.id)
-    if meta.online && !devices.any(dev => dev.channel == channel) {
-      websocket_epoch += 1
-      devices.push({ ..empty_device_state(channel), websocket_epoch, })
+  // Fold the snapshot into `devices` in relay order. A device missing from
+  // `metas` is retired here: dropping it removes its conversations and unloads
+  // its WebSocket subscription before update's commands run. An already-active
+  // device keeps its reconnect loop when the advisory `online` flag drops; one
+  // first listed while offline stays `state: None` until a later refresh sees
+  // it online.
+  let prior : Map[@interop.ChannelId, DeviceState] = Map([])
+  for device in model.devices {
+    if device.state is Some(dev) {
+      prior[device.channel] = dev
     }
   }
+  let seen : Set[@interop.ChannelId] = Set([])
+  let active : Set[@interop.ChannelId] = Set([])
+  let devices : Array[Device] = []
+  for meta in metas {
+    let channel = @interop.ChannelId::of_device(meta.id)
+    if seen.contains(channel) {
+      continue
+    }
+    seen.insert(channel)
+    let state : DeviceState? = match prior.get(channel) {
+      Some(dev) => {
+        // Only an explicit refresh retries a rejected handshake. Keep healthy
+        // sockets and their conversations in place and fence old retry callbacks.
+        let updated = if model.console.roster_sync is RosterRefreshing &&
+          meta.online {
+          if dev.bridge is (HostIncompatible | BridgeLost(_)) ||
+            (dev.bridge is Connecting && dev.reconnect_failures > 0) {
+            websocket_epoch += 1
+            {
+              ..dev,
+              online: true,
+              bridge: Connecting,
+              websocket_epoch,
+              reconnect_attempt: 0,
+              reconnect_failures: 0,
+              reconnect_paused: false,
+            }
+          } else if dev.bridge is Connected &&
+            dev.project_catalog is Some(Err(_)) {
+            let generation = dev.projects_request_generation + 1
+            commands.push(
+              fetch_projects(
+                dispatch,
+                dev.channel,
+                dev.connection_generation,
+                generation,
+              ),
+            )
+            {
+              ..dev,
+              online: true,
+              projects_request_generation: generation,
+              project_catalog: None,
+            }
+          } else {
+            { ..dev, online: true, }
+          }
+        } else {
+          { ..dev, online: meta.online, }
+        }
+        Some(updated)
+      }
+      None =>
+        if meta.online {
+          websocket_epoch += 1
+          Some({ ..empty_device_state(channel, online=true), websocket_epoch, })
+        } else {
+          None
+        }
+    }
+    if state is Some(_) {
+      active.insert(channel)
+    }
+    devices.push({ channel, name: meta.name, hostname: meta.hostname, state, })
+  }
+  let conversations = model.conversations.filter(conv => {
+    active.contains(conv.device)
+  })
   // The browser's inert Local default is restored whenever its pinned target
-  // has no channel. The full console frame is gated then, so no UI action can
-  // accidentally treat Local as a usable browser device.
-  let focused = if page_channel is Some(channel) &&
-    devices.any(dev => dev.channel == channel) {
+  // has no active channel. The full console frame is gated then, so no UI
+  // action can accidentally treat Local as a usable browser device.
+  let focused = if page_channel is Some(channel) && active.contains(channel) {
     channel
   } else {
     @interop.ChannelId::Local
@@ -526,7 +535,7 @@ fn apply_roster(
     devices,
     websocket_epoch,
     conversations,
-    console: { ..model.console, roster: metas, roster_sync: RosterReady, },
+    console: { ..model.console, roster_sync: RosterReady, },
   }
   // Use the same focus transition as a device-scoped action. Besides changing
   // the channel, it clears every focused-host mirror. Entering inert Local
@@ -573,13 +582,12 @@ test "the account row stays the same when navigating between devices and Cloud" 
     ..console_test_roster(),
     { id: "d_air", name: "Air", hostname: None, online: true, },
   ]
+  let model = roster_test_model(Some("d_on"), roster)
   let model = {
-    ..console_test_model(),
+    ..model,
     console: {
-      ..empty_console_state(Some("d_on")),
+      ..model.console,
       auth: AuthSignedIn(login="octocat", avatar=""),
-      roster,
-      roster_sync: RosterReady,
     },
   }
   guard model.sidebar_component_input().account is Some(account) else {
@@ -634,6 +642,83 @@ test "the roster connects every online device and the page works only on its own
   let offline = roster_test_model(Some("d_off"), metas)
   assert_true(offline.focused == @interop.ChannelId::Local)
   assert_true(offline.is_console_gated())
+}
+
+///|
+test "devices unify offline entries and active runtime state across roster refreshes" {
+  let dispatch = test_dispatch()
+  let initial : Array[DeviceMeta] = [
+    { id: "d_box", name: "Box", hostname: Some("box.local"), online: false, },
+  ]
+  let offline = roster_test_model(Some("d_box"), initial)
+  assert_eq(offline.devices.length(), 1)
+  assert_false(offline.has_active_devices())
+  assert_true(
+    offline.device_by_id("d_box")
+    is Some({ name: "Box", hostname: Some("box.local"), state: None, .. }),
+  )
+  assert_false(offline.device_by_id("d_box").unwrap().is_online())
+  assert_true(offline.focused == Local)
+  assert_true(offline.is_console_gated())
+  assert_eq(offline.sidebar_component_input().notices, [
+    shell_text(offline.locale, NoOnlineDevice),
+  ])
+  assert_true(
+    offline
+    .device_by_id("d_box")
+    .unwrap()
+    .workspace_device(offline.locale, online=false).project_notice
+    is None,
+  )
+  // Coming online activates the device and focuses it.
+  let came_online : Array[DeviceMeta] = [
+    { id: "d_box", name: "Box", hostname: Some("box.local"), online: true, },
+  ]
+  let (_, active) = update(
+    dispatch,
+    Console(RosterLoaded(came_online, generation=1)),
+    offline,
+  )
+  assert_true(active.has_active_devices())
+  assert_true(active.focused == Remote("d_box"))
+  assert_false(active.is_console_gated())
+  guard active.device_state(Remote("d_box")) is Some(dev_online) else {
+    fail("device should activate once online")
+  }
+  assert_true(dev_online.online)
+  let epoch = dev_online.websocket_epoch
+  // Dropping back to advisory `online: false` while renaming preserves runtime
+  // state and reconnect identity instead of tearing the channel down.
+  let blipped : Array[DeviceMeta] = [
+    {
+      id: "d_box",
+      name: "Workstation",
+      hostname: Some("ws.local"),
+      online: false,
+    },
+  ]
+  let (_, kept) = update(
+    dispatch,
+    Console(RosterLoaded(blipped, generation=1)),
+    active,
+  )
+  assert_eq(kept.focused_device_name(), "Workstation")
+  guard kept.device_by_id("d_box") is Some(device) &&
+    device.state is Some(dev_blipped) else {
+    fail("active device must keep its state when advisory online drops")
+  }
+  assert_eq(device.hostname, Some("ws.local"))
+  assert_false(dev_blipped.online)
+  assert_false(device.is_online())
+  assert_eq(dev_blipped.websocket_epoch, epoch)
+  assert_true(
+    device.workspace_device(kept.locale, online=device.is_online()).project_notice
+    is None,
+  )
+  assert_eq(
+    device.settings_summary().connection_label(kept.locale),
+    @settings.text(kept.locale, DeviceOffline),
+  )
 }
 
 ///|
@@ -788,8 +873,8 @@ test "an older roster reply cannot restore a device removed by a newer one" {
     Console(RosterLoaded(original, generation=1)),
     current,
   )
-  inspect(stale.console.roster.length(), content="1")
-  inspect(stale.console.roster[0].id, content="d_b")
+  inspect(stale.devices.length(), content="1")
+  inspect(stale.devices[0].id(), content="d_b")
   assert_true(stale.device_state(Remote("d_a")) is None)
   assert_true(stale.focused == @interop.ChannelId::Local)
 }
@@ -970,7 +1055,6 @@ fn console_signed_out(
       console: {
         ..model.console,
         auth: AuthSignedOut,
-        roster: [],
         roster_sync: RosterLoading,
         busy: false,
         access_error: None,

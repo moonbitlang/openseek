@@ -24,7 +24,7 @@
 
     function colorChannels(cssColor) {
         if (!cssColor) return null;
-        const rgb = cssColor.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        const rgb = cssColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
         return rgb ? rgb.slice(1, 4).map(Number) : null;
     }
 

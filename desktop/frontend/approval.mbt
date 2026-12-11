@@ -4,8 +4,10 @@
 /// have priority, since their tool is blocked until the user answers.
 fn Model::restore_message_approvals(self : Model) -> Model {
   if !self.devices.any(device => {
-      device.approval_snapshot.map_or(false, snapshot => {
-        snapshot.approvals.any(item => item.approval.run_id is None)
+      device.state.map_or(false, dev => {
+        dev.approval_snapshot.map_or(false, snapshot => {
+          snapshot.approvals.any(item => item.approval.run_id is None)
+        })
       })
     }) &&
     !self.conversations.any(conv => {

@@ -347,9 +347,10 @@ fn Model::bridge_subscriptions(
   dispatch : @cmd.Emit[Msg],
 ) -> @sub.Sub {
   @sub.batch(
-    self.devices
-    .filter(dev => !@interop.is_native_ssh(dev.channel))
-    .map(dev => dev.bridge_subscription(dispatch, self.account)),
+    self.devices.filter_map(device => {
+      guard !@interop.is_native_ssh(device.channel) else { return None }
+      device.state.map(dev => dev.bridge_subscription(dispatch, self.account))
+    }),
   )
 }
 

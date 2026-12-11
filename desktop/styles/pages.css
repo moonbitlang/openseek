@@ -48,6 +48,21 @@
   padding: 24px;
 }
 
+.cloud-home:has(> .cloud-icp-filing) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+
+.cloud-home:has(> .cloud-icp-filing)>.empty {
+  flex: 1 0 auto;
+}
+
+.cloud-home>.cloud-icp-filing {
+  flex: none;
+  padding-top: var(--space-4);
+}
+
 .page-eyebrow {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);

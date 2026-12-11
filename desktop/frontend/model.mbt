@@ -1108,6 +1108,11 @@ priv struct DeviceState {
   approval_snapshot : ApprovalMirror?
   // The channel this state mirrors.
   channel : @interop.ChannelId
+  // Whether the relay's latest roster reported this device as online.
+  // Desktop's Local host is always online; SSH hosts track their bridge state.
+  // An active relay device keeps its runtime state and reconnect loop even if
+  // this advisory flag drops to false.
+  online : Bool
   // Whether the channel's host bridge is up; see `BridgeState`.
   bridge : BridgeState
   // Page-unique identity of this remote device connection lifecycle. A
@@ -1179,9 +1184,67 @@ priv struct DeviceState {
 }
 
 ///|
-fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
+/// One device known to this page: desktop's Local host, a configured SSH host,
+/// or a computer listed by the relay's `/v2/devices` roster. An offline relay
+/// device that has never connected on this page carries `state: None` (no
+/// WebSocket subscription, no conversations); once activated, `state` holds
+/// its live `DeviceState` until the device leaves the account or is removed.
+#derive(Eq)
+priv struct Device {
+  channel : @interop.ChannelId
+  name : String
+  hostname : String?
+  state : DeviceState?
+}
+
+///|
+fn Device::id(self : Device) -> String {
+  self.channel.device_id()
+}
+
+///|
+fn Device::is_online(self : Device) -> Bool {
+  self.state.map_or(false, dev => dev.online)
+}
+
+///|
+fn Device::bridge(self : Device) -> BridgeState? {
+  self.state.map(dev => dev.bridge)
+}
+
+///|
+fn Device::active(
+  state : DeviceState,
+  name? : String,
+  hostname? : String,
+) -> Device {
+  let name = name.unwrap_or_else(() => {
+    match state.channel {
+      Local => "MoonBit 365"
+      Remote(id) => id
+    }
+  })
+  { channel: state.channel, name, hostname, state: Some(state), }
+}
+
+///|
+fn Device::to_meta(self : Device) -> DeviceMeta {
+  {
+    id: self.id(),
+    name: self.name,
+    hostname: self.hostname,
+    online: self.is_online(),
+  }
+}
+
+///|
+fn empty_device_state(
+  channel : @interop.ChannelId,
+  online~ : Bool = true,
+) -> DeviceState {
   {
     channel,
+    online,
     bridge: Connecting,
     websocket_epoch: 0,
     reconnect_attempt: 0,
@@ -1383,10 +1446,11 @@ priv struct Model {
   cloud : @cloud.State
   chat_navigation_generation : Int32
   ssh_ui : SshUi
-  // Connected device channels in stable order: the desktop window's one
-  // Local host, or a browser console's roster devices — empty there until
-  // the roster loads (`apply_roster`).
-  devices : Array[DeviceState]
+  // All devices known to this page in stable order: the desktop window's Local
+  // host and configured SSH hosts, or a browser console's account devices
+  // (empty until the roster loads via `apply_roster`). Offline relay devices
+  // that have never connected carry `state: None`.
+  devices : Array[Device]
   // Last WebSocket lifecycle identity issued by this page. It deliberately
   // survives sign-out, so re-adding the same relay device cannot collide with
   // a reconnect timer queued by its retired connection.
@@ -1522,6 +1586,9 @@ priv struct Model {
   // Whether the one-time MoonBit 365 provider privacy notice above the Work
   // composer is pending load, visible, or acknowledged.
   moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
+  // Whether the browser page is hosted on moonbit365.cn and must display the
+  // Mainland China MIIT ICP filing link on Cloud views.
+  show_icp_filing : Bool
   // Which overview cards are folded.
   overview : @conversation_overview.State
   github : @github.State
@@ -2820,7 +2887,9 @@ fn initial_model(
   // Capture the browser's exact local path once before the first render.
   // Preserve the complete navigation target across OAuth;
   // reading `window.location` later from `view` would make rendering impure.
-  let login_return_to = if @interop.js_prop(@js.globalThis, "location")
+  let (login_return_to, show_icp_filing) = if @interop.js_prop(
+      @js.globalThis, "location",
+    )
     is Some(location) {
     let pathname : String? = @js.Cast::into(
       (location.get_with_string("pathname") : @js.Value),
@@ -2828,15 +2897,22 @@ fn initial_model(
     let search : String? = @js.Cast::into(
       (location.get_with_string("search") : @js.Value),
     )
-    if pathname is Some(pathname) &&
+    let hostname : String? = @js.Cast::into(
+      (location.get_with_string("hostname") : @js.Value),
+    )
+    let return_to = if pathname is Some(pathname) &&
       pathname.has_prefix("/") &&
       !pathname.has_prefix("//") {
       pathname + search.unwrap_or("")
     } else {
       "/console/"
     }
+    (
+      return_to,
+      is_icp_filing_host(desktop~, android~, native_sidebar~, hostname),
+    )
   } else {
-    "/console/"
+    ("/console/", false)
   }
   {
     // The desktop window owns its host outright, so its one channel is in
@@ -2846,7 +2922,12 @@ fn initial_model(
     cloud: @cloud.State::empty(),
     chat_navigation_generation: 0,
     devices: if desktop {
-      [empty_device_state(@interop.ChannelId::Local)]
+      [
+        Device::active(
+          empty_device_state(@interop.ChannelId::Local),
+          name="MoonBit 365",
+        ),
+      ]
     } else {
       []
     },
@@ -2912,6 +2993,7 @@ fn initial_model(
     changes: @session_changes.State::initial(),
     overview_open: false,
     moonbit365_privacy_notice: Pending,
+    show_icp_filing,
     overview: @conversation_overview.State::initial(),
     github: @github.State::empty(),
     terminal: @terminal.State::empty(),
@@ -3056,14 +3138,30 @@ fn Model::show_app_downloads(self : Model) -> Bool {
 }
 
 ///|
+fn Model::device(self : Model, channel : @interop.ChannelId) -> Device? {
+  self.devices.iter().find_first(device => device.channel == channel)
+}
+
+///|
+fn Model::device_by_id(self : Model, id : String) -> Device? {
+  self.device(@interop.ChannelId::of_device(id))
+}
+
+///|
+fn Model::has_active_devices(self : Model) -> Bool {
+  self.devices.any(device => device.state is Some(_))
+}
+
+///|
 /// The state of one connected channel; `None` for a channel this page does
-/// not hold — including a browser page's query-selected device before the
-/// roster verifies and connects it, or after that target is retired.
+/// not hold — including an offline relay device that has never connected, a
+/// browser page's query-selected device before the roster verifies and
+/// connects it, or a retired target.
 fn Model::device_state(
   self : Model,
   channel : @interop.ChannelId,
 ) -> DeviceState? {
-  self.devices.iter().find_first(dev => dev.channel == channel)
+  self.device(channel).bind(device => device.state)
 }
 
 ///|
@@ -3077,27 +3175,27 @@ fn Model::has_host(self : Model) -> Bool {
 /// Whether the Work list has a device to show. A browser Cloud page holds its
 /// account's online devices before it works on any of them.
 fn Model::work_available(self : Model) -> Bool {
-  self.has_host() || !self.devices.is_empty()
+  self.has_host() || self.has_active_devices()
 }
 
 ///|
 /// Resolve the channel selected in `focused` to its connected device state.
 /// This is application navigation state, not DOM or window focus. `None`
-/// means the selected channel is not currently present in `devices`.
+/// means the selected channel is not currently active in `devices`.
 fn Model::focused_device(self : Model) -> DeviceState? {
   self.device_state(self.focused)
 }
 
 ///|
-/// Replace the entry sharing `dev`'s channel, copy-on-write — prior model
-/// snapshots keep their own devices array. A channel this page does not
-/// hold is not adopted: device state only ever exists for channels the
-/// page connected.
+/// Replace the active state sharing `dev`'s channel, copy-on-write — prior
+/// model snapshots keep their own devices array. An absent or offline device
+/// is not adopted: device state only ever exists for channels the page
+/// activated.
 fn Model::replace_device(self : Model, dev : DeviceState) -> Model {
   let devices = self.devices.copy()
   for index, existing in devices {
-    if existing.channel == dev.channel {
-      devices[index] = dev
+    if existing.channel == dev.channel && existing.state is Some(_) {
+      devices[index] = { ..existing, state: Some(dev), }
       return { ..self, devices, }
     }
   }
@@ -3210,23 +3308,9 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 }
 
 ///|
-/// The focused device's roster name — the console banner's subject.
+/// The focused device's display name — the console banner's subject.
 fn Model::focused_device_name(self : Model) -> String {
-  roster_device_name(self.focused, self.console.roster)
-}
-
-///|
-fn roster_device_name(
-  channel : @interop.ChannelId,
-  roster : Array[DeviceMeta],
-) -> String {
-  let id = channel.device_id()
-  for meta in roster {
-    if meta.id == id {
-      return meta.name
-    }
-  }
-  "MoonBit 365"
+  self.device(self.focused).map_or("MoonBit 365", device => device.name)
 }
 
 ///|
@@ -3625,6 +3709,21 @@ fn Model::api_setup_banner_visible(self : Model) -> Bool {
   self.bridge_state() is Connected &&
   self.host_settings_loaded() &&
   !self.api_ready()
+}
+
+///|
+fn is_icp_filing_host(
+  desktop~ : Bool,
+  android~ : Bool = false,
+  native_sidebar~ : Bool = false,
+  hostname : String?,
+) -> Bool {
+  !desktop && !android && !native_sidebar && hostname == Some("moonbit365.cn")
+}
+
+///|
+fn Model::cloud_icp_filing_visible(self : Model) -> Bool {
+  self.show_icp_filing && self.cloud_selected()
 }
 
 ///|
