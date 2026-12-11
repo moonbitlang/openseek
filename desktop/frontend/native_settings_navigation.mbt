@@ -70,18 +70,36 @@ fn NativeSettingsNavigation::action(
 priv enum NativeSettingsComponent {
   Navigation(NativeSettingsNavigation)
   Devices(NativeSettingsDevices)
+  MCP(NativeSettingsMCP)
 }
 
 ///|
-fn NativeSettingsComponent::message(
+priv enum NativeSettingsAction {
+  Dispatch(Msg)
+  OpenAuthorization(String)
+}
+
+///|
+fn NativeSettingsComponent::action(
   self : NativeSettingsComponent,
   id : String,
-) -> Msg? {
+) -> NativeSettingsAction? {
   match self {
     Navigation(page) =>
-      page.action(id).map(action => InvokeSettingsNavigation(page, action))
+      page
+      .action(id)
+      .map(action => Dispatch(InvokeSettingsNavigation(page, action)))
     Devices(page) =>
-      page.form.action(id).map(action => InvokeSettingsDevice(page, action))
+      page.form
+      .action(id)
+      .map(action => Dispatch(InvokeSettingsDevice(page, action)))
+    MCP(page) =>
+      match page.form().resolve(id) {
+        Some(Send(msg)) => Some(Dispatch(InvokeSettingsMCP(page, msg)))
+        Some(OpenAuthorization(url)) if @preview.is_web_url(url) =>
+          Some(OpenAuthorization(url))
+        _ => None
+      }
   }
 }
 
@@ -104,6 +122,7 @@ impl ToJson for NativeSettingsSnapshot with fn to_json(snapshot) {
     }
     Devices(page) =>
       ToJson::to_json(DeviceSettingsSnapshot::{ token, form: page.form, })
+    MCP(page) => { "event": "state", "token": token, "form": page.form() }
   }
 }
 
@@ -147,6 +166,7 @@ fn NativeSettingsComponent::subscription(
 ) -> @sub.Sub {
   let (channel, marker) = match self {
     Devices(_) => ("consoleSettingsDevicesV1", "data-native-settings-devices")
+    MCP(_) => ("consoleSettingsMCPV1", "data-native-settings-mcp")
     Navigation(_) =>
       ("consoleSettingsNavigationV1", "data-native-settings-page")
   }
@@ -185,13 +205,25 @@ fn NativeSettingsComponent::subscription(
       (received, id) => {
         guard pending.val is None &&
           token == Some(received) &&
-          current.message(id) is Some(msg) else {
+          current.action(id) is Some(action) else {
           return false
         }
-        // Both controls belong to the same dialog. Back must not run behind
-        // Add a device before WebKit has presented the covering dialog.
-        pending.val = Some(received)
-        scheduler.add(emit(msg))
+        match action {
+          Dispatch(msg) => {
+            // Back must not run behind another action on the same dialog.
+            pending.val = Some(received)
+            scheduler.add(emit(msg))
+          }
+          // Opening the provider leaves the form active for another tap or Cancel.
+          OpenAuthorization(url) => {
+            let link : Json = {
+              "event": "openAuthorization",
+              "token": received,
+              "url": url,
+            }
+            publish(link.stringify())
+          }
+        }
         true
       },
     )

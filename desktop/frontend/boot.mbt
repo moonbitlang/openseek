@@ -584,6 +584,9 @@ fn main {
   let native_settings_devices = mobile_publisher(
     "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
   )
+  let native_settings_mcp = mobile_publisher(
+    "consoleSettingsMCPV1", "openseekAndroidSettingsMCPV1",
+  )
   let native_settings_navigation = mobile_publisher(
     "consoleSettingsNavigationV1", "openseekAndroidSettingsNavigationV1",
   )
@@ -869,6 +872,14 @@ fn main {
           model.native_settings_devices() is Some(devices) {
           subs.push(
             NativeSettingsComponent::Devices(devices).subscription(
+              emit, publish, pending_settings_action,
+            ),
+          )
+        }
+        if native_settings_mcp is Some(publish) &&
+          model.native_settings_mcp() is Some(mcp) {
+          subs.push(
+            NativeSettingsComponent::MCP(mcp).subscription(
               emit, publish, pending_settings_action,
             ),
           )
@@ -1340,6 +1351,7 @@ fn main {
       locale,
       emit,
       native_devices=native_settings_devices is Some(_),
+      native_mcp=native_settings_mcp is Some(_),
       native_navigation=native_settings_navigation is Some(_),
     )
     let skills = skills_dialog_views(

@@ -55,6 +55,7 @@ fn settings_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
   native_devices~ : Bool,
+  native_mcp~ : Bool,
   native_navigation~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
@@ -80,7 +81,15 @@ fn settings_dialog_view(
       } else {
         None
       }
-      (native_devices && model.settings_devices_account() is Some(_), page)
+      let form_marker = if native_devices &&
+        model.settings_devices_account() is Some(_) {
+        Some("native-settings-devices")
+      } else if native_mcp && model.settings_mcp_account() is Some(_) {
+        Some("native-settings-mcp")
+      } else {
+        None
+      }
+      (page, form_marker)
     }),
     (content, locale, incompatible, deleting, native) => {
       @rui.dialog(
@@ -92,12 +101,12 @@ fn settings_dialog_view(
           let attrs = @html.Attrs::build().aria_labelledby(
             "settings-dialog-title",
           )
-          let attrs = if native.0 {
-            attrs.data_set("native-settings-devices", "")
-          } else {
-            attrs
+          let (page, form_marker) = native
+          let attrs = match form_marker {
+            Some(marker) => attrs.data_set(marker, "")
+            None => attrs
           }
-          match native.1 {
+          match page {
             Some(page) => attrs.data_set("native-settings-page", page)
             None => attrs
           }

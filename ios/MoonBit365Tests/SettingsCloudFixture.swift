@@ -67,19 +67,3 @@ enum SettingsCloudFixture {
         window.open = () => null;
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 }
-
-@MainActor final class MCPLinkProbe: NSObject, WKNavigationDelegate {
-    private let received: XCTestExpectation
-    private(set) var url: URL?
-    private(set) var activation: WKNavigationType?
-
-    init(_ received: XCTestExpectation) { self.received = received }
-
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        url = action.request.url
-        activation = action.navigationType
-        decisionHandler(.cancel)
-        received.fulfill()
-    }
-}

@@ -4,6 +4,7 @@ package "openseek_desktop/frontend/connectors"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/core/json",
   "moonbitlang/openseek_connectors/types",
   "openseek_desktop/frontend/i18n",
 }
@@ -16,6 +17,15 @@ pub fn view(@cmd.Emit[Msg], State, @i18n.Locale, cloud? : Bool, disconnected? : 
 // Errors
 
 // Types and methods
+type Form
+pub fn Form::resolve(Self, String) -> FormIntent?
+pub impl @json.ToJson for Form
+
+pub(all) enum FormIntent {
+  Send(Msg)
+  OpenAuthorization(String)
+}
+
 pub(all) enum Msg {
   Refresh
   Connect(String)
@@ -28,6 +38,7 @@ pub(all) enum Msg {
 #derive(Eq)
 type State
 pub fn State::empty() -> Self
+pub fn State::form(Self, @i18n.Locale, cloud? : Bool, disconnected? : String) -> Form
 pub fn State::is_empty(Self) -> Bool
 
 // Type aliases

@@ -10,8 +10,13 @@ struct ConsoleSettingsNavigation: Decodable {
 
 struct ConsoleSettings: Decodable {
     struct Control: Decodable, Identifiable {
-        let id, sourceID, label, kind: String
-        let selected, disabled, danger: Bool
+        enum Kind: String, Decodable { case button, link, destructive }
+        let id, label: String
+        let kind: Kind
+        let enabled: Bool
+
+        var danger: Bool { kind == .destructive }
+        var disabled: Bool { !enabled }
     }
     struct Row: Decodable, Identifiable {
         struct Status: Decodable {
@@ -19,30 +24,31 @@ struct ConsoleSettings: Decodable {
             let text: String
             let kind: Kind
         }
-        let id, title, detail: String
-        let values: [String]
-        let avatar: URL?
+        let id, title: String
+        let detail: String?
+        let values: [String]?
         let statuses: [Status]
         let controls: [Control]
     }
-    struct Choices: Decodable {
-        let title, close: String
-        let options: [Control]
-    }
     let section, theme: String
     let hosted: Bool
-    let nativeDevices: Bool?
+    let nativeDevices, nativeMCP: Bool?
     let canvas: [CGFloat]?
-    let actions: [Control]
-    let rows: [Row]
-    let alerts: [String]
-    let picker: Choices?
-    let heading: String?
-    let archive: Archive?
 
     var overview: Bool { section == "overview" }
     var showsWebContent: Bool { hosted && !overview }
-    var showsDevices: Bool { nativeDevices == true && !overview }
+    var showsDevices: Bool { nativeDevices == true && section == "remote" }
+    var showsMCP: Bool { nativeMCP == true && section == "connectors" }
+}
+
+struct ConsoleSettingsMCP: Decodable {
+    struct Form: Decodable {
+        let heading: String
+        let refresh: ConsoleSettings.Control
+        let rows: [ConsoleSettings.Row]
+    }
+    let token: String
+    let form: Form
 }
 
 struct ConsoleSettingsScreen: View {
@@ -50,19 +56,16 @@ struct ConsoleSettingsScreen: View {
     let navigation: ConsoleSettingsNavigation
     var identity: ConsoleCatalog.Identity?
     var devices: ConsoleSettingsDevices?
+    var mcp: ConsoleSettingsMCP?
     let navigate: (String) -> Void
-    let perform: (String) -> Void
     let performDevice: (String, String) -> Void
-    let filterArchive: (String, String) -> Void
+    let performMCP: (String, String) -> Void
 
-    private enum Level: Hashable { case section, choices }
+    private enum Level: Hashable { case section }
 
     private var path: Binding<[Level]> {
-        let levels: [Level] = navigation.page == "overview" ? [] : page.picker == nil ? [.section] : [.section, .choices]
-        return Binding(get: { levels }, set: { newPath in
-            guard newPath.count < levels.count else { return }
-            if newPath.isEmpty { navigate("back") }
-            else if let picker = page.picker { perform(picker.close) }
+        Binding(get: { navigation.page == "overview" ? [] : [.section] }, set: { newPath in
+            if newPath.isEmpty && navigation.page != "overview" { navigate("back") }
         })
     }
 
@@ -83,7 +86,7 @@ struct ConsoleSettingsScreen: View {
                             .accessibilityIdentifier("settings.close")
                     }
                 }
-                .navigationDestination(for: Level.self) { level in
+                .navigationDestination(for: Level.self) { _ in
                     Group {
                         if page.showsWebContent {
                             if #available(iOS 26.0, *) {
@@ -93,13 +96,11 @@ struct ConsoleSettingsScreen: View {
                                     .toolbarBackground(hostedBackground, for: .navigationBar)
                                     .toolbarBackground(.visible, for: .navigationBar)
                             }
-                        } else if let archive = page.archive {
-                            ConsoleArchiveSettings(archive: archive, perform: perform, setFilter: filterArchive)
                         } else {
-                            form(choices: level == .choices ? page.picker : nil)
+                            form
                         }
                     }
-                    .navigationTitle(Text(verbatim: level == .choices ? page.picker?.title ?? title : title))
+                    .navigationTitle(Text(verbatim: title))
                     .navigationBarTitleDisplayMode(.inline)
                 }
         }
@@ -160,126 +161,91 @@ struct ConsoleSettingsScreen: View {
         }
     }
 
-    private func form(choices: ConsoleSettings.Choices?) -> some View {
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let picker = choices {
-                    VStack(spacing: 0) {
-                        ForEach(picker.options) { option in
-                            Button { perform(option.id) } label: {
-                                HStack {
-                                    Text(verbatim: option.label)
-                                    Spacer()
-                                    if option.selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                                }.padding(.horizontal, 16).frame(minHeight: 50).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).disabled(option.disabled)
-                            .accessibilityAddTraits(option.selected ? .isSelected : [])
-                            if option.id != picker.options.last?.id { Divider().padding(.leading, 16) }
+                let sectionActions = mcp.map { [$0.form.refresh] } ?? devices?.actions ?? []
+                if let title = mcp?.form.heading {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(verbatim: title).font(.headline).fixedSize()
+                            Spacer()
+                            actions(sectionActions)
                         }
-                    }.consoleGlass(in: RoundedRectangle(cornerRadius: 20))
-                } else {
-                    let sectionActions = devices?.actions ?? page.actions
-                    if let title = page.heading {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Text(verbatim: title).font(.headline).fixedSize()
-                                Spacer()
-                                actions(sectionActions)
-                            }
-                            VStack(alignment: .leading) {
-                                Text(verbatim: title).font(.headline)
-                                actions(sectionActions)
-                            }
-                        }
-                    } else if !sectionActions.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            HStack { actions(sectionActions) }
-                            VStack(alignment: .leading) { actions(sectionActions) }
+                        VStack(alignment: .leading) {
+                            Text(verbatim: title).font(.headline)
+                            actions(sectionActions)
                         }
                     }
-                    ForEach(devices?.rows ?? page.rows) { row in
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text(verbatim: row.title).font(.headline)
-                            if !row.detail.isEmpty {
-                                Text(verbatim: row.detail).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            if !row.values.isEmpty || row.avatar != nil {
-                                HStack {
-                                    if let url = row.avatar {
-                                        AccountAvatar(name: row.values.first ?? "", url: url)
-                                    }
-                                    ForEach(Array(row.values.enumerated()), id: \.offset) { _, value in
-                                        Text(verbatim: value)
-                                    }
-                                }
-                            }
-                            ForEach(Array(row.statuses.enumerated()), id: \.offset) { _, status in
-                                switch status.kind {
-                                case .code:
-                                    Text(verbatim: status.text).font(.body.monospaced().weight(.medium))
-                                        .textSelection(.enabled).accessibilityIdentifier("settings.mcp.code")
-                                case .error, .success:
-                                    Label {
-                                        Text(verbatim: status.text)
-                                    } icon: {
-                                        Image(systemName: status.kind == .error ? "exclamationmark.circle" : "checkmark.circle")
-                                    }
-                                    .font(.subheadline).foregroundStyle(status.kind == .error ? Color.red : Color.green)
-                                case .status:
-                                    Text(verbatim: status.text).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                            if !row.controls.isEmpty && row.controls.allSatisfy({ $0.kind == "segment" }) {
-                                Picker(row.title, selection: Binding(
-                                    get: { row.controls.first { $0.selected }?.id ?? "" }, set: perform)) {
-                                    ForEach(row.controls) { c in Text(verbatim: c.label).tag(c.id) }
-                                }.pickerStyle(.segmented)
-                            } else if page.heading != nil && !row.controls.isEmpty {
-                                ViewThatFits(in: .horizontal) {
-                                    HStack { actions(row.controls) }.fixedSize(horizontal: true, vertical: false)
-                                    VStack(alignment: .leading) { actions(row.controls) }
-                                }
-                            } else {
-                                actions(row.controls)
+                } else if !sectionActions.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { actions(sectionActions) }
+                        VStack(alignment: .leading) { actions(sectionActions) }
+                    }
+                }
+                ForEach(mcp?.form.rows ?? devices?.rows ?? []) { row in
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(verbatim: row.title).font(.headline)
+                        if let detail = row.detail, !detail.isEmpty {
+                            Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if let values = row.values {
+                            ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                                Text(verbatim: value)
                             }
                         }
-                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                        .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+                        ForEach(Array(row.statuses.enumerated()), id: \.offset) { _, status in
+                            switch status.kind {
+                            case .code:
+                                Text(verbatim: status.text).font(.body.monospaced().weight(.medium))
+                                    .textSelection(.enabled).accessibilityIdentifier("settings.mcp.code")
+                            case .error, .success:
+                                Label {
+                                    Text(verbatim: status.text)
+                                } icon: {
+                                    Image(systemName: status.kind == .error ? "exclamationmark.circle" : "checkmark.circle")
+                                }
+                                .font(.subheadline).foregroundStyle(status.kind == .error ? Color.red : Color.green)
+                            case .status:
+                                Text(verbatim: status.text).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        if mcp != nil && !row.controls.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                HStack { actions(row.controls) }.fixedSize(horizontal: true, vertical: false)
+                                VStack(alignment: .leading) { actions(row.controls) }
+                            }
+                        } else {
+                            actions(row.controls)
+                        }
                     }
-                    ForEach(Array((devices?.alerts ?? page.alerts).enumerated()), id: \.offset) { _, alert in
-                        Text(verbatim: alert).foregroundStyle(.red)
-                    }
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+                }
+                ForEach(Array((devices?.alerts ?? []).enumerated()), id: \.offset) { _, alert in
+                    Text(verbatim: alert).foregroundStyle(.red)
                 }
             }.padding(16)
         }
-        .id(choices?.close ?? page.section)
+        .id(page.section)
         .background(Color(uiColor: .systemGroupedBackground))
     }
 
     func performControl(_ id: String) {
-        if page.showsDevices {
-            if let devices { performDevice(devices.token, id) }
-        } else { perform(id) }
+        if let mcp { performMCP(mcp.token, id) }
+        else if let devices { performDevice(devices.token, id) }
     }
 
     @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {
         ForEach(controls) { control in
-            if control.kind == "toggle" {
-                Toggle(control.label, isOn: Binding(get: { control.selected }, set: { _ in performControl(control.id) }))
-                    .labelsHidden().disabled(control.disabled)
-            } else {
-                Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: {
-                    HStack(spacing: 8) {
-                        Text(verbatim: control.label)
-                        if control.kind == "picker" { Image(systemName: "chevron.up.chevron.down").font(.caption) }
-                        if control.kind == "link" { Image(systemName: "arrow.up.right").font(.caption) }
-                    }.padding(.horizontal, 4).frame(minHeight: 32)
-                    .foregroundStyle(control.danger ? Color.red : Color.primary)
-                }
-                .consoleButton(prominent: false).disabled(control.disabled)
-                .accessibilityIdentifier(control.sourceID.isEmpty ? "" : "settings.control." + control.sourceID)
+            Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: {
+                HStack(spacing: 8) {
+                    Text(verbatim: control.label)
+                    if control.kind == .link { Image(systemName: "arrow.up.right").font(.caption) }
+                }.padding(.horizontal, 4).frame(minHeight: 32)
+                .foregroundStyle(control.danger ? Color.red : Color.primary)
             }
+            .consoleButton(prominent: false).disabled(control.disabled)
         }
     }
 }

@@ -325,7 +325,7 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(settingsView.bounds.height, controller.view.bounds.height, accuracy: 1)
         let editorPoint = CGPoint(x: web.bounds.midX, y: web.bounds.midY)
         XCTAssertTrue(controller.view.hitTest(web.convert(editorPoint, to: controller.view), with: nil)?.isDescendant(of: web) == true)
-        XCTAssertEqual(settings()?.rootView.page.rows.count, 0)
+        XCTAssertNil(settings()?.rootView.mcp)
         let value = try await web.evaluateJavaScript("document.querySelector('#settings-panel-engine input').value")
         XCTAssertEqual(value as? String, "local-test-value")
         try XCTUnwrap(settings()?.rootView).navigate("back")
@@ -552,7 +552,9 @@ let sidebarFixtureHTML = """
     }
 
     func testNativeMCPAndArchivedChatsUseThePackagedConsole() async throws {
-        let controller = testConsole()
+        var opened: [URL] = []
+        let controller = ConsoleController(websiteDataStore: .nonPersistent(), pageDefaults: pageDefaults,
+                                           openExternalURL: { opened.append($0) })
         let web = try SettingsCloudFixture.install(in: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -579,26 +581,26 @@ let sidebarFixtureHTML = """
         let home = try XCTUnwrap(settings())
         XCTAssertEqual(home.identity?.login, "Lin")
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "connectors" }).id)
-        await waitUntil { settings()?.page.rows.first?.title == "项目笔记" }
+        await waitUntil { settings()?.mcp?.form.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
         XCTAssertFalse(mcp.page.showsWebContent)
-        mcp.perform(try XCTUnwrap(mcp.page.rows.first?.controls.first).id)
-        await waitUntil { settings()?.page.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
-        let waiting = try XCTUnwrap(settings()?.page.rows.first { $0.statuses.first?.kind == .code })
+        _ = try await web.evaluateJavaScript("""
+            const form = document.querySelector('#settings-panel-connectors .form-section');
+            form.classList.remove('form-section');
+            form.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation() }, true);
+            """)
+        mcp.performControl(try XCTUnwrap(mcp.mcp?.form.rows.first?.controls.first).id)
+        await waitUntil { settings()?.mcp?.form.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
+        let active = try XCTUnwrap(settings())
+        let waiting = try XCTUnwrap(active.mcp?.form.rows.first { $0.statuses.first?.kind == .code })
         XCTAssertEqual(waiting.statuses.first?.text, "SAMPLE-42")
-        XCTAssertEqual(waiting.controls.map(\.kind), ["link", "button"])
+        XCTAssertEqual(waiting.controls.map(\.kind), [.link, .button])
         XCTAssertTrue(chat.accessibilityElementsHidden)
-        // Intercept the same link activation the controller normally sends to the browser.
-        let link = expectation(description: "MCP provider authorization URL")
-        let delegate = MCPLinkProbe(link)
-        web.navigationDelegate = delegate
-        mcp.perform(try XCTUnwrap(waiting.controls.first).id)
-        await fulfillment(of: [link], timeout: 5)
-        web.navigationDelegate = controller
-        XCTAssertEqual(delegate.activation, .linkActivated)
-        XCTAssertEqual(delegate.url?.absoluteString, "https://provider.invalid/activate")
-        mcp.perform(try XCTUnwrap(waiting.controls.last).id)
-        await waitUntil { settings()?.page.actions.first?.disabled == false }
+        active.performControl(try XCTUnwrap(waiting.controls.first).id)
+        await waitUntil { !opened.isEmpty }
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://provider.invalid/activate"])
+        active.performControl(try XCTUnwrap(waiting.controls.last).id)
+        await waitUntil { settings()?.mcp?.form.refresh.enabled == true }
 
         try XCTUnwrap(settings()).navigate("back")
         await waitUntil { settings()?.page.overview == true }
