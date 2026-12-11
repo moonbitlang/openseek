@@ -90,13 +90,13 @@ npx playwright install chromium
 Linux hosts that lack Playwright's system dependencies can use the CI form,
 `npx playwright install --with-deps chromium`.
 
-Neither editor reference submodule is needed for the normal build, test, or
-browser smoke gates. Initialize CodeMirror only for source-reference research;
-initialize VS Code only for the opt-in editor performance suite:
+The editor reference submodules are optional source references: no build,
+test, or browser gate needs them. Initialize them only for source-reference
+research:
 
 ```sh
-git submodule update --init editor/codemirror # source-reference research
-git submodule update --init editor/vscode     # opt-in performance suite
+git submodule update --init editor/codemirror
+git submodule update --init editor/vscode
 ```
 
 ## Packages
