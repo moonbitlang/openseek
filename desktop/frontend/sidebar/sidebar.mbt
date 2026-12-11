@@ -14,41 +14,21 @@ pub(all) enum AccountAction {
 }
 
 ///|
-const MinSidebarWidth = 220
-
-///|
-const MaxSidebarWidth = 480
-
-///|
-const MinContentWidth = 360
-
-///|
-/// All widths here are in rem so a later font-size change preserves the ratio.
-fn sidebar_drag_width(raw : Double, ceiling~ : Double) -> Double {
-  let min = MinSidebarWidth.to_double() / 15.0
-  let max = MaxSidebarWidth.to_double() / 15.0
-  let ceiling = ceiling.clamp(min~, max~)
-  raw.clamp(min~, max=ceiling)
-}
-
-///|
 fn sidebar_resize_handle() -> @rabbita.Val[@html.Html] {
   @resize_handle.resize_handle(
-    axis=@rabbita.Val::constant(@resize_handle.Col),
+    spec=@rabbita.Val::constant(
+      @resize_handle.Spec(
+        axis=Col,
+        container=".app",
+        edge=Start,
+        property="--sidebar-width",
+        min_px=220.0,
+        max_px=480.0,
+        reserve_px=360.0,
+        unit=Rem(base_px=15.0),
+      ),
+    ),
     class=@rabbita.Val::constant("resize-handle sidebar-resize-handle"),
-    on_drag=(mouse, _) => {
-      guard @dom.document().query_selector(".app").to_option() is Some(app) else {
-        return
-      }
-      let rect = app.get_bounding_client_rect()
-      let pixels_per_rem = @resize_handle.root_font_size()
-      let width = sidebar_drag_width(
-        (mouse.get_client_x() - rect.get_left()) / pixels_per_rem,
-        ceiling=(rect.get_width() - MinContentWidth.to_double()) /
-          pixels_per_rem,
-      )
-      @resize_handle.set_root_property("--sidebar-width", "\{width}rem")
-    },
   )
 }
 

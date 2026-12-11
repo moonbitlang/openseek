@@ -11,3 +11,89 @@ test "axis metadata and keyboard step direction" {
   assert_eq(Row.key_delta("ArrowDown", 24), Some(24))
   assert_eq(Row.key_delta("ArrowLeft", 24), None)
 }
+
+///|
+test "px spec clamps in-range, inclusive bounds, narrow containers, and truncates" {
+  let spec = Spec(
+    axis=Col,
+    container=".content",
+    edge=End,
+    property="--editor-width",
+    min_px=100.0,
+    reserve_px=200.0,
+  )
+  assert_eq(
+    spec.format_extent(raw_px=300.0, container_px=700.0, root_font_px=15.0),
+    "300px",
+  )
+  assert_eq(
+    spec.format_extent(raw_px=40.0, container_px=700.0, root_font_px=15.0),
+    "100px",
+  )
+  assert_eq(
+    spec.format_extent(raw_px=900.0, container_px=700.0, root_font_px=15.0),
+    "500px",
+  )
+  // Inclusive bounds
+  assert_eq(
+    spec.format_extent(raw_px=100.0, container_px=700.0, root_font_px=15.0),
+    "100px",
+  )
+  assert_eq(
+    spec.format_extent(raw_px=500.0, container_px=700.0, root_font_px=15.0),
+    "500px",
+  )
+  // Floor outranks ceiling when container is too narrow (250 - 200 = 50 < 100)
+  assert_eq(
+    spec.format_extent(raw_px=900.0, container_px=250.0, root_font_px=15.0),
+    "100px",
+  )
+  assert_eq(
+    spec.format_extent(raw_px=10.0, container_px=250.0, root_font_px=15.0),
+    "100px",
+  )
+  // Fractional truncation toward zero
+  assert_eq(
+    spec.format_extent(raw_px=300.9, container_px=700.0, root_font_px=15.0),
+    "300px",
+  )
+}
+
+///|
+test "rem spec scales against root font size and respects max_px and reserve_px" {
+  let spec = Spec(
+    axis=Col,
+    container=".app",
+    edge=Start,
+    property="--sidebar-width",
+    min_px=220.0,
+    max_px=480.0,
+    reserve_px=360.0,
+    unit=Rem(base_px=15.0),
+  )
+  // At default 15px root font size, 300px -> 20rem
+  assert_eq(
+    spec.format_extent(raw_px=300.0, container_px=1200.0, root_font_px=15.0),
+    "20rem",
+  )
+  // Capped at max_px / base_px = 480 / 15 = 32rem
+  assert_eq(
+    spec.format_extent(raw_px=600.0, container_px=1200.0, root_font_px=15.0),
+    "32rem",
+  )
+  // Capped by reserve_px when container is tighter: (720 - 360) / 15 = 24rem
+  assert_eq(
+    spec.format_extent(raw_px=450.0, container_px=720.0, root_font_px=15.0),
+    "24rem",
+  )
+  // Narrow window falls back to min_px / base_px = 220 / 15
+  assert_eq(
+    spec.format_extent(raw_px=450.0, container_px=400.0, root_font_px=15.0),
+    "\{220.0 / 15.0}rem",
+  )
+  // Larger root font size (20px) converts raw px with current font size: 400 / 20 = 20rem
+  assert_eq(
+    spec.format_extent(raw_px=400.0, container_px=1600.0, root_font_px=20.0),
+    "20rem",
+  )
+}

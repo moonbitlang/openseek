@@ -3,21 +3,12 @@ package "openseek_desktop/frontend/ui/resize_handle"
 
 import {
   "moonbit-community/rabbita",
-  "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn clamp_px(Double, floor~ : Double, max~ : Double) -> Int32
-
-pub fn clamp_size(Double, floor~ : Double, max~ : Double) -> Double
-
-pub fn resize_handle(axis~ : @rabbita.Val[Axis], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_key_step? : (Int32) -> Unit, on_drag~ : (@dom.MouseEvent, Axis) -> Unit, on_frame? : () -> Unit, on_end? : () -> Unit) -> @rabbita.Val[@html.Html]
-
-pub fn root_font_size(fallback? : Double) -> Double
-
-pub fn set_root_property(String, String) -> Unit
+pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : () -> Unit, on_end? : () -> Unit) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -27,6 +18,32 @@ pub(all) enum Axis {
   Col
   Row
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Edge {
+  Start
+  End
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LengthUnit {
+  Px
+  Rem(base_px~ : Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Spec {
+  axis : Axis
+  container : String
+  edge : Edge
+  property : String
+  min_px : Double
+  max_px : Double?
+  reserve_px : Double
+  unit : LengthUnit
+  keyboard_target : String?
+}
+pub fn Spec::Spec(axis~ : Axis, container~ : String, edge~ : Edge, property~ : String, min_px~ : Double, max_px? : Double, reserve_px~ : Double, unit? : LengthUnit, keyboard_target? : String) -> Self
 
 // Type aliases
 

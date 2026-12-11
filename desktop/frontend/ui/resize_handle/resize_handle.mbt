@@ -34,24 +34,101 @@ fn Axis::key_delta(self : Axis, key : String, step : Int32) -> Int32? {
 }
 
 ///|
-/// Clamp a dragged edge-to-cursor distance into `[floor, max]`.
-/// When the viewport is too small to satisfy both bounds (`max < floor`),
-/// `floor` wins so the pane keeps its minimum size instead of collapsing.
-pub fn clamp_size(raw : Double, floor~ : Double, max~ : Double) -> Double {
-  let ceiling = if max > floor { max } else { floor }
-  raw.clamp(min=floor, max=ceiling)
+/// Which edge of `container` the dragged pane is anchored to.
+/// `Start` measures from the left/top edge; `End` measures from the right/bottom edge.
+#derive(Eq, Debug)
+pub(all) enum Edge {
+  Start
+  End
 }
 
 ///|
-/// Clamp a dragged distance into whole pixels, truncating toward zero.
-pub fn clamp_px(raw : Double, floor~ : Double, max~ : Double) -> Int32 {
-  clamp_size(raw, floor~, max~).to_int()
+/// Unit used when writing the CSS custom property.
+#derive(Eq, Debug)
+pub(all) enum LengthUnit {
+  Px
+  /// Convert pixels to `rem` against the root computed `font-size`, while
+  /// scaling `min_px`/`max_px` against `base_px` so font-size changes preserve
+  /// the pane ratio.
+  Rem(base_px~ : Double)
 }
 
 ///|
-/// Write one CSS custom property on `document.documentElement` via CSSOM,
-/// preserving custom properties owned by other panels.
-pub fn set_root_property(name : String, value : String) -> Unit {
+/// Declarative resize rule: measure pointer distance from `edge` of
+/// `container`, clamp against `[min_px, max_px]` while reserving `reserve_px`
+/// for the opposing pane, and write `property` on `document.documentElement`.
+#derive(Eq, Debug)
+pub(all) struct Spec {
+  axis : Axis
+  container : String
+  edge : Edge
+  property : String
+  min_px : Double
+  max_px : Double?
+  reserve_px : Double
+  unit : LengthUnit
+  keyboard_target : String?
+}
+
+///|
+pub fn Spec::Spec(
+  axis~ : Axis,
+  container~ : String,
+  edge~ : Edge,
+  property~ : String,
+  min_px~ : Double,
+  max_px? : Double,
+  reserve_px~ : Double,
+  unit~ : LengthUnit = Px,
+  keyboard_target? : String,
+) -> Spec {
+  {
+    axis,
+    container,
+    edge,
+    property,
+    min_px,
+    max_px,
+    reserve_px,
+    unit,
+    keyboard_target,
+  }
+}
+
+///|
+fn Spec::format_extent(
+  self : Spec,
+  raw_px~ : Double,
+  container_px~ : Double,
+  root_font_px~ : Double,
+) -> String {
+  match self.unit {
+    Px => {
+      let floor = self.min_px
+      let available = container_px - self.reserve_px
+      let upper = match self.max_px {
+        Some(max) => available.min(max)
+        None => available
+      }
+      let px = raw_px.clamp(min=floor, max=upper.max(floor)).to_int()
+      "\{px}px"
+    }
+    Rem(base_px~) => {
+      let min_rem = self.min_px / base_px
+      let raw_rem = raw_px / root_font_px
+      let available_rem = (container_px - self.reserve_px) / root_font_px
+      let upper_rem = match self.max_px {
+        Some(max) => available_rem.min(max / base_px)
+        None => available_rem
+      }
+      let value = raw_rem.clamp(min=min_rem, max=upper_rem.max(min_rem))
+      "\{value}rem"
+    }
+  }
+}
+
+///|
+fn set_root_property(name : String, value : String) -> Unit {
   guard @dom.document().get_document_element() is Some(root) &&
     root.to_html_element() is Some(html) else {
     return
@@ -60,9 +137,7 @@ pub fn set_root_property(name : String, value : String) -> Unit {
 }
 
 ///|
-/// Read the document root's computed `font-size` in pixels, falling back to
-/// `fallback` when unavailable.
-pub fn root_font_size(fallback~ : Double = 15.0) -> Double {
+fn root_font_size(fallback~ : Double) -> Double {
   guard @dom.document().get_document_element() is Some(root) else {
     return fallback
   }
@@ -78,19 +153,69 @@ pub fn root_font_size(fallback~ : Double = 15.0) -> Double {
 }
 
 ///|
+fn Spec::root_font_px(self : Spec) -> Double {
+  match self.unit {
+    Px => 15.0
+    Rem(base_px~) => root_font_size(fallback=base_px)
+  }
+}
+
+///|
+fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
+  guard @dom.document().query_selector(self.container).to_option()
+    is Some(container) else {
+    return
+  }
+  let rect = container.get_bounding_client_rect()
+  let (raw_px, container_px) = match (self.axis, self.edge) {
+    (Col, Start) => (mouse.get_client_x() - rect.get_left(), rect.get_width())
+    (Col, End) => (rect.get_right() - mouse.get_client_x(), rect.get_width())
+    (Row, Start) => (mouse.get_client_y() - rect.get_top(), rect.get_height())
+    (Row, End) => (rect.get_bottom() - mouse.get_client_y(), rect.get_height())
+  }
+  set_root_property(
+    self.property,
+    self.format_extent(raw_px~, container_px~, root_font_px=self.root_font_px()),
+  )
+}
+
+///|
+fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
+  guard self.keyboard_target is Some(target_selector) &&
+    @dom.document().query_selector(self.container).to_option()
+    is Some(container) &&
+    @dom.document().query_selector(target_selector).to_option() is Some(target) else {
+    return
+  }
+  let container_rect = container.get_bounding_client_rect()
+  let target_rect = target.get_bounding_client_rect()
+  let (current_px, container_px) = match self.axis {
+    Col => (target_rect.get_width(), container_rect.get_width())
+    Row => (target_rect.get_height(), container_rect.get_height())
+  }
+  set_root_property(
+    self.property,
+    self.format_extent(
+      raw_px=current_px + delta.to_double(),
+      container_px~,
+      root_font_px=self.root_font_px(),
+    ),
+  )
+}
+
+///|
 #derive(Eq)
 priv struct HandleProps {
-  axis : Axis
+  spec : Spec
   label : String?
 }
 
 ///|
 priv struct DragSession {
   handle : @dom.Element
-  mut axis : Axis
+  mut spec : Spec
   mut dragging : Bool
   mut frame_id : Double?
-  on_drag : (@dom.MouseEvent, Axis) -> Unit
   on_frame : (() -> Unit)?
   on_end : (() -> Unit)?
   mut mousedown : ((@dom.Event) -> Unit)?
@@ -111,7 +236,7 @@ fn DragSession::start(self : DragSession, event : @dom.Event) -> Unit {
   self.handle.set_attribute(ResizingAttr, "")
   let doc = @dom.document()
   if doc.get_document_element() is Some(root) {
-    root.set_attribute(ResizingAttr, self.axis.attr_value())
+    root.set_attribute(ResizingAttr, self.spec.axis.attr_value())
   }
   if self.mousemove is Some(move_fn) {
     doc.add_event_listener_with_options("mousemove", move_fn, capture=true)
@@ -164,12 +289,11 @@ fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
 ///|
 /// Declarative drag-to-resize grab strip backed by `@widget.widget`.
 ///
-/// Installs a capture-phase `mousedown` listener on its own host element on
-/// mount, attaches document-level `mousemove` / `mouseup` capture listeners
-/// only while an active drag is in progress, optionally coalesces `on_frame`
-/// to at most once per animation frame (cancelled on drag end or unmount),
-/// toggles `data-resizing` on both the handle and `document.documentElement`,
-/// and removes all listeners and drag attributes on unmount.
+/// Owns pointer dragging, container measurement, clamping, CSS custom property
+/// updates, optional keyboard stepping (`spec.keyboard_target`), and optional
+/// per-frame coalescing (`on_frame`). Document-level `mousemove` / `mouseup`
+/// capture listeners are attached only during an active drag and cleaned up
+/// automatically on drag end or unmount.
 ///
 /// Lifecycle contract (inherited from `@widget.widget`):
 /// - Construct inside a component scope (`switch_by`, `assoc_by`, or root
@@ -177,60 +301,54 @@ fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
 ///   with a plain `if`.
 /// - Keep it at a stable sibling index or keyed `Map[String, @html.Html]` slot.
 pub fn resize_handle(
-  axis~ : @rabbita.Val[Axis],
+  spec~ : @rabbita.Val[Spec],
   class~ : @rabbita.Val[String],
   id? : @rabbita.Val[String],
   label? : @rabbita.Val[String],
   key_step~ : Int32 = 24,
-  on_key_step? : (Int32) -> Unit,
-  on_drag~ : (@dom.MouseEvent, Axis) -> Unit,
   on_frame? : () -> Unit,
   on_end? : () -> Unit,
 ) -> @rabbita.Val[@html.Html] {
   let props : @rabbita.Val[HandleProps] = match label {
     Some(label_val) =>
-      axis.map2(label_val, (axis, text) => { axis, label: Some(text), })
-    None => axis.map(axis => { axis, label: None, })
+      spec.map2(label_val, (spec, text) => { spec, label: Some(text), })
+    None => spec.map(spec => { spec, label: None, })
   }
-  let attrs : ((HandleProps) -> @html.Attrs)? = if label is Some(_) ||
-    on_key_step is Some(_) {
-    Some(p => {
+  @widget.widget(
+    props~,
+    id?,
+    class~,
+    attrs=p => {
       let a = @html.Attrs::build()
-        .role("separator")
-        .aria_orientation(p.axis.aria_orientation())
+      if p.label is Some(_) || p.spec.keyboard_target is Some(_) {
+        ignore(
+          a.role("separator").aria_orientation(p.spec.axis.aria_orientation()),
+        )
+      }
       if p.label is Some(text) {
         ignore(a.title(text).aria_label(text))
       }
-      if on_key_step is Some(step_fn) {
+      if p.spec.keyboard_target is Some(_) {
         ignore(
           a
           .tabindex(0)
           .on_keydown(event => {
-            if p.axis.key_delta(event.key(), key_step) is Some(delta) {
+            if p.spec.axis.key_delta(event.key(), key_step) is Some(delta) {
               event.prevent_default()
-              step_fn(delta)
+              p.spec.apply_key_step(delta)
             }
             @cmd.none
           }),
         )
       }
       a
-    })
-  } else {
-    None
-  }
-  @widget.widget(
-    props~,
-    id?,
-    class~,
-    attrs?,
+    },
     on_mount=(el, initial, _dispatch) => {
       let session : DragSession = {
         handle: el,
-        axis: initial.axis,
+        spec: initial.spec,
         dragging: false,
         frame_id: None,
-        on_drag,
         on_frame,
         on_end,
         mousedown: None,
@@ -242,7 +360,7 @@ pub fn resize_handle(
         guard session.dragging && event.to_mouse_event() is Some(mouse) else {
           return
         }
-        (session.on_drag)(mouse, session.axis)
+        session.spec.apply_pointer(mouse)
         session.schedule_frame()
       }
       let mouseup : (@dom.Event) -> Unit = _ => session.end(notify=true)
@@ -253,10 +371,10 @@ pub fn resize_handle(
       session
     },
     on_update=(session, next, _dispatch) => {
-      session.axis = next.axis
+      session.spec = next.spec
       if session.dragging &&
         @dom.document().get_document_element() is Some(root) {
-        root.set_attribute(ResizingAttr, next.axis.attr_value())
+        root.set_attribute(ResizingAttr, next.spec.axis.attr_value())
       }
     },
     on_unmount=(session, _dispatch) => {
