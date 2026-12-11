@@ -188,7 +188,7 @@ internal class MobileShellSession(
     }
 
     companion object {
-        val CAPABILITIES = setOf("page", "account", "cloudHistory")
+        val CAPABILITIES = setOf("page", "account", "cloudHistory", "sidebar", "workspaces")
 
         fun descriptor(): String {
             val host = JSONObject().put("version", 2).put("capabilities", JSONArray(CAPABILITIES))

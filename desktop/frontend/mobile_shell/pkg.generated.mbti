@@ -37,6 +37,8 @@ pub(all) enum Domain {
   Page
   Account
   CloudHistory
+  Sidebar
+  Workspaces
 }
 
 pub(all) enum Outcome {

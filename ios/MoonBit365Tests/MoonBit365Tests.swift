@@ -71,6 +71,18 @@ let sidebarFixtureHTML = """
             file: file, line: line)
     }
 
+    private func performDrawerAction(_ action: ConsoleCatalog.Action, in controller: ConsoleController) async throws {
+        let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
+        await fulfillment(of: [visible], timeout: 8)
+        button.sendActions(for: .primaryActionTriggered)
+        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+        let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+        host.rootView.perform(action)
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
+        await fulfillment(of: [settled], timeout: 8)
+    }
+
     func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
         let fixture = try String(contentsOf: url, encoding: .utf8)
@@ -248,8 +260,7 @@ let sidebarFixtureHTML = """
         defer { window.isHidden = true }
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         func openChat() async throws {
-            let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
-            XCTAssertEqual(accepted as? Bool, true)
+            try await performDrawerAction(.newCloud, in: controller)
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 !controller.composer.isHidden && cover.isHidden
             }, object: nil)], timeout: 8)
@@ -556,8 +567,7 @@ let sidebarFixtureHTML = """
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
         try await waitForFrontend(web, at: Console.home)
-        let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
-        XCTAssertEqual(accepted as? Bool, true)
+        try await performDrawerAction(.newCloud, in: controller)
         await waitUntil { !composer.isHidden && composer.buttons["attach"]?.isHidden == false }
         let attach = try XCTUnwrap(composer.buttons["attach"])
         func select(_ title: String) throws {
@@ -670,7 +680,7 @@ let sidebarFixtureHTML = """
             await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
         }
         try await waitForFrontend(web, at: Console.home)
-        _ = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'settings')")
+        try await performDrawerAction(.tool("settings"), in: controller)
         await waitUntil { screen() != nil }
         let home = try XCTUnwrap(screen())
         _ = try await web.evaluateJavaScript("document.querySelectorAll('#settings-dialog [role=tab], #settings-dialog [data-slot=dialog-close]').forEach(node => node.remove())")
@@ -721,7 +731,6 @@ let sidebarFixtureHTML = """
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         await waitUntil { !menu.isHidden }
-        _ = try await web.evaluateJavaScript("document.querySelector('aside').remove()")
         menu.sendActions(for: .primaryActionTriggered)
         let sidebar = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first?.children
             .compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
@@ -900,8 +909,7 @@ let sidebarFixtureHTML = """
         _ = try await web.evaluateJavaScript("""
             document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button data-console-action="sign-in">Sign in</button></div></div>');
             """)
-        let opened = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'settings')")
-        XCTAssertEqual(opened as? Bool, true)
+        try await performDrawerAction(.tool("settings"), in: controller)
         try await waitForPageCondition("document.querySelector('#settings-dialog[open]')", in: web)
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         let clicked = try await web.evaluateJavaScript("""
@@ -1296,6 +1304,18 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
+    func testWorkspaceActionsFromSharedShellFixture() throws {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
+        struct Fixture: Decodable {
+            struct Snapshot: Decodable { let data: ConsoleWorkspaces }
+            let workspaces: Snapshot
+        }
+        let remote = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).workspaces.data
+        let project = try XCTUnwrap(remote.projects.first)
+        XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
+        XCTAssertTrue(try XCTUnwrap(project.chats.first).offersOpen)
+    }
+
     func testEmptyWorkspacesCanPullToRefresh() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
@@ -1344,6 +1364,31 @@ let sidebarFixtureHTML = """
         control.sendActions(for: .valueChanged)
         await waitUntil { model.workspaces.devices.first?.hostname == "east.local" && !model.workspaces.loading }
         XCTAssertEqual(model.workspaces.devices.first?.id, "remote.lab")
+    }
+
+    func testNativeSidebarOpensEachAdvertisedImport() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForFrontend(web, at: Console.home)
+        let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        for (action, dialog) in [("importGithub", "github-import-dialog"), ("importCloud", "session-import-dialog")] {
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
+            await fulfillment(of: [available], timeout: 8)
+            button.sendActions(for: .primaryActionTriggered)
+            let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+            let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+            let item = try XCTUnwrap(host.rootView.model.catalog.action(action))
+            host.rootView.perform(.init(id: item.id))
+            try await waitForPageCondition("document.getElementById('\(dialog)')?.open", in: web)
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
+            await fulfillment(of: [closed], timeout: 5)
+            _ = try await web.evaluateJavaScript("document.getElementById('\(dialog)').close()")
+        }
     }
 
     func testSidebarTracksTheDragCapsItsWidthAfterRotationAndKeepsTheDraft() async throws {
@@ -1447,8 +1492,7 @@ let sidebarFixtureHTML = """
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         try await waitForFrontend(web, at: Console.home)
-        let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
-        XCTAssertEqual(accepted as? Bool, true)
+        try await performDrawerAction(.newCloud, in: controller)
         let composer = controller.composer
         let send = try XCTUnwrap(composer.buttons["send"])
         func waitUntil(_ condition: @escaping () -> Bool) async {

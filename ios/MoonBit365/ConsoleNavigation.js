@@ -16,7 +16,7 @@
     let lastPlacement;
     function update() {
         if (!isConsole()) return;
-        const button = document.getElementById('native-sidebar-toggle');
+        const button = consoleHasPresenter('sidebar') ? null : document.getElementById('native-sidebar-toggle');
         const rect = button?.getBoundingClientRect();
         const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         const content = mobile.nativeMenu && button ? document.querySelector('[data-native-chat-layout]') : null;
@@ -50,10 +50,11 @@
             consoleColorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
             consoleColorChannels(getComputedStyle(document.body).backgroundColor);
         const dialogDim = covered ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ios-dialog-dim')) / 100 : null;
-        const placement = JSON.stringify([menu, theme, canvas, dialogDim, canSwipe]);
+        const modal = dialogs.length > 0;
+        const placement = JSON.stringify([menu, theme, canvas, dialogDim, canSwipe, modal]);
         if (placement !== lastPlacement) {
             lastPlacement = placement;
-            bridge.postMessage({event: 'update', menu, theme, canvas, dialogDim, canSwipe});
+            bridge.postMessage({event: 'update', menu, theme, canvas, dialogDim, canSwipe, modal});
         }
     }
 

@@ -82,6 +82,52 @@ test "a fresh chat selects its project and materializes on first send" {
 }
 
 ///|
+test "a workspace row reuses streamed prose but updates for an approval and the first title" {
+  let running = running_model()
+  let conv = running.active()
+  let streaming = running.replace_conversation({
+    ..conv,
+    turn: { ..conv.turn, live: { ..conv.turn.live, response: Some("delta"), }, },
+  })
+  assert_true(streaming.same_workspace_overview(running))
+  assert_true(
+    streaming.work_project_inputs(streaming.dev()) ==
+    running.work_project_inputs(running.dev()),
+  )
+  let waiting = streaming.replace_conversation({
+    ..streaming.active(),
+    pending_approval: Some({
+      id: "permission",
+      run_id: Some("r7"),
+      tool_name: "read",
+      detail: "file",
+      body: None,
+      answered: false,
+    }),
+  })
+  assert_false(waiting.same_workspace_overview(streaming))
+  assert_true(
+    waiting.work_project_inputs(waiting.dev())[0].conversations[0].run_mark
+    is NeedsInputMark,
+  )
+  let named = waiting.replace_conversation({
+    ..waiting.active(),
+    messages: [
+      {
+        kind: User(content=Content([Text("First committed title")])),
+        ts: None,
+        sequence: Some(1),
+      },
+    ],
+  })
+  assert_false(named.same_workspace_overview(waiting))
+  assert_eq(
+    named.work_project_inputs(named.dev())[0].conversations[0].label,
+    "First committed title",
+  )
+}
+
+///|
 test "subrun transcripts are omitted from the sidebar before and after inventory refresh" {
   let workspace = @interop.ChannelId::Local.test_project()
   for parent_listed in [false, true] {

@@ -564,7 +564,7 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  fn mobile_publisher(
+  fn legacy_publisher(
     ios : String,
     android_name : String,
   ) -> ((String) -> Unit)? {
@@ -574,43 +574,59 @@ fn main {
       None
     }
   }
-  let native_page = (match @mobile_shell.publisher(Page) {
-    Some(send) => Some(send)
-    None => mobile_publisher("consolePageV1", "openseekAndroidPageV1")
-  }).map(NativePageLifecycle::new)
+  fn mobile_publisher(
+    ios : String,
+    android_name : String,
+    domain : @mobile_shell.Domain,
+  ) -> ((String) -> Unit)? {
+    match @mobile_shell.publisher(domain) {
+      Some(send) => Some(send)
+      None => legacy_publisher(ios, android_name)
+    }
+  }
+  let native_page = mobile_publisher(
+    "consolePageV1",
+    "openseekAndroidPageV1",
+    Page,
+  ).map(NativePageLifecycle::new)
   let native_history = if @mobile_shell.owns(CloudHistory) {
     None
   } else {
-    mobile_publisher("consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1")
+    legacy_publisher("consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1")
   }
   let sidebar_publisher = mobile_publisher(
-    "consoleSidebarV1", "openseekAndroidSidebarV1",
+    "consoleSidebarV1",
+    "openseekAndroidSidebarV1",
+    Sidebar,
   )
   let native_workspaces = mobile_publisher(
-    "consoleWorkspacesV1", "openseekAndroidWorkspacesV1",
+    "consoleWorkspacesV1",
+    "openseekAndroidWorkspacesV1",
+    Workspaces,
   )
-  let native_skills = mobile_publisher(
+  let native_skills = legacy_publisher(
     "consoleSkillsV1", "openseekAndroidSkillsV1",
   )
-  let native_header = mobile_publisher(
+  let native_header = legacy_publisher(
     "consoleChatHeaderV1", "openseekAndroidChatHeaderV1",
   )
-  let native_jump = mobile_publisher(
+  let native_jump = legacy_publisher(
     "consoleTranscriptV1", "openseekAndroidTranscriptV1",
   )
-  let native_settings_devices = mobile_publisher(
+  let native_settings_devices = legacy_publisher(
     "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
   )
-  let native_settings_mcp = mobile_publisher(
+  let native_settings_mcp = legacy_publisher(
     "consoleSettingsMCPV1", "openseekAndroidSettingsMCPV1",
   )
-  let native_settings_navigation = mobile_publisher(
+  let native_settings_navigation = legacy_publisher(
     "consoleSettingsNavigationV1", "openseekAndroidSettingsNavigationV1",
   )
   let pending_settings_action : Ref[String?] = Ref(None)
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
     native_composer_available()
-  let native_sidebar = user_agent.contains(" SeekMoonIOS/") ||
+  let native_sidebar = @mobile_shell.owns(Sidebar) ||
+    user_agent.contains(" SeekMoonIOS/") ||
     user_agent.contains(" SeekMoonNativeNav/")
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
@@ -626,7 +642,8 @@ fn main {
     let mut last_overview : (Model, Array[@project.Input])? = None
     fn workspace_overview(model : Model) -> Array[@project.Input] {
       if last_overview is Some((previous, entries)) &&
-        physical_equal(model, previous) {
+        model.same_workspace_overview(previous) {
+        last_overview = Some((model, entries))
         return entries
       }
       let projects : Array[@project.Input] = []
@@ -663,8 +680,8 @@ fn main {
             model.native_sidebar_opener() is Some(account) =>
             (
               @cmd.custom_cmd(_ => {
-                publish(
-                  ToJson::to_json(NativeSidebarEvent::Open(account)).stringify(),
+                NativeSidebarEvent::Open(account, model.account_epoch).send(
+                  publish,
                 )
               }),
               model,
@@ -1096,16 +1113,19 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let sidebar_input = state.map(model => {
-      model.sidebar_component_input(
-        overview?=native_workspaces.map(_ => workspace_overview(model)),
+    let sidebar_html = if @mobile_shell.owns(Sidebar) {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      @sidebar.component(
+        state.map(model => {
+          model.sidebar_component_input(
+            overview?=native_workspaces.map(_ => workspace_overview(model)),
+          )
+        }),
+        SidebarDispatcher::{ emit, }.actions(),
+        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
       )
-    })
-    let sidebar_html = @sidebar.component(
-      sidebar_input,
-      SidebarDispatcher::{ emit, }.actions(),
-      auto_hide_scrollbar=desktop && @common.platform_is_win32(),
-    )
+    }
     let quick_open_html = @quick_open.component(
       state.map(model => model.quick_open),
       emit.map(msg => QuickOpen(msg)),

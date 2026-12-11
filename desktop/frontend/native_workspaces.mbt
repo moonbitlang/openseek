@@ -4,6 +4,7 @@
 #derive(Eq)
 priv struct NativeWorkspacesInput {
   account : String?
+  account_epoch : Int32
   devices : Array[NativeWorkspaceDevice]
   projects : Array[@project.Input]
   loading : Bool
@@ -38,6 +39,7 @@ fn Model::native_workspaces_input(
   }
   {
     account,
+    account_epoch: self.account_epoch,
     devices,
     projects: overview.filter(project => available.contains(project.id.channel)),
     loading: self.console.roster_sync.loading(),
@@ -85,6 +87,7 @@ fn NativeWorkspacesInput::snapshot(
     devices=self.devices,
     projects~,
     loading=self.loading,
+    can_refresh=!self.busy && !self.loading,
     error=self.error,
     in_workspace=self.in_workspace,
   )
@@ -139,15 +142,21 @@ fn native_workspaces_subscription(
       guard payload is NativeWorkspacesBinding(initial) else { return None }
       let mut current = initial
       let limits : Map[@project.Id, Int32] = Map([])
-      let mut last : NativeWorkspacesSnapshot? = None
+      let mut last : (Int32, NativeWorkspacesSnapshot)? = None
       fn present() {
         let state = current.snapshot(limits)
-        if last != Some(state) {
-          last = Some(state)
-          publish(ToJson::to_json(state).stringify())
+        if last != Some((current.account_epoch, state)) {
+          last = Some((current.account_epoch, state))
+          if @mobile_shell.owns(Workspaces) {
+            @mobile_shell.state(
+              Workspaces,
+              state.encode(V2(scope=current.account_epoch.to_string())),
+            )
+          } else {
+            publish(state.encode(V1).stringify())
+          }
         }
       }
-      let dispatcher : SidebarDispatcher = { emit, }
       // Wait for the actual roster request even if its reply contains identical devices.
       let mut pending : (Int32, (Bool) -> Unit)? = None
       fn finish(result : Bool) {
@@ -156,66 +165,154 @@ fn native_workspaces_subscription(
           resolve(result)
         }
       }
-      let close = native_workspaces_listen(
-        (action, account, channel, root, session) => {
-          guard current.account == Some(account) &&
-            current.projects
-            .iter()
-            .find_first(p => p.id.channel == channel && p.id.root == root)
-            is Some(project) else {
+      fn perform(
+        action : String,
+        account : String,
+        channel : String,
+        root : String,
+        session : String,
+        done : (@mobile_shell.Outcome) -> Unit,
+      ) -> Bool {
+        guard current.account == Some(account) &&
+          current.projects
+          .iter()
+          .find_first(p => p.id.channel == channel && p.id.root == root)
+          is Some(project) else {
+          return false
+        }
+        let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
+        let epoch = current.account_epoch
+        let dispatcher : SidebarDispatcher = {
+          emit: @cmd.Emit(msg => {
+            emit(
+              MobileAction(
+                model => {
+                  guard model.account_epoch == epoch &&
+                    model.console.auth is AuthSignedIn(..) &&
+                    model.account is Some(identity) &&
+                    identity.user.user_id == account &&
+                    @interop.ChannelId::from_uri_authority(channel)
+                    is Some(owner) &&
+                    model.device_state(owner) is Some(dev) &&
+                    model.native_workspaces_input(
+                      model.work_project_inputs(dev),
+                    ).projects
+                    .iter()
+                    .find_first(row => row.id == project.id)
+                    is Some(live) else {
+                    return false
+                  }
+                  if action == "newConversation" {
+                    live.can_start
+                  } else {
+                    live.conversations.any(row => {
+                      row.id.conversation == session && row.openable
+                    })
+                  }
+                },
+                msg,
+                done,
+              ),
+            )
+          }),
+        }
+        match action {
+          "newConversation" if project.can_start =>
+            scheduler.add(dispatcher.project_new(project.id))
+          "openConversation" => {
+            for i, row in project.conversations {
+              if row.id.conversation == session &&
+                row.openable &&
+                (i < limit || @project.stays_visible(row)) {
+                scheduler.add(dispatcher.conversation_open(row.id))
+                return true
+              }
+            }
             return false
           }
-          let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
-          match action {
-            "newConversation" if project.can_start =>
-              scheduler.add(dispatcher.project_new(project.id))
-            "openConversation" => {
-              for i, row in project.conversations {
-                if row.id.conversation == session &&
-                  row.openable &&
-                  (i < limit || @project.stays_visible(row)) {
-                  scheduler.add(dispatcher.conversation_open(row.id))
-                  return true
-                }
-              }
+          "showMore" => {
+            let next = @project.next_preview_limit(limit, project.conversations)
+            guard next > limit &&
+              project.conversations[limit:]
+              .iter()
+              .any(row => !@project.stays_visible(row)) else {
               return false
             }
-            "showMore" => {
-              let next = @project.next_preview_limit(
-                limit,
-                project.conversations,
-              )
-              guard next > limit &&
-                project.conversations[limit:]
-                .iter()
-                .any(row => !@project.stays_visible(row)) else {
-                return false
-              }
-              limits[project.id] = next
-              present()
+            limits[project.id] = next
+            present()
+            done(Completed)
+          }
+          _ => return false
+        }
+        true
+      }
+      fn refresh(account : String, resolve : (Bool) -> Unit) -> Unit {
+        guard current.account == Some(account) &&
+          !current.busy &&
+          pending is None else {
+          return resolve(false)
+        }
+        let generation = if current.loading {
+          current.generation
+        } else {
+          current.generation + 1
+        }
+        pending = Some((generation, resolve))
+        if !current.loading {
+          let epoch = current.account_epoch
+          scheduler.add(
+            emit(
+              MobileAction(
+                model => {
+                  model.console.auth is AuthSignedIn(..) &&
+                  model.account_epoch == epoch &&
+                  model.account is Some(owner) &&
+                  owner.user.user_id == account &&
+                  !model.console.busy
+                },
+                Console(RefreshClicked),
+                result => if !(result is Completed) { finish(false) },
+              ),
+            ),
+          )
+        }
+      }
+      let close = if @mobile_shell.owns(Workspaces) {
+        @mobile_shell.bind(Workspaces, (cmd, done) => {
+          guard cmd.data
+            is { "account": String(account), "scope": String(scope), .. } &&
+            scope == current.account_epoch.to_string() &&
+            current.account == Some(account) else {
+            return false
+          }
+          if cmd.action == "refreshDevices" {
+            guard !current.busy && !current.loading && pending is None else {
+              return false
             }
-            _ => return false
-          }
-          true
-        },
-        (account, resolve) => {
-          guard current.account == Some(account) &&
-            !current.busy &&
-            pending is None else {
-            return resolve(false)
-          }
-          let generation = if current.loading {
-            current.generation
+            refresh(account, ok => {
+              done(if ok { Completed } else { Failed("refreshDevices") })
+            })
+            true
+          } else if cmd.data
+            is { "channel": String(channel), "root": String(root), .. } {
+            let session = match cmd.data {
+              { "session": String(id), .. } => id
+              _ => ""
+            }
+            perform(cmd.action, account, channel, root, session, done)
           } else {
-            current.generation + 1
+            false
           }
-          pending = Some((generation, resolve))
-          if !current.loading {
-            scheduler.add(emit(Console(RefreshClicked)))
-          }
-        },
-        () => finish(false),
-      )
+        })
+      } else {
+        native_workspaces_listen(
+          (a, owner, channel, root, id) => {
+            perform(a, owner, channel, root, id, _ => ())
+          },
+          refresh,
+          () => finish(false),
+        )
+      }
       present()
       Some({
         unload: _ => {
@@ -228,7 +325,8 @@ fn native_workspaces_subscription(
           guard payload is NativeWorkspacesBinding(next) && next != current else {
             return
           }
-          if current.account != next.account {
+          if current.account != next.account ||
+            current.account_epoch != next.account_epoch {
             limits.clear()
             finish(false)
           } else {

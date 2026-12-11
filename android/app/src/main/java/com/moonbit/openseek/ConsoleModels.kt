@@ -13,6 +13,7 @@ internal data class CatalogChat(
     val title: String,
     val current: Boolean,
     val channel: String?,
+    val canOpen: Boolean = true,
 )
 
 internal sealed interface RecentChatId : java.io.Serializable {
@@ -34,6 +35,7 @@ internal data class CatalogProject(
     val canCreate: Boolean,
     val hasMore: Boolean,
     val chats: List<CatalogChat>,
+    val owner: MobileAccount? = null,
 )
 
 internal data class ProjectNotice(
@@ -56,6 +58,7 @@ internal data class CatalogRemote(
     val projects: List<CatalogProject>,
     val loading: Boolean,
     val error: String?,
+    val canRefresh: Boolean = true,
 ) {
     fun displayName(device: CatalogDevice): String {
         val peers = devices.filter { it.id != device.id && it.name == device.name }
@@ -85,6 +88,7 @@ internal data class ConsoleCatalog(
     val notice: String,
     val account: String,
     val avatar: String?,
+    val owner: MobileAccount? = null,
 )
 
 internal data class SettingsControl(
@@ -192,6 +196,7 @@ internal sealed interface ConsoleBridgeEvent {
         val theme: String,
         val canvasRgb: List<Int>?,
         val commands: List<String>,
+        val covered: Boolean = false,
     ) : ConsoleBridgeEvent
     data class CloudHistory(val chats: List<RecentChat>) : ConsoleBridgeEvent
     data class OpenDrawer(val catalog: ConsoleCatalog?) : ConsoleBridgeEvent
@@ -234,6 +239,7 @@ internal object ConsoleBridgeParser {
                 theme = obj.optString("theme"),
                 canvasRgb = obj.optJSONArray("canvas")?.let(::parseRgb),
                 commands = obj.optJSONArray("commands").toStringList(),
+                covered = obj.optBoolean("covered"),
             )
             "open" -> ConsoleBridgeEvent.OpenDrawer(
                 catalog = obj.optJSONObject("data")?.let(::parseCatalog),

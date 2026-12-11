@@ -425,7 +425,7 @@ internal fun SidebarDrawerPanel(
         else recentChats.filter { it.title.contains(query, ignoreCase = true) }
     }
     val nonSettingsTools = remember(catalog.tools) {
-        catalog.tools.filter { it.id != "settings" }
+        catalog.tools.filter { it.id != "settings" && it.id != "retry" }
     }
     val settingsTool = remember(catalog.tools) {
         catalog.tools.firstOrNull { it.id == "settings" }
@@ -544,7 +544,7 @@ internal fun SidebarDrawerPanel(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (query.isEmpty()) {
-                    item(key = "action_new_cloud") {
+                    if (catalog.owner == null) item(key = "action_new_cloud") {
                         DrawerActionRow(
                             title = stringResource(R.string.new_chat),
                             iconRes = R.drawable.ic_edit_square,
@@ -552,7 +552,7 @@ internal fun SidebarDrawerPanel(
                             onClick = { onAction("newCloud", null) },
                         )
                     }
-                    item(key = "action_import") {
+                    if (catalog.owner == null) item(key = "action_import") {
                         DrawerActionRow(
                             title = stringResource(R.string.import_conversation),
                             iconRes = R.drawable.ic_download,
@@ -571,6 +571,8 @@ internal fun SidebarDrawerPanel(
                     }
                     items(nonSettingsTools, key = { "tool_${it.id}" }) { tool ->
                         val iconRes = when (tool.id) {
+                            "newCloud" -> R.drawable.ic_edit_square
+                            "importCloud", "importGithub" -> R.drawable.ic_download
                             "skills" -> R.drawable.ic_extension
                             "scheduled" -> R.drawable.ic_schedule
                             else -> R.drawable.ic_grid

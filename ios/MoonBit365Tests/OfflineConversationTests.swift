@@ -58,6 +58,26 @@ import XCTest
         let requests = try await web.evaluateJavaScript("network.reads")
         XCTAssertEqual(requests as? [String], Array(repeating: route.lastPathComponent, count: 2))
         XCTAssertEqual(web.url, route)
+        // Both recent rows have the same title. Select each from the native drawer
+        // and check the conversation actually rendered by the packaged frontend.
+        for selected in ["22222222-2222-4222-8222-222222222222", session] {
+            menu.sendActions(for: .primaryActionTriggered)
+            let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+            let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                host.rootView.model.cloudChats.count == 2
+            }, object: nil)
+            await fulfillment(of: [loaded], timeout: 8)
+            let rows = host.rootView.model.cloudChats
+            XCTAssertEqual(Set(rows.map(\.title)), ["离线测试"])
+            let row = try XCTUnwrap(rows.first { $0.id.session == selected })
+            host.rootView.model.openCloudChat(row.id)
+            let routed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                web.url?.lastPathComponent == selected && drawer.parent == nil
+            }, object: nil)
+            await fulfillment(of: [routed], timeout: 8)
+            try await wait(for: "\(transcript)?.includes('\(selected)') === true", in: web)
+        }
         // Wait for the first controller to finish persisting the page before closing it.
         let cached = "window.webkit.messageHandlers.consoleHistoryCache.postMessage({token:'ts_offline_fixture', action:'list'})"
         try await wait(for: "(await \(cached)).entries.some(entry => entry.session === '\(session)')", in: web)
@@ -203,12 +223,13 @@ import XCTest
                         network.failed = true;
                         throw new TypeError('Load failed');
                     }
-                    const content = '这是一条已保存的消息';
+                    const content = '这是一条已保存的消息 ' + path.split('/')[3];
                     return Response.json({generating:false, messages:[{task_id:id,kind:'assistant_message',data:{content},created_at:1000}],
                         session:{events:[{sequence:1,ts:1000,item:{kind:'assistant',payload:{content}}}]}});
                 }
+                if (\(allowSignIn) && path === '/v1/sessions') return Response.json({sessions:[id, '22222222-2222-4222-8222-222222222222'].map(
+                    id => ({id, title:'离线测试', updated_at:1000, generating:false, archived:false}))});
                 if (!network.online) throw new TypeError('Load failed');
-                if (path === '/v1/sessions') return Response.json({sessions:[{id, title:'离线测试', updated_at:1000, generating:false, archived:false}]});
                 if (path.endsWith('/events')) return new Response(new ReadableStream(), {headers:{'Content-Type':'text/event-stream'}});
                 return Response.json({}, {status:404});
             };

@@ -63,13 +63,13 @@ internal fun RemoteWorkspacesScreen(
     refreshing: Boolean,
     darkTheme: Boolean = isSystemInDarkTheme(),
     onRefresh: () -> Unit,
-    onAction: (String, String?) -> Unit,
+    onAction: (String, CatalogProject, String?) -> Unit,
     onShowSidebar: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedDeviceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var foldedProjects by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var foldedProjects by remember { mutableStateOf<Set<Pair<String, String>>>(emptySet()) }
 
     val deviceIds = remember(remote.devices) { remote.devices.map { it.id } }
     LaunchedEffect(deviceIds) {
@@ -114,6 +114,9 @@ internal fun RemoteWorkspacesScreen(
                         }
                     },
                     actions = {
+                        if (remote.canRefresh) IconButton(onClick = onRefresh, enabled = !refreshing) {
+                            Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.refresh))
+                        }
                         IconButton(onClick = onClose) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
@@ -132,7 +135,7 @@ internal fun RemoteWorkspacesScreen(
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = onRefresh,
+            onRefresh = { if (remote.canRefresh) onRefresh() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -267,9 +270,10 @@ internal fun RemoteWorkspacesScreen(
                         )
                     }
 
-                    items(projects, key = { "project_${it.id}" }) { project ->
+                    items(projects, key = { "project_${it.channel.length}:${it.channel}${it.id}" }) { project ->
+                        val key = project.channel to project.id
                         val hasChats = project.chats.isNotEmpty() || project.hasMore
-                        val expanded = hasChats && project.id !in foldedProjects
+                        val expanded = hasChats && key !in foldedProjects
                         val host = remote.devices.firstOrNull { it.id == project.channel }
                         WorkspaceProjectSection(
                             project = project,
@@ -282,14 +286,14 @@ internal fun RemoteWorkspacesScreen(
                             expanded = expanded,
                             onToggle = {
                                 if (!hasChats) {
-                                    onAction("newWork", project.id)
+                                    onAction("newConversation", project, null)
                                 } else {
-                                    foldedProjects = if (expanded) foldedProjects + project.id else foldedProjects - project.id
+                                    foldedProjects = if (expanded) foldedProjects + key else foldedProjects - key
                                 }
                             },
-                            onNewChat = { onAction("newWork", project.id) },
-                            onOpenChat = { chatId -> onAction("chat", chatId) },
-                            onShowMore = { onAction("more", project.id) },
+                            onNewChat = { onAction("newConversation", project, null) },
+                            onOpenChat = { chatId -> onAction("openConversation", project, chatId) },
+                            onShowMore = { onAction("showMore", project, null) },
                         )
                     }
                 }
@@ -393,7 +397,7 @@ private fun WorkspaceProjectSection(
                             .clip(RoundedCornerShape(10.dp))
                             .background(bg)
                             .semantics { selected = chat.current }
-                            .clickable(role = Role.Button) { onOpenChat(chat.id) }
+                            .clickable(enabled = chat.canOpen, role = Role.Button) { onOpenChat(chat.id) }
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
