@@ -2712,7 +2712,7 @@ fn view(
         }
       },
       [
-        if hosted_header {
+        if hosted_header && !file_panel_visible {
           @html.nothing
         } else {
           model.chat_panel_toggle().button(model.locale, dispatch)

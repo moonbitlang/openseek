@@ -20,7 +20,7 @@ pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 
 pub fn owns(Domain) -> Bool
 
-pub fn present(String, String?, Int32) -> Unit
+pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
 
 pub fn presentation_id() -> String?
 

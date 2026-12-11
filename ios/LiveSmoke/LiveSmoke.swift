@@ -64,6 +64,15 @@ final class LiveSmoke: XCTestCase {
         app.webViews.firstMatch.pinch(withScale: 0.5, velocity: -2)
         dismiss.tap()
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        navigation.press(forDuration: 0.8)
+        let showPanel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Show panel", "显示面板"])).firstMatch
+        XCTAssertTrue(showPanel.waitForExistence(timeout: 5))
+        showPanel.tap()
+        let hidePanel = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["Hide panel", "隐藏面板"])).firstMatch
+        XCTAssertTrue(hidePanel.waitForExistence(timeout: 5))
+        hidePanel.tap()
+        XCTAssertTrue(hidePanel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(navigation.isHittable)
     }
 
     @MainActor func testPackagedConsoleEntry() {

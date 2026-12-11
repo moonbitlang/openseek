@@ -3,9 +3,9 @@ import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
 
 test.use({viewport: {width: 393, height: 851}, isMobile: true, hasTouch: true});
 
-async function openChat(page) {
-  const cloud = new CloudHarness(page);
-  const content = Array.from({length: 80}, (_, i) => 'Transcript line ' + i).join('  \n');
+async function openChat(page, cloud = new CloudHarness(page)) {
+  const lines = Array.from({length: 80}, (_, i) => 'Transcript line ' + i);
+  const content = [...lines, '**End of transcript**'].join('  \n');
   cloud.histories.set(sessionA, {generating: false, messages: [
     {kind: 'assistant_message', task_id: 'long', data: {content}, created_at: 1},
   ]});
@@ -35,6 +35,29 @@ function perform(page, domain, action, data) {
       documentId: shell.documentId, requestId: crypto.randomUUID()});
   }, {domain, action, data});
 }
+
+test('a phone can answer a question and tap the editor with a hosted header', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  const control = cloud.controlState(sessionA);
+  const question = {
+    id: 'plan', session: sessionA,
+    questions: [{id: 'scope', title: 'Which scope?', options: ['Just this chat']}],
+  };
+  cloud.controlSnapshots.set(sessionA, {
+    ...control, data: {...control.data, status: 'running', active_task_id: 'asking',
+      questions: {generation: 1, requests: [question]}},
+  });
+  await openChat(page, cloud);
+  const choice = page.getByRole('button', {name: 'Just this chat', exact: true});
+  const editor = page.locator('#task');
+  await choice.tap();
+  await page.locator('.user-question-card').getByRole('button', {name: 'Send', exact: true}).tap();
+  await expect(choice).toBeHidden();
+  const answers = cloud.requests.filter(r => r.path.endsWith('/questions/answer'));
+  expect(answers.map(r => JSON.parse(r.body).answers)).toEqual([{scope: 'Just this chat'}]);
+  await editor.tap();
+  await expect(editor).toBeFocused();
+});
 
 test('removing a covering Web dialog restores Settings and preserves the draft', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = await openChat(page);
@@ -66,22 +89,32 @@ test('removing a covering Web dialog restores Settings and preserves the draft',
   expect(cloud.postCount).toBe(0);
 });
 
-test('only the exposed transcript can jump to the latest message', {tag: '@webkit-layout'}, async ({page}) => {
-  await openChat(page);
-  const transcript = page.locator('#transcript');
-  await expect(transcript.getByText('Transcript line 79', {exact: false}).first()).toBeAttached();
-  await transcript.evaluate(el => { el.scrollTop = 0; });
-  await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
-  const jump = await snapshot(page, 'transcript');
-  const header = await snapshot(page, 'chatHeader');
-  expect(await perform(page, 'chatHeader', 'export', {token: header.token})).toBe(true);
-  const dialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
-  await expect(dialog).toBeVisible();
-  expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
-  await dialog.getByRole('button', {name: /close/i}).first().click();
-  await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({token: expect.not.stringMatching(jump.token)});
-  const restored = await snapshot(page, 'transcript');
-  expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
-  expect(await perform(page, 'transcript', 'jumpToLatest', {token: restored.token})).toBe(true);
-  await expect.poll(() => transcript.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(4);
-});
+for (const [surface, action, dismiss] of [
+  ['export dialog', 'export', page => page.getByRole('dialog', {name: 'Export conversation', exact: true})
+    .getByRole('button', {name: /close/i}).first()],
+  ['full-screen file panel', 'panel', page => page.getByRole('button', {name: 'Hide panel', exact: true})],
+]) {
+  test(`closing the ${surface} restores the transcript jump with a fresh token`, {tag: '@webkit-layout'}, async ({page}) => {
+    await openChat(page);
+    const transcript = page.locator('#transcript');
+    const gap = () => transcript.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await expect(transcript.getByText('End of transcript', {exact: true})).toBeInViewport();
+    await expect.poll(gap).toBeLessThanOrEqual(4);
+    await transcript.evaluate(el => { el.scrollTop = 0; });
+    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
+    const jump = await snapshot(page, 'transcript');
+    const header = await snapshot(page, 'chatHeader');
+    expect(await perform(page, 'chatHeader', action, {token: header.token})).toBe(true);
+    const close = dismiss(page);
+    await expect(close).toBeVisible();
+    await expect.poll(() => snapshot(page, 'transcript')).toBeNull();
+    expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
+    await close.tap();
+    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
+    const restored = await snapshot(page, 'transcript');
+    expect(restored.token).not.toBe(jump.token);
+    expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
+    expect(await perform(page, 'transcript', 'jumpToLatest', {token: restored.token})).toBe(true);
+    await expect.poll(gap).toBeLessThanOrEqual(4);
+  });
+}

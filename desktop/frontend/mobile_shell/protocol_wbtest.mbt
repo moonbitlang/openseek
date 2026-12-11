@@ -78,11 +78,11 @@ test "changing account replaces the controls even on the same conversation surfa
     }
   })
   defer stop()
-  present("none", None, 1)
+  present("none", None, 1, transcript_visible=true)
   let first = presentation_id().unwrap()
-  present("none", None, 1)
+  present("none", None, 1, transcript_visible=false)
   assert_eq(presentation_id(), Some(first))
-  present("none", None, 2)
+  present("none", None, 2, transcript_visible=true)
   let next = presentation_id().unwrap()
   assert_true(first != next)
   assert_eq(current.snapshots[Presentation], {

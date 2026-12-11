@@ -4,6 +4,7 @@ priv struct MobilePresentation {
   kind : String
   page : String?
   account_epoch : Int32
+  transcript_visible : Bool
 }
 
 ///|
@@ -28,7 +29,12 @@ fn Model::mobile_presentation(self : Model) -> MobilePresentation {
   } else {
     ("none", None)
   }
-  { kind, page, account_epoch: self.account_epoch, }
+  {
+    kind,
+    page,
+    account_epoch: self.account_epoch,
+    transcript_visible: self.transcript_is_visible(),
+  }
 }
 
 ///|
@@ -46,15 +52,17 @@ fn Model::mobile_presentation_subscription(self : Model) -> @sub.Sub {
       let mut current = initial
       let mut covered = false
       fn publish() {
-        if covered {
-          @mobile_shell.present("web", None, current.account_epoch)
+        let (kind, page) = if covered {
+          ("web", None)
         } else {
-          @mobile_shell.present(
-            current.kind,
-            current.page,
-            current.account_epoch,
-          )
+          (current.kind, current.page)
         }
+        @mobile_shell.present(
+          kind,
+          page,
+          current.account_epoch,
+          transcript_visible=current.transcript_visible,
+        )
       }
       let stop = @mobile_shell.observe_web_overlay(next => {
         covered = next

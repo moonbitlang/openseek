@@ -4,6 +4,7 @@ priv struct Foreground {
   page : String?
   id : String
   account_epoch : Int32
+  transcript_visible : Bool
 }
 
 ///|
@@ -69,12 +70,13 @@ extern "js" fn cover_composer(covered : Bool) -> Unit =
   #|covered => globalThis.consoleComposerV1?.setCovered?.(covered)
 
 ///|
-fn visible(domain : Domain, kind : String) -> Bool {
+fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
-    Skills => kind == "skills"
-    SettingsNavigation | SettingsDevices | SettingsMCP => kind == "settings"
-    ChatHeader | Transcript | Sidebar | CloudHistory | Workspaces =>
-      kind == "none"
+    Skills => self.kind == "skills"
+    SettingsNavigation | SettingsDevices | SettingsMCP =>
+      self.kind == "settings"
+    Transcript => self.kind == "none" && self.transcript_visible
+    ChatHeader | Sidebar | CloudHistory | Workspaces => self.kind == "none"
     _ => true
   }
 }
@@ -90,37 +92,47 @@ pub fn conversation_exposed() -> Bool {
 pub fn allows(domain : Domain) -> Bool {
   !owns(domain) ||
   !owns(Presentation) ||
-  (
-    foreground.val is Some(layer) &&
-    visible(domain, layer.kind) &&
-    !has_web_overlay()
-  )
+  (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())
 }
 
 ///|
-pub fn present(kind : String, page : String?, account_epoch : Int32) -> Unit {
+pub fn present(
+  kind : String,
+  page : String?,
+  account_epoch : Int32,
+  transcript_visible~ : Bool,
+) -> Unit {
   let previous = foreground.val
-  if previous is Some(layer) &&
-    layer.kind == kind &&
-    layer.page == page &&
-    layer.account_epoch == account_epoch {
-    return
+  let (id, new_presentation) = match previous {
+    Some(layer) if layer.kind == kind &&
+      layer.page == page &&
+      layer.account_epoch == account_epoch => (layer.id, false)
+    _ => (@uuid.mint(), true)
   }
-  let id = @uuid.mint()
-  foreground.val = Some({ kind, page, id, account_epoch, })
-  let snapshot : Map[String, Json] = {
-    "kind": kind,
-    "presentationId": id,
-    "accountScope": account_epoch.to_string(),
+  let layer : Foreground = {
+    kind,
+    page,
+    id,
+    account_epoch,
+    transcript_visible,
   }
-  if page is Some(value) {
-    snapshot["page"] = Json::string(value)
+  foreground.val = Some(layer)
+  if new_presentation {
+    let snapshot : Map[String, Json] = {
+      "kind": kind,
+      "presentationId": id,
+      "accountScope": account_epoch.to_string(),
+    }
+    if page is Some(value) {
+      snapshot["page"] = Json::string(value)
+    }
+    state(Presentation, Json::object(snapshot))
+    cover_composer(kind != "none")
   }
-  state(Presentation, Json::object(snapshot))
-  cover_composer(kind != "none")
   for surface, changed in visibility {
-    let exposed = visible(surface, kind)
-    if exposed || (previous is Some(layer) && visible(surface, layer.kind)) {
+    let exposed = layer.visible(surface)
+    let was_exposed = previous is Some(old) && old.visible(surface)
+    if exposed != was_exposed || (new_presentation && exposed) {
       changed(exposed)
     }
   }
@@ -139,7 +151,7 @@ pub fn bind_controls(
   })
   if on_visibility is Some(changed) {
     visibility[domain] = changed
-    changed(foreground.val is Some(layer) && visible(domain, layer.kind))
+    changed(foreground.val is Some(layer) && layer.visible(domain))
   }
   () => {
     stop()

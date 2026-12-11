@@ -192,6 +192,12 @@ async function run() {
   await transcript.evaluate((el) => {
     el.scrollTop = 0;
   });
+  await tap('Conversation actions');
+  await tap('Show panel');
+  const hidePanel = page.getByRole('button', {name: 'Hide panel', exact: true});
+  await hidePanel.waitFor();
+  assert.equal((await nativeControls('Jump to latest')).length, 0, 'the file panel covers the transcript');
+  await hidePanel.click();
   await tap('Jump to latest');
   await page.waitForFunction(() => {
     const el = document.querySelector('#transcript');
@@ -204,7 +210,7 @@ async function run() {
   assert.equal((await nativeControls('Navigation')).length, 0, 'a modal covers the drawer button');
   adb('shell', 'input', 'keyevent', '4');
   await exportDialog.waitFor({state: 'hidden'});
-  console.log('PASS: native transcript jump and chat menu, modal Back');
+  console.log('PASS: file panel dismissal restores native transcript jump, chat menu and modal Back');
   await panels(cloud);
 
   await page.route('**/v1/me/github/repos?*', (r) =>
