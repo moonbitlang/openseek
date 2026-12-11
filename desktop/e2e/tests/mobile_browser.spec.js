@@ -78,6 +78,7 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     window.openseekAndroidNav = { postMessage(raw) {
       const message = JSON.parse(raw);
       if (message.event === 'update') {
+        window.androidUpdate = message;
         window.androidCatalog = message.data;
         window.androidHeader = message.commands;
       }
@@ -96,6 +97,29 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
   ` });
   return cloud;
 }
+
+test('Android navigation reports opaque light and dark document canvas colors across theme changes', async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.goto(authOrigin + '/cloud');
+  const luminance = rgb => Array.isArray(rgb) && rgb.length === 3
+    ? 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    : null;
+  await expect.poll(() => page.evaluate(() => window.androidUpdate?.theme)).toBe('light');
+  const lightCanvas = await page.evaluate(() => window.androidUpdate?.canvas);
+  expect(luminance(lightCanvas)).toBeGreaterThan(128);
+
+  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'settings'))).toBe(true);
+  await page.locator('#settings-tab-appearance, #settings-tab-general').first().waitFor({ state: 'attached' });
+  const appearanceTab = page.locator('#settings-tab-appearance');
+  if (await appearanceTab.count()) {
+    await appearanceTab.evaluate(el => el.click());
+  }
+  await page.getByRole('button', { name: 'Dark', exact: true }).evaluate(el => el.click());
+  await expect.poll(() => page.evaluate(() => window.androidUpdate?.theme)).toBe('dark');
+  await expect.poll(async () => luminance(await page.evaluate(() => window.androidUpdate?.canvas))).toBeLessThan(128);
+  const darkCanvas = await page.evaluate(() => window.androidUpdate?.canvas);
+  expect(darkCanvas).not.toEqual([0, 0, 0]);
+});
 
 for (const [platform, install, readHistory] of [
   ['iPhone', installIPhoneConsole, () => window.iphone.history],

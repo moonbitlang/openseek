@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -304,14 +305,26 @@ class MainActivity : ComponentActivity() {
             Color(red = rgb[0] / 255f, green = rgb[1] / 255f, blue = rgb[2] / 255f)
         }
 
-        SideEffect {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = !darkTheme
-            controller.isAppearanceLightNavigationBars = !darkTheme
-        }
-
         MoonBitTheme(darkTheme = darkTheme) {
-            val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
+            val themeBg = MaterialTheme.colorScheme.background
+            val backgroundColor = windowBgColor ?: themeBg
+            val overlayCoversStatusBar = welcomeVisible ||
+                loadingCoverVisible ||
+                (workspacesOpen && catalog != null) ||
+                activePanel != null
+            val overlayCoversNavBar = welcomeVisible ||
+                loadingCoverVisible ||
+                (workspacesOpen && catalog != null) ||
+                (activePanel as? ConsolePanel.Settings)?.page?.showsWebContent == false
+            val statusBarBg = if (overlayCoversStatusBar) themeBg else backgroundColor
+            val navBarBg = if (overlayCoversNavBar) themeBg else backgroundColor
+
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = statusBarBg.luminance() > 0.5f
+                controller.isAppearanceLightNavigationBars = navBarBg.luminance() > 0.5f
+            }
+
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = backgroundColor,
