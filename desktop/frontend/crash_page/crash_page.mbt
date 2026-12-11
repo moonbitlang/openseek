@@ -3,7 +3,7 @@
 // the application's stylesheet or reactive runtime has failed.
 
 ///|
-pub fn install() -> Unit {
+pub fn install(on_show? : () -> Unit) -> Unit {
   let document = @dom.document()
   let style = document.create_element("style")
   style.set_attribute("id", "openseek-crash-page-style")
@@ -25,6 +25,9 @@ pub fn install() -> Unit {
     if document.get_body() is Some(body) {
       body.set_attribute("class", "frontend-crashed")
       body.set_inner_html(crash_markup)
+      if on_show is Some(notify) {
+        notify()
+      }
     }
     if document.get_element_by_id("frontend-crash-detail").to_option()
       is Some(element) {

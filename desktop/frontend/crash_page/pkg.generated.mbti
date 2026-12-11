@@ -2,7 +2,7 @@
 package "openseek_desktop/frontend/crash_page"
 
 // Values
-pub fn install() -> Unit
+pub fn install(on_show? : () -> Unit) -> Unit
 
 // Errors
 

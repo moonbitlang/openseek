@@ -36,7 +36,8 @@ fn sidebar_tool_host_gate(
       input.0,
       account_error=input.1.map(failure => failure.text(locale)),
       host_incompatible=true,
-    )
+      mobile_page=false,
+    ).0
   })
 }
 

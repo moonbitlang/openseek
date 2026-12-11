@@ -2,6 +2,8 @@ import SwiftUI
 import WebKit
 
 @MainActor final class ConsoleNavigation: NSObject, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+    private enum PageState: String { case loading, ready, chat, signIn, unavailable }
+
     private struct ChatHeaderMenu: Decodable, Equatable {
         struct Item: Decodable, Equatable {
             let id: String
@@ -69,6 +71,7 @@ import WebKit
         let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
+        scripts.add(self, contentWorld: .page, name: "consolePageV1")
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
@@ -93,6 +96,26 @@ import WebKit
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page) else { return }
+        if message.name == "consolePageV1" {
+            guard let body = message.body as? [String: Any], let raw = body["state"] as? String,
+                  let state = PageState(rawValue: raw), let href = body["href"] as? String,
+                  let rendered = URL(string: href), Console.isPage(rendered),
+                  rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
+            switch state {
+            case .loading:
+                guard let inline = body["inline"] as? Bool else { return }
+                if welcome != nil { showWelcome(false) }
+                parent?.showLoading(for: page, inline: inline)
+            case .ready, .chat, .signIn, .unavailable:
+                let reason = body["reason"] as? String
+                guard state != .unavailable || reason != nil else { return }
+                if state == .signIn { parent?.retireAccountIfSignedOut() }
+                if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
+                updateTransparency()
+                parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? reason : nil, chat: state == .chat)
+            }
+            return
+        }
         if message.name == "consoleTranscriptV1" {
             if message.body is NSNull { hostedGlass?.jumpAction = nil }
             else if let data = message.body as? [String: Any],
@@ -206,22 +229,6 @@ import WebKit
             } else if event == "focus", let token = body["token"] as? String {
                 parent?.composer.revealEnd(token: token)
             }
-            return
-        }
-        if event == "ready" || event == "loading" {
-            guard let href = body["href"] as? String, let rendered = URL(string: href),
-                  Console.isPage(rendered), rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
-            if event == "ready" {
-                updateTransparency()
-                parent?.consoleDidRenderPage(page, unavailable: body["unavailable"] as? String, chat: body["chat"] as? Bool == true)
-            } else {
-                parent?.showLoading(for: page, inline: body["inline"] as? Bool == true)
-            }
-            return
-        }
-        if event == "login", let visible = body["visible"] as? Bool {
-            if visible { parent?.retireAccountIfSignedOut() }
-            showWelcome(visible)
             return
         }
         if event == "transferBackdrop" {

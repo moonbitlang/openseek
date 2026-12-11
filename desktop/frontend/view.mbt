@@ -2048,9 +2048,10 @@ fn console_gate_view(
   console : ConsoleState,
   account_error~ : String?,
   host_incompatible~ : Bool = false,
-) -> @html.Html {
+  mobile_page~ : Bool,
+) -> (@html.Html, ConsolePage) {
   let card : Array[@html.Html] = []
-  let mut checking = false
+  let mut page = ConsolePage::Ready
   let error = if console.access_error is Some(_) {
     console.access_error.map(failure => failure.text(locale))
   } else {
@@ -2064,7 +2065,9 @@ fn console_gate_view(
   } else if console.page_device is Some(id) {
     match console.auth {
       AuthChecking => {
-        checking = error is None
+        if error is None {
+          page = Checking
+        }
         card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
         if error is Some(_) {
           card.push(
@@ -2077,6 +2080,7 @@ fn console_gate_view(
         }
       }
       AuthSignedOut => {
+        page = SignIn
         card.push(@html.h2(shell_text(locale, SignInLabel)))
         card.push(@html.p(shell_text(locale, BrowserAccess)))
         card.push(
@@ -2092,7 +2096,9 @@ fn console_gate_view(
       AuthSignedIn(..) =>
         match console.roster_sync {
           RosterLoading | RosterRefreshing => {
-            checking = error is None
+            if error is None {
+              page = Checking
+            }
             card.push(@html.p(shell_text(locale, CheckingDevice)))
           }
           RosterFailed(message) => {
@@ -2112,7 +2118,9 @@ fn console_gate_view(
               .find_first(meta => meta.id == id)
             if selected is Some(meta) {
               if meta.online {
-                checking = error is None
+                if error is None {
+                  page = Checking
+                }
                 card.push(
                   @html.h2(
                     dynamic_text(locale, DConnecting(meta.name.to_string())),
@@ -2157,13 +2165,23 @@ fn console_gate_view(
         },
       ),
     )
+    if mobile_page && console.page_device is Some(_) {
+      card.push(
+        @html.a(
+          class="portal-button-link",
+          href="/cloud",
+          escape=true,
+          shell_text(locale, BackToCloudChats),
+        ),
+      )
+    }
     if error is Some(message) {
       card.push(@html.p(message))
     }
   }
-  @html.section(
+  let portal = @html.section(
     class="portal",
-    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
     [
       @html.div(class="portal-inner", [
         @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
@@ -2171,6 +2189,7 @@ fn console_gate_view(
       ]),
     ],
   )
+  (portal, page)
 }
 
 ///|
@@ -2310,6 +2329,8 @@ fn view(
   legacy_workspace_dom~ : Bool = false,
   native_sidebar_toggle~ : Bool = false,
   native_chat_header~ : Bool = false,
+  native_page? : NativePageLifecycle,
+  native_editor~ : Bool = false,
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
   // Until the relay session and its device exist, the console frame —
@@ -2360,22 +2381,22 @@ fn view(
   for action in model.chat_header_actions(column) {
     header.push(action.button(model.locale, dispatch))
   }
-  let content = if host_gated {
-    [
-      console_gate_view(
-        locale=model.locale,
-        dispatch,
-        model.console,
-        account_error=model.account_controls.error.map(failure => {
-          failure.text(model.locale)
-        }),
-        host_incompatible=model.host_incompatible(),
-      ),
-    ]
+  let (content, page) = if host_gated {
+    let (gate, page) = console_gate_view(
+      locale=model.locale,
+      dispatch,
+      model.console,
+      account_error=model.account_controls.error.map(failure => {
+        failure.text(model.locale)
+      }),
+      host_incompatible=model.host_incompatible(),
+      mobile_page=native_page is Some(_),
+    )
+    ([gate], page)
   } else {
     match column {
-      CloudTranscript(..) =>
-        [
+      CloudTranscript(..) => {
+        let content = [
           transcript_html,
           if model.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
             model.cloud.conversations.get(session) is Some(conversation) &&
@@ -2444,20 +2465,28 @@ fn view(
             @html.nothing
           },
         ]
-      CloudHome => [cloud_home_view(dispatch, model)]
+        (content, Chat)
+      }
+      CloudHome => {
+        let (home, page) = cloud_home_view(dispatch, model)
+        ([home], page)
+      }
       LoadFailed(message~, retry~) =>
-        [
-          conversation_load_failed_view(
-            locale=model.locale,
-            dispatch,
-            message,
-            retry~,
-          ),
-        ]
-      Loading => [conversation_loading_view(locale=model.locale)]
-      Onboarding => [onboarding_view(dispatch, model)]
-      Transcript(conversation=conv, ..) =>
-        [
+        (
+          [
+            conversation_load_failed_view(
+              locale=model.locale,
+              dispatch,
+              message,
+              retry~,
+            ),
+          ],
+          ChatError,
+        )
+      Loading => ([conversation_loading_view(locale=model.locale)], Loading)
+      Onboarding => ([onboarding_view(dispatch, model)], Ready)
+      Transcript(conversation=conv, ..) => {
+        let content = [
           transcript_html,
           if model.device_state(conv.device) is Some(device) &&
             !conv.is_archived_read_only() {
@@ -2504,24 +2533,9 @@ fn view(
             @html.nothing
           },
         ]
+        (content, Chat)
+      }
     }
-  }
-  // An incompatible host can drive no page. Show why wherever the page is,
-  // not only in a conversation header; Cloud pages do not need the host.
-  let content = if host_gated && model.host_incompatible() {
-    [
-      console_gate_view(
-        locale=model.locale,
-        dispatch,
-        model.console,
-        account_error=model.account_controls.error.map(failure => {
-          failure.text(model.locale)
-        }),
-        host_incompatible=true,
-      ),
-    ]
-  } else {
-    content
   }
   // The app is `sidebar | content`; `content` itself splits into the
   // conversation (left) and the editor (right) as two independent parts, so
@@ -2543,12 +2557,22 @@ fn view(
       content_class += " terminal-maximized"
     }
   }
-  let content = if (!host_gated || model.navigation.phase is Invalid) &&
-    navigation_notice(dispatch, model) is Some(notice) {
-    [notice]
+  let (content, page) = if (!host_gated || model.navigation.phase is Invalid) &&
+    navigation_notice(dispatch, model) is Some((notice, page)) {
+    ([notice], page)
   } else {
-    content
+    (content, page)
   }
+  let (compact_chat, page_layout) = native_page.map_or((false, None), lifecycle => {
+    lifecycle.present(
+      page,
+      sidebar=native_sidebar_toggle,
+      compact=native_chat_header && native_sidebar_toggle && !file_panel_visible,
+      editor=native_editor &&
+        page is Chat &&
+        model.native_editor_presentation() is Editing(..),
+    )
+  })
   let page_content = [@html.div(class="topbar", header), ..content]
   let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
@@ -2594,7 +2618,14 @@ fn view(
     @html.div(
       class=content_class,
       attrs?=if native_chat_header {
-        Some(@html.Attrs::build().data_set("native-chat-header", ""))
+        let attrs = @html.Attrs::build().data_set("native-chat-header", "")
+        Some(
+          if compact_chat {
+            attrs.data_set("native-chat-layout", "")
+          } else {
+            attrs
+          },
+        )
       } else {
         None
       },
@@ -2711,7 +2742,13 @@ fn view(
       ),
     )
   }
-  @html.div(class=app_shell_class(model.sidebar_open()), children)
+  @html.div(
+    class=app_shell_class(model.sidebar_open()),
+    attrs?=page_layout.map(layout => {
+      @html.Attrs::build().data_set("native-page", layout)
+    }),
+    children,
+  )
 }
 
 ///|
@@ -3005,7 +3042,10 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
 }
 
 ///|
-fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
+fn cloud_home_view(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@html.Html, ConsolePage) {
   let locale = model.locale
   let children : Array[@html.Html] = [
     @html.div(class="empty-badge", [@icons.icon(@icons.icon_logo)]),
@@ -3014,7 +3054,7 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       @sidebar_messages.text(locale, CloudSignInHint),
     ),
   ]
-  if model.account_controls.error is Some(failure) {
+  let page = if model.account_controls.error is Some(failure) {
     children.push(@html.p(class="empty-detail", failure.text(locale)))
     children.push(
       @rui.button(
@@ -3023,10 +3063,12 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         shell_text(locale, TryAgain),
       ),
     )
+    ConsolePage::Ready
   } else if !model.account_checked {
     children.push(
       @html.p(class="empty-detail", shell_text(locale, CheckingSignIn)),
     )
+    Checking
   } else {
     children.push(
       @rui.button(
@@ -3036,6 +3078,7 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         shell_text(locale, SignInLabel),
       ),
     )
+    SignIn
   }
   // A first visit lands here with the phone sidebar closed, before any
   // account exists, so the downloads are listed beside sign-in too.
@@ -3050,12 +3093,12 @@ fn cloud_home_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       ),
     )
   }
-  let checking = !model.account_checked && model.account_controls.error is None
-  @html.section(
+  let home = @html.section(
     class="cloud-home management-page",
-    attrs=@html.Attrs::build().aria_busy(checking.to_string()),
+    attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
     [@html.div(class="empty", children)],
   )
+  (home, page)
 }
 
 ///|

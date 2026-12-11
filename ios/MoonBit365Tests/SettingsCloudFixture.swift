@@ -4,7 +4,7 @@ import XCTest
 
 /// The packaged console runs its own settings components against disposable Cloud records.
 enum SettingsCloudFixture {
-    @MainActor static func install(in controller: ConsoleController) throws -> WKWebView {
+    @MainActor static func install(in controller: ConsoleController, deviceOnline: Bool = true) throws -> WKWebView {
         let account = WKUserScript(source: """
             localStorage.setItem('seekmoon.account.v1', JSON.stringify({
                 token: 'ts_settings_fixture', user: {user_id: '123', login: 'Lin', avatar_url: ''}
@@ -13,11 +13,12 @@ enum SettingsCloudFixture {
         controller.accountWeb.configuration.userContentController.addUserScript(account)
         controller.loadViewIfNeeded()
         let web = try XCTUnwrap(controller.composer.web)
-        web.configuration.userContentController.addUserScript(script)
+        web.configuration.userContentController.addUserScript(network(deviceOnline: deviceOnline))
         return web
     }
 
-    private static let script = WKUserScript(source: """
+    static func network(deviceOnline: Bool = true) -> WKUserScript {
+        WKUserScript(source: """
         localStorage.setItem('openseek.language', 'en');
         const sessions = ['SwiftUI 设置页', '周会记录', '周会记录'].map((title, i) => ({
             id: '00000000-0000-4000-8000-00000000000' + i, title, updated_at: 1000 - i,
@@ -27,13 +28,18 @@ enum SettingsCloudFixture {
         const helper = {...server, id:'files', name:'文件索引', skill:'files', auth:'helper'};
         let pending = false;
         let allowContentImprovement = false;
+        let signedIn = true;
         window.WebSocket = class extends EventTarget { close() {} };
         window.fetch = async (input, options = {}) => {
             const request = new Request(input, options);
             const path = new URL(request.url).pathname;
-            if (path === '/v2/auth/me') return Response.json({user_id:'123', login:'Lin', avatar_url:''});
+            if (path === '/v2/auth/me') return signedIn ? Response.json({user_id:'123', login:'Lin', avatar_url:''}) : new Response(null, {status:401});
+            if (path === '/v2/auth/logout') {
+                signedIn = false;
+                return new Response(null, {status:204});
+            }
             if (path === '/v2/devices') return Response.json({devices:[
-                {id:'settings-mac', name:'Office Mac', hostname:'office.local', online:true}
+                {id:'settings-mac', name:'Office Mac', hostname:'office.local', online:\(deviceOnline)}
             ]});
             if (path === '/v1/me/preferences') {
                 if (request.method === 'PATCH') allowContentImprovement = (await request.json()).allow_content_improvement;
@@ -66,4 +72,5 @@ enum SettingsCloudFixture {
         };
         window.open = () => null;
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
 }
