@@ -197,21 +197,23 @@ internal sealed interface ConsoleBridgeEvent {
     data class OpenDrawer(val catalog: ConsoleCatalog?) : ConsoleBridgeEvent
     data class Panel(val panel: ConsolePanel?) : ConsoleBridgeEvent
     data class RefreshDone(val token: String) : ConsoleBridgeEvent
+    data class ShellConnected(val domains: Set<String>) : ConsoleBridgeEvent
+    data class ShellState(val domain: String, val data: JSONObject?) : ConsoleBridgeEvent
+    data class ShellEvent(val domain: String, val data: JSONObject) : ConsoleBridgeEvent
 }
 
 internal object ConsoleBridgeParser {
     fun parseCloudHistory(raw: String): ConsoleBridgeEvent.CloudHistory? = runCatching {
-        val rows = JSONArray(raw)
-        ConsoleBridgeEvent.CloudHistory(List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            val id = row.getJSONObject("id")
-            RecentChat(
-                RecentChatId.Cloud(id.get("account") as String, id.get("session") as String),
-                row.get("title") as String,
-                row.get("current") as Boolean,
-            )
-        })
+        ConsoleBridgeEvent.CloudHistory(cloudChats(JSONArray(raw)))
     }.getOrNull()
+
+    fun cloudChats(rows: JSONArray): List<RecentChat> = List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val id = row.getJSONObject("id")
+        val account = (id.get("account") as String).also { require(it.isNotEmpty()) }
+        val session = (id.get("session") as String).also { require(it.isNotEmpty()) }
+        RecentChat(RecentChatId.Cloud(account, session), row.get("title") as String, row.get("current") as Boolean)
+    }
 
     fun parse(raw: String): ConsoleBridgeEvent? = runCatching {
         val obj = JSONObject(raw)

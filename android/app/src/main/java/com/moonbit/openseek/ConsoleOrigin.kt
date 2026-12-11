@@ -30,6 +30,8 @@ internal object ConsoleOrigin {
         contains(raw) && servesDocument(uri.path)
     }.getOrDefault(false)
 
+    fun isShellDocument(raw: String?): Boolean = raw == ENTRY_URL || isPage(raw)
+
     /** Returns an origin-relative path without query or fragment if [raw] is a restorable console page. */
     fun restorableUrl(raw: String?): String? = runCatching {
         val uri = URI(requireNotNull(raw))
