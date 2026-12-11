@@ -49,7 +49,7 @@ pub fn parse(path : String) -> Result[Location, RouteError] {
   guard !path.any(ch => ch == '\\' || ch == '?' || ch == '#' || ch.is_control()) else {
     return Err(InvalidRoute)
   }
-  if path == "/cloud" {
+  if path == "/cloud" || path == "/cloud/" {
     return Ok({ device: None, target: Cloud, })
   }
   if path.has_prefix("/cloud/") {
