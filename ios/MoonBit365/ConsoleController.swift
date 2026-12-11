@@ -63,7 +63,7 @@ import WebKit
         }
         accountWeb = WKWebView(frame: .zero, configuration: storage)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
-        config.applicationNameForUserAgent = "SeekMoonIOS/\(version)"
+        config.applicationNameForUserAgent = "SeekMoonIOS/\(version) SeekMoonMobileShell/2"
         web = WKWebView(frame: .zero, configuration: config)
         super.init(nibName: nil, bundle: nil)
     }

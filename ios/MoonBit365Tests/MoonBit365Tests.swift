@@ -71,6 +71,110 @@ let sidebarFixtureHTML = """
             file: file, line: line)
     }
 
+    func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
+        let fixture = try String(contentsOf: url, encoding: .utf8)
+        let controller = testConsole()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForWelcome(controller)
+        let web = try XCTUnwrap(controller.composer.web)
+        let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        let html = """
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <button id="native-sidebar-toggle">Open</button>
+            <script>
+            const f = \(fixture);
+            const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage(m);
+            const catalog = account => webkit.messageHandlers.consoleSidebarV1.postMessage({event:'state',data:{
+                account,identity:{login:account},tools:[],canCreate:true,canImport:true,canRetry:false}});
+            window.opened = [];
+            window.consoleMobileShellV2 = {documentId: f.hello.documentId, dispatch(command) {
+                if (command.type !== 'command' || command.version !== 2 || command.documentId !== this.documentId ||
+                    command.domain !== f.open.domain || command.action !== f.open.action ||
+                    command.data.account !== f.open.data.account || !command.requestId) return false;
+                post({...f.accepted,requestId:command.requestId});
+                opened.push(command.data.session);
+                post({...f.completed,requestId:command.requestId});
+                return true;
+            }};
+            addEventListener('load', () => {
+                post(f.hello);
+                post(f.page);
+                post(f.history);
+                catalog(f.account.data.id);
+                post(f.account);
+                post({...f.page,data:{href:location.href,state:'chat'}});
+            });
+            </script>
+            """
+        controller.loadLocalHTML(html, at: Console.home)
+        func until(_ check: @escaping () -> Bool, line: UInt = #line) async throws {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in check() }, object: nil)
+            let outcome = await XCTWaiter.fulfillment(of: [expectation], timeout: 10)
+            XCTAssertEqual(outcome, .completed, line: line)
+            if outcome != .completed { throw CocoaError(.coderValueNotFound) }
+        }
+        func openDrawer() throws -> (SidebarDrawer, NavigationModel) {
+            menu.sendActions(for: .primaryActionTriggered)
+            let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+            let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+            return (drawer, host.rootView.model)
+        }
+        try await until { !menu.isHidden && cover.isHidden }
+        var ids: [String] = []
+        for index in [1, 0] {
+            let (drawer, model) = try openDrawer()
+            XCTAssertEqual(model.cloudChats.map(\.title), ["Review", "Review"])
+            let id = try XCTUnwrap(model.cloudChats.indices.contains(index) ? model.cloudChats[index].id : nil)
+            ids.append(id.session)
+            model.openCloudChat(id)
+            try await until { drawer.parent == nil }
+        }
+        let opened = try await web.evaluateJavaScript("opened")
+        XCTAssertEqual(opened as? [String], ids)
+        XCTAssertNotEqual(ids.first, ids.last)
+        let (drawerA, modelA) = try openDrawer()
+        let oldChat = try XCTUnwrap(modelA.cloudChats.first)
+        _ = try await web.evaluateJavaScript("""
+            catalog('account-b');
+            post({...f.account,data:{id:'account-b'}});
+            post(f.history);
+            webkit.messageHandlers.consoleCloudHistoryV1.postMessage(f.history.data.chats);
+            true;
+            """)
+        try await until { drawerA.parent == nil }
+        let (drawerB, modelB) = try openDrawer()
+        XCTAssertEqual(modelB.catalog.account, "account-b")
+        XCTAssertTrue(modelB.cloudChats.isEmpty)
+        modelA.openCloudChat(oldChat.id)
+        _ = try await web.evaluateJavaScript("post(f.crashed); post(f.account); post(f.history); catalog('account-a'); true")
+        try await until { drawerB.parent == nil && menu.isHidden }
+        let afterCrash = try await web.evaluateJavaScript("opened")
+        XCTAssertEqual(afterCrash as? [String], ids)
+
+        // A late hello can have exactly the same URL after reloading.
+        controller.loadLocalHTML("""
+            <script>
+            window.consoleMobileShellV2 = {documentId:'replacement'};
+            const f = \(fixture);
+            const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage(m);
+            addEventListener('load', () => {
+                post(f.hello); post({...f.page,data:{state:'signIn',href:location.href}});
+                post({...f.hello,documentId:'replacement'});
+                post({...f.page,documentId:'replacement',data:{state:'ready',href:location.href}});
+            });
+            </script>
+            """, at: Console.home)
+        try await until { !web.isLoading && cover.isHidden }
+        XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+        XCTAssertTrue(menu.isHidden)
+    }
+
     func testSignedOutStartupUsesLocalWelcomeAndCoversAnEmptyConsoleUntilItRenders() async throws {
         let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
