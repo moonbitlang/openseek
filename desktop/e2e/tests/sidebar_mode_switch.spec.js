@@ -11,7 +11,7 @@ test('the Chat/Work switch moves the main column and records history', async ({ 
   await task.fill('Cloud draft');
 
   await sidebarMode(page, 'Desktop').click();
-  await expect(page).toHaveURL(/\/device\/device-a\/chat\/new$/);
+  await expect(page).toHaveURL(/\/device\/device-a\/chat\/draft\/%2Fworkspace$/);
   const local = page.getByRole('button', { name: 'Rabbita browser fixture', exact: true });
   await local.click();
   await expect(page.locator('#transcript').getByText('Browser result', { exact: true })).toBeVisible();

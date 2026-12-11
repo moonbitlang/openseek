@@ -9,16 +9,7 @@ fn reconcile_navigation(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let mut next = {
-    ..model,
-    conversations: model.conversations.map(conv => {
-      if !conv.draft_addressed && !conv.draft_empty() {
-        { ..conv, draft_addressed: true, }
-      } else {
-        conv
-      }
-    }),
-  }
+  let mut next = model
   // Browser URLs are account-neutral. A changed login re-resolves the URL;
   // desktop history retains its account-bound identity.
   if !next.is_desktop &&
@@ -76,7 +67,7 @@ fn reconcile_navigation(
       next = updated
     }
   }
-  for (old, promoted) in observation.durable {
+  if observation.durable is Some((old, promoted)) {
     let (command, updated) = promote_navigation(next, old, promoted)
     commands.push(command)
     next = updated
@@ -87,7 +78,7 @@ fn reconcile_navigation(
   if next.navigation.phase is Active &&
     next.navigation.location is Some(location) {
     match location.target {
-      Session(id) | ChatDraft(id) =>
+      Session(id) =>
         if next.find_conversation(next.focused, id) is None &&
           next.host_selection().map(selection => selection.session) != Some(id) {
           next = { ..next, navigation: { ..next.navigation, phase: Waiting, }, }

@@ -41,7 +41,10 @@ test "the mode switch moves the column between Cloud home and Work new chat" {
   let (_, back) = update(test_dispatch(), SidebarModeSelected(WorkMode), chat)
   assert_true(back.sidebar_mode is WorkMode)
   assert_false(back.cloud_selected())
-  assert_true(back.navigation.location is Some({ target: ChatNew, .. }))
+  assert_true(
+    back.navigation.location is Some({ target: ChatDraft(path), .. }) &&
+    path == @interop.ChannelId::Local.test_project().path,
+  )
   assert_true(back.chat_navigation_generation > chat.chat_navigation_generation)
   // Leaving the Work conversation kept its draft and run intact in state.
   let saved = back.find_conversation(Local, "desktop-test").unwrap()

@@ -1827,9 +1827,30 @@ fn update_msg(
     ArtifactFollowupDismissed =>
       (@cmd.none, { ..model, artifact_followup: None, })
     // Delivered to the component by boot, alongside the other component inputs.
-    ComposerReply(_)
-    | ComposerCommandResult(_)
-    | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
+    ComposerCommandResult(result) =>
+      match result {
+        @composer.FeedbackSettled(identity, request, outcome) =>
+          match identity.owner {
+            Host(key) =>
+              match model.find_conversation(key.channel, key.session) {
+                Some(conv) if conv.pending_feedback == Some(request) =>
+                  (
+                    @cmd.none,
+                    model.replace_conversation({
+                      ..conv,
+                      pending_feedback: None,
+                      composer_draft_present: conv.composer_draft_present ||
+                      outcome is Err(_),
+                    }),
+                  )
+                _ => (@cmd.none, model)
+              }
+            Cloud(..) => (@cmd.none, model)
+          }
+        _ => (@cmd.none, model)
+      }
+    ComposerReply(_) | TranscriptArtifactContextRequested(_, ..) =>
+      (@cmd.none, model)
     SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
       finish_semantic_materialization(
         dispatch, model, owner, submission_id, artifact,
@@ -2556,7 +2577,17 @@ fn update_msg(
       if model.mode_switch_moves_column(sidebar_mode) {
         let location : @routes.Location = match sidebar_mode {
           ChatMode => { device: None, target: Cloud, }
-          WorkMode => { device: model.console.page_device, target: ChatNew, }
+          WorkMode =>
+            {
+              device: model.console.page_device,
+              target: match
+                model
+                .focused_device()
+                .bind(dev => dev.registered_draft_project()) {
+                Some(project) => ChatDraft(project.path)
+                None => ChatNew
+              },
+            }
         }
         let next = if sidebar_mode is WorkMode {
           { ..model, selected_conversation: None, }
@@ -2928,40 +2959,55 @@ fn update_msg(
         model,
       )
     }
-    NewChat => {
-      if model.at_blank_new_page() {
-        return (@cmd.none, model)
+    NewChat =>
+      match model.focused_device().bind(dev => dev.registered_draft_project()) {
+        Some(project) =>
+          update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
+        None => (@cmd.none, model)
       }
-      let model = model.request_new_navigation()
-      // A fresh conversation can start at any time: the current one keeps
-      // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses.
-      let model = { ..model, selected_conversation: None, }
-      (
-        rotate_session(dispatch, model.focused, model.navigation.revision),
-        { ..model, loading_conversation: None, },
-      )
-    }
     NewChatIn(channel, workspace) => {
-      let blank = model.at_blank_new_page()
-      let current_project = model
-        .active_conversation()
-        .map(conv => conv.project())
-      if blank && model.focused == channel && current_project == workspace {
+      // A workspace owns at most one draft. Re-entering its compose action
+      // reuses that workspace's existing draft until a turn begins; only when
+      // none exists does it rotate a fresh session id.
+      guard model.device_state(channel) is Some(dev) else {
         return (@cmd.none, model)
+      }
+      let target = match workspace {
+        Some(project) => Some(project)
+        None => dev.registered_draft_project()
+      }
+      guard target is Some(project) else { return (@cmd.none, model) }
+      if model.workspace_draft(channel, project) is Some(draft) {
+        let already_active = model.screen is Chat &&
+          !model.cloud_selected() &&
+          model.focused == channel &&
+          model.active_session == draft.session_id &&
+          model.loading_conversation is None &&
+          model.conversation_load_failure is None &&
+          model.conversation_selection().map(selection => selection.session) ==
+          Some(draft.session_id) &&
+          model.navigation.phase is Active
+        if already_active {
+          return (@cmd.none, model)
+        }
+        let (focus_cmd, model) = focus_channel(dispatch, model, channel)
+        let activated = model
+          .activate(channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          focus_cmd,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+          },
+        )
       }
       let model = model.request_new_navigation()
-      // A workspace section's own "new chat": the fresh conversation lands in
-      // that project, and the workspace stays active for the next one. The
-      // sidebar components reveal the active row themselves, so no disclosure
-      // state needs unfolding here. The explicit channel lets this handler
-      // move device selection before creating the chat.
-      guard model.device_state(channel) is Some(_) else {
-        return (@cmd.none, model)
-      }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(workspace),
+        ..model.with_active_project(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }
@@ -3098,6 +3144,25 @@ fn update_msg(
         model.device_state(owner.channel) is Some(dev) &&
         dev.target_project() is Some(project) else {
         return (@cmd.none, model)
+      }
+      // Each workspace holds at most one draft: if a startup or racing rotation
+      // arrives while this workspace already has a non-empty draft, activate
+      // that draft instead of creating a second one alongside it.
+      if model.workspace_draft(owner.channel, project) is Some(draft) &&
+        draft.session_id != owner.session &&
+        !draft.draft_empty() {
+        let activated = model
+          .activate(owner.channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          @cmd.none,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+          },
+        )
       }
       let existing = model.find_conversation(owner.channel, owner.session)
       let activated = model

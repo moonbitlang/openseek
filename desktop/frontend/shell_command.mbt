@@ -43,6 +43,7 @@ fn submit_shell_command(
     mentions: [],
     composer_draft_present: false,
     shell_commands: [..conv.shell_commands, { id, command, }],
+    shell_started: true,
   })
   match conv.goal_creates_worktree() {
     Some(workspace) =>

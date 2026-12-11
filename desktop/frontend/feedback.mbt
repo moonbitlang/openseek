@@ -34,11 +34,8 @@ fn Model::submit_feedback(
       "locale": Json(self.locale.tag()),
     },
   }
-  if @interop.js_prop(
-      @js.Value::cast_from(@dom.window().navigator()),
-      "userAgent",
-    )
-    is Some(value) &&
+  if @interop.js_prop(@js.globalThis, "navigator") is Some(navigator) &&
+    @interop.js_prop(navigator, "userAgent") is Some(value) &&
     (@js.Cast::into(value) : String?) is Some(agent) {
     metadata.environment["user_agent"] = Json(agent)
   }
@@ -109,7 +106,16 @@ fn Model::submit_feedback(
       }
     },
   )
-  (command, self)
+  let next = match identity.owner {
+    Host(_) =>
+      match self.conversation_for_composer_action(identity) {
+        Some(conv) =>
+          self.replace_conversation({ ..conv, pending_feedback: Some(request), })
+        None => self
+      }
+    Cloud(..) => self
+  }
+  (command, next)
 }
 
 ///|

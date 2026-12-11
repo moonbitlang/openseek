@@ -1,6 +1,7 @@
 ///|
-/// Addressable surfaces. Draft identities belong to this running client;
-/// durable identities can be resolved after refresh. No content lives here.
+/// Addressable surfaces. `ChatDraft` names a workspace path on its device, so
+/// each workspace holds one reloadable draft route; `CloudDraft` remains
+/// page-local. No content lives here.
 #derive(Eq)
 pub(all) enum Target {
   Chat

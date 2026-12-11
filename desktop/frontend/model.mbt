@@ -719,10 +719,8 @@ priv struct Conversation {
   images : Array[@composer.Image]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
-  // outside the root Model. It keeps a fresh conversation reachable when the
-  // user switches away without putting every keystroke through root update.
-  // Once exposed in a draft URL, clearing its content keeps its identity.
-  draft_addressed : Bool
+  // outside the root Model. It lets each workspace retain its single unsent
+  // draft across navigation without putting every keystroke through root update.
   composer_draft_present : Bool
   // Where this conversation's run stands; see `RunPhase`. Replaces the old
   // `running`/`active_run_id`/`status` trio, whose redundant encodings could
@@ -829,6 +827,15 @@ priv struct Conversation {
   // running in a terminal tab, oldest first. A command leaves the list when
   // its tab reports; its output is then sent as a message.
   shell_commands : Array[ShellCommand]
+  // Whether this conversation has ever submitted a `!` command. Keeping this
+  // monotonic guarantees a failed start or held command output on another
+  // device stays reachable as its own conversation instead of collapsing back
+  // behind a newer workspace draft.
+  shell_started : Bool
+  // Active `/feedback` request id submitted from this conversation's composer,
+  // retained until `FeedbackSettled` so an otherwise empty draft is not pruned
+  // before a failed feedback submission can restore its retry command.
+  pending_feedback : String?
 }
 
 ///|
@@ -2746,7 +2753,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    draft_addressed: false,
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -2772,6 +2778,8 @@ fn empty_conversation(
     prediction: None,
     sync: Synced,
     shell_commands: [],
+    shell_started: false,
+    pending_feedback: None,
   }
 }
 
@@ -3205,6 +3213,22 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
     Some(project) => Some(project)
     None => self.workspaces.get(0).map(ws => ws.uri)
   }
+}
+
+///|
+/// The registered, non-chat project a workspace draft route may target:
+/// `active_project` only when it is still registered, otherwise the first
+/// registered work project.
+fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
+  if self.active_project is Some(project) &&
+    self.has_workspace(project) &&
+    !self.is_chat_workspace(project) {
+    return Some(project)
+  }
+  self.workspaces
+  .iter()
+  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .map(ws => ws.uri)
 }
 
 ///|
@@ -4262,6 +4286,26 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
 }
 
 ///|
+/// The single unsent draft conversation for `workspace` on `channel`, if one
+/// exists. Each workspace owns at most one draft; returning to that workspace's
+/// compose entry or draft route reuses it until its first turn begins.
+fn Model::workspace_draft(
+  self : Model,
+  channel : @interop.ChannelId,
+  workspace : @common.Uri,
+) -> Conversation? {
+  self.conversations
+  .rev_iter()
+  .find_first(conv => {
+    conv.device == channel &&
+    conv.project() == workspace &&
+    conv.sync is Synced &&
+    self.loading_conversation != Some({ channel, session: conv.session_id, }) &&
+    self.conversation_is_new_chat(conv)
+  })
+}
+
+///|
 /// Replace (or add) the entry sharing `conv`'s session id, copy-on-write —
 /// prior model snapshots keep their own conversations array. A turn that
 /// starts in the conversation on screen, from this client or another, locks
@@ -4493,14 +4537,12 @@ fn Model::activate(
 /// The goal halves count because `/goal` moves the user's text out of `task`:
 /// without them a fresh conversation looks abandoned while holding the only
 /// copy of a goal, and activating a neighbour would prune it away.
-/// Whether this conversation is worth keeping once focus moves elsewhere:
-/// it has begun, or it still holds writing that was never sent.
-///
-/// Retention and the sidebar row ask this same question, and have to. Keeping
-/// one the list cannot reach does not save the draft, it strands it — the
-/// conversation lives on in memory with no way back to it.
+/// Whether this conversation is worth keeping in memory once focus moves
+/// elsewhere: it has begun, or it still holds unsent draft content for its
+/// workspace. Empty drafts are dropped on leave and recreated when that
+/// workspace's draft is revisited.
 fn Conversation::worth_keeping(self : Conversation) -> Bool {
-  self.has_begun() || self.draft_addressed || !self.draft_empty()
+  self.has_begun() || !self.draft_empty()
 }
 
 ///|
@@ -4532,6 +4574,7 @@ fn Conversation::draft_empty(self : Conversation) -> Bool {
   self.images.is_empty() &&
   !self.composer_draft_present &&
   self.pending_semantic_submission is None &&
+  self.pending_feedback is None &&
   !(self.controls.edit is Some(edit) && !edit.draft.is_blank()) &&
   self.controls.pending is None &&
   self.shell_commands.is_empty()
@@ -4575,11 +4618,14 @@ fn Conversation::durable_frontier(self : Conversation) -> Int32 {
 
 ///|
 fn Conversation::has_begun(self : Conversation) -> Bool {
-  self.is_running() ||
+  !(self.run is NoRun(ended=None)) ||
   !self.messages.is_empty() ||
   !self.pending_steers.is_empty() ||
-  // A `!` command in flight is about to become transcript.
-  !self.shell_commands.is_empty()
+  self.worktree_name() is Some(_) ||
+  // A `!` command submitted from this conversation claims its session
+  // identity even if start fails or its output waits in the composer.
+  !self.shell_commands.is_empty() ||
+  self.shell_started
 }
 
 ///|

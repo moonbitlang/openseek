@@ -110,7 +110,9 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
 /// Browser platform label used to select Cmd on Apple systems and Ctrl
 /// elsewhere, leaving Ctrl chords available to terminal programs on Apple.
 fn app_shortcut_browser_platform() -> String {
-  let navigator = @js.Value::cast_from(@dom.window().navigator())
+  guard @interop.js_prop(@js.globalThis, "navigator") is Some(navigator) else {
+    return ""
+  }
   if @interop.js_prop(navigator, "userAgentData") is Some(user_agent_data) &&
     @interop.js_prop(user_agent_data, "platform") is Some(value) &&
     (@js.Cast::into(value) : String?) is Some(platform) &&

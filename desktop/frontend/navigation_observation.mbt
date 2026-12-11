@@ -7,9 +7,10 @@ priv struct NavigationObservation {
   session_rotated : Bool
   explicit : Bool
   repeat_visit : Bool
+  detached_draft : Bool
   retired : Array[String]
   promotion : (@routes.Location, @routes.Location)?
-  durable : Array[(@routes.Location, @routes.Location)]
+  durable : (@routes.Location, @routes.Location)?
 }
 
 ///|
@@ -121,7 +122,16 @@ fn observe_navigation(
   let explicit = message.is_navigation_visit() ||
     cloud_opened ||
     fork_opened ||
-    (message is SessionRotated(_) && previous.navigation.new_chat_requested)
+    message
+    is (NewChat
+    | NewChatIn(_, _)
+    | NewChatRequested
+    | ProjectMenuProjectChosen(_)) ||
+    (
+      message is SessionRotated(_) &&
+      previous.navigation.new_chat_requested &&
+      !(previous.navigation.phase is PreparingNew)
+    )
   // Conversations this page itself deleted. Their replacement draft takes
   // over the current entry; a delete from elsewhere is only observed through
   // the missing target.
@@ -145,27 +155,46 @@ fn observe_navigation(
       request_generation == dev.archived_request_generation => sessions
     _ => []
   }
-  let durable : Array[(@routes.Location, @routes.Location)] = []
-  for conv in next.conversations {
-    if next.route_device(conv.device) is Some(device) &&
-      conv.has_begun() &&
-      previous.find_conversation(conv.device, conv.session_id) is Some(old) &&
-      !old.has_begun() {
-      durable.push(
-        (
-          { device: Some(device), target: ChatDraft(conv.session_id), },
-          { device: Some(device), target: Session(conv.session_id), },
-        ),
-      )
-    }
+  let durable : (@routes.Location, @routes.Location)? = if previous.active_conversation()
+    is Some(old) &&
+    !old.has_begun() &&
+    next.find_conversation(old.device, old.session_id) is Some(conv) &&
+    conv.has_begun() &&
+    next.route_device(conv.device) is Some(device) {
+    Some(
+      (
+        { device: Some(device), target: ChatDraft(conv.project().path), },
+        { device: Some(device), target: Session(conv.session_id), },
+      ),
+    )
+  } else {
+    None
+  }
+  let projected = next.navigation_location()
+  let detached_draft = match next.navigation.location {
+    Some({ target: ChatDraft(workspace), .. }) if next.navigation.phase
+      is Active &&
+      next.focused_device() is Some(dev) &&
+      dev.project_catalog is Some(Ok(_)) &&
+      !dev.workspaces.any(ws => {
+        ws.uri.path == workspace && !dev.is_chat_workspace(ws.uri)
+      }) =>
+      match projected {
+        Some({ target: Session(_), .. }) => true
+        Some({ target: ChatNew, .. }) =>
+          dev.workspaces.is_empty() && next.pending_project_adoption is None
+        _ => false
+      }
+    _ => false
   }
   {
-    location: next.navigation_location(),
+    location: projected,
     user_visit: message.is_navigation_visit() || cloud_opened,
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message
     is (Ssh(Open) | OpenSession(_, _) | OpenSessionHere(_)),
+    detached_draft,
     retired,
     promotion,
     durable,

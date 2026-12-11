@@ -792,13 +792,15 @@ test "archiving carries no goal the record already confirmed" {
 ///|
 #warnings("-alert_unstable")
 test "a kept goal draft is a conversation you can get back to" {
-  // Retention without a row does not save the draft, it strands it: the
-  // conversation lives on with no way to reach it again. Retention and the
-  // sidebar therefore ask one predicate, not two.
+  // Each workspace keeps one unsent draft: a non-empty goal draft stays in
+  // memory when switching to another conversation, never manufactures a
+  // sidebar row, and is reached again through the workspace's compose action.
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
   let fresh = empty_conversation(
     @interop.ChannelId::Local,
     "desktop-fresh",
-    @interop.ChannelId::Local.test_project(),
+    workspace,
   )
   assert_false(fresh.worth_keeping())
   // A blank editor is not writing: an untouched `/goal` still lets the husk go.
@@ -823,23 +825,38 @@ test "a kept goal draft is a conversation you can get back to" {
       },
     ] {
     assert_true(holding.worth_keeping())
-    // On screen, with focus somewhere else — the case that decides whether
-    // the draft is reachable at all.
+    // Switch away to a started conversation so the goal draft sits off screen.
+    let started = {
+      ..test_conversation(),
+      messages: [
+        {
+          kind: User(content=Content([Text("Started work")])),
+          ts: None,
+          sequence: None,
+        },
+      ],
+    }
     let model = {
       ..test_model(),
-      conversations: [holding, test_conversation()],
-      active_session: "desktop-test",
+      conversations: [holding, started],
+      active_session: started.session_id,
     }
     guard model.focused_device() is Some(dev) else { fail("no device") }
     let rows : Array[(RowStamp, @conversation.Input)] = []
-    model.push_group_component_inputs(
-      rows,
-      dev,
-      @interop.ChannelId::Local.test_project(),
-      listed=_ => false,
-      archived=_ => false,
+    model.push_group_component_inputs(rows, dev, workspace, listed=_ => false, archived=_ => {
+      false
+    })
+    assert_false(rows.any(row => row.1.id().conversation() == "desktop-fresh"))
+    let (_, returned) = update(
+      dispatch,
+      NewChatIn(@interop.ChannelId::Local, Some(workspace)),
+      model,
     )
-    assert_true(rows.any(row => row.1.id().conversation() == "desktop-fresh"))
+    assert_eq(returned.active_session, "desktop-fresh")
+    assert_true(
+      returned.active_conversation() is Some(conv) &&
+      conv.controls == holding.controls,
+    )
   }
 }
 
