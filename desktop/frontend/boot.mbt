@@ -537,6 +537,10 @@ extern "js" fn native_component_publisher(
   #|}
 
 ///|
+extern "js" fn shell_presents_shared_transcript() -> Bool =
+  #| () => window.consoleMobileShellV2?.capabilities?.includes("transcript") === true
+
+///|
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
@@ -1046,12 +1050,12 @@ fn main {
           match slot {
             None => @rabbita.Val::constant(@html.nothing)
             Some(slot) => {
-              let input = if native_composer && slot is CloudTranscriptSlot(_) {
-                let preview = Ref(None)
-                state.map(model => model.transcript_input(preview~))
-              } else {
-                state.map(model => model.transcript_input())
-              }
+              // Older Android shells insert their own outgoing bubble.
+              let show_submissions = native_composer ||
+                (mobile && (!android || shell_presents_shared_transcript()))
+              let input = state.map(model => {
+                model.transcript_input(show_submissions~)
+              })
               @transcript_component.component(
                 input,
                 transcript_actions(slot),

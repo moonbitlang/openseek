@@ -1035,8 +1035,11 @@ test('iPhone commits the last IME text to A once when switching immediately back
   expect((await state()).text).toBe(draftB);
 });
 
-test('iPhone passes pasted images and Return to the active workspace composer', {tag: '@webkit-layout'}, async ({ page }) => {
+test('iPhone previews a workspace send and can retry the rejected text and image', {tag: '@webkit-layout'}, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
+  cloud.device.sessionEvents = [];
+  const first = Promise.withResolvers();
+  const remove = cloud.device.onRpc('agent.start', () => first.promise);
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   const current = () => page.evaluate(() => window.iphone.composer?.data);
   await expect.poll(current).toMatchObject({disabled: false, actions: expect.arrayContaining([expect.objectContaining({id: 'attach'})])});
@@ -1047,9 +1050,40 @@ test('iPhone passes pasted images and Return to the active workspace composer', 
   const text = '检查这张图';
   expect(await page.evaluate(([t, text]) => window.consoleComposerV1.perform(t, 'edit', {text, revision: 1}), [token, text])).toBe(true);
   expect(await page.evaluate(([t, text]) => window.consoleComposerV1.perform(t, 'key', {text, revision: 1, key: 'Enter'}), [token, text])).toBe(true);
-  await expect.poll(() => cloud.device.requests.filter(r => r.method === 'agent.start').map(r => r.params)).toEqual([
-    expect.objectContaining({task: text, images: ['data:image/png;base64,' + image.base64]}),
-  ]);
+  const requests = () => cloud.device.requests.filter(r => r.method === 'agent.start').map(r => r.params);
+  const sent = expect.objectContaining({task: text, images: ['data:image/png;base64,' + image.base64]});
+  const bubbles = page.locator('#transcript .msg.user').filter({hasText: text});
+  try {
+    await expect.poll(requests).toEqual([sent]);
+    await expect.poll(current).toMatchObject({sending: true});
+    await expect(bubbles).toHaveCount(1);
+  } finally {
+    first.reject(new Error('Workspace is busy'));
+    remove();
+  }
+  await expect.poll(current).toMatchObject({text, sending: false});
+  await expect(page.locator('.composer-image img')).toBeVisible();
+  await expect(bubbles).toHaveCount(0);
+  const editor = await current();
+  expect(await page.evaluate(({token, revision, text}) => window.consoleComposerV1.perform(token, 'send', {
+    text, revision, intent: 'send',
+  }), editor)).toBe(true);
+  await expect.poll(requests).toEqual([sent, sent]);
+  await expect.poll(current).toMatchObject({sending: false, text: ''});
+  await expect(bubbles).toHaveCount(1);
+  const commit = (submission_id, sequence) => {
+    const event = {sequence, item: {kind: 'user', payload: {content: text, submission_id}}};
+    cloud.device.sessionEvents.push(event);
+    cloud.device.notify('session.event', {session: 'session-1', session_root: '/workspace/.openseek', sequence, event});
+  };
+  commit('another-client', 1);
+  await expect(bubbles).toHaveCount(2);
+  commit(requests()[1].submission_id, 2);
+  const reply = {sequence: 3, item: {kind: 'assistant', payload: {content: 'Workspace recorded the retry'}}};
+  cloud.device.sessionEvents.push(reply);
+  cloud.device.notify('session.event', {session: 'session-1', session_root: '/workspace/.openseek', sequence: 3, event: reply});
+  await expect(page.getByText('Workspace recorded the retry', {exact: true})).toBeVisible();
+  await expect(bubbles).toHaveCount(2);
 });
 
 test('iPhone Return accepts a completion and only the goal editor can set the goal', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -1102,6 +1136,50 @@ test('iPhone hands a provisional Cloud message over to history exactly once', { 
   await expect.poll(state).toMatchObject({text: '', sending: false});
   await expect(bubbles).toHaveCount(1);
   expect(cloud.histories.get(sessionC).messages.filter(message => message.kind === 'user')).toHaveLength(1);
+});
+
+test('an admitted Cloud send survives switching sessions until its own history arrives', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.manualTasks = true;
+  const text = '再发一次相同的文字';
+  cloud.histories.set(sessionA, {messages: [{kind: 'user', task_id: 'older-task', data: {content: text}, created_at: 1}], generating: false});
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const state = () => page.evaluate(() => window.iphone.composer?.data);
+  const open = id => page.evaluate(id => window.consoleCloudHistoryV1.open('123', id), id);
+  const bubbles = page.locator('#transcript .msg.user').filter({hasText: text});
+  await expect(bubbles).toHaveCount(1);
+  await expect.poll(state).toMatchObject({disabled: false, token: expect.any(String)});
+  const history = Promise.withResolvers();
+  cloud.pauseHistory = history.promise;
+  try {
+    const {token} = await state();
+    expect(await page.evaluate(async ({token, text}) => {
+      const {perform} = window.consoleComposerV1;
+      await perform(token, 'edit', {revision: 1, text});
+      return perform(token, 'send', {intent: 'send', revision: 1, text});
+    }, {token, text})).toBe(true);
+    await expect.poll(() => cloud.postCount).toBe(1);
+    await expect.poll(state).toMatchObject({text: '', sending: false});
+    await expect(bubbles).toHaveCount(2);
+    expect(await open(sessionB)).toBe(true);
+    await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+    await expect(bubbles).toHaveCount(0);
+    expect(await open(sessionA)).toBe(true);
+    await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
+    await expect(bubbles).toHaveCount(2);
+  } finally {
+    cloud.pauseHistory = null;
+    history.resolve();
+  }
+  // The reply is only in history. Seeing it confirms that the read landed.
+  cloud.histories.get(sessionA).messages.push({
+    task_id: cloud.controlState(sessionA).task_id,
+    kind: 'assistant_message', data: {content: 'Cloud recorded the second send'}, created_at: 1001,
+  });
+  await cloud.finishTask(sessionA);
+  await expect(page.getByText('Cloud recorded the second send', {exact: true})).toBeVisible();
+  await expect(bubbles).toHaveCount(2);
+  expect(cloud.postCount).toBe(1);
 });
 
 for (const [platform, install] of [

@@ -77,6 +77,7 @@ fn Model::test_open_dock_conversation(
         ],
         watermark=1,
         goal=None,
+        user_submissions=[],
         goal_markers=[],
         prediction=None,
         generation~,

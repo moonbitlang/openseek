@@ -26,7 +26,11 @@ fn Model::native_editor_presentation(
           conversation.outgoing is Some({ input: Prompt(..), .. })
         )
       })
-    _ => false
+    Some(HostSelection(_)) =>
+      self
+      .active_conversation()
+      .map_or(false, conv => conv.pending_prompt is Some(_))
+    None => false
   }
   Editing(sending~)
 }

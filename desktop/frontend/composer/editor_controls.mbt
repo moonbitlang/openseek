@@ -157,13 +157,7 @@ fn Entry::action_buttons(
   let goal_mode = input.goal.draft is Some(_)
   if goal_mode {
     guard !self.goal_draft.unwrap_or("").is_blank() else { return [] }
-    return [
-      {
-        intent: SetGoal,
-        title: ui(locale, SetGoal),
-        disabled: self.goal_draft.unwrap_or("").is_blank(),
-      },
-    ]
+    return [{ intent: SetGoal, title: ui(locale, SetGoal), disabled: false, }]
   }
   let feedback_button : ActionButton? = self
     .feedback_submission(input)
@@ -200,7 +194,6 @@ fn Entry::action_buttons(
           !self.attachment_requests.all(request => {
             request.phase is AttachmentStaged(_)
           }) ||
-          (self.draft.is_blank() && self.attachment_requests.is_empty()) ||
           (
             input.shell_command(self.draft) is Some(command) &&
             command.is_blank()

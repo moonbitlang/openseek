@@ -1066,6 +1066,7 @@ fn open_session(
       dispatch(
         SessionLoaded(
           session=session_id,
+          user_submissions=view.user_submissions,
           items=view.items,
           watermark=view.watermark,
           goal=view.goal,
@@ -1113,6 +1114,7 @@ fn refresh_session(
       dispatch(
         SessionRefreshed(
           session=session_id,
+          user_submissions=view.user_submissions,
           items=view.items,
           watermark=view.watermark,
           goal=view.goal,

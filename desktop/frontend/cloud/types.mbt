@@ -59,6 +59,15 @@ pub struct Submission {
 }
 
 ///|
+/// A start observed on the session stream before its user record arrives.
+#derive(Eq)
+pub struct AdmittedPrompt {
+  task : String
+  request : Int32
+  draft : @composer.Draft
+}
+
+///|
 /// Recovery includes the fresh stream's history synchronization. Definitive
 /// errors disconnect until the conversation is explicitly opened again.
 #derive(Eq)
@@ -125,6 +134,7 @@ pub(all) struct Conversation {
   uploads : Array[UploadedAttachment]
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
+  admitted_prompts : Array[AdmittedPrompt]
   // One command waiting for session creation or the first SSE snapshot.
   client_tools_ready : Bool
   outgoing : PendingCommand?
@@ -195,6 +205,7 @@ fn Conversation::empty() -> Conversation {
     uploads: [],
     shell_commands: [],
     pending: None,
+    admitted_prompts: [],
     client_tools_ready: false,
     outgoing: None,
     stream: None,

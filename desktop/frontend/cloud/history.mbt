@@ -172,7 +172,7 @@ fn Conversation::with_latest_page(
   }
   guard history.offset is Some(offset) else {
     return {
-      ..self,
+      ..self.acknowledge_prompts(history.messages),
       records: history.messages,
       document: history.session,
       history_window: HistoryWindow::empty(),
@@ -254,7 +254,7 @@ fn Conversation::with_history_window(
   }
   let latest = window.pages[window.pages.length() - 1]
   {
-    ..self,
+    ..self.acknowledge_prompts(records),
     history_window: window,
     records,
     document: { ..latest.session, events: Some(events), },

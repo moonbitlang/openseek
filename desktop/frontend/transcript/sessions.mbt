@@ -238,6 +238,8 @@ fn compare_subrun_path(left : Array[Int32], right : Array[Int32]) -> Int32 {
 /// from older hosts derive it from the maximum stored event sequence instead.
 /// An empty record therefore remains at 0 in either shape.
 pub struct SessionLoadView {
+  // Tagged user commits that replace provisional workspace turns.
+  user_submissions : Array[String]
   prediction : @protocol.PredictionRecord?
   items : Array[TranscriptItem]
   watermark : Int32
@@ -269,7 +271,11 @@ pub fn session_from_reply(
   let mut derived_watermark = 0
   let mut goal : GoalStanding? = None
   let goal_markers : Array[(Int32, GoalMarker)] = []
+  let user_submissions = []
   for event in reply.session.events.unwrap_or([]) {
+    if event.item is @desktop_protocol.User({ submission_id: Some(id), .. }) {
+      user_submissions.push(id)
+    }
     // Old desktop hosts return the store JSON verbatim without a top-level
     // watermark, but every stored event already carries its sequence. Derive
     // the same frontier from those entries so reconnecting through an older
@@ -297,6 +303,7 @@ pub fn session_from_reply(
   {
     items,
     watermark: reply.watermark.unwrap_or(derived_watermark),
+    user_submissions,
     prediction: reply.prediction,
     goal,
     goal_markers,

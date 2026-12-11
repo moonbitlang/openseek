@@ -133,6 +133,7 @@ pub(all) struct SessionListItem {
 }
 
 pub struct SessionLoadView {
+  user_submissions : Array[String]
   prediction : @openseek_protocol.PredictionRecord?
   items : Array[TranscriptItem]
   watermark : Int32

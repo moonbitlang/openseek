@@ -1022,14 +1022,16 @@ fn start_new_turn(
   let (model, submission_id) = model.allocate_submission_id()
   let fresh_worktree = conv.wants_fresh_worktree()
   let openai_effort = model.conversation_openai_reasoning(conv)
+  let prompt : PendingPrompt = {
+    submission_id,
+    draft,
+    mentions: draft_mentions.copy(),
+    images: conv.images,
+  }
   let next = {
     ..conv,
-    pending_prompt: Some({
-      submission_id,
-      draft,
-      mentions: draft_mentions.copy(),
-      images: conv.images,
-    }),
+    pending_prompt: Some(prompt),
+    prompt_preview: Some(prompt),
     task: "",
     images: [],
     mentions: [],

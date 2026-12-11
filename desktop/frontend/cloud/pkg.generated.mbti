@@ -50,6 +50,13 @@ pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, 
 
 // Types and methods
 #derive(Eq)
+pub struct AdmittedPrompt {
+  task : String
+  request : Int32
+  draft : @composer.Draft
+}
+
+#derive(Eq)
 pub struct CachedTranscript {
   window : HistoryWindow
   records : Array[Record]
@@ -176,6 +183,7 @@ pub(all) struct Conversation {
   uploads : Array[UploadedAttachment]
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
+  admitted_prompts : Array[AdmittedPrompt]
   client_tools_ready : Bool
   outgoing : PendingCommand?
   stream : StreamLease?
@@ -205,8 +213,8 @@ pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @c
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
 pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
-pub fn Conversation::pending_prompt(Self) -> (Int32, @composer.Draft)?
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
+pub fn Conversation::prompt_previews(Self) -> Array[(Int32, @composer.Draft)]
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)

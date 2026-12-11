@@ -47,6 +47,7 @@ test "prediction broadcasts are pure and survive snapshots that started before c
       items=[],
       watermark=2,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=1,

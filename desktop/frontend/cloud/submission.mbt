@@ -1,16 +1,80 @@
 ///|
-/// The local user turn awaiting a history row. Command acknowledgements and
-/// queued follow-ups have their own presentation.
-pub fn Conversation::pending_prompt(
+/// User turns submitted by this page that still await their history row.
+/// Follow-ups and controls have their own presentation in the composer.
+pub fn Conversation::prompt_previews(
   self : Conversation,
-) -> (Int32, @composer.Draft)? {
-  guard self.notice is None else { return None }
+) -> Array[(Int32, @composer.Draft)] {
+  let previews = self.admitted_prompts.map(prompt => {
+    (prompt.request, prompt.draft)
+  })
+  guard self.notice is None else { return previews }
   if self.outgoing
     is Some({ request, input: Prompt(draft~, attachments~, ..), }) {
-    Some((request, prompt_preview(draft, attachments)))
-  } else {
-    self.pending.map(prompt => (self.send_request, prompt.preview))
+    previews.push((request, prompt_preview(draft, attachments)))
+  } else if self.pending is Some(prompt) {
+    previews.push((self.send_request, prompt.preview))
   }
+  previews
+}
+
+///|
+fn Conversation::admit_prompt(
+  self : Conversation,
+  task : String?,
+) -> (Conversation, Bool) {
+  guard self.pending is Some(prompt) &&
+    task is Some(task) &&
+    !prompt.known_tasks.contains(task) else {
+    return (self, false)
+  }
+  let recorded = self.records.any(record => {
+    record.kind == "user" && record.task_id == task
+  })
+  let admitted_prompts = if recorded {
+    self.admitted_prompts
+  } else {
+    [
+      ..self.admitted_prompts,
+      { task, request: self.send_request, draft: prompt.preview, },
+    ]
+  }
+  let submitted_draft = prompt.result_id is None
+  (
+    {
+      ..self,
+      sending: false,
+      pending: None,
+      admitted_prompts,
+      uploads: [],
+      submission_sequence: self.submission_sequence +
+      (if submitted_draft { 1 } else { 0 }),
+      initial_submission: if submitted_draft {
+        None
+      } else {
+        self.initial_submission
+      },
+      initial_attachments: if submitted_draft {
+        []
+      } else {
+        self.initial_attachments
+      },
+    },
+    true,
+  )
+}
+
+///|
+fn Conversation::acknowledge_prompts(
+  self : Conversation,
+  records : Array[Record],
+) -> Conversation {
+  guard !self.admitted_prompts.is_empty() else { return self }
+  let admitted_prompts = self.admitted_prompts.filter(prompt => {
+    !records.any(record => {
+      record.kind == "user" && record.task_id == prompt.task
+    })
+  })
+  { ..self, admitted_prompts, }
 }
 
 ///|
@@ -111,6 +175,9 @@ fn State::send_pending(
       let tasks = conversation.records
         .filter(record => record.kind == "user")
         .map(record => record.task_id)
+      for prompt in conversation.admitted_prompts {
+        tasks.push(prompt.task)
+      }
       if conversation.task is Some(task) && !tasks.contains(task) {
         tasks.push(task)
       }
