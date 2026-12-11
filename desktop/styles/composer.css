@@ -17,7 +17,6 @@ main>.composer:has(+ .cloud-icp-filing) {
   font-size: var(--font-size-caption);
   line-height: var(--line-height-normal);
   letter-spacing: 0.01em;
-  white-space: nowrap;
 }
 
 main>.cloud-icp-filing {
@@ -27,6 +26,11 @@ main>.cloud-icp-filing {
 }
 
 .cloud-icp-filing-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 var(--space-1);
   width: 100%;
   max-width: var(--conversation-width);
   margin: 0 auto;
@@ -37,11 +41,17 @@ main>.cloud-icp-filing {
   max-width: none;
 }
 
+.cloud-icp-filing-sep {
+  color: color-mix(in srgb, var(--color-text-muted) 48%, transparent);
+  user-select: none;
+}
+
 .cloud-icp-filing-inner>a {
   border-radius: var(--radius-inline);
   padding: 0 var(--space-2);
   color: color-mix(in srgb, var(--color-text-muted) 72%, transparent);
   text-decoration: none;
+  white-space: nowrap;
   -webkit-user-select: text;
   user-select: text;
   transition: color 140ms ease;

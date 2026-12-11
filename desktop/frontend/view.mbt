@@ -3124,6 +3124,16 @@ fn cloud_icp_filing_view(model : Model) -> @html.Html {
         escape=true,
         "粤ICP备2026176002号",
       ),
+      @html.span(
+        class="cloud-icp-filing-sep",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        "·",
+      ),
+      @html.a(
+        href="mailto:support@moonbitlang.com",
+        escape=true,
+        "support@moonbitlang.com",
+      ),
     ]),
   ])
 }

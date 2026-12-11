@@ -50,6 +50,7 @@ test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async 
   await page.goto(`${authOrigin}/cloud`);
   await expect(page.locator('.cloud-home')).toBeVisible();
   await expect(page.getByRole('link', { name: '粤ICP备2026176002号' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'support@moonbitlang.com' })).toHaveCount(0);
 
   let signedIn = false;
   await page.route('https://moonbit365.cn/**', async route => {
@@ -95,13 +96,18 @@ test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async 
   await page.goto('https://moonbit365.cn/cloud');
   await expect(page.locator('.cloud-home')).toBeVisible();
   const icp = page.getByRole('link', { name: '粤ICP备2026176002号' });
+  const support = page.getByRole('link', { name: 'support@moonbitlang.com' });
   await expect(icp).toBeVisible();
   await expect(icp).toHaveAttribute('href', 'https://beian.miit.gov.cn/');
+  await expect(support).toBeVisible();
+  await expect(support).toHaveAttribute('href', 'mailto:support@moonbitlang.com');
 
   signedIn = true;
   await page.goto(`https://moonbit365.cn/cloud/session/${sessionA}`);
   await expect(page.locator('#task')).toBeVisible();
   await expect(icp).toBeVisible();
   await expect(icp).toHaveAttribute('href', 'https://beian.miit.gov.cn/');
+  await expect(support).toBeVisible();
+  await expect(support).toHaveAttribute('href', 'mailto:support@moonbitlang.com');
 });
 
