@@ -16,6 +16,15 @@ internal class ConsoleBridge(
     private val onEvent: (ConsoleBridgeEvent) -> Unit,
 ) {
     private val pendingRefreshes = mutableMapOf<String, () -> Unit>()
+    val shell = MobileShellSession(
+        verifyDocument = { id, result ->
+            evaluateAction("window.consoleMobileShellV2?.documentId === ${JSONObject.quote(id)}", result)
+        },
+        send = { envelope, result ->
+            evaluateAction("window.consoleMobileShellV2?.dispatch($envelope)", result)
+        },
+        update = onEvent,
+    )
 
     fun install(): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
@@ -23,13 +32,17 @@ internal class ConsoleBridge(
         val css = context.resources.openRawResource(R.raw.console_mobile).bufferedReader().use { it.readText() }
         val js = context.resources.openRawResource(R.raw.console_bridge).bufferedReader().use { it.readText() }
         val options = JSONObject().put("style", css).toString()
-        val script = "$js($options);"
         val origins = setOf(ConsoleOrigin.ORIGIN)
-        WebViewCompat.addDocumentStartJavaScript(webView, script, origins)
+        WebViewCompat.addWebMessageListener(webView, "openseekAndroidMobileShellV2", origins) { _, message, _, top, _ ->
+            if (top) message.data?.let(shell::receive)
+        }
+        WebViewCompat.addDocumentStartJavaScript(webView, "${MobileShellSession.descriptor()}\n$js($options);", origins)
         WebViewCompat.addWebMessageListener(webView, CHANNEL, origins) { _, message, _, isMainFrame, _ ->
-            if (!isMainFrame) return@addWebMessageListener
+            if (!isMainFrame || shell.crashed) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
             val event = ConsoleBridgeParser.parse(raw) ?: return@addWebMessageListener
+            if (shell.owns("page") && (event is ConsoleBridgeEvent.Ready ||
+                    event is ConsoleBridgeEvent.Loading || event is ConsoleBridgeEvent.Login)) return@addWebMessageListener
             if (event is ConsoleBridgeEvent.RefreshDone) {
                 pendingRefreshes.remove(event.token)?.invoke()
             } else {
@@ -37,7 +50,9 @@ internal class ConsoleBridge(
             }
         }
         WebViewCompat.addWebMessageListener(webView, HISTORY_CHANNEL, origins) { _, message, _, isMainFrame, _ ->
-            if (isMainFrame) message.data?.let(ConsoleBridgeParser::parseCloudHistory)?.let(onEvent)
+            if (isMainFrame && !shell.owns("cloudHistory") && !shell.crashed) {
+                message.data?.let(ConsoleBridgeParser::parseCloudHistory)?.let(onEvent)
+            }
         }
         return true
     }
@@ -45,7 +60,9 @@ internal class ConsoleBridge(
     fun openRecentChat(id: RecentChatId, onResult: (Boolean) -> Unit) {
         when (id) {
             is RecentChatId.Legacy -> performNavAction("chat", id.elementId, onResult)
-            is RecentChatId.Cloud -> evaluateAction(
+            is RecentChatId.Cloud -> if (shell.owns("cloudHistory")) {
+                shell.command("cloudHistory", "open", JSONObject().put("account", id.account).put("session", id.session), onResult)
+            } else evaluateAction(
                 "window.consoleCloudHistoryV1?.open(${JSONObject.quote(id.account)}, ${JSONObject.quote(id.session)})",
                 onResult,
             )

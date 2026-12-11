@@ -5,10 +5,10 @@
 	objectVersion = 77;
 	objects = {
 		100000000000000000000001 = {isa = PBXProject; buildConfigurationList = 100000000000000000000011; developmentRegion = en; knownRegions = (en, Base, "zh-Hans"); mainGroup = 100000000000000000000002; productRefGroup = 100000000000000000000003; projectDirPath = ""; projectRoot = ""; preferredProjectObjectVersion = 77; targets = (100000000000000000000004, 100000000000000000000005, 100000000000000000000041); };
-		100000000000000000000002 = {isa = PBXGroup; children = (100000000000000000000006, 100000000000000000000007, 100000000000000000000042, 100000000000000000000003); sourceTree = "<group>"; };
+		100000000000000000000002 = {isa = PBXGroup; children = (100000000000000000000006, 100000000000000000000007, 100000000000000000000042, 100000000000000000000052, 100000000000000000000003); sourceTree = "<group>"; };
 		100000000000000000000003 = {isa = PBXGroup; name = Products; children = (100000000000000000000008, 100000000000000000000009, 100000000000000000000043); sourceTree = "<group>"; };
 		100000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = 100000000000000000000012; buildPhases = (100000000000000000000021, 100000000000000000000022, 100000000000000000000050); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (100000000000000000000006); name = MoonBit365; productName = MoonBit365; productReference = 100000000000000000000008; productType = "com.apple.product-type.application"; };
-		100000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = 100000000000000000000013; buildPhases = (100000000000000000000023); buildRules = (); dependencies = (100000000000000000000024); fileSystemSynchronizedGroups = (100000000000000000000007); name = MoonBit365Tests; productName = MoonBit365Tests; productReference = 100000000000000000000009; productType = "com.apple.product-type.bundle.unit-test"; };
+		100000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = 100000000000000000000013; buildPhases = (100000000000000000000023, 100000000000000000000054); buildRules = (); dependencies = (100000000000000000000024); fileSystemSynchronizedGroups = (100000000000000000000007); name = MoonBit365Tests; productName = MoonBit365Tests; productReference = 100000000000000000000009; productType = "com.apple.product-type.bundle.unit-test"; };
 		100000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = MoonBit365; sourceTree = "<group>"; };
 		100000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = MoonBit365Tests; sourceTree = "<group>"; };
 		100000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = MoonBit365.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -19,6 +19,9 @@
 		100000000000000000000021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		100000000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		100000000000000000000023 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		100000000000000000000052 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../desktop/frontend/mobile_shell/fixtures/protocol.json; sourceTree = SOURCE_ROOT; };
+		100000000000000000000053 = {isa = PBXBuildFile; fileRef = 100000000000000000000052; };
+		100000000000000000000054 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000053); runOnlyForDeploymentPostprocessing = 0; };
 		100000000000000000000024 = {isa = PBXTargetDependency; target = 100000000000000000000004; targetProxy = 100000000000000000000025; };
 		100000000000000000000025 = {isa = PBXContainerItemProxy; containerPortal = 100000000000000000000001; proxyType = 1; remoteGlobalIDString = 100000000000000000000004; remoteInfo = MoonBit365; };
 		100000000000000000000031 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; TARGETED_DEVICE_FAMILY = 1; IPHONEOS_DEPLOYMENT_TARGET = 17.4; SWIFT_VERSION = 5.0; ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; };

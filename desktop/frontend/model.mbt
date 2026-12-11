@@ -1891,6 +1891,7 @@ priv enum Msg {
   // keystrokes never enter this root message loop.
   CloudAction(@cloud.Msg)
   OpenCloudConversation(account~ : String, session~ : String)
+  MobileAction((Model) -> Bool, Msg, (@mobile_shell.Outcome) -> Unit)
   ComposerAction(@composer.Action)
   ComposerReply(@composer.QuoteReply)
   ComposerCommandResult(@composer.CommandResult)

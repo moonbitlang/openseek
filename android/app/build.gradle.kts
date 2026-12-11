@@ -63,6 +63,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/consoleAssets"))
+    sourceSets["test"].resources.srcDir("../../desktop/frontend/mobile_shell/fixtures")
 }
 
 val bundleConsole by tasks.registering(Sync::class) {
