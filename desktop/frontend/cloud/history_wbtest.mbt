@@ -89,6 +89,61 @@ test "Cloud renders only turns contiguous with a latest page another device move
 }
 
 ///|
+test "a failed skipped-turn read retries on revalidation and only its own user row settles the prompt" {
+  let state = history_test_state()
+  let admitted = state.replace("session", {
+    ..state.conversations["session"],
+    admitted_prompts: [
+      {
+        task: "t5",
+        request: 1,
+        draft: { task: "sent here", mentions: [], images: [], },
+        next_history_offset: 3,
+      },
+    ],
+  })
+  let moved = admitted.history_test_latest(history_test_page(5))
+  guard moved.conversations["session"].history_turn_request
+    is Some((request, 3)) else {
+    fail("expected a read of the first skipped turn after t3")
+  }
+  let failed = metadata_update(
+    moved,
+    TurnFailed(1, "session", request, Unreachable),
+  )
+  assert_eq(failed.conversations["session"].prompt_previews().length(), 1)
+  let (reading, _) = failed.load("session", Some("fixture"), _ => @cmd.none)
+  let retry = metadata_update(
+    reading,
+    HistoryUnchanged(1, "session", reading.sequence, "etag-5"),
+  )
+  guard retry.conversations["session"].history_turn_request
+    is Some((request, 3)) else {
+    fail("expected a retry after history revalidation")
+  }
+  let earlier = metadata_update(
+    retry,
+    TurnLoaded(1, "session", request, history_test_page(3)),
+  )
+  assert_eq(earlier.conversations["session"].prompt_previews().length(), 1)
+  guard earlier.conversations["session"].history_turn_request
+    is Some((request, 4)) else {
+    fail("another task's user record does not settle this prompt")
+  }
+  let settled = metadata_update(
+    earlier,
+    TurnLoaded(1, "session", request, history_test_page(4)),
+  )
+  assert_true(settled.conversations["session"].prompt_previews().is_empty())
+  assert_true(settled.conversations["session"].history_turn_request is None)
+  assert_eq(settled.history_test_turns(), ["t6"])
+  assert_eq(
+    settled.history_test_older(history_test_page(4)).history_test_turns(),
+    ["t5", "t6"],
+  )
+}
+
+///|
 test "Cloud rereads a cached turn that was still running before it rejoins" {
   let cached = history_test_cached_three(tail_generating=true)
   let moved = cached.history_test_latest(history_test_page(4))

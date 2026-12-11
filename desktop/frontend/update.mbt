@@ -716,6 +716,7 @@ fn apply_session_snapshot(
   watermark : Int32,
   goal : @transcript.GoalStanding?,
   goal_markers : Array[(Int32, @transcript.GoalMarker)],
+  user_submissions : Array[String],
   generation : Int32,
   activate_on_success : Bool,
   prediction : @wire.PredictionRecord?,
@@ -741,6 +742,7 @@ fn apply_session_snapshot(
     watermark,
     goal~,
     goal_markers~,
+    user_submissions~,
   )
   let conv = conv.with_prediction(prediction)
   let mut next = model.replace_conversation(conv)
@@ -6283,6 +6285,7 @@ fn update_device_msg(
     }
     SessionLoaded(
       session~,
+      user_submissions~,
       items~,
       watermark~,
       goal~,
@@ -6292,10 +6295,11 @@ fn update_device_msg(
     ) =>
       apply_session_snapshot(
         dispatch, channel, model, session, items, watermark, goal, goal_markers,
-        generation, true, prediction,
+        user_submissions, generation, true, prediction,
       )
     SessionRefreshed(
       session~,
+      user_submissions~,
       items~,
       watermark~,
       goal~,
@@ -6305,7 +6309,7 @@ fn update_device_msg(
     ) =>
       apply_session_snapshot(
         dispatch, channel, model, session, items, watermark, goal, goal_markers,
-        generation, false, prediction,
+        user_submissions, generation, false, prediction,
       )
     SessionLoadFailed(session~, message~, generation~) =>
       retry_session_snapshot(
@@ -7207,10 +7211,12 @@ fn update_device_msg(
         Open(run_id=current, ..) => current == run_id
         NoRun(..) => conv.last_run_id is Some(last) && last == run_id
       }
-      // A prompt is sent once. Whatever the host answered, this submission's
-      // entry has served its purpose — it existed to recognize this reply —
-      // and nothing downstream reconciles it against the record.
-      let (conv, _) = conv.settle_pending_prompt(submission_id)
+      let (conv, _) = conv.settle_pending_prompt(
+        submission_id,
+        admitted=status == "accepted" &&
+          owns_lifecycle &&
+          !(conv.run is NoRun(..)),
+      )
       if status == "accepted" {
         let missed_started = owns_lifecycle &&
           conv.run is Starting(submission_id=current) &&
@@ -8217,15 +8223,13 @@ fn with_pending_prompt(
   id : String,
   text : String,
 ) -> Conversation {
-  {
-    ..conv,
-    pending_prompt: Some({
-      images: [],
-      submission_id: id,
-      draft: text,
-      mentions: [],
-    }),
+  let prompt : PendingPrompt = {
+    submission_id: id,
+    draft: text,
+    mentions: [],
+    images: [],
   }
+  { ..conv, pending_prompt: Some(prompt), prompt_preview: Some(prompt), }
 }
 
 ///|
@@ -8259,6 +8263,7 @@ fn second_run_started_before_first_response() -> (Model, String)? {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -8272,6 +8277,7 @@ fn second_run_started_before_first_response() -> (Model, String)? {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -8322,6 +8328,7 @@ fn second_run_started_before_first_steer_receipt() -> Model? {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -9096,6 +9103,7 @@ test "finished run reloads the named durable session for an old host" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -9132,9 +9140,14 @@ test "finished run reloads the named durable session for an old host" {
 ///|
 test "Finished queues one follow-up behind an older in-flight snapshot" {
   let dispatch = test_dispatch()
+  let (accepted, _) = with_pending_prompt(
+    running_conversation(),
+    "sent",
+    "question",
+  ).settle_pending_prompt("sent", admitted=true)
   let model = {
     ..running_model().replace_conversation({
-      ..running_conversation(),
+      ..accepted,
       sync: test_reloading([]),
     }),
     transcript_request_generation: 1,
@@ -9156,6 +9169,7 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -9169,6 +9183,25 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     is Reloading(generation=2, reload_after_current=false, ..) else {
     fail("the older snapshot did not hand off to one fresh generation")
   }
+  assert_true(
+    followed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+  )
+  let (_, final_read) = update_dev(
+    dispatch,
+    SessionRefreshed(
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      session="desktop-test",
+      items=[],
+      watermark=0,
+      generation=2,
+    ),
+    followed,
+  )
+  assert_true(final_read.active().sync is Synced)
+  assert_true(final_read.active().prompt_preview is None)
 }
 
 ///|
@@ -10815,6 +10848,7 @@ test "open session tracks the latest load and ignores stale replies" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-a",
@@ -10840,6 +10874,7 @@ test "open session tracks the latest load and ignores stale replies" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-b",
@@ -10892,6 +10927,7 @@ test "a restored session keeps the placement its listing named" {
       items=[],
       watermark=0,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=1,
@@ -10973,6 +11009,7 @@ test "same-id session loads are fenced by channel owner" {
       remote,
       SessionLoaded(
         goal=None,
+        user_submissions=[],
         goal_markers=[],
         prediction=None,
         session="shared",
@@ -11051,6 +11088,7 @@ test "reselecting a synced active session reloads idle external writes" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -11137,6 +11175,7 @@ test "pruning and reopening cannot reuse a transcript request token" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-pruned",
@@ -11167,6 +11206,7 @@ test "pruning and reopening cannot reuse a transcript request token" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-pruned",
@@ -11224,6 +11264,7 @@ test "archive removal and reopening cannot reuse a transcript request token" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-archived",
@@ -11518,6 +11559,7 @@ test "session loaded swaps the active conversation onto the stored session" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-stored",
@@ -11531,6 +11573,7 @@ test "session loaded swaps the active conversation onto the stored session" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-stored",
@@ -11570,6 +11613,7 @@ test "session loaded adopts the store transcript and keeps live run state" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-stored",
@@ -11606,6 +11650,7 @@ test "session loaded adopts the store transcript and keeps live run state" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -12088,7 +12133,11 @@ test "an accepted start response opens the run without Started" {
   )
   assert_true(responded.active().run is Open(run_id="r-response", ..))
   assert_true(responded.active().last_run_id is Some("r-response"))
-  // The reply is the entry's last consumer: a prompt is sent once.
+  assert_true(responded.active().pending_prompt is None)
+  assert_true(
+    responded.active().prompt_preview
+    is Some({ submission_id: "prompt-id", .. }),
+  )
   inspect(responded.active().pending_steers.length(), content="0")
   assert_true(responded.active().sync is Reloading(generation=1, ..))
   let (_, started) = update_dev(
@@ -12110,6 +12159,7 @@ test "an accepted start response opens the run without Started" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=["prompt-id"],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -12143,6 +12193,7 @@ test "an accepted start response opens the run without Started" {
     started,
   )
   assert_true(loaded.active().sync is Synced)
+  assert_true(loaded.active().prompt_preview is None)
   inspect(loaded.active().pending_steers.length(), content="0")
 }
 
@@ -12706,6 +12757,7 @@ test "a failed response after durable Finished cannot resurrect its prompt" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -12974,6 +13026,7 @@ test "a live commit dates its row on arrival, buffered or applied straight" {
       watermark=0,
       generation=1,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
     ),
@@ -13029,6 +13082,7 @@ test "a snapshot never settles a local steer by text" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -13265,6 +13319,7 @@ test "a foreign background run schedules one causal read after Started" {
       items=[],
       watermark=1,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=1,
@@ -13301,6 +13356,7 @@ test "a foreign background run schedules one causal read after Started" {
       ],
       watermark=4,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=2,
@@ -13373,6 +13429,7 @@ test "buffered commits are delivery, not applied chronology" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -15711,6 +15768,7 @@ test "switching same-id archived stores fences the first transcript load" {
       ],
       watermark=1,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=1,
@@ -15739,6 +15797,7 @@ test "switching same-id archived stores fences the first transcript load" {
       ],
       watermark=1,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=2,
@@ -15804,6 +15863,7 @@ test "an archived snapshot stays open across archived-list reconciliation" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session=item.id,
@@ -15885,6 +15945,7 @@ test "unarchiving an open transcript fences its archived snapshot" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session=item.id,
@@ -16439,6 +16500,7 @@ test "a new Started incarnation retires its exact deleted tombstone" {
       items=[],
       watermark=0,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation~,
@@ -16943,6 +17005,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session=item.id,
@@ -18995,6 +19058,7 @@ test "a snapshot drains buffered commits in sequence order" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19049,6 +19113,7 @@ test "a snapshot already containing the buffered commits drops them" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19077,15 +19142,19 @@ test "a snapshot already containing the buffered commits drops them" {
 ///|
 test "a snapshot with a still-gapped buffer keeps reloading" {
   let dispatch = test_dispatch()
+  let (accepted, _) = with_pending_prompt(test_conversation(), "sent", "far").settle_pending_prompt(
+    "sent",
+    admitted=true,
+  )
   let model = test_model().replace_conversation({
-    ..test_conversation(),
+    ..accepted,
     sync: test_reloading([
       {
         sequence: 9,
         ts: None,
         item: @protocol.User({
           content: Content([Text("far")]),
-          submission_id: None,
+          submission_id: Some("sent"),
         }),
       },
     ]),
@@ -19094,6 +19163,7 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19110,11 +19180,36 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     model,
   )
   inspect(next.active().watermark, content="2")
-  guard next.active().sync is Reloading(buffered~, ..) else {
+  guard next.active().sync is Reloading(generation~, buffered~, ..) else {
     fail("expected another reload for the remaining gap")
   }
   inspect(buffered.length(), content="1")
   inspect(buffered[0].sequence, content="9")
+  let (_, failed) = update_dev(
+    dispatch,
+    SessionRefreshFailed(session="desktop-test", generation~),
+    next,
+  )
+  assert_true(
+    failed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+  )
+  let (_, filled) = update_dev(
+    dispatch,
+    SessionRefreshed(
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      session="desktop-test",
+      items=[],
+      watermark=8,
+      generation~,
+    ),
+    failed,
+  )
+  assert_true(filled.active().sync is Synced)
+  assert_true(filled.active().prompt_preview is None)
+  assert_eq(filled.active().messages.map(item => item.text()), [Some("far")])
 }
 
 ///|
@@ -19179,6 +19274,7 @@ test "background retries preserve buffered commits until a later success" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19240,6 +19336,7 @@ test "reopening an active failed reload restarts it and keeps the buffer" {
     dispatch,
     SessionLoaded(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19296,6 +19393,7 @@ test "stale and lower-watermark snapshots cannot overwrite current state" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -19321,6 +19419,7 @@ test "stale and lower-watermark snapshots cannot overwrite current state" {
     dispatch,
     SessionRefreshed(
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       session="desktop-test",
@@ -20924,6 +21023,7 @@ test "a sub-run's progress refreshes the child transcript on screen" {
       ],
       watermark=5,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation~,

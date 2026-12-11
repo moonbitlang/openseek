@@ -98,10 +98,7 @@ test "first Cloud file-only submission creates once and admits the prepared file
   )
   let conversation = created.conversations["new-session"]
   assert_true(conversation.sending && conversation.outgoing is None)
-  assert_eq(
-    conversation.pending_prompt().map(p => p.1.task),
-    Some("report.pdf"),
-  )
+  assert_eq(conversation.prompt_previews().map(p => p.1.task), ["report.pdf"])
   let path = ".openseek/attachments/uuid/report.pdf"
   let (stored, _, _) = update(
     created,
@@ -149,7 +146,10 @@ test "first Cloud file-only submission creates once and admits the prepared file
     navigation=0,
   )
   assert_true(admitted.conversations["new-session"].pending is None)
-  assert_true(admitted.conversations["new-session"].pending_prompt() is None)
+  assert_eq(
+    admitted.conversations["new-session"].prompt_previews().map(p => p.1.task),
+    ["report.pdf"],
+  )
   assert_true(admitted.conversations["new-session"].uploads.is_empty())
   assert_true(admitted.conversations["new-session"].initial_submission is None)
 }

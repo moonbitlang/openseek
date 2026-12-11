@@ -569,6 +569,7 @@ test "re-asserting an unchanged goal waits for its own marker too" {
       SessionRefreshed(
         prediction=None,
         goal=Some({ text: "ship the feature", blocked: None, }),
+        user_submissions=[],
         goal_markers~,
         session="desktop-test",
         items=[],
@@ -626,6 +627,7 @@ test "a set is recorded even when the record has moved on since" {
     SessionRefreshed(
       prediction=None,
       goal=Some({ text: "ship the feature", blocked: Some("needs a decision"), }),
+      user_submissions=[],
       goal_markers=[
         (2, GoalSet("ship the feature")),
         (3, GoalBlocked("needs a decision")),
@@ -939,6 +941,7 @@ test "a request in flight is reason enough to re-read the record" {
     SessionRefreshed(
       prediction=None,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       session="desktop-test",
       items=[],
@@ -1308,6 +1311,7 @@ test "a reload settles a request the transport never answered" {
         prediction=None,
         goal~,
         goal_markers~,
+        user_submissions=[],
         session="desktop-test",
         items=[],
         watermark=9,

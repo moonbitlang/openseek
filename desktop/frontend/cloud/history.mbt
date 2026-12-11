@@ -22,6 +22,18 @@ fn HistoryWindow::latest(self : HistoryWindow) -> History? {
 }
 
 ///|
+fn HistoryWindow::first_prompt_offset(self : HistoryWindow) -> Int32 {
+  guard self.latest() is Some({ offset: Some(offset), messages, .. }) else {
+    return 0
+  }
+  if messages.any(record => record.kind == "user") {
+    offset + 1
+  } else {
+    offset
+  }
+}
+
+///|
 /// Offset of the next earlier turn, if the window does not start at the
 /// conversation's first turn.
 fn HistoryWindow::older_offset(self : HistoryWindow) -> Int32? {
@@ -102,6 +114,17 @@ fn HistoryWindow::stale_offset(self : HistoryWindow) -> Int32? {
 }
 
 ///|
+fn Conversation::turn_to_reread(self : Conversation) -> Int32? {
+  if self.history_window.stale_offset() is Some(offset) {
+    return Some(offset)
+  }
+  self.admitted_prompts
+  .iter()
+  .find_first(prompt => prompt.next_history_offset < self.history_window.lo)
+  .map(prompt => prompt.next_history_offset)
+}
+
+///|
 /// Replace an earlier turn read again. The latest turn is owned by latest
 /// reads, and a turn outside the window is not rendered.
 fn HistoryWindow::with_turn(
@@ -172,7 +195,7 @@ fn Conversation::with_latest_page(
   }
   guard history.offset is Some(offset) else {
     return {
-      ..self,
+      ..self.acknowledge_prompts(history.messages),
       records: history.messages,
       document: history.session,
       history_window: HistoryWindow::empty(),
@@ -212,7 +235,8 @@ fn Conversation::with_older_page(
 }
 
 ///|
-/// Apply a finished turn read again because it was cached while running.
+/// Refresh a previously running turn in the window, or check a skipped turn
+/// for an admitted prompt without prepending it to the reader's transcript.
 fn Conversation::with_turn_page(
   self : Conversation,
   offset : Int32,
@@ -220,8 +244,11 @@ fn Conversation::with_turn_page(
   view : @protocol.CloudHistoryView,
   request : Int32,
 ) -> Conversation {
-  guard history.offset == Some(offset) &&
-    self.history_window.with_turn(offset, history) is Some(window) else {
+  guard history.offset == Some(offset) else { return self }
+  if offset < self.history_window.lo {
+    return self.acknowledge_prompts(history.messages, skipped_offset=offset)
+  }
+  guard self.history_window.with_turn(offset, history) is Some(window) else {
     return self
   }
   self
@@ -254,7 +281,7 @@ fn Conversation::with_history_window(
   }
   let latest = window.pages[window.pages.length() - 1]
   {
-    ..self,
+    ..self.acknowledge_prompts(records),
     history_window: window,
     records,
     document: { ..latest.session, events: Some(events), },

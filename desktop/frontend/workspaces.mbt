@@ -649,6 +649,7 @@ test "opening a stored session joins its project and loaded worktree" {
       items=[],
       watermark=0,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       generation=1,
     ),

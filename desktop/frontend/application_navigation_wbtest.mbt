@@ -120,6 +120,7 @@ test "returning to a cached conversation fences a slower foreground read" {
       items=[],
       watermark=0,
       goal=None,
+      user_submissions=[],
       goal_markers=[],
       prediction=None,
       generation=1,

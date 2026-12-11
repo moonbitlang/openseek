@@ -55,7 +55,20 @@ pub struct Submission {
   // The submitted draft as seen by its author while files and history arrive.
   preview : @composer.Draft
   known_tasks : Array[String]
+  // Earliest turn that could contain this send, captured before the request.
+  first_history_offset : Int32
   result_id : String?
+}
+
+///|
+/// A start observed on the session stream before its user record arrives.
+#derive(Eq)
+pub struct AdmittedPrompt {
+  task : String
+  request : Int32
+  draft : @composer.Draft
+  // Next turn to check if the latest history window skips over this prompt.
+  next_history_offset : Int32
 }
 
 ///|
@@ -94,7 +107,7 @@ pub(all) struct Conversation {
   history_window : HistoryWindow
   // Request, requested offset, and the navigation that owns the prepend.
   history_older_request : (Int32, Int32, Int32)?
-  // Request and offset rereading a turn cached while it was running.
+  // Request and offset of an earlier turn being reconciled in the background.
   history_turn_request : (Int32, Int32)?
   // Compare the first snapshot after a revisit that shares an earlier read.
   history_resume_baseline : (String?, Int32?)?
@@ -125,6 +138,7 @@ pub(all) struct Conversation {
   uploads : Array[UploadedAttachment]
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
+  admitted_prompts : Array[AdmittedPrompt]
   // One command waiting for session creation or the first SSE snapshot.
   client_tools_ready : Bool
   outgoing : PendingCommand?
@@ -195,6 +209,7 @@ fn Conversation::empty() -> Conversation {
     uploads: [],
     shell_commands: [],
     pending: None,
+    admitted_prompts: [],
     client_tools_ready: false,
     outgoing: None,
     stream: None,

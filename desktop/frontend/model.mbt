@@ -804,6 +804,9 @@ priv struct Conversation {
   // competing run replaces that phase and the refusal that competition causes
   // arrives after it.
   pending_prompt : PendingPrompt?
+  // What the user sees until their tagged user commit arrives. A start
+  // receipt may settle draft recovery before it settles this row.
+  prompt_preview : PendingPrompt?
   // A large semantic-search selection is being materialized for a submitted
   // prompt. This is separate from `mentions`: the user may change the visible
   // search selection while the Host prepares the captured snapshot, but that
@@ -903,6 +906,11 @@ priv struct PendingPrompt {
   draft : String
   mentions : Array[Mention]
   images : Array[@composer.Image]
+}
+
+///|
+fn PendingPrompt::composer_draft(self : PendingPrompt) -> @composer.Draft {
+  { task: self.draft, mentions: self.mentions, images: self.images, }
 }
 
 ///|
@@ -2483,6 +2491,7 @@ priv enum DeviceMsg {
   )
   SessionLoaded(
     session~ : String,
+    user_submissions~ : Array[String],
     items~ : Array[@transcript.TranscriptItem],
     watermark~ : Int32,
     goal~ : @transcript.GoalStanding?,
@@ -2498,6 +2507,7 @@ priv enum DeviceMsg {
   // but it never activates the conversation or steals the screen.
   SessionRefreshed(
     session~ : String,
+    user_submissions~ : Array[String],
     items~ : Array[@transcript.TranscriptItem],
     watermark~ : Int32,
     goal~ : @transcript.GoalStanding?,
@@ -2838,6 +2848,7 @@ fn empty_conversation(
     queue_edit: None,
     pending_approval: None,
     pending_prompt: None,
+    prompt_preview: None,
     pending_semantic_submission: None,
     messages: [],
     watermark: 0,
@@ -4964,7 +4975,7 @@ fn Conversation::reject_pending_prompt(
     return (self, false)
   }
   (
-    { ..self, pending_prompt: None, }.restore_submission(
+    { ..self, pending_prompt: None, prompt_preview: None, }.restore_submission(
       pending.draft,
       pending.mentions,
       pending.images,
@@ -4981,12 +4992,24 @@ fn Conversation::reject_pending_prompt(
 fn Conversation::settle_pending_prompt(
   self : Conversation,
   submission_id : String,
+  admitted~ : Bool = false,
 ) -> (Conversation, Bool) {
   guard self.pending_prompt is Some(pending) &&
     pending.submission_id == submission_id else {
     return (self, false)
   }
-  ({ ..self, pending_prompt: None, }, true)
+  (
+    {
+      ..self,
+      pending_prompt: None,
+      prompt_preview: if admitted {
+        self.prompt_preview
+      } else {
+        None
+      },
+    },
+    true,
+  )
 }
 
 ///|
@@ -4999,7 +5022,16 @@ fn Conversation::forget_awaiting_inputs(self : Conversation) -> Conversation {
     return self
   }
   let pending_steers : Array[PendingSteer] = []
-  { ..self, pending_steers, pending_prompt: None, }
+  {
+    ..self,
+    pending_steers,
+    pending_prompt: None,
+    prompt_preview: if self.pending_prompt is Some(_) {
+      None
+    } else {
+      self.prompt_preview
+    },
+  }
 }
 
 ///|
@@ -5031,8 +5063,8 @@ fn Conversation::apply_commit(
   item : @protocol.SessionItem,
   ts? : Double,
 ) -> (Bool, Conversation) {
-  // A canonical User is transcript data, never local-submission ownership.
-  // It is not a run boundary: the same kind also stores in-run steering.
+  // The exact user commit replaces our local bubble. Only the start receipt
+  // can settle the RPC and its recoverable draft.
   let messages = self.messages.copy()
   let changed = @transcript.apply_session_item(messages, item, ts?, sequence~)
   // A `[goal]` marker commit is the durable confirmation of a goal
@@ -5050,7 +5082,12 @@ fn Conversation::apply_commit(
   } else {
     self.controls
   }
-  let conv = { ..self, controls, messages, }
+  let prompt_preview = match (self.prompt_preview, item) {
+    (Some(prompt), @protocol.User({ submission_id: Some(id), .. })) if id ==
+      prompt.submission_id => None
+    _ => self.prompt_preview
+  }
+  let conv = { ..self, controls, messages, prompt_preview, }
   (changed, conv)
 }
 
@@ -5172,21 +5209,23 @@ fn Conversation::adopt_snapshot(
   self : Conversation,
   items : Array[@transcript.TranscriptItem],
   watermark : Int32,
+  user_submissions~ : Array[String],
   goal~ : @transcript.GoalStanding?,
   goal_markers~ : Array[(Int32, @transcript.GoalMarker)],
 ) -> (Conversation, Bool) {
-  let (generation, pending) = match self.sync {
-    Reloading(generation~, buffered~, ..) => (generation, buffered.copy())
+  let (generation, pending, reload_after_current) = match self.sync {
+    Reloading(generation~, buffered~, reload_after_current~, ..) =>
+      (generation, buffered.copy(), reload_after_current)
     _ => return (self, false)
   }
   // Sequence order, whatever the arrival order was.
   pending.sort_by((a, b) => a.sequence - b.sequence)
-  let reconciled = {
+  let mut conv : Conversation = {
     ..self,
     controls: self.controls.restore_goal(goal, goal_markers),
-  }
-  let mut conv : Conversation = {
-    ..reconciled,
+    prompt_preview: self.prompt_preview.filter(prompt => {
+      !user_submissions.contains(prompt.submission_id)
+    }),
     messages: items,
     watermark,
     sync: Synced,
@@ -5207,10 +5246,16 @@ fn Conversation::adopt_snapshot(
       leftover.push(commit)
     }
   }
-  if leftover.is_empty() {
-    (conv, false)
-  } else {
+  if !leftover.is_empty() {
     ({ ..conv, sync: ReloadFailed(generation~, buffered=leftover), }, true)
+  } else if !reload_after_current &&
+    conv.pending_prompt is None &&
+    !conv.is_running() {
+    // A closed run can end without recording its prompt. Only the final
+    // snapshot can establish that absence once all buffered commits apply.
+    ({ ..conv, prompt_preview: None, }, false)
+  } else {
+    (conv, false)
   }
 }
 

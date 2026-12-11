@@ -108,9 +108,8 @@ fn State::load(
 }
 
 ///|
-/// Read again the first turn cached while it was running once a later turn
-/// became the latest page. Its records, and any preview waiting for them,
-/// are otherwise never refreshed.
+/// Revalidate one earlier turn at a time, including a skipped turn that may
+/// own a submitted prompt.
 fn State::reread_turn(
   self : State,
   id : String,
@@ -120,7 +119,7 @@ fn State::reread_turn(
   guard token is Some(token) &&
     self.conversations.get(id) is Some(conversation) &&
     conversation.history_turn_request is None &&
-    conversation.history_window.stale_offset() is Some(offset) else {
+    conversation.turn_to_reread() is Some(offset) else {
     return (self, @cmd.none)
   }
   let request = self.sequence + 1
@@ -904,9 +903,9 @@ pub fn update(
             conversation.last_seq.map_or(true, seq => snapshot.seq > seq) else {
             return (state, @cmd.none, None)
           }
-          let admitted = conversation.pending is Some(submitted) &&
-            snapshot.task_id is Some(task) &&
-            !submitted.known_tasks.contains(task)
+          let (conversation, admitted) = conversation.admit_prompt(
+            snapshot.task_id,
+          )
           let refresh_history = baseline &&
             conversation.history_resume_baseline is Some((task, seq)) &&
             (snapshot.task_id != task || seq != Some(snapshot.seq))
@@ -945,36 +944,6 @@ pub fn update(
                 compacting=snapshot.data.compacting,
                 baseline~,
               )
-            },
-            sending: conversation.sending && !admitted,
-            pending: if admitted {
-              None
-            } else {
-              conversation.pending
-            },
-            submission_sequence: conversation.submission_sequence +
-            (if admitted &&
-              conversation.pending.map_or(false, p => p.result_id is None) {
-              1
-            } else {
-              0
-            }),
-            initial_submission: if admitted &&
-              conversation.pending.map_or(false, p => p.result_id is None) {
-              None
-            } else {
-              conversation.initial_submission
-            },
-            initial_attachments: if admitted &&
-              conversation.pending.map_or(false, p => p.result_id is None) {
-              []
-            } else {
-              conversation.initial_attachments
-            },
-            uploads: if admitted {
-              []
-            } else {
-              conversation.uploads
             },
           })
           if baseline && conversation.outgoing is Some(_) {
@@ -1209,9 +1178,9 @@ pub fn update(
         request,
       )
       let next = state.replace(id, { ..settled, history_turn_request: None, })
-      // A reply that no longer fits the window waits for the next latest
-      // read rather than asking for the same turn again.
-      if settled.history_window == conversation.history_window {
+      // Wait for the next latest read if this reply made no progress.
+      if settled.history_window == conversation.history_window &&
+        settled.admitted_prompts == conversation.admitted_prompts {
         return (next, @cmd.none, None)
       }
       let (next, command) = next.reread_turn(id, token, emit)
@@ -1261,11 +1230,16 @@ pub fn update(
         state.history_view,
         request~,
       )
-      let accepted = conversation.pending is Some(submission) &&
-        history.messages.any(record => {
+      let task = conversation.pending.bind(submission => {
+        history.messages
+        .iter()
+        .find_first(record => {
           record.kind == "user" &&
           !submission.known_tasks.contains(record.task_id)
         })
+        .map(record => record.task_id)
+      })
+      let (conversation, _) = conversation.admit_prompt(task)
       let observed = conversation.stream.map_or(false, stream => stream.active)
       let control = if !observed && !history.generating {
         conversation.control.map(control => {
@@ -1315,46 +1289,18 @@ pub fn update(
             record.task_id == task && record.kind == "task_finished"
           })
         }),
-        sending: conversation.sending && !accepted,
-        pending: if accepted ||
-          (
-            !conversation.sending &&
-            conversation.pending.map_or(true, p => p.result_id is None)
-          ) {
+        pending: if !conversation.sending &&
+          conversation.pending.map_or(true, p => p.result_id is None) {
           None
         } else {
           conversation.pending
         },
-        uploads: if accepted {
-          []
-        } else {
-          conversation.uploads
-        },
         // A successful read does not mean the failed send was admitted.
-        notice: if (conversation.pending is Some(_) && !accepted) ||
+        notice: if conversation.pending is Some(_) ||
           (!observed && conversation.control is Some(_)) {
           conversation.notice
         } else {
           None
-        },
-        submission_sequence: conversation.submission_sequence +
-        (if accepted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          1
-        } else {
-          0
-        }),
-        initial_submission: if accepted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          None
-        } else {
-          conversation.initial_submission
-        },
-        initial_attachments: if accepted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          []
-        } else {
-          conversation.initial_attachments
         },
       }
       let next = state.replace(id, restored.with_prediction(history.prediction))
@@ -1533,9 +1479,8 @@ pub fn update(
           None,
         )
       }
-      let admitted = event.kind == "task_started" &&
-        conversation.pending is Some(_)
       let conversation = if event.kind == "task_started" {
+        let (conversation, _) = conversation.admit_prompt(Some(event.task_id))
         {
           ..conversation.clear_streams(),
           reasoning_frontier: conversation.durable_frontier(),
@@ -1589,36 +1534,6 @@ pub fn update(
           None
         } else {
           Some(event.task_id)
-        },
-        sending: conversation.sending && !admitted,
-        pending: if admitted {
-          None
-        } else {
-          conversation.pending
-        },
-        uploads: if admitted {
-          []
-        } else {
-          conversation.uploads
-        },
-        submission_sequence: conversation.submission_sequence +
-        (if admitted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          1
-        } else {
-          0
-        }),
-        initial_submission: if admitted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          None
-        } else {
-          conversation.initial_submission
-        },
-        initial_attachments: if admitted &&
-          conversation.pending.map_or(false, p => p.result_id is None) {
-          []
-        } else {
-          conversation.initial_attachments
         },
       })
       if event.kind is ("task_finished" | "task_started") {

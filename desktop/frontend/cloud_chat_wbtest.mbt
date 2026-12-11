@@ -109,13 +109,8 @@ test "a second identical prompt survives pagination until its own Cloud history 
     ..sent.cloud.conversations["cloud-a"],
     records: [previous],
   }
-  let preview = Ref(None)
   fn copies(conversation : @cloud.Conversation) -> Int32 {
-    cloud_transcript_rows(
-      Some(conversation),
-      conversation.items(English),
-      Some(preview),
-    )
+    cloud_transcript_rows(Some(conversation), conversation.items(English), true)
     .filter(row => row.item.kind is User(content~) && content.text() == text)
     .length()
   }
@@ -156,7 +151,6 @@ test "a second identical prompt survives pagination until its own Cloud history 
     }),
     2,
   )
-  assert_true(preview.val is None)
 }
 
 ///|
@@ -569,6 +563,7 @@ test "Cloud selection revokes a pending host snapshot's foreground intent" {
       [],
       1,
       None,
+      [],
       [],
       generation,
       true,
