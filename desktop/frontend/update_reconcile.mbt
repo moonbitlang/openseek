@@ -143,10 +143,14 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
   let dialogs : Array[(String, Bool, Bool)] = [
     (
       "settings-dialog",
-      previous.settings_dialog_open(),
-      model.settings_dialog_open(),
+      previous.web_settings_dialog_open(),
+      model.web_settings_dialog_open(),
     ),
-    ("skills-dialog", previous.skills_dialog_open, model.skills_dialog_open),
+    (
+      "skills-dialog",
+      !@mobile_shell.owns(Skills) && previous.skills_dialog_open,
+      !@mobile_shell.owns(Skills) && model.skills_dialog_open,
+    ),
     (
       "schedules-dialog",
       previous.schedules_dialog_open,
@@ -154,8 +158,8 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     (
       "skill-detail-dialog",
-      previous.skills_detail_dialog_open(),
-      model.skills_detail_dialog_open(),
+      !@mobile_shell.owns(Skills) && previous.skills_detail_dialog_open(),
+      !@mobile_shell.owns(Skills) && model.skills_detail_dialog_open(),
     ),
     (
       "remove-device-dialog",

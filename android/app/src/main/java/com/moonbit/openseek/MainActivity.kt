@@ -38,12 +38,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -95,6 +98,15 @@ class MainActivity : ComponentActivity() {
     private var sharedSidebar: ConsoleCatalog? = null
     private var drawerAccount: MobileAccount? = null
     private var sharedWorkspaces: MobileShellViews.Workspaces? = null
+    private var legacyPanel: ConsolePanel? = null
+    private var sharedPresentation by mutableStateOf<MobileShellPanels.Presentation?>(null)
+    private val presentation get() = sharedPresentation?.kind ?: if (bridge.shell.owns("presentation")) "web" else "none"
+    private var sharedHeader by mutableStateOf<MobileShellPanels.Header?>(null)
+    private var sharedJump by mutableStateOf<MobileShellPanels.Jump?>(null)
+    private var sharedSkills: ConsolePanel.Skills? = null
+    private var sharedNavigation: MobileShellPanels.Navigation? = null
+    private var sharedDevices: MobileShellPanels.Form? = null
+    private var sharedMCP: MobileShellPanels.Form? = null
     private var menuPlacement by mutableStateOf<MenuPlacement?>(null)
     private var webDialogOpen by mutableStateOf(false)
     private var headerCommands by mutableStateOf<List<String>>(emptyList())
@@ -228,6 +240,8 @@ class MainActivity : ComponentActivity() {
                 drawerAccount = null
                 sharedSidebar = null
                 sharedWorkspaces = null
+                clearSharedPanels()
+                legacyPanel = null
                 cloudHistory = null
                 catalog = null
                 bridge.clearPendingRefreshes()
@@ -311,8 +325,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ConsoleShellContent() {
         val activeTheme = when (val panel = activePanel) {
-            is ConsolePanel.Settings -> panel.page.theme
-            is ConsolePanel.Skills -> panel.page.theme
+            is ConsolePanel.Settings -> if (panel.navigationToken == null) panel.page.theme else themeOverride
+            is ConsolePanel.Skills -> if (panel.token == null) panel.page.theme else themeOverride
             null -> themeOverride
         }
         val darkTheme = isConsoleDarkTheme(activeTheme)
@@ -342,17 +356,22 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .windowInsetsPadding(webInsets),
                     ) {
-                        val nativeToolbar = catalog?.owner != null && !welcomeVisible && activePanel == null
+                        val nativeToolbar = catalog?.owner != null && !welcomeVisible && activePanel == null && presentation == "none"
+                        val topInset = when (val panel = activePanel) {
+                            is ConsolePanel.Skills -> if (panel.token == null) 0.dp else if (panel.page.tabs.isEmpty()) 56.dp else 104.dp
+                            is ConsolePanel.Settings -> if (panel.navigationToken != null && panel.page.showsWebContent) 56.dp else 0.dp
+                            null -> if (nativeToolbar) 52.dp else 0.dp
+                        }
                         AndroidView(
                             factory = { webView },
-                            modifier = Modifier.fillMaxSize().padding(top = if (nativeToolbar) 52.dp else 0.dp),
+                            modifier = Modifier.fillMaxSize().padding(top = topInset),
                         )
 
                         val menu = menuPlacement
                         val currentCatalog = catalog
                         if ((nativeToolbar || menu != null) && !webDialogOpen &&
                             currentCatalog != null &&
-                            !welcomeVisible &&
+                            !welcomeVisible && presentation == "none" &&
                             activePanel == null &&
                             !drawerOpen &&
                             !workspacesOpen &&
@@ -364,9 +383,22 @@ class MainActivity : ComponentActivity() {
                             FloatingMenuButton(
                                 commands = headerCommands,
                                 onClick = { openNavigation() },
-                                onCommand = { title -> performAction("header", title) },
+                                onCommand = { id -> performAction("header", id) },
                                 modifier = Modifier.offset(x = offsetX.dp, y = offsetY.dp),
                             )
+                        }
+                        val jump = sharedJump
+                        val header = sharedHeader
+                        if ((header != null || jump != null) && presentation == "none" && !drawerOpen && !workspacesOpen &&
+                            activePanel == null && !welcomeVisible && !loadingCoverVisible) {
+                            Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp)) {
+                                if (jump != null) TextButton(onClick = {
+                                    if (sharedJump == jump && presentation == "none") panelCommand("transcript", jump.token, "jumpToLatest")
+                                }) { Text(jump.label) }
+                                if (header != null && header.actions.isNotEmpty()) ChatActionsMenu(header.actions) { id ->
+                                    if (sharedHeader == header && presentation == "none") panelCommand("chatHeader", header.token, id)
+                                }
+                            }
                         }
                     }
 
@@ -376,15 +408,15 @@ class MainActivity : ComponentActivity() {
                             ConsoleSettingsOverlay(
                                 page = panel.page,
                                 darkTheme = darkTheme,
-                                onOverview = { bridge.openSettingsOverview() },
-                                onAction = { id -> bridge.performSettingsAction(id) },
+                                onOverview = { settingsAction(panel, "back") },
+                                onAction = { id -> settingsAction(panel, id) },
                                 modifier = Modifier.align(Alignment.TopStart),
                             )
                         }
                         is ConsolePanel.Skills -> {
                             ConsoleSkillsBarOverlay(
                                 page = panel.page,
-                                onAction = { id -> bridge.performSkillsAction(id) },
+                                onAction = { id -> skillsAction(panel, id) },
                                 modifier = Modifier.align(Alignment.TopStart),
                             )
                         }
@@ -444,9 +476,7 @@ class MainActivity : ComponentActivity() {
                                 catalog = currentCatalog,
                                 recentChats = cloudHistory ?: currentCatalog.chats,
                                 onOpenChat = ::openRecentChat,
-                                onAction = { action, id ->
-                                    if (currentCatalog.owner == catalog?.owner) performAction(action, id)
-                                },
+                                onAction = { action, id -> performAction(action, id, currentCatalog) },
                                 onOpenWorkspaces = {
                                     drawerOpen = false
                                     workspacesOpen = true
@@ -550,7 +580,7 @@ class MainActivity : ComponentActivity() {
                 webDialogOpen = event.covered
                 themeOverride = event.theme
                 canvasRgb = event.canvasRgb
-                headerCommands = event.commands
+                if (!bridge.shell.owns("chatHeader")) headerCommands = event.commands
                 if (!bridge.shell.owns("sidebar")) {
                     menuPlacement = event.menu
                     catalog = event.catalog
@@ -571,7 +601,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is ConsoleBridgeEvent.Panel -> {
-                activePanel = event.panel
+                legacyPanel = when (val panel = event.panel) {
+                    is ConsolePanel.Skills -> panel.takeUnless { bridge.shell.owns("skills") }
+                    is ConsolePanel.Settings -> panel.takeUnless { bridge.shell.owns("settingsNavigation") }
+                    null -> null
+                }
+                updateSharedPanel()
             }
             is ConsoleBridgeEvent.RefreshDone -> Unit
             is ConsoleBridgeEvent.ShellConnected -> {
@@ -580,12 +615,24 @@ class MainActivity : ComponentActivity() {
                     catalog = null
                     menuPlacement = null
                 }
+                if ("presentation" in event.domains) {
+                    clearSharedPanels()
+                    activePanel = null
+                }
+                if ("chatHeader" in event.domains) headerCommands = emptyList()
             }
             is ConsoleBridgeEvent.ShellState -> when (event.domain) {
                 "page" -> showShellPage(MobileShellPage.decode(event.data))
                 "account" -> {
+                    val previous = drawerAccount
                     accountHistory.identify((event.data?.opt("id") as? String)?.takeIf { it.isNotEmpty() })
                     drawerAccount = MobileAccount.decode(event.data)
+                    if (previous != null && previous != drawerAccount) {
+                        if (sharedPresentation?.accountScope == previous.scope) clearSharedPanels()
+                        legacyPanel = null
+                        resetTransientOverlays()
+                        updateSharedPanel()
+                    }
                     if (bridge.shell.owns("cloudHistory")) cloudHistory = accountHistory.chats
                     updateSharedCatalog()
                 }
@@ -601,11 +648,107 @@ class MainActivity : ComponentActivity() {
                     sharedWorkspaces = MobileShellViews.workspaces(event.data)
                     updateSharedCatalog()
                 }
+                "presentation" -> {
+                    val next = MobileShellPanels.presentation(event.data)
+                    if (next?.id != sharedPresentation?.id) clearSharedPanels()
+                    sharedPresentation = next
+                    if (presentation != "none") {
+                        drawerOpen = false
+                        workspacesOpen = false
+                    }
+                    updateSharedPanel()
+                }
+                "skills" -> {
+                    sharedSkills = MobileShellPanels.skills(scopedControls(event.data))
+                    updateSharedPanel()
+                }
+                "settingsNavigation" -> {
+                    sharedNavigation = MobileShellPanels.navigation(scopedControls(event.data))
+                    updateSharedPanel()
+                }
+                "settingsDevices" -> {
+                    sharedDevices = MobileShellPanels.devices(scopedControls(event.data))
+                    updateSharedPanel()
+                }
+                "settingsMCP" -> {
+                    sharedMCP = MobileShellPanels.connectors(scopedControls(event.data))
+                    updateSharedPanel()
+                }
+                "chatHeader" -> sharedHeader = MobileShellPanels.header(scopedControls(event.data))
+                "transcript" -> sharedJump = MobileShellPanels.jump(scopedControls(event.data))
             }
             is ConsoleBridgeEvent.ShellEvent -> {
                 if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
-                    catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
+                    presentation == "none" && catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
+                if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
+                    val panel = activePanel as? ConsolePanel.Settings
+                    val url = (event.data.opt("url") as? String)?.let(Uri::parse)
+                    if (panel?.formDomain == "settingsMCP" && panel.formToken == event.data.opt("token") &&
+                        url?.scheme in setOf("https", "http") && !url?.host.isNullOrEmpty()) {
+                        try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(this, R.string.no_app_open_link, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    private fun clearSharedPanels() {
+        sharedPresentation = null
+        sharedHeader = null
+        sharedJump = null
+        sharedSkills = null
+        sharedNavigation = null
+        sharedDevices = null
+        sharedMCP = null
+    }
+
+    private fun scopedControls(data: JSONObject?) = data?.takeIf { sharedPresentation?.matches(it) == true }
+
+    private fun updateSharedPanel() {
+        if (!bridge.shell.owns("presentation")) {
+            activePanel = legacyPanel
+            return
+        }
+        activePanel = when (presentation) {
+            "skills" -> sharedSkills?.takeIf { it.page.detail == (sharedPresentation?.page == "detail") }
+            "settings" -> sharedNavigation?.takeIf { it.page == sharedPresentation?.page }?.let { nav ->
+                val domain = when (nav.page) {
+                    "remote" -> "settingsDevices".takeIf(bridge.shell::owns)
+                    "connectors" -> "settingsMCP".takeIf(bridge.shell::owns)
+                    else -> null
+                }
+                val form = when (domain) {
+                    "settingsDevices" -> sharedDevices
+                    "settingsMCP" -> sharedMCP
+                    else -> null
+                }
+                MobileShellPanels.settings(nav, form, domain, AccountIdentity(catalog?.account.orEmpty(), catalog?.avatar),
+                    getString(R.string.settings))
+            }
+            "web" -> legacyPanel
+            else -> null
+        }
+    }
+
+    private fun panelCommand(domain: String, token: String, action: String) {
+        bridge.shell.command(domain, action, JSONObject().put("token", token))
+    }
+
+    private fun skillsAction(panel: ConsolePanel.Skills, id: String) {
+        if (activePanel != panel) return
+        if (panel.token != null) panelCommand("skills", panel.token, id) else bridge.performSkillsAction(id)
+    }
+
+    private fun settingsAction(panel: ConsolePanel.Settings, id: String) {
+        if (activePanel != panel) return
+        if (panel.navigationToken == null) {
+            if (id == "back") bridge.openSettingsOverview() else bridge.performSettingsAction(id)
+        } else if (id == "back" || id == "close" || panel.page.sections.any { it.id == id }) {
+            panelCommand("settingsNavigation", panel.navigationToken, id)
+        } else if (panel.formDomain != null && panel.formToken != null) {
+            panelCommand(panel.formDomain, panel.formToken, id)
         }
     }
 
@@ -629,14 +772,17 @@ class MainActivity : ComponentActivity() {
                 ConsoleBridgeEvent.Ready(page.href, page.state == "chat", page.reason),
             )
             "signIn" -> handleBridgeEvent(ConsoleBridgeEvent.Login(true))
-            else -> {
+            "crashed" -> {
                 // The shared crash page provides Reload. Withdraw native controls
                 // so the user can reach it, also when the page state cannot be decoded.
                 resetTransientOverlays()
+                clearSharedPanels()
+                legacyPanel = null
                 catalog = null
                 cloudHistory = emptyList()
                 finishLoading()
             }
+            else -> finishLoading()
         }
     }
 
@@ -659,13 +805,14 @@ class MainActivity : ComponentActivity() {
         bridge.openRecentChat(id) { handled -> finishNavigation(handled, close = true) }
     }
 
-    private fun performAction(action: String, id: String?) {
+    private fun performAction(action: String, id: String?, source: ConsoleCatalog? = catalog) {
         hideKeyboard()
         if (bridge.shell.owns("sidebar") && action != "header") {
-            val current = catalog ?: return
+            val current = source ?: return
+            val owner = current.owner ?: return
+            if (owner != drawerAccount || owner != catalog?.owner) return
             val name = if (action == "tool") id else action
             if (name == null || current.tools.none { it.id == name && it.enabled }) return
-            val owner = current.owner ?: return
             bridge.shell.command("sidebar", name, owner.commandData()) { handled ->
                 finishNavigation(handled, close = name != "retry")
             }
@@ -766,14 +913,14 @@ class MainActivity : ComponentActivity() {
             is ConsolePanel.Settings -> {
                 val picker = panel.page.picker
                 when {
-                    picker != null -> bridge.performSettingsAction(picker.close)
-                    !panel.page.overview -> bridge.openSettingsOverview()
-                    else -> bridge.performSettingsAction(panel.page.close)
+                    picker != null -> settingsAction(panel, picker.close)
+                    !panel.page.overview -> settingsAction(panel, "back")
+                    else -> settingsAction(panel, panel.page.close)
                 }
                 return
             }
             is ConsolePanel.Skills -> {
-                bridge.performSkillsAction(panel.page.close.id)
+                skillsAction(panel, panel.page.close.id)
                 return
             }
             null -> Unit

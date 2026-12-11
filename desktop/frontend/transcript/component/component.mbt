@@ -221,6 +221,7 @@ priv struct Model {
 priv enum Msg {
   Pinned(Bool)
   JumpToLatest
+  NativeJumpToLatest(NativeJump, String, (@mobile_shell.Outcome) -> Unit)
   ContentRendered
   ImageRequested(String)
   ImageResolved(ImageOwner, String, ImageReadResult)
@@ -259,6 +260,25 @@ fn Model::update(
   }
   match msg {
     Pinned(pinned) => ({ ..self, pinned, }, @cmd.none)
+    NativeJumpToLatest(owner, token, finish) => {
+      guard !self.pinned &&
+        owner.mounted &&
+        owner.action is Some(action) &&
+        action.token == token &&
+        @mobile_shell.allows(Transcript) else {
+        return (self, @cmd.custom_cmd(_ => finish(Rejected)))
+      }
+      (
+        { ..self, pinned: true, },
+        @cmd.batch([
+          scroll_after_render(
+            mounted=() => mounted() && @mobile_shell.allows(Transcript),
+            finish=ok => finish(if ok { Completed } else { Rejected }),
+          ),
+          report_visible_turn_after_render(emit, current=self.overview.active),
+        ]),
+      )
+    }
     JumpToLatest =>
       (
         { ..self, pinned: true, },
@@ -375,7 +395,14 @@ pub fn component(
   let localization = @localization.Localization()
   let synced_artifact_context = Ref(("", "", 0))
   let jump = native_jump.map(publish => {
-    ({ publish, action: None, mounted: true, } : NativeJump)
+    (
+      {
+        publish,
+        action: None,
+        label: None,
+        exposed: !@mobile_shell.owns(Transcript),
+        mounted: true,
+      } : NativeJump)
   })
   let mounted = () => jump.map_or(true, binding => binding.mounted)
   let (state, emit) = @rabbita.create_state_with_input(
@@ -414,8 +441,7 @@ pub fn component(
         localization,
       )
       match jump {
-        Some(binding) =>
-          @sub.batch([scroll, binding.subscription(emit(JumpToLatest))])
+        Some(binding) => @sub.batch([scroll, binding.subscription(emit)])
         None => scroll
       }
     },
@@ -627,13 +653,21 @@ pub fn scroll_to_latest() -> @cmd.Cmd {
 }
 
 ///|
-fn scroll_after_render(mounted~ : () -> Bool = () => true) -> @cmd.Cmd {
+fn scroll_after_render(
+  mounted~ : () -> Bool = () => true,
+  finish? : (Bool) -> Unit,
+) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if mounted() &&
         @dom.document().get_element_by_id("transcript").to_option()
         is Some(transcript) {
         transcript.set_scroll_top(transcript.get_scroll_height())
+        if finish is Some(done) {
+          done(true)
+        }
+      } else if finish is Some(done) {
+        done(false)
       }
     },
     kind=@cmd.after_render,

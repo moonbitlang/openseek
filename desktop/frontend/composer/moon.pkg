@@ -23,6 +23,7 @@ import {
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/crash_page",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/review_changes",
   "openseek_desktop/frontend/pathx",

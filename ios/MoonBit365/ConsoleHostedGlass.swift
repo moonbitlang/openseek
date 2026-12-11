@@ -3,10 +3,6 @@ import WebKit
 
 /// Glass for the controls whose position and contents are owned by the web page.
 @MainActor final class ConsoleHostedGlass {
-    struct JumpAction: Decodable {
-        let token, label: String
-    }
-
     struct Placement: Decodable {
         struct Box: Decodable {
             let x, y, width, height: CGFloat
@@ -23,17 +19,10 @@ import WebKit
 
     private weak var web: WKWebView?
     private let file: UIVisualEffectView
-    private let jump = UIButton(type: .system)
     private let transfer = UIView()
     private let backdrop = UIImageView()
     private var openingBackdrop: (token: String, image: UIImage)?
     private var placement: Placement?
-    var jumpAction: JumpAction? {
-        didSet {
-            jump.accessibilityLabel = jumpAction?.label
-            layout()
-        }
-    }
     private(set) var canvasColor: UIColor?
 
     @available(iOS 26.0, *)
@@ -67,35 +56,6 @@ import WebKit
             surface.accessibilityElementsHidden = true
             container.insertSubview(surface, belowSubview: web)
         }
-        var config = UIButton.Configuration.glass()
-        config.image = UIImage(systemName: "arrow.down")
-        config.cornerStyle = .capsule
-        config.baseForegroundColor = .label
-        config.contentInsets = .zero
-        jump.configuration = config
-        jump.accessibilityIdentifier = "conversation.jumpLatest"
-        jump.isHidden = true
-        jump.addAction(UIAction { [weak self] _ in
-            self?.jumpToLatest()
-        }, for: .primaryActionTriggered)
-        container.addSubview(jump)
-    }
-
-    private var jumpAnchor: Placement.AnchoredBox? {
-        guard let anchor = placement?.jump, anchor.token == jumpAction?.token else { return nil }
-        return anchor
-    }
-
-    private func jumpToLatest() {
-        guard let web, Console.isPage(web.url), let anchor = jumpAnchor else { return }
-        let rect = anchor.rect.cgRect
-        // Recheck the displayed position in WebKit at tap time. An overlay may
-        // already cover it while the next layout message is still in flight.
-        web.callAsyncJavaScript("""
-            const hit = document.elementFromPoint(x, y)?.closest('[data-native-transcript-jump]');
-            return hit?.dataset.nativeTranscriptJump === token && window.consoleTranscriptV1?.jumpToLatest(token);
-            """, arguments: ["token": anchor.token, "x": rect.midX, "y": rect.midY],
-            in: nil, in: .page, completionHandler: nil)
     }
 
     var needsTransparentWeb: Bool {
@@ -121,7 +81,7 @@ import WebKit
         canvasColor = needsTransparentWeb && style != .unspecified
             ? UIColor.systemBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
             : nil
-        for view in [file, transfer, jump] { view.overrideUserInterfaceStyle = style }
+        for view in [file, transfer] { view.overrideUserInterfaceStyle = style }
         if previous != next?.transfer?.token {
             backdrop.image = nil
             if let token = next?.transfer?.token {
@@ -144,10 +104,8 @@ import WebKit
         func frame(_ box: Placement.Box) -> CGRect {
             web.convert(box.cgRect.offsetBy(dx: inset.left, dy: inset.top), to: container)
         }
-        for (view, box) in [(file, placement?.file), (jump, jumpAnchor?.rect)] {
-            view.isHidden = box == nil
-            if let box { view.frame = frame(box) }
-        }
+        file.isHidden = placement?.file == nil
+        if let box = placement?.file { file.frame = frame(box) }
         if let box = placement?.transfer?.rect {
             transfer.frame = frame(box)
             backdrop.frame = CGRect(origin: CGPoint(x: -box.x, y: -box.y), size: backdrop.image?.size ?? web.bounds.size)

@@ -16,11 +16,19 @@
     let lastPlacement;
     function update() {
         if (!isConsole()) return;
+        if (observingLegacy && consoleHasPresenter('sidebar') && consoleHasPresenter('presentation') &&
+            consoleHasPresenter('settingsNavigation') &&
+            (!mobile.hostedGlass || consoleHasPresenter('transcript'))) {
+            observingLegacy = false;
+            legacyStyles.disconnect();
+            legacyTree.disconnect();
+            for (const event of legacyEvents) document.removeEventListener(event, scheduleUpdate, true);
+        }
         const button = consoleHasPresenter('sidebar') ? null : document.getElementById('native-sidebar-toggle');
         const rect = button?.getBoundingClientRect();
         const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         const content = mobile.nativeMenu && button ? document.querySelector('[data-native-chat-layout]') : null;
-        const dialogs = document.querySelectorAll('dialog[open]');
+        const dialogs = consoleHasPresenter('presentation') ? [] : document.querySelectorAll('dialog[open]');
         const covered = !!content && dialogs.length === 1 &&
             dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
@@ -69,25 +77,32 @@
     window.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('resize', scheduleUpdate);
     window.visualViewport?.addEventListener('scroll', scheduleUpdate);
-    for (const event of ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
+    let observingLegacy = true;
+    const legacyEvents = ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel'];
+    for (const event of legacyEvents) {
         document.addEventListener(event, scheduleUpdate, true);
     }
     // An inline style can reveal the button without changing the sidebar.
     // Glass layout also writes CSS properties, sometimes with the same value.
-    new MutationObserver(records => {
+    const legacyStyles = new MutationObserver(records => {
         if (records.some(({target, oldValue}) => !target.closest('#transcript') && target.getAttribute('style') !== oldValue)) {
             scheduleUpdate();
         }
-    }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
-    new MutationObserver(records => {
+    });
+    legacyStyles.observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
+    const legacyTree = new MutationObserver(records => {
         if (records.every(record => record.attributeName !== 'data-native-transcript-jump' &&
             record.target.parentElement?.closest('#transcript'))) return;
         scheduleUpdate();
-    }).observe(document.documentElement, {
+    });
+    legacyTree.observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'data-native-page', 'data-native-chat-layout', 'id', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
             'data-native-settings-page', 'data-native-settings-devices', 'data-native-settings-mcp', 'data-native-transcript-jump',
             'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
+    });
+    new MutationObserver(scheduleUpdate).observe(document.documentElement, {
+        attributes: true, attributeFilter: ['data-theme', 'data-seekmoon-mobile-shell']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate);
     update();

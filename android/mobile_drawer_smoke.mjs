@@ -2,6 +2,7 @@
 // The APK supplies the frontend bundle, the WebMessageListener and the Compose controls.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { _android } from '../desktop/e2e/node_modules/playwright/index.mjs';
 import { androidControls } from './smoke_controls.mjs';
 import { CloudHarness, authOrigin, sessionA, sessionB } from '../desktop/e2e/tests/support/cloud_harness.js';
@@ -26,7 +27,89 @@ const bundled = (url) =>
     url.pathname.startsWith('/assets/'));
 const route = (id) => origin + '/cloud/session/' + id;
 
-const { nativeControls, tap, longPress } = androidControls(page, adb);
+const { nativeControls, tap } = androidControls(page, adb);
+
+async function panels(cloud) {
+  const requests = [];
+  let authorization = null;
+  await page.route('**/v1/me/connectors/*', async (route) => {
+    const op = new URL(route.request().url()).pathname.split('/').pop();
+    requests.push(op);
+    if (op === 'connect')
+      authorization = { attempt: 'test-grant', url: 'https://provider.invalid/activate', code: 'LOCAL-42' };
+    if (op === 'cancel') authorization = null;
+    return route.fulfill({
+      json: {
+        connectors: [
+          {
+            id: 'notes',
+            name: 'Notes',
+            skill: 'notes',
+            source: 'fixture',
+            auth: 'oauth',
+            connected: false,
+            error: null,
+          },
+        ],
+        authorization,
+        error: null,
+      },
+    });
+  });
+  const draft = 'Return to this unsent draft';
+  const editor = page.locator('#task');
+  await editor.fill(draft);
+  assert.equal(cloud.postCount, 0);
+  await tap('Navigation');
+  await tap('Settings');
+  adb('shell', 'input', 'keyevent', '66');
+  assert.equal((await nativeControls('Remote')).length, 1, 'native Settings is visible');
+  assert.equal(cloud.postCount, 0);
+  await page.keyboard.press('Enter');
+  await tap('Close');
+  assert.equal(await editor.inputValue(), draft);
+  assert.equal(cloud.postCount, 0, 'Enter over Settings must leave the underlying draft unsent');
+  console.log('PASS: Enter over native Settings preserves the draft without a submission');
+  await editor.fill('');
+  await tap('Navigation');
+  await tap('Settings');
+  await tap('Remote');
+  await tap('Add a device');
+  const dialog = page.getByRole('dialog', { name: 'Add a device', exact: true });
+  await dialog.waitFor();
+  assert.equal((await nativeControls('Navigation')).length, 0);
+  adb('shell', 'input', 'keyevent', '4');
+  await dialog.waitFor({ state: 'hidden' });
+  await tap('Back');
+  await tap('MCP');
+  await tap('Connect');
+  await tap('Open authorization page');
+  let resumed;
+  for (let i = 0; i < 30; i++) {
+    resumed = adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity[^\n]+/)?.[0] ?? '';
+    if (/webview_shell|chrome|browser/i.test(resumed)) break;
+    await delay(100);
+  }
+  assert.match(resumed, /webview_shell|chrome|browser/i);
+  adb('shell', 'input', 'keyevent', '4');
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/connectors/cancel')),
+    tap('Cancel'),
+  ]);
+  assert.equal(requests.filter((op) => op === 'connect').length, 1);
+  assert.equal(requests.filter((op) => op === 'cancel').length, 1);
+  await tap('Back');
+  await tap('Close');
+  await tap('Navigation');
+  await tap('Skills');
+  await tap('Installed (1)');
+  const skill = page.getByRole('button', { name: cloud.cloudSkills[0].name, exact: true });
+  await skill.click();
+  adb('shell', 'input', 'keyevent', '4');
+  await skill.waitFor();
+  adb('shell', 'input', 'keyevent', '4');
+  console.log('PASS: native devices form and Back, MCP authorization round trip, Skills details and Back');
+}
 
 async function run() {
   const fixtureOnly = await page.evaluate((origin) => {
@@ -46,6 +129,11 @@ async function run() {
   cloud.accountSignedIn = true;
   cloud.titles.set(sessionA, 'Identical fixture title');
   cloud.titles.set(sessionB, 'Identical fixture title');
+  const content = Array.from({ length: 80 }, (_, i) => 'Transcript line ' + i).join('  \n');
+  cloud.histories.set(sessionA, {
+    generating: false,
+    messages: [{ id: 1, task_id: 'long', kind: 'assistant_message', data: { content }, created_at: 1000 }],
+  });
   cloud.sessionSettings.set(sessionA, { updated_at: 2000 });
   cloud.sessionSettings.set(sessionB, { updated_at: 1000 });
   await cloud.install();
@@ -71,7 +159,7 @@ async function run() {
     console.log('Verified served frontend.js ' + digest);
   }
   const capabilities = await page.evaluate(() => window.consoleMobileShellV2?.capabilities ?? []);
-  for (const domain of ['sidebar', 'workspaces', 'account', 'cloudHistory']) {
+  for (const domain of ['sidebar', 'workspaces', 'account', 'cloudHistory', 'presentation', 'skills', 'settingsNavigation', 'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript']) {
     assert.ok(capabilities.includes(domain), domain);
   }
   // Open both same-labelled rows through the system accessibility tree.
@@ -99,13 +187,31 @@ async function run() {
     }
   }
   console.log('PASS: both same-title conversations open by ID from the native drawer');
-  await longPress('Navigation');
+  const transcript = page.locator('#transcript');
+  await transcript.getByText('Transcript line 79', { exact: false }).first().waitFor({ state: 'attached' });
+  await transcript.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await tap('Conversation actions');
+  await tap('Show panel');
+  const hidePanel = page.getByRole('button', {name: 'Hide panel', exact: true});
+  await hidePanel.waitFor();
+  assert.equal((await nativeControls('Jump to latest')).length, 0, 'the file panel covers the transcript');
+  await hidePanel.click();
+  await tap('Jump to latest');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#transcript');
+    return el.scrollHeight - el.clientHeight - el.scrollTop <= 4;
+  });
+  await tap('Conversation actions');
   await tap('Export');
   const exportDialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
   await exportDialog.waitFor();
   assert.equal((await nativeControls('Navigation')).length, 0, 'a modal covers the drawer button');
   adb('shell', 'input', 'keyevent', '4');
   await exportDialog.waitFor({state: 'hidden'});
+  console.log('PASS: file panel dismissal restores native transcript jump, chat menu and modal Back');
+  await panels(cloud);
 
   await page.route('**/v1/me/github/repos?*', (r) =>
     r.fulfill({

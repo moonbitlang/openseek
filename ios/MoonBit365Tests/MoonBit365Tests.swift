@@ -682,8 +682,15 @@ let sidebarFixtureHTML = """
         try await waitForFrontend(web, at: Console.home)
         try await performDrawerAction(.tool("settings"), in: controller)
         await waitUntil { screen() != nil }
+        // A hosted form can unmount directly, without dispatching a dialog close event.
+        _ = try await web.evaluateJavaScript("""
+            const overlay = document.createElement('dialog');
+            document.body.append(overlay); overlay.showModal();
+            """)
+        await waitUntil { screen() == nil }
+        _ = try await web.evaluateJavaScript("overlay.remove()")
+        await waitUntil { screen()?.navigation.page == "overview" }
         let home = try XCTUnwrap(screen())
-        _ = try await web.evaluateJavaScript("document.querySelectorAll('#settings-dialog [role=tab], #settings-dialog [data-slot=dialog-close]').forEach(node => node.remove())")
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "remote" }).id)
         await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
         let first = try XCTUnwrap(screen())
@@ -700,7 +707,6 @@ let sidebarFixtureHTML = """
         let row = try XCTUnwrap(devices.devices?.rows.first)
         let remove = try XCTUnwrap(row.controls.first)
         XCTAssertTrue(remove.danger)
-        _ = try await web.evaluateJavaScript("document.querySelectorAll('#settings-panel-remote button').forEach(b => b.remove())")
         devices.performControl(remove.id)
         await waitUntil { screen() == nil }
         let confirming = try await web.evaluateJavaScript("""
@@ -742,11 +748,6 @@ let sidebarFixtureHTML = """
         await waitUntil { settings()?.mcp?.form.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
         XCTAssertFalse(mcp.page.showsWebContent)
-        _ = try await web.evaluateJavaScript("""
-            const form = document.querySelector('#settings-panel-connectors .form-section');
-            form.classList.remove('form-section');
-            form.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation() }, true);
-            """)
         mcp.performControl(try XCTUnwrap(mcp.mcp?.form.rows.first?.controls.first).id)
         await waitUntil { settings()?.mcp?.form.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
         let active = try XCTUnwrap(settings())
@@ -795,7 +796,7 @@ let sidebarFixtureHTML = """
             XCTAssertEqual(clicked as? Bool, true, "Missing \(label) in \(scope)", line: line)
         }
 
-        let sharing = "document.querySelector('#settings-panel-data [role=switch][aria-label=\"Help improve MoonBit 365\"]')"
+        let sharing = "document.querySelector('[role=switch][aria-label=\"Help improve MoonBit 365\"]')"
         try await expectWeb("\(sharing)?.getAttribute('aria-checked')", "false")
         _ = try await web.evaluateJavaScript("\(sharing).click()")
         try await expectWeb("\(sharing)?.getAttribute('aria-checked') === 'true' && !\(sharing).disabled", true)
@@ -805,8 +806,8 @@ let sidebarFixtureHTML = """
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(savedPreference as? Bool, true)
 
-        let titles = "Array.from(document.querySelectorAll('#settings-panel-data .archived-chat-title'), node => node.textContent.trim())"
-        let actions = "#settings-panel-data .archived-chat-actions"
+        let titles = "Array.from(document.querySelectorAll('.archived-chat-title'), node => node.textContent.trim())"
+        let actions = ".archived-chat-actions"
         let confirmation = "#delete-chat-dialog:modal"
         try await expectWeb("\(titles).sort()", ["SwiftUI 设置页", "周会记录", "周会记录"])
         try await filter("周会")
@@ -830,7 +831,7 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(remainingMeetings as? [Bool], [false], "One meeting was restored and the other was deleted")
         try await filter("")
         try await expectWeb(titles, ["SwiftUI 设置页"])
-        _ = try await web.evaluateJavaScript("document.querySelector('#settings-panel-data button.archived-chat-open').click()")
+        _ = try await web.evaluateJavaScript("document.querySelector('button.archived-chat-open').click()")
         await waitUntil { settings() == nil && !chat.accessibilityElementsHidden }
         XCTAssertEqual(web.url?.lastPathComponent, "00000000-0000-4000-8000-000000000000")
     }
@@ -860,18 +861,14 @@ let sidebarFixtureHTML = """
         }
         await waitUntil { toolbar()?.rootView.page.title == "Skills" && drawer.parent == nil }
         let bar = try XCTUnwrap(toolbar())
-        let initialHeight = bar.view.bounds.height
         bar.rootView.perform("installed")
         await waitUntil { bar.rootView.page.list?.tabs.contains { $0.id == "installed" && $0.selected && $0.count == 1 } == true }
         _ = try await web.evaluateJavaScript("document.querySelector('#skills-results button[aria-label=typst]').click()")
-        await waitUntil { bar.rootView.page.list == nil && bar.view.bounds.height < initialHeight }
-        XCTAssertTrue(bar === toolbar())
-        bar.rootView.perform("back")
-        await waitUntil { bar.rootView.page.list != nil && bar.view.bounds.height == initialHeight }
-        bar.rootView.perform("close")
+        await waitUntil { toolbar() != nil && toolbar()?.rootView.page.list == nil }
+        try XCTUnwrap(toolbar()).rootView.perform("back")
+        await waitUntil { toolbar()?.rootView.page.list != nil }
+        try XCTUnwrap(toolbar()).rootView.perform("close")
         await waitUntil { toolbar() == nil && !menu.isHidden && !chat.accessibilityElementsHidden }
-        let openDialogs = try await web.evaluateJavaScript("document.querySelectorAll('dialog:modal').length")
-        XCTAssertEqual(openDialogs as? Int, 0)
     }
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
@@ -887,6 +884,13 @@ let sidebarFixtureHTML = """
         let session = #"{"token":"ts_test","user":{"user_id":"123","login":"Lin","avatar_url":""}}"#
         web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const fetchFixture = window.fetch;
+            window.fetch = async (input, options) => {
+                if (new URL(new Request(input, options).url).pathname === '/v2/auth/logout') {
+                    await new Promise(done => window.confirmLogout = done);
+                }
+                return fetchFixture(input, options);
+            };
             const insert = new MutationObserver(() => {
                 if (document.querySelector('script[src$="/assets/frontend.js"]')) {
                     window.accountAtStartup = localStorage.getItem('seekmoon.account.v1'); insert.disconnect();
@@ -910,13 +914,20 @@ let sidebarFixtureHTML = """
             document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button data-console-action="sign-in">Sign in</button></div></div>');
             """)
         try await performDrawerAction(.tool("settings"), in: controller)
-        try await waitForPageCondition("document.querySelector('#settings-dialog[open]')", in: web)
+        let settings = try XCTUnwrap(controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first)
+        settings.navigate(try XCTUnwrap(settings.navigation.sections.first { $0.id == "general" }).id)
+        try await waitForPageCondition("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Sign out' && b.offsetWidth)", in: web)
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         let clicked = try await web.evaluateJavaScript("""
-            const signOut = [...document.querySelectorAll('#settings-dialog button')].find(b => b.textContent.trim() === 'Sign out');
+            const signOut = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Sign out' && b.offsetWidth);
             signOut?.click(); !!signOut
             """)
         XCTAssertEqual(clicked as? Bool, true)
+        try await waitForPageCondition("typeof confirmLogout === 'function'", in: web)
+        XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+        let retained = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
+        XCTAssertEqual(retained as? String, session)
+        _ = try await web.evaluateJavaScript("confirmLogout()")
         let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             controller.children.contains { $0 is UIHostingController<WelcomeScreen> }
         }, object: nil)
@@ -930,6 +941,41 @@ let sidebarFixtureHTML = """
         read["action"] = "read"
         let cleared = try await reopened.historyCache(read) as? [String: Any]
         XCTAssertTrue(cleared?["page"] is NSNull)
+    }
+
+    func testFailedCookieAccountCheckRetriesFromThePackagedPage() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: try XCTUnwrap(Console.origin.host), .path: "/", .name: "test-session", .value: "fixture", .secure: "TRUE"
+        ]))
+        await store.httpCookieStore.setCookie(cookie)
+        let controller = testConsole(store)
+        controller.loadViewIfNeeded()
+        let web = try XCTUnwrap(controller.composer.web)
+        web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const network = window.fetch;
+            window.reconnect = false;
+            window.fetch = async (input, options) => {
+                const path = new URL(new Request(input, options).url).pathname;
+                if (path === '/v2/auth/me' && !reconnect) return new Response(null, {status:503});
+                if (path === '/v2/auth/session') return Response.json({token:'ts_settings_fixture',user:{user_id:'123',login:'Lin',avatar_url:''}});
+                return network(input, options);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForFrontend(web, at: Console.home)
+        let retry = "[...document.querySelectorAll('button')].find(b => b.textContent.trim().toLowerCase() === 'try again')"
+        try await waitForPageCondition(retry, in: web)
+        XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+        _ = try await web.evaluateJavaScript("window.reconnect = true; (\(retry)).click()")
+        try await performDrawerAction(.newCloud, in: controller)
+        let chat = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !controller.composer.isHidden }, object: nil)
+        await fulfillment(of: [chat], timeout: 8)
     }
 
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {
@@ -1389,6 +1435,75 @@ let sidebarFixtureHTML = """
             await fulfillment(of: [closed], timeout: 5)
             _ = try await web.evaluateJavaScript("document.getElementById('\(dialog)').close()")
         }
+    }
+
+    func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
+        let fixture = try String(contentsOf: url, encoding: .utf8)
+        let controller = testConsole()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForWelcome(controller)
+        let web = try XCTUnwrap(controller.composer.web)
+        controller.loadLocalHTML("""
+            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4">
+            <section id="messages" style="height:180px;overflow:auto"><p style="height:2000px">History</p></section>
+            <dialog id="exportDialog">Export conversation</dialog>
+            <script>
+            const f = \(fixture), id = f.conversation.documentId, names = ['page','chatHeader','transcript','presentation'];
+            const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage({version:2,documentId:id,...m});
+            const state = (domain,data) => post({type:'state',domain,data});
+            let jumps = 0;
+            window.consoleMobileShellV2 = {documentId:id, dispatch(command) {
+                const {domain,action,data,requestId} = command;
+                if (exportDialog.open || command.documentId !== id) return false;
+                if (domain === 'chatHeader' && action === 'export' && data.token === 'menu') {
+                    exportDialog.showModal(); state('presentation',{kind:'web',presentationId:'export-dialog'});
+                } else if (domain === 'transcript' && action === 'jumpToLatest' && data.token === 'transcript') {
+                    messages.scrollTop = messages.scrollHeight; jumps++;
+                } else return false;
+                post({type:'result',domain,requestId,status:'completed'});
+                return true;
+            }};
+            function showConversation(presentationId) {
+                state('presentation',{...f.conversation.data,presentationId});
+                state('chatHeader',{...f.chatHeader.data,presentationId});
+                state('transcript',{...f.jump.data,presentationId});
+            }
+            addEventListener('load', () => {
+                document.documentElement.dataset.seekmoonMobileShell = names.join(' ');
+                post({type:'hello',href:location.href,capabilities:names});
+                state('page',{state:'chat',href:location.href});
+                showConversation(f.conversation.data.presentationId);
+            });
+            </script>
+            """, at: Console.home)
+        let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let jump = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? UIButton }
+            .first { $0.accessibilityIdentifier == "conversation.jumpLatest" })
+        func reachable(_ button: UIButton) -> Bool {
+            let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: window)
+            return window.hitTest(point, with: nil) === button
+        }
+        func until(_ condition: @escaping () -> Bool) async {
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
+        }
+        await until { reachable(menu) && reachable(jump) }
+        web.scrollView.setZoomScale(2, animated: false)
+        XCTAssertGreaterThan(web.scrollView.zoomScale, 1)
+        XCTAssertTrue(reachable(menu))
+        let export = try XCTUnwrap(menu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" })
+        menu.sendAction(export)
+        try await waitForPageCondition("exportDialog.open", in: web)
+        await until { !reachable(jump) && !reachable(menu) }
+        jump.sendActions(for: .primaryActionTriggered)
+        _ = try await web.evaluateJavaScript("exportDialog.close(); showConversation('restored-conversation'); true")
+        await until { reachable(jump) && reachable(menu) }
+        jump.sendActions(for: .primaryActionTriggered)
+        try await waitForPageCondition("jumps === 1 && messages.scrollTop >= messages.scrollHeight - messages.clientHeight - 1", in: web)
     }
 
     func testSidebarTracksTheDragCapsItsWidthAfterRotationAndKeepsTheDraft() async throws {

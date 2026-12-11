@@ -3,9 +3,14 @@
 (() => {
     const channel = window.webkit?.messageHandlers?.consoleComposerV1;
     if (window !== window.top || location.origin !== 'https://moonbit365.com' || !channel) return;
-    let current, pending, last;
+    let current, pending, last, presentationCovered;
     const files = new Map();
-    const covered = () => !!document.querySelector('dialog[open]');
+    const covered = () => presentationCovered ?? !!document.querySelector('dialog[open]');
+    function setCovered(value) {
+        if (typeof value !== 'boolean' || presentationCovered === value) return;
+        presentationCovered = value;
+        publish();
+    }
     const owns = token => !!current && current.token === token && current.path === location.pathname;
 
     function publish() {
@@ -92,8 +97,10 @@
         channel.postMessage({event: 'focus', token: current.token});
         return true;
     }
-    window.consoleComposerV1 = {present, hide, perform, focus};
+    window.consoleComposerV1 = {present, hide, perform, focus, setCovered};
     for (const name of ['toggle', 'close']) {
-        document.addEventListener(name, event => { if (event.target instanceof HTMLDialogElement) publish(); }, true);
+        document.addEventListener(name, event => {
+            if (presentationCovered === undefined && event.target instanceof HTMLDialogElement) publish();
+        }, true);
     }
 })();

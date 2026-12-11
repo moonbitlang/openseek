@@ -6,11 +6,23 @@ import {
 }
 
 // Values
+pub fn allows(Domain) -> Bool
+
 pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool) -> () -> Unit
+
+pub fn bind_controls(Domain, (String, String, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+
+pub fn conversation_exposed() -> Bool
 
 pub fn event(Domain, @json.Json) -> Unit
 
+pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
+
 pub fn owns(Domain) -> Bool
+
+pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
+
+pub fn presentation_id() -> String?
 
 pub fn publisher(Domain) -> ((String) -> Unit)?
 
@@ -39,6 +51,13 @@ pub(all) enum Domain {
   CloudHistory
   Sidebar
   Workspaces
+  Presentation
+  Skills
+  SettingsNavigation
+  SettingsDevices
+  SettingsMCP
+  ChatHeader
+  Transcript
 }
 
 pub(all) enum Outcome {

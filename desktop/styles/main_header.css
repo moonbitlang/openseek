@@ -18,6 +18,17 @@ main {
   background: var(--color-bg-canvas);
 }
 
+.mobile-chat-content {
+  grid-template-rows: 0 minmax(0, 1fr) auto;
+}
+
+/* Occupy the omitted header's row so the transcript, questions and composer
+   flow into the same rows they use with a Web header. */
+.mobile-chat-content::before {
+  content: "";
+  grid-row: 1;
+}
+
 /* Prefer the window center; clamp to the column's available space so neither
    the sidebar nor the editor/overview can cover it. Percentages resolve against
    each parent's content box, including its live right-panel reservation. */

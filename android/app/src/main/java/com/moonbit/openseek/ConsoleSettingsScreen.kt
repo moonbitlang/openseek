@@ -201,8 +201,8 @@ private fun SettingsHomeContent(
     onAction: (String) -> Unit,
 ) {
     // Match iOS: General carries the primary account card on current builds, falling back to legacy Account.
-    val accountSection = page.sections.firstOrNull { it.sourceId == "settings-tab-general" }
-        ?: page.sections.firstOrNull { it.sourceId == "settings-tab-account" }
+    val accountSection = page.sections.firstOrNull { it.sourceId.removePrefix("settings-tab-") == "general" }
+        ?: page.sections.firstOrNull { it.sourceId.removePrefix("settings-tab-") == "account" }
     val otherSections = page.sections.filter { it.id != accountSection?.id }
 
     if (accountSection != null) {
@@ -618,13 +618,13 @@ private fun SettingsCard(content: @Composable () -> Unit) {
     }
 }
 
-private fun sectionIconRes(sourceId: String): Int = when (sourceId) {
-    "settings-tab-account" -> R.drawable.ic_person
-    "settings-tab-general" -> R.drawable.ic_settings
-    "settings-tab-appearance" -> R.drawable.ic_tune
-    "settings-tab-devices", "settings-tab-remote" -> R.drawable.ic_laptop
-    "settings-tab-connectors" -> R.drawable.ic_extension
-    "settings-tab-archived-chats", "settings-tab-data" -> R.drawable.ic_archive
-    "settings-tab-engine" -> R.drawable.ic_memory
+private fun sectionIconRes(sourceId: String): Int = when (sourceId.removePrefix("settings-tab-")) {
+    "account" -> R.drawable.ic_person
+    "general" -> R.drawable.ic_settings
+    "appearance" -> R.drawable.ic_tune
+    "devices", "remote" -> R.drawable.ic_laptop
+    "connectors" -> R.drawable.ic_extension
+    "archived-chats", "data" -> R.drawable.ic_archive
+    "engine" -> R.drawable.ic_memory
     else -> R.drawable.ic_settings
 }

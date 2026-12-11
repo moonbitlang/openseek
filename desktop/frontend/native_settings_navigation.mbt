@@ -146,7 +146,7 @@ extern "js" fn listen_settings_actions(
   #|    if (next !== visible) { visible = next; onVisibility(next); }
   #|  }
   #|  const observer = new MutationObserver(sync);
-  #|  observer.observe(document, {subtree: true, attributes: true, attributeFilter: ['open', marker]});
+  #|  observer.observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['open', marker]});
   #|  window[channel] = {perform: (token, id) => exposed() && perform(token, id)};
   #|  sync();
   #|  return () => { observer.disconnect(); delete window[channel]; };
@@ -164,11 +164,21 @@ fn NativeSettingsComponent::subscription(
   publish : (String) -> Unit,
   pending : Ref[String?],
 ) -> @sub.Sub {
-  let (channel, marker) = match self {
-    Devices(_) => ("consoleSettingsDevicesV1", "data-native-settings-devices")
-    MCP(_) => ("consoleSettingsMCPV1", "data-native-settings-mcp")
+  let (channel, marker, domain) : (String, String, @mobile_shell.Domain) = match
+    self {
+    Devices(_) =>
+      (
+        "consoleSettingsDevicesV1",
+        "data-native-settings-devices",
+        SettingsDevices,
+      )
+    MCP(_) => ("consoleSettingsMCPV1", "data-native-settings-mcp", SettingsMCP)
     Navigation(_) =>
-      ("consoleSettingsNavigationV1", "data-native-settings-page")
+      (
+        "consoleSettingsNavigationV1",
+        "data-native-settings-page",
+        SettingsNavigation,
+      )
   }
   @crash_page.until_crash(channel, NativeSettingsUpdate(self), (
     payload,
@@ -198,35 +208,76 @@ fn NativeSettingsComponent::subscription(
       }
       publish(ToJson::to_json(snapshot).stringify())
     }
-    let stop = listen_settings_actions(
-      channel,
-      marker,
-      visible => if visible { show() } else { hide() },
-      (received, id) => {
-        guard pending.val is None &&
-          token == Some(received) &&
-          current.action(id) is Some(action) else {
-          return false
+    fn perform(
+      received : String,
+      id : String,
+      finish : (@mobile_shell.Outcome) -> Unit,
+    ) -> Bool {
+      guard pending.val is None &&
+        token == Some(received) &&
+        current.action(id) is Some(action) else {
+        return false
+      }
+      match action {
+        Dispatch(msg) => {
+          // Back must not run behind another action on the same dialog.
+          pending.val = Some(received)
+          let owner = current
+          scheduler.add(
+            emit(
+              MobileAction(
+                model => {
+                  guard token == Some(received) && @mobile_shell.allows(domain) else {
+                    return false
+                  }
+                  match owner {
+                    Devices(page) =>
+                      model.native_settings_devices() == Some(page)
+                    Navigation(page) =>
+                      model.native_settings_navigation() == Some(page)
+                    MCP(page) => model.native_settings_mcp() == Some(page)
+                  }
+                },
+                msg,
+                result => {
+                  // Add Device opens its Web dialog after render. Keep Back
+                  // behind this action until the presentation actually changes.
+                  let opening_device = msg is InvokeSettingsDevice(_, Add)
+                  if (!opening_device || !(result is Completed)) &&
+                    pending.val == Some(received) {
+                    pending.val = None
+                  }
+                  finish(result)
+                },
+              ),
+            ),
+          )
         }
-        match action {
-          Dispatch(msg) => {
-            // Back must not run behind another action on the same dialog.
-            pending.val = Some(received)
-            scheduler.add(emit(msg))
+        // Opening the provider leaves the form active for another tap or Cancel.
+        OpenAuthorization(url) => {
+          let link : Json = {
+            "event": "openAuthorization",
+            "token": received,
+            "url": url,
           }
-          // Opening the provider leaves the form active for another tap or Cancel.
-          OpenAuthorization(url) => {
-            let link : Json = {
-              "event": "openAuthorization",
-              "token": received,
-              "url": url,
-            }
+          if @mobile_shell.owns(domain) {
+            @mobile_shell.event(domain, link)
+          } else {
             publish(link.stringify())
           }
+          finish(Completed)
         }
-        true
-      },
-    )
+      }
+      true
+    }
+    let visible = visible => if visible { show() } else { hide() }
+    let stop = if @mobile_shell.owns(domain) {
+      @mobile_shell.bind_controls(domain, perform, on_visibility=visible)
+    } else {
+      listen_settings_actions(channel, marker, visible, (token, id) => {
+        perform(token, id, _ => ())
+      })
+    }
     Some({
       unload: _ => {
         stop()

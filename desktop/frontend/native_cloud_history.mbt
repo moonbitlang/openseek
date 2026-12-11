@@ -159,7 +159,10 @@ fn native_cloud_history_subscription(
           scheduler.add(
             emit(
               MobileAction(
-                model => model.can_open_native_history(account, session),
+                model => {
+                  @mobile_shell.allows(CloudHistory) &&
+                  model.can_open_native_history(account, session)
+                },
                 OpenCloudConversation(account~, session~),
                 finish,
               ),

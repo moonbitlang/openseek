@@ -26,6 +26,8 @@ function installHostedGlass(bridge) {
     let keyboardMoving = false, keyboardVisible = false;
     let observed = [];
     const resize = new ResizeObserver(schedule);
+    let containers = [];
+    const changes = new MutationObserver(schedule);
     function schedule() {
         if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
     }
@@ -105,7 +107,7 @@ function installHostedGlass(bridge) {
                 pane.toggleAttribute('data-ios-transfer-pane', true);
             }
         }
-        jumpAnchor = document.querySelector('[data-native-transcript-jump]');
+        jumpAnchor = consoleHasPresenter('transcript') ? null : document.querySelector('[data-native-transcript-jump]');
         const next = fits && !dialogs.length && jumpAnchor && reachableJump(jumpAnchor) ? jumpAnchor : null;
         if (next !== jump) {
             if (jump) { jump.removeAttribute('data-ios-jump'); jump.removeAttribute('aria-hidden'); jump.removeAttribute('tabindex'); }
@@ -121,6 +123,18 @@ function installHostedGlass(bridge) {
             resize.disconnect();
             nodes.forEach(node => resize.observe(node));
             observed = nodes;
+        }
+        // File chrome and transfer forms are still web-owned. Watch their
+        // containers for navigation and mounting without observing chat rows.
+        if (consoleHasPresenter('settingsNavigation')) {
+            const content = document.querySelector('.content');
+            const nextContainers = [document.body, document.getElementById('app'), document.querySelector('.app'),
+                content, content?.querySelector(':scope > .editor'), transfer?.parentElement].filter(Boolean);
+            if (nextContainers.length !== containers.length || nextContainers.some((node, i) => node !== containers[i])) {
+                changes.disconnect();
+                for (const node of nextContainers) changes.observe(node, {childList:true, attributes:true, attributeFilter:['class','hidden']});
+                containers = nextContainers;
+            }
         }
         const data = {theme, file: fileRect,
             jump: jump ? {token: jump.dataset.nativeTranscriptJump, rect: bounds(jump)} : null,
@@ -160,6 +174,7 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
 
     return () => {
         hostedGlass?.();
+        if (consoleHasPresenter('settingsNavigation')) return;
         const page = settings();
         const mode = page ? (page.hosted && page.section !== 'overview' ? 'toolbar' : 'settings') : null;
         const message = {event: 'panel', mode, data: page};
