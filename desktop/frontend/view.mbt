@@ -247,10 +247,8 @@ fn Model::push_group_component_inputs(
   }
   // Sub-run transcripts are omitted from the left sidebar; they remain
   // accessible from their parent transcript and workflow views.
-  for item in dev.sessions {
-    if item.workspace == workspace &&
-      !archived(item.id) &&
-      @transcript.subrun_parent(item.id) is None {
+  for item in dev.sessions_in(workspace) {
+    if !archived(item.id) && @transcript.subrun_parent(item.id) is None {
       items.push(item)
     }
   }
@@ -378,7 +376,9 @@ fn Model::work_sidebar_projects(
   dev : DeviceState,
 ) -> Array[WorkSidebarProject] {
   let channel = dev.channel.uri_authority()
-  let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
+  let listed_ids = Set::from_iter(
+    dev.all_sessions().iter().map(item => item.id),
+  )
   let listed = (id : String) => listed_ids.contains(id)
   // An archived record has moved out of the live store, so the live list
   // normally cannot contain it; the filter covers the moment between the
@@ -2866,8 +2866,7 @@ test "project component receives the complete conversation list" {
     })
   }
   let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([project]),
-    sessions,
+    dev.with_workspaces([project]).with_sessions(sessions)
   })
   for entry in model.work_overview_entries(model.dev()) {
     if entry is @section.Project(row) && row.id.root() == project.path {
@@ -2907,8 +2906,9 @@ test "same-id records in two project stores keep distinct row keys" {
   let alpha = @interop.ChannelId::Local.test_resource("/alpha")
   let beta = @interop.ChannelId::Local.test_resource("/beta")
   let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([alpha, beta]),
-    sessions: [
+    dev
+    .with_workspaces([alpha, beta])
+    .with_sessions([
       {
         id: "desktop-shared",
         title: Some("alpha copy"),
@@ -2927,7 +2927,7 @@ test "same-id records in two project stores keep distinct row keys" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ])
   })
   let keys : Array[String] = []
   for entry in model.work_overview_entries(model.dev()) {

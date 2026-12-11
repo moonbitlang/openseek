@@ -342,8 +342,8 @@ fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
 
 ///|
 /// Return live hits reported by host `session.search` for `dev` and `workspace`
-/// that are not yet present in `dev.sessions` (e.g. written by CLI since the
-/// last `session.list`).
+/// that are not yet present in `dev`'s workspace session lists (e.g. written by
+/// CLI since the last `session.list`).
 fn Model::unlisted_search_hit_items(
   self : Model,
   dev : DeviceState,

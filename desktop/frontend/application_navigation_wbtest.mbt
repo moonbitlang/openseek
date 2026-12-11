@@ -315,8 +315,7 @@ fn deletion_model(
       record,
     })
     .with_dev(dev => {
-      ..dev,
-      sessions: sessions.map(placed_archived_item),
+      ..dev.with_sessions(sessions.map(placed_archived_item)),
       archived: archived.map(placed_archived_item),
     }),
     is_desktop: desktop,

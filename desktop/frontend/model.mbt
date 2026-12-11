@@ -1064,11 +1064,17 @@ priv struct ApprovalMirror {
 
 ///|
 /// One registered project workspace on a connected device channel, combining
-/// its absolute URI with its host-mirrored worktree rows and desktop settings.
-/// Detaching a project drops its `Workspace` entry along with both mirrors.
+/// its absolute URI with its host-mirrored live session inventory, worktree
+/// rows, and desktop settings. Detaching a project drops its `Workspace`
+/// entry along with all of its mirrors.
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  // Durable live sessions known to this workspace's store, newest first,
+  // refreshed when the workspace catalog is adopted and when a run reaches
+  // the store. A new conversation appears here once its first turn has been
+  // persisted.
+  sessions : Array[@transcript.SessionListItem]
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
   // authoritative list or broadcast arrives on this connection.
@@ -1083,10 +1089,11 @@ priv struct Workspace {
 ///|
 fn Workspace::Workspace(
   uri : @common.Uri,
+  sessions~ : Array[@transcript.SessionListItem] = [],
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, worktrees, settings, }
+  { uri, sessions, worktrees, settings, }
 }
 
 ///|
@@ -1137,10 +1144,6 @@ priv struct DeviceState {
   projects_request_generation : Int32
   worktrees_request_generation : Int32
   workspace_settings_request_generation : Int32
-  // Durable sessions known to the engine's store, newest first, refreshed
-  // when the workspace catalog is adopted and when a run reaches the store. A
-  // new conversation appears here once its first turn has been persisted.
-  sessions : Array[@transcript.SessionListItem]
   // Conversations the host has archived (durable record moved into the
   // store's `archived` twin); the sidebar tucks their rows under a collapsed
   // "Archived" group with an unarchive control. Reported by the host in the
@@ -1155,8 +1158,8 @@ priv struct DeviceState {
   // BridgeReady before the fresh session list arrives.
   session_pull_requests : Map[String, Array[String]]
   // Registered project workspaces in host registration order, each owning its
-  // worktree registry and settings mirrors. The sidebar shows one section per
-  // entry.
+  // live session inventory, worktree registry, and settings mirrors. The
+  // sidebar shows one section per entry.
   workspaces : Array[Workspace]
   // Pre-catalog worktree evidence received before `project_catalog` settles on
   // the current connection. Cleared on `BridgeReady` and drained into
@@ -1195,7 +1198,6 @@ fn empty_device_state(channel : @interop.ChannelId) -> DeviceState {
     projects_request_generation: 0,
     worktrees_request_generation: 0,
     workspace_settings_request_generation: 0,
-    sessions: [],
     archived: [],
     archive_overrides: [],
     session_pull_requests: {},
@@ -3121,6 +3123,19 @@ fn Model::with_active_project(self : Model, project : @common.Uri?) -> Model {
 }
 
 ///|
+fn Workspace::find_session(
+  self : Workspace,
+  id : String,
+) -> @transcript.SessionListItem? {
+  self.sessions.iter().find_first(item => item.id == id)
+}
+
+///|
+fn Workspace::has_session(self : Workspace, id : String) -> Bool {
+  self.sessions.any(item => item.id == id)
+}
+
+///|
 fn DeviceState::workspace(self : DeviceState, uri : @common.Uri) -> Workspace? {
   self.workspaces.iter().find_first(ws => ws.uri == uri)
 }
@@ -3146,6 +3161,140 @@ fn DeviceState::map_workspace(
     ..self,
     workspaces: self.workspaces.map(ws => if ws.uri == uri { f(ws) } else { ws }),
   }
+}
+
+///|
+fn DeviceState::all_sessions(
+  self : DeviceState,
+) -> Array[@transcript.SessionListItem] {
+  let sessions : Array[@transcript.SessionListItem] = []
+  for ws in self.workspaces {
+    for item in ws.sessions {
+      sessions.push(item)
+    }
+  }
+  sessions
+}
+
+///|
+fn DeviceState::sessions_in(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Array[@transcript.SessionListItem] {
+  match self.workspace(uri) {
+    Some(ws) => ws.sessions
+    None => []
+  }
+}
+
+///|
+fn DeviceState::find_session(
+  self : DeviceState,
+  workspace : @common.Uri,
+  id : String,
+) -> @transcript.SessionListItem? {
+  self.workspace(workspace).bind(ws => ws.find_session(id))
+}
+
+///|
+fn DeviceState::find_session_by_id(
+  self : DeviceState,
+  id : String,
+) -> @transcript.SessionListItem? {
+  for ws in self.workspaces {
+    if ws.find_session(id) is Some(item) {
+      return Some(item)
+    }
+  }
+  None
+}
+
+///|
+fn DeviceState::has_session(
+  self : DeviceState,
+  workspace : @common.Uri,
+  id : String,
+) -> Bool {
+  self.workspace(workspace).map_or(false, ws => ws.has_session(id))
+}
+
+///|
+fn DeviceState::has_session_id(self : DeviceState, id : String) -> Bool {
+  self.workspaces.any(ws => ws.has_session(id))
+}
+
+///|
+/// The most recently active live session across this device's registered
+/// workspaces. Stamped sessions (`updated_at_ms is Some(_)`) rank ahead of
+/// unstamped ones by descending timestamp; ties keep workspace registration
+/// order and each workspace's newest-first list order.
+fn DeviceState::newest_session(
+  self : DeviceState,
+) -> @transcript.SessionListItem? {
+  let mut best : @transcript.SessionListItem? = None
+  for ws in self.workspaces {
+    for item in ws.sessions {
+      best = match (best, item.updated_at_ms) {
+        (None, _) => Some(item)
+        (Some({ updated_at_ms: None, .. }), Some(_)) => Some(item)
+        (Some({ updated_at_ms: Some(best_ms), .. }), Some(item_ms)) if item_ms >
+          best_ms => Some(item)
+        _ => best
+      }
+    }
+  }
+  best
+}
+
+///|
+fn DeviceState::with_sessions(
+  self : DeviceState,
+  items : Array[@transcript.SessionListItem],
+) -> DeviceState {
+  {
+    ..self,
+    workspaces: self.workspaces.map(ws => {
+      ..ws,
+      sessions: items.filter(item => item.workspace == ws.uri),
+    }),
+  }
+}
+
+///|
+fn DeviceState::upsert_session(
+  self : DeviceState,
+  item : @transcript.SessionListItem,
+) -> DeviceState {
+  self.map_workspace(item.workspace, ws => {
+    let sessions = ws.sessions.filter(existing => existing.id != item.id)
+    sessions.push(item)
+    { ..ws, sessions, }
+  })
+}
+
+///|
+fn DeviceState::filter_sessions(
+  self : DeviceState,
+  predicate : (@transcript.SessionListItem) -> Bool,
+) -> DeviceState {
+  {
+    ..self,
+    workspaces: self.workspaces.map(ws => {
+      ..ws,
+      sessions: ws.sessions.filter(predicate),
+    }),
+  }
+}
+
+///|
+fn DeviceState::remove_session(
+  self : DeviceState,
+  key : ArchiveRecordKey,
+) -> DeviceState {
+  self.map_workspace(key.workspace, ws => {
+    ..ws,
+    sessions: ws.sessions.filter(item => !key.matches(item)),
+  })
 }
 
 ///|
@@ -3892,14 +4041,9 @@ fn Model::session_project(
   channel : @interop.ChannelId,
   session_id : String,
 ) -> @common.Uri? {
-  let sessions = match self.device_state(channel) {
-    Some(dev) => dev.sessions
-    None => []
-  }
-  for item in sessions {
-    if item.id == session_id {
-      return Some(item.workspace)
-    }
+  if self.device_state(channel).bind(dev => dev.find_session_by_id(session_id))
+    is Some(item) {
+    return Some(item.workspace)
   }
   match self.find_conversation(channel, session_id) {
     Some(conv) => Some(conv.project())
@@ -4029,7 +4173,7 @@ fn Model::can_reload_transcript(self : Model, conv : Conversation) -> Bool {
     return true
   }
   match self.device_state(conv.device) {
-    Some(dev) => dev.sessions.any(item => item.id == conv.session_id)
+    Some(dev) => dev.has_session_id(conv.session_id)
     None => false
   }
 }
@@ -4060,11 +4204,12 @@ fn Model::recorded_model(
 ) -> RecordedModel? {
   guard self.device_state(channel) is Some(dev) &&
     (match record {
-      LiveRecord => dev.sessions
-      ArchivedRecord => dev.archived
+      LiveRecord => dev.find_session(project, session)
+      ArchivedRecord =>
+        dev.archived
+        .iter()
+        .find_first(item => item.id == session && item.workspace == project)
     })
-    .iter()
-    .find_first(item => item.id == session && item.workspace == project)
     is Some({ model_settings: Some(settings), .. }) &&
     parse_engine_model(settings.model) is Some(engine_model) else {
     return None
@@ -4256,9 +4401,7 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
     return false
   }
   guard self.device_state(conv.device) is Some(dev) else { return true }
-  !dev.sessions.any(item => {
-    item.id == conv.session_id && item.workspace == conv.project()
-  })
+  !dev.has_session(conv.project(), conv.session_id)
 }
 
 ///|

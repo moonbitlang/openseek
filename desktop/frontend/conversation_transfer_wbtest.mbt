@@ -43,7 +43,7 @@ test "import waits for the normal catalog without patching inventory and ignores
   assert_true(
     waiting.navigation.location is Some({ target: Session("imported"), .. }),
   )
-  assert_true(waiting.dev().sessions == pending.dev().sessions)
+  assert_true(waiting.dev().all_sessions() == pending.dev().all_sessions())
   assert_true(waiting.dev().workspaces == pending.dev().workspaces)
   let (_, stale) = update(
     emit,

@@ -98,23 +98,24 @@ test "subrun transcripts are omitted from the sidebar before and after inventory
         ],
       })
       .with_dev(dev => {
-        ..dev,
+        ..dev.with_sessions(
+          if parent_listed {
+            [
+              {
+                id: "desktop-test",
+                title: Some("<user_mentions>"),
+                workspace,
+                workspace_name: "work",
+                updated_at_ms: Some(1.0),
+                model_settings: None,
+                pull_requests: [],
+              },
+            ]
+          } else {
+            []
+          },
+        ),
         active_project: Some(workspace),
-        sessions: if parent_listed {
-          [
-            {
-              id: "desktop-test",
-              title: Some("<user_mentions>"),
-              workspace,
-              workspace_name: "work",
-              updated_at_ms: Some(1.0),
-              model_settings: None,
-              pull_requests: [],
-            },
-          ]
-        } else {
-          []
-        },
       })
     let project = sidebar_project_for_test(page)
     assert_eq(project.conversations.length(), 1)
@@ -122,8 +123,7 @@ test "subrun transcripts are omitted from the sidebar before and after inventory
 
     // Once the host lists both records, only the parent remains in the sidebar.
     let refreshed = page.with_dev(dev => {
-      ..dev,
-      sessions: [
+      dev.with_sessions([
         {
           id: "desktop-test",
           title: Some("<user_mentions>"),
@@ -142,7 +142,7 @@ test "subrun transcripts are omitted from the sidebar before and after inventory
           model_settings: None,
           pull_requests: [],
         },
-      ],
+      ])
     })
     let project = sidebar_project_for_test(refreshed)
     assert_eq(project.conversations.length(), 1)

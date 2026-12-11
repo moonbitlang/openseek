@@ -324,9 +324,9 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
   let cloud = integrated_cloud_model()
   let model = cloud.with_dev(dev => {
-    ..dev.with_workspaces([managed]),
-    chat_root: Some(Ok(root)),
-    sessions: [
+    ..dev
+    .with_workspaces([managed])
+    .with_sessions([
       {
         id: "local-a",
         title: Some("Older local"),
@@ -345,7 +345,8 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ]),
+    chat_root: Some(Ok(root)),
   })
   let model = {
     ..model,

@@ -338,8 +338,6 @@ fn update_schedules(
           },
         )
       }
-      let sessions = dev.sessions.filter(existing => existing.id != session)
-      sessions.push(item)
       // The session list proves this store exists even if its directory
       // notification was missed. Adopt it and fetch its placement before
       // relying on cached worktree metadata.
@@ -347,11 +345,15 @@ fn update_schedules(
       if !projects.contains(item.workspace) {
         projects.push(item.workspace)
       }
+      let dev_with_session = dev
+        .with_workspaces(projects)
+        .filter_sessions(existing => existing.id != session)
+        .upsert_session(item)
       let (placement_cmd, placed) = if dev.project_catalog is Some(Ok(_)) {
         adopt_projects(
           dispatch,
           channel,
-          model.replace_device({ ..dev, sessions, }),
+          model.replace_device(dev_with_session),
           projects,
           refresh_archived=false,
         )
@@ -368,8 +370,7 @@ fn update_schedules(
             generation,
           ),
           model.replace_device({
-            ..dev.with_workspaces(projects),
-            sessions,
+            ..dev_with_session,
             projects_request_generation: generation,
             project_catalog: None,
           }),
