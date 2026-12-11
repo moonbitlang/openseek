@@ -1502,6 +1502,10 @@ fn update(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  // The authorized business action owns navigation and its browser history entry.
+  if msg is MobileAction(_, _, _) {
+    return update_msg(dispatch, msg, model)
+  }
   let previous = model
   let navigates = msg.navigates_conversation(model)
   let model = if navigates {
@@ -1581,15 +1585,11 @@ fn update_msg(
     return (@cmd.batch([focus, connect]), model)
   }
   match msg {
-    OpenNativeHistory(account, session, finish) => {
-      guard model.can_open_native_history(account, session) else {
+    MobileAction(allowed, message, finish) => {
+      guard allowed(model) else {
         return (@cmd.custom_cmd(_ => finish(Rejected)), model)
       }
-      let (navigate, next) = update_msg(
-        dispatch,
-        OpenCloudConversation(account~, session~),
-        model,
-      )
+      let (navigate, next) = update(dispatch, message, model)
       (@cmd.batch([navigate, @cmd.custom_cmd(_ => finish(Completed))]), next)
     }
     CustomModel(sub) => model.update_custom_model(dispatch, sub)

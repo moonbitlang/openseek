@@ -150,7 +150,15 @@ fn native_cloud_history_subscription(
             }) else {
             return false
           }
-          scheduler.add(emit(OpenNativeHistory(account, session, finish)))
+          scheduler.add(
+            emit(
+              MobileAction(
+                model => model.can_open_native_history(account, session),
+                OpenCloudConversation(account~, session~),
+                finish,
+              ),
+            ),
+          )
           true
         })
       } else if legacy is Some(_) {
