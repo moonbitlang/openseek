@@ -35,7 +35,12 @@ fn Conversation::admit_prompt(
   } else {
     [
       ..self.admitted_prompts,
-      { task, request: self.send_request, draft: prompt.preview, },
+      {
+        task,
+        request: self.send_request,
+        draft: prompt.preview,
+        next_history_offset: prompt.first_history_offset,
+      },
     ]
   }
   let submitted_draft = prompt.result_id is None
@@ -67,12 +72,23 @@ fn Conversation::admit_prompt(
 fn Conversation::acknowledge_prompts(
   self : Conversation,
   records : Array[Record],
+  skipped_offset? : Int32,
 ) -> Conversation {
   guard !self.admitted_prompts.is_empty() else { return self }
-  let admitted_prompts = self.admitted_prompts.filter(prompt => {
-    !records.any(record => {
-      record.kind == "user" && record.task_id == prompt.task
-    })
+  let admitted_prompts = self.admitted_prompts.filter_map(prompt => {
+    if records.any(record => {
+        record.kind == "user" && record.task_id == prompt.task
+      }) {
+      None
+    } else if skipped_offset == Some(prompt.next_history_offset) &&
+      !records.is_empty() &&
+      records.all(record => record.task_id != prompt.task) {
+      // This one-turn page belongs to another task. A failed or incomplete
+      // read of the owning turn stays eligible for the next revalidation.
+      Some({ ..prompt, next_history_offset: prompt.next_history_offset + 1, })
+    } else {
+      Some(prompt)
+    }
   })
   { ..self, admitted_prompts, }
 }
@@ -197,6 +213,7 @@ fn State::send_pending(
           content,
           preview: prompt_preview(draft, attachments),
           known_tasks: tasks,
+          first_history_offset: conversation.history_window.first_prompt_offset(),
           result_id: None,
         }),
       }

@@ -1515,9 +1515,44 @@ test('a phone sends a Cloud message without a device and retains its follow-up d
   expect(cloud.device.socket).toBeNull();
 });
 
-test.describe('Cloud ask_user on a phone', () => {
+test.describe('Cloud on a phone', () => {
   // The bundled apps run the shared frontend without a desktop bridge.
   test.use({ userAgent: 'Mozilla/5.0 (iPhone) Mobile SeekMoonIOS/0.1.0' });
+
+  test('Cloud reconciles a send skipped by the latest history page on reconnect', { tag: '@webkit-layout' }, async ({ page }) => {
+    const app = new CloudHarness(page);
+    app.manualTasks = true;
+    const turn = (task_id, content) => ({
+      messages: [{ task_id, kind: 'user', data: { content }, created_at: 1000 }],
+      events: [],
+    });
+    const turns = [turn('before', 'Previous turn')];
+    app.historyTurns.set(sessionA, turns);
+    await app.install();
+    await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
+    const users = page.locator('#transcript .msg.user .msg-content');
+    await expect(users).toHaveText(['Previous turn']);
+    await page.locator('#task').fill('My submitted turn');
+    await page.locator('#send').click();
+    await expect(page.locator('#stop')).toBeEnabled();
+    await expect(users).toHaveText(['Previous turn', 'My submitted turn']);
+
+    const next = Promise.withResolvers();
+    app.pauseSessionEvents = next.promise;
+    try {
+      await app.disconnectSession(sessionA);
+      await expect(page.locator('.composer-banner')).toContainText('reconnecting');
+      const mine = app.controlState(sessionA).task_id;
+      turns.push(turn(mine, 'My submitted turn'), turn('later', 'From another client'));
+      await app.emitSessionEvent(sessionA, 'task_finished', { status: 'completed' }, { task: mine, silent: true });
+      await app.emitSessionEvent(sessionA, 'task_started', {}, { task: 'later', silent: true });
+    } finally {
+      app.pauseSessionEvents = null;
+      next.resolve();
+    }
+    await expect(users).toHaveText(['From another client']);
+    expect(app.postCount).toBe(1);
+  });
 
   test('a phone reopens a pending question and sends its answer to the session', async ({ page }) => {
     const app = new CloudHarness(page);

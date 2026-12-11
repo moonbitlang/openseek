@@ -54,6 +54,7 @@ pub struct AdmittedPrompt {
   task : String
   request : Int32
   draft : @composer.Draft
+  next_history_offset : Int32
 }
 
 #derive(Eq)
@@ -465,6 +466,7 @@ pub struct Submission {
   content : @openseek_protocol.Content
   preview : @composer.Draft
   known_tasks : Array[String]
+  first_history_offset : Int32
   result_id : String?
 }
 

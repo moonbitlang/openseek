@@ -108,9 +108,8 @@ fn State::load(
 }
 
 ///|
-/// Read again the first turn cached while it was running once a later turn
-/// became the latest page. Its records, and any preview waiting for them,
-/// are otherwise never refreshed.
+/// Revalidate one earlier turn at a time, including a skipped turn that may
+/// own a submitted prompt.
 fn State::reread_turn(
   self : State,
   id : String,
@@ -120,7 +119,7 @@ fn State::reread_turn(
   guard token is Some(token) &&
     self.conversations.get(id) is Some(conversation) &&
     conversation.history_turn_request is None &&
-    conversation.history_window.stale_offset() is Some(offset) else {
+    conversation.turn_to_reread() is Some(offset) else {
     return (self, @cmd.none)
   }
   let request = self.sequence + 1
@@ -1179,9 +1178,9 @@ pub fn update(
         request,
       )
       let next = state.replace(id, { ..settled, history_turn_request: None, })
-      // A reply that no longer fits the window waits for the next latest
-      // read rather than asking for the same turn again.
-      if settled.history_window == conversation.history_window {
+      // Wait for the next latest read if this reply made no progress.
+      if settled.history_window == conversation.history_window &&
+        settled.admitted_prompts == conversation.admitted_prompts {
         return (next, @cmd.none, None)
       }
       let (next, command) = next.reread_turn(id, token, emit)
