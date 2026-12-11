@@ -3,7 +3,7 @@
 // the application's stylesheet or reactive runtime has failed.
 
 ///|
-pub fn install() -> Unit {
+pub fn install(on_show? : () -> Unit) -> Unit {
   let document = @dom.document()
   let style = document.create_element("style")
   style.set_attribute("id", "openseek-crash-page-style")
@@ -11,13 +11,12 @@ pub fn install() -> Unit {
   if document.get_head() is Some(head) {
     head.append_child(style.as_node())
   }
-  let mut crashed = false
   let show = (reason : @js.Value) => {
     // Later callbacks may fail after the application DOM has been replaced.
-    if crashed {
+    if is_showing() {
       return
     }
-    crashed = true
+    document_lifetime.abort()
     let detail = error_detail(reason)
     @js.Value::cast_from(document).set_with_string(
       "title", "MoonBit 365 stopped unexpectedly",
@@ -25,6 +24,9 @@ pub fn install() -> Unit {
     if document.get_body() is Some(body) {
       body.set_attribute("class", "frontend-crashed")
       body.set_inner_html(crash_markup)
+      if on_show is Some(notify) {
+        notify()
+      }
     }
     if document.get_element_by_id("frontend-crash-detail").to_option()
       is Some(element) {

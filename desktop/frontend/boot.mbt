@@ -566,6 +566,9 @@ fn main {
       None
     }
   }
+  let native_page = mobile_publisher("consolePageV1", "openseekAndroidPageV1").map(
+    NativePageLifecycle::new,
+  )
   let native_history = mobile_publisher(
     "consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1",
   )
@@ -601,7 +604,7 @@ fn main {
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
-  @crash_page.install()
+  @crash_page.install(on_show?=native_page.map(page => () => page.show_crash()))
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
     let mut last_overview : (Model, Array[@project.Input])? = None
@@ -635,6 +638,8 @@ fn main {
         )
       },
       update=(model, msg, emit) => {
+        // A native action can already be queued when recovery retires its owner.
+        guard !@crash_page.is_showing() else { return (model, @cmd.none) }
         let (cmd, next) = match msg {
           ToggleSidebar if sidebar_publisher is Some(publish) &&
             model.native_sidebar_opener() is Some(account) =>
@@ -1329,6 +1334,8 @@ fn main {
           native_sidebar_toggle=sidebar_publisher is Some(_) &&
             model.native_sidebar_opener() is Some(_),
           native_chat_header=native_header is Some(_),
+          native_page?,
+          native_editor=native_composer,
         )
       },
     )

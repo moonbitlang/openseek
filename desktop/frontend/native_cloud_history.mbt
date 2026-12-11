@@ -88,9 +88,8 @@ fn native_cloud_history_subscription(
   emit : @cmd.Emit[Msg],
   publish : (String) -> Unit,
 ) -> @sub.Sub {
-  @sub.custom_sub(
+  @crash_page.until_crash(
     "native-cloud-history",
-    Local,
     NativeCloudHistory({
       account: model.cloud_account(),
       sessions: model.cloud.sidebar_sessions(),
@@ -116,7 +115,11 @@ fn native_cloud_history_subscription(
       })
       publish(ToJson::to_json(rows).stringify())
       Some({
-        unload: _ => close(),
+        unload: _ => {
+          rows = []
+          close()
+          publish("[]")
+        },
         update_tagger: next => {
           if next is NativeCloudHistory(updated) && !updated.same_source(input) {
             input = updated

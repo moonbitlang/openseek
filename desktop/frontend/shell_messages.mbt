@@ -7,6 +7,7 @@ priv enum ShellMessage {
   NavigationInvalid
   HostIncompatibleNotice
   NavigationRetry
+  BackToCloudChats
   NewChatLabel
   ArchiveHint
   RestoreHint
@@ -145,6 +146,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, NavigationInvalid) => "頁面位址無效。"
     (Japanese, NavigationInvalid) =>
       "ページのアドレスが無効です。"
+    (English, BackToCloudChats) => "Back to cloud chats"
+    (SimplifiedChinese, BackToCloudChats) => "返回云端对话"
+    (TraditionalChinese, BackToCloudChats) => "返回雲端對話"
+    (Spanish, BackToCloudChats) => "Volver a los chats en la nube"
+    (Japanese, BackToCloudChats) => "クラウドチャットに戻る"
     (English, NavigationRetry) => "Retry"
     (Spanish, NavigationRetry) => "Reintentar"
     (SimplifiedChinese, NavigationRetry) => "重试"

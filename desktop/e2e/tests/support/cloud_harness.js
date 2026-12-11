@@ -491,7 +491,7 @@ export class CloudHarness {
       const cacheHeaders = { ...headers, ETag: etag, 'Cache-Control': 'no-store' };
       // WebKit routing rejects all 3xx, including 304. Send the full history
       // there; Chromium retains conditional-response coverage.
-      if (this.page.context().browser().browserType().name() !== 'webkit'
+      if (this.page.context().browser()?.browserType().name() !== 'webkit'
           && (await request.headerValue('If-None-Match')) === etag) {
         return route.fulfill({ status: 304, headers: cacheHeaders });
       }

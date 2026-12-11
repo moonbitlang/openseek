@@ -8,54 +8,18 @@
     if (!isConsole() || document.documentElement.hasAttribute('data-seekmoon-account')) return;
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
-    const chinese = navigator.language.startsWith('zh');
     const style = document.createElement('style');
     style.textContent = mobile.style;
     document.head.append(style);
 
     let nativeAnchor;
     let lastPlacement;
-    let lastGate;
-    let loadState;
-    let hadChat = false;
-    let hadEditor = false;
-    let compactContent;
-
-    function loginGate() {
-        const cloud = document.querySelector('.cloud-home .empty');
-        return Boolean(cloud?.querySelector(':scope > [data-console-action="sign-in"]')) ||
-            Boolean(document.querySelector('.portal-card a[href^="/v2/auth/login"]'));
-    }
-
-    function update(chatLayout) {
-        const gate = loginGate();
-        if (gate !== lastGate) {
-            lastGate = gate;
-            bridge.postMessage({event: 'login', visible: gate});
-        }
-        // A restored device can be offline before its sidebar even mounts.
-        const portal = document.querySelector('.portal-card:has([data-console-action="sign-out"])');
-        if (portal && location.pathname.startsWith('/device/') && !portal.querySelector('a[href="/cloud"]')) {
-            const home = document.createElement('a');
-            home.href = '/cloud';
-            home.className = 'portal-button-link';
-            home.textContent = chinese ? '返回云端对话' : 'Back to cloud chats';
-            portal.append(home);
-        }
+    function update() {
+        if (!isConsole()) return;
         const button = document.getElementById('native-sidebar-toggle');
         const rect = button?.getBoundingClientRect();
         const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-        // A dialog makes the chat inert, but its header and composer are still
-        // visible behind the backdrop. Keep layout tied to the mounted chat.
-        const pane = mobile.nativeMenu && button ? button.parentElement.querySelector(
-            ':scope > .content:not(.panel-open):has(> main > .topbar)'
-        ) : null;
-        const content = (chatLayout || pane?.querySelector(':scope > main > .composer')) ? pane : null;
-        if (content !== compactContent) {
-            compactContent?.removeAttribute('data-ios-chat-header');
-            content?.setAttribute('data-ios-chat-header', '');
-            compactContent = content;
-        }
+        const content = mobile.nativeMenu && button ? document.querySelector('[data-native-chat-layout]') : null;
         const dialogs = document.querySelectorAll('dialog[open]');
         const covered = !!content && dialogs.length === 1 &&
             dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
@@ -93,51 +57,12 @@
         }
     }
 
-    // The shared app mounts its sidebar and header before it resolves a restored
-    // route. Wait for the page itself, including a terminal error with recovery.
-    function render() {
-        if (!isConsole()) return;
-        const page = document.querySelector('.app > .content > main > :not(.topbar), body.frontend-crashed > #frontend-crash');
-        const ready = !!page && page.getAttribute('aria-busy') !== 'true';
-        const chat = ready && page.matches('#transcript, .transcript, .transcript-stage:has(> #transcript)');
-        const failed = ready && page.matches('.conversation-load-state.failed');
-        const inline = !ready && hadChat && !!page?.matches('.conversation-load-state, .navigation-notice') &&
-            !!document.getElementById('native-sidebar-toggle');
-        document.documentElement.toggleAttribute('data-ios-inline-loading', inline);
-        document.documentElement.toggleAttribute('data-ios-pending-editor', inline && hadEditor);
-        update(chat || failed || inline);
-        if (ready) {
-            hadChat = !!compactContent;
-            hadEditor = !!compactContent?.querySelector('[data-native-draft]');
-        }
-        const unavailable = ready && page.hasAttribute('data-route-unavailable');
-        // Two pending routes can have the same presentation but different retry destinations.
-        const state = JSON.stringify([location.href, ready, inline, unavailable, chat]);
-        if (state !== loadState) {
-            loadState = state;
-            const message = {event: ready ? 'ready' : 'loading', href: location.href, inline, chat,
-                unavailable: unavailable ? (page.querySelector('p') || page).textContent.trim() : null};
-            if (!ready) bridge.postMessage(message);
-            else requestAnimationFrame(() => requestAnimationFrame(() => {
-                // The first render can run at document end. Give WebKit a paint
-                // with the destination in place before releasing the native cover.
-                if (state !== loadState) return;
-                if (location.href === message.href && page.isConnected && page.getAttribute('aria-busy') !== 'true') {
-                    bridge.postMessage(message);
-                } else {
-                    loadState = undefined;
-                    scheduleUpdate();
-                }
-            }));
-        }
-    }
-
     let frame;
     function scheduleUpdate() {
         if (frame) return;
         frame = requestAnimationFrame(() => {
             frame = null;
-            render();
+            update();
         });
     }
     window.addEventListener('resize', scheduleUpdate);
@@ -159,10 +84,10 @@
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
-        attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'id', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
+        attributeFilter: ['class', 'hidden', 'data-native-page', 'data-native-chat-layout', 'id', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
             'data-native-settings-page', 'data-native-settings-devices', 'data-native-settings-mcp', 'data-native-transcript-jump',
             'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate);
-    render();
+    update();
 })();

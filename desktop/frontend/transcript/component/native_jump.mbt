@@ -20,6 +20,7 @@ priv struct NativeJump {
 
 ///|
 fn NativeJump::present(self : NativeJump, label : String?) -> String? {
+  guard self.mounted else { return None }
   if self.action.map(action => action.label) != label {
     self.action = label.map(label => { token: @uuid.mint(), label, })
     (self.publish)(
@@ -47,7 +48,7 @@ priv suberror NativeTranscriptJump {
 
 ///|
 fn NativeJump::subscription(self : NativeJump, jump : @cmd.Cmd) -> @sub.Sub {
-  @sub.custom_sub("native-transcript-jump", Local, NativeTranscriptJump, (
+  @crash_page.until_crash("native-transcript-jump", NativeTranscriptJump, (
     _,
     scheduler,
   ) => {
@@ -67,9 +68,9 @@ fn NativeJump::subscription(self : NativeJump, jump : @cmd.Cmd) -> @sub.Sub {
     }
     Some({
       unload: _ => {
-        self.mounted = false
         stop()
         ignore(self.present(None))
+        self.mounted = false
       },
       update_tagger: _ => (),
     })

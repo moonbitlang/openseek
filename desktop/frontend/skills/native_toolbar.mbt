@@ -114,7 +114,7 @@ pub fn State::native_toolbar_subscription(
       None
     },
   }
-  @sub.custom_sub("native-skills-toolbar", Local, NativeSkillsToolbar(page), (
+  @crash_page.until_crash("native-skills-toolbar", NativeSkillsToolbar(page), (
     payload,
     scheduler,
   ) => {

@@ -134,9 +134,8 @@ fn native_workspaces_subscription(
   emit : @cmd.Emit[Msg],
   publish : (String) -> Unit,
 ) -> @sub.Sub {
-  @sub.custom_sub(
+  @crash_page.until_crash(
     "native-workspaces",
-    Local,
     NativeWorkspacesBinding(model.native_workspaces_input(overview)),
     (payload, scheduler) => {
       guard payload is NativeWorkspacesBinding(initial) else { return None }
@@ -222,8 +221,10 @@ fn native_workspaces_subscription(
       present()
       Some({
         unload: _ => {
+          current = { ..current, account: None, }
           finish(false)
           close()
+          publish("null")
         },
         update_tagger: payload => {
           guard payload is NativeWorkspacesBinding(next) && next != current else {

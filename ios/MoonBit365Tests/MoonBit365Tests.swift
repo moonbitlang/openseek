@@ -7,8 +7,17 @@ import WebKit
 import XCTest
 @testable import MoonBit365
 
-// Stand-in for the page component in isolated UIKit layout and panel fixtures.
+// Page-side fixtures drive the same messages as the packaged renderer.
+private let pageFixtureHTML = """
+    <script>
+    function reportPage(state, fields = {}) {
+        window.webkit.messageHandlers.consolePageV1.postMessage({href: location.href, state, ...fields});
+    }
+    </script>
+    """
+
 let sidebarFixtureHTML = """
+    \(pageFixtureHTML)
     <script>
     window.consoleSidebarV1 = {perform(account, action) {
         if (account !== 'fixture') return false;
@@ -18,6 +27,7 @@ let sidebarFixtureHTML = """
         return true;
     }};
     addEventListener('load', () => {
+        reportPage('chat');
         const tools = ['settings', 'skills'].filter(id => document.getElementById(id + '-dialog'))
             .map(id => ({id, title: id}));
         webkit.messageHandlers.consoleSidebarV1.postMessage({event: 'state', data: {
@@ -92,7 +102,7 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(local as? Bool, true)
         try await ConsoleController.installAccount("fixture", in: controller.accountWeb)
 
-        controller.loadLocalHTML("<html style='background:#191919'><body><div id='app'></div></body></html>", at: url)
+        controller.loadLocalHTML("<html style='background:#191919'><body>\(pageFixtureHTML)<div id='app'></div></body></html>", at: url)
         XCTAssertNotNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
         let waiting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !web.isLoading && !controller.conversationView.accessibilityElementsHidden && !cover.isHidden
@@ -102,25 +112,60 @@ let sidebarFixtureHTML = """
         let stored = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(stored as? String, "fixture")
         let loadingHeader = try await web.callAsyncJavaScript("""
-            document.querySelector('#app').innerHTML = '<div class="app"><aside>MoonBit 365</aside><div class="content"><main><div class="topbar">New chat</div><section class="navigation-notice" aria-busy="true">Loading…</section></main></div></div>';
+            document.querySelector('#app').innerHTML = '<div class="app" data-native-page="loading"><div class="content"><main><div class="topbar">New chat</div><section id="transcript">Conversation</section></main></div></div>';
+            reportPage('loading', {inline: false});
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return getComputedStyle(document.querySelector('.topbar')).visibility;
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(loadingHeader as? String, "hidden")
-        XCTAssertFalse(cover.isHidden, "The shared sidebar and loading notice should stay behind the native cover")
-        _ = try await web.evaluateJavaScript("document.querySelector('.navigation-notice').outerHTML = '<section id=\"transcript\" class=\"transcript\">Conversation</section>'")
+        XCTAssertFalse(cover.isHidden, "The presence of transcript markup must not release the native cover")
+        _ = try await web.evaluateJavaScript("document.querySelector('.app').removeAttribute('data-native-page'); reportPage('chat')")
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [rendered], timeout: 10)
         XCTAssertNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
-        _ = try await web.evaluateJavaScript("document.querySelector('#transcript').outerHTML = '<div class=\"conversation-load-state\" aria-busy=\"true\">Loading…</div>'")
+        _ = try await web.evaluateJavaScript("reportPage('loading', {inline: false})")
         let switching = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !cover.isHidden }, object: nil)
         await fulfillment(of: [switching], timeout: 5)
-        _ = try await web.evaluateJavaScript("document.querySelector('.conversation-load-state').outerHTML = '<div class=\"conversation-load-state failed\"><button>Retry</button></div>'")
+        _ = try await web.evaluateJavaScript("reportPage('ready')")
         let recoverable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [recoverable], timeout: 5)
         var white: CGFloat = 0
         XCTAssertTrue(web.underPageBackgroundColor.resolvedColor(with: web.traitCollection).getWhite(&white, alpha: nil))
         XCTAssertEqual(white, 25.0 / 255.0, accuracy: 0.005, "The status and home indicator areas should match the page canvas")
+    }
+
+    func testRendererCrashRevealsRecoveryUntilReloadRebindsTheComposer() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        func openChat() async throws {
+            let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
+            XCTAssertEqual(accepted as? Bool, true)
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !controller.composer.isHidden && cover.isHidden
+            }, object: nil)], timeout: 8)
+        }
+        try await waitForFrontend(web, at: Console.home)
+        try await openChat()
+        let url = try XCTUnwrap(web.url)
+        let reload = try await web.evaluateJavaScript("""
+            window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')}));
+            window.webkit.messageHandlers.consolePageV1.postMessage({href: location.href, state: 'signIn'});
+            document.getElementById('frontend-crash-reload')?.textContent;
+            """)
+        XCTAssertEqual(reload as? String, "Reload")
+        let recovered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            controller.composer.isHidden && cover.isHidden && !controller.conversationView.accessibilityElementsHidden
+        }, object: nil)
+        await fulfillment(of: [recovered], timeout: 8)
+        _ = try await web.evaluateJavaScript("document.getElementById('frontend-crash-reload').click()")
+        try await waitForFrontend(web, at: url)
+        try await openChat()
     }
 
     @available(iOS 26.0, *)
@@ -148,7 +193,7 @@ let sidebarFixtureHTML = """
             .composer-inner {position:absolute;bottom:10px;height:50px;width:90%}</style></head>
             <body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
             \(sidebarFixtureHTML)
-            <div class="content" data-native-chat-header><button class="right-panel-toggle" title="Files">Files</button>
+            <div class="content" data-native-chat-header data-native-chat-layout><button class="right-panel-toggle" title="Files">Files</button>
             <main><div class="topbar"><h1>New chat</h1><span>Ready</span>
             <button title="Export">Export</button>
             <button title="Busy" disabled>Busy</button></div><div class="transcript"></div>
@@ -726,7 +771,8 @@ let sidebarFixtureHTML = """
         defer { window.isHidden = true }
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         let url = try await waitForWelcome(controller)
-        let session = #"{"token":"ts_test","user":{"user_id":"test","login":"test","avatar_url":""}}"#
+        let session = #"{"token":"ts_test","user":{"user_id":"123","login":"Lin","avatar_url":""}}"#
+        web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const insert = new MutationObserver(() => {
                 if (document.querySelector('script[src$="/assets/frontend.js"]')) {
@@ -746,17 +792,24 @@ let sidebarFixtureHTML = """
         let saved = try await controller.historyCache(write) as? [String: Any]
         XCTAssertEqual(saved?["kind"] as? String, "done")
 
-        // Mount the same signed-out gate the browser renders after sign-out.
+        // A sign-in affordance elsewhere on the page must not retire this account.
         _ = try await web.evaluateJavaScript("""
-            localStorage.removeItem('seekmoon.account.v1');
             document.body.insertAdjacentHTML('afterbegin', '<div class="cloud-home"><div class="empty"><button data-console-action="sign-in">Sign in</button></div></div>');
             """)
+        let opened = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'settings')")
+        XCTAssertEqual(opened as? Bool, true)
+        try await waitForPageCondition("document.querySelector('#settings-dialog[open]')", in: web)
+        XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+        let clicked = try await web.evaluateJavaScript("""
+            const signOut = [...document.querySelectorAll('#settings-dialog button')].find(b => b.textContent.trim() === 'Sign out');
+            signOut?.click(); !!signOut
+            """)
+        XCTAssertEqual(clicked as? Bool, true)
         let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.conversationView.accessibilityElementsHidden
+            controller.children.contains { $0 is UIHostingController<WelcomeScreen> }
         }, object: nil)
         await fulfillment(of: [signedOut], timeout: 10)
-        let durable = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1') === null")
-        XCTAssertEqual(durable as? Bool, true)
+        try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: controller.accountWeb)
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)
@@ -777,17 +830,11 @@ let sidebarFixtureHTML = """
 
     func testRetryLoadsSlowConversationSelectedInPage() async throws {
         try await assertNativeRetryLoadsConversation { controller, web, destination in
-            let inline = try await web.callAsyncJavaScript("""
+            _ = try await web.callAsyncJavaScript("""
                 history.pushState(null, '', url);
-                document.querySelector('#transcript').outerHTML = '<section class="conversation-load-state" aria-busy="true">Loading…</section>';
-                document.querySelector('.composer').remove();
+                reportPage('loading', {inline: true});
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                return location.href === url && document.documentElement.hasAttribute('data-ios-pending-editor') &&
-                    !!document.querySelector('.content[data-ios-chat-header]') &&
-                    getComputedStyle(document.querySelector('main'), '::after').content !== 'none' &&
-                    getComputedStyle(document.querySelector('.conversation-load-state')).visibility === 'visible';
                 """, arguments: ["url": destination.absoluteString], in: nil, contentWorld: .page)
-            XCTAssertEqual(inline as? Bool, true)
             let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
             XCTAssertTrue(cover.isHidden)
         }
@@ -831,21 +878,24 @@ let sidebarFixtureHTML = """
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         try await waitForWelcome(controller)
-        let notice = """
-            <div class="app"><div class="content"><main><header class="topbar">Chat</header>
-            <section class="navigation-notice" aria-busy="false"><p>Unavailable</p></section></main></div></div>
+        func notice(unavailable: Bool) -> String {
             """
-        controller.loadLocalHTML(notice, at: dead)
+            \(pageFixtureHTML)
+            <div class="app" \(unavailable ? "data-native-page='unavailable'" : "")><header class="topbar">Chat</header></div>
+            <script>addEventListener('load', () => reportPage('\(unavailable ? "unavailable" : "ready")', {reason: 'Unavailable'}))</script>
+            """
+        }
+        controller.loadLocalHTML(notice(unavailable: false), at: dead)
         let transient = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             web.url == dead && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
         }, object: nil)
         await fulfillment(of: [transient], timeout: 10)
         XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), dead)
-        _ = try await web.evaluateJavaScript("document.querySelector('section').setAttribute('data-route-unavailable', '')")
+        _ = try await web.evaluateJavaScript("reportPage('unavailable', {reason: 'Unavailable'})")
         try await waitForFrontend(web, at: Console.home)
         XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), Console.home)
 
-        controller.loadLocalHTML(notice.replacingOccurrences(of: "aria-busy", with: "data-route-unavailable aria-busy"), at: dead)
+        controller.loadLocalHTML(notice(unavailable: true), at: dead)
         let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
         let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
         let reason = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UILabel }.first)
@@ -859,8 +909,8 @@ let sidebarFixtureHTML = """
 
         // The homepage can still have a loading message in transit when WebKit commits the missing chat.
         _ = try await web.callAsyncJavaScript("""
-            window.webkit.messageHandlers.consoleNavigation.postMessage({event: 'loading', href: previous});
-            """, arguments: ["previous": Console.home.absoluteString], in: nil, contentWorld: .defaultClient)
+            reportPage('loading', {href: previous, inline: false});
+            """, arguments: ["previous": Console.home.absoluteString], in: nil, contentWorld: .page)
         let hiddenHeader = try await web.evaluateJavaScript("getComputedStyle(document.querySelector('.topbar')).visibility")
         XCTAssertEqual(hiddenHeader as? String, "hidden")
         XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), Console.home)
@@ -1242,24 +1292,32 @@ let sidebarFixtureHTML = """
     }
 
     func testOfflineDeviceOffersCloudWithoutTreatingRetryAsSignIn() async throws {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: .zero, configuration: config)
-        let controller = ConsoleController()
-        let navigation = ConsoleNavigation()
-        navigation.attach(to: controller, web: web)
-        let device = Console.origin.appending(path: "device/test/chat")
-        let fixture = "<section class='portal-card'><button>Refresh</button><button data-console-action='sign-out'>Sign out</button></section>"
-        for (url, expected) in [(device, true), (URL(string: "https://example.invalid/device/test/chat")!, false)] {
-            let document = DocumentLoaded()
-            web.navigationDelegate = document
-            web.loadHTMLString(fixture, baseURL: url)
-            await fulfillment(of: [document.loaded], timeout: 10)
-            let home = try await web.evaluateJavaScript("document.querySelector('.portal-card a')?.href || ''")
-            XCTAssertEqual(home as? String, expected ? Console.home.absoluteString : "")
-            XCTAssertFalse(web.accessibilityElementsHidden)
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller, deviceOnline: false)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForFrontend(web, at: Console.home)
+        let device = Console.origin.appending(path: "device/settings-mac/chat")
+        _ = try await web.evaluateJavaScript("location.assign('\(device.absoluteString)')")
+        try await waitForFrontend(web, at: device)
+        try await waitForPageCondition("document.body.innerText.includes('Office Mac is offline')", in: web)
+        _ = try await web.evaluateJavaScript("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Refresh').click()")
+        try await waitForPageCondition("document.body.innerText.includes('Office Mac is offline')", in: web)
+        XCTAssertFalse(controller.conversationView.accessibilityElementsHidden)
+        _ = try await web.evaluateJavaScript("document.querySelector('a[href=\"/cloud\"]').click()")
+        try await waitForFrontend(web, at: Console.home)
+    }
+
+    private func waitForPageCondition(_ expression: String, in web: WKWebView, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            if (try? await web.evaluateJavaScript("Boolean(\(expression))")) as? Bool == true { return }
+            try await Task.sleep(for: .milliseconds(50))
         }
-        withExtendedLifetime(controller) {}
+        XCTFail("Timed out waiting for \(expression)", line: line)
     }
 
     func testSlowCloudSendShowsOneBubbleAndRestoresDraftOnRejection() async throws {

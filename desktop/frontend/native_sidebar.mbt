@@ -176,9 +176,8 @@ fn native_sidebar_subscription(
   emit : @cmd.Emit[Msg],
   publish : (String) -> Unit,
 ) -> @sub.Sub {
-  @sub.custom_sub(
+  @crash_page.until_crash(
     "native-sidebar",
-    Local,
     NativeSidebar(model.native_sidebar_catalog()),
     (payload, scheduler) => {
       guard payload is NativeSidebar(initial) else { return None }
@@ -199,7 +198,11 @@ fn native_sidebar_subscription(
       })
       publish(ToJson::to_json(NativeSidebarEvent::State(initial)).stringify())
       Some({
-        unload: _ => close(),
+        unload: _ => {
+          current = None
+          close()
+          publish(ToJson::to_json(NativeSidebarEvent::State(None)).stringify())
+        },
         update_tagger: payload => {
           if payload is NativeSidebar(next) && next != current {
             current = next

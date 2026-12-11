@@ -1,7 +1,7 @@
 import { test, expect } from './support/test.js';
 import { readFile } from 'node:fs/promises';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
-import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC } from './support/cloud_harness.js';
+import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC, settledResponse } from './support/cloud_harness.js';
 
 // Exercise the browser packager's normal HTML, CSS and frontend bundle.
 // Only the remote account and host responses contain fixture data.
@@ -13,18 +13,19 @@ async function installConsole(page) {
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
-async function installIPhoneConsole(page, { settingsNavigationV1 = true } = {}) {
+async function installIPhoneConsole(page, { settingsNavigationV1 = true, cached = true } = {}) {
   const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
   const [composer, surfaces, navigation, style] = await Promise.all(
     ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
   );
-  const cloud = new CloudHarness(page);
+  const cloud = new CloudHarness(page, { cached });
   await cloud.install();
   // Supply the same app marker and WebKit message destination as the iPhone.
   await page.addInitScript({ content: `
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonIOS/0.1.0' });
     window.iphone = {};
     window.webkit = { messageHandlers: {
+      consolePageV1: { postMessage(snapshot) { window.iphone.page = snapshot; } },
       consoleComposerV1: {postMessage(message) { if (message.event === 'state') window.iphone.composer = message; }},
       consoleSidebarV1: { postMessage(message) {
         if (message.event === 'state') window.iphone.sidebar = message.data;
@@ -53,6 +54,157 @@ async function installIPhoneConsole(page, { settingsNavigationV1 = true } = {}) 
   ` });
   return cloud;
 }
+
+test('iPhone keeps account checks covered, shows retry on failure and welcomes a signed-out user', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page, {cached: false});
+  const checking = Promise.withResolvers();
+  let status = 503;
+  await page.route('**/v2/auth/me', async route => {
+    await checking.promise;
+    await route.fulfill({status, json: {error: 'Account check failed'}});
+  });
+  const href = authOrigin + '/cloud';
+  const snapshot = () => page.evaluate(() => window.iphone.page);
+  try {
+    await page.goto(href);
+    await expect.poll(snapshot).toEqual({href, state: 'loading', inline: false});
+  } finally { checking.resolve(); }
+  const retry = page.getByRole('button', {name: 'Try again'});
+  await expect(retry).toBeVisible();
+  await expect.poll(snapshot).toEqual({href, state: 'ready'});
+  status = 401;
+  await retry.click();
+  await expect.poll(snapshot).toEqual({href, state: 'signIn'});
+});
+
+test('iPhone switches chats inline and receives the reason for a missing destination', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const href = id => authOrigin + '/cloud/session/' + id;
+  const snapshot = () => page.evaluate(() => window.iphone.page);
+  await page.goto(href(sessionA));
+  await expect.poll(snapshot).toEqual({href: href(sessionA), state: 'chat'});
+  const pending = Promise.withResolvers();
+  cloud.pauseHistory = pending.promise;
+  try {
+    expect(await page.evaluate(id => window.consoleCloudHistoryV1.open('123', id), sessionB)).toBe(true);
+    await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'loading', inline: true});
+    await expect(page.getByRole('main').locator('[aria-busy="true"]')).toBeVisible();
+  } finally { pending.resolve(); }
+  await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'chat'});
+  const missing = authOrigin + '/device/device-a/chat/session/does-not-exist';
+  await page.goto(missing);
+  const reason = 'This destination no longer exists or is no longer attached.';
+  await expect.poll(snapshot).toEqual({href: missing, state: 'unavailable', reason});
+  await expect(page.getByRole('main', {includeHidden: true})).toContainText(reason);
+});
+
+test('opening another chat before the first paint keeps the cold-start cover', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  const pending = Promise.withResolvers();
+  await page.route('**/v1/sessions/' + sessionB + '/messages*', async route => {
+    await pending.promise;
+    await route.fallback();
+  });
+  await page.addInitScript(id => {
+    const switchChat = new MutationObserver(() => {
+      if (document.getElementById('transcript') && window.consoleCloudHistoryV1?.open('123', id)) switchChat.disconnect();
+    });
+    switchChat.observe(document, {subtree: true, childList: true});
+  }, sessionB);
+  try {
+    await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    const href = authOrigin + '/cloud/session/' + sessionB;
+    await expect.poll(() => page.evaluate(() => window.iphone.page)).toEqual({href, state: 'loading', inline: false});
+  } finally { pending.resolve(); }
+});
+
+test('Page alone distinguishes a cold load from switching a painted chat', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: navigator.userAgent + ' SeekMoonAndroid/1'});
+    window.openseekAndroidPageV1 = {postMessage(raw) { window.androidPage = JSON.parse(raw); }};
+  });
+  const href = id => authOrigin + '/cloud/session/' + id;
+  const snapshot = () => page.evaluate(() => window.androidPage);
+  const cold = Promise.withResolvers();
+  cloud.pauseHistory = cold.promise;
+  try {
+    await page.goto(href(sessionA));
+    await expect.poll(snapshot).toEqual({href: href(sessionA), state: 'loading', inline: false});
+  } finally { cold.resolve(); }
+  await expect.poll(snapshot).toEqual({href: href(sessionA), state: 'chat'});
+
+  const warm = Promise.withResolvers();
+  cloud.pauseHistory = warm.promise;
+  try {
+    await page.getByRole('button', {name: 'Show sidebar', exact: true}).click();
+    await page.getByRole('button', {name: 'Cloud fixture B', exact: true}).click();
+    await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'loading', inline: true});
+  } finally { warm.resolve(); }
+  await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'chat'});
+});
+
+test('a frontend crash reveals recovery while the phone is waiting for the account', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page, {cached: false});
+  const pending = Promise.withResolvers();
+  await page.route('**/v2/auth/me', async route => {
+    await pending.promise;
+    await route.fulfill({status: 401});
+  });
+  const href = authOrigin + '/cloud';
+  const snapshot = () => page.evaluate(() => window.iphone.page);
+  try {
+    await page.goto(href);
+    await expect.poll(snapshot).toEqual({href, state: 'loading', inline: false});
+    await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')})));
+    await expect(page.getByRole('button', {name: 'Reload'})).toBeVisible();
+    await expect.poll(snapshot).toEqual({href, state: 'crashed'});
+    const checked = settledResponse(page, response => new URL(response.url()).pathname === '/v2/auth/me');
+    pending.resolve();
+    await checked;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await snapshot()).toEqual({href, state: 'crashed'});
+  } finally { pending.resolve(); }
+});
+
+test('recovery revokes the mounted composer and history commands until Reload', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const href = authOrigin + '/cloud/session/' + sessionA;
+  await page.goto(href);
+  const editor = () => page.evaluate(() => window.iphone.composer?.data);
+  await expect.poll(editor).toMatchObject({disabled: false});
+  const {token} = await editor();
+  const text = 'Draft before recovery';
+  await page.evaluate(([token, text]) => window.consoleComposerV1.perform(token, 'edit', {revision: 1, text}), [token, text]);
+  await expect.poll(editor).toMatchObject({text, revision: 1});
+  const result = await page.evaluate(async ([token, text, other]) => {
+    const {perform} = window.consoleComposerV1;
+    const {open} = window.consoleCloudHistoryV1;
+    const pending = perform(token, 'send', {revision: 2, text: text + ' pending edit', intent: 'send'});
+    window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')}));
+    return {
+      pending: await pending,
+      sent: await perform(token, 'send', {revision: 1, text, intent: 'send'}),
+      switched: open('123', other),
+    };
+  }, [token, text, sessionB]);
+  expect(result).toEqual({pending: false, sent: false, switched: false});
+  const reload = page.getByRole('button', {name: 'Reload'});
+  await expect(reload).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.iphone.page)).toEqual({href, state: 'crashed'});
+  await expect.poll(editor).toBeNull();
+  expect(cloud.postCount).toBe(0);
+  await reload.click();
+  await expect.poll(() => page.evaluate(() => window.iphone.page)).toEqual({href, state: 'chat'});
+  await expect.poll(editor).toMatchObject({disabled: false});
+  const fresh = (await editor()).token;
+  expect(fresh).not.toBe(token);
+  expect(await page.evaluate(token => window.consoleComposerV1.perform(token, 'send',
+    {revision: 1, text: 'After Reload', intent: 'send'}), fresh)).toBe(true);
+  await expect.poll(() => cloud.postCount).toBe(1);
+  expect(cloud.histories.get(sessionA).messages.find(msg => msg.kind === 'user').data.content).toBe('After Reload');
+});
 
 const chatHeader = page => page.evaluate(() => window.iphone.header);
 const performHeader = (page, token, id) =>
@@ -96,6 +248,29 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     ${bridge}({style: ''});
   ` });
   return cloud;
+}
+
+for (const [platform, install, snapshot] of [
+  ['iPhone', installIPhoneConsole, () => window.iphone.page],
+  ['Android with the page channel', async page => {
+    await installAndroidConsole(page);
+    await page.addInitScript(() => {
+      window.openseekAndroidPageV1 = { postMessage(raw) { window.androidPage = JSON.parse(raw); } };
+    });
+  }, () => window.androidPage],
+]) {
+  test(`${platform} offers a way back to Cloud from an offline device`, { tag: '@webkit-layout' }, async ({ page }) => {
+    await install(page);
+    await page.route('**/v2/devices', route => route.fulfill({json: {devices: [
+      {id: 'device-a', name: 'Test Mac', hostname: 'test.local', online: false},
+    ]}}));
+    const href = authOrigin + '/device/device-a/chat';
+    await page.goto(href);
+    await expect(page.getByText('Test Mac is offline')).toBeVisible();
+    await expect.poll(() => page.evaluate(snapshot)).toEqual({href, state: 'ready'});
+    await page.getByRole('link', {name: 'Back to cloud chats'}).click();
+    await expect(page).toHaveURL(authOrigin + '/cloud');
+  });
 }
 
 for (const [platform, install, readHistory] of [

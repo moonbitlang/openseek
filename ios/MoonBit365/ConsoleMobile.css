@@ -38,17 +38,16 @@
 .cloud-home-downloads, #sidebar-menu-download { display: none !important; }
 
 /* A fresh document stays behind UIKit until it can show the iPhone interface. */
-:root:not([data-ios-inline-loading]) .app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]),
-.app:has(> .content > main > .navigation-notice[data-route-unavailable]) {
+.app:is([data-native-page="loading"], [data-native-page="unavailable"]) {
     visibility: hidden;
 }
-:root[data-ios-inline-loading] .content > main { --color-bg-canvas: var(--ios-chat-canvas); }
-:root[data-ios-inline-loading] .content > main > [aria-busy="true"] {
+.app:is([data-native-page="inline"], [data-native-page="inline-editor"]) .content > main { --color-bg-canvas: var(--ios-chat-canvas); }
+.app:is([data-native-page="inline"], [data-native-page="inline-editor"]) .content > main > [aria-busy="true"] {
     grid-row: 2; min-height: 0; display: grid; place-content: center;
     text-align: center; color: var(--color-text-secondary);
 }
 /* Reserve the idle editor's place until the destination owns a real draft. */
-:root[data-ios-pending-editor] .content > main:not(:has(> .composer))::after {
+.app[data-native-page="inline-editor"] .content > main::after {
     content: ""; grid-row: 3; height: 44px; margin: 0 var(--conversation-padding-inline) var(--space-4);
     border-radius: 24px; background: var(--ios-glass); box-shadow: var(--ios-shadow); pointer-events: none;
 }
@@ -280,8 +279,8 @@ html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 
 
 /* Match the sidebar's system background; keep raised surfaces and message
    bubbles on their own palette. The document also supplies WebKit's under-page fill. */
-main:has(> :is(#transcript, .transcript, .composer)), [data-ios-chat-header] > main { --color-bg-canvas: var(--ios-chat-canvas); }
-html:has([data-ios-chat-header]), html:has([data-ios-chat-header]) body { background-color: var(--ios-chat-canvas); }
+main:has(> :is(#transcript, .transcript, .composer)), [data-native-chat-layout] > main { --color-bg-canvas: var(--ios-chat-canvas); }
+html:has([data-native-chat-layout]), html:has([data-native-chat-layout]) body { background-color: var(--ios-chat-canvas); }
 html[data-ios-chat-dialog] dialog:modal::backdrop { background: rgb(0 0 0 / var(--ios-dialog-dim, 50%)); }
 html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
     background-color: color-mix(in srgb, black var(--ios-dialog-dim), var(--ios-chat-canvas));
@@ -289,23 +288,23 @@ html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
 
 /* Reserve the navigation button's row above the transcript. UIKit offers
    the available chat actions on a long press of that same button. */
-.content[data-ios-chat-header][data-native-chat-header] > main > .topbar,
-.content[data-ios-chat-header][data-native-chat-header] > .right-panel-toggle { visibility: hidden; }
+.content[data-native-chat-layout][data-native-chat-header] > main > .topbar,
+.content[data-native-chat-layout][data-native-chat-header] > .right-panel-toggle { visibility: hidden; }
 
-.content[data-ios-chat-header] .conversation-load-state.failed {
+.content[data-native-chat-layout] .conversation-load-state.failed {
     gap: 8px; padding: 20px 28px; box-sizing: border-box;
     font: -apple-system-body; color: var(--color-text-primary);
 }
-.content[data-ios-chat-header] .conversation-load-state.failed strong { font: -apple-system-title3; font-weight: 600; }
-.content[data-ios-chat-header] .conversation-load-state-message { color: var(--color-text-secondary); text-wrap: balance; }
-.content[data-ios-chat-header] .conversation-load-state.failed button {
+.content[data-native-chat-layout] .conversation-load-state.failed strong { font: -apple-system-title3; font-weight: 600; }
+.content[data-native-chat-layout] .conversation-load-state-message { color: var(--color-text-secondary); text-wrap: balance; }
+.content[data-native-chat-layout] .conversation-load-state.failed button {
     min-height: 44px; margin-top: 12px; padding-inline: 24px !important; border-radius: 22px !important;
     font: -apple-system-headline !important; color: var(--color-text-primary);
     background: var(--ios-glass); border: 1px solid var(--ios-edge);
 }
 
 /* The modal scrim also covers the native menu and continues into the safe areas. */
-.content[data-ios-chat-header]::before { color: var(--ios-chat-canvas); }
+.content[data-native-chat-layout]::before { color: var(--ios-chat-canvas); }
 html[data-ios-covered-menu],
 html[data-ios-covered-menu] :is(body, #app, .app, .content, main, main > .composer) {
     background-color: transparent !important;
