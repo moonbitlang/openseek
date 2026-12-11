@@ -465,7 +465,7 @@ fn reconcile_sidebar_and_search(
   let session_search_hosts = model.session_search_hosts.reconcile(
     model.sidebar_mode,
     model.session_search.query(),
-    model.active_devices(),
+    model.devices,
   )
   let model = { ..model, session_search_hosts, }
   let sidebar_mode_cmd = if sidebar_mode_changed {

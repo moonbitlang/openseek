@@ -3133,11 +3133,6 @@ fn Model::device_by_id(self : Model, id : String) -> Device? {
 }
 
 ///|
-fn Model::active_devices(self : Model) -> Array[DeviceState] {
-  self.devices.filter_map(device => device.state)
-}
-
-///|
 fn Model::has_active_devices(self : Model) -> Bool {
   self.devices.any(device => device.state is Some(_))
 }

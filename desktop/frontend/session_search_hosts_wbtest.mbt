@@ -1,9 +1,9 @@
 ///|
 test "HostSessionSearchState fences generations, discards stale replies, and resets on mode switch" {
-  let local_dev = {
+  let local_dev = Device::active({
     ..empty_device_state(@interop.ChannelId::Local),
     bridge: BridgeState::Connected,
-  }
+  })
   let state = HostSessionSearchState::empty().reconcile(
     WorkMode,
     "ceramic gasket",

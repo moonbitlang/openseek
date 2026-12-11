@@ -105,28 +105,26 @@ fn settings_devices(
   devices : Array[SettingsDeviceSummary],
 ) -> SettingsDevices {
   let rows : Array[SettingsDeviceRow] = devices.map(device => {
-    {
-      id: device.id,
-      name: device.name,
-      status: device.connection_label(locale),
-      connected: device.bridge is Some(Connected),
-      remove: if relay {
-        Some({
-          action: Remove(device.id),
-          label: @settings.text(
-            locale,
-            if console.device_removal is Removing(id) && id == device.id {
-              RemovingDevice
-            } else {
-              RemoveDevice
-            },
-          ),
-          enabled: !(console.device_removal is Removing(_)),
-        })
-      } else {
-        None
-      },
-    }
+    id: device.id,
+    name: device.name,
+    status: device.connection_label(locale),
+    connected: device.bridge is Some(Connected),
+    remove: if relay {
+      Some({
+        action: Remove(device.id),
+        label: @settings.text(
+          locale,
+          if console.device_removal is Removing(id) && id == device.id {
+            RemovingDevice
+          } else {
+            RemoveDevice
+          },
+        ),
+        enabled: !(console.device_removal is Removing(_)),
+      })
+    } else {
+      None
+    },
   })
   let alerts = []
   if console.device_removal is Failed(failure) {

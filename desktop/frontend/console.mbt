@@ -447,13 +447,22 @@ fn apply_roster(
   // device keeps its reconnect loop when the advisory `online` flag drops; one
   // first listed while offline stays `state: None` until a later refresh sees
   // it online.
+  let prior : Map[@interop.ChannelId, DeviceState] = Map([])
+  for device in model.devices {
+    if device.state is Some(dev) {
+      prior[device.channel] = dev
+    }
+  }
+  let seen : Set[@interop.ChannelId] = Set([])
+  let active : Set[@interop.ChannelId] = Set([])
   let devices : Array[Device] = []
   for meta in metas {
     let channel = @interop.ChannelId::of_device(meta.id)
-    if devices.any(device => device.channel == channel) {
+    if seen.contains(channel) {
       continue
     }
-    let state : DeviceState? = match model.device_state(channel) {
+    seen.insert(channel)
+    let state : DeviceState? = match prior.get(channel) {
       Some(dev) => {
         // Only an explicit refresh retries a rejected handshake. Keep healthy
         // sockets and their conversations in place and fence old retry callbacks.
@@ -504,18 +513,18 @@ fn apply_roster(
           None
         }
     }
+    if state is Some(_) {
+      active.insert(channel)
+    }
     devices.push({ channel, name: meta.name, hostname: meta.hostname, state, })
   }
   let conversations = model.conversations.filter(conv => {
-    devices.any(device => {
-      device.channel == conv.device && device.state is Some(_)
-    })
+    active.contains(conv.device)
   })
   // The browser's inert Local default is restored whenever its pinned target
   // has no active channel. The full console frame is gated then, so no UI
   // action can accidentally treat Local as a usable browser device.
-  let focused = if page_channel is Some(channel) &&
-    devices.any(device => device.channel == channel && device.state is Some(_)) {
+  let focused = if page_channel is Some(channel) && active.contains(channel) {
     channel
   } else {
     @interop.ChannelId::Local
@@ -658,8 +667,7 @@ test "devices unify offline entries and active runtime state across roster refre
     offline
     .device_by_id("d_box")
     .unwrap()
-    .workspace_device(offline.locale, online=false)
-    .project_notice
+    .workspace_device(offline.locale, online=false).project_notice
     is None,
   )
   // Coming online activates the device and focuses it.

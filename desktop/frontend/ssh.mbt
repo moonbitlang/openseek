@@ -262,6 +262,16 @@ fn ssh_connect(
 }
 
 ///|
+fn Model::with_ssh_online(
+  self : Model,
+  channel : @interop.ChannelId,
+  online : Bool,
+) -> Model {
+  guard self.device_state(channel) is Some(dev) else { return self }
+  self.replace_device({ ..dev, online, })
+}
+
+///|
 fn Model::register_ssh(self : Model, profile : @protocol.SshProfile) -> Model {
   // A profile-list reply issued before removal must not restore the host.
   guard !self.ssh_ui.removed_hosts.contains(profile.id) else { return self }
@@ -803,6 +813,7 @@ fn update_ssh(
         BridgeUnavailable("SSH disconnected"),
         model,
       )
+      let model = model.with_ssh_online(Remote(id), false)
       (
         @cmd.batch([
           cmd,
@@ -993,7 +1004,10 @@ fn update_ssh(
               },
             },
           )
-          return (@cmd.batch([close, gate]), model)
+          return (
+            @cmd.batch([close, gate]),
+            model.with_ssh_online(channel, false),
+          )
         }
         @interop.set_ssh_epoch(channel, Some(epoch))
         let connecting = ui.connecting.copy()
@@ -1016,6 +1030,7 @@ fn update_ssh(
             },
           },
         })
+        let model = model.with_ssh_online(channel, true)
         if ui.pending_open is Some(pending) && pending.host == id {
           let model = {
             ..model,
@@ -1059,6 +1074,7 @@ fn update_ssh(
           BridgeUnavailable(message),
           model,
         )
+        let model = model.with_ssh_online(channel, false)
         let host_errors = ui.host_errors.copy()
         host_errors[id] = message
         let authentication = ui.authentication.copy()

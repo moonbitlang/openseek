@@ -270,9 +270,23 @@ test "SSH onboarding resumes on its host only and cancellation fences late readi
   })
   let (_, ready) = update_ssh(dispatch, event, saved)
   assert_eq(ready.focused, @interop.Remote(profile.id))
+  assert_true(ready.ssh_online(profile.id))
+  assert_true(ready.device_by_id(profile.id).unwrap().is_online())
   assert_true(ready.project_picker is Some(_))
   assert_false(ready.ssh_ui.editor_open)
   assert_eq(ready.ssh_ui.pick_after_connect, None)
+  let (_, disconnected) = update_ssh(
+    dispatch,
+    Event({
+      "host_id": profile.id,
+      "attempt": 1,
+      "epoch": 9,
+      "event": { "disconnected": "connection closed" },
+    }),
+    ready,
+  )
+  assert_false(disconnected.ssh_online(profile.id))
+  assert_false(disconnected.device_by_id(profile.id).unwrap().is_online())
   @interop.set_ssh_epoch(Remote(profile.id), None)
   let (_, cancelled) = update_ssh(dispatch, Close, saved)
   let (_, late) = update_ssh(dispatch, event, cancelled)
