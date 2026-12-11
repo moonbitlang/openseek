@@ -14,23 +14,16 @@ pub(all) enum AccountAction {
 }
 
 ///|
-fn sidebar_resize_handle() -> @rabbita.Val[@html.Html] {
-  @resize_handle.resize_handle(
-    spec=@rabbita.Val::constant(
-      @resize_handle.Spec(
-        axis=Col,
-        container=".app",
-        edge=Start,
-        property="--sidebar-width",
-        min_px=220.0,
-        max_px=480.0,
-        reserve_px=360.0,
-        unit=Rem(base_px=15.0),
-      ),
-    ),
-    class=@rabbita.Val::constant("resize-handle sidebar-resize-handle"),
-  )
-}
+let sidebar_resize_spec : @resize_handle.Spec = @resize_handle.Spec(
+  axis=Col,
+  container=".app",
+  edge=Start,
+  property="--sidebar-width",
+  min_px=220.0,
+  max_px=480.0,
+  reserve_px=360.0,
+  unit=Rem(base_px=15.0),
+)
 
 ///|
 /// Chats are Cloud conversations; Work conversations belong to registered projects.
@@ -521,7 +514,10 @@ pub fn component(
       ),
     ])
   })
-  let resize_handle = sidebar_resize_handle()
+  let resize_handle = @resize_handle.resize_handle(
+    spec=@rabbita.Val::constant(sidebar_resize_spec),
+    class=@rabbita.Val::constant("resize-handle sidebar-resize-handle"),
+  )
   input.map5(chat_list, work_list, menu, resize_handle, (
     input,
     chat_list,

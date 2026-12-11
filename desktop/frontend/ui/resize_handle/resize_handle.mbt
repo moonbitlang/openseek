@@ -228,8 +228,9 @@ priv struct DragSession {
   mut spec : Spec
   mut dragging : Bool
   mut frame_id : Double?
-  on_frame : (() -> Unit)?
-  on_end : (() -> Unit)?
+  dispatch : (@cmd.Cmd) -> Unit
+  on_frame : @cmd.Cmd?
+  on_end : @cmd.Cmd?
   mut mousedown : ((@dom.Event) -> Unit)?
   mut mousemove : ((@dom.Event) -> Unit)?
   mut mouseup : ((@dom.Event) -> Unit)?
@@ -260,11 +261,11 @@ fn DragSession::start(self : DragSession, event : @dom.Event) -> Unit {
 
 ///|
 fn DragSession::schedule_frame(self : DragSession) -> Unit {
-  guard self.frame_id is None && self.on_frame is Some(on_frame) else { return }
+  guard self.frame_id is None && self.on_frame is Some(cmd) else { return }
   self.frame_id = Some(
     @dom.window().request_animation_frame(_ => {
       self.frame_id = None
-      on_frame()
+      (self.dispatch)(cmd)
     }),
   )
 }
@@ -293,8 +294,8 @@ fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
   if doc.get_document_element() is Some(root) {
     root.remove_attribute(ResizingAttr)
   }
-  if notify && self.on_end is Some(on_end) {
-    on_end()
+  if notify && self.on_end is Some(cmd) {
+    (self.dispatch)(cmd)
   }
 }
 
@@ -318,8 +319,8 @@ pub fn resize_handle(
   id? : @rabbita.Val[String],
   label? : @rabbita.Val[String],
   key_step~ : Int32 = 24,
-  on_frame? : () -> Unit,
-  on_end? : () -> Unit,
+  on_frame? : @cmd.Cmd,
+  on_end? : @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
   let props : @rabbita.Val[HandleProps] = match label {
     Some(label_val) =>
@@ -355,12 +356,13 @@ pub fn resize_handle(
       }
       a
     },
-    on_mount=(el, initial, _dispatch) => {
+    on_mount=(el, initial, dispatch) => {
       let session : DragSession = {
         handle: el,
         spec: initial.spec,
         dragging: false,
         frame_id: None,
+        dispatch,
         on_frame,
         on_end,
         mousedown: None,

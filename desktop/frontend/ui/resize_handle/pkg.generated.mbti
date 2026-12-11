@@ -3,12 +3,13 @@ package "openseek_desktop/frontend/ui/resize_handle"
 
 import {
   "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : () -> Unit, on_end? : () -> Unit) -> @rabbita.Val[@html.Html]
+pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : @cmd.Cmd, on_end? : @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
 
