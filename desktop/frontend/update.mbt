@@ -2599,6 +2599,8 @@ fn update_msg(
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
       // continue to contribute to the independently derived badge count.
+      // Desktop also reports focus on pointerdown inside the window.
+      let regained_focus = focused && !model.window_focused
       let model = { ..model, window_focused: focused, }
       let cmd = if focused {
         model.browser_chrome.reassert_visibility(
@@ -2607,7 +2609,8 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      let reload = if focused && model.github_import is Some({ busy: None, .. }) {
+      let reload = if regained_focus &&
+        model.github_import is Some({ busy: None, .. }) {
         dispatch(GithubImport(Refresh))
       } else {
         @cmd.none
