@@ -48,6 +48,9 @@ function prepareCloudPage(base, styles, scripts) {
   const sources = scripts.map(({ file, type }) => ({ type, url: select(file, type) }));
 
   return async () => {
+    if (location.hostname === "moonbit365.cn") {
+      document.getElementById("icp-filing").hidden = false;
+    }
     await Promise.all(sheets);
     // Classic scripts run in document order before deferred module scripts.
     for (const kind of ["script", "module"]) {
@@ -76,7 +79,8 @@ export function cloudPage(index, release) {
   }
   const styles = [];
   const scripts = [];
-  const html = index.replace(entry, '<script type="module">await startCloudPage();</script>')
+  const footer = '<footer id="icp-filing" lang="zh-CN" hidden><a href="https://beian.miit.gov.cn/">粤ICP备2026176002号</a></footer>';
+  const html = index.replace(entry, footer + '\n    <script type="module">await startCloudPage();</script>')
     .replace(/<link rel="stylesheet" href="(\/assets\/[^"]+)"\s*\/?>/g, (_, file) => {
       styles.push(file);
       return "";

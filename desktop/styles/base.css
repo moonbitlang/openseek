@@ -53,6 +53,29 @@ body {
   user-select: none;
 }
 
+body:has(> #icp-filing:not([hidden])) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+
+  & > #app {
+    height: auto;
+  }
+}
+
+#icp-filing {
+  padding: var(--space-1) 0;
+  text-align: center;
+  font-size: var(--font-size-xs);
+
+  & a {
+    color: var(--color-text-secondary);
+  }
+
+  & a:focus-visible {
+    outline: 2px solid var(--color-accent) !important;
+  }
+}
+
 :where(button,
   summary,
   select,
