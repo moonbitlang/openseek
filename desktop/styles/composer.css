@@ -9,6 +9,53 @@
   padding: 0 var(--composer-padding-inline) var(--space-4);
 }
 
+main>.composer:has(+ .cloud-icp-filing) {
+  padding-bottom: var(--space-2);
+}
+
+.cloud-icp-filing {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-normal);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+main>.cloud-icp-filing {
+  --conversation-inline-inset: var(--conversation-padding-inline);
+  background: var(--color-bg-canvas);
+  padding: 0 var(--conversation-inline-inset) max(6px, env(safe-area-inset-bottom, 0px));
+}
+
+.cloud-icp-filing-inner {
+  width: 100%;
+  max-width: var(--conversation-width);
+  margin: 0 auto;
+  text-align: center;
+}
+
+.cloud-home>.cloud-icp-filing>.cloud-icp-filing-inner {
+  max-width: none;
+}
+
+.cloud-icp-filing-inner>a {
+  border-radius: var(--radius-inline);
+  padding: 0 var(--space-2);
+  color: color-mix(in srgb, var(--color-text-muted) 72%, transparent);
+  text-decoration: none;
+  -webkit-user-select: text;
+  user-select: text;
+  transition: color 140ms ease;
+}
+
+.cloud-icp-filing-inner>a:hover {
+  color: var(--color-text-secondary);
+}
+
+.cloud-icp-filing-inner>a:focus-visible {
+  color: var(--color-text-primary);
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
 /* Fade the clipped transcript edge with an overlay: the positioned transcript
    would paint over a sibling's box-shadow. */
 .composer::before {

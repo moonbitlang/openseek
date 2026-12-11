@@ -1522,6 +1522,9 @@ priv struct Model {
   // Whether the one-time MoonBit 365 provider privacy notice above the Work
   // composer is pending load, visible, or acknowledged.
   moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
+  // Whether the browser page is hosted on moonbit365.cn and must display the
+  // Mainland China MIIT ICP filing link on Cloud views.
+  show_icp_filing : Bool
   // Which overview cards are folded.
   overview : @conversation_overview.State
   github : @github.State
@@ -2818,7 +2821,9 @@ fn initial_model(
   // Capture the browser's exact local path once before the first render.
   // Preserve the complete navigation target across OAuth;
   // reading `window.location` later from `view` would make rendering impure.
-  let login_return_to = if @interop.js_prop(@js.globalThis, "location")
+  let (login_return_to, show_icp_filing) = if @interop.js_prop(
+      @js.globalThis, "location",
+    )
     is Some(location) {
     let pathname : String? = @js.Cast::into(
       (location.get_with_string("pathname") : @js.Value),
@@ -2826,15 +2831,22 @@ fn initial_model(
     let search : String? = @js.Cast::into(
       (location.get_with_string("search") : @js.Value),
     )
-    if pathname is Some(pathname) &&
+    let hostname : String? = @js.Cast::into(
+      (location.get_with_string("hostname") : @js.Value),
+    )
+    let return_to = if pathname is Some(pathname) &&
       pathname.has_prefix("/") &&
       !pathname.has_prefix("//") {
       pathname + search.unwrap_or("")
     } else {
       "/console/"
     }
+    (
+      return_to,
+      is_icp_filing_host(desktop~, android~, native_sidebar~, hostname),
+    )
   } else {
-    "/console/"
+    ("/console/", false)
   }
   {
     // The desktop window owns its host outright, so its one channel is in
@@ -2910,6 +2922,7 @@ fn initial_model(
     changes: @session_changes.State::initial(),
     overview_open: false,
     moonbit365_privacy_notice: Pending,
+    show_icp_filing,
     overview: @conversation_overview.State::initial(),
     github: @github.State::empty(),
     terminal: @terminal.State::empty(),
@@ -3623,6 +3636,21 @@ fn Model::api_setup_banner_visible(self : Model) -> Bool {
   self.bridge_state() is Connected &&
   self.host_settings_loaded() &&
   !self.api_ready()
+}
+
+///|
+fn is_icp_filing_host(
+  desktop~ : Bool,
+  android~ : Bool = false,
+  native_sidebar~ : Bool = false,
+  hostname : String?,
+) -> Bool {
+  !desktop && !android && !native_sidebar && hostname == Some("moonbit365.cn")
+}
+
+///|
+fn Model::cloud_icp_filing_visible(self : Model) -> Bool {
+  self.show_icp_filing && self.cloud_selected()
 }
 
 ///|

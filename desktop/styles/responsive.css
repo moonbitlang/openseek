@@ -168,6 +168,7 @@
 @container main-pane (max-width: 720px) {
   .transcript,
   .composer,
+  .cloud-icp-filing,
   .user-question-region {
     --conversation-padding-inline: var(--space-5);
   }
