@@ -18,6 +18,7 @@ class MobileShellSessionTest {
             sent.add(msg)
             reply(true)
         }, events::add)
+        shell.documentCommitted()
         shell.receive(sample("hello"))
         shell.receive(sample("account"))
         shell.receive(sample("history"))
@@ -47,13 +48,48 @@ class MobileShellSessionTest {
         assertEquals(last, events.size)
         assertEquals(listOf(true, false), outcomes)
 
-        shell.replaceDocument()
+        shell.navigationStarted()
+        shell.documentCommitted()
         shell.receive(sample("hello"))
-        shell.replaceDocument()
+        shell.navigationStarted()
+        shell.receive(sample("hello"))
         checks.last()(true)
         shell.receive(sample("history"))
         assertFalse(shell.owns("cloudHistory"))
         assertEquals(last, events.size)
+        shell.documentCommitted()
+        checks.last()(true)
+        assertTrue(shell.owns("cloudHistory"))
+        assertEquals("cloudHistory", (events.last() as ConsoleBridgeEvent.ShellState).domain)
+    }
+
+    @Test fun sameUrlReloadWaitsForTheCommittedDocumentAndKeepsItsEarlyState() {
+        val events = mutableListOf<ConsoleBridgeEvent>()
+        var liveDocument = fixture.getJSONObject("hello").getString("documentId")
+        val shell = MobileShellSession({ id, reply -> reply(id == liveDocument) }, { _, _ -> }, events::add)
+
+        shell.documentCommitted()
+        shell.receive(sample("hello"))
+        assertTrue(shell.owns("page"))
+        shell.navigationStarted()
+        events.clear()
+        // The outgoing document can still answer JS calls after navigation starts.
+        shell.receive(sample("hello"))
+        shell.receive(sample("crashed"))
+        assertTrue(events.isEmpty())
+
+        liveDocument = "replacement"
+        shell.receive(JSONObject(sample("hello")).put("documentId", liveDocument).toString())
+        val ready = JSONObject(sample("page")).put("documentId", liveDocument)
+        ready.getJSONObject("data").put("state", "ready")
+        shell.receive(ready.toString())
+        assertTrue(events.isEmpty())
+
+        shell.documentCommitted()
+        assertTrue(shell.owns("page"))
+        assertFalse(shell.crashed)
+        val page = events.filterIsInstance<ConsoleBridgeEvent.ShellState>().single()
+        assertEquals("ready", page.data?.getString("state"))
     }
 
     @Test fun accountChangesMayArriveOnEitherSideOfTheHistorySnapshot() {

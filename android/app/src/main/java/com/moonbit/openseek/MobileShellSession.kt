@@ -63,9 +63,8 @@ internal class MobileAccountHistory {
     }
 }
 
-/** All callbacks run on the WebView UI thread. A hello is checked against the
- * current JS world, including on same-URL reloads. Initial state can arrive
- * while Android is awaiting that check. */
+/** All callbacks run on the WebView UI thread. Keep each hello and its state
+ * together until the committed document's JS dispatcher confirms its ID. */
 internal class MobileShellSession(
     private val verifyDocument: (String, (Boolean) -> Unit) -> Unit,
     private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
@@ -75,6 +74,7 @@ internal class MobileShellSession(
     private data class Request(val domain: String, val done: (Boolean) -> Unit)
     private val candidates = mutableMapOf<String, Candidate>()
     private val requests = mutableMapOf<String, Request>()
+    private var committed = false
     private var document: String? = null
     private var domains: Set<String> = emptySet()
     private var account: String? = null
@@ -83,13 +83,33 @@ internal class MobileShellSession(
 
     fun owns(domain: String) = domain in domains
 
-    fun replaceDocument() {
+    fun navigationStarted() {
+        committed = false
         document = null
         domains = emptySet()
         candidates.clear()
         crashed = false
         account = null
         cancelRequests()
+    }
+
+    fun documentCommitted() {
+        if (committed) return
+        committed = true
+        for ((id, candidate) in candidates.toMap()) verifyCandidate(id, candidate)
+    }
+
+    private fun verifyCandidate(id: String, candidate: Candidate) {
+        verifyDocument(id) { current ->
+            if (candidates[id] !== candidate) return@verifyDocument
+            candidates.remove(id)
+            if (!current || document != null) return@verifyDocument
+            document = id
+            domains = candidate.domains
+            candidates.clear()
+            update(ConsoleBridgeEvent.ShellConnected(domains))
+            candidate.queued.forEach(::apply)
+        }
     }
 
     private fun cancelRequests() {
@@ -114,14 +134,7 @@ internal class MobileShellSession(
             if (supported.isEmpty()) return
             val candidate = Candidate(supported)
             candidates[id] = candidate
-            verifyDocument(id) { current ->
-                if (candidates.remove(id) !== candidate || !current || document != null) return@verifyDocument
-                document = id
-                domains = candidate.domains
-                candidates.clear()
-                update(ConsoleBridgeEvent.ShellConnected(domains))
-                candidate.queued.forEach(::apply)
-            }
+            if (committed) verifyCandidate(id, candidate)
         } else if (id == document) {
             apply(message)
         } else {

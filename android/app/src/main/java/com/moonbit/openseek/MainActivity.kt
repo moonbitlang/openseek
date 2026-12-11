@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
-                bridge.shell.replaceDocument()
+                bridge.shell.navigationStarted()
                 accountHistory.identify(null)
                 cloudHistory = null
                 catalog = null
@@ -228,6 +228,10 @@ class MainActivity : ComponentActivity() {
                 if (bridgeInstalled && ConsoleOrigin.contains(url)) {
                     showLoading(url)
                 }
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                bridge.shell.documentCommitted()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
