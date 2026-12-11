@@ -414,6 +414,11 @@ html[data-resizing] :is(.viewer-stack, .viewer-stack *) {
   transition: --sidebar-open-progress var(--drawer-duration) var(--drawer-easing);
 }
 
+/* The native drawer owns the sidebar, so the Web root mounts only the content column. */
+:root[data-seekmoon-mobile-shell~="sidebar"] .app {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Keep the sidebar mounted to preserve scroll position; hide it after the
    column finishes collapsing. */
 .app.sidebar-collapsed {

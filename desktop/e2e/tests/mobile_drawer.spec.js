@@ -5,17 +5,21 @@ test.use({viewport: {width: 393, height: 851}, isMobile: true, hasTouch: true});
 
 const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces'];
 
-test('the native drawer opens a Web form and system Back dismisses it once', {tag: '@webkit-layout'}, async ({page}) => {
-  const cloud = new CloudHarness(page);
-  await cloud.install();
-  await page.addInitScript(capabilities => {
+function installNativeDrawer(page) {
+  return page.addInitScript(capabilities => {
     window.seekMoonMobileShellHost = {version: 2, capabilities};
     window.openseekAndroidMobileShellV2 = {postMessage(raw) {
       const message = JSON.parse(raw);
       if (message.type === 'state' && message.domain === 'sidebar') window.drawer = message.data;
     }};
-    Object.defineProperty(HTMLDialogElement.prototype, 'requestClose', {value: undefined});
   }, drawerDomains);
+}
+
+test('the native drawer opens a Web form and system Back dismisses it once', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installNativeDrawer(page);
+  await page.addInitScript(() => Object.defineProperty(HTMLDialogElement.prototype, 'requestClose', {value: undefined}));
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => page.evaluate(() => window.drawer?.actions.map(row => row.id))).toContain('importCloud');
   const scope = await page.evaluate(() => window.drawer.scope);
@@ -34,6 +38,27 @@ test('the native drawer opens a Web form and system Back dismisses it once', {ta
   expect(await page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', {cancelable: true})))).toBe(true);
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
+});
+
+test('a chat stays readable and accepts a reply after rotating with a native drawer', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  const message = 'The first draft is ready for review.';
+  cloud.histories.set(sessionA, {generating: false, messages: [
+    {kind: 'assistant_message', task_id: 'draft', data: {content: message}, created_at: 1},
+  ]});
+  await cloud.install();
+  await installNativeDrawer(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.drawer?.account)).toBe('123');
+  await page.setViewportSize({width: 932, height: 430});
+  const transcript = page.locator('#transcript');
+  await expect(transcript.getByText(message, {exact: true})).toBeInViewport();
+  await page.locator('#task').click();
+  const reply = 'I will review the draft.';
+  await page.keyboard.insertText(reply);
+  await page.getByRole('button', {name: 'Send', exact: true}).click();
+  await expect(transcript.getByText(reply, {exact: true})).toBeInViewport();
+  await expect.poll(() => cloud.postCount).toBe(1);
 });
 
 for (const offer of ['detached host', 'missing workspaces']) {
