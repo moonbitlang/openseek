@@ -384,14 +384,14 @@ pub fn resize_handle(
       el.add_event_listener_with_options("mousedown", mousedown, capture=true)
       session
     },
-    on_update=(session, next, _dispatch) => {
+    on_update=(session, next) => {
       session.spec = next.spec
       if session.dragging &&
         @dom.document().get_document_element() is Some(root) {
         root.set_attribute(ResizingAttr, next.spec.axis.attr_value())
       }
     },
-    on_unmount=(session, _dispatch) => {
+    on_unmount=session => {
       session.end(notify=false)
       if session.mousedown is Some(down_fn) {
         session.handle.remove_event_listener_with_options(

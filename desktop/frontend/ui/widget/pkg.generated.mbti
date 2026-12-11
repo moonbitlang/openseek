@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn[Props : Eq, State] widget(props~ : @rabbita.Val[Props], tag? : @rabbita.Val[String], id? : @rabbita.Val[String], class? : @rabbita.Val[String], style? : @rabbita.Val[Array[String]], attrs? : (Props) -> @html.Attrs, on_mount~ : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State, on_update? : (State, Props, (@cmd.Cmd) -> Unit) -> Unit, on_unmount? : (State, (@cmd.Cmd) -> Unit) -> Unit) -> @rabbita.Val[@html.Html]
+pub fn[Props : Eq, State] widget(props~ : @rabbita.Val[Props], tag? : @rabbita.Val[String], id? : @rabbita.Val[String], class? : @rabbita.Val[String], style? : @rabbita.Val[Array[String]], attrs? : (Props) -> @html.Attrs, on_mount~ : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State, on_update? : (State, Props) -> Unit, on_unmount? : (State) -> Unit) -> @rabbita.Val[@html.Html]
 
 // Errors
 

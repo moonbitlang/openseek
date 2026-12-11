@@ -24,8 +24,8 @@ priv struct WidgetCtrl[Props, State] {
   mut disposed : Bool
   mut flush_queued : Bool
   on_mount : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State
-  on_update : ((State, Props, (@cmd.Cmd) -> Unit) -> Unit)?
-  on_unmount : ((State, (@cmd.Cmd) -> Unit) -> Unit)?
+  on_update : ((State, Props) -> Unit)?
+  on_unmount : ((State) -> Unit)?
 }
 
 ///|
@@ -45,14 +45,13 @@ fn[Props, State] WidgetCtrl::schedule_flush(
 ///|
 fn[Props, State] WidgetCtrl::unmount_current(
   self : WidgetCtrl[Props, State],
-  scheduler : &@cmd.Scheduler,
 ) -> Unit {
   self.mount_gen += 1
   self.mounted_el = None
   if self.state is Some(st) {
     self.state = None
     if self.on_unmount is Some(on_unmount) {
-      on_unmount(st, cmd => scheduler.add(cmd))
+      on_unmount(st)
     }
   }
 }
@@ -72,12 +71,7 @@ fn[Props, State] WidgetCtrl::dispose(
   if self.state is Some(st) {
     self.state = None
     if self.on_unmount is Some(on_unmount) {
-      scheduler.add(
-        @cmd.custom_cmd(
-          sched => on_unmount(st, cmd => sched.add(cmd)),
-          kind=@cmd.immediately,
-        ),
-      )
+      scheduler.add(@cmd.custom_cmd(_ => on_unmount(st), kind=@cmd.immediately))
     }
   }
 }
@@ -112,7 +106,7 @@ fn[Props, State] WidgetCtrl::flush(
   self.flush_queued = false
   guard !self.disposed else { return }
   guard @dom.document().get_element_by_id(self.host_id).to_option() is Some(el) else {
-    self.unmount_current(scheduler)
+    self.unmount_current()
     return
   }
   guard self.latest_props is Some(p) else { return }
@@ -120,18 +114,12 @@ fn[Props, State] WidgetCtrl::flush(
     (None, _) | (_, None) => self.mount_on(el, p, scheduler)
     (Some(prev_el), Some(st)) =>
       if !prev_el.as_node().is_same_node(el.as_node()) {
-        self.unmount_current(scheduler)
+        self.unmount_current()
         self.mount_on(el, p, scheduler)
       } else if self.props_dirty {
         self.props_dirty = false
         if self.on_update is Some(on_update) {
-          let gen = self.mount_gen
-          let dispatch : (@cmd.Cmd) -> Unit = cmd => {
-            if !self.disposed && self.mount_gen == gen {
-              scheduler.add(cmd)
-            }
-          }
-          on_update(st, p, dispatch)
+          on_update(st, p)
         }
       }
   }
@@ -159,8 +147,8 @@ fn[Props, State] WidgetCtrl::flush(
 ///   widget-local `State` passed to `on_update` and `on_unmount`.
 /// - `on_unmount` runs when the widget's scope is disposed or when its host
 ///   DOM element is replaced.
-/// - `dispatch` passed to `on_mount` / `on_update` drops commands emitted
-///   after unmount or remount.
+/// - `dispatch` passed to `on_mount` drops commands emitted after unmount or
+///   remount.
 pub fn[Props : Eq, State] widget(
   props~ : @rabbita.Val[Props],
   tag? : @rabbita.Val[String],
@@ -169,8 +157,8 @@ pub fn[Props : Eq, State] widget(
   style? : @rabbita.Val[Array[String]],
   attrs? : (Props) -> @html.Attrs,
   on_mount~ : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State,
-  on_update? : (State, Props, (@cmd.Cmd) -> Unit) -> Unit,
-  on_unmount? : (State, (@cmd.Cmd) -> Unit) -> Unit,
+  on_update? : (State, Props) -> Unit,
+  on_unmount? : (State) -> Unit,
 ) -> @rabbita.Val[@html.Html] {
   let default_id = fresh_widget_id()
   let ctrl : WidgetCtrl[Props, State] = {
