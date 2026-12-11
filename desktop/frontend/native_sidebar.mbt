@@ -19,7 +19,7 @@ fn Model::native_sidebar_account(self : Model) -> String? {
   guard self.console.auth is AuthSignedIn(..) &&
     (
       @mobile_shell.owns(Sidebar) ||
-      !(self.cloud_selected() && self.chat_column() is CloudHome)
+      !(self.cloud_selected() && self.chat_column() is Access(Cloud(_)))
     ) else {
     return None
   }

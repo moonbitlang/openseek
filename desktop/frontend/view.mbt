@@ -2101,160 +2101,6 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
 }
 
 ///|
-/// The console's full-screen gate. A missing `?device=` stops before sign-in;
-/// authentication gets its own progress/retry states, and a signed-in page
-/// stays here until the device it works on is available. A host built
-/// for another protocol revision stays here until the page is reloaded.
-/// `account_error` is the Cloud account's failure: on the relay that account
-/// is the page's sign-in, so the gate shows it where a page-access failure
-/// would go.
-fn console_gate_view(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  console : ConsoleState,
-  account_error~ : String?,
-  selected_device? : Device,
-  host_incompatible~ : Bool = false,
-  mobile_page~ : Bool,
-) -> (@html.Html, ConsolePage) {
-  let card : Array[@html.Html] = []
-  let mut page = ConsolePage::Ready
-  let error = if console.access_error is Some(_) {
-    console.access_error.map(failure => failure.text(locale))
-  } else {
-    account_error
-  }
-  if console.page_device is Some(_) &&
-    console.auth is AuthSignedIn(..) &&
-    host_incompatible {
-    card.push(@html.h2(shell_text(locale, DeviceUnavailable)))
-    card.push(@html.p(shell_text(locale, HostIncompatibleNotice)))
-  } else if console.page_device is Some(_) {
-    match console.auth {
-      AuthChecking => {
-        if error is None {
-          page = Checking
-        }
-        card.push(@html.p(error.unwrap_or(shell_text(locale, CheckingSignIn))))
-        if error is Some(_) {
-          card.push(
-            @rui.button(
-              variant=Default,
-              on_click=dispatch(Console(RefreshClicked)),
-              shell_text(locale, TryAgain),
-            ),
-          )
-        }
-      }
-      AuthSignedOut => {
-        page = SignIn
-        card.push(@html.h2(shell_text(locale, SignInLabel)))
-        card.push(@html.p(shell_text(locale, BrowserAccess)))
-        card.push(
-          // The relay's sign-in is a page load, not an application route.
-          @html.a(
-            class="portal-button-link",
-            href=console.login_url(),
-            escape=true,
-            shell_text(locale, SignInLabel),
-          ),
-        )
-      }
-      AuthSignedIn(..) =>
-        match console.roster_sync {
-          RosterLoading | RosterRefreshing => {
-            if error is None {
-              page = Checking
-            }
-            card.push(@html.p(shell_text(locale, CheckingDevice)))
-          }
-          RosterFailed(message) => {
-            card.push(@html.h2(shell_text(locale, CannotLoadDevice)))
-            card.push(@html.p(message.text(locale)))
-            card.push(
-              @rui.button(
-                variant=Default,
-                on_click=dispatch(Console(RefreshClicked)),
-                shell_text(locale, TryAgain),
-              ),
-            )
-          }
-          RosterReady => {
-            if selected_device is Some(device) {
-              if device.is_online() {
-                if error is None {
-                  page = Checking
-                }
-                card.push(
-                  @html.h2(dynamic_text(locale, DConnecting(device.name))),
-                )
-                card.push(@html.p(shell_text(locale, WaitingConnection)))
-              } else {
-                card.push(@html.h2("\{device.name} is offline"))
-                card.push(@html.p(shell_text(locale, BringOnline)))
-              }
-            } else {
-              card.push(@html.h2(shell_text(locale, DeviceUnavailable)))
-              card.push(@html.p(shell_text(locale, DeviceNotInAccount)))
-            }
-            card.push(
-              @rui.button(
-                variant=Default,
-                on_click=dispatch(Console(RefreshClicked)),
-                shell_text(locale, RefreshLabel),
-              ),
-            )
-          }
-        }
-    }
-  } else {
-    card.push(@html.h2(shell_text(locale, DeviceLinkRequired)))
-    card.push(@html.p(shell_text(locale, DeviceLinkDescription)))
-  }
-  // Every signed-in gate hides the sidebar's account controls. Keep the
-  // account escape hatch here once, independent of why device access is gated.
-  if console.auth is AuthSignedIn(..) {
-    card.push(
-      @rui.button(
-        variant=Outline,
-        attrs=@html.Attrs::build().data_set("console-action", "sign-out"),
-        disabled=console.busy,
-        on_click=dispatch(Console(SignOutClicked)),
-        if console.busy {
-          shell_text(locale, SigningOut)
-        } else {
-          shell_text(locale, SignOutLabel)
-        },
-      ),
-    )
-    if mobile_page && console.page_device is Some(_) {
-      card.push(
-        @html.a(
-          class="portal-button-link",
-          href="/cloud",
-          escape=true,
-          shell_text(locale, BackToCloudChats),
-        ),
-      )
-    }
-    if error is Some(message) {
-      card.push(@html.p(message))
-    }
-  }
-  let portal = @html.section(
-    class="portal",
-    attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
-    [
-      @html.div(class="portal-inner", [
-        @html.header(class="portal-header", [@html.h1("MoonBit 365")]),
-        @html.div(class="portal-card gate-card", card),
-      ]),
-    ],
-  )
-  (portal, page)
-}
-
-///|
 /// Native chrome geometry is owned by the window subscription, independently
 /// of the application view's sidebar state.
 fn app_shell_class(sidebar_open : Bool) -> String {
@@ -2377,39 +2223,16 @@ fn workspace_project_notice(
 }
 
 ///|
-fn view(
+fn web_topbar(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  terminal_html : @html.Html,
-  transcript_html : @html.Html,
-  right_panel_html : @html.Html,
-  composer_html : @html.Html,
-  sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html, @html.Html),
-  workspace_settings_html : @html.Html,
-  legacy_workspace_dom~ : Bool = false,
-  native_sidebar_toggle~ : Bool = false,
-  native_chat_header~ : Bool = false,
-  native_page? : NativePageLifecycle,
-  native_editor~ : Bool = false,
+  column : ChatColumn,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
-  // Until the relay session and its device exist, the console frame —
-  // sidebar, composer, overlays — stays unbuilt and inert Local cannot
-  // receive UI work.
-  let host_gated = model.is_console_gated() && !model.cloud_selected()
-  let file_panel_visible = model.file_panel_visible()
-  let terminal_panel_visible = model.terminal_panel_visible()
-  let column = model.chat_column()
-  let hosted_header = @mobile_shell.owns(ChatHeader) &&
-    column is (Transcript(..) | CloudTranscript(..))
-  let header = if hosted_header {
-    []
-  } else if host_gated || model.cloud_selected() {
+  let header = if column is Access(Device(_)) || model.cloud_selected() {
     [
       @html.h1(
         class="topbar-title",
-        if host_gated {
+        if column is Access(Device(_)) {
           "MoonBit 365"
         } else {
           model.cloud_title()
@@ -2440,29 +2263,63 @@ fn view(
       }
     }
   }
-  if !hosted_header && @interop.is_native_ssh(model.focused) {
+  if @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
   }
-  if !hosted_header {
-    for action in model.chat_header_actions(column) {
-      header.push(action.button(model.locale, dispatch))
-    }
+  for action in model.chat_header_actions(column) {
+    header.push(action.button(model.locale, dispatch))
   }
-  let (content, page) = if host_gated {
-    let (gate, page) = console_gate_view(
-      locale=model.locale,
-      dispatch,
-      model.console,
-      account_error=model.account_controls.error.map(failure => {
-        failure.text(model.locale)
-      }),
-      selected_device?=model.console.page_device.bind(id => {
-        model.device_by_id(id)
-      }),
-      host_incompatible=model.host_incompatible(),
-      mobile_page=native_page is Some(_),
-    )
-    ([gate], page)
+  @html.div(class="topbar", header)
+}
+
+///|
+fn view(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  terminal_html : @html.Html,
+  transcript_html : @html.Html,
+  right_panel_html : @html.Html,
+  composer_html : @html.Html,
+  sidebar_html : @html.Html,
+  shell_overlays : (@html.Html, @html.Html, @html.Html),
+  workspace_settings_html : @html.Html,
+  legacy_workspace_dom~ : Bool = false,
+  native_sidebar_toggle~ : Bool = false,
+  native_chat_header~ : Bool = false,
+  native_page? : NativePageLifecycle,
+  native_editor~ : Bool = false,
+) -> @html.Html {
+  let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
+  let column = model.chat_column()
+  let host_gated = column is Access(Device(_))
+  let notice = if !host_gated || model.navigation.phase is Invalid {
+    model.navigation_notice()
+  } else {
+    None
+  }
+  // The host supplies the cover, welcome screen or unavailable-route actions.
+  // Ready exposes Web recovery actions. A host with only V1 still needs its DOM.
+  let hosted_access = if @mobile_shell.owns(Page) {
+    match (notice, column) {
+      (Some({ page: Unavailable(_) as page, .. }), _) => Some(page)
+      (None, Access(gate)) =>
+        match gate.page() {
+          Checking | SignIn as page => Some(page)
+          _ => None
+        }
+      _ => None
+    }
+  } else {
+    None
+  }
+  let file_panel_visible = model.file_panel_visible()
+  let terminal_panel_visible = model.terminal_panel_visible()
+  let hosted_header = @mobile_shell.owns(ChatHeader) &&
+    column is (Transcript(..) | CloudTranscript(..))
+  let (content, page) = if hosted_access is Some(page) {
+    ([], page)
+  } else if notice is Some(notice) {
+    ([notice.web_view(dispatch, model.locale)], notice.page)
   } else {
     match column {
       CloudTranscript(..) => {
@@ -2538,9 +2395,18 @@ fn view(
         ]
         (content, Chat)
       }
-      CloudHome => {
-        let (home, page) = cloud_home_view(dispatch, model)
-        ([home], page)
+      Access(gate) => {
+        let body = match gate {
+          Cloud(account) => account.cloud_view(dispatch, model)
+          Device(device) =>
+            device.web_view(
+              dispatch,
+              model.console,
+              model.locale,
+              mobile_page=native_page is Some(_),
+            )
+        }
+        ([body], gate.page())
       }
       LoadFailed(message~, retry~) =>
         (
@@ -2628,12 +2494,6 @@ fn view(
       content_class += " terminal-maximized"
     }
   }
-  let (content, page) = if (!host_gated || model.navigation.phase is Invalid) &&
-    navigation_notice(dispatch, model) is Some((notice, page)) {
-    ([notice], page)
-  } else {
-    (content, page)
-  }
   let (chat, page_layout) = native_page.map_or((false, None), lifecycle => {
     lifecycle.present(
       page,
@@ -2644,10 +2504,10 @@ fn view(
         model.native_editor_presentation() is Editing(..),
     )
   })
-  let page_content = if hosted_header {
+  let page_content = if hosted_header || hosted_access is Some(_) {
     content
   } else {
-    [@html.div(class="topbar", header), ..content]
+    [web_topbar(dispatch, model, column), ..content]
   }
   let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
@@ -2674,12 +2534,11 @@ fn view(
   } else {
     sidebar_attrs
   }
+  let web_sidebar = !@mobile_shell.owns(Sidebar) && hosted_access is None
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
     // outside all animated content tracks.
-    if @mobile_shell.owns(Sidebar) {
-      @html.nothing
-    } else {
+    if web_sidebar {
       @html.button(
         class="sidebar-toggle",
         title=sidebar_toggle_label,
@@ -2687,8 +2546,14 @@ fn view(
         attrs=sidebar_attrs,
         icon(icon_layout_sidebar_left),
       )
+    } else {
+      @html.nothing
     },
-    sidebar_html,
+    if web_sidebar {
+      sidebar_html
+    } else {
+      @html.nothing
+    },
     @html.div(
       class=content_class,
       attrs={
@@ -2699,7 +2564,9 @@ fn view(
             @mobile_shell.owns(SettingsNavigation) &&
             model.settings_navigation_page() is Some(_)
           )
-        let attrs = @html.Attrs::build().inert(hosted_tool)
+        let attrs = @html.Attrs::build().inert(
+          hosted_tool || hosted_access is Some(_),
+        )
         if native_chat_header {
           let attrs = attrs.data_set("native-chat-header", "")
           if chat && native_sidebar_toggle {
@@ -2712,7 +2579,7 @@ fn view(
         }
       },
       [
-        if hosted_header && !file_panel_visible {
+        if hosted_access is Some(_) || (hosted_header && !file_panel_visible) {
           @html.nothing
         } else {
           model.chat_panel_toggle().button(model.locale, dispatch)
@@ -3134,66 +3001,6 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
     entries,
   }
   [chats]
-}
-
-///|
-fn cloud_home_view(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@html.Html, ConsolePage) {
-  let locale = model.locale
-  let children : Array[@html.Html] = [
-    @html.div(class="empty-badge", [@icons.icon(@icons.icon_logo)]),
-    @html.h2(
-      class="empty-title",
-      @sidebar_messages.text(locale, CloudSignInHint),
-    ),
-  ]
-  let page = if model.account_controls.error is Some(failure) {
-    children.push(@html.p(class="empty-detail", failure.text(locale)))
-    children.push(
-      @rui.button(
-        variant=Default,
-        on_click=dispatch(AccountRetryClicked),
-        shell_text(locale, TryAgain),
-      ),
-    )
-    ConsolePage::Ready
-  } else if !model.account_checked {
-    children.push(
-      @html.p(class="empty-detail", shell_text(locale, CheckingSignIn)),
-    )
-    Checking
-  } else {
-    children.push(
-      @rui.button(
-        variant=Default,
-        attrs=@html.Attrs::build().data_set("console-action", "sign-in"),
-        on_click=dispatch(RemoteConnectClicked),
-        shell_text(locale, SignInLabel),
-      ),
-    )
-    SignIn
-  }
-  // A first visit lands here with the phone sidebar closed, before any
-  // account exists, so the downloads are listed beside sign-in too.
-  if model.show_app_downloads() {
-    children.push(
-      @html.section(
-        class="cloud-home-downloads",
-        attrs=@html.Attrs::build().aria_label(
-          @sidebar_messages.text(locale, DownloadApps),
-        ),
-        model.downloads.list(locale, include_android=!model.is_domestic_web()),
-      ),
-    )
-  }
-  let home = @html.section(
-    class="cloud-home management-page",
-    attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
-    [@html.div(class="empty", children), cloud_icp_filing_view(model)],
-  )
-  (home, page)
 }
 
 ///|

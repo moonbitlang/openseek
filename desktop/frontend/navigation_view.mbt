@@ -1,8 +1,12 @@
 ///|
-fn navigation_notice(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@html.Html, ConsolePage)? {
+priv struct NavigationNotice {
+  message : String
+  page : ConsolePage
+  can_retry : Bool
+}
+
+///|
+fn Model::navigation_notice(model : Model) -> NavigationNotice? {
   let cloud = model.navigation.location.map_or(false, location => {
     location.target.is_cloud()
   })
@@ -23,26 +27,38 @@ fn navigation_notice(
     }
     Failed(message) => (message, Ready)
   }
-  let attrs = @html.Attrs::build().aria_busy((page is Loading).to_string())
-  let notice = @html.section(
+  Some({
+    message,
+    page,
+    can_retry: !cloud && model.navigation.phase is (Failed(_) | Missing),
+  })
+}
+
+///|
+fn NavigationNotice::web_view(
+  self : NavigationNotice,
+  dispatch : @cmd.Emit[Msg],
+  locale : @i18n.Locale,
+) -> @html.Html {
+  let attrs = @html.Attrs::build().aria_busy((self.page is Loading).to_string())
+  @html.section(
     class="navigation-notice management-page",
-    attrs=if page is Unavailable(_) {
+    attrs=if self.page is Unavailable(_) {
       attrs.data_set("route-unavailable", "")
     } else {
       attrs
     },
     [
-      @html.p(message),
-      if !cloud && model.navigation.phase is (Failed(_) | Missing) {
+      @html.p(self.message),
+      if self.can_retry {
         @rui.button(
           variant=Ghost,
           on_click=dispatch(Navigation(Retry)),
-          shell_text(model.locale, NavigationRetry),
+          shell_text(locale, NavigationRetry),
         )
       } else {
         @html.div(@html.nothing)
       },
     ],
   )
-  Some((notice, page))
 }

@@ -3,6 +3,17 @@ import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
 
 test.use({viewport: {width: 393, height: 851}, isMobile: true, hasTouch: true});
 
+async function installShell(page, capabilities) {
+  await page.addInitScript(capabilities => {
+    window.seekMoonMobileShellHost = {version: 2, capabilities};
+    window.snapshots = {};
+    window.openseekAndroidMobileShellV2 = {postMessage(raw) {
+      const message = JSON.parse(raw);
+      if (message.type === 'state') window.snapshots[message.domain] = message.data;
+    }};
+  }, capabilities);
+}
+
 async function openChat(page, cloud = new CloudHarness(page)) {
   const lines = Array.from({length: 80}, (_, i) => 'Transcript line ' + i);
   const content = [...lines, '**End of transcript**'].join('  \n');
@@ -10,15 +21,8 @@ async function openChat(page, cloud = new CloudHarness(page)) {
     {kind: 'assistant_message', task_id: 'long', data: {content}, created_at: 1},
   ]});
   await cloud.install();
-  await page.addInitScript(() => {
-    window.seekMoonMobileShellHost = {version: 2, capabilities:
-      ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces', 'presentation', 'settingsNavigation', 'skills', 'chatHeader', 'transcript']};
-    window.snapshots = {};
-    window.openseekAndroidMobileShellV2 = {postMessage(raw) {
-      const message = JSON.parse(raw);
-      if (message.type === 'state') window.snapshots[message.domain] = message.data;
-    }};
-  });
+  await installShell(page, ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces',
+    'presentation', 'settingsNavigation', 'skills', 'chatHeader', 'transcript']);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({account: '123'});
   return cloud;
@@ -35,6 +39,49 @@ function perform(page, domain, action, data) {
       documentId: shell.documentId, requestId: crypto.randomUUID()});
   }, {domain, action, data});
 }
+
+test('Page alone owns sign-in from the first render on Cloud and device links', {tag: '@webkit-layout'}, async ({page}) => {
+  await new CloudHarness(page, {cached: false}).install();
+  await installShell(page, ['page']);
+  await page.addInitScript(() => {
+    // Observe even a sign-in control that is mounted and removed within one frame.
+    const login = '[data-console-action="sign-in"], a[href^="/v2/auth/login"]';
+    window.webLoginMounted = false;
+    new MutationObserver(records => {
+      for (const {addedNodes} of records) {
+        for (const node of addedNodes) {
+          if (node instanceof Element && (node.matches(login) || node.querySelector(login))) {
+            window.webLoginMounted = true;
+          }
+        }
+      }
+    }).observe(document, {childList: true, subtree: true});
+  });
+  for (const path of ['/cloud', '/device/device-a/chat']) {
+    const checking = Promise.withResolvers();
+    await page.route('**/v2/auth/me', async route => {
+      await checking.promise;
+      await route.fulfill({status: 401, body: ''});
+    }, {times: 1});
+    const href = authOrigin + path;
+    try {
+      await page.goto(href);
+      await expect.poll(() => snapshot(page, 'page')).toEqual({href, state: 'loading', inline: false});
+    } finally { checking.resolve(); }
+    await expect.poll(() => snapshot(page, 'page')).toEqual({href, state: 'signIn'});
+    expect(await page.evaluate(() => window.webLoginMounted)).toBe(false);
+  }
+});
+
+test('a partial shell without Page keeps Web sign-in and returns to the requested chat', {tag: '@webkit-layout'}, async ({page}) => {
+  await new CloudHarness(page, {cached: false}).install();
+  await installShell(page, ['account']);
+  const href = authOrigin + '/cloud/session/' + sessionA;
+  await page.goto(href);
+  await page.getByRole('main').getByRole('button', {name: 'Sign in', exact: true}).click();
+  await expect(page.locator('#task')).toBeEnabled();
+  await expect(page).toHaveURL(href);
+});
 
 test('a phone can answer a question and tap the editor with a hosted header', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);

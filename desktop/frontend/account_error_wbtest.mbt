@@ -117,6 +117,27 @@ test "a failed sign-out lands on the login it was for" {
 }
 
 ///|
+test "a sign-out failure exposes device recovery even while its roster is refreshing" {
+  let dispatch = test_dispatch()
+  let offline = roster_test_model(Some("d_off"), console_test_roster())
+  let (_, refreshing) = update(dispatch, Console(RefreshClicked), offline)
+  guard refreshing.chat_column() is Access(waiting) else {
+    fail("expected the device gate")
+  }
+  assert_true(waiting.page() is Checking)
+  let (_, pending) = update(dispatch, Console(SignOutClicked), refreshing)
+  let (_, failed) = update(
+    dispatch,
+    Console(SignOutFailed(Diagnostic("logout failed"), token=None)),
+    pending,
+  )
+  guard failed.chat_column() is Access(recovery) else {
+    fail("expected device recovery")
+  }
+  assert_true(recovery.page() is Ready)
+}
+
+///|
 test "starting a sign-out clears both kinds of failure" {
   let model = {
     ..local_console_test_model(),

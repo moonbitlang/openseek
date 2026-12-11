@@ -943,7 +943,7 @@ let sidebarFixtureHTML = """
         XCTAssertTrue(cleared?["page"] is NSNull)
     }
 
-    func testFailedCookieAccountCheckRetriesFromThePackagedPage() async throws {
+    func testPackagedAccountCheckRetriesAndOpensNativeDrawerWithoutLegacyNavigation() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let cookie = try XCTUnwrap(HTTPCookie(properties: [
             .domain: try XCTUnwrap(Console.origin.host), .path: "/", .name: "test-session", .value: "fixture", .secure: "TRUE"
@@ -952,7 +952,13 @@ let sidebarFixtureHTML = """
         let controller = testConsole(store)
         controller.loadViewIfNeeded()
         let web = try XCTUnwrap(controller.composer.web)
-        web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
+        // Run the packaged document with its startup scripts (including the V2
+        // descriptor) but without the document-end navigation/surfaces adapter.
+        let scripts = web.configuration.userContentController
+        let startup = scripts.userScripts.filter { $0.injectionTime == .atDocumentStart }
+        scripts.removeAllUserScripts()
+        startup.forEach(scripts.addUserScript)
+        scripts.addUserScript(SettingsCloudFixture.network())
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const network = window.fetch;
             window.reconnect = false;
