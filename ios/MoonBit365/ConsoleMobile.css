@@ -231,7 +231,7 @@ dialog[data-native-skills-toolbar] [data-slot="dialog-header"] {
 .iphone-picker:has(select:disabled) { opacity: .55; }
 
 /* Hosted controls retain their own actions, accents, text and focus rings. */
-.app :is(.menu-surface, .jump-latest, .editor-tabsbar),
+.app :is(.menu-surface, .jump-latest, [data-native-transcript-jump], .editor-tabsbar),
 dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
@@ -243,8 +243,8 @@ dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialo
 dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     border-radius: 22px !important;
 }
-.jump-latest { min-width: 44px; min-height: 44px; transform: translateY(-48px); }
-.jump-latest[data-ios-jump] { opacity: 0; }
+:is(.jump-latest, [data-native-transcript-jump]) { min-width: 44px; min-height: 44px; transform: translateY(-48px); }
+[data-ios-jump] { opacity: 0; }
 
 /* The file tab strip paints over UIKit. The tree and preview keep their canvas. */
 html[data-ios-file-glass],

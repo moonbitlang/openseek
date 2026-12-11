@@ -581,6 +581,9 @@ fn main {
   let native_header = mobile_publisher(
     "consoleChatHeaderV1", "openseekAndroidChatHeaderV1",
   )
+  let native_jump = mobile_publisher(
+    "consoleTranscriptV1", "openseekAndroidTranscriptV1",
+  )
   let native_settings_devices = mobile_publisher(
     "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
   )
@@ -1032,7 +1035,11 @@ fn main {
               } else {
                 state.map(model => model.transcript_input())
               }
-              @transcript_component.component(input, transcript_actions(slot))
+              @transcript_component.component(
+                input,
+                transcript_actions(slot),
+                native_jump?,
+              )
             }
           }
         },

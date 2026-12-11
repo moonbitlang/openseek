@@ -154,12 +154,13 @@
         }
     }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true});
     new MutationObserver(records => {
-        if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
+        if (records.every(record => record.attributeName !== 'data-native-transcript-jump' &&
+            record.target.parentElement?.closest('#transcript'))) return;
         scheduleUpdate();
     }).observe(document.documentElement, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'hidden', 'aria-busy', 'data-route-unavailable', 'id', 'aria-current', 'disabled', 'src', 'open', 'data-theme',
-            'data-native-settings-page', 'data-native-settings-devices', 'data-native-settings-mcp',
+            'data-native-settings-page', 'data-native-settings-devices', 'data-native-settings-mcp', 'data-native-transcript-jump',
             'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
     const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate);

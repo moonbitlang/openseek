@@ -12,13 +12,13 @@ function consoleColorChannels(cssColor) {
 }
 
 // Register the web-owned controls with UIKit. The DOM still owns the form,
-// file picker, tab strip and scroll action, including their keyboard behavior.
+// file picker and tab strip, including their keyboard behavior.
 function installHostedGlass(bridge) {
     const root = document.documentElement;
     const transfers = '#session-import-dialog, #conversation-export-dialog, #file-share-dialog';
     const contrast = matchMedia('(prefers-contrast: more)');
     const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
-    let frame, last, jump, transfer, token, opening;
+    let frame, last, jumpAnchor, jump, transfer, token, opening;
     let keyboardMoving = false, keyboardVisible = false;
     let observed = [];
     const resize = new ResizeObserver(schedule);
@@ -67,11 +67,6 @@ function installHostedGlass(bridge) {
         schedule();
         return true;
     };
-    window.consoleJumpLatest = () => {
-        if (!jump?.isConnected || !reachableJump(jump)) return false;
-        jump.click();
-        return true;
-    };
     function reachableJump(node) {
         const r = bounds(node);
         return r && !document.querySelector('dialog:modal, [popover]:popover-open') &&
@@ -106,8 +101,8 @@ function installHostedGlass(bridge) {
                 pane.toggleAttribute('data-ios-transfer-pane', true);
             }
         }
-        const candidate = fits && !dialogs.length && document.querySelector('#transcript .jump-latest');
-        const next = candidate && reachableJump(candidate) ? candidate : null;
+        jumpAnchor = document.querySelector('[data-native-transcript-jump]');
+        const next = fits && !dialogs.length && jumpAnchor && reachableJump(jumpAnchor) ? jumpAnchor : null;
         if (next !== jump) {
             if (jump) { jump.removeAttribute('data-ios-jump'); jump.removeAttribute('aria-hidden'); jump.removeAttribute('tabindex'); }
             jump = next;
@@ -117,14 +112,14 @@ function installHostedGlass(bridge) {
         const fileRect = bounds(file);
         if (fileRect) root.style.setProperty('--ios-file-bar-height', fileRect.height + 'px');
         root.toggleAttribute('data-ios-file-glass', !!fileRect);
-        const nodes = [transfer, jump, file].filter(Boolean);
+        const nodes = [transfer, jumpAnchor, file].filter(Boolean);
         if (nodes.length !== observed.length || nodes.some((node, i) => node !== observed[i])) {
             resize.disconnect();
             nodes.forEach(node => resize.observe(node));
             observed = nodes;
         }
         const data = {theme, file: fileRect,
-            jump: bounds(jump), label: jump?.title,
+            jump: jump ? {token: jump.dataset.nativeTranscriptJump, rect: bounds(jump)} : null,
             transfer: token && root.dataset.iosTransferGlass !== 'web' && rect ? {token, rect} : null};
         const key = JSON.stringify(data);
         if (last !== key) { last = key; bridge.postMessage({event: 'glass', data}); }
@@ -134,7 +129,7 @@ function installHostedGlass(bridge) {
     document.addEventListener('focusin', schedule);
     document.addEventListener('focusout', schedule);
     new MutationObserver(schedule).observe(root, {attributes: true, attributeFilter: ['data-ios-opaque']});
-    document.addEventListener('scroll', () => { if (jump || transfer) schedule(); }, {capture: true, passive: true});
+    document.addEventListener('scroll', () => { if (jumpAnchor || transfer) schedule(); }, {capture: true, passive: true});
     document.addEventListener('transitionend', event => {
         if (transfer || event.target.matches?.('.editor, .content')) schedule();
     }, true);
