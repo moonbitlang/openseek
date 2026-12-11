@@ -48,6 +48,23 @@ fn Model::settings_connectors_visible(self : Model) -> Bool {
 }
 
 ///|
+fn settings_dialog_closed(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
+  // A programmatic close can arrive after the sidebar has reopened Settings.
+  // Let the pending show render before accepting the browser's close event.
+  @cmd.custom_cmd(
+    scheduler => {
+      if @dom.document().get_element_by_id("settings-dialog").to_option()
+        is Some(node) &&
+        node.to_html_dialog_element() is Some(dialog) &&
+        !dialog.open() {
+        scheduler.add(emit(CloseSettings))
+      }
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
 fn settings_dialog_view(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
@@ -96,7 +113,7 @@ fn settings_dialog_view(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
         close_label=shell_text(locale, DismissLabel),
-        on_close=_ => emit(CloseSettings),
+        on_close=_ => settings_dialog_closed(emit),
         attrs={
           let attrs = @html.Attrs::build().aria_labelledby(
             "settings-dialog-title",
