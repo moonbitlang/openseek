@@ -901,17 +901,11 @@ fn main {
           )
         }
         if native_skills is Some(publish) &&
-          model.skills_dialog_open &&
-          model.native_toolbar_uncovered() {
+          model.native_skills_toolbar() is Some(page) {
           subs.push(
-            model.skills.native_toolbar_subscription(
-              model.skills_input(),
-              account_epoch=model.account_epoch,
-              title=@sidebar_messages.text(model.locale, Skills),
-              dismiss=shell_text(model.locale, DismissLabel),
-              emit.map(msg => Skills(msg)),
-              close=emit(CloseSkills),
-              publish~,
+            page.subscription(
+              (owner, id) => emit(InvokeSkillsToolbar(owner, id)),
+              publish,
             ),
           )
         }

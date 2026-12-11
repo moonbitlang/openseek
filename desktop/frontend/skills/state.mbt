@@ -37,6 +37,7 @@ pub enum StatusFilter {
 /// notices retain the scope of each failure.
 #derive(Eq)
 struct State {
+  toolbar_generation : Int32
   selection : LibrarySelection?
   catalog : Catalog
   query : String
@@ -251,6 +252,7 @@ fn State::clear_preview(self : State) -> State {
 /// Initial state: no catalog, no filter, nothing in flight.
 pub fn State::empty() -> State {
   {
+    toolbar_generation: 0,
     selection: None,
     catalog: Idle,
     query: "",
@@ -348,6 +350,7 @@ pub fn State::opening(
   let state = {
     ..state,
     selection: Some({ library: input.library, installed: input.installed, }),
+    toolbar_generation: self.toolbar_generation + 1,
     installed_loading: input.available() && input.installed.is_empty(),
     filter_open: false,
   }
@@ -456,6 +459,7 @@ fn State::open_preview(
     ..self,
     preview_library: Some(input.library),
     detail_visible: true,
+    toolbar_generation: self.toolbar_generation + 1,
   }
   match
     self.preview_cache.get((input.library.key(), preview_cache_key(target))) {
@@ -529,7 +533,17 @@ pub fn State::handle(
     }
     // Retain the document for RUI's close transition without accepting any
     // further replies or refreshing it while hidden.
-    BackToList => (@cmd.none, { ..self, detail_visible: false, }, None)
+    BackToList if self.detail_visible =>
+      (
+        @cmd.none,
+        {
+          ..self,
+          detail_visible: false,
+          toolbar_generation: self.toolbar_generation + 1,
+        },
+        None,
+      )
+    BackToList => (@cmd.none, self, None)
     Browse(section) =>
       (
         scroll_results_to_start(),

@@ -130,7 +130,7 @@ type State
 pub fn State::detail_open(Self, Library) -> Bool
 pub fn State::empty() -> Self
 pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Outcome?)
-pub fn State::native_toolbar_subscription(Self, Input, account_epoch~ : Int32, title~ : String, dismiss~ : String, @cmd.Emit[Msg], close~ : @cmd.Cmd, publish~ : (String) -> Unit) -> @sub.Sub
+pub fn State::native_toolbar_page(Self, Input, account_epoch~ : Int32, title~ : String, dismiss~ : String) -> ToolbarPage
 pub fn State::opening(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
 pub fn State::selection(Self) -> LibrarySelection?
 pub fn State::sync_library(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
@@ -145,6 +145,17 @@ pub enum StatusFilter {
   DisabledSkills
   WithUpdates
 }
+
+pub(all) enum ToolbarAction {
+  Close
+  Apply(Msg)
+}
+
+#derive(Eq)
+type ToolbarPage
+pub fn ToolbarPage::action(Self, String) -> ToolbarAction?
+pub fn ToolbarPage::same_presentation(Self, Self) -> Bool
+pub fn ToolbarPage::subscription(Self, (Self, String) -> @cmd.Cmd, (String) -> Unit) -> @sub.Sub
 
 // Type aliases
 

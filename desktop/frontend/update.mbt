@@ -2757,6 +2757,17 @@ fn update_msg(
         skills_dialog_open: true,
       })
     CloseSkills => (@cmd.none, { ..model, skills_dialog_open: false, })
+    InvokeSkillsToolbar(owner, id) => {
+      guard model.native_skills_toolbar() is Some(page) &&
+        page.same_presentation(owner) &&
+        page.action(id) is Some(action) else {
+        return (@cmd.none, model)
+      }
+      match action {
+        Close => update_msg(dispatch, CloseSkills, model)
+        Apply(msg) => update_msg(dispatch, Skills(msg), model)
+      }
+    }
     Skills(msg) => {
       let (page_cmd, skills, outcome) = model.skills.handle(
         dispatch.map(next => Skills(next)),
