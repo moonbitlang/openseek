@@ -61,15 +61,24 @@ pub fn parse_frontmatter(
 }
 
 ///|
-/// Discover the skills under `dir`: every `<dir>/<name>/SKILL.md`. A missing
-/// or unreadable directory is an empty library, never an error — most
-/// workspaces define no skills. Results are sorted by name (MoonBit's
-/// String order: length first, then code units) so the prompt listing is
-/// deterministic — and therefore prefix-cache stable — across runs.
+/// Discover the skills under `dir`: every `<dir>/<name>/SKILL.md`. Entries
+/// marked `"enabled": false` in `<dir>/state.json` are omitted (a missing or
+/// malformed `state.json` degrades to all skills enabled and never breaks
+/// discovery). A missing or unreadable directory is an empty library, never an
+/// error — most workspaces define no skills. Results are sorted by name
+/// (MoonBit's String order: length first, then code units) so the prompt
+/// listing is deterministic — and therefore prefix-cache stable — across runs.
 pub async fn discover_skills(dir : String) -> Array[Skill] {
   let skills : Array[Skill] = []
   let entries = @fs.readdir(dir) catch { _ => return skills }
+  let state = read_skills_state(dir)
   for entry in entries {
+    if entry == StateFile {
+      continue
+    }
+    if !state.is_enabled(entry) {
+      continue
+    }
     let path = "\{dir}/\{entry}/SKILL.md"
     // read_text fails with ENOTDIR when entry is a plain file and ENOENT when
     // the directory has no SKILL.md; either way there is no skill here.

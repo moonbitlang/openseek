@@ -1,11 +1,13 @@
 import {
   "moonbit-community/yaml",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/json",
 }
 
 import {
   "moonbitlang/openseek/testkit/filesystem" @vfs,
   "moonbitlang/core/async",
+  "moonbitlang/core/test",
 } for "test"
 
 warnings = "+unnecessary_annotation"

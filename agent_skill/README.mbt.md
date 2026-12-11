@@ -31,3 +31,9 @@ override with `--global-skills-dir` / `OPENSEEK_GLOBAL_SKILLS_DIR`) and the
 workspace one under `.openseek/skills`. `merge_skills` combines them with
 workspace skills shadowing same-named global ones, so a project can specialize
 a shared playbook without renaming it.
+
+A skills directory may also contain a `state.json` file
+(`{"version": 1, "skills": {"<name>": {"enabled": false}}}`) recording per-skill
+state by directory name. `discover_skills` omits entries with `"enabled": false`
+while leaving their files in place, treats unlisted skills as enabled, and
+degrades to all skills enabled if `state.json` is absent or malformed.

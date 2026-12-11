@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const StateFile : String = "state.json"
+
 pub async fn discover_skills(String) -> Array[Skill]
 
 pub fn merge_skills(ArrayView[Skill], overrides~ : ArrayView[Skill]) -> Array[Skill]
@@ -15,6 +17,13 @@ pub fn parse_frontmatter(String, String) -> (String, String)
 pub fn skills_prompt_section(Array[Skill]) -> String?
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror StateError {
+  InvalidJson(String)
+  InvalidSchema(String)
+  UnsupportedVersion(Int32)
+}
+pub impl Show for StateError
 
 // Types and methods
 #derive(@debug.Debug)
@@ -22,6 +31,15 @@ type Skill
 pub fn Skill::description(Self) -> String
 pub fn Skill::name(Self) -> String
 pub fn Skill::path(Self) -> String
+
+#derive(Eq, @debug.Debug)
+type State
+pub fn State::State() -> Self
+pub fn State::encode(Self) -> String
+pub fn State::is_enabled(Self, String) -> Bool
+pub fn State::parse(String) -> Self raise StateError
+pub fn State::remove(Self, String) -> Bool
+pub fn State::set_enabled(Self, String, enabled~ : Bool) -> Unit
 
 // Type aliases
 
