@@ -178,23 +178,23 @@ test "a conversation with a ! command in flight has begun and is kept" {
 
 ///|
 test "ICP filing link only shows on moonbit365.cn Cloud views" {
-  assert_true(is_icp_filing_host(desktop=false, Some("moonbit365.cn")))
-  assert_false(is_icp_filing_host(desktop=true, Some("moonbit365.cn")))
+  assert_true(is_domestic_site_host(desktop=false, Some("moonbit365.cn")))
+  assert_false(is_domestic_site_host(desktop=true, Some("moonbit365.cn")))
   assert_false(
-    is_icp_filing_host(desktop=false, android=true, Some("moonbit365.cn")),
+    is_domestic_site_host(desktop=false, android=true, Some("moonbit365.cn")),
   )
   assert_false(
-    is_icp_filing_host(
+    is_domestic_site_host(
       desktop=false,
       native_sidebar=true,
       Some("moonbit365.cn"),
     ),
   )
-  assert_false(is_icp_filing_host(desktop=false, Some("moonbit365.com")))
-  assert_false(is_icp_filing_host(desktop=false, Some("www.moonbit365.cn")))
-  assert_false(is_icp_filing_host(desktop=false, None))
+  assert_false(is_domestic_site_host(desktop=false, Some("moonbit365.com")))
+  assert_false(is_domestic_site_host(desktop=false, Some("www.moonbit365.cn")))
+  assert_false(is_domestic_site_host(desktop=false, None))
 
-  let base = { ..test_model(), is_desktop: false, show_icp_filing: true, }
+  let base = { ..test_model(), is_desktop: false, is_domestic_site: true, }
   assert_false(base.cloud_icp_filing_visible())
 
   let signed_out_cloud = {
@@ -207,13 +207,13 @@ test "ICP filing link only shows on moonbit365.cn Cloud views" {
   }
   assert_true(signed_out_cloud.cloud_icp_filing_visible())
   assert_false(
-    { ..signed_out_cloud, show_icp_filing: false, }.cloud_icp_filing_visible(),
+    { ..signed_out_cloud, is_domestic_site: false, }.cloud_icp_filing_visible(),
   )
 
   let signed_in_cloud = {
     ..integrated_cloud_model(),
     is_desktop: false,
-    show_icp_filing: true,
+    is_domestic_site: true,
   }
   assert_true(signed_in_cloud.cloud_icp_filing_visible())
 }

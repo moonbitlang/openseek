@@ -1586,9 +1586,9 @@ priv struct Model {
   // Whether the one-time MoonBit 365 provider privacy notice above the Work
   // composer is pending load, visible, or acknowledged.
   moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
-  // Whether the browser page is hosted on moonbit365.cn and must display the
-  // Mainland China MIIT ICP filing link on Cloud views.
-  show_icp_filing : Bool
+  // Whether the browser page is hosted on moonbit365.cn. Probed once at
+  // startup so rendering stays pure.
+  is_domestic_site : Bool
   // Which overview cards are folded.
   overview : @conversation_overview.State
   github : @github.State
@@ -2887,7 +2887,7 @@ fn initial_model(
   // Capture the browser's exact local path once before the first render.
   // Preserve the complete navigation target across OAuth;
   // reading `window.location` later from `view` would make rendering impure.
-  let (login_return_to, show_icp_filing) = if @interop.js_prop(
+  let (login_return_to, is_domestic_site) = if @interop.js_prop(
       @js.globalThis, "location",
     )
     is Some(location) {
@@ -2909,7 +2909,7 @@ fn initial_model(
     }
     (
       return_to,
-      is_icp_filing_host(desktop~, android~, native_sidebar~, hostname),
+      is_domestic_site_host(desktop~, android~, native_sidebar~, hostname),
     )
   } else {
     ("/console/", false)
@@ -2993,7 +2993,7 @@ fn initial_model(
     changes: @session_changes.State::initial(),
     overview_open: false,
     moonbit365_privacy_notice: Pending,
-    show_icp_filing,
+    is_domestic_site,
     overview: @conversation_overview.State::initial(),
     github: @github.State::empty(),
     terminal: @terminal.State::empty(),
@@ -3712,7 +3712,7 @@ fn Model::api_setup_banner_visible(self : Model) -> Bool {
 }
 
 ///|
-fn is_icp_filing_host(
+fn is_domestic_site_host(
   desktop~ : Bool,
   android~ : Bool = false,
   native_sidebar~ : Bool = false,
@@ -3723,7 +3723,7 @@ fn is_icp_filing_host(
 
 ///|
 fn Model::cloud_icp_filing_visible(self : Model) -> Bool {
-  self.show_icp_filing && self.cloud_selected()
+  self.is_domestic_site && self.cloud_selected()
 }
 
 ///|

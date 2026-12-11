@@ -73,3 +73,48 @@ test "toggling a revealed branch folds what the user sees" {
   assert_false(folded.is_folded(active))
   assert_true(folded.toggle(active).is_folded(active))
 }
+
+///|
+test "project menu omits conversation import when disabled for the site" {
+  let id = Id(source="openseek.projects", channel="local", root="/work")
+  let actions : Actions = {
+    new_conversation: _ => @cmd.none,
+    import_conversation: _ => @cmd.none,
+    open_settings: _ => @cmd.none,
+    detach: _ => @cmd.none,
+    host_details: _ => @cmd.none,
+    conversation: {
+      open: _ => @cmd.none,
+      archive: _ => @cmd.none,
+      restore: _ => @cmd.none,
+      delete: _ => @cmd.none,
+      rename: (_, _, _) => @cmd.none,
+      rename_edit: (_, _) => @cmd.none,
+    },
+  }
+  let base : Input = {
+    id,
+    title: "/work",
+    label: "work",
+    host: None,
+    activation: None,
+    can_start: true,
+    can_import: true,
+    managed: true,
+    conversations: [],
+  }
+  let labels = (input : Input) => {
+    input
+    .menu_entries(actions)
+    .filter_map(entry => {
+      match entry {
+        Action(item) => Some(item.label)
+        Separator => None
+      }
+    })
+  }
+  assert_true(labels(base).contains("Import conversation"))
+  assert_false(
+    labels({ ..base, can_import: false, }).contains("Import conversation"),
+  )
+}

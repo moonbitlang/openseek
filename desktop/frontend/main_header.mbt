@@ -86,7 +86,7 @@ fn Model::chat_header_actions(
   let actions = []
   if self.cloud_selected() {
     let saved = self.cloud_identity() is Some(_)
-    if saved {
+    if saved && !self.is_domestic_site {
       actions.push(CloudExport)
     }
     if !self.narrow &&
@@ -100,15 +100,20 @@ fn Model::chat_header_actions(
       actions.push(Overview(open=self.overview_open))
     }
   } else if !self.is_console_gated() {
-    let source = match column {
-      Transcript(conversation=conv, ..) if self.screen is Chat &&
-        !conv.messages.is_empty() =>
-        Some(
-          (conv.device, conv.export_source(self.selected_conversation_title())),
-        )
-      _ => None
+    if !self.is_domestic_site {
+      let source = match column {
+        Transcript(conversation=conv, ..) if self.screen is Chat &&
+          !conv.messages.is_empty() =>
+          Some(
+            (
+              conv.device,
+              conv.export_source(self.selected_conversation_title()),
+            ),
+          )
+        _ => None
+      }
+      actions.push(HostExport(source))
     }
-    actions.push(HostExport(source))
     if column is Transcript(..) {
       if !self.narrow {
         actions.push(Terminal(open=self.terminal.is_open()))

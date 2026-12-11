@@ -55,6 +55,7 @@ pub(all) struct Input {
   // fold made during one activation holds until a different one arrives.
   activation : String?
   can_start : Bool
+  can_import : Bool
   managed : Bool
   conversations : Array[@conversation.Input]
 }
@@ -163,14 +164,20 @@ pub fn Input::menu_entries(
   locale~ : @i18n.Locale = English,
 ) -> Array[@action_menu.Entry] {
   [
-    Action({
-      label: @messages.text(locale, ImportConversation),
-      title: "",
-      icon: Some(@icons.icon(@icons.icon_chat_import)),
-      enabled: self.host is None || self.host is Some({ online: true, .. }),
-      destructive: false,
-      command: (actions.import_conversation)(self.id),
-    }),
+    ..if self.can_import {
+      [
+        @action_menu.Action({
+          label: @messages.text(locale, ImportConversation),
+          title: "",
+          icon: Some(@icons.icon(@icons.icon_chat_import)),
+          enabled: self.host is None || self.host is Some({ online: true, .. }),
+          destructive: false,
+          command: (actions.import_conversation)(self.id),
+        }),
+      ]
+    } else {
+      []
+    },
     Action({
       label: @messages.text(locale, WorkspaceSettings),
       title: @messages.text(locale, WorkspaceDefaults),

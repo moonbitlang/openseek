@@ -169,7 +169,7 @@ fn Model::context_menu_input(self : Model) -> @action_menu.ContextInput {
     open_web_links_in_app,
     reveal_files,
     preview_files: ctx.can_preview_html(desktop=self.is_desktop),
-    share_files: ctx.root() is Some(_),
+    share_files: !self.is_domestic_site && ctx.root() is Some(_),
     download_files: ctx.owner is @interop.Cloud(..) && ctx.root() is Some(_),
     downloading: self.file_panel.download is Some(_),
   }

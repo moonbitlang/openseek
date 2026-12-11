@@ -71,6 +71,7 @@ pub(all) struct Input {
   host : Host?
   activation : String?
   can_start : Bool
+  can_import : Bool
   managed : Bool
   conversations : Array[@conversation.Input]
 }

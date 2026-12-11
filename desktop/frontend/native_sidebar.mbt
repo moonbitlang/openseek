@@ -44,7 +44,7 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
     locale: self.locale,
     tools: self.sidebar_tools(),
     can_create: self.can_create_cloud_conversation(),
-    can_import: self.cloud_account() is Some(_),
+    can_import: !self.is_domestic_site && self.cloud_account() is Some(_),
     notice: status.map(row => row.label),
     can_retry: status is Some({ action: Some({ disabled: false, .. }), .. }),
   })

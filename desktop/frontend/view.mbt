@@ -425,6 +425,7 @@ fn Model::work_sidebar_projects(
         },
         activation,
         can_start: self.can_start_work_chat(dev),
+        can_import: !self.is_domestic_site,
         managed: true,
         conversations: [],
       },
@@ -3028,7 +3029,11 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
     }),
     secondary_actions: [
       GithubRepository(disabled=self.cloud_account() is None),
-      ImportConversation(disabled=self.cloud_account() is None),
+      ..if self.is_domestic_site {
+        []
+      } else {
+        [@section.ImportConversation(disabled=self.cloud_account() is None)]
+      },
     ],
     entries,
   }
@@ -3098,7 +3103,7 @@ fn cloud_home_view(
 ///|
 fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
   let tools = [@sidebar.SettingsTool]
-  if self.has_host() || self.account is Some(_) {
+  if !self.is_domestic_site && (self.has_host() || self.account is Some(_)) {
     tools.push(SkillsTool)
   }
   if self.has_host() {
