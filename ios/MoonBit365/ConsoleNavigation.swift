@@ -72,6 +72,9 @@ import WebKit
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
         scripts.add(self, contentWorld: .page, name: "consoleCloudHistoryV1")
         scripts.add(self, contentWorld: .page, name: "consoleWorkspacesV1")
+        if hostedGlass != nil {
+            scripts.add(self, contentWorld: .page, name: "consoleTranscriptV1")
+        }
         if menuButton != nil {
             scripts.add(self, contentWorld: .page, name: "consoleSkillsV1")
             scripts.add(self, contentWorld: .page, name: "consoleChatHeaderV1")
@@ -90,6 +93,15 @@ import WebKit
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page) else { return }
+        if message.name == "consoleTranscriptV1" {
+            if message.body is NSNull { hostedGlass?.jumpAction = nil }
+            else if let data = message.body as? [String: Any],
+                    let json = try? JSONSerialization.data(withJSONObject: data),
+                    let action = try? JSONDecoder().decode(ConsoleHostedGlass.JumpAction.self, from: json) {
+                hostedGlass?.jumpAction = action
+            }
+            return
+        }
         if message.name == "consoleCloudHistoryV1" {
             guard let rows = message.body as? [[String: Any]],
                   let json = try? JSONSerialization.data(withJSONObject: rows),
@@ -414,6 +426,7 @@ import WebKit
         settingsMCP = nil
         workspaces = .waiting
         hostedGlass?.update(nil)
+        hostedGlass?.jumpAction = nil
         parent?.setComposer(nil)
         parent?.setPageCanvas(nil)
         pageCanvas = nil

@@ -1394,6 +1394,7 @@ fn transcript_view(
   overview_emit~ : @cmd.Emit[@transcript_overview.Msg],
   stream~ : Map[String, @html.Html],
   on_jump_latest~ : @cmd.Cmd,
+  native_jump_token? : String,
 ) -> @html.Html {
   let children = section_children(
     locale~,
@@ -1401,6 +1402,7 @@ fn transcript_view(
     stream~,
     pinned~,
     on_jump_latest~,
+    native_jump_token?,
   )
   // Nothing in the app reads the session back from the DOM: the component is
   // created per conversation. The attribute is a test hook only: a draft

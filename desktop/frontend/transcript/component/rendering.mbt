@@ -648,6 +648,7 @@ fn section_children(
   stream~ : Map[String, @html.Html],
   pinned~ : Bool,
   on_jump_latest~ : @cmd.Cmd,
+  native_jump_token? : String,
 ) -> Map[String, @html.Html] {
   let children : Map[String, @html.Html] = Map([])
   if input.loading_older_history {
@@ -673,6 +674,9 @@ fn section_children(
       @html.div(class="jump-latest-wrap", [
         @html.button(
           class="jump-latest",
+          attrs?=native_jump_token.map(token => {
+            @html.Attrs::build().data_set("native-transcript-jump", token)
+          }),
           type_="button",
           title=ui(locale, JumpLatest),
           on_click=on_jump_latest,

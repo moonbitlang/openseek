@@ -26,20 +26,29 @@ import XCTest
             :root {color-scheme:light dark;--color-bg-canvas:Canvas;--color-bg-surface:Canvas;--color-text-primary:CanvasText;--color-text-muted:GrayText;font-size:15px}
             :root[data-theme=dark] {color-scheme:dark} :root[data-theme=light] {color-scheme:light}
             html,body,#app,.content {margin:0;height:100%} .content {background:repeating-linear-gradient(40deg,#9cd6ee 0 36px,#e3c7a3 36px 72px)}
-            .jump-latest {position:absolute;left:45%;bottom:15%} .editor-tabsbar,.codex-topbar {height:46px}
+            #jump-anchor {position:absolute;left:45%;bottom:15%;width:44px;height:44px} .editor-tabsbar,.codex-topbar {height:46px}
             .editor {display:none} .panel-open .editor {display:block;position:absolute;inset:0}
             dialog {width:70%;padding:22px} input {max-width:90%}
             </style></head><body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
             \(sidebarFixtureHTML)
             <div class="content" data-native-chat-header><main><div class="topbar codex-topbar"><h1>Hello</h1><span>Connected</span></div>
             <div id="transcript" class="transcript">
-            <button class="jump-latest" title="Jump to latest" onclick="this.remove()">↓</button></div></main>
+            <span id="jump-anchor" data-native-transcript-jump="previous-chat"></span></div></main>
             <section class="editor"><div class="editor-tabsbar"><button onclick="this.textContent='Opened'">Files</button></div></section>
             </div><dialog id="session-import-dialog"><h2>Import conversation</h2><div class="session-import-actions">
             <input style="font-size:var(--rui-control-font-size,1rem)" placeholder="Share link">
             <button onclick="this.closest('dialog').close()">Done</button></div></dialog>
             <dialog id="conversation-export-dialog"><button onclick="this.closest('dialog').close()">Export</button></dialog>
-            </div></body></html>
+            </div><script>
+            const transcriptChannel = window.webkit.messageHandlers.consoleTranscriptV1;
+            window.consoleTranscriptV1 = { jumpToLatest(token) {
+                window.receivedJump = token;
+                document.getElementById('jump-anchor').remove();
+                transcriptChannel.postMessage(null);
+                return true;
+            }};
+            transcriptChannel.postMessage({token: 'current-chat', label: 'Jump to latest'});
+            </script></body></html>
             """, at: Console.origin.appending(path: "device/test/codex/thread/hello"))
         func waitFor(_ expression: String, file: StaticString = #filePath, line: UInt = #line) async throws {
             let until = ContinuousClock.now + .seconds(6)
@@ -57,17 +66,32 @@ import XCTest
             item.lifetime = .keepAlways
             add(item)
         }
-        try await waitFor("!!document.querySelector('.jump-latest[data-ios-jump]')")
+        try await waitFor("!!document.querySelector('#jump-anchor[data-ios-jump]')")
         let native = try XCTUnwrap(shell.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "conversation.jumpLatest" })
-        XCTAssertFalse(native.isHidden)
-        XCTAssertEqual(native.accessibilityLabel, "Jump to latest")
+        let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in native.accessibilityLabel == "Jump to latest" }, object: nil)
+        await fulfillment(of: [offered], timeout: 6)
+        XCTAssertTrue(native.isHidden, "The new action must wait for its own placement")
+        _ = try await web.evaluateJavaScript("document.getElementById('jump-anchor').dataset.nativeTranscriptJump = 'current-chat'")
+        let positioned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !native.isHidden }, object: nil)
+        await fulfillment(of: [positioned], timeout: 6)
         try await waitFor("getComputedStyle(document.querySelector('.codex-topbar')).visibility === 'hidden'")
         let menu = try XCTUnwrap(shell.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         XCTAssertFalse(menu.isHidden)
         XCTAssertFalse(shell.subviews.contains { $0.accessibilityIdentifier == "codex.toolbar.glass" && !$0.isHidden })
         let reduced = UIAccessibility.isReduceTransparencyEnabled || window.traitCollection.accessibilityContrast == .high
+        // WebKit may cover the button before UIKit receives the next placement.
+        _ = try await web.evaluateJavaScript("""
+            const cover = document.createElement('div');
+            cover.style.cssText = 'position:fixed;inset:0;z-index:1000';
+            document.body.append(cover);
+            """)
         native.sendActions(for: .primaryActionTriggered)
-        try await waitFor("!document.querySelector('.jump-latest')")
+        let blocked = try await web.evaluateJavaScript("window.receivedJump === undefined")
+        XCTAssertEqual(blocked as? Bool, true)
+        _ = try await web.evaluateJavaScript("cover.remove()")
+        try await waitFor("!!document.querySelector('#jump-anchor[data-ios-jump]')")
+        native.sendActions(for: .primaryActionTriggered)
+        try await waitFor("window.receivedJump === 'current-chat'")
         _ = try await web.evaluateJavaScript("document.querySelector('.content').classList.add('panel-open')")
         if !reduced {
             try await waitFor("document.documentElement.hasAttribute('data-ios-file-glass')")

@@ -239,6 +239,7 @@ fn Model::update(
   input : Input,
   msg : Msg,
   emit : @cmd.Emit[Msg],
+  mounted~ : () -> Bool = () => true,
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
   // root can move (a worktree gets bound after the first send). Never project
@@ -262,7 +263,7 @@ fn Model::update(
       (
         { ..self, pinned: true, },
         @cmd.batch([
-          scroll_after_render(),
+          scroll_after_render(mounted~),
           report_visible_turn_after_render(emit, current=self.overview.active),
         ]),
       )
@@ -369,9 +370,14 @@ fn Model::update(
 pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
+  native_jump? : (String) -> Unit,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
   let synced_artifact_context = Ref(("", "", 0))
+  let jump = native_jump.map(publish => {
+    ({ publish, action: None, mounted: true, } : NativeJump)
+  })
+  let mounted = () => jump.map_or(true, binding => binding.mounted)
   let (state, emit) = @rabbita.create_state_with_input(
     input~,
     init=(emit, input) => {
@@ -393,9 +399,9 @@ pub fn component(
         ]),
       )
     },
-    update=(state, input, msg, emit) => state.update(input, msg, emit),
+    update=(state, input, msg, emit) => state.update(input, msg, emit, mounted~),
     subscriptions=(model, input, emit) => {
-      transcript_subscription(
+      let scroll = transcript_subscription(
         model,
         emit,
         actions.departed,
@@ -407,6 +413,11 @@ pub fn component(
         },
         localization,
       )
+      match jump {
+        Some(binding) =>
+          @sub.batch([scroll, binding.subscription(emit(JumpToLatest))])
+        None => scroll
+      }
     },
   )
   // Every stream child renders in its own branch, keyed by the block within
@@ -555,6 +566,15 @@ pub fn component(
         },
       ),
       on_jump_latest=emit(JumpToLatest),
+      native_jump_token?=jump.bind(binding => {
+        binding.present(
+          if state.pinned {
+            None
+          } else {
+            Some(ui(input.locale, JumpLatest))
+          },
+        )
+      }),
     )
   })
 }
@@ -607,10 +627,11 @@ pub fn scroll_to_latest() -> @cmd.Cmd {
 }
 
 ///|
-fn scroll_after_render() -> @cmd.Cmd {
+fn scroll_after_render(mounted~ : () -> Bool = () => true) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      if @dom.document().get_element_by_id("transcript").to_option()
+      if mounted() &&
+        @dom.document().get_element_by_id("transcript").to_option()
         is Some(transcript) {
         transcript.set_scroll_top(transcript.get_scroll_height())
       }

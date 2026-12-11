@@ -15,7 +15,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[Input], Actions) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[Input], Actions, native_jump? : (String) -> Unit) -> @rabbita.Val[@html.Html]
 
 pub fn preserve_prepend_scroll() -> @cmd.Cmd
 

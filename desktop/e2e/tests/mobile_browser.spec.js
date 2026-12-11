@@ -33,6 +33,7 @@ async function installIPhoneConsole(page, { settingsNavigationV1 = true } = {}) 
       consoleWorkspacesV1: { postMessage(snapshot) { window.workspaceSnapshot = snapshot; } },
       consoleSkillsV1: { postMessage(snapshot) { window.iphone.skills = snapshot; } },
       consoleChatHeaderV1: { postMessage(snapshot) { window.iphone.header = snapshot; } },
+      consoleTranscriptV1: { postMessage(snapshot) { window.transcriptJump = snapshot; } },
       consoleSettingsDevicesV1: { postMessage(snapshot) { window.iphone.devices = snapshot; } },
       consoleCloudHistoryV1: { postMessage(rows) { window.iphone.history = rows; } },
       consoleNavigation: { postMessage(message) {
@@ -145,6 +146,84 @@ test('Android with only the original navigation channel opens Cloud history', { 
   expect(cloud.histories.get(sessionB).messages.find(message => message.kind === 'user').data.content).toBe('From the Android editor');
   await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');
   await expect(page.locator('#stop')).toHaveCount(0);
+});
+
+function seedLongChat(cloud, session) {
+  const lines = Array.from({length: 50}, (_, i) => `Reading line ${i + 1}`);
+  const content = [`**Start of ${session}**`, ...lines, `**End of ${session}**`].join('  \n');
+  cloud.histories.set(session, {generating: false, messages: [
+    {id: 1, task_id: 'long-reply', kind: 'assistant_message', data: {content}, created_at: 1000},
+  ]});
+}
+
+for (const [platform, install] of [
+  ['iPhone', installIPhoneConsole],
+  ['Android with the transcript channel', async page => {
+    const cloud = await installAndroidConsole(page);
+    await page.addInitScript(() => {
+      window.openseekAndroidTranscriptV1 = {postMessage(raw) { window.transcriptJump = JSON.parse(raw); }};
+    });
+    return cloud;
+  }],
+]) {
+  test(`${platform} jumps within the current transcript without clicking a web button`, {tag: '@webkit-layout'}, async ({page}) => {
+    const cloud = await install(page);
+    for (const session of [sessionA, sessionB]) seedLongChat(cloud, session);
+    const transcript = page.locator('#transcript');
+    const gap = () => transcript.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    const snapshot = () => page.evaluate(() => window.transcriptJump);
+    async function scrollUp(session) {
+      await expect(transcript.getByText(`End of ${session}`, {exact: true})).toBeInViewport();
+      await expect(transcript.getByText(`Start of ${session}`, {exact: true})).not.toBeInViewport();
+      await expect.poll(gap).toBeLessThanOrEqual(4);
+      await transcript.evaluate(el => { el.scrollTop = 0; });
+      const shown = await page.waitForFunction(usesGlass => {
+        const action = window.transcriptJump;
+        if (action && (!usesGlass || window.iphone.glass?.data.jump?.token === action.token)) return action;
+      }, platform === 'iPhone');
+      const action = await shown.jsonValue();
+      expect(action).toMatchObject({label: 'Jump to latest', token: expect.any(String)});
+      return action.token;
+    }
+    await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    const first = await scrollUp(sessionA);
+    await page.evaluate(id => window.consoleCloudHistoryV1.open('123', id), sessionB);
+    const previous = await scrollUp(sessionB);
+    // A tap already in the queue for B must preserve A's saved reading position.
+    await page.evaluate(([session, token]) => {
+      window.consoleCloudHistoryV1.open('123', session);
+      window.consoleTranscriptV1?.jumpToLatest(token);
+    }, [sessionA, previous]);
+    await expect(transcript.getByText(`Start of ${sessionA}`, {exact: true})).toBeInViewport();
+    await expect.poll(snapshot).toMatchObject({label: 'Jump to latest'});
+    const current = (await snapshot()).token;
+    const result = await page.evaluate(([first, previous, current]) => {
+      const {jumpToLatest} = window.consoleTranscriptV1;
+      const dialog = document.body.appendChild(document.createElement('dialog'));
+      dialog.showModal();
+      const covered = jumpToLatest(current);
+      dialog.close();
+      dialog.remove();
+      // Only the component command can scroll; the page has no jump button.
+      document.querySelector('[data-native-transcript-jump]').remove();
+      return [covered, jumpToLatest(first), jumpToLatest(previous), jumpToLatest(current), jumpToLatest(current)];
+    }, [first, previous, current]);
+    expect(result).toEqual([false, false, false, true, false]);
+    await expect.poll(gap).toBeLessThanOrEqual(4);
+    await expect.poll(snapshot).toBeNull();
+  });
+}
+
+test('Android without the transcript channel still jumps using the web control', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installAndroidConsole(page);
+  seedLongChat(cloud, sessionA);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const transcript = page.locator('#transcript');
+  await expect(transcript.getByText(`End of ${sessionA}`, {exact: true})).toBeInViewport();
+  await transcript.evaluate(el => { el.scrollTop = 0; });
+  await page.getByRole('button', {name: 'Jump to latest'}).click();
+  await expect(transcript.getByText(`End of ${sessionA}`, {exact: true})).toBeInViewport();
+  expect(await page.evaluate(() => typeof window.consoleTranscriptV1)).toBe('undefined');
 });
 
 test('iPhone conversation menu executes actions without Web buttons and rejects a previous chat', { tag: '@webkit-layout' }, async ({ page }) => {
