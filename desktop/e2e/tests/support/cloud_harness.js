@@ -75,6 +75,7 @@ export class CloudHarness {
     this.nativeNotices = new Map();
     this.titles = new Map([[sessionA, 'Cloud fixture A'], [sessionB, 'Cloud fixture B']]);
     this.postCount = 0;
+    this.completedPromptStreams = 0;
     this.exchangeCount = 0;
     this.authorization = null;
     this.pauseAuthorizationCancel = null;
@@ -517,6 +518,7 @@ export class CloudHarness {
     this.histories.set(session, { messages, generating: true, outcome: null });
     await json({ accepted: true }, 202);
     await this.publishTaskStream(session, task, data);
+    this.completedPromptStreams++;
   }
 
   // Fixtures retain their compact message builders; the wire response is the

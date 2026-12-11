@@ -204,6 +204,7 @@ test('recovery revokes the mounted composer and history commands until Reload', 
     {revision: 1, text: 'After Reload', intent: 'send'}), fresh)).toBe(true);
   await expect.poll(() => cloud.postCount).toBe(1);
   expect(cloud.histories.get(sessionA).messages.find(msg => msg.kind === 'user').data.content).toBe('After Reload');
+  await expect.poll(() => cloud.completedPromptStreams).toBe(1);
 });
 
 const chatHeader = page => page.evaluate(() => window.iphone.header);
