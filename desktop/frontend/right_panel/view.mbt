@@ -8,6 +8,7 @@ fn panel_view(
   actions : Actions,
   semantic_review~ : @html.Html = @html.nothing,
   tab_menu~ : @html.Html = @html.nothing,
+  resize_handles~ : @fileeditor.ResizeHandles = @fileeditor.ResizeHandles::empty(),
 ) -> @html.Html {
   let chips : Array[@dock.TabChip] = input.dock.tabs.map(tab => {
     match tab {
@@ -130,7 +131,7 @@ fn panel_view(
       mode,
     attrs=@html.Attrs::build().tabindex(-1),
     [
-      @fileeditor.resize_handle_view(),
+      resize_handles.editor,
       @dock.tabs_bar(
         owner=input.file_ctx.owner,
         locale~,
@@ -177,6 +178,7 @@ fn panel_view(
         input.file_panel,
         input.file_ctx,
         semantic_review~,
+        resize_handles~,
       ),
       @html.div(
         attrs=@html.Attrs::build()

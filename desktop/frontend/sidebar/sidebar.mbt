@@ -14,10 +14,43 @@ pub(all) enum AccountAction {
 }
 
 ///|
-/// The id of the grab strip the sidebar renders on its right edge. The
-/// shell's sidebar resize (desktop/frontend/sidebar_resize.mbt) finds the
-/// handle by this id to install its drag listeners.
-pub const ResizeHandleId : String = "sidebar-resize-handle"
+const MinSidebarWidth = 220
+
+///|
+const MaxSidebarWidth = 480
+
+///|
+const MinContentWidth = 360
+
+///|
+/// All widths here are in rem so a later font-size change preserves the ratio.
+fn sidebar_drag_width(raw : Double, ceiling~ : Double) -> Double {
+  let min = MinSidebarWidth.to_double() / 15.0
+  let max = MaxSidebarWidth.to_double() / 15.0
+  let ceiling = ceiling.clamp(min~, max~)
+  raw.clamp(min~, max=ceiling)
+}
+
+///|
+fn sidebar_resize_handle() -> @rabbita.Val[@html.Html] {
+  @resize_handle.resize_handle(
+    axis=@rabbita.Val::constant(@resize_handle.Col),
+    class=@rabbita.Val::constant("resize-handle sidebar-resize-handle"),
+    on_drag=(mouse, _) => {
+      guard @dom.document().query_selector(".app").to_option() is Some(app) else {
+        return
+      }
+      let rect = app.get_bounding_client_rect()
+      let pixels_per_rem = @resize_handle.root_font_size()
+      let width = sidebar_drag_width(
+        (mouse.get_client_x() - rect.get_left()) / pixels_per_rem,
+        ceiling=(rect.get_width() - MinContentWidth.to_double()) /
+          pixels_per_rem,
+      )
+      @resize_handle.set_root_property("--sidebar-width", "\{width}rem")
+    },
+  )
+}
 
 ///|
 /// Chats are Cloud conversations; Work conversations belong to registered projects.
@@ -508,7 +541,14 @@ pub fn component(
       ),
     ])
   })
-  input.map4(chat_list, work_list, menu, (input, chat_list, work_list, menu) => {
+  let resize_handle = sidebar_resize_handle()
+  input.map5(chat_list, work_list, menu, resize_handle, (
+    input,
+    chat_list,
+    work_list,
+    menu,
+    resize_handle,
+  ) => {
     let rows : Map[String, @html.Html] = Map([])
     for index, notice in input.notices {
       rows["notice:\{index}"] = @html.div(
@@ -566,15 +606,9 @@ pub fn component(
           @icons.icon(@icons.icon_settings_gear),
         ),
       ]),
-      // Grab strip for drag-to-resize; wired imperatively by the shell's
-      // sidebar_resize. Absolutely positioned, so it is not a grid item and
-      // never disturbs the aside's rows.
-      @html.div(
-        attrs=@html.Attrs::build()
-          .id(ResizeHandleId)
-          .class("resize-handle sidebar-resize-handle"),
-        ([] : Array[@html.Html]),
-      ),
+      // Grab strip for drag-to-resize. Absolutely positioned, so it is not a
+      // grid item and never disturbs the aside's rows.
+      resize_handle,
     ])
   })
 }

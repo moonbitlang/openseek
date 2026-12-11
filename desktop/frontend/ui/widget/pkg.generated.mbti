@@ -1,0 +1,20 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/ui/widget"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
+  "moonbit-community/rabbita/html",
+}
+
+// Values
+pub fn[Props : Eq, State] widget(props~ : @rabbita.Val[Props], tag? : @rabbita.Val[String], id? : @rabbita.Val[String], class? : @rabbita.Val[String], style? : @rabbita.Val[Array[String]], attrs? : (Props) -> @html.Attrs, on_mount~ : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State, on_update? : (State, Props, (@cmd.Cmd) -> Unit) -> Unit, on_unmount? : (State, (@cmd.Cmd) -> Unit) -> Unit) -> @rabbita.Val[@html.Html]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

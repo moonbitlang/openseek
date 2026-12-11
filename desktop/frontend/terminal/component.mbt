@@ -103,9 +103,13 @@ pub fn component(
   state : @rabbita.Val[State],
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  state.view3(input, locale, (state, input, locale) => {
-    panel_view(locale~, dispatch, state, input.ctx)
-  })
+  let resize_handle = terminal_resize_handle()
+  state.view4(input, locale, resize_handle, (
+    state,
+    input,
+    locale,
+    resize_handle,
+  ) => panel_view(locale~, dispatch, state, input.ctx, resize_handle~))
 }
 
 ///|

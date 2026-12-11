@@ -1,36 +1,47 @@
-// `drag_size` is shared by three drags (editor width, tree width, tree
-// height), so its rules are pinned once here rather than in any one of them.
-// The DOM-driven halves of the resizers (`end_drag`, the listener install)
-// need a browser and are covered by using the app, not by these tests.
-
 ///|
-test "a dragged size passes through inside its range and saturates outside" {
-  assert_eq(drag_size(300.0, floor=100.0, max=500.0), 300)
-  assert_eq(drag_size(40.0, floor=100.0, max=500.0), 100)
-  assert_eq(drag_size(900.0, floor=100.0, max=500.0), 500)
-}
+test "shows_review_git_layout matches tree_pane ExplorerChanges visibility" {
+  let root = @resource.of_path(@interop.ChannelId::Local, "/work").unwrap()
+  let ready_ctx : Ctx = {
+    locale: English,
+    cloud_files: None,
+    cloud_overview_open: false,
+    feedback_enabled: true,
+    owner: @interop.Host({ channel: @interop.ChannelId::Local, session: "s1", }),
+    request_epoch: 0,
+    watch_namespace: "s1",
+    model: "deepseek-v4-flash",
+    thinking: None,
+    placement: Some(@interop.WorkspaceRoot(root~)),
+    dark_mode: false,
+    tree_layout: BottomPanel,
+    narrow: false,
+    panel_open: false,
+    open_files: [],
+    preview_files: [],
+    preview_rechecks: [],
+    active_file: None,
+    open_history_diffs: [],
+    active_history_diff: None,
+    github: @github.State::empty(),
+  }
+  let changes_state = { ..State::empty(), explorer_mode: ExplorerChanges, }
+  assert_true(shows_review_git_layout(changes_state, ready_ctx))
 
-///|
-/// The bounds are exact, not exclusive.
-test "a drag exactly on either bound keeps that bound" {
-  assert_eq(drag_size(100.0, floor=100.0, max=500.0), 100)
-  assert_eq(drag_size(500.0, floor=100.0, max=500.0), 500)
-}
+  let files_state = { ..State::empty(), explorer_mode: ExplorerFiles, }
+  assert_false(shows_review_git_layout(files_state, ready_ctx))
 
-///|
-/// On a window too narrow (or too short) to honour both bounds the ceiling
-/// falls below the floor, and the floor wins: the pane keeps its minimum
-/// instead of collapsing. This is the rule that was copied three times.
-test "the floor outranks a ceiling that fell below it" {
-  assert_eq(drag_size(900.0, floor=360.0, max=200.0), 360)
-  assert_eq(drag_size(300.0, floor=360.0, max=200.0), 360)
-  assert_eq(drag_size(10.0, floor=360.0, max=200.0), 360)
-}
+  let empty_session_ctx = {
+    ..ready_ctx,
+    owner: @interop.Host({ channel: @interop.ChannelId::Local, session: "", }),
+  }
+  assert_false(shows_review_git_layout(changes_state, empty_session_ctx))
 
-///|
-/// The size becomes a whole-pixel CSS custom property; the conversion
-/// truncates toward zero rather than rounding.
-test "a fractional drag truncates to whole pixels" {
-  assert_eq(drag_size(300.9, floor=100.0, max=500.0), 300)
-  assert_eq(drag_size(99.9, floor=10.0, max=500.0), 99)
+  let waiting_ctx = { ..ready_ctx, placement: None, }
+  assert_false(shows_review_git_layout(changes_state, waiting_ctx))
+
+  let missing_ctx = {
+    ..ready_ctx,
+    placement: Some(@interop.MissingWorktree(project=root, name="wt")),
+  }
+  assert_false(shows_review_git_layout(changes_state, missing_ctx))
 }

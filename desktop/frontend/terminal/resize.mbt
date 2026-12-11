@@ -4,15 +4,6 @@
 // host.mbt notices each size change and re-fits the visible xterm instance.
 
 ///|
-/// The stable id of the grab strip rendered by `panel_view`.
-const TerminalResizeHandleId = "terminal-resize-handle"
-
-///|
-/// The attribute toggled on the active handle (for its highlight) and on the
-/// document element (with the drag axis, for cursor and viewer mouse isolation).
-const TerminalResizingAttr = "data-resizing"
-
-///|
 /// The terminal and conversation each keep at least this many pixels. These
 /// values mirror the two bounds in `.content.terminal-open`'s CSS clamp.
 const MinTerminalHeight = 180
@@ -21,98 +12,22 @@ const MinTerminalHeight = 180
 const MinConversationHeight = 180
 
 ///|
-/// One process-wide listener set and its current drag state. The panel has one
-/// stable handle for the application lifetime, so listeners install once and
-/// remain gated by `active` between drags.
-priv struct TerminalResizer {
-  installed : Ref[Bool]
-  active : Ref[@dom.Element?]
-}
-
-///|
-let terminal_resizer : TerminalResizer = {
-  installed: Ref(false),
-  active: Ref(None),
-}
-
-///|
-/// Install the handle and document listeners after the panel has rendered.
-/// Idempotent: every first-tab mount may request it, but only the first call
-/// that finds the stable handle performs the installation.
-fn TerminalResizer::mount(self : TerminalResizer) -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if self.installed.val {
+fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {
+  @resize_handle.resize_handle(
+    axis=@rabbita.Val::constant(@resize_handle.Row),
+    class=@rabbita.Val::constant("resize-handle terminal-resize-handle"),
+    on_drag=(mouse, _) => {
+      guard @dom.document().query_selector(".content").to_option()
+        is Some(content) else {
         return
       }
-      guard @dom.document()
-        .get_element_by_id(TerminalResizeHandleId)
-        .to_option()
-        is Some(handle) else {
-        return
-      }
-      @interop.add_capture_listener(@js.Value::cast_from(handle), "mousedown", event => {
-        self.start(handle, event)
-      })
-      let document : @js.Value = @js.globalThis.get_with_string("document")
-      @interop.add_capture_listener(document, "mousemove", event => {
-        self.track(event)
-      })
-      @interop.add_capture_listener(document, "mouseup", _ => self.finish())
-      self.installed.val = true
+      let rect = content.get_bounding_client_rect()
+      let height = @resize_handle.clamp_px(
+        rect.get_bottom() - mouse.get_client_y(),
+        floor=MinTerminalHeight.to_double(),
+        max=rect.get_height() - MinConversationHeight.to_double(),
+      )
+      @resize_handle.set_root_property("--terminal-height", "\{height}px")
     },
-    kind=@cmd.after_render,
   )
-}
-
-///|
-/// Begin a drag only for the primary mouse button.
-fn TerminalResizer::start(
-  self : TerminalResizer,
-  handle : @dom.Element,
-  event : @dom.Event,
-) -> Unit {
-  guard event.to_mouse_event() is Some(mouse) && mouse.get_button() == 0 else {
-    return
-  }
-  event.prevent_default()
-  self.active.val = Some(handle)
-  handle.set_attribute(TerminalResizingAttr, "")
-  if @dom.document().get_document_element() is Some(root) {
-    root.set_attribute(TerminalResizingAttr, "row")
-  }
-}
-
-///|
-/// Resize the second content-grid row from the pointer to the content area's
-/// bottom edge. The floor wins if a short window cannot satisfy both bounds,
-/// matching the CSS `clamp`.
-fn TerminalResizer::track(self : TerminalResizer, event : @dom.Event) -> Unit {
-  guard self.active.val is Some(_) &&
-    event.to_mouse_event() is Some(mouse) &&
-    @dom.document().query_selector(".content").to_option() is Some(content) else {
-    return
-  }
-  let rect = content.get_bounding_client_rect()
-  let floor = MinTerminalHeight.to_double()
-  let max = rect.get_height() - MinConversationHeight.to_double()
-  let ceiling = max.max(floor)
-  let raw = rect.get_bottom() - mouse.get_client_y()
-  let height = raw.clamp(min=floor, max=ceiling)
-  guard @dom.document().get_document_element() is Some(root) &&
-    root.to_html_element() is Some(html) else {
-    return
-  }
-  html.get_style().set_property("--terminal-height", "\{height.to_int()}px")
-}
-
-///|
-/// End the active drag and restore the cursor and viewer mouse events.
-fn TerminalResizer::finish(self : TerminalResizer) -> Unit {
-  guard self.active.val is Some(handle) else { return }
-  self.active.val = None
-  handle.remove_attribute(TerminalResizingAttr)
-  if @dom.document().get_document_element() is Some(root) {
-    root.remove_attribute(TerminalResizingAttr)
-  }
 }
