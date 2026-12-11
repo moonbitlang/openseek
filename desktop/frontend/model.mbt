@@ -3251,11 +3251,19 @@ fn DeviceState::with_sessions(
   self : DeviceState,
   items : Array[@transcript.SessionListItem],
 ) -> DeviceState {
+  let by_workspace : Map[@common.Uri, Array[@transcript.SessionListItem]] = Map([],
+  )
+  for item in items {
+    match by_workspace.get(item.workspace) {
+      Some(group) => group.push(item)
+      None => by_workspace[item.workspace] = [item]
+    }
+  }
   {
     ..self,
     workspaces: self.workspaces.map(ws => {
       ..ws,
-      sessions: items.filter(item => item.workspace == ws.uri),
+      sessions: by_workspace.get(ws.uri).unwrap_or_else(() => []),
     }),
   }
 }

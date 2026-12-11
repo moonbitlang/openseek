@@ -9845,9 +9845,35 @@ fn apply_sessions_loaded(
       }
     }
   }
-  let updated_dev = { ..dev.with_sessions(items), active_project, }
-  let mut next = { ..model.replace_device(updated_dev), conversations, }
+  let has_unregistered_workspace = items.any(item => {
+    !dev.has_workspace(item.workspace)
+  })
   let commands : Array[@cmd.Cmd] = []
+  let updated_dev = if has_unregistered_workspace {
+    // `session.list` reflects the host's live project registry. If a project
+    // was attached after this page's last workspace snapshot (for example a
+    // missed `project.changed` broadcast), refresh the workspace catalog
+    // instead of letting navigation treat the unreported workspace's sessions
+    // as absent.
+    let projects_request_generation = dev.projects_request_generation + 1
+    commands.push(
+      fetch_projects(
+        dispatch,
+        channel,
+        dev.connection_generation,
+        projects_request_generation,
+      ),
+    )
+    {
+      ..dev.with_sessions(items),
+      active_project,
+      projects_request_generation,
+      project_catalog: None,
+    }
+  } else {
+    { ..dev.with_sessions(items), active_project, }
+  }
+  let mut next = { ..model.replace_device(updated_dev), conversations, }
   // A client can miss session.changed while disconnected. A live row from
   // this connection is then the first proof that a cached read-only record
   // was restored elsewhere. Reclassify it before the archived-list reply:

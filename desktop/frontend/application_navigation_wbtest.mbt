@@ -605,3 +605,77 @@ test "device-less data settings is a management dialog" {
   assert_true(!closed.settings_open)
   assert_true(closed.screen == model.screen)
 }
+
+///|
+test "session list with an unregistered workspace reconciles projects before settling navigation" {
+  let dispatch = test_dispatch()
+  let existing_ws = @interop.ChannelId::Local.test_project()
+  let newly_attached = @interop.ChannelId::Local.test_resource("/work/new-proj")
+  let new_item : @transcript.SessionListItem = {
+    id: "desktop-new-proj-chat",
+    title: Some("New project chat"),
+    workspace: newly_attached,
+    workspace_name: "new-proj",
+    updated_at_ms: Some(1000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let model = {
+    ..test_model(),
+    selected_conversation: None,
+    loading_conversation: None,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({
+        device: Some("local"),
+        target: Session("desktop-new-proj-chat"),
+      }),
+      phase: Waiting,
+      sessions: None,
+      archived: Some(Ok(())),
+    },
+  }
+  // `session.list` reports a row for a workspace attached after the page's
+  // last workspace snapshot. Navigation must wait for a workspace catalog
+  // refresh instead of declaring the session missing.
+  let (_, reconciling) = update(
+    dispatch,
+    sessions_loaded([new_item], request_generation=0),
+    model,
+  )
+  assert_true(reconciling.navigation.phase is Waiting)
+  assert_true(reconciling.navigation.sessions is None)
+  assert_true(reconciling.dev().project_catalog is None)
+  assert_eq(reconciling.dev().projects_request_generation, 1)
+  // Adopting the refreshed workspace catalog triggers a fresh session list;
+  // navigation stays waiting until that list lands.
+  let (_, adopted) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      [existing_ws, newly_attached],
+      connection_generation=0,
+      request_generation=1,
+      chat_root=None,
+    ),
+    reconciling,
+  )
+  assert_true(adopted.navigation.phase is Waiting)
+  assert_true(adopted.navigation.sessions is None)
+  assert_eq(adopted.dev().sessions_request_generation, 1)
+  // Once the refreshed session list arrives against the reconciled workspace
+  // registry, navigation opens the target session cleanly.
+  let (_, opened) = update(
+    dispatch,
+    sessions_loaded([new_item], request_generation=1),
+    adopted,
+  )
+  assert_true(opened.navigation.phase is Active)
+  assert_true(opened.navigation.sessions is Some(Ok(_)))
+  assert_true(
+    opened.loading_conversation
+    is Some({ channel: Local, session: "desktop-new-proj-chat", }),
+  )
+  assert_eq(opened.dev().active_project, Some(newly_attached))
+  assert_eq(opened.dev().sessions_in(newly_attached).length(), 1)
+  assert_eq(opened.dev().sessions_in(existing_ws).length(), 0)
+}

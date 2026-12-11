@@ -41,7 +41,14 @@ fn observe_navigation_catalogs(message : Msg, model : Model) -> AppNavigation {
       SessionsLoaded(_, connection_generation~, request_generation~) if connection_generation ==
         dev.connection_generation &&
         request_generation == dev.sessions_request_generation =>
-        { ..model.navigation, sessions: Some(Ok(())), }
+        {
+          ..model.navigation,
+          sessions: if dev.project_catalog is Some(Ok(_)) {
+            Some(Ok(()))
+          } else {
+            None
+          },
+        }
       ArchivedLoaded(_, connection_generation~, request_generation~, ..) if connection_generation ==
         dev.connection_generation &&
         request_generation == dev.archived_request_generation =>
