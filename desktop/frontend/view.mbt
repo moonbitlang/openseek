@@ -2425,6 +2425,7 @@ fn view(
           } else {
             composer_html
           },
+          cloud_icp_filing_view(model),
           if model.overview_open &&
             model.cloud_identity() is Some(owner) &&
             model.file_panel.owner == Some(owner) {
@@ -3096,7 +3097,7 @@ fn cloud_home_view(
   let home = @html.section(
     class="cloud-home management-page",
     attrs=@html.Attrs::build().aria_busy((page is Checking).to_string()),
-    [@html.div(class="empty", children)],
+    [@html.div(class="empty", children), cloud_icp_filing_view(model)],
   )
   (home, page)
 }
@@ -3111,6 +3112,22 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
     tools.push(SchedulesTool)
   }
   tools
+}
+
+///|
+fn cloud_icp_filing_view(model : Model) -> @html.Html {
+  guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  @html.div(class="cloud-icp-filing", [
+    @html.div(class="cloud-icp-filing-inner", [
+      @html.a(
+        href="https://beian.miit.gov.cn/",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "粤ICP备2026176002号",
+      ),
+    ]),
+  ])
 }
 
 ///|
