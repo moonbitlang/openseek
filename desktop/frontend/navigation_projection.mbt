@@ -21,7 +21,7 @@ fn Model::navigation_location(self : Model) -> @routes.Location? {
       self
       .focused_device()
       .map_or(false, dev => {
-        dev.sessions.any(item => item.id == conv.session_id) ||
+        dev.has_session_id(conv.session_id) ||
         dev.archived.any(item => item.id == conv.session_id)
       }) {
       Session(conv.session_id)

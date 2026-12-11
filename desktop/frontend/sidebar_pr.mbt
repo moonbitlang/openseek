@@ -29,12 +29,10 @@ fn DeviceState::pull_requests_for(
   if self.session_pull_requests.get(session) is Some(urls) {
     return urls
   }
-  for item in self.sessions {
-    if item.id == session {
-      return item.pull_requests
-    }
+  match self.find_session_by_id(session) {
+    Some(item) => item.pull_requests
+    None => []
   }
-  []
 }
 
 ///|
@@ -45,14 +43,23 @@ fn DeviceState::with_session_pull_requests(
 ) -> DeviceState {
   let session_pull_requests = self.session_pull_requests.copy()
   session_pull_requests[session] = urls
-  let sessions = self.sessions.map(item => {
-    if item.id == session {
-      { ..item, pull_requests: urls, }
+  let workspaces = self.workspaces.map(ws => {
+    if ws.has_session(session) {
+      {
+        ..ws,
+        sessions: ws.sessions.map(item => {
+          if item.id == session {
+            { ..item, pull_requests: urls, }
+          } else {
+            item
+          }
+        }),
+      }
     } else {
-      item
+      ws
     }
   })
-  { ..self, sessions, session_pull_requests, }
+  { ..self, workspaces, session_pull_requests, }
 }
 
 ///|

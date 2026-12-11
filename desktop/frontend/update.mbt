@@ -486,9 +486,10 @@ fn adopt_projects(
     )
   }
   // The old whole-session snapshots can outlive the workspace commit
-  // broadcast. Prune them immediately so neither the sidebar nor fallback
-  // selection can retain a conversation whose store is no longer attached.
-  let sessions = dev.sessions.filter(item => paths.contains(item.workspace))
+  // broadcast. Dropping detached workspaces prunes their cached sessions
+  // automatically, and archived/live conversations are pruned alongside so
+  // neither the sidebar nor fallback selection can retain a detached store.
+  let adopted_dev = dev.with_workspaces(paths)
   let archived = dev.archived.filter(item => paths.contains(item.workspace))
   let conversations = model.conversations.filter(conv => {
     conv.device != channel || paths.contains(conv.project())
@@ -504,8 +505,7 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev.with_workspaces(paths),
-      sessions,
+      ..adopted_dev,
       archived,
       project_catalog: Some(Ok(())),
       active_project,
@@ -544,10 +544,10 @@ fn adopt_projects(
       commands.push(reveal_active_project())
       return (@cmd.batch(commands), focused)
     }
-    if sessions.get(0) is Some(fallback) {
-      // The retained list is newest-first. Activate its first entry before
-      // starting the reload so no render can address the detached session id
-      // while the snapshot is in flight.
+    if adopted_dev.newest_session() is Some(fallback) {
+      // Activate the newest retained session across surviving workspaces
+      // before starting the reload so no render can address the detached
+      // session id while the snapshot is in flight.
       let activated = next
         .activate(channel, fallback.id, fallback.workspace)
         .with_active_project(Some(fallback.workspace))
@@ -3053,7 +3053,7 @@ fn update_msg(
                     confirm.channel,
                     confirm.key,
                     LiveRecord,
-                    dev.sessions,
+                    dev.sessions_in(confirm.key.workspace),
                   ),
                 },
               )
@@ -3431,7 +3431,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       if record is LiveRecord {
-        guard dev.sessions.any(item => key.matches(item)) else {
+        guard dev.has_session(key.workspace, key.session) else {
           return (@cmd.none, model)
         }
         // A live chat may take a worktree checkout with it. Only the host
@@ -5465,12 +5465,15 @@ fn update_device_msg(
         return (@cmd.none, model)
       }
       let merged : Array[@transcript.SessionListItem] = items.copy()
-      for current in dev.sessions {
-        if failed_workspaces.contains(current.workspace) &&
-          !merged.any(item => {
-            item.id == current.id && item.workspace == current.workspace
-          }) {
-          merged.push(current)
+      for ws in dev.workspaces {
+        if failed_workspaces.contains(ws.uri) {
+          for current in ws.sessions {
+            if !merged.any(item => {
+                item.id == current.id && item.workspace == current.workspace
+              }) {
+              merged.push(current)
+            }
+          }
         }
       }
       let (loaded_cmd, loaded_model) = apply_sessions_loaded(
@@ -5835,7 +5838,7 @@ fn update_device_msg(
       guard model.delete_pending is Some((asked_channel, asked)) &&
         asked_channel == channel &&
         asked == key &&
-        dev.sessions.iter().find_first(item => key.matches(item)) is Some(item) else {
+        dev.find_session(key.workspace, key.session) is Some(item) else {
         return (@cmd.none, model)
       }
       (
@@ -5927,16 +5930,10 @@ fn update_device_msg(
       guard next.device_state(channel) is Some(ndev) else {
         return (@cmd.none, { ..next, conversations, })
       }
-      let sessions = ndev.sessions.filter(item => {
+      let ndev = { ..ndev, archived: items, }.filter_sessions(item => {
         !archived_now(item.id, item.workspace)
       })
-      (
-        @cmd.none,
-        {
-          ..next.replace_device({ ..ndev, archived: items, sessions, }),
-          conversations,
-        },
-      )
+      (@cmd.none, { ..next.replace_device(ndev), conversations, })
     }
     ArchivedDeleted(
       key~,
@@ -5979,9 +5976,9 @@ fn update_device_msg(
       }
       if tombstoned.device_state(channel) is Some(ndev) {
         tombstoned = tombstoned.replace_device({
-          ..ndev,
-          sessions: ndev.sessions.filter(item => {
-            item.workspace != key.workspace || !sessions.contains(item.id)
+          ..ndev.map_workspace(key.workspace, ws => {
+            ..ws,
+            sessions: ws.sessions.filter(item => !sessions.contains(item.id)),
           }),
           archived: ndev.archived.filter(item => {
             item.workspace != key.workspace || !sessions.contains(item.id)
@@ -6097,7 +6094,6 @@ fn update_device_msg(
         } else {
           model
         }
-        let sessions = dev.sessions.filter(item => !key.matches(item))
         let archived = dev.archived.filter(item => !key.matches(item))
         let conversations = changed.conversations.filter(conv => {
           editing_source ||
@@ -6111,7 +6107,7 @@ fn update_device_msg(
           other => other
         }
         let next = changed
-          .replace_device({ ..dev, sessions, archived, })
+          .replace_device({ ..dev.remove_session(key), archived, })
           .with_archive_override(channel, key, ArchiveDeleted)
         return (
           commands,
@@ -6134,13 +6130,13 @@ fn update_device_msg(
           }
         }
         let archived = dev.archived.filter(item => !key.matches(item))
-        let sessions = dev.sessions.copy()
-        if restored is Some(item) &&
-          !sessions.any(current => key.matches(current)) {
-          sessions.push(item)
+        let updated_dev = match restored {
+          Some(item) if !dev.has_session(item.workspace, item.id) =>
+            { ..dev, archived, }.upsert_session(item)
+          _ => { ..dev, archived, }
         }
         let next = model
-          .replace_device({ ..dev, sessions, archived, })
+          .replace_device(updated_dev)
           .with_archive_override(channel, key, ArchiveLive)
         let next = match next.host_selection() {
           Some(selected) if selected.matches_record(
@@ -6208,7 +6204,6 @@ fn update_device_msg(
       // Invalidate the live target before either async list reply. Keeping a
       // placeholder archived entry also blocks a late session.event from
       // rematerializing it during this window.
-      let sessions = dev.sessions.filter(item => !key.matches(item))
       let conversations = model.conversations.filter(conv => {
         conv.device != channel ||
         conv.session_id != key.session ||
@@ -6217,25 +6212,26 @@ fn update_device_msg(
       })
       let archived = dev.archived.copy()
       if !archived.any(item => key.matches(item)) {
-        let mut item : @transcript.SessionListItem = {
-          id: key.session,
-          title: None,
-          workspace: key.workspace,
-          workspace_name: "",
-          updated_at_ms: None,
-          model_settings: None,
-          pull_requests: [],
-        }
-        for live in dev.sessions {
-          if key.matches(live) {
-            item = live
-          }
+        let item : @transcript.SessionListItem = match
+          dev.find_session(key.workspace, key.session) {
+          Some(live) => live
+          None =>
+            {
+              id: key.session,
+              title: None,
+              workspace: key.workspace,
+              workspace_name: "",
+              updated_at_ms: None,
+              model_settings: None,
+              pull_requests: [],
+            }
         }
         archived.push(item)
       }
       let overridden = model.with_archive_override(channel, key, ArchiveStored)
       let overridden = match overridden.device_state(channel) {
-        Some(ndev) => overridden.replace_device({ ..ndev, sessions, archived, })
+        Some(ndev) =>
+          overridden.replace_device({ ..ndev.remove_session(key), archived, })
         None => overridden
       }
       let selected_archived = model.conversation_selection() is Some(selected) &&
@@ -6354,9 +6350,7 @@ fn update_device_msg(
       // The listing is store-qualified, so ask whether THIS record is listed:
       // a same-id row from another store is a different durable record and
       // must not suppress the reload that gives this one its sidebar row.
-      let listed = dev.sessions.any(item => {
-        item.id == session && item.workspace == commit_project
-      })
+      let listed = dev.has_session(commit_project, session)
       let refresh_sessions = sequence == 1 && !listed && first_commit_unseen
       // A short foreign run can commit and finish before either the session
       // list or run resync reaches this page. Materialize hidden client state
@@ -7039,7 +7033,7 @@ fn update_device_msg(
       // When the overview is already watching this conversation, its own
       // `Listed` reply updates the sidebar too; otherwise sync any session
       // shown in the sidebar so its PR badge stays live without extra RPCs.
-      let known_in_sidebar = dev.sessions.any(item => item.id == session) ||
+      let known_in_sidebar = dev.has_session_id(session) ||
         model.find_conversation(channel, session) is Some(_)
       let sync_cmd = if !owned_by_overview && known_in_sidebar {
         sync_session_artifacts_cmd(dispatch, channel, session)
@@ -7862,19 +7856,20 @@ fn Model::with_dev(
 /// row, so a test that opens one has to list it first.
 fn Model::with_listed(self : Model, ids : Array[String]) -> Model raise {
   self.with_dev(dev => {
-    ..dev,
-    sessions: ids.map(id => {
-      (
-        {
-          id,
-          title: Some(""),
-          workspace: @interop.ChannelId::Local.test_project(),
-          workspace_name: "work",
-          updated_at_ms: None,
-          model_settings: None,
-          pull_requests: [],
-        } : @transcript.SessionListItem)
-    }),
+    dev.with_sessions(
+      ids.map(id => {
+        (
+          {
+            id,
+            title: Some(""),
+            workspace: @interop.ChannelId::Local.test_project(),
+            workspace_name: "work",
+            updated_at_ms: None,
+            model_settings: None,
+            pull_requests: [],
+          } : @transcript.SessionListItem)
+      }),
+    )
   })
 }
 
@@ -9372,9 +9367,9 @@ test "sessions loaded replaces the sidebar list" {
   ]
   let (_, once) = update(dispatch, sessions_loaded(items), test_model())
   let (_, twice) = update(dispatch, sessions_loaded(items), test_model())
-  inspect(once.dev().sessions.length(), content="1")
-  inspect(once.dev().sessions[0].id, content="desktop-a")
-  inspect(twice.dev().sessions.length(), content="1")
+  inspect(once.dev().all_sessions().length(), content="1")
+  inspect(once.dev().all_sessions()[0].id, content="desktop-a")
+  inspect(twice.dev().all_sessions().length(), content="1")
 }
 
 ///|
@@ -9532,8 +9527,9 @@ test "a commit for an unlisted store refreshes past a same-id row" {
   let other = @interop.ChannelId::Local.test_resource("/other")
   let store = @interop.ChannelId::Local.test_resource("/other/.openseek")
   let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([listed, other]),
-    sessions: [
+    dev
+    .with_workspaces([listed, other])
+    .with_sessions([
       {
         id: "desktop-shared",
         title: Some("listed copy"),
@@ -9552,7 +9548,7 @@ test "a commit for an unlisted store refreshes past a same-id row" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ])
   })
   let (_, committed) = update_dev(
     dispatch,
@@ -9599,8 +9595,9 @@ test "a commit for an unlisted store refreshes past a same-id watermark" {
   let other = @interop.ChannelId::Local.test_resource("/other")
   let store = @interop.ChannelId::Local.test_resource("/other/.openseek")
   let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([listed, other]),
-    sessions: [
+    dev
+    .with_workspaces([listed, other])
+    .with_sessions([
       {
         id: "desktop-shared",
         title: Some("listed copy"),
@@ -9610,7 +9607,7 @@ test "a commit for an unlisted store refreshes past a same-id watermark" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ])
   })
   // The listed record consumes its own first commit, so the page now holds
   // that project's conversation at watermark one.
@@ -9831,10 +9828,8 @@ fn apply_sessions_loaded(
   for fact in dev.archive_overrides {
     if fact.disposition is ArchiveLive &&
       !items.any(item => fact.key.matches(item)) {
-      for current in dev.sessions {
-        if fact.key.matches(current) {
-          items.push(current)
-        }
+      if dev.find_session(fact.key.workspace, fact.key.session) is Some(current) {
+        items.push(current)
       }
     }
   }
@@ -9871,11 +9866,35 @@ fn apply_sessions_loaded(
       }
     }
   }
-  let mut next = {
-    ..model.replace_device({ ..dev, sessions: items, active_project, }),
-    conversations,
-  }
+  let has_unregistered_workspace = items.any(item => {
+    !dev.has_workspace(item.workspace)
+  })
   let commands : Array[@cmd.Cmd] = []
+  let updated_dev = if has_unregistered_workspace {
+    // `session.list` reflects the host's live project registry. If a project
+    // was attached after this page's last workspace snapshot (for example a
+    // missed `project.changed` broadcast), refresh the workspace catalog
+    // instead of letting navigation treat the unreported workspace's sessions
+    // as absent.
+    let projects_request_generation = dev.projects_request_generation + 1
+    commands.push(
+      fetch_projects(
+        dispatch,
+        channel,
+        dev.connection_generation,
+        projects_request_generation,
+      ),
+    )
+    {
+      ..dev.with_sessions(items),
+      active_project,
+      projects_request_generation,
+      project_catalog: None,
+    }
+  } else {
+    { ..dev.with_sessions(items), active_project, }
+  }
+  let mut next = { ..model.replace_device(updated_dev), conversations, }
   // A client can miss session.changed while disconnected. A live row from
   // this connection is then the first proof that a cached read-only record
   // was restored elsewhere. Reclassify it before the archived-list reply:
@@ -9944,7 +9963,10 @@ fn apply_sessions_loaded(
       }
     }
   }
-  let pr_urls = collect_session_pull_requests(items, dev.session_pull_requests)
+  let pr_urls = collect_session_pull_requests(
+    updated_dev.all_sessions(),
+    dev.session_pull_requests,
+  )
   let (pr_cmd, next) = batch_lookup_pull_requests(
     dispatch,
     channel,
@@ -10021,10 +10043,12 @@ test "partial session listing loads healthy workspaces and retains failed ones" 
     pull_requests: [],
   }
   let base = test_model()
-  let model = base.replace_device({
-    ..base.dev(),
-    sessions: [retained, healthy_old],
-  })
+  let model = base.replace_device(
+    base
+    .dev()
+    .with_workspaces([healthy_ws, failed_ws])
+    .with_sessions([retained, healthy_old]),
+  )
   let (_, next) = update_dev(
     dispatch,
     SessionsPartiallyLoaded(
@@ -10036,11 +10060,145 @@ test "partial session listing loads healthy workspaces and retains failed ones" 
     ),
     model,
   )
-  assert_eq(next.dev().sessions.map(item => item.id), ["agent-new", "docs-1"])
+  assert_eq(next.dev().all_sessions().map(item => item.id), [
+    "agent-new", "docs-1",
+  ])
   inspect(next.notifications.length(), content="1")
   inspect(
     next.notifications[0].message.text(English),
     content="Session list unavailable: /Users/test/Documents/OpenSeek: Operation not permitted",
+  )
+}
+
+///|
+test "partial session listing prefers fresh rows for the same workspace and id" {
+  let dispatch = test_dispatch()
+  let failed_ws = @interop.ChannelId::Local.test_resource("/work/docs")
+  let healthy_ws = @interop.ChannelId::Local.test_resource("/work/app")
+  let retained_only : @transcript.SessionListItem = {
+    id: "docs-keep",
+    title: Some("Retained doc"),
+    workspace: failed_ws,
+    workspace_name: "docs",
+    updated_at_ms: Some(1000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let retained_overlap : @transcript.SessionListItem = {
+    id: "docs-overlap",
+    title: Some("Old overlap"),
+    workspace: failed_ws,
+    workspace_name: "docs",
+    updated_at_ms: Some(1100.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let fresh_overlap = {
+    ..retained_overlap,
+    title: Some("Fresh overlap"),
+    updated_at_ms: Some(2000.0),
+  }
+  let healthy_fresh : @transcript.SessionListItem = {
+    id: "app-new",
+    title: Some("Fresh app"),
+    workspace: healthy_ws,
+    workspace_name: "app",
+    updated_at_ms: Some(3000.0),
+    model_settings: None,
+    pull_requests: [],
+  }
+  let model = test_model().with_dev(dev => {
+    dev
+    .with_workspaces([failed_ws, healthy_ws])
+    .with_sessions([retained_only, retained_overlap])
+  })
+  let (_, next) = update_dev(
+    dispatch,
+    SessionsPartiallyLoaded(
+      [fresh_overlap, healthy_fresh],
+      failed_workspaces=[failed_ws],
+      message="/work/docs: read failed",
+      connection_generation=model.dev().connection_generation,
+      request_generation=model.dev().sessions_request_generation,
+    ),
+    model,
+  )
+  let failed_sessions = next.dev().sessions_in(failed_ws)
+  assert_eq(failed_sessions.map(item => item.id), ["docs-overlap", "docs-keep"])
+  assert_eq(failed_sessions[0].title, Some("Fresh overlap"))
+  assert_eq(next.dev().sessions_in(healthy_ws).map(item => item.id), ["app-new"])
+}
+
+///|
+test "workspace session inventories isolate duplicate ids and fence stale replies" {
+  let dispatch = test_dispatch()
+  let alpha = @interop.ChannelId::Local.test_resource("/work/alpha")
+  let beta = @interop.ChannelId::Local.test_resource("/work/beta")
+  let alpha_row : @transcript.SessionListItem = {
+    id: "shared",
+    title: Some("Alpha title"),
+    workspace: alpha,
+    workspace_name: "alpha",
+    updated_at_ms: Some(1000.0),
+    model_settings: Some({ model: "deepseek-v4-pro", thinking: ThinkingMax, }),
+    pull_requests: [],
+  }
+  let beta_row : @transcript.SessionListItem = {
+    id: "shared",
+    title: Some("Beta title"),
+    workspace: beta,
+    workspace_name: "beta",
+    updated_at_ms: Some(2000.0),
+    model_settings: Some({ model: "deepseek-v4-flash", thinking: ThinkingHigh, }),
+    pull_requests: [],
+  }
+  let model = test_model().with_dev(dev => {
+    ..dev.with_workspaces([alpha, beta]),
+    sessions_request_generation: 2,
+  })
+  let (_, loaded) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [alpha_row, beta_row],
+      connection_generation=0,
+      request_generation=2,
+    ),
+    model,
+  )
+  assert_eq(
+    loaded.dev().find_session(alpha, "shared").bind(item => item.title),
+    Some("Alpha title"),
+  )
+  assert_eq(
+    loaded.dev().find_session(beta, "shared").bind(item => item.title),
+    Some("Beta title"),
+  )
+  assert_true(
+    loaded.recorded_model(Local, "shared", alpha, LiveRecord)
+    is Some({ engine_model: Deepseek(V4Pro), reasoning: ThinkingMax, }),
+  )
+  assert_true(
+    loaded.recorded_model(Local, "shared", beta, LiveRecord)
+    is Some({ engine_model: Deepseek(V4Flash), reasoning: ThinkingHigh, }),
+  )
+  // A stale reply from an older request generation cannot overwrite either
+  // workspace's stored session rows.
+  let (_, stale) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [{ ..alpha_row, title: Some("Stale alpha"), }],
+      connection_generation=0,
+      request_generation=1,
+    ),
+    loaded,
+  )
+  assert_eq(
+    stale.dev().find_session(alpha, "shared").bind(item => item.title),
+    Some("Alpha title"),
+  )
+  assert_eq(
+    stale.dev().find_session(beta, "shared").bind(item => item.title),
+    Some("Beta title"),
   )
 }
 
@@ -10995,8 +11153,7 @@ test "same-id session loads are fenced by channel owner" {
 test "reselecting a synced active session reloads idle external writes" {
   let dispatch = test_dispatch()
   let model = test_model().with_dev(dev => {
-    ..dev,
-    sessions: [
+    dev.with_sessions([
       {
         id: "desktop-test",
         title: Some(""),
@@ -11006,7 +11163,7 @@ test "reselecting a synced active session reloads idle external writes" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ])
   })
   let (_, reloading) = update(
     dispatch,
@@ -11460,8 +11617,7 @@ test "session loaded swaps the active conversation onto the stored session" {
     // The stored session is opened from its sidebar row, which is what
     // names the store it is read from.
     .with_dev(dev => {
-      ..dev,
-      sessions: [
+      dev.with_sessions([
         {
           id: "desktop-stored",
           title: Some("stored"),
@@ -11471,7 +11627,7 @@ test "session loaded swaps the active conversation onto the stored session" {
           model_settings: None,
           pull_requests: [],
         },
-      ],
+      ])
     })
   let (_, loading) = update(
     dispatch,
@@ -13644,8 +13800,7 @@ fn with_listed_session(
   model_settings : @protocol.SessionModelSettings?,
 ) -> Model raise {
   model.with_dev(dev => {
-    ..dev,
-    sessions: [..dev.sessions, { ..archived_item(session), model_settings, }],
+    dev.upsert_session({ ..archived_item(session), model_settings, })
   })
 }
 
@@ -15989,11 +16144,10 @@ test "deleting a live chat asks the host first and confirms what it reported" {
     workspace: @interop.ChannelId::Local.test_project(),
   }
   let model = test_model().with_dev(dev => {
-    ..dev,
-    sessions: [
+    ..dev.with_sessions([
       placed_archived_item("desktop-parent"),
       placed_archived_item("desktop-parent-sr-1"),
-    ],
+    ]),
     archived: [placed_archived_item("desktop-archived-only")],
   })
   // The click stages nothing by itself: the dialog waits for the host's
@@ -16040,7 +16194,7 @@ test "deleting a live chat asks the host first and confirms what it reported" {
   // archived list is not this request's to refresh.
   let (_, confirmed) = update(dispatch, ConfirmDeleteSession, staged)
   assert_true(confirmed.delete_confirm is Closed(_))
-  assert_eq(confirmed.dev().sessions.length(), 2)
+  assert_eq(confirmed.dev().all_sessions().length(), 2)
   assert_eq(confirmed.dev().archived_request_generation, 0)
   // A checkout that turned dirty after the check comes back from the delete
   // itself, and the same dialog asks again with the changed paths. The
@@ -16142,7 +16296,7 @@ test "a deleted live chat leaves the screen for a fresh one" {
   let dispatch = test_dispatch()
   let item = placed_archived_item("desktop-test")
   let child = placed_archived_item("desktop-test-sr-1")
-  let model = test_model().with_dev(dev => { ..dev, sessions: [item, child], })
+  let model = test_model().with_dev(dev => dev.with_sessions([item, child]))
   assert_eq(model.active_session, "desktop-test")
   let (_, deleted) = update_dev(
     dispatch,
@@ -16157,7 +16311,7 @@ test "a deleted live chat leaves the screen for a fresh one" {
   assert_true(
     deleted.find_conversation(@interop.ChannelId::Local, "desktop-test") is None,
   )
-  assert_true(deleted.dev().sessions == [child])
+  assert_true(deleted.dev().all_sessions() == [child])
   // A stale whole-list reply cannot bring the row back.
   assert_true(
     deleted.archive_override(@interop.ChannelId::Local, {
@@ -16198,8 +16352,9 @@ test "archived deletion keeps same-id rows in other stores" {
       task: "project draft",
     })
     .with_dev(dev => {
-      ..dev,
-      sessions: [unplaced],
+      ..dev
+      .with_workspaces([@interop.ChannelId::Local.test_project(), project])
+      .with_sessions([unplaced]),
       archived: [unplaced, project_parent, project_child],
     }),
     active_session: "shared",
@@ -16247,10 +16402,9 @@ test "delete response tombstones a family before stale list replies" {
   let other = archived_item("desktop-other")
   let model = {
     ..test_model().with_dev(dev => {
-      ..dev,
+      ..dev.with_sessions([parent, child]),
       archived_request_generation: 1,
       archived: [parent, child, other],
-      sessions: [parent, child],
     }),
     conversations: [
       {
@@ -16289,8 +16443,8 @@ test "delete response tombstones a family before stale list replies" {
   inspect(deleted.active().task, content="")
   assert_eq(deleted.dev().archived.length(), 1)
   assert_eq(deleted.dev().archived[0].id, "desktop-other")
-  assert_false(deleted.dev().sessions.contains(parent))
-  assert_false(deleted.dev().sessions.contains(child))
+  assert_false(deleted.dev().all_sessions().contains(parent))
+  assert_false(deleted.dev().all_sessions().contains(child))
   assert_true(
     deleted.find_conversation(@interop.ChannelId::Local, "desktop-parent")
     is None,
@@ -16308,8 +16462,8 @@ test "delete response tombstones a family before stale list replies" {
     ),
     deleted,
   )
-  assert_false(stale_live.dev().sessions.contains(parent))
-  assert_false(stale_live.dev().sessions.contains(child))
+  assert_false(stale_live.dev().all_sessions().contains(parent))
+  assert_false(stale_live.dev().all_sessions().contains(child))
 }
 
 ///|
@@ -16460,8 +16614,9 @@ test "deleted broadcast is immediate and idempotent" {
       task: "carry this draft",
     })
     .with_dev(dev => {
-      ..dev,
-      sessions: [item, same_id_project],
+      ..dev
+      .with_workspaces([@interop.ChannelId::Local.test_project(), project])
+      .with_sessions([item, same_id_project]),
       archived: [item, same_id_project],
     }),
     active_session: "desktop-gone",
@@ -16483,12 +16638,12 @@ test "deleted broadcast is immediate and idempotent" {
   assert_true(
     deleted.find_conversation(@interop.ChannelId::Local, "desktop-gone") is None,
   )
-  assert_false(deleted.dev().sessions.contains(item))
+  assert_false(deleted.dev().all_sessions().contains(item))
   assert_false(deleted.dev().archived.contains(item))
-  assert_true(deleted.dev().sessions.contains(same_id_project))
+  assert_true(deleted.dev().all_sessions().contains(same_id_project))
   assert_true(deleted.dev().archived.contains(same_id_project))
   let (_, deleted_twice) = update_dev(dispatch, deleted_msg, deleted)
-  assert_false(deleted_twice.dev().sessions.contains(item))
+  assert_false(deleted_twice.dev().all_sessions().contains(item))
   assert_false(deleted_twice.dev().archived.contains(item))
 }
 
@@ -16515,7 +16670,12 @@ test "deleted broadcast rotates the active conversation's exact store" {
       record: ArchivedRecord,
       task: "project draft",
     })
-    .with_dev(dev => { ..dev, sessions: [unplaced], archived: [project_item], }),
+    .with_dev(dev => {
+      ..dev
+      .with_workspaces([@interop.ChannelId::Local.test_project(), project])
+      .with_sessions([unplaced]),
+      archived: [project_item],
+    }),
     active_session: "shared",
   }
   let (_, deleted) = update_dev(
@@ -16529,7 +16689,7 @@ test "deleted broadcast rotates the active conversation's exact store" {
   )
   inspect(deleted.active_session, content="desktop-fresh")
   inspect(deleted.active().task, content="")
-  assert_true(deleted.dev().sessions == [unplaced])
+  assert_true(deleted.dev().all_sessions() == [unplaced])
   assert_true(deleted.dev().archived.is_empty())
 }
 
@@ -16558,7 +16718,11 @@ test "archive facts rotate the open conversation's exact store" {
       checkout_location: Project(root=project),
       task: "project draft",
     })
-    .with_dev(dev => { ..dev, sessions: [unplaced, project_item], }),
+    .with_dev(dev => {
+      dev
+      .with_workspaces([@interop.ChannelId::Local.test_project(), project])
+      .with_sessions([unplaced, project_item])
+    }),
     active_session: "shared",
   }
   let (_, notified) = update_dev(
@@ -16575,14 +16739,14 @@ test "archive facts rotate the open conversation's exact store" {
   assert_true(
     notified.find_conversation(@interop.ChannelId::Local, "shared") is None,
   )
-  assert_true(notified.dev().sessions == [unplaced])
+  assert_true(notified.dev().all_sessions() == [unplaced])
   let (_, listed) = update(dispatch, archived_loaded([project_item]), model)
   inspect(listed.active_session, content="desktop-archive-replacement")
   inspect(listed.active().task, content="")
   assert_true(
     listed.find_conversation(@interop.ChannelId::Local, "shared") is None,
   )
-  assert_true(listed.dev().sessions == [unplaced])
+  assert_true(listed.dev().all_sessions() == [unplaced])
 }
 
 ///|
@@ -16600,18 +16764,18 @@ test "archive broadcast invalidates the active send target before list replies" 
       mentions: [mention],
     })
     .with_dev(dev => {
-      ..dev
+      dev
       .with_workspaces([workspace])
       .with_workspace_settings(workspace, true, generation=1)
-      .with_worktrees(workspace, [], generation=1),
-      sessions: [
+      .with_worktrees(workspace, [], generation=1)
+      .with_sessions([
         {
           ..placed_archived_item("desktop-test"),
           workspace,
           workspace_name: "archived",
           updated_at_ms: None,
         },
-      ],
+      ])
     })
   let (_, invalidated) = update_dev(
     dispatch,
@@ -16634,9 +16798,7 @@ test "archive broadcast invalidates the active send target before list replies" 
   inspect(invalidated.active().task, content="")
   assert_true(invalidated.active().mentions.is_empty())
   assert_true(invalidated.dev().archived.any(item => item.id == "desktop-test"))
-  assert_false(
-    invalidated.dev().sessions.any(item => item.id == "desktop-test"),
-  )
+  assert_false(invalidated.dev().has_session_id("desktop-test"))
   // Even before either sidebar refresh returns, the next submit belongs to
   // the replacement conversation; no live state can target the archived id.
   let drafted = invalidated.replace_conversation({
@@ -16657,10 +16819,7 @@ test "an archive response arriving before its notification discards the draft on
   let dispatch = test_dispatch()
   let model = test_model()
     .replace_conversation({ ..test_conversation(), task: "keep this draft", })
-    .with_dev(dev => {
-      ..dev,
-      sessions: [placed_archived_item("desktop-test")],
-    })
+    .with_dev(dev => dev.with_sessions([placed_archived_item("desktop-test")]))
   let (_, responded) = update(
     dispatch,
     archived_loaded([placed_archived_item("desktop-test")]),
@@ -16710,10 +16869,7 @@ test "archiving a pending start discards its composer without ownership" {
       task: "typed afterward",
       mentions: [newer_mention],
     })
-    .with_dev(dev => {
-      ..dev,
-      sessions: [placed_archived_item("desktop-test")],
-    })
+    .with_dev(dev => dev.with_sessions([placed_archived_item("desktop-test")]))
   let (_, next) = update_dev(
     dispatch,
     SessionsChanged(
@@ -16737,7 +16893,7 @@ test "archiving a pending start discards its composer without ownership" {
 test "an archive notification wins over a stale live-list reply" {
   let dispatch = test_dispatch()
   let item = placed_archived_item("desktop-test")
-  let model = test_model().with_dev(dev => { ..dev, sessions: [item], })
+  let model = test_model().with_dev(dev => dev.with_sessions([item]))
   let (_, invalidated) = update_dev(
     dispatch,
     SessionsChanged(
@@ -16755,7 +16911,7 @@ test "an archive notification wins over a stale live-list reply" {
     sessions_loaded([item], request_generation=1),
     invalidated,
   )
-  assert_false(stale.dev().sessions.any(current => current.id == item.id))
+  assert_false(stale.dev().has_session_id(item.id))
   assert_true(stale.dev().archived.any(current => current.id == item.id))
   inspect(stale.active_session, content="desktop-safe")
 }
@@ -16846,7 +17002,7 @@ test "an unarchive notification wins over a stale archived-list reply" {
     restored,
   )
   assert_false(stale.dev().archived.any(current => current.id == item.id))
-  assert_true(stale.dev().sessions.any(current => current.id == item.id))
+  assert_true(stale.dev().has_session_id(item.id))
 }
 
 ///|
@@ -16976,7 +17132,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
     ),
     stale_archived,
   )
-  assert_true(reconciled.dev().sessions.any(current => current.id == item.id))
+  assert_true(reconciled.dev().has_session_id(item.id))
   inspect(reconciled.dev().archived.length(), content="0")
   let (_, stale) = update_dev(
     dispatch,
@@ -17018,8 +17174,8 @@ test "an older same-connection live list cannot replace a newer reply" {
     SessionsLoaded([old], connection_generation=0, request_generation=1),
     newest,
   )
-  inspect(stale.dev().sessions.length(), content="1")
-  assert_true(stale.dev().sessions[0].title is Some("current title"))
+  inspect(stale.dev().all_sessions().length(), content="1")
+  assert_true(stale.dev().all_sessions()[0].title is Some("current title"))
 }
 
 ///|
