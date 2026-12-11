@@ -142,16 +142,4 @@ class ConsoleBridgeParserTest {
         val cleared = ConsoleBridgeParser.parse("""{"event":"panel","mode":null,"data":null}""") as ConsoleBridgeEvent.Panel
         assertNull(cleared.panel)
     }
-
-    @Test fun rejectsMalformedOrOutOfRangeCanvasRgb() {
-        val nullChannels = ConsoleBridgeParser.parse(
-            """{"event":"update","theme":"light","canvas":[null,null,null],"commands":[],"menu":null,"data":null}"""
-        ) as ConsoleBridgeEvent.Update
-        assertNull(nullChannels.canvasRgb)
-
-        val outOfRange = ConsoleBridgeParser.parse(
-            """{"event":"update","theme":"light","canvas":[256,0,-1],"commands":[],"menu":null,"data":null}"""
-        ) as ConsoleBridgeEvent.Update
-        assertNull(outOfRange.canvasRgb)
-    }
 }

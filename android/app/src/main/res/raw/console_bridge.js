@@ -24,21 +24,8 @@
 
     function colorChannels(cssColor) {
         if (!cssColor) return null;
-        const rgb = cssColor.match(
-            /^rgba?\(\s*(\d+)(?:,\s*|\s+)(\d+)(?:,\s*|\s+)(\d+)(?:\s*(?:,|\/)\s*([\d.]+))?\s*\)$/
-        );
-        if (rgb) {
-            if (rgb[4] !== undefined && Number(rgb[4]) < 1) return null;
-            return rgb.slice(1, 4).map(n => Math.min(255, Math.max(0, Number(n))));
-        }
-        const srgb = cssColor.match(
-            /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/
-        );
-        if (srgb) {
-            if (srgb[4] !== undefined && Number(srgb[4]) < 1) return null;
-            return srgb.slice(1, 4).map(n => Math.min(255, Math.max(0, Math.round(Number(n) * 255))));
-        }
-        return null;
+        const rgb = cssColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+        return rgb ? rgb.slice(1, 4).map(Number) : null;
     }
 
     function installOutgoingPreview() {
@@ -825,7 +812,6 @@
         window.addEventListener('resize', scheduleUpdate);
         window.visualViewport?.addEventListener('resize', scheduleUpdate);
         window.visualViewport?.addEventListener('scroll', scheduleUpdate);
-        window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', scheduleUpdate);
         for (const event of ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
             document.addEventListener(event, scheduleUpdate, true);
         }

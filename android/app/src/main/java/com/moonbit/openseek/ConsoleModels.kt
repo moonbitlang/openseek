@@ -260,10 +260,7 @@ internal object ConsoleBridgeParser {
 
     private fun parseRgb(array: JSONArray): List<Int>? {
         if (array.length() < 3) return null
-        val r = (array.opt(0) as? Number)?.toInt()?.takeIf { it in 0..255 } ?: return null
-        val g = (array.opt(1) as? Number)?.toInt()?.takeIf { it in 0..255 } ?: return null
-        val b = (array.opt(2) as? Number)?.toInt()?.takeIf { it in 0..255 } ?: return null
-        return listOf(r, g, b)
+        return listOf(array.optInt(0), array.optInt(1), array.optInt(2))
     }
 
     private fun parseChat(obj: JSONObject): CatalogChat = CatalogChat(
