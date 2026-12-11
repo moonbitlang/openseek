@@ -5202,24 +5202,19 @@ fn Conversation::adopt_snapshot(
   goal~ : @transcript.GoalStanding?,
   goal_markers~ : Array[(Int32, @transcript.GoalMarker)],
 ) -> (Conversation, Bool) {
-  let (generation, pending) = match self.sync {
-    Reloading(generation~, buffered~, ..) => (generation, buffered.copy())
+  let (generation, pending, reload_after_current) = match self.sync {
+    Reloading(generation~, buffered~, reload_after_current~, ..) =>
+      (generation, buffered.copy(), reload_after_current)
     _ => return (self, false)
   }
   // Sequence order, whatever the arrival order was.
   pending.sort_by((a, b) => a.sequence - b.sequence)
-  let reconciled = {
+  let mut conv : Conversation = {
     ..self,
     controls: self.controls.restore_goal(goal, goal_markers),
-    // A closed run may fail before recording a user turn. Its final read
-    // also retires a preview that could never gain a durable counterpart.
     prompt_preview: self.prompt_preview.filter(prompt => {
-      !user_submissions.contains(prompt.submission_id) &&
-      (self.pending_prompt is Some(_) || self.is_running())
+      !user_submissions.contains(prompt.submission_id)
     }),
-  }
-  let mut conv : Conversation = {
-    ..reconciled,
     messages: items,
     watermark,
     sync: Synced,
@@ -5240,10 +5235,16 @@ fn Conversation::adopt_snapshot(
       leftover.push(commit)
     }
   }
-  if leftover.is_empty() {
-    (conv, false)
-  } else {
+  if !leftover.is_empty() {
     ({ ..conv, sync: ReloadFailed(generation~, buffered=leftover), }, true)
+  } else if !reload_after_current &&
+    conv.pending_prompt is None &&
+    !conv.is_running() {
+    // A closed run can end without recording its prompt. Only the final
+    // snapshot can establish that absence once all buffered commits apply.
+    ({ ..conv, prompt_preview: None, }, false)
+  } else {
+    (conv, false)
   }
 }
 

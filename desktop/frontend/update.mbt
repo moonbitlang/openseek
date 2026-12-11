@@ -9134,9 +9134,14 @@ test "finished run reloads the named durable session for an old host" {
 ///|
 test "Finished queues one follow-up behind an older in-flight snapshot" {
   let dispatch = test_dispatch()
+  let (accepted, _) = with_pending_prompt(
+    running_conversation(),
+    "sent",
+    "question",
+  ).settle_pending_prompt("sent", admitted=true)
   let model = {
     ..running_model().replace_conversation({
-      ..running_conversation(),
+      ..accepted,
       sync: test_reloading([]),
     }),
     transcript_request_generation: 1,
@@ -9172,6 +9177,25 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     is Reloading(generation=2, reload_after_current=false, ..) else {
     fail("the older snapshot did not hand off to one fresh generation")
   }
+  assert_true(
+    followed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+  )
+  let (_, final_read) = update_dev(
+    dispatch,
+    SessionRefreshed(
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      session="desktop-test",
+      items=[],
+      watermark=0,
+      generation=2,
+    ),
+    followed,
+  )
+  assert_true(final_read.active().sync is Synced)
+  assert_true(final_read.active().prompt_preview is None)
 }
 
 ///|
@@ -19112,15 +19136,19 @@ test "a snapshot already containing the buffered commits drops them" {
 ///|
 test "a snapshot with a still-gapped buffer keeps reloading" {
   let dispatch = test_dispatch()
+  let (accepted, _) = with_pending_prompt(test_conversation(), "sent", "far").settle_pending_prompt(
+    "sent",
+    admitted=true,
+  )
   let model = test_model().replace_conversation({
-    ..test_conversation(),
+    ..accepted,
     sync: test_reloading([
       {
         sequence: 9,
         ts: None,
         item: @protocol.User({
           content: Content([Text("far")]),
-          submission_id: None,
+          submission_id: Some("sent"),
         }),
       },
     ]),
@@ -19146,11 +19174,36 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     model,
   )
   inspect(next.active().watermark, content="2")
-  guard next.active().sync is Reloading(buffered~, ..) else {
+  guard next.active().sync is Reloading(generation~, buffered~, ..) else {
     fail("expected another reload for the remaining gap")
   }
   inspect(buffered.length(), content="1")
   inspect(buffered[0].sequence, content="9")
+  let (_, failed) = update_dev(
+    dispatch,
+    SessionRefreshFailed(session="desktop-test", generation~),
+    next,
+  )
+  assert_true(
+    failed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+  )
+  let (_, filled) = update_dev(
+    dispatch,
+    SessionRefreshed(
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      session="desktop-test",
+      items=[],
+      watermark=8,
+      generation~,
+    ),
+    failed,
+  )
+  assert_true(filled.active().sync is Synced)
+  assert_true(filled.active().prompt_preview is None)
+  assert_eq(filled.active().messages.map(item => item.text()), [Some("far")])
 }
 
 ///|
