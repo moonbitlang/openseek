@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var catalog by mutableStateOf<ConsoleCatalog?>(null)
     // Null until this document publishes V1. Older frontend bundles supply recent chats in the catalog.
     private var cloudHistory by mutableStateOf<List<RecentChat>?>(null)
+    private val accountHistory = MobileAccountHistory()
     private var menuPlacement by mutableStateOf<MenuPlacement?>(null)
     private var headerCommands by mutableStateOf<List<String>>(emptyList())
     private var themeOverride by mutableStateOf("")
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = true
             // Identify the app and native navigation shell before any page runs.
-            userAgentString += " SeekMoonAndroid/${BuildConfig.VERSION_NAME} SeekMoonNativeNav/1"
+            userAgentString += " SeekMoonAndroid/${BuildConfig.VERSION_NAME} SeekMoonNativeNav/1 SeekMoonMobileShell/2"
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
@@ -217,7 +218,10 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
+                bridge.shell.replaceDocument()
+                accountHistory.identify(null)
                 cloudHistory = null
+                catalog = null
                 bridge.clearPendingRefreshes()
                 workspacesRefreshing = false
                 resetTransientOverlays()
@@ -551,6 +555,40 @@ class MainActivity : ComponentActivity() {
                 activePanel = event.panel
             }
             is ConsoleBridgeEvent.RefreshDone -> Unit
+            is ConsoleBridgeEvent.ShellConnected -> {
+                if ("cloudHistory" in event.domains) cloudHistory = emptyList()
+            }
+            is ConsoleBridgeEvent.ShellState -> when (event.domain) {
+                "page" -> showShellPage(MobileShellPage.decode(event.data))
+                "account" -> {
+                    accountHistory.identify((event.data?.opt("id") as? String)?.takeIf { it.isNotEmpty() })
+                    if (bridge.shell.owns("cloudHistory")) cloudHistory = accountHistory.chats
+                }
+                "cloudHistory" -> {
+                    accountHistory.present(AccountHistory.decode(event.data))
+                    cloudHistory = accountHistory.chats
+                }
+            }
+            is ConsoleBridgeEvent.ShellEvent -> Unit
+        }
+    }
+
+    private fun showShellPage(page: MobileShellPage?) {
+        welcomeVisible = page?.state == "signIn"
+        when (page?.state) {
+            "loading" -> handleBridgeEvent(ConsoleBridgeEvent.Loading(page.href, page.inline))
+            "ready", "chat", "unavailable" -> handleBridgeEvent(
+                ConsoleBridgeEvent.Ready(page.href, page.state == "chat", page.reason),
+            )
+            "signIn" -> handleBridgeEvent(ConsoleBridgeEvent.Login(true))
+            else -> {
+                // The shared crash page provides Reload. Withdraw native controls
+                // so the user can reach it, also when the page state cannot be decoded.
+                resetTransientOverlays()
+                catalog = null
+                cloudHistory = emptyList()
+                finishLoading()
+            }
         }
     }
 
@@ -567,6 +605,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openRecentChat(id: RecentChatId) {
+        if (bridge.shell.owns("cloudHistory") && accountHistory.chats.none { it.id == id }) return
         hideKeyboard()
         bridge.openRecentChat(id) { handled -> finishNavigation(handled, close = true) }
     }

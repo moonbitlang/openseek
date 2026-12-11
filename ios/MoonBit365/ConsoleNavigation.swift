@@ -15,6 +15,7 @@ import WebKit
 
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
+    private let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory"])
     private var menuButton: UIButton?
     private var chatHeader: ChatHeaderMenu?
     private var menuBounds: CGRect?
@@ -36,7 +37,15 @@ import WebKit
     private weak var edgeDrawer: SidebarDrawer?
     private lazy var edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panFromEdge(_:)))
     private var model: NavigationModel?
+    private var catalogID: UUID?
     private var cloudChats: [ConsoleCloudChat] = []
+    private var accountID: String?
+    private struct History: Decodable {
+        let account: String?
+        let chats: [ConsoleCloudChat]
+    }
+    private var pendingHistory: History?
+    private var pendingCatalog: ConsoleCatalog?
     private var workspaces = ConsoleWorkspaces.waiting
     private var acting = false
     private var documentCrashed = false
@@ -71,6 +80,7 @@ import WebKit
                   "hostedGlass": hostedGlass != nil]) else { return }
         let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
         let scripts = web.configuration.userContentController
+        shell.install(in: scripts, handler: self)
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
         scripts.add(self, contentWorld: .page, name: "consolePageV1")
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
@@ -97,28 +107,22 @@ import WebKit
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard !documentCrashed, message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page) else { return }
+        if message.name == ConsoleMobileShell.channel, let web {
+            shell.receive(message.body, in: web, didNegotiate: { [weak self] in
+                guard let self else { return }
+                if shell.capabilities.contains("account") {
+                    let catalog = model?.catalog
+                    setCatalog(nil)
+                    receiveCatalog(catalog)
+                }
+                if shell.capabilities.contains("cloudHistory") { setCloudChats([]) }
+            }, deliver: { [weak self] type, domain, payload in
+                self?.receive(type, domain: domain, payload: payload)
+            })
+            return
+        }
         if message.name == "consolePageV1" {
-            guard let body = message.body as? [String: Any], let raw = body["state"] as? String,
-                  let state = PageState(rawValue: raw), let href = body["href"] as? String,
-                  let rendered = URL(string: href), Console.isPage(rendered),
-                  rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
-            switch state {
-            case .crashed:
-                documentCrashed = true
-                reset()
-                parent?.consoleDidRender()
-            case .loading:
-                guard let inline = body["inline"] as? Bool else { return }
-                if welcome != nil { showWelcome(false) }
-                parent?.showLoading(for: page, inline: inline)
-            case .ready, .chat, .signIn, .unavailable:
-                let reason = body["reason"] as? String
-                guard state != .unavailable || reason != nil else { return }
-                if state == .signIn { parent?.retireAccountIfSignedOut() }
-                if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
-                updateTransparency()
-                parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? reason : nil, chat: state == .chat)
-            }
+            if !shell.capabilities.contains("page") { receivePage(message.body, at: page) }
             return
         }
         if message.name == "consoleTranscriptV1" {
@@ -131,11 +135,10 @@ import WebKit
             return
         }
         if message.name == "consoleCloudHistoryV1" {
-            guard let rows = message.body as? [[String: Any]],
+            guard !shell.capabilities.contains("cloudHistory"), let rows = message.body as? [[String: Any]],
                   let json = try? JSONSerialization.data(withJSONObject: rows),
                   let chats = try? JSONDecoder().decode([ConsoleCloudChat].self, from: json) else { return }
-            cloudChats = chats
-            if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
+            setCloudChats(chats)
             return
         }
         if message.name == "consoleChatHeaderV1" {
@@ -211,11 +214,11 @@ import WebKit
         if message.name == "consoleSidebarV1" {
             switch event {
             case "state":
-                if body["data"] is NSNull { setCatalog(nil) }
+                if body["data"] is NSNull { receiveCatalog(nil) }
                 else if let data = body["data"] as? [String: Any],
                         let json = try? JSONSerialization.data(withJSONObject: data),
                         let catalog = try? JSONDecoder().decode(ConsoleCatalog.self, from: json) {
-                    setCatalog(catalog)
+                    receiveCatalog(catalog)
                 }
             case "open":
                 if let model, body["account"] as? String == model.catalog.account { openNavigation() }
@@ -288,6 +291,90 @@ import WebKit
         }
         layoutControls()
         if !acting && !edge.isEnabled && menuBounds == nil { drawer?.settle(open: false) }
+    }
+
+    private func receive(_ type: String, domain: String, payload: Any?) {
+        guard type == "state", let page = web?.url else { return }
+        switch domain {
+        case "page": receivePage(payload, at: page)
+        case "account":
+            let id = (payload as? [String: Any])?["id"] as? String
+            setAccount(id.flatMap { $0.isEmpty ? nil : $0 })
+        case "cloudHistory":
+            guard let body = payload as? [String: Any], body["account"] != nil,
+                  let history = Self.decode(History.self, body),
+                  history.chats.allSatisfy({ $0.id.account == history.account }),
+                  Set(history.chats.map(\.id)).count == history.chats.count else {
+                pendingHistory = nil
+                setCloudChats([])
+                return
+            }
+            if !shell.capabilities.contains("account") || history.account == accountID { setCloudChats(history.chats) }
+            else { pendingHistory = history }
+        default: break
+        }
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ payload: Any?) -> T? {
+        guard let payload, JSONSerialization.isValidJSONObject(payload),
+              let json = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        return try? JSONDecoder().decode(type, from: json)
+    }
+
+    private func receivePage(_ payload: Any?, at page: URL) {
+        let body = payload as? [String: Any]
+        guard let raw = body?["state"] as? String, let state = PageState(rawValue: raw),
+              let href = body?["href"] as? String, let rendered = URL(string: href), Console.isPage(rendered),
+              state != .loading || body?["inline"] is Bool,
+              state != .unavailable || body?["reason"] is String else {
+            if shell.capabilities.contains("page") {
+                showWelcome(false)
+                parent?.showLoading(for: page)
+            }
+            return
+        }
+        guard rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
+        switch state {
+        case .crashed:
+            documentCrashed = true
+            reset()
+            parent?.consoleDidRender()
+        case .loading:
+            if welcome != nil { showWelcome(false) }
+            parent?.showLoading(for: page, inline: body?["inline"] as? Bool == true)
+        case .ready, .chat, .signIn, .unavailable:
+            if state == .signIn { parent?.retireAccountIfSignedOut() }
+            if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
+            updateTransparency()
+            parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? body?["reason"] as? String : nil,
+                                         chat: state == .chat)
+        }
+    }
+
+    private func setAccount(_ id: String?) {
+        guard accountID != id else { return }
+        shell.cancelRequests(in: ["cloudHistory", "sidebar", "workspaces"])
+        accountID = id
+        if shell.capabilities.contains("cloudHistory") {
+            setCloudChats(pendingHistory?.account == id ? pendingHistory?.chats ?? [] : [])
+            pendingHistory = nil
+        }
+        let catalog = pendingCatalog?.account == id ? pendingCatalog : nil
+        pendingCatalog = nil
+        setCatalog(catalog)
+    }
+
+    private func receiveCatalog(_ catalog: ConsoleCatalog?) {
+        if let catalog, shell.capabilities.contains("account"), accountID != catalog.account { pendingCatalog = catalog }
+        else {
+            pendingCatalog = nil
+            setCatalog(catalog)
+        }
+    }
+
+    private func setCloudChats(_ chats: [ConsoleCloudChat]) {
+        cloudChats = chats
+        if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
     }
 
     func layoutControls() {
@@ -436,6 +523,10 @@ import WebKit
     }
 
     func reset() {
+        shell.reset()
+        accountID = nil
+        pendingHistory = nil
+        pendingCatalog = nil
         cloudChats = []
         settingsSurface = nil
         settingsNavigation = nil
@@ -498,15 +589,22 @@ import WebKit
         if model?.catalog.account != catalog?.account {
             drawer?.settle(open: false, animated: false)
             model = nil
+            catalogID = nil
         }
         if let catalog {
             if let model { model.catalog = catalog }
             else {
+                let id = UUID()
+                catalogID = id
                 model = NavigationModel(catalog, cloudChats: cloudChats.filter { $0.id.account == catalog.account },
                     workspaces: workspaces.account == catalog.account ? workspaces : .waiting,
-                    workspaceAction: { [weak self] in self?.perform(.workspace($0)) },
-                    openCloudChat: { [weak self] in self?.perform(.cloudChat($0)) }) { [weak web] account in
-                        _ = try? await web?.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
+                    workspaceAction: { [weak self] action in
+                        if self?.catalogID == id { self?.perform(.workspace(action)) }
+                    }, openCloudChat: { [weak self] chat in
+                        if self?.catalogID == id { self?.perform(.cloudChat(chat)) }
+                    }) { [weak self] account in
+                        guard let self, catalogID == id, let web else { return }
+                        _ = try? await web.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
                             arguments: ["account": account], in: nil, contentWorld: .page)
                     }
             }
@@ -553,8 +651,9 @@ import WebKit
         guard let parent, let web, let model, parent.presentedViewController == nil,
               drawer == nil, welcome == nil else { return nil }
         parent.view.endEditing(true)
-        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self, account = model.catalog.account] action in
-            self?.perform(.sidebar(account, action))
+        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self, weak model] action in
+            guard let self, let model, self.model === model else { return }
+            self.perform(.sidebar(model.catalog.account, action))
         }) { [weak self] in
             guard let self, let drawer else { return }
             drawer.willMove(toParent: nil)
@@ -585,14 +684,16 @@ import WebKit
     }
 
     private func perform(_ action: DrawerAction) {
-        guard !acting, let web, Console.isPage(web.url) else { return }
-        acting = true
+        guard !acting, let web, Console.isPage(web.url), let model else { return }
         let source = drawer
         let command: String
+        var domain: String?
         var arguments: [String: Any]
         let closesDrawer: Bool
         switch action {
         case let .cloudChat(id):
+            guard model.catalog.account == id.account, cloudChats.contains(where: { $0.id == id }) else { return }
+            if shell.capabilities.contains("cloudHistory") { domain = "cloudHistory" }
             command = "window.consoleCloudHistoryV1?.open(account, session)"
             arguments = ["account": id.account, "session": id.session]
             closesDrawer = source != nil
@@ -620,21 +721,24 @@ import WebKit
             arguments = ["account": account, "shortcut": shortcut.id]
             closesDrawer = source != nil && shortcut != .retry
         }
-        arguments["closesDrawer"] = closesDrawer
+        acting = true
         if closesDrawer { source?.holdConversation() }
         Task {
             defer { acting = false }
-            let result = try? await web.callAsyncJavaScript(
-                """
-                const handled = \(command) ?? false;
-                if (handled && closesDrawer) {
-                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                }
-                return handled;
-                """,
-                arguments: arguments, in: nil, contentWorld: .page)
+            guard self.model === model else { return }
+            let handled: Bool
+            if let domain {
+                handled = await shell.dispatch("open", in: domain, data: arguments, web: web)
+            } else {
+                handled = (try? await web.callAsyncJavaScript("return \(command) ?? false",
+                    arguments: arguments, in: nil, contentWorld: .page)) as? Bool == true
+            }
+            if handled && closesDrawer {
+                _ = try? await web.callAsyncJavaScript("await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+                    arguments: [:], in: nil, contentWorld: .page)
+            }
             guard source === drawer else { return }
-            if result as? Bool == true {
+            if handled {
                 if closesDrawer { source?.settle(open: false) }
             } else if let drawer, drawer.presentedViewController == nil {
                 drawer.releaseConversation()

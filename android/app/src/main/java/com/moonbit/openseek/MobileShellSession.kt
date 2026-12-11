@@ -1,0 +1,186 @@
+package com.moonbit.openseek
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal data class MobileShellPage(val href: String, val state: String, val inline: Boolean, val reason: String?) {
+    companion object {
+        fun decode(data: JSONObject?): MobileShellPage? = runCatching {
+            val obj = requireNotNull(data)
+            val href = obj.get("href") as String
+            require(ConsoleOrigin.contains(href))
+            val state = obj.get("state") as String
+            require(state in setOf("loading", "ready", "chat", "signIn", "unavailable", "crashed"))
+            val inline = state == "loading" && obj.get("inline") as Boolean
+            val reason = if (state == "unavailable") obj.get("reason") as String else null
+            MobileShellPage(href, state, inline, reason)
+        }.getOrNull()
+    }
+}
+
+internal data class AccountHistory(val account: String?, val chats: List<RecentChat>) {
+    companion object {
+        fun decode(data: JSONObject?): AccountHistory? = runCatching {
+            val obj = requireNotNull(data)
+            val account = when (val value = obj.get("account")) {
+                JSONObject.NULL -> null
+                else -> (value as String).also { require(it.isNotEmpty()) }
+            }
+            val rows = ConsoleBridgeParser.cloudChats(obj.getJSONArray("chats"))
+            require(rows.all { (it.id as RecentChatId.Cloud).account == account })
+            require(rows.map { it.id }.distinct().size == rows.size)
+            AccountHistory(account, rows)
+        }.getOrNull()
+    }
+}
+
+/** Account and history are independent snapshots. The drawer only sees matching rows. */
+internal class MobileAccountHistory {
+    var account: String? = null
+        private set
+    var chats: List<RecentChat> = emptyList()
+        private set
+    private var waiting: AccountHistory? = null
+
+    fun identify(id: String?) {
+        if (id != account || id == null) {
+            chats = waiting?.takeIf { id != null && it.account == id }?.chats.orEmpty()
+            waiting = null
+        }
+        account = id
+    }
+
+    fun present(snapshot: AccountHistory?) {
+        when {
+            snapshot?.account == null -> {
+                chats = emptyList()
+                waiting = null
+            }
+            snapshot.account == account -> chats = snapshot.chats
+            else -> waiting = snapshot
+        }
+    }
+}
+
+/** All callbacks run on the WebView UI thread. A hello is checked against the
+ * current JS world, including on same-URL reloads. Initial state can arrive
+ * while Android is awaiting that check. */
+internal class MobileShellSession(
+    private val verifyDocument: (String, (Boolean) -> Unit) -> Unit,
+    private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
+    private val update: (ConsoleBridgeEvent) -> Unit,
+) {
+    private data class Candidate(val domains: Set<String>, val queued: MutableList<JSONObject> = mutableListOf())
+    private data class Request(val domain: String, val done: (Boolean) -> Unit)
+    private val candidates = mutableMapOf<String, Candidate>()
+    private val requests = mutableMapOf<String, Request>()
+    private var document: String? = null
+    private var domains: Set<String> = emptySet()
+    private var account: String? = null
+    var crashed = false
+        private set
+
+    fun owns(domain: String) = domain in domains
+
+    fun replaceDocument() {
+        document = null
+        domains = emptySet()
+        candidates.clear()
+        crashed = false
+        account = null
+        cancelRequests()
+    }
+
+    private fun cancelRequests() {
+        val retired = requests.values.toList()
+        requests.clear()
+        retired.forEach { it.done(false) }
+    }
+
+    fun receive(raw: String) {
+        val message = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        if (message.opt("version") != 2 || crashed) return
+        val id = (message.opt("documentId") as? String)?.takeIf { it.isNotEmpty() } ?: return
+        if (message.opt("type") == "hello") {
+            if (document != null || id in candidates || !ConsoleOrigin.isShellDocument(message.opt("href") as? String)) return
+            val offered = message.optJSONArray("capabilities") ?: return
+            val supported = buildSet {
+                for (index in 0 until offered.length()) {
+                    val name = offered.opt(index) as? String ?: return
+                    if (name !in CAPABILITIES || !add(name)) return
+                }
+            }
+            if (supported.isEmpty()) return
+            val candidate = Candidate(supported)
+            candidates[id] = candidate
+            verifyDocument(id) { current ->
+                if (candidates.remove(id) !== candidate || !current || document != null) return@verifyDocument
+                document = id
+                domains = candidate.domains
+                candidates.clear()
+                update(ConsoleBridgeEvent.ShellConnected(domains))
+                candidate.queued.forEach(::apply)
+            }
+        } else if (id == document) {
+            apply(message)
+        } else {
+            candidates[id]?.queued?.add(message)
+        }
+    }
+
+    private fun apply(message: JSONObject) {
+        val domain = message.opt("domain") as? String ?: return
+        if (!owns(domain) || crashed) return
+        when (message.opt("type")) {
+            "state" -> {
+                val data = message.optJSONObject("data")
+                if (domain == "account") {
+                    val id = (data?.opt("id") as? String)?.takeIf { it.isNotEmpty() }
+                    if (account != id) cancelRequests()
+                    account = id
+                }
+                if (domain == "page" && MobileShellPage.decode(data)?.state == "crashed") {
+                    crashed = true
+                    cancelRequests()
+                }
+                update(ConsoleBridgeEvent.ShellState(domain, data))
+            }
+            "event" -> message.optJSONObject("data")?.let { update(ConsoleBridgeEvent.ShellEvent(domain, it)) }
+            "result" -> {
+                val id = message.opt("requestId") as? String ?: return
+                if (requests[id]?.domain != domain) return
+                when (message.opt("status")) {
+                    "completed" -> requests.remove(id)?.done(true)
+                    "failed", "rejected" -> requests.remove(id)?.done(false)
+                    "accepted" -> Unit
+                }
+            }
+        }
+    }
+
+    fun command(domain: String, action: String, data: JSONObject, done: (Boolean) -> Unit = {}) {
+        val current = document
+        if (current == null || crashed || !owns(domain)) {
+            done(false)
+            return
+        }
+        val id = UUID.randomUUID().toString()
+        requests[id] = Request(domain, done)
+        val message = JSONObject().put("version", 2).put("documentId", current).put("type", "command")
+            .put("domain", domain).put("action", action).put("data", data).put("requestId", id)
+        send(message) { admitted ->
+            if (!admitted) requests.remove(id)?.done(false)
+        }
+    }
+
+    companion object {
+        val CAPABILITIES = setOf("page", "account", "cloudHistory")
+
+        fun descriptor(): String {
+            val host = JSONObject().put("version", 2).put("capabilities", JSONArray(CAPABILITIES))
+            return "if (window === window.top && (/^\\/(cloud(?:\\/|$)|device\\/)/.test(location.pathname) || " +
+                "location.pathname === '/console/android/index.html')) window.seekMoonMobileShellHost = $host;"
+        }
+    }
+}
