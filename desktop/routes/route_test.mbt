@@ -1,6 +1,8 @@
 ///|
 test "Cloud routes resolve accounts at activation" {
-  assert_true(@routes.parse("/cloud") is Ok({ device: None, target: Cloud, }))
+  for path in ["/cloud", "/cloud/"] {
+    assert_true(@routes.parse(path) is Ok({ device: None, target: Cloud, }))
+  }
   for session in ["s", "a/b?中文#%"] {
     let location : @routes.Location = {
       device: None,
@@ -25,7 +27,7 @@ test "Cloud routes resolve accounts at activation" {
   assert_true(draft.target.is_cloud())
   for
     path in [
-      "/cloud/", "/cloud/session", "/cloud/session/", "/cloud/session/a/b", "/cloud/session/%GG",
+      "/cloud//", "/cloud/session", "/cloud/session/", "/cloud/session/a/b", "/cloud/session/%GG",
       "/cloud/session/%00", "/cloud/session/%2e%2e", "/cloud/session/a?b", "/cloud/draft",
       "/cloud/draft/", "/cloud/draft/a/b",
     ] {
