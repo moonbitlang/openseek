@@ -55,6 +55,7 @@ fn settings_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
   native_devices~ : Bool,
+  native_mcp~ : Bool,
   native_navigation~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
@@ -80,24 +81,62 @@ fn settings_dialog_view(
       } else {
         None
       }
-      (native_devices && model.settings_devices_account() is Some(_), page)
+      let form_marker = if native_devices &&
+        model.settings_devices_account() is Some(_) {
+        Some("native-settings-devices")
+      } else if native_mcp && model.settings_mcp_account() is Some(_) {
+        Some("native-settings-mcp")
+      } else {
+        None
+      }
+      (model.settings_dialog_open(), page, form_marker)
     }),
     (content, locale, incompatible, deleting, native) => {
+      let (open, page, form_marker) = native
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
         close_label=shell_text(locale, DismissLabel),
-        on_close=_ => emit(CloseSettings),
-        attrs={
-          let attrs = @html.Attrs::build().aria_labelledby(
-            "settings-dialog-title",
+        // A model-driven dismissal removes this handler before closing the
+        // dialog. If the event arrives after a reopen, the dialog is open again.
+        on_close?=if open {
+          Some(
+            @cmd.Emit(_ => {
+              if @dom.document()
+                .get_element_by_id("settings-dialog")
+                .to_option()
+                is Some(node) &&
+                node.to_html_dialog_element() is Some(dialog) &&
+                !dialog.open() {
+                emit(CloseSettings)
+              } else {
+                @cmd.none
+              }
+            }),
           )
-          let attrs = if native.0 {
-            attrs.data_set("native-settings-devices", "")
-          } else {
-            attrs
+        } else {
+          None
+        },
+        attrs={
+          let attrs = @html.Attrs::build()
+            .aria_labelledby("settings-dialog-title")
+            .on_submit(event => {
+              // Route the web close button through the same transition as
+              // native Close, before the browser can hide the dialog itself.
+              if !event.get_default_prevented() &&
+                event.target().to_element() is Some(form) &&
+                form.get_attribute("method") == Some("dialog") {
+                event.prevent_default()
+                emit(CloseSettings)
+              } else {
+                @cmd.none
+              }
+            })
+          let attrs = match form_marker {
+            Some(marker) => attrs.data_set(marker, "")
+            None => attrs
           }
-          match native.1 {
+          match page {
             Some(page) => attrs.data_set("native-settings-page", page)
             None => attrs
           }

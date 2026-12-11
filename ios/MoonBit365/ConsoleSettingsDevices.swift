@@ -6,8 +6,7 @@ struct ConsoleSettingsDevices: Decodable {
         let enabled: Bool
 
         func control(destructive: Bool = false) -> ConsoleSettings.Control {
-            .init(id: id, sourceID: "", label: label, kind: "button", selected: false,
-                  disabled: !enabled, danger: destructive)
+            .init(id: id, label: label, kind: destructive ? .destructive : .button, enabled: enabled)
         }
     }
 
@@ -29,10 +28,10 @@ struct ConsoleSettingsDevices: Decodable {
 
     var rows: [ConsoleSettings.Row] {
         if let empty {
-            return [.init(id: "empty", title: empty, detail: "", values: [], avatar: nil, statuses: [], controls: [])]
+            return [.init(id: "empty", title: empty, detail: nil, values: nil, statuses: [], controls: [])]
         }
         return devices.map { device in
-            .init(id: device.id, title: device.name, detail: "", values: [device.status], avatar: nil,
+            .init(id: device.id, title: device.name, detail: nil, values: [device.status],
                   statuses: [], controls: device.remove.map { [$0.control(destructive: true)] } ?? [])
         }
     }

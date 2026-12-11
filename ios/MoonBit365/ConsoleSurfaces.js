@@ -148,86 +148,19 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
     media.addEventListener('change', scheduleUpdate);
     let lastPanel, panelMode, panelFrame, panelMessage;
 
-    // The MCP form still uses its live web controls.
-    const identities = new WeakMap();
-    const pageID = crypto.randomUUID();
-    let nextID = 0;
-    const actions = new Map();
-    function controlID(node) {
-        if (!identities.has(node)) identities.set(node, pageID + '-' + ++nextID);
-        const id = identities.get(node);
-        actions.set(id, node);
-        return id;
-    }
-    const label = node => node?.textContent.trim() || '';
-    const buttonData = b => ({
-        id: controlID(b), sourceID: b.id, label: b.title && b.matches('[role=option]') ? b.title :
-            label(b) || b.getAttribute('aria-label') || b.title || '',
-        kind: b.matches('a[href]') ? 'link' : b.matches('[role=switch]') ? 'toggle' : b.matches('[aria-haspopup=listbox]') ? 'picker' :
-            b.hasAttribute('aria-pressed') ? 'segment' : 'button',
-        selected: ['aria-selected','aria-checked','aria-pressed'].some(attr => b.getAttribute(attr) === 'true'),
-        disabled: b.disabled === true, danger: b.matches('.danger,[data-variant="destructive"]')
-    });
-    const authorizationLink = '#settings-panel-connectors .form-row-controls a.button[href][target="_blank"]';
     function settings() {
         const dialogs = document.querySelectorAll('dialog[open]');
         const dialog = dialogs.length === 1 && dialogs[0];
         if (!dialog || !dialog.hasAttribute('data-native-settings-page')) return null;
-        const page = {section: dialog.dataset.nativeSettingsPage, theme: root.dataset.theme || 'system'};
-        if (dialog.hasAttribute('data-native-settings-devices')) {
-            return {...page, nativeDevices: true, hosted: false, actions: [], rows: [], alerts: [], picker: null};
-        }
-        const panel = page.section === 'connectors' && dialog.querySelector('#settings-panel-connectors');
-        const section = panel && panel.querySelector('.form-section');
-        if (!section || panel.querySelectorAll('.form-section').length !== 1 || panel.querySelector('input,textarea,select') ||
-            Array.from(panel.querySelectorAll('a[href]')).some(a => !a.matches(authorizationLink))) {
-            return {...page, hosted: true, canvas: consoleColorChannels(getComputedStyle(dialog).backgroundColor),
-                actions: [], rows: [], alerts: [], picker: null};
-        }
-        const rows = Array.from(section.querySelectorAll('.form-row:not([hidden])'), row => {
-            const controls = row.querySelector('.form-row-controls');
-            const texts = Array.from(controls?.children || [])
-                .filter(el => !el.matches('button,img,a') && !el.querySelector('button') &&
-                    !el.matches('.form-row-status'))
-                .map(label).filter(Boolean);
-            const img = controls?.querySelector('img.console-avatar');
-            const src = img && URL.canParse(img.src) ? new URL(img.src) : null;
-            return {
-                id: controlID(row), title: label(row.querySelector('.form-row-label')),
-                detail: label(row.querySelector('.form-row-description:not(.form-row-controls *)')),
-                values: texts, avatar: src?.protocol === 'https:' && !src.username && !src.password ? src.href : null,
-                statuses: Array.from(controls?.querySelectorAll('.form-row-status') || [], el => ({
-                    text: label(el), kind: el.matches('code') ? 'code' : el.matches('.danger') ? 'error' :
-                        el.matches('.success') ? 'success' : 'status'
-                })),
-                controls: Array.from(controls?.querySelectorAll('button:not([role=option]),a.button[href]') || [], buttonData)
-            };
-        });
-        const trigger = panel.querySelector('button[aria-haspopup=listbox][aria-expanded=true]');
-        const list = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
-        return {
-            ...page, hosted: false, heading: label(section.querySelector('.form-section-header h2')),
-            actions: Array.from(section.querySelectorAll('.form-section-actions button'), buttonData),
-            rows, alerts: Array.from(section.querySelectorAll('[role=alert]')).filter(el => !el.closest('.form-row')).map(label),
-            picker: list ? {title: trigger.getAttribute('aria-label') || label(trigger), close: controlID(trigger),
-                options: Array.from(list.querySelectorAll('button[role=option]'), buttonData)} : null
-        };
+        const nativeDevices = dialog.hasAttribute('data-native-settings-devices');
+        const nativeMCP = dialog.hasAttribute('data-native-settings-mcp');
+        const hosted = !nativeDevices && !nativeMCP;
+        return {section: dialog.dataset.nativeSettingsPage, theme: root.dataset.theme || 'system',
+            nativeDevices, nativeMCP, hosted, canvas: hosted ? consoleColorChannels(getComputedStyle(dialog).backgroundColor) : null};
     }
-    window.consoleSettingsFormAction = id => {
-        const node = actions.get(id);
-        if (!node?.isConnected || node.disabled ||
-            !(node instanceof HTMLButtonElement || (node.matches(authorizationLink) && ['https:', 'http:'].includes(node.protocol))) ||
-            !node.getClientRects().length) return false;
-        if (document.querySelector('dialog[open]:not(#settings-dialog)') ||
-            !node.closest('dialog[open][data-native-settings-page="connectors"]')) return false;
-        node.click();
-        scheduleUpdate();
-        return true;
-    };
 
     return () => {
         hostedGlass?.();
-        actions.clear();
         const page = settings();
         const mode = page ? (page.hosted && page.section !== 'overview' ? 'toolbar' : 'settings') : null;
         const message = {event: 'panel', mode, data: page};

@@ -262,6 +262,26 @@ test('native Settings can select, go back and close without web navigation contr
   await expect(dialog).toBeVisible();
 });
 
+test('Settings reopened from the sidebar during browser close stays usable', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+
+  // Reopen when the browser delivers the previous dismissal, before the next render.
+  await page.evaluate(() => {
+    document.getElementById('settings-dialog').addEventListener('close', () => {
+      window.iphone.reopened = window.consoleSidebarV1.perform(window.iphone.sidebar.account, 'settings');
+    }, {once: true});
+  });
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.iphone.reopened)).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'data')).toBe(true);
+  await expect(page.getByRole('tabpanel', {name: 'Data', exact: true})).toBeVisible();
+});
+
 test('Settings keeps its web navigation when the host does not request native navigation', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page, {settingsNavigationV1: false});
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
@@ -272,6 +292,8 @@ test('Settings keeps its web navigation when the host does not request native na
   await expect(dialog.locator('#settings-panel-data')).toBeVisible();
   await dialog.locator('[data-slot=dialog-close]').click();
   await expect(dialog).toBeHidden();
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect(dialog).toBeVisible();
 });
 
 test('iPhone device settings use roster IDs and yield to the active dialog', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -358,16 +380,16 @@ async function openAndroidSettings(page) {
   return panel;
 }
 
-async function openAndroidDeviceSettings(page) {
+async function openAndroidSettingsSection(page, section) {
   const panel = await openAndroidSettings(page);
-  const tab = (await panel()).sections.find(tab => tab.sourceID === 'settings-tab-remote');
+  const tab = (await panel()).sections.find(tab => tab.sourceID === 'settings-tab-' + section);
   expect(await page.evaluate(id => window.__openseekSettingsAction(id), tab.id)).toBe(true);
   return panel;
 }
 
 test('Android opens the device form with its existing Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
   await installAndroidConsole(page);
-  const panel = await openAndroidDeviceSettings(page);
+  const panel = await openAndroidSettingsSection(page, 'remote');
   expect(await page.evaluate(() => typeof window.consoleSettingsNavigationV1)).toBe('undefined');
   await expect.poll(panel).toMatchObject({rows: expect.arrayContaining([expect.objectContaining({title: 'Test Mac'})])});
   const row = (await panel()).rows.find(row => row.title === 'Test Mac');
@@ -395,13 +417,92 @@ test('Android can opt into Settings navigation from a direct section entry', { t
 
 test('Android can opt into the shared device settings actions', { tag: '@webkit-layout' }, async ({ page }) => {
   await installAndroidConsole(page, {settingsDevicesV1: true});
-  await openAndroidDeviceSettings(page);
+  await openAndroidSettingsSection(page, 'remote');
   const snapshot = () => page.evaluate(() => window.androidDevices);
   await expect.poll(snapshot).toMatchObject({devices: [expect.objectContaining({name: 'Test Mac'})]});
   const form = await snapshot();
   expect(await page.evaluate(({token, devices}) => window.consoleSettingsDevicesV1.perform(token, devices[0].remove.id), form)).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toContainText('Test Mac');
   await expect.poll(snapshot).toBeNull();
+});
+
+async function installMCPFixture(page) {
+  const server = {id: 'notes', name: 'Notes', skill: 'notes', source: 'notes', auth: 'oauth', connected: true, error: null};
+  const other = {...server, id: 'second:notes', connected: false};
+  const requests = [];
+  let authorization = null;
+  await page.route('**/v1/me/connectors/*', async route => {
+    const op = new URL(route.request().url()).pathname.split('/').pop();
+    const {id, attempt} = route.request().postDataJSON();
+    requests.push({op, id, attempt});
+    if (op === 'connect') authorization = {attempt: 'grant-1', url: 'https://provider.invalid/activate', code: 'NOTES-42'};
+    if (op === 'cancel') authorization = null;
+    if (op === 'disconnect' && id === server.id) server.connected = false;
+    await route.fulfill({json: {connectors: [server, other], authorization, error: null}});
+  });
+  return requests;
+}
+
+test('Android can reconnect an MCP server through its current Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  const requests = await installMCPFixture(page);
+  const panel = await openAndroidSettingsSection(page, 'connectors');
+  await expect.poll(panel).toMatchObject({hosted: false, rows: [
+    expect.objectContaining({title: 'Notes'}), expect.objectContaining({title: 'Notes'}),
+  ]});
+  expect(await page.evaluate(() => typeof window.consoleSettingsMCPV1)).toBe('undefined');
+  const button = (await panel()).rows[0].controls.find(control => control.label === 'Reconnect');
+  expect(await page.evaluate(id => window.__openseekSettingsAction(id), button.id)).toBe(true);
+  await expect.poll(() => requests.some(request => request.op === 'connect' && request.id === 'notes')).toBe(true);
+  await expect.poll(async () => (await panel()).rows.flatMap(row => row.statuses))
+    .toContainEqual({kind: 'code', text: 'NOTES-42'});
+});
+
+test('shared MCP actions use the displayed server and authorization attempt', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installAndroidConsole(page);
+  await page.addInitScript(() => {
+    window.openseekAndroidSettingsMCPV1 = {postMessage(raw) {
+      const message = JSON.parse(raw);
+      if (message?.event === 'openAuthorization') window.providerLink = message;
+      else window.androidMCP = message;
+    }};
+  });
+  const requests = await installMCPFixture(page);
+  const panel = await openAndroidSettingsSection(page, 'connectors');
+  const snapshot = () => page.evaluate(() => window.androidMCP);
+  const perform = (owner, id) => page.evaluate(([token, id]) =>
+    window.consoleSettingsMCPV1?.perform(token, id) ?? false, [owner.token, id]);
+  await expect.poll(snapshot).toMatchObject({form: {rows: [{id: 'server:notes'}, {id: 'server:second:notes'}]}});
+  const initial = await snapshot();
+  const connect = initial.form.rows[1].controls[0].id;
+  expect(await perform(initial, connect)).toBe(true);
+  await expect.poll(async () => (await snapshot()).form.rows.at(-1).statuses).toContainEqual({kind: 'code', text: 'NOTES-42'});
+  expect(requests.filter(r => r.op === 'connect').map(r => r.id)).toEqual(['second:notes']);
+  const waiting = await snapshot();
+  const [link, cancel] = waiting.form.rows.at(-1).controls;
+  expect(await perform(initial, connect)).toBe(false);
+  expect(await perform(waiting, waiting.form.refresh.id)).toBe(false);
+  await expect.poll(() => requests.find(r => r.op === 'poll')).toEqual({op: 'poll', id: 'second:notes', attempt: 'grant-1'});
+  expect(await perform(waiting, link.id)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.providerLink)).toEqual({
+    event: 'openAuthorization', token: waiting.token, url: 'https://provider.invalid/activate',
+  });
+  expect(await perform(waiting, cancel.id)).toBe(true);
+  await expect.poll(() => requests.filter(r => r.op === 'cancel')).toEqual([{op: 'cancel', id: 'second:notes', attempt: 'grant-1'}]);
+  await expect.poll(snapshot).toMatchObject({form: {refresh: {enabled: true}}});
+  const idle = await snapshot();
+  expect(await perform(waiting, link.id)).toBe(false);
+  expect(await perform(idle, idle.form.rows[0].controls.find(button => button.label === 'Disconnect').id)).toBe(true);
+  await expect.poll(async () => (await snapshot()).form.rows[0].controls.map(button => button.label)).toEqual(['Connect']);
+  const beforeRefresh = await snapshot();
+  const lists = requests.filter(r => r.op === 'list').length;
+  expect(await perform(beforeRefresh, beforeRefresh.form.refresh.id)).toBe(true);
+  await expect.poll(() => requests.filter(r => r.op === 'list').length).toBe(lists + 1);
+  expect(requests.find(r => r.op === 'list').attempt).toBeNull();
+  const close = (await panel()).close;
+  expect(await page.evaluate(id => window.__openseekSettingsAction(id), close)).toBe(true);
+  await expect.poll(snapshot).toBeNull();
+  expect(await perform(beforeRefresh, connect)).toBe(false);
 });
 
 test('native Skills actions operate only on the current list or detail', { tag: '@webkit-layout' }, async ({ page }) => {

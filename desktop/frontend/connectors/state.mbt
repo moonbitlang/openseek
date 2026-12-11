@@ -48,6 +48,7 @@ fn request(
   attempt? : String,
   cloud_token? : String,
 ) -> @cmd.Cmd {
+  let payload : @protocol.ConnectorRequest = { id: id.unwrap_or(""), attempt, }
   @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
     try {
       if cloud_token is Some(token) {
@@ -57,7 +58,7 @@ fn request(
             "/v1/me/connectors/" + operation,
             Post,
             token~,
-            body={ "id": Json(id.unwrap_or("")), "attempt": Json(attempt) },
+            body=payload.to_json(),
           ),
         )
       } else if operation == "list" {
@@ -73,10 +74,7 @@ fn request(
           "cancel" => @commands.connectors_cancel
           _ => @commands.connectors_disconnect
         }
-        @interop.bridge_request(Local, command, {
-          id: id.unwrap_or(""),
-          attempt,
-        })
+        @interop.bridge_request(Local, command, payload)
       }
     } catch {
       error =>

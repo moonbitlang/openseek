@@ -2495,6 +2495,12 @@ fn update_msg(
       )
       (cmd, { ..model, connectors, })
     }
+    InvokeSettingsMCP(owner, action) => {
+      guard model.native_settings_mcp() == Some(owner) else {
+        return (@cmd.none, model)
+      }
+      update_msg(dispatch, CloudConnectors(owner.cloud_epoch, action), model)
+    }
     InvokeSettingsDevice(owner, action) => {
       // A tab switch or a roster update may already be queued ahead of the tap.
       guard model.native_settings_devices() == Some(owner) else {

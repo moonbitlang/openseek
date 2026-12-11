@@ -44,11 +44,14 @@ import WebKit
     private var downloads: [WKDownload: (temporaryFile: URL, filename: String)] = [:]
     private let lastPageKey = "console.lastPage"
     private let pageDefaults: UserDefaults
+    private let openExternalURL: (URL) -> Void
 
     convenience init() { self.init(websiteDataStore: .default(), pageDefaults: .standard) }
 
-    init(websiteDataStore: WKWebsiteDataStore, pageDefaults: UserDefaults) {
+    init(websiteDataStore: WKWebsiteDataStore, pageDefaults: UserDefaults,
+         openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }) {
         self.pageDefaults = pageDefaults
+        self.openExternalURL = openExternalURL
         let config = WKWebViewConfiguration()
         config.websiteDataStore = websiteDataStore
         let storage = WKWebViewConfiguration()
@@ -437,8 +440,12 @@ import WebKit
         if action.targetFrame != nil && Console.owns(url) { decisionHandler(.allow); return }
         decisionHandler(.cancel)
         if action.navigationType == .linkActivated && ["https", "http", "mailto"].contains(url.scheme?.lowercased()), Console.isPage(web.url) {
-            if Console.isPage(url) { loadPage(url) } else { UIApplication.shared.open(url) }
+            openConsoleLink(url)
         }
+    }
+
+    func openConsoleLink(_ url: URL) {
+        if Console.isPage(url) { loadPage(url) } else { openExternalURL(url) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,

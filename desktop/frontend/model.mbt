@@ -1939,6 +1939,7 @@ priv enum Msg {
   InvokeSettingsNavigation(NativeSettingsNavigation, SettingsNavigationAction)
   OpenSettingsAt(SettingsSection)
   InvokeSettingsDevice(NativeSettingsDevices, SettingsDeviceAction)
+  InvokeSettingsMCP(NativeSettingsMCP, @connectors.Msg)
   CloseSettings
   ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings

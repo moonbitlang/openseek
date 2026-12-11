@@ -25,6 +25,7 @@ import WebKit
     private var settingsNavigation: ConsoleSettingsNavigation?
     private var settingsSurface: ConsoleSettings?
     private var settingsDevices: ConsoleSettingsDevices?
+    private var settingsMCP: ConsoleSettingsMCP?
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
     private var settingsCoversPage: Bool { settings?.rootView.page.showsWebContent == false }
@@ -75,6 +76,7 @@ import WebKit
             scripts.add(self, contentWorld: .page, name: "consoleSkillsV1")
             scripts.add(self, contentWorld: .page, name: "consoleChatHeaderV1")
             scripts.add(self, contentWorld: .page, name: "consoleSettingsDevicesV1")
+            scripts.add(self, contentWorld: .page, name: "consoleSettingsMCPV1")
             scripts.add(self, contentWorld: .page, name: "consoleSettingsNavigationV1")
         }
         if parent.composer.web === web {
@@ -113,6 +115,27 @@ import WebKit
                 settingsNavigation = nav
             } else { return }
             showSettings()
+            return
+        }
+        if message.name == "consoleSettingsMCPV1" {
+            if message.body is NSNull { settingsMCP = nil }
+            else if let data = message.body as? [String: Any] {
+                switch data["event"] as? String {
+                case "state":
+                    guard let json = try? JSONSerialization.data(withJSONObject: data),
+                          let mcp = try? JSONDecoder().decode(ConsoleSettingsMCP.self, from: json) else { return }
+                    settingsMCP = mcp
+                case "openAuthorization":
+                    guard let token = data["token"] as? String, token == settingsMCP?.token,
+                          settings?.rootView.page.showsMCP == true, settingsNavigation?.page == "connectors",
+                          let href = data["url"] as? String, let url = URL(string: href), url.host != nil,
+                          ["https", "http"].contains(url.scheme?.lowercased()) else { return }
+                    parent?.openConsoleLink(url)
+                    return
+                default: return
+                }
+            } else { return }
+            if let settings, settings.rootView.page.showsMCP { settings.rootView.mcp = settingsMCP }
             return
         }
         if message.name == "consoleSettingsDevicesV1" {
@@ -347,22 +370,22 @@ import WebKit
         // The page component and WebKit layout arrive from separate content worlds.
         guard page.section == navigation.page else { return }
         let screen = ConsoleSettingsScreen(page: page, navigation: navigation, identity: model?.catalog.identity,
-                                          devices: page.showsDevices ? settingsDevices : nil, navigate: { [weak self] id in
+                                          devices: page.showsDevices ? settingsDevices : nil,
+                                          mcp: page.showsMCP ? settingsMCP : nil, navigate: { [weak self] id in
             guard let self, self.settingsNavigation?.token == navigation.token,
                   self.parent?.awaitingDocumentCommit == false, let web = self.web, Console.isPage(web.url) else { return }
             web.callAsyncJavaScript("return window.consoleSettingsNavigationV1?.perform(token, id)",
                 arguments: ["token": navigation.token, "id": id], in: nil, in: .page, completionHandler: nil)
-        }, perform: { [weak self] id in
-            self?.web?.callAsyncJavaScript("return window.consoleSettingsFormAction?.(id)", arguments: ["id": id],
-                in: nil, in: .defaultClient, completionHandler: nil)
         }, performDevice: { [weak self] token, id in
             guard let self, self.settingsDevices?.token == token, self.settings?.rootView.page.showsDevices == true,
                   self.parent?.awaitingDocumentCommit == false, let web = self.web, Console.isPage(web.url) else { return }
             web.callAsyncJavaScript("return window.consoleSettingsDevicesV1?.perform(token, id)",
                 arguments: ["token": token, "id": id], in: nil, in: .page, completionHandler: nil)
-        }) { [weak self] id, value in
-            self?.web?.callAsyncJavaScript("return window.consoleArchiveFilter?.(id, value)", arguments: ["id": id, "value": value],
-                in: nil, in: .defaultClient, completionHandler: nil)
+        }) { [weak self] token, id in
+            guard let self, self.settingsMCP?.token == token, self.settings?.rootView.page.showsMCP == true,
+                  self.parent?.awaitingDocumentCommit == false, let web = self.web, Console.isPage(web.url) else { return }
+            web.callAsyncJavaScript("return window.consoleSettingsMCPV1?.perform(token, id)",
+                arguments: ["token": token, "id": id], in: nil, in: .page, completionHandler: nil)
         }
         if let settings {
             settings.rootView = screen
@@ -388,6 +411,7 @@ import WebKit
         settingsSurface = nil
         settingsNavigation = nil
         settingsDevices = nil
+        settingsMCP = nil
         workspaces = .waiting
         hostedGlass?.update(nil)
         parent?.setComposer(nil)
