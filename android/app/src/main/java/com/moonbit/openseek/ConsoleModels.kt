@@ -182,8 +182,11 @@ internal data class MenuPlacement(
 )
 
 internal sealed interface ConsolePanel {
-    data class Settings(val page: ConsoleSettings) : ConsolePanel
-    data class Skills(val page: ConsoleSkillsPage) : ConsolePanel
+    data class Settings(
+        val page: ConsoleSettings, val navigationToken: String? = null,
+        val formDomain: String? = null, val formToken: String? = null,
+    ) : ConsolePanel
+    data class Skills(val page: ConsoleSkillsPage, val token: String? = null) : ConsolePanel
 }
 
 internal sealed interface ConsoleBridgeEvent {

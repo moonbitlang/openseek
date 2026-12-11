@@ -409,6 +409,24 @@ internal fun FloatingMenuButton(
 }
 
 @Composable
+internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_more_vertical), stringResource(R.string.conversation_actions))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            actions.forEach { action ->
+                DropdownMenuItem(text = { Text(action.title) }, onClick = {
+                    expanded = false
+                    onAction(action.id)
+                })
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SidebarDrawerPanel(
     catalog: ConsoleCatalog,
     recentChats: List<RecentChat>,

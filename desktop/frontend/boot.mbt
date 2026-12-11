@@ -537,10 +537,6 @@ extern "js" fn native_component_publisher(
   #|}
 
 ///|
-extern "js" fn shell_presents_shared_transcript() -> Bool =
-  #| () => window.consoleMobileShellV2?.capabilities?.includes("transcript") === true
-
-///|
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
@@ -604,23 +600,35 @@ fn main {
     "openseekAndroidWorkspacesV1",
     Workspaces,
   )
-  let native_skills = legacy_publisher(
-    "consoleSkillsV1", "openseekAndroidSkillsV1",
+  let native_skills = mobile_publisher(
+    "consoleSkillsV1",
+    "openseekAndroidSkillsV1",
+    Skills,
   )
-  let native_header = legacy_publisher(
-    "consoleChatHeaderV1", "openseekAndroidChatHeaderV1",
+  let native_header = mobile_publisher(
+    "consoleChatHeaderV1",
+    "openseekAndroidChatHeaderV1",
+    ChatHeader,
   )
-  let native_jump = legacy_publisher(
-    "consoleTranscriptV1", "openseekAndroidTranscriptV1",
+  let native_jump = mobile_publisher(
+    "consoleTranscriptV1",
+    "openseekAndroidTranscriptV1",
+    Transcript,
   )
-  let native_settings_devices = legacy_publisher(
-    "consoleSettingsDevicesV1", "openseekAndroidSettingsDevicesV1",
+  let native_settings_devices = mobile_publisher(
+    "consoleSettingsDevicesV1",
+    "openseekAndroidSettingsDevicesV1",
+    SettingsDevices,
   )
-  let native_settings_mcp = legacy_publisher(
-    "consoleSettingsMCPV1", "openseekAndroidSettingsMCPV1",
+  let native_settings_mcp = mobile_publisher(
+    "consoleSettingsMCPV1",
+    "openseekAndroidSettingsMCPV1",
+    SettingsMCP,
   )
-  let native_settings_navigation = legacy_publisher(
-    "consoleSettingsNavigationV1", "openseekAndroidSettingsNavigationV1",
+  let native_settings_navigation = mobile_publisher(
+    "consoleSettingsNavigationV1",
+    "openseekAndroidSettingsNavigationV1",
+    SettingsNavigation,
   )
   let pending_settings_action : Ref[String?] = Ref(None)
   let native_composer = user_agent.contains(" SeekMoonIOS/") &&
@@ -901,6 +909,9 @@ fn main {
             emit.map(msg => FileEditor(msg)),
           ),
         )
+        if @mobile_shell.owns(Presentation) {
+          subs.push(model.mobile_presentation_subscription())
+        }
         if native_history is Some(_) ||
           @mobile_shell.owns(CloudHistory) ||
           @mobile_shell.owns(Account) {
@@ -943,7 +954,22 @@ fn main {
           model.native_skills_toolbar() is Some(page) {
           subs.push(
             page.subscription(
-              (owner, id) => emit(InvokeSkillsToolbar(owner, id)),
+              (owner, id, finish) => {
+                let presentation = @mobile_shell.presentation_id()
+                emit(
+                  MobileAction(
+                    model => {
+                      presentation == @mobile_shell.presentation_id() &&
+                      @mobile_shell.allows(Skills) &&
+                      model.native_skills_toolbar() is Some(page) &&
+                      page.same_presentation(owner) &&
+                      page.action(id) is Some(_)
+                    },
+                    InvokeSkillsToolbar(owner, id),
+                    finish,
+                  ),
+                )
+              },
               publish,
             ),
           )
@@ -1069,7 +1095,7 @@ fn main {
             Some(slot) => {
               // Older Android shells insert their own outgoing bubble.
               let show_submissions = native_composer ||
-                (mobile && (!android || shell_presents_shared_transcript()))
+                (mobile && (!android || @mobile_shell.owns(Transcript)))
               let input = state.map(model => {
                 model.transcript_input(show_submissions~)
               })

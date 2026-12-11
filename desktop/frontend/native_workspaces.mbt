@@ -187,7 +187,8 @@ fn native_workspaces_subscription(
             emit(
               MobileAction(
                 model => {
-                  guard model.account_epoch == epoch &&
+                  guard @mobile_shell.allows(Workspaces) &&
+                    model.account_epoch == epoch &&
                     model.console.auth is AuthSignedIn(..) &&
                     model.account is Some(identity) &&
                     identity.user.user_id == account &&
@@ -264,6 +265,7 @@ fn native_workspaces_subscription(
             emit(
               MobileAction(
                 model => {
+                  @mobile_shell.allows(Workspaces) &&
                   model.console.auth is AuthSignedIn(..) &&
                   model.account_epoch == epoch &&
                   model.account is Some(owner) &&

@@ -85,23 +85,52 @@ fn NativeChatHeader::subscription(
     guard payload is NativeChatHeaderSub(initial) else { return None }
     let mut current = initial
     let mut token = Some(@repo_uuid.mint())
-    let stop = listen_chat_header((received, id) => {
+    fn perform(
+      received : String,
+      id : String,
+      finish : (@mobile_shell.Outcome) -> Unit,
+    ) -> Bool {
       guard token == Some(received) else { return false }
       for action in current.actions {
         if action.id() == id {
-          scheduler.add(emit(InvokeChatHeader(current, action)))
+          let owner = current
+          scheduler.add(
+            emit(
+              MobileAction(
+                model => {
+                  token == Some(received) &&
+                  @mobile_shell.allows(ChatHeader) &&
+                  model.native_chat_header() == Some(owner)
+                },
+                InvokeChatHeader(owner, action),
+                finish,
+              ),
+            ),
+          )
           return true
         }
       }
       false
-    })
+    }
     fn send() {
       if token is Some(value) {
         let menu : ChatHeaderMenu = { token: value, header: current, }
         publish(ToJson::to_json(menu).stringify())
       }
     }
-    send()
+    let stop = if @mobile_shell.owns(ChatHeader) {
+      @mobile_shell.bind_controls(ChatHeader, perform, on_visibility=visible => {
+        token = if visible { Some(@repo_uuid.mint()) } else { None }
+        if visible {
+          send()
+        } else {
+          publish("null")
+        }
+      })
+    } else {
+      send()
+      listen_chat_header((token, action) => perform(token, action, _ => ()))
+    }
     Some({
       unload: _ => {
         token = None
@@ -111,7 +140,9 @@ fn NativeChatHeader::subscription(
       update_tagger: payload => {
         if payload is NativeChatHeaderSub(next) && next != current {
           current = next
-          token = Some(@repo_uuid.mint())
+          if token is Some(_) {
+            token = Some(@repo_uuid.mint())
+          }
           send()
         }
       },

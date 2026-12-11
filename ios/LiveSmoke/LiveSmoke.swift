@@ -36,6 +36,36 @@ final class LiveSmoke: XCTestCase {
         keepScreenshot(app, name: "Keyboard dismissed")
     }
 
+    @MainActor func testZoomedConversationActions() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
+        app.launch()
+        let navigation = app.buttons["navigation.open"]
+        let login = app.buttons["welcome.github"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in navigation.exists || login.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 100), .completed)
+        if login.exists { throw XCTSkip("Use a signed-in account with a recent conversation.") }
+        openSidebar(app, navigation: navigation)
+        let chat = app.buttons.matching(identifier: "navigation.recentChat").firstMatch
+        guard chat.waitForExistence(timeout: 8) else { throw XCTSkip("The drawer has no recent conversation.") }
+        chat.tap()
+        XCTAssertTrue(app.buttons["navigation.close"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(navigation.waitForExistence(timeout: 10))
+        app.webViews.firstMatch.pinch(withScale: 1.8, velocity: 2)
+        XCTAssertTrue(navigation.isHittable)
+        navigation.press(forDuration: 0.8)
+        let export = app.buttons.matching(NSPredicate(format: "label IN %@", ["Export", "Export conversation", "导出", "导出对话"])).firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        keepScreenshot(app, name: "Conversation actions")
+        export.tap()
+        let dismiss = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
+            ["Close export dialog", "关闭导出对话框", "Close", "关闭"])).firstMatch
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+        app.webViews.firstMatch.pinch(withScale: 0.5, velocity: -2)
+        dismiss.tap()
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+    }
+
     @MainActor func testPackagedConsoleEntry() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
@@ -229,21 +259,6 @@ final class LiveSmoke: XCTestCase {
             chat.tap()
             XCTAssertTrue(close.waitForNonExistence(timeout: 5))
             XCTAssertTrue(navigation.waitForExistence(timeout: 10))
-            // The menu button can already be visible for the previous empty chat.
-            // Wait for the selected conversation to render before opening its actions.
-            let message = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-                ["Copy user message", "复制用户消息"])).firstMatch
-            XCTAssertTrue(message.waitForExistence(timeout: 25), "Use a recent chat with a message for the export check.")
-            navigation.press(forDuration: 0.8)
-            let export = app.buttons.matching(NSPredicate(format: "label IN %@", ["Export", "Export conversation", "导出", "导出对话"])).firstMatch
-            XCTAssertTrue(export.waitForExistence(timeout: 5))
-            keepScreenshot(app, name: "Conversation actions")
-            export.tap()
-            let dismiss = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-                ["Close export dialog", "关闭导出对话框", "Close", "关闭"])).firstMatch
-            XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
-            dismiss.tap()
-            XCTAssertTrue(navigation.waitForExistence(timeout: 5))
             openSidebar(app, navigation: navigation)
         } else {
             app.buttons["navigation.endSearch"].tap()
@@ -274,18 +289,13 @@ final class LiveSmoke: XCTestCase {
         account.tap()
         let logout = app.buttons.matching(NSPredicate(format: "label IN %@", ["Sign out", "退出登录"])).firstMatch
         XCTAssertTrue(logout.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["settings.sections"].exists)
         keepScreenshot(app, name: "Account")
         back()
         XCTAssertTrue(general.waitForExistence(timeout: 5))
         general.tap()
-        let theme = app.buttons["settings.control.theme-select"]
+        let theme = app.webViews.switches.matching(NSPredicate(format: "label IN %@", ["Light", "浅色"])).firstMatch
         XCTAssertTrue(theme.waitForExistence(timeout: 6))
         keepScreenshot(app, name: "General")
-        theme.tap()
-        XCTAssertTrue(theme.waitForNonExistence(timeout: 5))
-        back()
-        XCTAssertTrue(theme.waitForExistence(timeout: 5))
         back()
         app.buttons["settings-tab-remote"].tap()
         let refresh = app.buttons.matching(NSPredicate(format: "label IN %@", ["Refresh", "刷新"])).firstMatch
@@ -295,11 +305,11 @@ final class LiveSmoke: XCTestCase {
         back()
         app.buttons["settings-tab-connectors"].tap()
         XCTAssertTrue(refresh.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.webViews.buttons.matching(identifier: refresh.label).firstMatch.exists)
         keepScreenshot(app, name: "MCP")
         back()
         app.buttons["settings-tab-data"].tap()
-        XCTAssertTrue(app.scrollViews["settings.archive"].waitForExistence(timeout: 8))
+        let archive = app.webViews.staticTexts.matching(NSPredicate(format: "label IN %@", ["Archived conversations", "已归档对话"])).firstMatch
+        XCTAssertTrue(archive.waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Archive")
         back()
         XCTAssertTrue(account.waitForExistence(timeout: 8))

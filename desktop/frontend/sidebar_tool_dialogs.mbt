@@ -4,6 +4,35 @@ fn Model::settings_dialog_open(self : Model) -> Bool {
 }
 
 ///|
+fn Model::web_settings_dialog_open(self : Model) -> Bool {
+  self.settings_open &&
+  (
+    !@mobile_shell.owns(SettingsNavigation) ||
+    self.settings_navigation_page() is None
+  )
+}
+
+///|
+fn hosted_tool_body(
+  label : String,
+  content : @html.Html,
+  skills_list~ : Bool = false,
+) -> @html.Html {
+  @html.section(
+    class=if skills_list {
+      "mobile-hosted-tool mobile-hosted-skills-list"
+    } else {
+      "mobile-hosted-tool"
+    },
+    attrs=@html.Attrs::build()
+      .role("dialog")
+      .aria_modal("true")
+      .aria_label(label),
+    [content],
+  )
+}
+
+///|
 fn Model::sidebar_tool_dialog_open(self : Model) -> Bool {
   self.settings_dialog_open() ||
   self.skills_dialog_open ||
@@ -94,6 +123,13 @@ fn settings_dialog_view(
     }),
     (content, locale, incompatible, deleting, native) => {
       let (open, page, form_marker) = native
+      if @mobile_shell.owns(SettingsNavigation) && !incompatible {
+        return if open {
+          hosted_tool_body(@settings.text(locale, Settings), content)
+        } else {
+          @html.nothing
+        }
+      }
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
@@ -184,6 +220,33 @@ fn skills_dialog_views(
     emit.map(msg => Skills(msg)),
     native_toolbar~,
   )
+  if @mobile_shell.owns(Skills) {
+    return pages.map3(
+      locale,
+      state.map(model => {
+        (model.skills_dialog_open, model.skills_detail_dialog_open())
+      }),
+      (pages, locale, visible) => {
+        let (open, detail) = visible
+        if !open {
+          return (@html.nothing, @html.nothing)
+        }
+        let label = @sidebar_messages.text(locale, Skills)
+        (
+          hosted_tool_body(
+            label,
+            if detail {
+              pages.1
+            } else {
+              pages.0
+            },
+            skills_list=!detail,
+          ),
+          @html.nothing,
+        )
+      },
+    )
+  }
   pages.map3(locale, native_toolbar, (pages, locale, native_toolbar) => {
     let (list, detail) = pages
     let dialog = @rui.dialog(

@@ -10,5 +10,9 @@
   "accepted": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"accepted"},
   "completed": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"completed"},
   "rejected": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"rejected"},
+  "conversation": {"version":2,"documentId":"doc-a","type":"state","domain":"presentation","data":{"kind":"none","presentationId":"conversation-1","accountScope":"scope-a"}},
+  "settingsOverview": {"version":2,"documentId":"doc-a","type":"state","domain":"presentation","data":{"kind":"settings","page":"overview","presentationId":"settings-1","accountScope":"scope-a"}},
+  "chatHeader": {"version":2,"documentId":"doc-a","type":"state","domain":"chatHeader","data":{"token":"menu","presentationId":"conversation-1","actions":[{"id":"export","title":"Export"}]}},
+  "jump": {"version":2,"documentId":"doc-a","type":"state","domain":"transcript","data":{"token":"transcript","presentationId":"conversation-1","label":"Jump to latest"}},
   "workspaces": {"version":2,"documentId":"doc-a","type":"state","domain":"workspaces","data":{"account":"account-a","scope":"scope-a","devices":[],"projects":[{"id":{"account":"account-a","channel":"remote.mac","root":"/lab"},"title":"Lab","current":false,"actions":["newConversation","showMore"],"chats":[{"session":"s1","title":"Notes","current":false,"actions":["openConversation"]}]}],"loading":false,"error":null,"inWorkspace":true,"actions":["refreshDevices"]}}
 }

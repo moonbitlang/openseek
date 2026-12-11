@@ -1,0 +1,152 @@
+///|
+priv struct Foreground {
+  kind : String
+  page : String?
+  id : String
+  account_epoch : Int32
+}
+
+///|
+let foreground : Ref[Foreground?] = Ref(None)
+
+///|
+pub fn presentation_id() -> String? {
+  foreground.val.map(layer => layer.id)
+}
+
+///|
+fn presentation_data(domain : Domain, data : Json) -> Json {
+  match (domain, data, foreground.val) {
+    (
+      Skills
+      | SettingsNavigation
+      | SettingsDevices
+      | SettingsMCP
+      | ChatHeader
+      | Transcript,
+      Object(fields),
+      Some(layer),
+    ) => {
+      let scoped = fields.copy()
+      scoped["presentationId"] = Json::string(layer.id)
+      Json::object(scoped)
+    }
+    _ => data
+  }
+}
+
+///|
+let visibility : Map[Domain, (Bool) -> Unit] = Map([])
+
+///|
+extern "js" fn has_web_overlay() -> Bool =
+  #|() => document.querySelector('dialog[open], [popover]:popover-open') !== null
+
+///|
+/// Web-owned dialogs and popovers are the browser's top layer. Listen to their
+/// standard lifecycle, and to removal while covered (removal fires no close).
+pub extern "js" fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit =
+  #|changed => {
+  #|  let covered = false;
+  #|  const removed = new MutationObserver(sync);
+  #|  function sync() {
+  #|    const next = !!document.querySelector('dialog[open], [popover]:popover-open');
+  #|    if (covered === next) return;
+  #|    covered = next;
+  #|    if (next) removed.observe(document, {subtree:true, childList:true});
+  #|    else removed.disconnect();
+  #|    changed(next);
+  #|  }
+  #|  const attributes = new MutationObserver(sync);
+  #|  attributes.observe(document, {subtree:true, attributes:true, attributeFilter:['open']});
+  #|  document.addEventListener('toggle', sync, true);
+  #|  sync();
+  #|  return () => { removed.disconnect(); attributes.disconnect(); document.removeEventListener('toggle', sync, true); };
+  #|}
+
+///|
+extern "js" fn cover_composer(covered : Bool) -> Unit =
+  #|covered => globalThis.consoleComposerV1?.setCovered?.(covered)
+
+///|
+fn visible(domain : Domain, kind : String) -> Bool {
+  match domain {
+    Skills => kind == "skills"
+    SettingsNavigation | SettingsDevices | SettingsMCP => kind == "settings"
+    ChatHeader | Transcript | Sidebar | CloudHistory | Workspaces =>
+      kind == "none"
+    _ => true
+  }
+}
+
+///|
+/// The Web editor may still have keyboard focus until the next DOM commit.
+pub fn conversation_exposed() -> Bool {
+  !owns(Presentation) ||
+  (foreground.val is Some({ kind: "none", .. }) && !has_web_overlay())
+}
+
+///|
+pub fn allows(domain : Domain) -> Bool {
+  !owns(domain) ||
+  !owns(Presentation) ||
+  (
+    foreground.val is Some(layer) &&
+    visible(domain, layer.kind) &&
+    !has_web_overlay()
+  )
+}
+
+///|
+pub fn present(kind : String, page : String?, account_epoch : Int32) -> Unit {
+  let previous = foreground.val
+  if previous is Some(layer) &&
+    layer.kind == kind &&
+    layer.page == page &&
+    layer.account_epoch == account_epoch {
+    return
+  }
+  let id = @uuid.mint()
+  foreground.val = Some({ kind, page, id, account_epoch, })
+  let snapshot : Map[String, Json] = {
+    "kind": kind,
+    "presentationId": id,
+    "accountScope": account_epoch.to_string(),
+  }
+  if page is Some(value) {
+    snapshot["page"] = Json::string(value)
+  }
+  state(Presentation, Json::object(snapshot))
+  cover_composer(kind != "none")
+  for surface, changed in visibility {
+    let exposed = visible(surface, kind)
+    if exposed || (previous is Some(layer) && visible(surface, layer.kind)) {
+      changed(exposed)
+    }
+  }
+}
+
+///|
+pub fn bind_controls(
+  domain : Domain,
+  perform : (String, String, (Outcome) -> Unit) -> Bool,
+  on_visibility? : (Bool) -> Unit,
+) -> () -> Unit {
+  let stop = bind(domain, (command, finish) => {
+    allows(domain) &&
+    command.data is { "token": String(token), .. } &&
+    perform(token, command.action, finish)
+  })
+  if on_visibility is Some(changed) {
+    visibility[domain] = changed
+    changed(foreground.val is Some(layer) && visible(domain, layer.kind))
+  }
+  () => {
+    stop()
+    if on_visibility is Some(changed) &&
+      visibility.get(domain) is Some(active) &&
+      physical_equal(active, changed) {
+      visibility.remove(domain)
+    }
+  }
+}

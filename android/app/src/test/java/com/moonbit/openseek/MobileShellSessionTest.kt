@@ -10,6 +10,18 @@ class MobileShellSessionTest {
     }
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
 
+    @Test fun controlsBelongToThePresentationThatPublishedThem() {
+        fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
+        val conversation = requireNotNull(MobileShellPanels.presentation(data("conversation")))
+        val settings = requireNotNull(MobileShellPanels.presentation(data("settingsOverview")))
+        val jump = data("jump")
+        assertTrue(conversation.matches(jump))
+        assertFalse(settings.matches(jump))
+        assertEquals("Jump to latest", MobileShellPanels.jump(jump)?.label)
+        assertEquals("export", MobileShellPanels.header(data("chatHeader"))?.actions?.single()?.id)
+        assertNull(MobileShellPanels.presentation(JSONObject().put("kind", "none")))
+    }
+
     @Test fun negotiatedDocumentOwnsItsDomainsAndItsCommandResults() {
         val checks = mutableListOf<(Boolean) -> Unit>()
         val sent = mutableListOf<JSONObject>()

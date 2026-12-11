@@ -18,6 +18,13 @@ main {
   background: var(--color-bg-canvas);
 }
 
+.mobile-chat-content {
+  grid-template-rows: 0 minmax(0, 1fr) auto;
+}
+
+/* Keep the transcript in the conversation row when the native header is shown. */
+.mobile-chat-content > :first-child { grid-row: 2; }
+
 /* Prefer the window center; clamp to the column's available space so neither
    the sidebar nor the editor/overview can cover it. Percentages resolve against
    each parent's content box, including its live right-panel reservation. */

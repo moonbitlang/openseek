@@ -30,7 +30,7 @@
         return rgb ? rgb.slice(1, 4).map(Number) : null;
     }
 
-    function installOutgoingPreview() {
+    function installOutgoingPreview(signal) {
         const sendLabels = ['Send', '发送', '傳送', 'Enviar', '送信'];
         function lastUser(stream) {
             const rows = stream.querySelectorAll(':scope > .msg.user');
@@ -131,15 +131,16 @@
             if (event.target?.closest?.('aside button, aside a')) clear();
             const send = event.target?.closest?.('.composer-actions #send:enabled');
             if (send) submitted(send.closest('.composer-inner'), event);
-        }, true);
+        }, {capture: true, signal});
         document.addEventListener('keydown', event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&
                 event.target?.matches?.('.composer-inner #task')) {
                 submitted(event.target.closest('.composer-inner'), event);
             }
-        }, true);
-        window.addEventListener('popstate', clear);
-        window.addEventListener('pagehide', clear);
+        }, {capture: true, signal});
+        window.addEventListener('popstate', clear, {signal});
+        window.addEventListener('pagehide', clear, {signal});
+        signal.addEventListener('abort', clear, {once: true});
     }
 
     function boot() {
@@ -149,6 +150,32 @@
         style.id = 'openseek-android-mobile-style';
         style.textContent = mobile.style;
         (document.head || document.documentElement).append(style);
+
+        const compatibility = new AbortController();
+        const preview = new AbortController();
+        const observers = [];
+        const projected = ['page', 'sidebar', 'workspaces', 'skills', 'chatHeader', 'settingsNavigation', 'presentation'];
+        const retired = () => projected.every(owns);
+        function useNegotiatedSurfaces() {
+            if (owns('transcript')) preview.abort();
+            if (!retired()) return;
+            if (!compatibility.signal.aborted) {
+                compatibility.abort();
+                for (const observer of observers) observer.disconnect();
+                for (const name of ['NavAction', 'SettingsOverview', 'SettingsAction', 'SkillsAction', 'RefreshWorkspaces']) {
+                    delete window['__openseek' + name];
+                }
+            }
+            const root = document.documentElement;
+            post({event: 'update', data: null, menu: null, commands: [], theme: root.dataset.theme ?? '',
+                canvas: colorChannels(getComputedStyle(root).backgroundColor) ?? colorChannels(getComputedStyle(document.body).backgroundColor)});
+        }
+        new MutationObserver(useNegotiatedSurfaces).observe(document.documentElement, {
+            attributes: true, attributeFilter: ['data-seekmoon-mobile-shell', 'data-theme'],
+        });
+        useNegotiatedSurfaces();
+        if (!owns('transcript')) installOutgoingPreview(preview.signal);
+        if (retired()) return;
 
         const cloudGroup = 'aside .sidebar-group-content[id^="section:cloud.chats:"]';
         const workGroup = 'aside .sidebar-group-content[id^="section:openseek.projects:"]';
@@ -496,9 +523,9 @@
         function updatePanels() {
             actions.clear();
             const root = document.documentElement;
-            const dialog = skillsDialog();
+            const dialog = owns('skills') ? null : skillsDialog();
             const skills = skillsBar(dialog);
-            const page = skills ? null : settingsState();
+            const page = skills || owns('settingsNavigation') ? null : settingsState();
             let mode = null;
             if (skills) mode = skills.detail ? 'detail' : 'list';
             if (page) mode = page.hosted && !page.overview ? 'toolbar' : 'settings';
@@ -550,7 +577,7 @@
                 !covered
             );
             // The chat menu still reads the Web header until its own capability migrates.
-            const root = nativeDrawer ? document.querySelector('.app') : cloud && button?.parentElement;
+            const root = owns('chatHeader') ? null : nativeDrawer ? document.querySelector('.app') : cloud && button?.parentElement;
             const pane = root?.querySelector(':scope > .content:not(.panel-open):has(> main > .topbar)');
             const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)')
                 ? pane
@@ -596,7 +623,7 @@
         }
 
         function render() {
-            if (!isConsole()) return;
+            if (!isConsole() || compatibility.signal.aborted) return;
             if (owns('page')) {
                 update(sidebarChanged, false);
                 sidebarChanged = false;
@@ -664,7 +691,7 @@
             event.stopImmediatePropagation();
             lastCatalog = JSON.stringify(data);
             post({ event: 'open', data });
-        }, true);
+        }, {capture: true, signal: compatibility.signal});
 
         document.addEventListener('close', event => {
             if ((event.target?.id === 'settings-dialog' || event.target?.id === 'management-dialog') && !event.target.open) {
@@ -672,7 +699,7 @@
                 selectAccount = false;
                 scheduleUpdate();
             }
-        }, true);
+        }, {capture: true, signal: compatibility.signal});
 
         Object.defineProperty(window, '__openseekSettingsOverview', {
             configurable: true,
@@ -767,6 +794,7 @@
                 if (!isConsole()) return false;
                 if (owns('sidebar') && action !== 'header') return false;
                 if (action === 'header') {
+                    if (owns('chatHeader')) return false;
                     if (!compactContent?.isConnected || document.querySelector('dialog[open]')) return false;
                     const button = headerButtons(compactContent).find(item => headerLabel(item) === id);
                     if (!button) return false;
@@ -822,32 +850,35 @@
             },
         });
 
-        window.addEventListener('resize', scheduleUpdate);
-        window.visualViewport?.addEventListener('resize', scheduleUpdate);
-        window.visualViewport?.addEventListener('scroll', scheduleUpdate);
+        const options = {signal: compatibility.signal};
+        window.addEventListener('resize', scheduleUpdate, options);
+        window.visualViewport?.addEventListener('resize', scheduleUpdate, options);
+        window.visualViewport?.addEventListener('scroll', scheduleUpdate, options);
         for (const event of ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
-            document.addEventListener(event, scheduleUpdate, true);
+            document.addEventListener(event, scheduleUpdate, {capture: true, ...options});
         }
 
-        new MutationObserver(records => {
+        const layoutObserver = new MutationObserver(records => {
             if (records.some(({ target, oldValue }) => !target.closest?.('#transcript') && target.getAttribute('style') !== oldValue)) {
                 scheduleUpdate();
             }
-        }).observe(document.documentElement, {
+        });
+        layoutObserver.observe(document.documentElement, {
             subtree: true,
             attributes: true,
             attributeFilter: ['style'],
             attributeOldValue: true,
         });
 
-        new MutationObserver(records => {
+        const panelObserver = new MutationObserver(records => {
             if (records.every(record => record.target.parentElement?.closest('#transcript'))) return;
             sidebarChanged ||= records.some(record =>
                 record.attributeName === 'data-remote-roster' ||
                 (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest('aside')
             );
             scheduleUpdate();
-        }).observe(document.documentElement, {
+        });
+        panelObserver.observe(document.documentElement, {
             childList: true,
             subtree: true,
             characterData: true,
@@ -859,7 +890,7 @@
             ],
         });
 
-        if (!owns('transcript')) installOutgoingPreview();
+        observers.push(layoutObserver, panelObserver);
         render();
     }
 

@@ -36,6 +36,8 @@ extern "js" fn install(
 ) -> () -> Unit =
   #|(id, capabilities, dispatch, retire) => {
   #|  document.documentElement.dataset.seekmoonMobileShell = capabilities.join(' ');
+  #|  document.documentElement.dataset.seekmoonMobilePlatform =
+  #|    window.webkit?.messageHandlers?.consoleMobileShellV2 ? 'ios' : 'android';
   #|  window.consoleMobileShellV2 = Object.freeze({documentId: id, capabilities: Object.freeze(capabilities),
   #|    dispatch(command) { try { return dispatch(JSON.stringify(command)); } catch { return false; } }});
   #|  window.addEventListener('pagehide', retire, {once:true});
@@ -43,6 +45,7 @@ extern "js" fn install(
   #|    window.removeEventListener('pagehide', retire);
   #|    delete window.consoleMobileShellV2;
   #|    delete document.documentElement.dataset.seekmoonMobileShell;
+  #|    delete document.documentElement.dataset.seekmoonMobilePlatform;
   #|  };
   #|}
 
@@ -59,6 +62,11 @@ pub fn start() -> Unit {
     guard offered.contains(domain.name()) else { return false }
     match domain {
       Sidebar | Workspaces => drawer
+      ChatHeader | Transcript | Skills | SettingsNavigation =>
+        offered.contains("presentation")
+      SettingsDevices | SettingsMCP =>
+        offered.contains("presentation") &&
+        offered.contains("settingsNavigation")
       _ => true
     }
   })
@@ -76,5 +84,18 @@ pub fn start() -> Unit {
   if !host.send(hello(current.id, host.href(), capabilities).stringify()) {
     uninstall()
     session.val = None
+    return
+  }
+  // Unmounted optional components still have an initial snapshot.
+  for domain in capabilities {
+    match domain {
+      Skills
+      | SettingsNavigation
+      | SettingsDevices
+      | SettingsMCP
+      | Transcript
+      | ChatHeader => state(domain, Json::null())
+      _ => ()
+    }
   }
 }

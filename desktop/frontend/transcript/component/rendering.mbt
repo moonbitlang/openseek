@@ -668,7 +668,7 @@ fn section_children(
   // Reading history unpins auto-follow (see `watch_transcript_scroll`); the
   // floating button is the way back to the live tail. Sticky inside the
   // scroller with zero height, so it never adds scroll length.
-  if !pinned {
+  if !pinned && !@mobile_shell.owns(Transcript) {
     children.set(
       TranscriptSectionKey::jump_latest().wire(),
       @html.div(class="jump-latest-wrap", [

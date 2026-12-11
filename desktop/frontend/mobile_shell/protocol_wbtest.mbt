@@ -24,6 +24,10 @@ test "the production command and result codecs use the shared host fixture" {
       ("history", CloudHistory),
       ("emptyHistory", CloudHistory),
       ("workspaces", Workspaces),
+      ("conversation", Presentation),
+      ("settingsOverview", Presentation),
+      ("chatHeader", ChatHeader),
+      ("jump", Transcript),
       ("page", Page),
       ("crashed", Page),
     ] {
@@ -55,4 +59,39 @@ test "the production command and result codecs use the shared host fixture" {
     done(Rejected)
   }
   assert_eq(replies, [fixtures["accepted"], fixtures["completed"]])
+}
+
+///|
+test "changing account replaces the controls even on the same conversation surface" {
+  let previous = session.val
+  let previous_layer = foreground.val
+  defer {
+    session.val = previous
+    foreground.val = previous_layer
+  }
+  let current = Session::new("doc", [Presentation, ChatHeader], _ => ())
+  session.val = Some(current)
+  foreground.val = None
+  let stop = bind_controls(ChatHeader, (_, _, _) => false, on_visibility=visible => {
+    if visible {
+      state(ChatHeader, { "token": "export" })
+    }
+  })
+  defer stop()
+  present("none", None, 1)
+  let first = presentation_id().unwrap()
+  present("none", None, 1)
+  assert_eq(presentation_id(), Some(first))
+  present("none", None, 2)
+  let next = presentation_id().unwrap()
+  assert_true(first != next)
+  assert_eq(current.snapshots[Presentation], {
+    "kind": "none",
+    "presentationId": next,
+    "accountScope": "2",
+  })
+  assert_eq(current.snapshots[ChatHeader], {
+    "token": "export",
+    "presentationId": next,
+  })
 }

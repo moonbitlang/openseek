@@ -2401,7 +2401,11 @@ fn view(
   let file_panel_visible = model.file_panel_visible()
   let terminal_panel_visible = model.terminal_panel_visible()
   let column = model.chat_column()
-  let header = if host_gated || model.cloud_selected() {
+  let hosted_header = @mobile_shell.owns(ChatHeader) &&
+    column is (Transcript(..) | CloudTranscript(..))
+  let header = if hosted_header {
+    []
+  } else if host_gated || model.cloud_selected() {
     [
       @html.h1(
         class="topbar-title",
@@ -2436,11 +2440,13 @@ fn view(
       }
     }
   }
-  if @interop.is_native_ssh(model.focused) {
+  if !hosted_header && @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
   }
-  for action in model.chat_header_actions(column) {
-    header.push(action.button(model.locale, dispatch))
+  if !hosted_header {
+    for action in model.chat_header_actions(column) {
+      header.push(action.button(model.locale, dispatch))
+    }
   }
   let (content, page) = if host_gated {
     let (gate, page) = console_gate_view(
@@ -2638,7 +2644,11 @@ fn view(
         model.native_editor_presentation() is Editing(..),
     )
   })
-  let page_content = [@html.div(class="topbar", header), ..content]
+  let page_content = if hosted_header {
+    content
+  } else {
+    [@html.div(class="topbar", header), ..content]
+  }
   let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
   } else {
@@ -2681,21 +2691,37 @@ fn view(
     sidebar_html,
     @html.div(
       class=content_class,
-      attrs?=if native_chat_header {
-        let attrs = @html.Attrs::build().data_set("native-chat-header", "")
-        Some(
+      attrs={
+        let hosted_tool = (
+            @mobile_shell.owns(Skills) && model.skills_dialog_open
+          ) ||
+          (
+            @mobile_shell.owns(SettingsNavigation) &&
+            model.settings_navigation_page() is Some(_)
+          )
+        let attrs = @html.Attrs::build().inert(hosted_tool)
+        if native_chat_header {
+          let attrs = attrs.data_set("native-chat-header", "")
           if chat && native_sidebar_toggle {
             attrs.data_set("native-chat-layout", "")
           } else {
             attrs
-          },
-        )
-      } else {
-        None
+          }
+        } else {
+          attrs
+        }
       },
       [
-        model.chat_panel_toggle().button(model.locale, dispatch),
-        @html.main_(page_content),
+        if hosted_header {
+          @html.nothing
+        } else {
+          model.chat_panel_toggle().button(model.locale, dispatch)
+        },
+        if hosted_header {
+          @html.main_(class="mobile-chat-content", page_content)
+        } else {
+          @html.main_(page_content)
+        },
         right_panel_html,
         terminal_html,
       ],

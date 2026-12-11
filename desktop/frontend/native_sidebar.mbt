@@ -275,6 +275,7 @@ fn native_sidebar_subscription(
           emit(
             MobileAction(
               model => {
+                @mobile_shell.allows(Sidebar) &&
                 model.native_sidebar_catalog() is Some(next) &&
                 next.account_id == account &&
                 next.account_epoch == catalog.account_epoch &&

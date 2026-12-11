@@ -41,6 +41,7 @@ pub fn owns(domain : Domain) -> Bool {
 
 ///|
 pub fn state(domain : Domain, data : Json) -> Unit {
+  let data = presentation_data(domain, data)
   if session.val is Some(current) &&
     !current.retired &&
     current.capabilities.contains(domain) &&
@@ -92,7 +93,8 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
   // A duplicate in-flight ID belongs to the original caller. Sending a second
   // result with that ID would settle the original action prematurely.
   guard !self.pending.contains(command.request_id) else { return false }
-  guard self.bindings.get(command.domain) is Some(binding) else {
+  guard self.bindings.get(command.domain) is Some(binding) &&
+    allows(command.domain) else {
     (self.send)(command.result(Some(Rejected)))
     return false
   }

@@ -10,6 +10,7 @@ import {
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/protocol",
 }
 
@@ -155,7 +156,7 @@ pub(all) enum ToolbarAction {
 type ToolbarPage
 pub fn ToolbarPage::action(Self, String) -> ToolbarAction?
 pub fn ToolbarPage::same_presentation(Self, Self) -> Bool
-pub fn ToolbarPage::subscription(Self, (Self, String) -> @cmd.Cmd, (String) -> Unit) -> @sub.Sub
+pub fn ToolbarPage::subscription(Self, (Self, String, (@mobile_shell.Outcome) -> Unit) -> @cmd.Cmd, (String) -> Unit) -> @sub.Sub
 
 // Type aliases
 

@@ -130,7 +130,7 @@ pub fn ToolbarPage::same_presentation(
 ///|
 pub fn ToolbarPage::subscription(
   self : ToolbarPage,
-  perform : (ToolbarPage, String) -> @cmd.Cmd,
+  perform : (ToolbarPage, String, (@mobile_shell.Outcome) -> Unit) -> @cmd.Cmd,
   publish : (String) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash("native-skills-toolbar", NativeSkillsToolbar(self), (
@@ -140,20 +140,36 @@ pub fn ToolbarPage::subscription(
     guard payload is NativeSkillsToolbar(initial) else { return None }
     let mut current = initial
     let mut token = Some(new_toolbar_token())
-    let stop = listen_toolbar((received, id) => {
+    fn invoke(
+      received : String,
+      id : String,
+      finish : (@mobile_shell.Outcome) -> Unit,
+    ) -> Bool {
       guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
-      scheduler.add(perform(current, id))
+      scheduler.add(perform(current, id, finish))
       true
-    })
+    }
     fn send() {
       if token is Some(value) {
         let snapshot : ToolbarSnapshot = { token: value, page: current, }
         publish(ToJson::to_json(snapshot).stringify())
       }
     }
-    send()
+    let stop = if @mobile_shell.owns(Skills) {
+      @mobile_shell.bind_controls(Skills, invoke, on_visibility=visible => {
+        token = if visible { Some(new_toolbar_token()) } else { None }
+        if visible {
+          send()
+        } else {
+          publish("null")
+        }
+      })
+    } else {
+      send()
+      listen_toolbar((token, action) => invoke(token, action, _ => ()))
+    }
     Some({
       unload: _ => {
         token = None
@@ -162,7 +178,7 @@ pub fn ToolbarPage::subscription(
       },
       update_tagger: payload => {
         if payload is NativeSkillsToolbar(next) && next != current {
-          if !next.same_presentation(current) {
+          if token is Some(_) && !next.same_presentation(current) {
             token = Some(new_toolbar_token())
           }
           current = next

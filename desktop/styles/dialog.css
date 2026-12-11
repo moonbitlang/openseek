@@ -150,3 +150,22 @@ dialog.dialog-scroll-layout[open] {
     --dialog-width: calc(100vw - 2rem);
   }
 }
+
+.mobile-hosted-tool {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--color-bg-canvas);
+}
+
+/* UIKit overlays its toolbar. Compose insets the WebView itself. */
+html[data-seekmoon-mobile-platform="ios"] .mobile-hosted-tool {
+  padding-top: 56px;
+}
+
+html[data-seekmoon-mobile-platform="ios"] .mobile-hosted-skills-list {
+  padding-top: 104px;
+}

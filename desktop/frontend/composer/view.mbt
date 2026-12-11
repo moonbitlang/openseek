@@ -1089,6 +1089,10 @@ fn EditorControls::key_attrs(
   emit : @cmd.Emit[Msg],
 ) -> @html.Attrs {
   @html.Attrs::build().on_keydown(event => {
+    guard @mobile_shell.conversation_exposed() else {
+      event.prevent_default()
+      return @cmd.none
+    }
     let key = event.key()
     match
       self.key_message(

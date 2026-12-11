@@ -93,8 +93,7 @@ import XCTest
         let offlineMenu = try await visibleMenu(in: restored, window: window)
         capture(window, named: "Cached conversation offline")
 
-        // Leave the restored conversation, then reopen it from native history
-        // with the network offline and the web sidebar's buttons removed.
+        // Leave the restored conversation, then reopen it from native history with the network offline.
         offlineMenu.sendActions(for: .primaryActionTriggered)
         func sidebar() throws -> (SidebarDrawer, ConsoleNavigator) {
             let drawer = try XCTUnwrap(restored.children.compactMap { $0 as? SidebarDrawer }.first)
@@ -112,7 +111,6 @@ import XCTest
         let id = ConsoleCloudChat.ID(account: "123", session: session)
         let cachedChat = try XCTUnwrap(recent.model.cloudChats.first { $0.id == id })
         XCTAssertFalse(cachedChat.current)
-        _ = try await reopened.evaluateJavaScript("document.querySelectorAll('aside button.conversation-open').forEach(button => button.remove())")
         recent.model.openCloudChat(cachedChat.id)
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             reopened.url == route && secondDrawer.parent == nil && recent.model.cloudChats.contains { $0.id == id && $0.current }

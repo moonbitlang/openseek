@@ -31,6 +31,37 @@ fn settings_component(
       available_settings_sections,
     )
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
+  if @mobile_shell.owns(SettingsNavigation) {
+    return state
+      .map(model => {
+        if !model.settings_open ||
+          model.settings_overview ||
+          (
+            @mobile_shell.owns(SettingsDevices) &&
+            model.settings_devices_account() is Some(_)
+          ) ||
+          (
+            @mobile_shell.owns(SettingsMCP) &&
+            model.settings_mcp_account() is Some(_)
+          ) {
+          None
+        } else {
+          Some(model.settings_section)
+        }
+      })
+      .switch_by(
+        section => {
+          match section {
+            Some(section) =>
+              settings_section_component(
+                state, device, api, bridges, locale, section, dispatch,
+              )
+            None => @rabbita.Val::constant(@html.nothing)
+          }
+        },
+        by=section => section.map_or("", section => section.id()),
+      )
+  }
   @settings_tabs.component(
     state.map(m => m.settings_section),
     locale,
