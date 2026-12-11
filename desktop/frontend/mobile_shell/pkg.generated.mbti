@@ -1,0 +1,50 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/mobile_shell"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool) -> () -> Unit
+
+pub fn event(Domain, @json.Json) -> Unit
+
+pub fn owns(Domain) -> Bool
+
+pub fn publisher(Domain) -> ((String) -> Unit)?
+
+pub fn retire() -> Unit
+
+pub fn start() -> Unit
+
+pub fn state(Domain, @json.Json) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct Command {
+  document_id : String
+  request_id : String
+  domain : Domain
+  action : String
+  data : @json.Json
+}
+pub impl @json.FromJson for Command
+
+#derive(Eq, Hash)
+pub(all) enum Domain {
+  Page
+  Account
+  CloudHistory
+}
+
+pub(all) enum Outcome {
+  Completed
+  Rejected
+  Failed(String)
+}
+
+// Type aliases
+
+// Traits

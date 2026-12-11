@@ -100,6 +100,8 @@ fn sync_browser_view(
 ///|
 fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
   match self {
+    OpenNativeHistory(account, session, _) =>
+      model.can_open_native_history(account, session)
     OpenCloudConversation(..)
     | OpenSession(_, _)
     | OpenArchivedSession(_, ..)

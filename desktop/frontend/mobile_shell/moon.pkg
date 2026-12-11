@@ -1,0 +1,7 @@
+import {
+  "moonbitlang/core/json",
+  "moonbit-community/rabbita/js",
+  "openseek_desktop/frontend/internal/uuid/browser" @uuid,
+}
+
+supported_targets = "js"

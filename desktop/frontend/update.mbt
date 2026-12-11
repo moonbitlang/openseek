@@ -1581,6 +1581,17 @@ fn update_msg(
     return (@cmd.batch([focus, connect]), model)
   }
   match msg {
+    OpenNativeHistory(account, session, finish) => {
+      guard model.can_open_native_history(account, session) else {
+        return (@cmd.custom_cmd(_ => finish(Rejected)), model)
+      }
+      let (navigate, next) = update_msg(
+        dispatch,
+        OpenCloudConversation(account~, session~),
+        model,
+      )
+      (@cmd.batch([navigate, @cmd.custom_cmd(_ => finish(Completed))]), next)
+    }
     CustomModel(sub) => model.update_custom_model(dispatch, sub)
     Init => {
       // Both pages boot the same console; they differ only in where its

@@ -536,6 +536,7 @@ extern "js" fn native_component_publisher(
 ///|
 #warnings("-alert_unstable")
 fn main {
+  @mobile_shell.start()
   // Every host serves the frontend's resources under /assets/, independent of
   // the page route (index.html names the same root-absolute directory).
   @editor_viewer.set_mermaid_module_url("/assets/mermaid/mermaid.esm.min.mjs")
@@ -566,12 +567,15 @@ fn main {
       None
     }
   }
-  let native_page = mobile_publisher("consolePageV1", "openseekAndroidPageV1").map(
-    NativePageLifecycle::new,
-  )
-  let native_history = mobile_publisher(
-    "consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1",
-  )
+  let native_page = (match @mobile_shell.publisher(Page) {
+    Some(send) => Some(send)
+    None => mobile_publisher("consolePageV1", "openseekAndroidPageV1")
+  }).map(NativePageLifecycle::new)
+  let native_history = if @mobile_shell.owns(CloudHistory) {
+    None
+  } else {
+    mobile_publisher("consoleCloudHistoryV1", "openseekAndroidCloudHistoryV1")
+  }
   let sidebar_publisher = mobile_publisher(
     "consoleSidebarV1", "openseekAndroidSidebarV1",
   )
@@ -604,7 +608,12 @@ fn main {
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
-  @crash_page.install(on_show?=native_page.map(page => () => page.show_crash()))
+  @crash_page.install(on_show=() => {
+    if native_page is Some(page) {
+      page.show_crash()
+    }
+    @mobile_shell.retire()
+  })
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
     let mut last_overview : (Model, Array[@project.Input])? = None
@@ -866,8 +875,12 @@ fn main {
             emit.map(msg => FileEditor(msg)),
           ),
         )
-        if native_history is Some(publish) {
-          subs.push(native_cloud_history_subscription(model, emit, publish))
+        if native_history is Some(_) ||
+          @mobile_shell.owns(CloudHistory) ||
+          @mobile_shell.owns(Account) {
+          subs.push(
+            native_cloud_history_subscription(model, emit, native_history),
+          )
         }
         if sidebar_publisher is Some(publish) {
           subs.push(native_sidebar_subscription(model, emit, publish))

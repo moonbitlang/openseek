@@ -1,4 +1,16 @@
 ///|
+fn Model::can_open_native_history(
+  self : Model,
+  account : String,
+  session : String,
+) -> Bool {
+  self.console.auth is AuthSignedIn(..) &&
+  self.cloud_account() == Some(account) &&
+  !self.cloud.retired.contains(session) &&
+  self.cloud.sidebar_sessions().any(row => row.id == session && !row.archived)
+}
+
+///|
 #derive(Eq)
 priv struct NativeCloudChatID {
   account : String
@@ -31,6 +43,7 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
 /// Only changes to the catalog, selection, or language can affect the native
 /// list. In particular, streaming transcript updates need no sort or message.
 priv struct NativeCloudHistoryInput {
+  identity : String?
   account : String?
   sessions : Array[@cloud.Session]
   current : @interop.ConversationIdentity?
@@ -42,6 +55,7 @@ fn NativeCloudHistoryInput::same_source(
   self : NativeCloudHistoryInput,
   other : NativeCloudHistoryInput,
 ) -> Bool {
+  self.identity == other.identity &&
   self.account == other.account &&
   self.current == other.current &&
   self.locale == other.locale &&
@@ -86,12 +100,21 @@ priv suberror NativeCloudHistory {
 fn native_cloud_history_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  legacy : ((String) -> Unit)?,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-cloud-history",
     NativeCloudHistory({
-      account: model.cloud_account(),
+      identity: if model.console.auth is AuthSignedIn(..) {
+        model.account.map(account => account.user.user_id)
+      } else {
+        None
+      },
+      account: if model.console.auth is AuthSignedIn(..) {
+        model.cloud_account()
+      } else {
+        None
+      },
       sessions: model.cloud.sidebar_sessions(),
       current: if model.screen is Chat {
         model.cloud_identity()
@@ -104,29 +127,68 @@ fn native_cloud_history_subscription(
       guard payload is NativeCloudHistory(initial) else { return None }
       let mut input = initial
       let mut rows = input.chats()
-      let close = native_cloud_history_listen((account, session) => {
-        for row in rows {
-          if row.id.account == account && row.id.session == session {
-            scheduler.add(emit(OpenCloudConversation(account~, session~)))
-            return true
-          }
+      fn present() {
+        @mobile_shell.state(
+          Account,
+          input.identity.map_or(Json::null(), id => { "id": id }),
+        )
+        @mobile_shell.state(CloudHistory, {
+          "account": input.account.map_or(Json::null(), Json::string),
+          "chats": ToJson::to_json(rows),
+        })
+        if legacy is Some(publish) {
+          publish(ToJson::to_json(rows).stringify())
         }
-        false
-      })
-      publish(ToJson::to_json(rows).stringify())
+      }
+      let close = if @mobile_shell.owns(CloudHistory) {
+        @mobile_shell.bind(CloudHistory, (cmd, finish) => {
+          guard cmd.action == "open" &&
+            cmd.data
+            is { "account": String(account), "session": String(session), .. } &&
+            rows.any(row => {
+              row.id.account == account && row.id.session == session
+            }) else {
+            return false
+          }
+          scheduler.add(emit(OpenNativeHistory(account, session, finish)))
+          true
+        })
+      } else if legacy is Some(_) {
+        native_cloud_history_listen((account, session) => {
+          for row in rows {
+            if row.id.account == account && row.id.session == session {
+              scheduler.add(emit(OpenCloudConversation(account~, session~)))
+              return true
+            }
+          }
+          false
+        })
+      } else {
+        () => ()
+      }
+      present()
       Some({
         unload: _ => {
           rows = []
           close()
-          publish("[]")
+          @mobile_shell.state(Account, Json::null())
+          @mobile_shell.state(CloudHistory, {
+            "account": Json::null(),
+            "chats": [],
+          })
+          if legacy is Some(publish) {
+            publish("[]")
+          }
         },
         update_tagger: next => {
           if next is NativeCloudHistory(updated) && !updated.same_source(input) {
+            let owner_changed = updated.identity != input.identity ||
+              updated.account != input.account
             input = updated
             let chats = input.chats()
-            if chats != rows {
+            if owner_changed || chats != rows {
               rows = chats
-              publish(ToJson::to_json(rows).stringify())
+              present()
             }
           }
         },

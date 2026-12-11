@@ -1,0 +1,57 @@
+///|
+extern "js" fn protocol_fixture() -> String =
+  #|() => process.getBuiltinModule('node:fs').readFileSync('mobile_shell/fixtures/protocol.json', 'utf8')
+
+///|
+test "the production command and result codecs use the shared host fixture" {
+  let raw = protocol_fixture()
+  let fixtures : Map[String, Json] = @json.from_json(@json.parse(raw))
+  let open = fixtures["open"]
+  let command : Command = @json.from_json(open)
+  assert_eq(command.document_id, "doc-a")
+  assert_true(command.domain is CloudHistory)
+  assert_eq(command.result(None), fixtures["accepted"])
+  assert_eq(command.result(Some(Completed)), fixtures["completed"])
+  assert_eq(command.result(Some(Rejected)), fixtures["rejected"])
+  assert_eq(
+    hello("doc-a", "https://moonbit365.com/cloud", [Page, Account, CloudHistory]),
+    fixtures["hello"],
+  )
+  for
+    (name, domain) in [
+      ("account", Account),
+      ("signedOut", Account),
+      ("history", CloudHistory),
+      ("emptyHistory", CloudHistory),
+      ("page", Page),
+      ("crashed", Page),
+    ] {
+    guard fixtures[name] is { "data": data, .. } else {
+      fail("missing snapshot")
+    }
+    assert_eq(message("doc-a", "state", domain, data), fixtures[name])
+  }
+  let replies : Array[Json] = []
+  let current = Session::new("doc-a", [CloudHistory], reply => {
+    replies.push(reply)
+  })
+  let mut complete : ((Outcome) -> Unit)? = None
+  current.bindings[CloudHistory] = {
+    perform: (_, done) => {
+      complete = Some(done)
+      true
+    },
+  }
+  assert_false(
+    current.dispatch(open.stringify().replace(old="doc-a", new="doc-b")),
+  )
+  assert_true(replies.is_empty())
+  assert_true(current.dispatch(open.stringify()))
+  assert_false(current.dispatch(open.stringify()))
+  assert_eq(replies, [fixtures["accepted"]])
+  if complete is Some(done) {
+    done(Completed)
+    done(Rejected)
+  }
+  assert_eq(replies, [fixtures["accepted"], fixtures["completed"]])
+}
