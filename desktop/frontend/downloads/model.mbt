@@ -34,6 +34,19 @@ fn Os::hosts_device(self : Os) -> Bool {
 }
 
 ///|
+/// The downloadable targets shown for a release, optionally omitting Android.
+pub fn Model::visible_targets(
+  self : Model,
+  include_android~ : Bool = true,
+) -> Array[Target] {
+  match self {
+    Ready(targets~, ..) =>
+      targets.filter(target => include_android || !(target.os is Android))
+    Idle | Loading | Unavailable => []
+  }
+}
+
+///|
 /// One downloadable artifact, labeled for display.
 #derive(Eq)
 pub struct Target {

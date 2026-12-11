@@ -442,3 +442,42 @@ async test "local share authorization uses the account captured by the operation
     is LocalAccount(user_id="account-b"),
   )
 }
+
+///|
+test "disabling share keeps download available and ignores Share" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (_, opened) = Model().open({
+    session: "a",
+    workspace: "/workspace",
+    title: "A",
+    archived: false,
+  })
+  let account : @protocol.AccountSession = {
+    token: "ts_fixture",
+    user: { user_id: "123", login: "octocat", avatar_url: "", },
+  }
+  let (_, first) = opened.update(
+    emit,
+    Share,
+    account~,
+    desktop=false,
+    allow_share=false,
+  )
+  let (_, second) = opened.update(
+    emit,
+    Share,
+    account~,
+    desktop=false,
+    allow_share=false,
+  )
+  assert_true(first == opened)
+  assert_true(second == opened)
+  let (_, downloading) = opened.update(
+    emit,
+    Download,
+    account~,
+    desktop=false,
+    allow_share=false,
+  )
+  assert_true(downloading.content is Some({ operation: Downloading, .. }))
+}

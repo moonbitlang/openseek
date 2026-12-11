@@ -9,6 +9,7 @@ struct Input {
   annotation : @preview.Annotation
   file_ctx : @fileeditor.Ctx
   is_desktop : Bool
+  share_files : Bool
   menu_open : Bool
   expanded : Bool
   reveal_label : String?
@@ -27,6 +28,7 @@ pub fn Input::Input(
   annotation~ : @preview.Annotation,
   file_ctx~ : @fileeditor.Ctx,
   is_desktop~ : Bool,
+  share_files~ : Bool = true,
   menu_open~ : Bool,
   expanded~ : Bool,
   reveal_label~ : String?,
@@ -41,6 +43,7 @@ pub fn Input::Input(
     annotation,
     file_ctx,
     is_desktop,
+    share_files,
     menu_open,
     expanded,
     reveal_label,

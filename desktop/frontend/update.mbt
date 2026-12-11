@@ -2766,11 +2766,13 @@ fn update_msg(
     OpenSchedules => open_schedules(dispatch, model)
     CloseSchedules => (@cmd.none, { ..model, schedules_dialog_open: false, })
     SchedulePage(msg) => update_schedules(dispatch, msg, model)
-    OpenSkills =>
+    OpenSkills => {
+      guard !model.is_domestic_web() else { return (@cmd.none, model) }
       open_skills_library(dispatch, {
         ..model.close_sidebar_tool_dialogs(),
         skills_dialog_open: true,
       })
+    }
     CloseSkills => (@cmd.none, { ..model, skills_dialog_open: false, })
     InvokeSkillsToolbar(owner, id) => {
       guard model.native_skills_toolbar() is Some(page) &&
@@ -4543,6 +4545,7 @@ fn update_msg(
         message,
         account?=model.account,
         desktop=model.is_desktop,
+        allow_share=!model.is_domestic_web(),
         sign_in=login,
       )
       let next = if file {

@@ -2646,12 +2646,17 @@ fn view(
     model.export_dialog.view(
       locale=model.locale,
       dispatch.map(msg => ExportDialog(msg)),
+      allow_share=!model.is_domestic_web(),
     ),
     model.file_share_dialog.view(
       locale=model.locale,
       dispatch.map(msg => FileShareDialog(msg)),
+      allow_share=!model.is_domestic_web(),
     ),
-    model.downloads.dialog(model.locale),
+    model.downloads.dialog(
+      model.locale,
+      include_android=!model.is_domestic_web(),
+    ),
     model.downloads.add_device_dialog(model.locale),
     ssh_modal(dispatch, model),
     @project_picker.view(
@@ -3083,7 +3088,7 @@ fn cloud_home_view(
         attrs=@html.Attrs::build().aria_label(
           @sidebar_messages.text(locale, DownloadApps),
         ),
-        model.downloads.list(locale),
+        model.downloads.list(locale, include_android=!model.is_domestic_web()),
       ),
     )
   }
@@ -3098,7 +3103,7 @@ fn cloud_home_view(
 ///|
 fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
   let tools = [@sidebar.SettingsTool]
-  if self.has_host() || self.account is Some(_) {
+  if !self.is_domestic_web() && (self.has_host() || self.account is Some(_)) {
     tools.push(SkillsTool)
   }
   if self.has_host() {

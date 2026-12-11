@@ -1,9 +1,15 @@
 ///|
 /// The downloads alone, for a page that shows them in place.
-pub fn Model::list(self : Model, locale : @i18n.Locale) -> @html.Html {
+pub fn Model::list(
+  self : Model,
+  locale : @i18n.Locale,
+  include_android~ : Bool = true,
+) -> @html.Html {
   @html.div([
     @html.p(class="downloads-migration", text(locale, RenameReinstallNotice)),
-    self.targets_list(locale, _ => true),
+    self.targets_list(locale, target => {
+      include_android || !(target.os is Android)
+    }),
   ])
 }
 
@@ -90,7 +96,11 @@ fn format_download_size(size : Int64) -> String {
 ///|
 /// Mounted once at a stable position; `open` shows it modally, and the
 /// browser owns Escape, outside-click dismissal and focus restoration.
-pub fn Model::dialog(self : Model, locale : @i18n.Locale) -> @html.Html {
+pub fn Model::dialog(
+  self : Model,
+  locale : @i18n.Locale,
+  include_android~ : Bool = true,
+) -> @html.Html {
   @rui.dialog(
     id=DialogId,
     class="dialog-size-small",
@@ -102,7 +112,7 @@ pub fn Model::dialog(self : Model, locale : @i18n.Locale) -> @html.Html {
           @sidebar_messages.text(locale, DownloadApps),
         ),
       ]),
-      self.list(locale),
+      self.list(locale, include_android~),
     ],
   )
 }

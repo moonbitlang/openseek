@@ -1519,6 +1519,9 @@ priv struct Model {
   // close path — from a browser tab, `window.close()` exits nothing, and the
   // update would yank the app out from under whoever is at the machine.
   is_desktop : Bool
+  // Whether this page was loaded from the domestic web origin (`moonbit365.cn`).
+  // Probed once at startup so rendering and updates remain pure.
+  domestic_site : Bool
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
@@ -2864,6 +2867,7 @@ fn initial_model(
   local_console~ : Bool = false,
   android~ : Bool = false,
   native_sidebar~ : Bool = false,
+  domestic_site~ : Bool = @cloud_client.domestic_site,
 ) -> Model {
   // Read once here (main runs before the first render); afterwards the
   // resize subscription keeps the flag current through `ViewportResized`.
@@ -2949,6 +2953,7 @@ fn initial_model(
     openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
+    domestic_site,
     is_android_app: android,
     native_sidebar,
     window_focused: !desktop || @interop.page_has_focus(),
@@ -3135,6 +3140,12 @@ fn Model::is_relay_console(self : Model) -> Bool {
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
   self.is_relay_console() && !self.is_android_app
+}
+
+///|
+/// The hosted domestic browser deployment (`https://moonbit365.cn`).
+fn Model::is_domestic_web(self : Model) -> Bool {
+  !self.is_desktop && self.domestic_site
 }
 
 ///|

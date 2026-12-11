@@ -10,6 +10,7 @@ fn Model::right_panel_input(self : Model) -> @right_panel.Input {
     annotation=self.browser_chrome.annotation(),
     file_ctx=file_ctx(self),
     is_desktop=self.is_desktop,
+    share_files=!self.is_domestic_web(),
     menu_open=self.right_panel_menu_open,
     expanded=self.right_panel_expanded,
     reveal_label=match self.context_menu_input() {
