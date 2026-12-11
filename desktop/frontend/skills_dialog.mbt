@@ -1,4 +1,19 @@
 ///|
+fn Model::native_skills_toolbar(self : Model) -> @skills.ToolbarPage? {
+  guard self.skills_dialog_open && self.native_toolbar_uncovered() else {
+    return None
+  }
+  Some(
+    self.skills.native_toolbar_page(
+      self.skills_input(),
+      account_epoch=self.account_epoch,
+      title=@sidebar_messages.text(self.locale, Skills),
+      dismiss=shell_text(self.locale, DismissLabel),
+    ),
+  )
+}
+
+///|
 fn Model::skills_detail_dialog_open(self : Model) -> Bool {
   self.skills_dialog_open &&
   self.skills.detail_open(self.skills_input().library) &&

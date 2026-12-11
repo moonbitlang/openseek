@@ -1,6 +1,7 @@
 ///|
 #derive(Eq)
-priv struct ToolbarPage {
+struct ToolbarPage {
+  generation : Int32
   account_epoch : Int32
   library : String
   detail : String?
@@ -42,20 +43,21 @@ impl ToJson for ToolbarSnapshot with fn to_json(snapshot) {
 }
 
 ///|
-fn ToolbarPage::command(
-  self : ToolbarPage,
-  id : String,
-  emit : @cmd.Emit[Msg],
-  close : @cmd.Cmd,
-) -> @cmd.Cmd? {
+pub(all) enum ToolbarAction {
+  Close
+  Apply(Msg)
+}
+
+///|
+pub fn ToolbarPage::action(self : ToolbarPage, id : String) -> ToolbarAction? {
   match (self.list, id) {
-    (None, "back") => Some(emit(BackToList))
-    (Some(_), "close") => Some(close)
-    (Some(list), "refresh") if list.can_refresh => Some(emit(RefreshCatalog))
+    (None, "back") => Some(Apply(BackToList))
+    (Some(_), "close") => Some(Close)
+    (Some(list), "refresh") if list.can_refresh => Some(Apply(RefreshCatalog))
     (Some(list), _) => {
       for tab in list.tabs {
         if id == tab.id {
-          return Some(emit(Browse(tab.section)))
+          return Some(Apply(Browse(tab.section)))
         }
       }
       None
@@ -83,22 +85,20 @@ priv suberror NativeSkillsToolbar {
 ///|
 /// While the dialog is presented, the host renders its toolbar and returns
 /// semantic actions to this instance of the Skills component.
-pub fn State::native_toolbar_subscription(
+pub fn State::native_toolbar_page(
   self : State,
   input : Input,
   account_epoch~ : Int32,
   title~ : String,
   dismiss~ : String,
-  emit : @cmd.Emit[Msg],
-  close~ : @cmd.Cmd,
-  publish~ : (String) -> Unit,
-) -> @sub.Sub {
+) -> ToolbarPage {
   let detail = if input.available() {
     self.detail_target(input.library).map(preview_cache_key)
   } else {
     None
   }
-  let page : ToolbarPage = {
+  {
+    generation: self.toolbar_generation,
     account_epoch,
     library: input.library.key(),
     detail,
@@ -114,7 +114,26 @@ pub fn State::native_toolbar_subscription(
       None
     },
   }
-  @crash_page.until_crash("native-skills-toolbar", NativeSkillsToolbar(page), (
+}
+
+///|
+pub fn ToolbarPage::same_presentation(
+  self : ToolbarPage,
+  other : ToolbarPage,
+) -> Bool {
+  self.generation == other.generation &&
+  self.account_epoch == other.account_epoch &&
+  self.library == other.library &&
+  self.detail == other.detail
+}
+
+///|
+pub fn ToolbarPage::subscription(
+  self : ToolbarPage,
+  perform : (ToolbarPage, String) -> @cmd.Cmd,
+  publish : (String) -> Unit,
+) -> @sub.Sub {
+  @crash_page.until_crash("native-skills-toolbar", NativeSkillsToolbar(self), (
     payload,
     scheduler,
   ) => {
@@ -122,11 +141,10 @@ pub fn State::native_toolbar_subscription(
     let mut current = initial
     let mut token = Some(new_toolbar_token())
     let stop = listen_toolbar((received, id) => {
-      guard token == Some(received) &&
-        current.command(id, emit, close) is Some(command) else {
+      guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
-      scheduler.add(command)
+      scheduler.add(perform(current, id))
       true
     })
     fn send() {
@@ -144,9 +162,7 @@ pub fn State::native_toolbar_subscription(
       },
       update_tagger: payload => {
         if payload is NativeSkillsToolbar(next) && next != current {
-          if next.account_epoch != current.account_epoch ||
-            next.library != current.library ||
-            next.detail != current.detail {
+          if !next.same_presentation(current) {
             token = Some(new_toolbar_token())
           }
           current = next

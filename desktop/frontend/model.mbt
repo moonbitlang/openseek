@@ -1981,6 +1981,7 @@ priv enum Msg {
   SchedulePage(SchedulePageMsg)
   OpenSkills
   CloseSkills
+  InvokeSkillsToolbar(@skills.ToolbarPage, String)
   // Everything the Skills page does with itself once it is open.
   Connectors(@connectors.Msg)
   RefreshConnectors

@@ -776,7 +776,12 @@ test('native Skills actions operate only on the current list or detail', { tag: 
   await expect.poll(snapshot).toMatchObject({ list: { tabs: [
     { id: 'discover', selected: false }, { id: 'installed', selected: true },
   ] } });
-  await results.getByRole('button', { name: 'typst', exact: true }).click();
+  // Both actions enter the same render turn. Closing the old list must leave
+  // the newly selected detail open even before the next toolbar reaches UIKit.
+  await results.getByRole('button', { name: 'typst', exact: true }).evaluate((button, token) => {
+    button.click();
+    window.consoleSkillsV1.perform(token, 'close');
+  }, list);
   await expect.poll(snapshot).toMatchObject({list: null});
   const detail = (await snapshot()).token;
   expect(await act(list, 'close')).toBe(false);
