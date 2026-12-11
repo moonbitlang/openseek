@@ -30,7 +30,7 @@ fn Model::native_settings_devices(self : Model) -> NativeSettingsDevices? {
       self.locale,
       self.console,
       self.is_relay_console(),
-      settings_device_bridges(self.devices),
+      self.devices.map(Device::settings_summary),
     ),
   })
 }

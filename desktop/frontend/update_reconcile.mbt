@@ -572,11 +572,8 @@ fn reconcile_right_panel_and_github(
     (match ctx.owner {
       Cloud(..) => ctx.cloud_files is Some(_)
       Host(owner) =>
-        model.devices.any(dev => {
-          dev.channel == owner.channel &&
-          dev.bridge is Connected &&
-          dev.reconnect_failures == 0
-        })
+        model.device_state(owner.channel)
+        is Some({ bridge: Connected, reconnect_failures: 0, .. })
     })
   let (github_cmd, github) = @github.reconcile(
     dispatch.map(msg => Github(msg)),
@@ -663,11 +660,8 @@ fn reconcile_overview_terminal_jobs(
   let connected = match owner {
     Some(Cloud(_, connection)) => connection is Some(_)
     Some(Host(channel, _)) =>
-      model.devices.any(dev => {
-        dev.channel == channel &&
-        dev.bridge is Connected &&
-        dev.reconnect_failures == 0
-      })
+      model.device_state(channel)
+      is Some({ bridge: Connected, reconnect_failures: 0, .. })
     None => false
   }
   // The Jobs panel reads the listing and the selected job's output; the

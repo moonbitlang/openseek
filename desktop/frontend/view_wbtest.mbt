@@ -11,10 +11,10 @@ test "sidebar preserves the focused host storage error in desktop and browser vi
       },
       devices: test_model().devices +
       [
-        {
+        Device::active({
           ..empty_device_state(remote),
           chat_root: Some(Err("remote disk unavailable")),
-        },
+        }),
       ],
     }
     let base = base.replace_device({

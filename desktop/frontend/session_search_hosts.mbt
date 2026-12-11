@@ -41,7 +41,7 @@ fn HostSessionSearchState::reconcile(
   self : HostSessionSearchState,
   mode : @sidebar.Mode,
   query : String,
-  devices : Array[DeviceState],
+  devices : Array[Device],
 ) -> HostSessionSearchState {
   let trimmed = query.trim().to_owned()
   if mode != WorkMode || trimmed.is_empty() {
@@ -52,19 +52,19 @@ fn HostSessionSearchState::reconcile(
   }
   if trimmed != self.query {
     let hosts : Map[@interop.ChannelId, HostBodySearchPhase] = Map([])
-    for dev in devices {
-      if dev.bridge is Connected {
-        hosts[dev.channel] = Pending
+    for device in devices {
+      if device.state is Some({ bridge: Connected, .. }) {
+        hosts[device.channel] = Pending
       }
     }
     return { generation: self.generation + 1, query: trimmed, hosts, }
   }
   let mut changed = false
   let connected : Set[@interop.ChannelId] = Set([])
-  for dev in devices {
-    if dev.bridge is Connected {
-      connected.insert(dev.channel)
-      if !self.hosts.contains(dev.channel) {
+  for device in devices {
+    if device.state is Some({ bridge: Connected, .. }) {
+      connected.insert(device.channel)
+      if !self.hosts.contains(device.channel) {
         changed = true
       }
     }
@@ -78,9 +78,9 @@ fn HostSessionSearchState::reconcile(
     return self
   }
   let hosts : Map[@interop.ChannelId, HostBodySearchPhase] = Map([])
-  for dev in devices {
-    if dev.bridge is Connected {
-      hosts[dev.channel] = self.hosts.get(dev.channel).unwrap_or(Pending)
+  for device in devices {
+    if device.state is Some({ bridge: Connected, .. }) {
+      hosts[device.channel] = self.hosts.get(device.channel).unwrap_or(Pending)
     }
   }
   { ..self, hosts, }
@@ -207,8 +207,9 @@ fn Model::session_search_subscriptions(
     return @sub.none
   }
   let subs : Array[@sub.Sub] = []
-  for dev in self.devices {
-    guard dev.bridge is Connected &&
+  for device in self.devices {
+    guard device.state is Some(dev) &&
+      dev.bridge is Connected &&
       state.hosts.get(dev.channel) is Some(Pending) else {
       continue
     }
@@ -253,10 +254,7 @@ fn Model::search_host_label(
   if channel == Local {
     return None
   }
-  self.console.roster
-  .iter()
-  .find_first(host => host.id == channel.device_id())
-  .map(host => host.name)
+  self.device(channel).map(device => device.name)
 }
 
 ///|
@@ -284,10 +282,8 @@ fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
       None => message
     }
   }
-  for dev in self.devices {
-    if !(dev.bridge is Connected) {
-      continue
-    }
+  for device in self.devices {
+    guard device.state is Some(dev) && dev.bridge is Connected else { continue }
     match state.hosts.get(dev.channel) {
       Some(Pending) | None => searching_bodies = true
       Some(Failed(problem)) =>

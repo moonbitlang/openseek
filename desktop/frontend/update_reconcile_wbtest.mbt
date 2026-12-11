@@ -68,16 +68,13 @@ test "artifact followup modal counts as a covering overlay and hides native brow
 test "navigating away from Settings also cancels a pending device removal dialog" {
   let dispatch = test_dispatch()
   let base = test_model()
-  let meta : DeviceMeta = {
-    id: "dev-1",
-    name: "Remote Box",
-    hostname: Some("remote.local"),
-    online: true,
-  }
   let confirming = {
     ..base,
     settings_open: true,
-    console: { ..base.console, device_removal: Confirming(meta), },
+    console: {
+      ..base.console,
+      device_removal: Confirming(id="dev-1", name="Remote Box"),
+    },
   }
   let (_, next) = update(dispatch, NewChat, confirming)
   assert_true(!next.settings_open)
@@ -133,15 +130,12 @@ test "native_dialog_ops closes outgoing dialogs before showing replacements and 
     native_dialog_ops(open_setup, settings)
     is [Close("api-setup-dialog"), Show("settings-dialog")],
   )
-  let meta : DeviceMeta = {
-    id: "dev-1",
-    name: "Remote Box",
-    hostname: None,
-    online: true,
-  }
   let confirming = {
     ..settings,
-    console: { ..settings.console, device_removal: Confirming(meta), },
+    console: {
+      ..settings.console,
+      device_removal: Confirming(id="dev-1", name="Remote Box"),
+    },
   }
   let (_, closed_all) = update(dispatch, NewChat, confirming)
   assert_true(

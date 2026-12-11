@@ -7,13 +7,19 @@
 #derive(Eq)
 priv struct DeviceArchive {
   channel : @interop.ChannelId
+  name : String
   chat_root : Result[@common.Uri, String]?
   archived : Array[@transcript.SessionListItem]
 }
 
 ///|
-fn DeviceState::archive(self : DeviceState) -> DeviceArchive {
-  { channel: self.channel, chat_root: self.chat_root, archived: self.archived, }
+fn Device::archive(self : Device) -> DeviceArchive? {
+  self.state.map(dev => {
+    channel: self.channel,
+    name: self.name,
+    chat_root: dev.chat_root,
+    archived: dev.archived,
+  })
 }
 
 ///|
@@ -97,11 +103,10 @@ fn archive_groups_value(
 ) -> @rabbita.Val[Array[@archived_chats.Group]] {
   let devices = state
     .map(m => m.devices)
-    .map(devices => devices.map(DeviceState::archive))
-  devices.map6(
+    .map(devices => devices.filter_map(Device::archive))
+  devices.map5(
     state.map(m => m.focused),
     state.map(m => m.is_desktop),
-    state.map(m => m.console.roster),
     cloud_archive_value(state, locale),
     locale,
     archived_groups,
@@ -120,7 +125,6 @@ fn archived_groups(
   devices : Array[DeviceArchive],
   focused : @interop.ChannelId,
   desktop : Bool,
-  roster : Array[DeviceMeta],
   chats : Array[@conversation.Input],
   locale : @i18n.Locale,
 ) -> Array[@archived_chats.Group] {
@@ -148,10 +152,7 @@ fn archived_groups(
         let label = if !desktop || dev.channel == Local {
           label
         } else {
-          roster
-          .iter()
-          .find_first(host => host.id == dev.channel.device_id())
-          .map_or(label, host => host.name + " · " + label)
+          dev.name + " · " + label
         }
         projects.push((key, label, [row]))
       }

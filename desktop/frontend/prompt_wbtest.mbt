@@ -7,7 +7,7 @@ test "host prompt snapshots resolve pending drafts once and leave captured draft
       ..home,
       devices: [
         home.devices[0],
-        { ..empty_device_state(other), bridge: Connected, },
+        Device::active({ ..empty_device_state(other), bridge: Connected, }),
       ],
     }
     .with_host_settings(_ => HostSettingsMirror::loading())

@@ -21,7 +21,9 @@ test "a browser gates an incompatible host without sending it requests" {
   let channel : @interop.ChannelId = Remote("d1")
   let model = {
     ..initial_model(desktop=false),
-    devices: [{ ..empty_device_state(channel), bridge: Connecting, }],
+    devices: [
+      Device::active({ ..empty_device_state(channel), bridge: Connecting, }),
+    ],
     focused: channel,
   }
   let (_, incompatible) = update(

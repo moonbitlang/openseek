@@ -1003,9 +1003,9 @@ test "a worktree the registry says is bound closes the choice" {
   // A create whose reply was lost leaves the local binding empty while the
   // host is already bound. Offering Local over that would put the chip at
   // odds with where the next start actually runs.
-  let bound = {
-    ..test_model().replace_conversation(composing),
-    devices: [
+  let bound = test_model()
+    .replace_conversation(composing)
+    .replace_device(
       test_model()
       .focused_device()
       .unwrap()
@@ -1022,8 +1022,7 @@ test "a worktree the registry says is bound closes the choice" {
         ],
         generation=1,
       ),
-    ],
-  }
+    )
   assert_false(bound.can_choose_launch_mode(composing))
   let (_, kept) = update(
     dispatch,

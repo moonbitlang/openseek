@@ -27,7 +27,7 @@ fn hostless_test_model() -> Model {
     ..model,
     is_desktop: false,
     devices: [],
-    console: { ..model.console, page_device: None, roster: [], },
+    console: { ..model.console, page_device: None, },
   }
 }
 

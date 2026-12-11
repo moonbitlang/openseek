@@ -43,7 +43,7 @@ test "removing SSH retires only that host and ignores late connection and profil
       base.device_state(Remote(other.id)),
     )
     assert_true(removed.conversations == local_conversations)
-    assert_false(removed.console.roster.any(host => host.id == profile.id))
+    assert_false(removed.devices.any(host => host.id() == profile.id))
     assert_eq(removed.focused, if focused == channel { Local } else { focused })
     assert_eq(@interop.current_ssh_epoch(channel), None)
     assert_true(@interop.is_native_ssh(channel))
@@ -270,9 +270,23 @@ test "SSH onboarding resumes on its host only and cancellation fences late readi
   })
   let (_, ready) = update_ssh(dispatch, event, saved)
   assert_eq(ready.focused, @interop.Remote(profile.id))
+  assert_true(ready.ssh_online(profile.id))
+  assert_true(ready.device_by_id(profile.id).unwrap().is_online())
   assert_true(ready.project_picker is Some(_))
   assert_false(ready.ssh_ui.editor_open)
   assert_eq(ready.ssh_ui.pick_after_connect, None)
+  let (_, disconnected) = update_ssh(
+    dispatch,
+    Event({
+      "host_id": profile.id,
+      "attempt": 1,
+      "epoch": 9,
+      "event": { "disconnected": "connection closed" },
+    }),
+    ready,
+  )
+  assert_false(disconnected.ssh_online(profile.id))
+  assert_false(disconnected.device_by_id(profile.id).unwrap().is_online())
   @interop.set_ssh_epoch(Remote(profile.id), None)
   let (_, cancelled) = update_ssh(dispatch, Close, saved)
   let (_, late) = update_ssh(dispatch, event, cancelled)
@@ -320,8 +334,8 @@ test "renaming SSH preserves connected projects and host ordering" {
     is Some({ name: "Build server", online: true, details: true, }),
   )
   assert_true(
-    saved.console.roster.iter().find_first(h => h.id == profile.id)
-    is Some({ name: "Build server", online: true, .. }),
+    saved.device_by_id(profile.id)
+    is Some({ name: "Build server", state: Some({ online: true, .. }), .. }),
   )
 }
 
