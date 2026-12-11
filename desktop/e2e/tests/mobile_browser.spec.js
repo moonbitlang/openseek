@@ -262,6 +262,26 @@ test('native Settings can select, go back and close without web navigation contr
   await expect(dialog).toBeVisible();
 });
 
+test('Settings reopened from the sidebar during browser close stays usable', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.account)).toBe('123');
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+
+  // Reopen when the browser delivers the previous dismissal, before the next render.
+  await page.evaluate(() => {
+    document.getElementById('settings-dialog').addEventListener('close', () => {
+      window.iphone.reopened = window.consoleSidebarV1.perform(window.iphone.sidebar.account, 'settings');
+    }, {once: true});
+  });
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.iphone.reopened)).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'data')).toBe(true);
+  await expect(page.getByRole('tabpanel', {name: 'Data', exact: true})).toBeVisible();
+});
+
 test('Settings keeps its web navigation when the host does not request native navigation', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page, {settingsNavigationV1: false});
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
@@ -272,6 +292,8 @@ test('Settings keeps its web navigation when the host does not request native na
   await expect(dialog.locator('#settings-panel-data')).toBeVisible();
   await dialog.locator('[data-slot=dialog-close]').click();
   await expect(dialog).toBeHidden();
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect(dialog).toBeVisible();
 });
 
 test('iPhone device settings use roster IDs and yield to the active dialog', { tag: '@webkit-layout' }, async ({ page }) => {

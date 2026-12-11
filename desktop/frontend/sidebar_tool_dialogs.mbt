@@ -48,23 +48,6 @@ fn Model::settings_connectors_visible(self : Model) -> Bool {
 }
 
 ///|
-fn settings_dialog_closed(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
-  // A programmatic close can arrive after the sidebar has reopened Settings.
-  // Let the pending show render before accepting the browser's close event.
-  @cmd.custom_cmd(
-    scheduler => {
-      if @dom.document().get_element_by_id("settings-dialog").to_option()
-        is Some(node) &&
-        node.to_html_dialog_element() is Some(dialog) &&
-        !dialog.open() {
-        scheduler.add(emit(CloseSettings))
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
 fn settings_dialog_view(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
@@ -106,19 +89,49 @@ fn settings_dialog_view(
       } else {
         None
       }
-      (page, form_marker)
+      (model.settings_dialog_open(), page, form_marker)
     }),
     (content, locale, incompatible, deleting, native) => {
+      let (open, page, form_marker) = native
       @rui.dialog(
         id="settings-dialog",
         class="dialog-surface dialog-size-large dialog-scroll-layout",
         close_label=shell_text(locale, DismissLabel),
-        on_close=_ => settings_dialog_closed(emit),
-        attrs={
-          let attrs = @html.Attrs::build().aria_labelledby(
-            "settings-dialog-title",
+        // A model-driven dismissal removes this handler before closing the
+        // dialog. If the event arrives after a reopen, the dialog is open again.
+        on_close?=if open {
+          Some(
+            @cmd.Emit(_ => {
+              if @dom.document()
+                .get_element_by_id("settings-dialog")
+                .to_option()
+                is Some(node) &&
+                node.to_html_dialog_element() is Some(dialog) &&
+                !dialog.open() {
+                emit(CloseSettings)
+              } else {
+                @cmd.none
+              }
+            }),
           )
-          let (page, form_marker) = native
+        } else {
+          None
+        },
+        attrs={
+          let attrs = @html.Attrs::build()
+            .aria_labelledby("settings-dialog-title")
+            .on_submit(event => {
+              // Route the web close button through the same transition as
+              // native Close, before the browser can hide the dialog itself.
+              if !event.get_default_prevented() &&
+                event.target().to_element() is Some(form) &&
+                form.get_attribute("method") == Some("dialog") {
+                event.prevent_default()
+                emit(CloseSettings)
+              } else {
+                @cmd.none
+              }
+            })
           let attrs = match form_marker {
             Some(marker) => attrs.data_set(marker, "")
             None => attrs
