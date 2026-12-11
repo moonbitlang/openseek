@@ -180,6 +180,18 @@ fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
 }
 
 ///|
+fn Spec::key_extent_delta(self : Spec, key : String, step : Int32) -> Int32? {
+  self.axis
+  .key_delta(key, step)
+  .map(delta => {
+    match self.edge {
+      Start => delta
+      End => -delta
+    }
+  })
+}
+
+///|
 fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
   guard self.keyboard_target is Some(target_selector) &&
     @dom.document().query_selector(self.container).to_option()
@@ -333,7 +345,7 @@ pub fn resize_handle(
           a
           .tabindex(0)
           .on_keydown(event => {
-            if p.spec.axis.key_delta(event.key(), key_step) is Some(delta) {
+            if p.spec.key_extent_delta(event.key(), key_step) is Some(delta) {
               event.prevent_default()
               p.spec.apply_key_step(delta)
             }

@@ -36,7 +36,7 @@ fn[Props, State] WidgetCtrl::schedule_flush(
     if self.scheduler is Some(scheduler) {
       self.flush_queued = true
       scheduler.add(
-        @cmd.custom_cmd(sched => self.flush(sched), kind=@cmd.immediately),
+        @cmd.custom_cmd(sched => self.flush(sched), kind=@cmd.after_render),
       )
     }
   }
@@ -229,7 +229,7 @@ pub fn[Props : Eq, State] widget(
     let resolved_id = explicit_id.unwrap_or(default_id)
     ctrl.host_id = resolved_id
     ctrl.schedule_flush()
-    let attrs = base_attrs.id(resolved_id)
+    let attrs = base_attrs.copy().id(resolved_id)
     if class_name is Some(cls) {
       ignore(attrs.class(cls))
     }

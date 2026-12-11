@@ -13,6 +13,50 @@ test "axis metadata and keyboard step direction" {
 }
 
 ///|
+test "keyboard extent delta negates for end-anchored panes" {
+  let start_col = Spec(
+    axis=Col,
+    container=".app",
+    edge=Start,
+    property="--sidebar-width",
+    min_px=220.0,
+    reserve_px=360.0,
+  )
+  let end_col = Spec(
+    axis=Col,
+    container=".content",
+    edge=End,
+    property="--editor-width",
+    min_px=360.0,
+    reserve_px=240.0,
+  )
+  let start_row = Spec(
+    axis=Row,
+    container="#review-git-layout",
+    edge=Start,
+    property="--review-changes-height",
+    min_px=96.0,
+    reserve_px=96.0,
+  )
+  let end_row = Spec(
+    axis=Row,
+    container=".content",
+    edge=End,
+    property="--terminal-height",
+    min_px=180.0,
+    reserve_px=180.0,
+  )
+  assert_eq(start_col.key_extent_delta("ArrowRight", 24), Some(24))
+  assert_eq(start_col.key_extent_delta("ArrowLeft", 24), Some(-24))
+  assert_eq(end_col.key_extent_delta("ArrowRight", 24), Some(-24))
+  assert_eq(end_col.key_extent_delta("ArrowLeft", 24), Some(24))
+  assert_eq(start_row.key_extent_delta("ArrowDown", 24), Some(24))
+  assert_eq(start_row.key_extent_delta("ArrowUp", 24), Some(-24))
+  assert_eq(end_row.key_extent_delta("ArrowDown", 24), Some(-24))
+  assert_eq(end_row.key_extent_delta("ArrowUp", 24), Some(24))
+}
+
+///|
 test "px spec clamps in-range, inclusive bounds, narrow containers, and truncates" {
   let spec = Spec(
     axis=Col,
