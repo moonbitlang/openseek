@@ -11,13 +11,12 @@ pub fn install(on_show? : () -> Unit) -> Unit {
   if document.get_head() is Some(head) {
     head.append_child(style.as_node())
   }
-  let mut crashed = false
   let show = (reason : @js.Value) => {
     // Later callbacks may fail after the application DOM has been replaced.
-    if crashed {
+    if is_showing() {
       return
     }
-    crashed = true
+    document_lifetime.abort()
     let detail = error_detail(reason)
     @js.Value::cast_from(document).set_with_string(
       "title", "MoonBit 365 stopped unexpectedly",

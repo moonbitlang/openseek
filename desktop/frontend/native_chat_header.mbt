@@ -78,7 +78,7 @@ fn NativeChatHeader::subscription(
   emit : @cmd.Emit[Msg],
   publish : (String) -> Unit,
 ) -> @sub.Sub {
-  @sub.custom_sub("native-chat-header", Local, NativeChatHeaderSub(self), (
+  @crash_page.until_crash("native-chat-header", NativeChatHeaderSub(self), (
     payload,
     scheduler,
   ) => {

@@ -466,7 +466,7 @@ import WebKit
             showLoading(for: page)
         }
         pendingNavigation = navigation
-        self.navigation.reset()
+        self.navigation.documentDidCommit()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

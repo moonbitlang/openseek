@@ -2563,11 +2563,11 @@ fn view(
   } else {
     (content, page)
   }
-  let (compact_chat, page_layout) = native_page.map_or((false, None), lifecycle => {
+  let (chat, page_layout) = native_page.map_or((false, None), lifecycle => {
     lifecycle.present(
       page,
-      sidebar=native_sidebar_toggle,
-      compact=native_chat_header && native_sidebar_toggle && !file_panel_visible,
+      chat_visible=!file_panel_visible &&
+        !(terminal_panel_visible && model.terminal.is_maximized()),
       editor=native_editor &&
         page is Chat &&
         model.native_editor_presentation() is Editing(..),
@@ -2620,7 +2620,7 @@ fn view(
       attrs?=if native_chat_header {
         let attrs = @html.Attrs::build().data_set("native-chat-header", "")
         Some(
-          if compact_chat {
+          if chat && native_sidebar_toggle {
             attrs.data_set("native-chat-layout", "")
           } else {
             attrs

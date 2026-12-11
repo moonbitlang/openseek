@@ -1,8 +1,16 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "openseek_desktop/frontend/crash_page"
 
+import {
+  "moonbit-community/rabbita/sub",
+}
+
 // Values
 pub fn install(on_show? : () -> Unit) -> Unit
+
+pub fn is_showing() -> Bool
+
+pub fn until_crash(String, Error, @sub.SubLoader) -> @sub.Sub
 
 // Errors
 

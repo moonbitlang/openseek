@@ -170,7 +170,7 @@ fn NativeSettingsComponent::subscription(
     Navigation(_) =>
       ("consoleSettingsNavigationV1", "data-native-settings-page")
   }
-  @sub.custom_sub(channel, Local, NativeSettingsUpdate(self), (
+  @crash_page.until_crash(channel, NativeSettingsUpdate(self), (
     payload,
     scheduler,
   ) => {

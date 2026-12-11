@@ -134,6 +134,40 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(white, 25.0 / 255.0, accuracy: 0.005, "The status and home indicator areas should match the page canvas")
     }
 
+    func testRendererCrashRevealsRecoveryUntilReloadRebindsTheComposer() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        func openChat() async throws {
+            let accepted = try await web.evaluateJavaScript("window.consoleSidebarV1.perform('123', 'newCloud')")
+            XCTAssertEqual(accepted as? Bool, true)
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !controller.composer.isHidden && cover.isHidden
+            }, object: nil)], timeout: 8)
+        }
+        try await waitForFrontend(web, at: Console.home)
+        try await openChat()
+        let url = try XCTUnwrap(web.url)
+        let reload = try await web.evaluateJavaScript("""
+            window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')}));
+            window.webkit.messageHandlers.consolePageV1.postMessage({href: location.href, state: 'signIn'});
+            document.getElementById('frontend-crash-reload')?.textContent;
+            """)
+        XCTAssertEqual(reload as? String, "Reload")
+        let recovered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            controller.composer.isHidden && cover.isHidden && !controller.conversationView.accessibilityElementsHidden
+        }, object: nil)
+        await fulfillment(of: [recovered], timeout: 8)
+        _ = try await web.evaluateJavaScript("document.getElementById('frontend-crash-reload').click()")
+        try await waitForFrontend(web, at: url)
+        try await openChat()
+    }
+
     @available(iOS 26.0, *)
     func testChatMenuReplacesWebControlAndYieldsToModal() async throws {
         let controller = testConsole()

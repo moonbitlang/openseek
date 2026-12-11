@@ -118,6 +118,33 @@ test('opening another chat before the first paint keeps the cold-start cover', {
   } finally { pending.resolve(); }
 });
 
+test('Page alone distinguishes a cold load from switching a painted chat', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {value: navigator.userAgent + ' SeekMoonAndroid/1'});
+    window.openseekAndroidPageV1 = {postMessage(raw) { window.androidPage = JSON.parse(raw); }};
+  });
+  const href = id => authOrigin + '/cloud/session/' + id;
+  const snapshot = () => page.evaluate(() => window.androidPage);
+  const cold = Promise.withResolvers();
+  cloud.pauseHistory = cold.promise;
+  try {
+    await page.goto(href(sessionA));
+    await expect.poll(snapshot).toEqual({href: href(sessionA), state: 'loading', inline: false});
+  } finally { cold.resolve(); }
+  await expect.poll(snapshot).toEqual({href: href(sessionA), state: 'chat'});
+
+  const warm = Promise.withResolvers();
+  cloud.pauseHistory = warm.promise;
+  try {
+    await page.getByRole('button', {name: 'Show sidebar', exact: true}).click();
+    await page.getByRole('button', {name: 'Cloud fixture B', exact: true}).click();
+    await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'loading', inline: true});
+  } finally { warm.resolve(); }
+  await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'chat'});
+});
+
 test('a frontend crash reveals recovery while the phone is waiting for the account', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page, {cached: false});
   const pending = Promise.withResolvers();
@@ -132,13 +159,51 @@ test('a frontend crash reveals recovery while the phone is waiting for the accou
     await expect.poll(snapshot).toEqual({href, state: 'loading', inline: false});
     await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')})));
     await expect(page.getByRole('button', {name: 'Reload'})).toBeVisible();
-    await expect.poll(snapshot).toEqual({href, state: 'ready'});
+    await expect.poll(snapshot).toEqual({href, state: 'crashed'});
     const checked = settledResponse(page, response => new URL(response.url()).pathname === '/v2/auth/me');
     pending.resolve();
     await checked;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(await snapshot()).toEqual({href, state: 'ready'});
+    expect(await snapshot()).toEqual({href, state: 'crashed'});
   } finally { pending.resolve(); }
+});
+
+test('recovery revokes the mounted composer and history commands until Reload', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  const href = authOrigin + '/cloud/session/' + sessionA;
+  await page.goto(href);
+  const editor = () => page.evaluate(() => window.iphone.composer?.data);
+  await expect.poll(editor).toMatchObject({disabled: false});
+  const {token} = await editor();
+  const text = 'Draft before recovery';
+  await page.evaluate(([token, text]) => window.consoleComposerV1.perform(token, 'edit', {revision: 1, text}), [token, text]);
+  await expect.poll(editor).toMatchObject({text, revision: 1});
+  const result = await page.evaluate(async ([token, text, other]) => {
+    const {perform} = window.consoleComposerV1;
+    const {open} = window.consoleCloudHistoryV1;
+    const pending = perform(token, 'send', {revision: 2, text: text + ' pending edit', intent: 'send'});
+    window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')}));
+    return {
+      pending: await pending,
+      sent: await perform(token, 'send', {revision: 1, text, intent: 'send'}),
+      switched: open('123', other),
+    };
+  }, [token, text, sessionB]);
+  expect(result).toEqual({pending: false, sent: false, switched: false});
+  const reload = page.getByRole('button', {name: 'Reload'});
+  await expect(reload).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.iphone.page)).toEqual({href, state: 'crashed'});
+  await expect.poll(editor).toBeNull();
+  expect(cloud.postCount).toBe(0);
+  await reload.click();
+  await expect.poll(() => page.evaluate(() => window.iphone.page)).toEqual({href, state: 'chat'});
+  await expect.poll(editor).toMatchObject({disabled: false});
+  const fresh = (await editor()).token;
+  expect(fresh).not.toBe(token);
+  expect(await page.evaluate(token => window.consoleComposerV1.perform(token, 'send',
+    {revision: 1, text: 'After Reload', intent: 'send'}), fresh)).toBe(true);
+  await expect.poll(() => cloud.postCount).toBe(1);
+  expect(cloud.histories.get(sessionA).messages.find(msg => msg.kind === 'user').data.content).toBe('After Reload');
 });
 
 const chatHeader = page => page.evaluate(() => window.iphone.header);

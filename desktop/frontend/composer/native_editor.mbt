@@ -98,9 +98,8 @@ fn Entry::native_editor_subscription(
   sending~ : Bool,
   emit : @cmd.Emit[Msg],
 ) -> @sub.Sub {
-  @sub.custom_sub(
+  @crash_page.until_crash(
     "native-composer",
-    Local,
     NativeEditorBinding({
       controls: self.editor_controls(locale, input),
       attach_label: ui(locale, AttachImages),

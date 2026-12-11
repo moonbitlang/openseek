@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 @MainActor final class ConsoleNavigation: NSObject, WKScriptMessageHandler, UIGestureRecognizerDelegate {
-    private enum PageState: String { case loading, ready, chat, signIn, unavailable }
+    private enum PageState: String { case loading, ready, chat, signIn, unavailable, crashed }
 
     private struct ChatHeaderMenu: Decodable, Equatable {
         struct Item: Decodable, Equatable {
@@ -39,6 +39,7 @@ import WebKit
     private var cloudChats: [ConsoleCloudChat] = []
     private var workspaces = ConsoleWorkspaces.waiting
     private var acting = false
+    private var documentCrashed = false
 
     func attach(to parent: ConsoleController, web: WKWebView) {
         self.parent = parent
@@ -94,7 +95,7 @@ import WebKit
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
+        guard !documentCrashed, message.frameInfo.isMainFrame, message.webView === web, parent?.awaitingDocumentCommit == false,
               Console.isPage(message.frameInfo.request.url), let page = web?.url, Console.isPage(page) else { return }
         if message.name == "consolePageV1" {
             guard let body = message.body as? [String: Any], let raw = body["state"] as? String,
@@ -102,6 +103,10 @@ import WebKit
                   let rendered = URL(string: href), Console.isPage(rendered),
                   rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
             switch state {
+            case .crashed:
+                documentCrashed = true
+                reset()
+                parent?.consoleDidRender()
             case .loading:
                 guard let inline = body["inline"] as? Bool else { return }
                 if welcome != nil { showWelcome(false) }
@@ -425,6 +430,11 @@ import WebKit
         settings?.overrideUserInterfaceStyle = page.theme == "dark" ? .dark : page.theme == "light" ? .light : .unspecified
     }
 
+    func documentDidCommit() {
+        documentCrashed = false
+        reset()
+    }
+
     func reset() {
         cloudChats = []
         settingsSurface = nil
@@ -639,7 +649,7 @@ import WebKit
 extension ConsoleNavigation: WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
-        guard let parent, !parent.awaitingDocumentCommit, message.webView === web, message.frameInfo.isMainFrame,
+        guard !documentCrashed, let parent, !parent.awaitingDocumentCommit, message.webView === web, message.frameInfo.isMainFrame,
               Console.isPage(message.frameInfo.request.url), Console.isPage(web?.url),
               let request = message.body as? [String: Any] else {
             replyHandler(nil, "Unavailable")

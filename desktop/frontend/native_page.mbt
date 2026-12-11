@@ -19,6 +19,7 @@ priv enum NativePageState {
   SignIn
   Chat
   Unavailable(String)
+  Crashed
 }
 
 ///|
@@ -36,6 +37,7 @@ impl ToJson for NativePageSnapshot with fn to_json(self) {
     SignIn => { "href": self.href, "state": "signIn" }
     Chat => { "href": self.href, "state": "chat" }
     Ready => { "href": self.href, "state": "ready" }
+    Crashed => { "href": self.href, "state": "crashed" }
     Unavailable(reason) =>
       { "href": self.href, "state": "unavailable", "reason": reason }
   }
@@ -51,7 +53,7 @@ extern "js" fn after_page_paint(done : () -> Unit) -> Unit =
 
 ///|
 #derive(Eq)
-priv enum CompactChatLayout {
+priv enum PaintedPage {
   NoChat
   Chat(editor~ : Bool)
 }
@@ -59,22 +61,21 @@ priv enum CompactChatLayout {
 ///|
 priv struct NativePageLifecycle {
   publish : (String) -> Unit
-  mut rendered : (NativePageSnapshot, CompactChatLayout)?
+  mut rendered : (NativePageSnapshot, PaintedPage)?
   mut sent : NativePageSnapshot?
-  mut painted : CompactChatLayout
-  mut crashed : Bool
+  mut painted : PaintedPage
 }
 
 ///|
 fn NativePageLifecycle::new(publish : (String) -> Unit) -> Self {
-  { publish, rendered: None, sent: None, painted: NoChat, crashed: false, }
+  { publish, rendered: None, sent: None, painted: NoChat, }
 }
 
 ///|
 fn NativePageLifecycle::report(
   self : Self,
   state : NativePageState,
-  layout : CompactChatLayout,
+  layout : PaintedPage,
 ) -> Unit {
   let next = { href: console_page_href(), state, }
   let rendered = (next, layout)
@@ -88,7 +89,10 @@ fn NativePageLifecycle::report(
       (self.publish)(ToJson::to_json(next).stringify())
     }
   }
-  if state is Loading(..) {
+  if state is (Loading(..) | Crashed) {
+    if state is (Loading(inline=false) | Crashed) {
+      self.painted = NoChat
+    }
     send()
   } else {
     // The render that chose this page still has to reach the screen. A later
@@ -106,21 +110,19 @@ fn NativePageLifecycle::report(
 
 ///|
 fn NativePageLifecycle::show_crash(self : Self) -> Unit {
-  self.crashed = true
-  self.report(Ready, NoChat)
+  self.report(Crashed, NoChat)
 }
 
 ///|
 fn NativePageLifecycle::present(
   self : Self,
   page : ConsolePage,
-  sidebar~ : Bool,
-  compact~ : Bool,
+  chat_visible~ : Bool,
   editor~ : Bool,
 ) -> (Bool, String?) {
-  guard !self.crashed else { return (false, None) }
-  let inline = page is Loading && self.painted is Chat(..) && sidebar
-  let chat = compact && (inline || page is (Chat | ChatError))
+  guard !@crash_page.is_showing() else { return (false, None) }
+  let inline = page is Loading && chat_visible && self.painted is Chat(..)
+  let chat = chat_visible && (inline || page is (Chat | ChatError))
   let (state, layout) = match page {
     Checking | Loading => {
       let layout = if !inline {

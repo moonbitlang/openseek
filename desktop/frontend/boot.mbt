@@ -638,6 +638,8 @@ fn main {
         )
       },
       update=(model, msg, emit) => {
+        // A native action can already be queued when recovery retires its owner.
+        guard !@crash_page.is_showing() else { return (model, @cmd.none) }
         let (cmd, next) = match msg {
           ToggleSidebar if sidebar_publisher is Some(publish) &&
             model.native_sidebar_opener() is Some(account) =>
