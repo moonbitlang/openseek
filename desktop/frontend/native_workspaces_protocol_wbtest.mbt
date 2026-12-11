@@ -1,7 +1,7 @@
 ///|
 test "Workspaces V1 encodes project identity, actions and nullable fields" {
   let unavailable : NativeWorkspacesSnapshot = Unavailable
-  assert_eq(ToJson::to_json(unavailable), Json::null())
+  assert_eq(unavailable.encode(V1), Json::null())
   let snapshot : NativeWorkspacesSnapshot = Catalog(
     account="123",
     devices=[
@@ -33,6 +33,7 @@ test "Workspaces V1 encodes project identity, actions and nullable fields" {
       },
     ],
     loading=false,
+    can_refresh=true,
     error=None,
     in_workspace=true,
   )
@@ -72,8 +73,24 @@ test "Workspaces V1 encodes project identity, actions and nullable fields" {
       },
     ],
     "loading": false,
+    "canRefresh": true,
     "error": Json::null(),
     "inWorkspace": true,
   }
-  assert_eq(ToJson::to_json(snapshot), expected)
+  assert_eq(snapshot.encode(V1), expected)
+  assert_true(
+    snapshot.encode(V2(scope="scope-a"))
+    is {
+      "scope": String("scope-a"),
+      "actions": [String("refreshDevices")],
+      "projects": [
+        {
+          "actions": [String("showMore")],
+          "chats": [{ "actions": [String("openConversation")], .. }],
+          ..
+        },
+      ],
+      ..
+    },
+  )
 }

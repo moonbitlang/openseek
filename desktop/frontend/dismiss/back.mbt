@@ -136,13 +136,25 @@ fn open_auto_popover() -> @dom.Element? {
 }
 
 ///|
-// Modal focus containment identifies the active dialog without a second stack.
-// Visible menus and manual popovers still delegate Back to their components.
+// A native drawer can open a modal without moving focus out of the WebView's
+// body. Lower modal dialogs are inert, so only the top one can receive focus.
+extern "js" fn top_modal() -> @js.Nullable[@dom.Element] =
+  #|() => {
+  #|  const focused = document.activeElement?.closest('dialog:modal');
+  #|  if (focused) return focused;
+  #|  const dialogs = document.querySelectorAll('dialog:modal');
+  #|  if (dialogs.length === 1) return dialogs[0];
+  #|  for (const dialog of dialogs) {
+  #|    dialog.focus({preventScroll: true});
+  #|    const active = document.activeElement?.closest('dialog:modal');
+  #|    if (active) return active;
+  #|  }
+  #|  return null;
+  #|}
+
+///|
 fn native_dialog_for_back() -> @dom.HTMLDialogElement? {
-  guard @dom.document().get_active_element() is Some(active) else {
-    return None
-  }
-  guard active.closest("dialog:modal") is Some(element) else { return None }
+  guard top_modal().to_option() is Some(element) else { return None }
   guard !has_visible_custom_menu(element) else { return None }
   element.to_html_element().bind(element => element.to_html_dialog_element())
 }
@@ -186,10 +198,17 @@ fn close_auto_popover() -> Bool {
 }
 
 ///|
+extern "js" fn request_dialog_close(dialog : @dom.HTMLDialogElement) -> Unit =
+  #|dialog => {
+  #|  if (typeof dialog.requestClose === 'function') dialog.requestClose();
+  #|  else if (dialog.dispatchEvent(new Event('cancel', {cancelable: true})) && dialog.open) dialog.close();
+  #|}
+
+///|
 fn request_native_dialog_close() -> Bool {
   guard native_dialog_for_back() is Some(dialog) else { return false }
   if dialog.get_attribute("closedby") != Some("none") {
-    dialog.request_close()
+    request_dialog_close(dialog)
   }
   true
 }

@@ -10,8 +10,8 @@
 .cloud-home-downloads, #sidebar-menu-download { display: none !important; }
 
 /* Keep initial cold load and terminal unavailable screens behind the native cover. */
-:root:not([data-android-inline-loading]) .app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]),
-.app:has(> .content > main > .navigation-notice[data-route-unavailable]) {
+:root:not([data-seekmoon-mobile-shell~="page"]):not([data-android-inline-loading]) .app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]),
+:root:not([data-seekmoon-mobile-shell~="page"]) .app:has(> .content > main > .navigation-notice[data-route-unavailable]) {
     visibility: hidden;
 }
 

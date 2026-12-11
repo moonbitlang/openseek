@@ -44,6 +44,7 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
 /// list. In particular, streaming transcript updates need no sort or message.
 priv struct NativeCloudHistoryInput {
   identity : String?
+  account_epoch : Int32
   account : String?
   sessions : Array[@cloud.Session]
   current : @interop.ConversationIdentity?
@@ -56,6 +57,7 @@ fn NativeCloudHistoryInput::same_source(
   other : NativeCloudHistoryInput,
 ) -> Bool {
   self.identity == other.identity &&
+  self.account_epoch == other.account_epoch &&
   self.account == other.account &&
   self.current == other.current &&
   self.locale == other.locale &&
@@ -105,6 +107,7 @@ fn native_cloud_history_subscription(
   @crash_page.until_crash(
     "native-cloud-history",
     NativeCloudHistory({
+      account_epoch: model.account_epoch,
       identity: if model.console.auth is AuthSignedIn(..) {
         model.account.map(account => account.user.user_id)
       } else {
@@ -130,7 +133,10 @@ fn native_cloud_history_subscription(
       fn present() {
         @mobile_shell.state(
           Account,
-          input.identity.map_or(Json::null(), id => { "id": id }),
+          input.identity.map_or(Json::null(), id => {
+            "id": id,
+            "scope": input.account_epoch.to_string(),
+          }),
         )
         @mobile_shell.state(CloudHistory, {
           "account": input.account.map_or(Json::null(), Json::string),
@@ -191,6 +197,7 @@ fn native_cloud_history_subscription(
         update_tagger: next => {
           if next is NativeCloudHistory(updated) && !updated.same_source(input) {
             let owner_changed = updated.identity != input.identity ||
+              updated.account_epoch != input.account_epoch ||
               updated.account != input.account
             input = updated
             let chats = input.chats()

@@ -57,6 +57,15 @@ struct ConsoleCatalog: Decodable {
             case let .tool(id): id
             }
         }
+
+        init(id: String) {
+            switch id {
+            case "newCloud": self = .newCloud
+            case "importCloud": self = .importCloud
+            case "retry": self = .retry
+            default: self = .tool(id)
+            }
+        }
     }
     struct Identity: Decodable {
         let login: String
@@ -66,17 +75,23 @@ struct ConsoleCatalog: Decodable {
         let id, title: String
         var symbol: String {
             switch id {
+            case "importCloud": "square.and.arrow.down"
+            case "importGithub": "arrow.triangle.branch"
             case "skills": "puzzlepiece.extension"
             case "scheduled": "calendar.badge.clock"
             default: "square.grid.2x2"
             }
         }
     }
-    let tools: [Tool]
-    let canCreate, canImport, canRetry: Bool
+    let tools: [Tool]?
+    let canCreate, canImport, canRetry: Bool?
     let notice: String?
     let account: String
     let identity: Identity
+    var actions: [Tool]? = nil
+    var scope: String? = nil
+
+    func action(_ id: String) -> Tool? { actions?.first { $0.id == id } }
 }
 
 final class NavigationModel: ObservableObject {
@@ -137,7 +152,11 @@ struct ConsoleNavigator: View {
                     }
                     if let notice = model.catalog.notice {
                         Text(verbatim: notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
-                        if model.catalog.canRetry { Button("Retry") { perform(.retry) }.padding(.horizontal, 16).frame(minHeight: 44) }
+                        if let retry = model.catalog.action("retry") {
+                            Button(retry.title) { perform(.retry) }.padding(.horizontal, 16).frame(minHeight: 44)
+                        } else if model.catalog.actions == nil && model.catalog.canRetry == true {
+                            Button("Retry") { perform(.retry) }.padding(.horizontal, 16).frame(minHeight: 44)
+                        }
                     } else if recent.isEmpty {
                         Text(query.isEmpty ? "No cloud conversations yet." : "No matching conversations.")
                             .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
@@ -206,15 +225,18 @@ struct ConsoleNavigator: View {
     }
 
     @ViewBuilder private var shortcuts: some View {
-        Button { perform(.importCloud) } label: {
-            shortcutLabel(Text("Import conversation"), icon: "square.and.arrow.down")
+        if model.catalog.actions == nil {
+            Button { perform(.importCloud) } label: {
+                shortcutLabel(Text("Import conversation"), icon: "square.and.arrow.down")
+            }
+            .disabled(model.catalog.canImport != true).accessibilityHint("Import into Cloud chats")
+            .accessibilityIdentifier("navigation.importCloud")
         }
-        .disabled(!model.catalog.canImport).accessibilityHint("Import into Cloud chats")
-        .accessibilityIdentifier("navigation.importCloud")
         Button(action: openWorkspaces) { shortcutLabel(Text("Workspaces"), icon: "folder") }
             .accessibilityIdentifier("navigation.workspaces")
-        ForEach(model.catalog.tools.filter { $0.id != "settings" }) { tool in
-            Button { perform(.tool(tool.id)) } label: {
+        let items = model.catalog.actions ?? model.catalog.tools ?? []
+        ForEach(items.filter { !["newCloud", "settings", "retry"].contains($0.id) }) { tool in
+            Button { perform(ConsoleCatalog.Action(id: tool.id)) } label: {
                 shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
             }.accessibilityIdentifier("navigation." + tool.id)
         }
@@ -233,15 +255,20 @@ struct ConsoleNavigator: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Button { perform(.newCloud) } label: {
-                Label("New chat", systemImage: "square.and.pencil").font(.headline)
-                    .foregroundStyle(.white)
+            let create = model.catalog.action("newCloud")
+            if create != nil || model.catalog.actions == nil {
+                Button { perform(.newCloud) } label: {
+                    Label {
+                        if let create { Text(verbatim: create.title) } else { Text("New chat") }
+                    } icon: { Image(systemName: "square.and.pencil") }
+                        .font(.headline).foregroundStyle(.white)
+                }
+                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
+                .disabled(create == nil && model.catalog.canCreate != true).accessibilityHint("Start a cloud conversation")
+                .accessibilityIdentifier("navigation.newCloud")
             }
-            .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
-            .disabled(!model.catalog.canCreate).accessibilityHint("Start a cloud conversation")
-            .accessibilityIdentifier("navigation.newCloud")
             Spacer(minLength: 0)
-            if let settings = model.catalog.tools.first(where: { $0.id == "settings" }) {
+            if let settings = (model.catalog.actions ?? model.catalog.tools ?? []).first(where: { $0.id == "settings" }) {
                 Button { perform(.tool(settings.id)) } label: {
                     Group {
                         if model.catalog.identity.login.isEmpty { Image(systemName: "gearshape").font(.title3) }

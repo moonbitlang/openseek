@@ -442,6 +442,72 @@ fn Model::work_project_inputs(
 }
 
 ///|
+/// The loaded conversation's contribution to a project row, including the
+/// draft that labels a chat before it appears in the device's session list.
+fn Conversation::same_workspace_row(
+  self : Conversation,
+  previous : Conversation,
+) -> Bool {
+  physical_equal(self, previous) ||
+  (
+    self.session_id == previous.session_id &&
+    self.device == previous.device &&
+    self.checkout_location == previous.checkout_location &&
+    self.record == previous.record &&
+    self.run == previous.run &&
+    self.unseen_finish == previous.unseen_finish &&
+    physical_equal(self.pending_approval, previous.pending_approval) &&
+    self.has_begun() == previous.has_begun() &&
+    self.worth_keeping() == previous.worth_keeping() &&
+    physical_equal(self.messages, previous.messages) &&
+    self.task == previous.task &&
+    self.composer_draft_present == previous.composer_draft_present &&
+    physical_equal(self.pending_prompt, previous.pending_prompt)
+  )
+}
+
+///|
+/// Project rows use the device catalog, selection, search and row decorations.
+/// Streaming text lives in the loaded conversation's turn or in Cloud state.
+/// Published device lists and search results use copy-on-write.
+fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
+  if physical_equal(self, previous) {
+    return true
+  }
+  guard self.locale == previous.locale &&
+    physical_equal(self.devices, previous.devices) &&
+    self.is_desktop == previous.is_desktop &&
+    physical_equal(self.ssh_ui.hosts, previous.ssh_ui.hosts) &&
+    self.sidebar_mode == previous.sidebar_mode &&
+    physical_equal(self.session_search_hosts, previous.session_search_hosts) &&
+    self.screen == previous.screen &&
+    self.focused == previous.focused &&
+    self.active_session == previous.active_session &&
+    self.selected_conversation == previous.selected_conversation &&
+    self.cloud_selected() == previous.cloud_selected() &&
+    physical_equal(
+      self.conversation_load_failure,
+      previous.conversation_load_failure,
+    ) &&
+    physical_equal(self.conversation_rename, previous.conversation_rename) &&
+    physical_equal(self.changes, previous.changes) else {
+    return false
+  }
+  if physical_equal(self.conversations, previous.conversations) {
+    return true
+  }
+  guard self.conversations.length() == previous.conversations.length() else {
+    return false
+  }
+  for i, conversation in self.conversations {
+    if !conversation.same_workspace_row(previous.conversations[i]) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn Model::work_overview_entries(
   self : Model,
   dev : DeviceState,
@@ -2601,13 +2667,17 @@ fn view(
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
     // outside all animated content tracks.
-    @html.button(
-      class="sidebar-toggle",
-      title=sidebar_toggle_label,
-      on_click=dispatch(ToggleSidebar),
-      attrs=sidebar_attrs,
-      icon(icon_layout_sidebar_left),
-    ),
+    if @mobile_shell.owns(Sidebar) {
+      @html.nothing
+    } else {
+      @html.button(
+        class="sidebar-toggle",
+        title=sidebar_toggle_label,
+        on_click=dispatch(ToggleSidebar),
+        attrs=sidebar_attrs,
+        icon(icon_layout_sidebar_left),
+      )
+    },
     sidebar_html,
     @html.div(
       class=content_class,

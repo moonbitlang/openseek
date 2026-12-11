@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -91,7 +92,11 @@ class MainActivity : ComponentActivity() {
     // Null until this document publishes V1. Older frontend bundles supply recent chats in the catalog.
     private var cloudHistory by mutableStateOf<List<RecentChat>?>(null)
     private val accountHistory = MobileAccountHistory()
+    private var sharedSidebar: ConsoleCatalog? = null
+    private var drawerAccount: MobileAccount? = null
+    private var sharedWorkspaces: MobileShellViews.Workspaces? = null
     private var menuPlacement by mutableStateOf<MenuPlacement?>(null)
+    private var webDialogOpen by mutableStateOf(false)
     private var headerCommands by mutableStateOf<List<String>>(emptyList())
     private var themeOverride by mutableStateOf("")
     private var canvasRgb by mutableStateOf<List<Int>?>(null)
@@ -220,6 +225,9 @@ class MainActivity : ComponentActivity() {
                 downloads.documentReplaced()
                 bridge.shell.navigationStarted()
                 accountHistory.identify(null)
+                drawerAccount = null
+                sharedSidebar = null
+                sharedWorkspaces = null
                 cloudHistory = null
                 catalog = null
                 bridge.clearPendingRefreshes()
@@ -334,14 +342,15 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .windowInsetsPadding(webInsets),
                     ) {
+                        val nativeToolbar = catalog?.owner != null && !welcomeVisible && activePanel == null
                         AndroidView(
                             factory = { webView },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().padding(top = if (nativeToolbar) 52.dp else 0.dp),
                         )
 
                         val menu = menuPlacement
                         val currentCatalog = catalog
-                        if (menu != null &&
+                        if ((nativeToolbar || menu != null) && !webDialogOpen &&
                             currentCatalog != null &&
                             !welcomeVisible &&
                             activePanel == null &&
@@ -350,8 +359,8 @@ class MainActivity : ComponentActivity() {
                             !loadingCoverVisible
                         ) {
                             val buttonSize = 44f
-                            val offsetX = maxOf(0f, menu.x - (buttonSize - menu.size) / 2f)
-                            val offsetY = maxOf(0f, menu.y - (buttonSize - menu.size) / 2f)
+                            val offsetX = if (nativeToolbar || menu == null) 8f else maxOf(0f, menu.x - (buttonSize - menu.size) / 2f)
+                            val offsetY = if (nativeToolbar || menu == null) 4f else maxOf(0f, menu.y - (buttonSize - menu.size) / 2f)
                             FloatingMenuButton(
                                 commands = headerCommands,
                                 onClick = { openNavigation() },
@@ -395,7 +404,7 @@ class MainActivity : ComponentActivity() {
                                 refreshing = workspacesRefreshing,
                                 darkTheme = darkTheme,
                                 onRefresh = { refreshWorkspaces() },
-                                onAction = { action, id -> performAction(action, id) },
+                                onAction = ::workspaceAction,
                                 onShowSidebar = {
                                     workspacesOpen = false
                                     drawerOpen = true
@@ -435,7 +444,9 @@ class MainActivity : ComponentActivity() {
                                 catalog = currentCatalog,
                                 recentChats = cloudHistory ?: currentCatalog.chats,
                                 onOpenChat = ::openRecentChat,
-                                onAction = { action, id -> performAction(action, id) },
+                                onAction = { action, id ->
+                                    if (currentCatalog.owner == catalog?.owner) performAction(action, id)
+                                },
                                 onOpenWorkspaces = {
                                     drawerOpen = false
                                     workspacesOpen = true
@@ -536,18 +547,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is ConsoleBridgeEvent.Update -> {
+                webDialogOpen = event.covered
                 themeOverride = event.theme
                 canvasRgb = event.canvasRgb
                 headerCommands = event.commands
-                menuPlacement = event.menu
-                catalog = event.catalog
-                if (event.catalog == null) {
+                if (!bridge.shell.owns("sidebar")) {
+                    menuPlacement = event.menu
+                    catalog = event.catalog
+                }
+                if (catalog == null) {
                     drawerOpen = false
                     workspacesOpen = false
                 }
             }
             is ConsoleBridgeEvent.CloudHistory -> cloudHistory = event.chats
             is ConsoleBridgeEvent.OpenDrawer -> {
+                if (bridge.shell.owns("sidebar")) return
                 if (event.catalog != null) {
                     catalog = event.catalog
                     openNavigation()
@@ -561,20 +576,49 @@ class MainActivity : ComponentActivity() {
             is ConsoleBridgeEvent.RefreshDone -> Unit
             is ConsoleBridgeEvent.ShellConnected -> {
                 if ("cloudHistory" in event.domains) cloudHistory = emptyList()
+                if ("sidebar" in event.domains) {
+                    catalog = null
+                    menuPlacement = null
+                }
             }
             is ConsoleBridgeEvent.ShellState -> when (event.domain) {
                 "page" -> showShellPage(MobileShellPage.decode(event.data))
                 "account" -> {
                     accountHistory.identify((event.data?.opt("id") as? String)?.takeIf { it.isNotEmpty() })
+                    drawerAccount = MobileAccount.decode(event.data)
                     if (bridge.shell.owns("cloudHistory")) cloudHistory = accountHistory.chats
+                    updateSharedCatalog()
                 }
                 "cloudHistory" -> {
                     accountHistory.present(AccountHistory.decode(event.data))
                     cloudHistory = accountHistory.chats
                 }
+                "sidebar" -> {
+                    sharedSidebar = MobileShellViews.sidebar(event.data)
+                    updateSharedCatalog()
+                }
+                "workspaces" -> {
+                    sharedWorkspaces = MobileShellViews.workspaces(event.data)
+                    updateSharedCatalog()
+                }
             }
-            is ConsoleBridgeEvent.ShellEvent -> Unit
+            is ConsoleBridgeEvent.ShellEvent -> {
+                if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
+                    catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
+            }
         }
+    }
+
+    private fun updateSharedCatalog() {
+        if (!bridge.shell.owns("sidebar")) return
+        val owner = drawerAccount
+        val workspaces = sharedWorkspaces?.takeIf { it.owner == owner }
+        catalog = sharedSidebar?.takeIf { it.owner == owner }?.copy(
+            remote = workspaces?.remote ?: MobileShellViews.emptyRemote,
+            inWorkspace = workspaces?.inWorkspace == true,
+        )
+        if (catalog == null) drawerOpen = false
+        if (catalog == null || workspaces == null) workspacesOpen = false
     }
 
     private fun showShellPage(page: MobileShellPage?) {
@@ -597,6 +641,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNavigation() {
+        if (webDialogOpen) return
         val current = catalog ?: return
         hideKeyboard()
         if (current.inWorkspace) {
@@ -616,8 +661,35 @@ class MainActivity : ComponentActivity() {
 
     private fun performAction(action: String, id: String?) {
         hideKeyboard()
+        if (bridge.shell.owns("sidebar") && action != "header") {
+            val current = catalog ?: return
+            val name = if (action == "tool") id else action
+            if (name == null || current.tools.none { it.id == name && it.enabled }) return
+            val owner = current.owner ?: return
+            bridge.shell.command("sidebar", name, owner.commandData()) { handled ->
+                finishNavigation(handled, close = name != "retry")
+            }
+            return
+        }
         bridge.performNavAction(action, id) { handled ->
             finishNavigation(handled, close = action != "more" && action != "retry" && action != "header")
+        }
+    }
+
+    private fun workspaceAction(action: String, project: CatalogProject, session: String?) {
+        if (!bridge.shell.owns("workspaces")) {
+            when (action) {
+                "newConversation" -> performAction("newWork", project.id)
+                "openConversation" -> performAction("chat", session)
+                "showMore" -> performAction("more", project.id)
+            }
+            return
+        }
+        if (project.owner == null || project.owner != drawerAccount) return
+        val data = project.owner.commandData().put("channel", project.channel).put("root", project.id)
+        if (session != null) data.put("session", session)
+        bridge.shell.command("workspaces", action, data) { handled ->
+            finishNavigation(handled, close = action != "showMore")
         }
     }
 
@@ -632,6 +704,15 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshWorkspaces() {
         if (workspacesRefreshing) return
+        if (bridge.shell.owns("workspaces")) {
+            val current = sharedWorkspaces ?: return
+            if (current.owner != drawerAccount || !current.remote.canRefresh) return
+            workspacesRefreshing = true
+            bridge.shell.command("workspaces", "refreshDevices", current.owner.commandData()) {
+                workspacesRefreshing = false
+            }
+            return
+        }
         workspacesRefreshing = true
         bridge.refreshWorkspaces {
             runOnUiThread { workspacesRefreshing = false }
@@ -677,6 +758,7 @@ class MainActivity : ComponentActivity() {
         workspacesOpen = false
         activePanel = null
         menuPlacement = null
+        webDialogOpen = false
     }
 
     private fun handleBack() {

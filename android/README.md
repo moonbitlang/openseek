@@ -235,11 +235,16 @@ On a test emulator with the Connect debug APK running:
 
 ```sh
 ANDROID_SERIAL=emulator-5580 node android/smoke.mjs
+ANDROID_SERIAL=emulator-5580 node android/mobile_drawer_smoke.mjs
 ```
 
 The Android smoke uses demo account/host responses, chooses the demo device
 from the sidebar's device selector, verifies real keyboard insets, Back,
 sending/stopping and that an export's Download opens Android's save dialog,
 then reloads the real entry page. It preserves application data and credentials.
+The drawer smoke uses the installed debug APK's WebView and taps Compose controls
+to open same-title chats, import a repository or a JSON conversation, expand a
+workspace and refresh an empty device list. Set `SHELL_WEB_SHA256` to the digest
+of the expected `desktop/dist/browser/assets/frontend.js` to verify the served bundle.
 These fixture checks do not establish an end-to-end run on your real computer;
 that requires signing into GitHub and choosing your online device.

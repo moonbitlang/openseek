@@ -114,6 +114,21 @@ class MobileShellSessionTest {
         assertTrue(current.chats.isEmpty())
     }
 
+    @Test fun workspaceControlsUseActionsFromTheDisplayedProjectAndConversation() {
+        val catalog = fixture.getJSONObject("workspaces").getJSONObject("data")
+        val remote = MobileShellViews.workspaces(catalog)!!.remote
+        assertTrue(remote.canRefresh)
+        val project = remote.projects.single()
+        assertTrue(project.canCreate)
+        assertTrue(project.hasMore)
+        assertTrue(project.chats.single().canOpen)
+        val row = catalog.getJSONArray("projects").getJSONObject(0)
+        row.put("actions", org.json.JSONArray())
+        assertFalse(MobileShellViews.workspaces(catalog)!!.remote.projects.single().canCreate)
+        row.remove("actions")
+        assertNull(MobileShellViews.workspaces(catalog))
+    }
+
     private fun firstAccountChanged() = fixture.getJSONObject("history").getJSONObject("data")
         .toString().replace("account-a", "account-b")
 }

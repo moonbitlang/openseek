@@ -7,13 +7,20 @@ struct ConsoleWorkspaces: Decodable {
         }
         struct Chat: Decodable, Identifiable {
             let session, title: String
-            let current, canOpen: Bool
+            let current: Bool
+            let canOpen: Bool?
             var id: String { session }
+            var actions: [String]? = nil
+            var offersOpen: Bool { actions?.contains("openConversation") ?? (canOpen == true) }
         }
         let id: ID
         let title: String
-        let current, canCreate, hasMore: Bool
+        let current: Bool
+        let canCreate, hasMore: Bool?
         let chats: [Chat]
+        var actions: [String]? = nil
+        var offersNewChat: Bool { actions?.contains("newConversation") ?? (canCreate == true) }
+        var offersMore: Bool { actions?.contains("showMore") ?? (hasMore == true) }
     }
     struct Device: Decodable, Identifiable {
         struct ProjectNotice: Decodable {
@@ -38,6 +45,10 @@ struct ConsoleWorkspaces: Decodable {
     let projects: [Project]
     let loading, inWorkspace: Bool
     let error: String?
+    var canRefresh: Bool? = nil
+    var scope: String? = nil
+    var actions: [String]? = nil
+    var offersRefresh: Bool { actions?.contains("refreshDevices") ?? canRefresh ?? (account != nil) }
 
     static let waiting = ConsoleWorkspaces(account: nil, devices: [], projects: [], loading: true,
                                            inWorkspace: false, error: nil)
@@ -102,7 +113,7 @@ struct RemoteWorkspaces: View {
             }
             .scrollBounceBehavior(.always, axes: .vertical)
             .refreshable {
-                if let account = remote.account { await model.refreshDevices(account) }
+                if let account = remote.account, remote.offersRefresh { await model.refreshDevices(account) }
             }
             .accessibilityIdentifier("workspaces.list")
             .background(Color(uiColor: .systemBackground))
@@ -165,7 +176,7 @@ struct RemoteWorkspaces: View {
     }
 
     @ViewBuilder private func projectRow(_ project: ConsoleWorkspaces.Project) -> some View {
-        let hasChats = !project.chats.isEmpty || project.hasMore
+        let hasChats = !project.chats.isEmpty || project.offersMore
         let expanded = hasChats && !foldedProjects.contains(project.id)
         let host = remote.devices.first { $0.id == project.id.channel }
         HStack(spacing: 4) {
@@ -185,20 +196,20 @@ struct RemoteWorkspaces: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
             }
-            .disabled(!hasChats && !project.canCreate)
+            .disabled(!hasChats && !project.offersNewChat)
             .accessibilityValue(hasChats ? (expanded ? Text("Expanded") : Text("Collapsed")) : Text(""))
             .accessibilityIdentifier("workspaces.project")
             Button { model.workspaceAction(.newConversation(project.id)) } label: {
                 Image(systemName: "square.and.pencil").font(.title3).frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(!project.canCreate).foregroundStyle(.secondary)
+            .disabled(!project.offersNewChat).foregroundStyle(.secondary)
             .accessibilityLabel(Text("New chat in \(project.title)")).accessibilityIdentifier("workspaces.newChat")
         }
         .buttonStyle(.plain)
         if expanded {
             ForEach(project.chats) { chat in chatRow(chat, in: project.id).padding(.leading, 36) }
-            if project.hasMore {
+            if project.offersMore {
                 Button("Show more") { model.workspaceAction(.showMore(project.id)) }.buttonStyle(.plain)
                     .foregroundStyle(.secondary).padding(.leading, 40).frame(minHeight: 44)
             }
@@ -212,7 +223,7 @@ struct RemoteWorkspaces: View {
                 .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }
-        .disabled(!chat.canOpen)
+        .disabled(!chat.offersOpen)
         .buttonStyle(.plain).accessibilityAddTraits(chat.current ? .isSelected : [])
         .accessibilityIdentifier("workspaces.chat")
     }

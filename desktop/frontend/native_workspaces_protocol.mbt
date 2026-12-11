@@ -60,13 +60,27 @@ priv struct NativeWorkspaceChat {
 }
 
 ///|
-impl ToJson for NativeWorkspaceChat with fn to_json(self) {
-  {
+priv enum WorkspaceWire {
+  V1
+  V2(scope~ : String)
+}
+
+///|
+fn NativeWorkspaceChat::encode(
+  self : NativeWorkspaceChat,
+  wire : WorkspaceWire,
+) -> Json {
+  let fields : Map[String, Json] = {
     "session": self.session,
     "title": self.title,
     "current": self.current,
-    "canOpen": self.can_open,
   }
+  match wire {
+    V1 => fields["canOpen"] = Json::boolean(self.can_open)
+    V2(..) =>
+      fields["actions"] = if self.can_open { ["openConversation"] } else { [] }
+  }
+  Json::object(fields)
 }
 
 ///|
@@ -81,15 +95,33 @@ priv struct NativeWorkspaceProject {
 }
 
 ///|
-impl ToJson for NativeWorkspaceProject with fn to_json(self) {
-  {
+fn NativeWorkspaceProject::encode(
+  self : NativeWorkspaceProject,
+  wire : WorkspaceWire,
+) -> Json {
+  let fields : Map[String, Json] = {
     "id": ToJson::to_json(self.id),
     "title": self.title,
     "current": self.current,
-    "canCreate": self.can_create,
-    "chats": ToJson::to_json(self.chats),
-    "hasMore": self.has_more,
+    "chats": self.chats.map(chat => chat.encode(wire)),
   }
+  match wire {
+    V1 => {
+      fields["canCreate"] = Json::boolean(self.can_create)
+      fields["hasMore"] = Json::boolean(self.has_more)
+    }
+    V2(..) => {
+      let actions : Array[String] = []
+      if self.can_create {
+        actions.push("newConversation")
+      }
+      if self.has_more {
+        actions.push("showMore")
+      }
+      fields["actions"] = ToJson::to_json(actions)
+    }
+  }
+  Json::object(fields)
 }
 
 ///|
@@ -103,23 +135,44 @@ priv enum NativeWorkspacesSnapshot {
     devices~ : Array[NativeWorkspaceDevice],
     projects~ : Array[NativeWorkspaceProject],
     loading~ : Bool,
+    can_refresh~ : Bool,
     error~ : String?,
     in_workspace~ : Bool,
   )
 }
 
 ///|
-impl ToJson for NativeWorkspacesSnapshot with fn to_json(self) {
+fn NativeWorkspacesSnapshot::encode(
+  self : NativeWorkspacesSnapshot,
+  wire : WorkspaceWire,
+) -> Json {
   match self {
     Unavailable => Json::null()
-    Catalog(account~, devices~, projects~, loading~, error~, in_workspace~) =>
-      {
+    Catalog(
+      account~,
+      devices~,
+      projects~,
+      loading~,
+      can_refresh~,
+      error~,
+      in_workspace~,
+    ) => {
+      let fields : Map[String, Json] = {
         "account": account,
         "devices": ToJson::to_json(devices),
-        "projects": ToJson::to_json(projects),
+        "projects": projects.map(project => project.encode(wire)),
         "loading": loading,
         "error": error.map_or(Json::null(), Json::string),
         "inWorkspace": in_workspace,
       }
+      match wire {
+        V1 => fields["canRefresh"] = Json::boolean(can_refresh)
+        V2(scope~) => {
+          fields["scope"] = Json::string(scope)
+          fields["actions"] = if can_refresh { ["refreshDevices"] } else { [] }
+        }
+      }
+      Json::object(fields)
+    }
   }
 }

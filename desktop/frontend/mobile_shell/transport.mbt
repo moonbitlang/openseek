@@ -24,8 +24,8 @@ extern "js" fn Host::href(self : Host) -> String =
   #|host => host.href
 
 ///|
-extern "js" fn Host::send(self : Host, raw : String) -> Unit =
-  #|(host, raw) => host.send(raw)
+extern "js" fn Host::send(self : Host, raw : String) -> Bool =
+  #|(host, raw) => { try { host.send(raw); return true; } catch { return false; } }
 
 ///|
 extern "js" fn install(
@@ -33,12 +33,17 @@ extern "js" fn install(
   capabilities : FixedArray[String],
   dispatch : (String) -> Bool,
   retire : () -> Unit,
-) -> Unit =
+) -> () -> Unit =
   #|(id, capabilities, dispatch, retire) => {
   #|  document.documentElement.dataset.seekmoonMobileShell = capabilities.join(' ');
   #|  window.consoleMobileShellV2 = Object.freeze({documentId: id, capabilities: Object.freeze(capabilities),
   #|    dispatch(command) { try { return dispatch(JSON.stringify(command)); } catch { return false; } }});
   #|  window.addEventListener('pagehide', retire, {once:true});
+  #|  return () => {
+  #|    window.removeEventListener('pagehide', retire);
+  #|    delete window.consoleMobileShellV2;
+  #|    delete document.documentElement.dataset.seekmoonMobileShell;
+  #|  };
   #|}
 
 ///|
@@ -47,17 +52,29 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let capabilities = domains.filter(domain => offered.contains(domain.name()))
+  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
+    offered.contains(name)
+  })
+  let capabilities = domains.filter(domain => {
+    guard offered.contains(domain.name()) else { return false }
+    match domain {
+      Sidebar | Workspaces => drawer
+      _ => true
+    }
+  })
   guard !capabilities.is_empty() else { return }
   let current = Session::new(@uuid.mint(), capabilities, value => {
-    host.send(value.stringify())
+    ignore(host.send(value.stringify()))
   })
   session.val = Some(current)
-  install(
+  let uninstall = install(
     current.id,
     FixedArray::makei(capabilities.length(), i => capabilities[i].name()),
     raw => current.dispatch(raw),
     retire,
   )
-  (current.send)(hello(current.id, host.href(), capabilities))
+  if !host.send(hello(current.id, host.href(), capabilities).stringify()) {
+    uninstall()
+    session.val = None
+  }
 }

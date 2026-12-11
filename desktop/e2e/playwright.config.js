@@ -35,7 +35,7 @@ export default defineConfig({
     // across four cold-started workers on 4-core CI runners.
     {
       name: 'webkit-mobile',
-      testMatch: '**/mobile_browser.spec.js',
+      testMatch: ['**/mobile_browser.spec.js', '**/mobile_drawer.spec.js'],
       grep: /@webkit-layout/,
       fullyParallel: false,
       expect: { timeout: 10_000 },

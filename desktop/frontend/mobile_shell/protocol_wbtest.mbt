@@ -23,6 +23,7 @@ test "the production command and result codecs use the shared host fixture" {
       ("signedOut", Account),
       ("history", CloudHistory),
       ("emptyHistory", CloudHistory),
+      ("workspaces", Workspaces),
       ("page", Page),
       ("crashed", Page),
     ] {

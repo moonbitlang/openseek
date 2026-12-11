@@ -4,6 +4,8 @@ pub(all) enum Domain {
   Page
   Account
   CloudHistory
+  Sidebar
+  Workspaces
 }
 
 ///|
@@ -12,11 +14,13 @@ fn Domain::name(self : Domain) -> String {
     Page => "page"
     Account => "account"
     CloudHistory => "cloudHistory"
+    Sidebar => "sidebar"
+    Workspaces => "workspaces"
   }
 }
 
 ///|
-let domains : Array[Domain] = [Page, Account, CloudHistory]
+let domains : Array[Domain] = [Page, Account, CloudHistory, Sidebar, Workspaces]
 
 ///|
 pub struct Command {

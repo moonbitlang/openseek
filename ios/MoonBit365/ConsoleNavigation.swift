@@ -15,7 +15,7 @@ import WebKit
 
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
-    private let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory"])
+    private let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory", "sidebar", "workspaces"])
     private var menuButton: UIButton?
     private var chatHeader: ChatHeaderMenu?
     private var menuBounds: CGRect?
@@ -23,6 +23,7 @@ import WebKit
     private var pageCanvas: UIColor?
     private var underPage: UIColor?
     private var canSwipe = false
+    private var webModal = false
     private var menuCovered = false
     private var settings: UIHostingController<ConsoleSettingsScreen>?
     private var settingsNavigation: ConsoleSettingsNavigation?
@@ -40,12 +41,14 @@ import WebKit
     private var catalogID: UUID?
     private var cloudChats: [ConsoleCloudChat] = []
     private var accountID: String?
+    private var accountScope: String?
     private struct History: Decodable {
         let account: String?
         let chats: [ConsoleCloudChat]
     }
     private var pendingHistory: History?
     private var pendingCatalog: ConsoleCatalog?
+    private var pendingWorkspaces: ConsoleWorkspaces?
     private var workspaces = ConsoleWorkspaces.waiting
     private var acting = false
     private var documentCrashed = false
@@ -116,6 +119,11 @@ import WebKit
                     receiveCatalog(catalog)
                 }
                 if shell.capabilities.contains("cloudHistory") { setCloudChats([]) }
+                if shell.capabilities.contains("sidebar") {
+                    canSwipe = !webModal
+                    receiveCatalog(nil)
+                }
+                if shell.capabilities.contains("workspaces") { setWorkspaces(nil) }
             }, deliver: { [weak self] type, domain, payload in
                 self?.receive(type, domain: domain, payload: payload)
             })
@@ -201,17 +209,12 @@ import WebKit
             return
         }
         if message.name == "consoleWorkspacesV1" {
-            if message.body is NSNull { workspaces = .waiting }
-            else if let data = message.body as? [String: Any],
-                    let json = try? JSONSerialization.data(withJSONObject: data),
-                    let state = try? JSONDecoder().decode(ConsoleWorkspaces.self, from: json) {
-                workspaces = state
-            } else { return }
-            if let model { model.workspaces = workspaces.account == model.catalog.account ? workspaces : .waiting }
+            if !shell.capabilities.contains("workspaces") { setWorkspaces(Self.decode(ConsoleWorkspaces.self, message.body)) }
             return
         }
         guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
         if message.name == "consoleSidebarV1" {
+            guard !shell.capabilities.contains("sidebar") else { return }
             switch event {
             case "state":
                 if body["data"] is NSNull { receiveCatalog(nil) }
@@ -267,10 +270,14 @@ import WebKit
         parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
         skillsBar?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
-        menuCovered = (body["menu"] as? [String: Any])?["covered"] as? Bool == true
+        menuCovered = !shell.capabilities.contains("sidebar") && (body["menu"] as? [String: Any])?["covered"] as? Bool == true
         updateWebBacking()
-        canSwipe = body["canSwipe"] as? Bool == true
-        if let menuButton {
+        webModal = body["modal"] as? Bool == true
+        if shell.capabilities.contains("sidebar") {
+            canSwipe = !webModal
+            menuButton?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        } else if let menuButton {
+            canSwipe = body["canSwipe"] as? Bool == true
             if let frame = body["menu"] as? [String: Any], let x = frame["x"] as? CGFloat,
                let y = frame["y"] as? CGFloat, let size = frame["size"] as? CGFloat {
                 menuBounds = CGRect(x: x, y: y, width: size, height: size)
@@ -294,12 +301,19 @@ import WebKit
     }
 
     private func receive(_ type: String, domain: String, payload: Any?) {
-        guard type == "state", let page = web?.url else { return }
+        guard let page = web?.url else { return }
+        if type == "event" {
+            let event = payload as? [String: Any]
+            if domain == "sidebar", event?["event"] as? String == "open", let model,
+               event?["account"] as? String == model.catalog.account,
+               event?["scope"] as? String == model.catalog.scope { openNavigation() }
+            return
+        }
         switch domain {
         case "page": receivePage(payload, at: page)
         case "account":
             let id = (payload as? [String: Any])?["id"] as? String
-            setAccount(id.flatMap { $0.isEmpty ? nil : $0 })
+            setAccount(id.flatMap { $0.isEmpty ? nil : $0 }, scope: (payload as? [String: Any])?["scope"] as? String)
         case "cloudHistory":
             guard let body = payload as? [String: Any], body["account"] != nil,
                   let history = Self.decode(History.self, body),
@@ -311,6 +325,21 @@ import WebKit
             }
             if !shell.capabilities.contains("account") || history.account == accountID { setCloudChats(history.chats) }
             else { pendingHistory = history }
+        case "sidebar":
+            let catalog = Self.decode(ConsoleCatalog.self, payload)
+            receiveCatalog(catalog?.actions != nil && catalog?.scope?.isEmpty == false ? catalog : nil)
+        case "workspaces":
+            let state = Self.decode(ConsoleWorkspaces.self, payload)
+            guard let state, state.account?.isEmpty == false, state.actions != nil, state.scope?.isEmpty == false,
+                  state.projects.allSatisfy({ project in
+                      project.id.account == state.account && project.actions != nil && project.chats.allSatisfy { $0.actions != nil }
+                  }) else {
+                pendingWorkspaces = nil
+                setWorkspaces(nil)
+                return
+            }
+            if state.account == accountID && state.scope == accountScope { setWorkspaces(state) }
+            else { pendingWorkspaces = state }
         default: break
         }
     }
@@ -351,21 +380,27 @@ import WebKit
         }
     }
 
-    private func setAccount(_ id: String?) {
-        guard accountID != id else { return }
+    private func setAccount(_ id: String?, scope: String?) {
+        guard accountID != id || accountScope != scope else { return }
         shell.cancelRequests(in: ["cloudHistory", "sidebar", "workspaces"])
         accountID = id
+        accountScope = scope
         if shell.capabilities.contains("cloudHistory") {
             setCloudChats(pendingHistory?.account == id ? pendingHistory?.chats ?? [] : [])
             pendingHistory = nil
         }
-        let catalog = pendingCatalog?.account == id ? pendingCatalog : nil
+        if shell.capabilities.contains("workspaces") {
+            setWorkspaces(pendingWorkspaces?.account == id && pendingWorkspaces?.scope == scope ? pendingWorkspaces : nil)
+            pendingWorkspaces = nil
+        }
+        let catalog = pendingCatalog?.account == id && (!shell.capabilities.contains("sidebar") || pendingCatalog?.scope == scope) ? pendingCatalog : nil
         pendingCatalog = nil
         setCatalog(catalog)
     }
 
     private func receiveCatalog(_ catalog: ConsoleCatalog?) {
-        if let catalog, shell.capabilities.contains("account"), accountID != catalog.account { pendingCatalog = catalog }
+        if let catalog, shell.capabilities.contains("account"),
+           accountID != catalog.account || (shell.capabilities.contains("sidebar") && accountScope != catalog.scope) { pendingCatalog = catalog }
         else {
             pendingCatalog = nil
             setCatalog(catalog)
@@ -375,6 +410,11 @@ import WebKit
     private func setCloudChats(_ chats: [ConsoleCloudChat]) {
         cloudChats = chats
         if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
+    }
+
+    private func setWorkspaces(_ state: ConsoleWorkspaces?) {
+        workspaces = state ?? .waiting
+        if let model { model.workspaces = workspaces.account == model.catalog.account ? workspaces : .waiting }
     }
 
     func layoutControls() {
@@ -394,10 +434,19 @@ import WebKit
         }
         let inset = web.scrollView.adjustedContentInset
         edge.isEnabled = canSwipe && model != nil && welcome == nil
-        menuButton?.isHidden = model == nil || menuBounds == nil || welcome != nil
-        if let menuBounds {
+        if shell.capabilities.contains("sidebar") {
+            menuButton?.isHidden = model == nil || welcome != nil || !canSwipe
+            if menuButton?.isUserInteractionEnabled == false, let menuButton, let container = web.superview {
+                container.insertSubview(menuButton, aboveSubview: web)
+            }
+            menuButton?.isUserInteractionEnabled = true
+            menuButton?.isAccessibilityElement = true
+            let frame = CGRect(x: 12, y: 8, width: 44, height: 44)
+            menuButton?.frame = web.convert(frame, to: menuButton?.superview)
+        } else if let menuBounds {
+            menuButton?.isHidden = model == nil || welcome != nil
             menuButton?.frame = web.convert(menuBounds.offsetBy(dx: inset.left, dy: inset.top), to: menuButton?.superview)
-        }
+        } else { menuButton?.isHidden = true }
     }
 
     private func updateWebBacking() {
@@ -525,9 +574,11 @@ import WebKit
     func reset() {
         shell.reset()
         accountID = nil
+        accountScope = nil
         pendingHistory = nil
         pendingCatalog = nil
         cloudChats = []
+        pendingWorkspaces = nil
         settingsSurface = nil
         settingsNavigation = nil
         settingsDevices = nil
@@ -539,6 +590,7 @@ import WebKit
         parent?.setPageCanvas(nil)
         pageCanvas = nil
         menuCovered = false
+        webModal = false
         updateWebBacking()
         setChatHeader(nil)
         showSkillsBar(nil)
@@ -586,7 +638,7 @@ import WebKit
     }
 
     private func setCatalog(_ catalog: ConsoleCatalog?) {
-        if model?.catalog.account != catalog?.account {
+        if model?.catalog.account != catalog?.account || model?.catalog.scope != catalog?.scope {
             drawer?.settle(open: false, animated: false)
             model = nil
             catalogID = nil
@@ -604,8 +656,13 @@ import WebKit
                         if self?.catalogID == id { self?.perform(.cloudChat(chat)) }
                     }) { [weak self] account in
                         guard let self, catalogID == id, let web else { return }
-                        _ = try? await web.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
-                            arguments: ["account": account], in: nil, contentWorld: .page)
+                        if shell.capabilities.contains("workspaces") {
+                            guard workspaces.account == account, workspaces.offersRefresh, let scope = workspaces.scope else { return }
+                            _ = await shell.dispatch("refreshDevices", in: "workspaces", data: ["account": account, "scope": scope], web: web)
+                        } else {
+                            _ = try? await web.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
+                                arguments: ["account": account], in: nil, contentWorld: .page)
+                        }
                     }
             }
         }
@@ -649,7 +706,7 @@ import WebKit
 
     private func openDrawer() -> SidebarDrawer? {
         guard let parent, let web, let model, parent.presentedViewController == nil,
-              drawer == nil, welcome == nil else { return nil }
+              drawer == nil, welcome == nil, !shell.capabilities.contains("sidebar") || canSwipe else { return nil }
         parent.view.endEditing(true)
         let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self, weak model] action in
             guard let self, let model, self.model === model else { return }
@@ -687,38 +744,56 @@ import WebKit
         guard !acting, let web, Console.isPage(web.url), let model else { return }
         let source = drawer
         let command: String
-        var domain: String?
+        let domain, operation: String
         var arguments: [String: Any]
         let closesDrawer: Bool
         switch action {
         case let .cloudChat(id):
             guard model.catalog.account == id.account, cloudChats.contains(where: { $0.id == id }) else { return }
-            if shell.capabilities.contains("cloudHistory") { domain = "cloudHistory" }
+            domain = "cloudHistory"
+            operation = "open"
             command = "window.consoleCloudHistoryV1?.open(account, session)"
             arguments = ["account": id.account, "session": id.session]
             closesDrawer = source != nil
         case let .workspace(action):
+            domain = "workspaces"
             let project: ConsoleWorkspaces.Project.ID
             arguments = [:]
             switch action {
             case let .newConversation(id):
                 project = id
+                operation = "newConversation"
                 command = "window.consoleWorkspacesV1?.newConversation(project)"
                 closesDrawer = source != nil
             case let .openConversation(id, session):
                 project = id
+                operation = "openConversation"
                 arguments["session"] = session
                 command = "window.consoleWorkspacesV1?.openConversation(project, session)"
                 closesDrawer = source != nil
             case let .showMore(id):
                 project = id
+                operation = "showMore"
                 command = "window.consoleWorkspacesV1?.showMore(project)"
                 closesDrawer = false
             }
-            arguments["project"] = ["account": project.account, "channel": project.channel, "root": project.root]
+            guard project.account == model.catalog.account else { return }
+            let scope = ["account": project.account, "channel": project.channel, "root": project.root]
+            if shell.capabilities.contains(domain) {
+                guard let owner = workspaces.scope, owner == model.catalog.scope else { return }
+                arguments.merge(scope) { current, _ in current }
+                arguments["scope"] = owner
+            }
+            else { arguments["project"] = scope }
         case let .sidebar(account, shortcut):
+            domain = "sidebar"
+            operation = shortcut.id
             command = "window.consoleSidebarV1?.perform(account, shortcut)"
-            arguments = ["account": account, "shortcut": shortcut.id]
+            arguments = ["account": account]
+            if shell.capabilities.contains(domain) {
+                guard model.catalog.account == account, model.catalog.action(shortcut.id) != nil, let scope = model.catalog.scope else { return }
+                arguments["scope"] = scope
+            } else { arguments["shortcut"] = shortcut.id }
             closesDrawer = source != nil && shortcut != .retry
         }
         acting = true
@@ -727,8 +802,8 @@ import WebKit
             defer { acting = false }
             guard self.model === model else { return }
             let handled: Bool
-            if let domain {
-                handled = await shell.dispatch("open", in: domain, data: arguments, web: web)
+            if shell.capabilities.contains(domain) {
+                handled = await shell.dispatch(operation, in: domain, data: arguments, web: web)
             } else {
                 handled = (try? await web.callAsyncJavaScript("return \(command) ?? false",
                     arguments: arguments, in: nil, contentWorld: .page)) as? Bool == true

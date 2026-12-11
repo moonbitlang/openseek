@@ -1,4 +1,8 @@
 // Layout and modal presentation for the hosted console, in WebKit's isolated world.
+function consoleHasPresenter(domain) {
+    return (document.documentElement.dataset.seekmoonMobileShell || '').split(' ').includes(domain);
+}
+
 function consoleViewportFits() {
     // WebKit can still report scale > 1 after dismissing skill search even
     // when the full layout fits. Match native controls to the visible width.

@@ -4,6 +4,7 @@
 #derive(Eq)
 priv struct NativeSidebarCatalog {
   account_id : String
+  account_epoch : Int32
   identity : @sidebar.Account
   locale : @i18n.Locale
   tools : Array[@sidebar.Tool]
@@ -16,7 +17,10 @@ priv struct NativeSidebarCatalog {
 ///|
 fn Model::native_sidebar_account(self : Model) -> String? {
   guard self.console.auth is AuthSignedIn(..) &&
-    !(self.cloud_selected() && self.chat_column() is CloudHome) else {
+    (
+      @mobile_shell.owns(Sidebar) ||
+      !(self.cloud_selected() && self.chat_column() is CloudHome)
+    ) else {
     return None
   }
   self.account.map(account => account.user.user_id)
@@ -40,6 +44,7 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
   let status = self.cloud_list_placeholder()
   Some({
     account_id,
+    account_epoch: self.account_epoch,
     identity,
     locale: self.locale,
     tools: self.sidebar_tools(),
@@ -81,37 +86,117 @@ priv struct NativeSidebarTool {
 }
 
 ///|
+priv enum DrawerAction {
+  Section(String, @sidebar_messages.Message, @section.Intent)
+  Tool(@sidebar.Tool)
+}
+
+///|
+fn DrawerAction::row(
+  self : DrawerAction,
+  locale : @i18n.Locale,
+) -> NativeSidebarTool {
+  match self {
+    Section(id, label, _) =>
+      { id, title: @sidebar_messages.text(locale, label), }
+    Tool(tool) => { id: tool.id(), title: tool.title(locale), }
+  }
+}
+
+///|
+fn NativeSidebarCatalog::actions(
+  self : NativeSidebarCatalog,
+) -> Array[DrawerAction] {
+  let items : Array[DrawerAction] = []
+  if self.can_create {
+    items.push(Section("newCloud", NewConversation, NewCloudConversation))
+  }
+  if self.can_import {
+    items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
+    items.push(
+      Section("importCloud", ImportConversation, ImportCloudConversation),
+    )
+  }
+  if self.can_retry {
+    items.push(Section("retry", Refresh, RefreshCloudConversations))
+  }
+  for tool in self.tools {
+    items.push(Tool(tool))
+  }
+  items
+}
+
+///|
 impl ToJson for NativeSidebarTool with fn to_json(self) {
   { "id": self.id, "title": self.title }
 }
 
 ///|
-impl ToJson for NativeSidebarCatalog with fn to_json(self) {
+fn NativeSidebarCatalog::encode(
+  self : NativeSidebarCatalog,
+  negotiated~ : Bool,
+) -> Json {
   let identity : NativeSidebarIdentity = {
     login: self.identity.login,
     avatar: native_sidebar_avatar(self.identity.avatar).to_option(),
   }
-  {
+  let fields : Map[String, Json] = {
     "account": self.account_id,
     "identity": ToJson::to_json(identity),
-    "canCreate": self.can_create,
-    "canImport": self.can_import,
     "notice": self.notice.map_or(Json::null(), Json::string),
-    "canRetry": self.can_retry,
-    "tools": self.tools.map(tool => {
-      let entry : NativeSidebarTool = {
-        id: tool.id(),
-        title: tool.title(self.locale),
-      }
-      entry
-    }),
   }
+  if negotiated {
+    fields["scope"] = Json::string(self.account_epoch.to_string())
+    fields["actions"] = ToJson::to_json(
+      self.actions().map(action => action.row(self.locale)),
+    )
+  } else {
+    fields["canCreate"] = Json::boolean(self.can_create)
+    fields["canImport"] = Json::boolean(self.can_import)
+    fields["canRetry"] = Json::boolean(self.can_retry)
+    fields["tools"] = ToJson::to_json(
+      self.tools.map(tool => {
+        let entry : NativeSidebarTool = {
+          id: tool.id(),
+          title: tool.title(self.locale),
+        }
+        entry
+      }),
+    )
+  }
+  Json::object(fields)
 }
 
 ///|
 priv enum NativeSidebarEvent {
   State(NativeSidebarCatalog?)
-  Open(String)
+  Open(String, Int32)
+}
+
+///|
+fn NativeSidebarEvent::send(
+  self : NativeSidebarEvent,
+  publish : (String) -> Unit,
+) -> Unit {
+  if @mobile_shell.owns(Sidebar) {
+    match self {
+      State(catalog) =>
+        @mobile_shell.state(
+          Sidebar,
+          catalog.map_or(Json::null(), catalog => {
+            catalog.encode(negotiated=true)
+          }),
+        )
+      Open(account, epoch) =>
+        @mobile_shell.event(Sidebar, {
+          "event": "open",
+          "account": account,
+          "scope": epoch.to_string(),
+        })
+    }
+  } else {
+    publish(ToJson::to_json(self).stringify())
+  }
 }
 
 ///|
@@ -120,9 +205,11 @@ impl ToJson for NativeSidebarEvent with fn to_json(self) {
     State(catalog) =>
       {
         "event": "state",
-        "data": catalog.map_or(Json::null(), ToJson::to_json),
+        "data": catalog.map_or(Json::null(), catalog => {
+          catalog.encode(negotiated=false)
+        }),
       }
-    Open(account) => { "event": "open", "account": account }
+    Open(account, _) => { "event": "open", "account": account }
   }
 }
 
@@ -132,22 +219,16 @@ fn NativeSidebarCatalog::command(
   id : String,
   actions : @sidebar.Actions,
 ) -> @cmd.Cmd? {
-  match id {
-    "newCloud" if self.can_create =>
-      Some((actions.section.run)(NewCloudConversation))
-    "importCloud" if self.can_import =>
-      Some((actions.section.run)(ImportCloudConversation))
-    "retry" if self.can_retry =>
-      Some((actions.section.run)(RefreshCloudConversations))
-    _ => {
-      for tool in self.tools {
-        if tool.id() == id {
-          return Some(tool.command(actions))
-        }
-      }
-      None
+  self
+  .actions()
+  .iter()
+  .find_first(action => action.row(self.locale).id == id)
+  .map(action => {
+    match action {
+      Section(_, _, intent) => (actions.section.run)(intent)
+      Tool(tool) => tool.command(actions)
     }
-  }
+  })
 }
 
 ///|
@@ -181,34 +262,65 @@ fn native_sidebar_subscription(
     NativeSidebar(model.native_sidebar_catalog()),
     (payload, scheduler) => {
       guard payload is NativeSidebar(initial) else { return None }
-      let actions = SidebarDispatcher::{ emit, }.actions()
-      let actions = { ..actions, open_settings: emit(OpenSettingsOverview), }
       let mut current = initial
-      let close = native_sidebar_listen((account, id) => {
-        guard current is Some(catalog) &&
-          catalog.account_id == account &&
-          catalog.command(id, actions) is Some(command) else {
+      fn perform(
+        account : String,
+        id : String,
+        finish : (@mobile_shell.Outcome) -> Unit,
+      ) -> Bool {
+        guard current is Some(catalog) && catalog.account_id == account else {
           return false
         }
-        if id == "skills" || id == "importCloud" {
+        let scoped = @cmd.Emit(msg => {
+          emit(
+            MobileAction(
+              model => {
+                model.native_sidebar_catalog() is Some(next) &&
+                next.account_id == account &&
+                next.account_epoch == catalog.account_epoch &&
+                next.actions().any(action => action.row(next.locale).id == id)
+              },
+              msg,
+              finish,
+            ),
+          )
+        })
+        let actions = SidebarDispatcher::{ emit: scoped, }.actions()
+        let actions = {
+          ..actions,
+          open_settings: scoped(OpenSettingsOverview),
+        }
+        guard catalog.command(id, actions) is Some(command) else {
+          return false
+        }
+        if !@mobile_shell.owns(Sidebar) &&
+          (id == "skills" || id == "importCloud") {
           focus_native_sidebar_toggle()
         }
         scheduler.add(command)
         true
-      })
-      publish(ToJson::to_json(NativeSidebarEvent::State(initial)).stringify())
+      }
+      let close = if @mobile_shell.owns(Sidebar) {
+        @mobile_shell.bind(Sidebar, (cmd, finish) => {
+          cmd.data is { "account": String(account), "scope": String(scope), .. } &&
+          current is Some(catalog) &&
+          scope == catalog.account_epoch.to_string() &&
+          perform(account, cmd.action, finish)
+        })
+      } else {
+        native_sidebar_listen((account, id) => perform(account, id, _ => ()))
+      }
+      NativeSidebarEvent::State(initial).send(publish)
       Some({
         unload: _ => {
           current = None
           close()
-          publish(ToJson::to_json(NativeSidebarEvent::State(None)).stringify())
+          NativeSidebarEvent::State(None).send(publish)
         },
         update_tagger: payload => {
           if payload is NativeSidebar(next) && next != current {
             current = next
-            publish(
-              ToJson::to_json(NativeSidebarEvent::State(next)).stringify(),
-            )
+            NativeSidebarEvent::State(next).send(publish)
           }
         },
       })

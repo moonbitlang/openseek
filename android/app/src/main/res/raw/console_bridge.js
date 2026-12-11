@@ -12,6 +12,8 @@
     }
     if (!isConsole()) return;
 
+    const owns = domain => window.consoleMobileShellV2?.capabilities.includes(domain) === true;
+
     function post(payload) {
         const channel = window[CHANNEL_NAME];
         if (!channel || typeof channel.postMessage !== 'function') return;
@@ -84,6 +86,7 @@
         }
 
         function submitted(card, event) {
+            if (owns('transcript')) return;
             if (!card || card.querySelector('#stop, .shell-mode, .completion-menu')) return;
             const send = card.querySelector('#send:enabled');
             const editor = card.querySelector('#task:enabled');
@@ -510,10 +513,12 @@
         }
 
         function update(sidebarChanged, inline) {
-            const gate = loginGate();
-            if (gate !== lastGate) {
-                lastGate = gate;
-                post({ event: 'login', visible: gate });
+            if (!owns('page')) {
+                const gate = loginGate();
+                if (gate !== lastGate) {
+                    lastGate = gate;
+                    post({ event: 'login', visible: gate });
+                }
             }
 
             // Provide a direct return link when a restored remote device is offline.
@@ -526,8 +531,10 @@
                 portal.append(home);
             }
 
-            const button = document.querySelector(toggleSelector);
-            const cloud = signedInCloudGroup();
+            const nativeDrawer = owns('sidebar');
+            const covered = Boolean(document.querySelector('dialog[open]'));
+            const button = nativeDrawer ? null : document.querySelector(toggleSelector);
+            const cloud = nativeDrawer ? null : signedInCloudGroup();
             if (button && cloud &&
                 (!button.hasAttribute('data-android-navigation') || button.getAttribute('aria-label') !== navLabel)) {
                 button.dataset.androidNavigation = '';
@@ -540,11 +547,11 @@
                 rect &&
                 rect.width > 0 &&
                 rect.height > 0 &&
-                !document.querySelector('dialog[open]')
+                !covered
             );
-            const pane = cloud && button
-                ? button.parentElement?.querySelector(':scope > .content:not(.panel-open):has(> main > .topbar)')
-                : null;
+            // The chat menu still reads the Web header until its own capability migrates.
+            const root = nativeDrawer ? document.querySelector('.app') : cloud && button?.parentElement;
+            const pane = root?.querySelector(':scope > .content:not(.panel-open):has(> main > .topbar)');
             const content = inline || pane?.querySelector(':scope > main > :is(#transcript, .transcript, .composer)')
                 ? pane
                 : null;
@@ -571,12 +578,12 @@
 
             updatePanels();
 
-            const commands = reachable ? headerButtons(content).map(headerLabel) : [];
+            const commands = (nativeDrawer ? !covered : reachable) ? headerButtons(content).map(headerLabel) : [];
             const menu = anchor ? { x: rect.x, y: rect.y, size: rect.width } : null;
             const theme = document.documentElement.dataset.theme || '';
             const canvas = colorChannels(getComputedStyle(document.documentElement).backgroundColor) ??
                 colorChannels(getComputedStyle(document.body).backgroundColor);
-            const placement = JSON.stringify([menu, theme, canvas, commands]);
+            const placement = JSON.stringify([menu, theme, canvas, commands, covered]);
             if (cloud === lastGroup && (!cloud || !sidebarChanged) && placement === lastPlacement) return;
             lastGroup = cloud;
             const data = catalog(cloud);
@@ -584,12 +591,17 @@
             if (serialized !== lastCatalog || placement !== lastPlacement) {
                 lastCatalog = serialized;
                 lastPlacement = placement;
-                post({ event: 'update', data, menu, theme, canvas, commands });
+                post({ event: 'update', data, menu, theme, canvas, commands, covered });
             }
         }
 
         function render() {
             if (!isConsole()) return;
+            if (owns('page')) {
+                update(sidebarChanged, false);
+                sidebarChanged = false;
+                return;
+            }
             const page = document.querySelector(
                 '.app > .content > main > :not(.topbar), body.frontend-crashed > #frontend-crash'
             );
@@ -645,7 +657,7 @@
         }
 
         document.addEventListener('click', event => {
-            if (bypass || !isConsole() || !event.target?.closest?.(toggleSelector)) return;
+            if (owns('sidebar') || bypass || !isConsole() || !event.target?.closest?.(toggleSelector)) return;
             const data = catalog(signedInCloudGroup());
             if (!data) return;
             event.preventDefault();
@@ -753,6 +765,7 @@
             configurable: true,
             value: (action, id) => {
                 if (!isConsole()) return false;
+                if (owns('sidebar') && action !== 'header') return false;
                 if (action === 'header') {
                     if (!compactContent?.isConnected || document.querySelector('dialog[open]')) return false;
                     const button = headerButtons(compactContent).find(item => headerLabel(item) === id);
@@ -846,7 +859,7 @@
             ],
         });
 
-        installOutgoingPreview();
+        if (!owns('transcript')) installOutgoingPreview();
         render();
     }
 
