@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : @cmd.Cmd, on_end? : @cmd.Cmd) -> @rabbita.Val[@html.Html]
+pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : () -> Unit, on_end? : @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
 

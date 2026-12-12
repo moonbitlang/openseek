@@ -229,7 +229,7 @@ priv struct DragSession {
   mut dragging : Bool
   mut frame_id : Double?
   dispatch : (@cmd.Cmd) -> Unit
-  on_frame : @cmd.Cmd?
+  on_frame : (() -> Unit)?
   on_end : @cmd.Cmd?
   mut mousedown : ((@dom.Event) -> Unit)?
   mut mousemove : ((@dom.Event) -> Unit)?
@@ -261,11 +261,11 @@ fn DragSession::start(self : DragSession, event : @dom.Event) -> Unit {
 
 ///|
 fn DragSession::schedule_frame(self : DragSession) -> Unit {
-  guard self.frame_id is None && self.on_frame is Some(cmd) else { return }
+  guard self.frame_id is None && self.on_frame is Some(on_frame) else { return }
   self.frame_id = Some(
     @dom.window().request_animation_frame(_ => {
       self.frame_id = None
-      (self.dispatch)(cmd)
+      on_frame()
     }),
   )
 }
@@ -319,7 +319,7 @@ pub fn resize_handle(
   id? : @rabbita.Val[String],
   label? : @rabbita.Val[String],
   key_step~ : Int32 = 24,
-  on_frame? : @cmd.Cmd,
+  on_frame? : () -> Unit,
   on_end? : @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
   let props : @rabbita.Val[HandleProps] = match label {

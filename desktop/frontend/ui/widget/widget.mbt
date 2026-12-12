@@ -139,10 +139,10 @@ fn[Props, State] WidgetCtrl::flush(
 ///
 /// Behavior:
 /// - `props` tracks reactive inputs by `Eq`; `on_update` fires only when
-///   `props` changes, not when host `class` or `style` changes.
-/// - `attrs`, when supplied, builds extra attributes (such as ARIA attributes
-///   or keyboard handlers) from the latest `props`; the host `id`, `class`,
-///   and `style` are applied on top.
+///   `props` changes, not when host `class` changes.
+/// - `attrs`, when supplied, builds extra attributes (such as ARIA attributes,
+///   inline styles via `Attrs::style`, or keyboard handlers) from the latest
+///   `props`; the host `id` and `class` are applied on top.
 /// - `on_mount` runs after the host DOM element is attached and returns
 ///   widget-local `State` passed to `on_update` and `on_unmount`.
 /// - `on_unmount` runs when the widget's scope is disposed or when its host
@@ -154,7 +154,6 @@ pub fn[Props : Eq, State] widget(
   tag? : @rabbita.Val[String],
   id? : @rabbita.Val[String],
   class? : @rabbita.Val[String],
-  style? : @rabbita.Val[Array[String]],
   attrs? : (Props) -> @html.Attrs,
   on_mount~ : (@dom.Element, Props, (@cmd.Cmd) -> Unit) -> State,
   on_update? : (State, Props) -> Unit,
@@ -206,12 +205,10 @@ pub fn[Props : Eq, State] widget(
     Some(class_v) => class_v.map(v => Some(v))
     None => @rabbita.Val::constant(None)
   }
-  let style_val = style.unwrap_or(@rabbita.Val::constant([]))
   fn build_host(
     tag_name : String,
     explicit_id : String?,
     class_name : String?,
-    styles : Array[String],
     base_attrs : @html.Attrs,
   ) -> @html.Html {
     let resolved_id = explicit_id.unwrap_or(default_id)
@@ -221,43 +218,30 @@ pub fn[Props : Eq, State] widget(
     if class_name is Some(cls) {
       ignore(attrs.class(cls))
     }
-    if !styles.is_empty() {
-      ignore(attrs.style_attr(styles.join(";")))
-    }
     @html.node(tag_name, attrs, ([] : Array[@html.Html]))
   }
 
   match attrs {
     None => {
-      let host_html = tag_val.view4(id_val, class_val, style_val, (
+      let host_html = tag_val.view3(id_val, class_val, (
         tag_name,
         explicit_id,
         class_name,
-        styles,
-      ) => {
-        build_host(
-          tag_name,
-          explicit_id,
-          class_name,
-          styles,
-          @html.Attrs::build(),
-        )
-      })
+      ) => build_host(tag_name, explicit_id, class_name, @html.Attrs::build()))
       host_html.view2(props_tick, (html, _rev) => html)
     }
     Some(build_attrs) =>
-      tag_val.view5(id_val, class_val, style_val, props_tick, (
+      tag_val.view4(id_val, class_val, props_tick, (
         tag_name,
         explicit_id,
         class_name,
-        styles,
         _rev,
       ) => {
         let base = match ctrl.latest_props {
           Some(p) => build_attrs(p)
           None => @html.Attrs::build()
         }
-        build_host(tag_name, explicit_id, class_name, styles, base)
+        build_host(tag_name, explicit_id, class_name, base)
       })
   }
 }

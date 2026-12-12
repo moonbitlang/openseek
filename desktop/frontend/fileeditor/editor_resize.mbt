@@ -44,7 +44,6 @@ fn layout_editor_surface_cmd() -> @cmd.Cmd {
 
 ///|
 fn editor_resize_handle() -> @rabbita.Val[@html.Html] {
-  let layout = layout_editor_surface_cmd()
   @resize_handle.resize_handle(
     spec=@rabbita.Val::constant(
       @resize_handle.Spec(
@@ -57,8 +56,8 @@ fn editor_resize_handle() -> @rabbita.Val[@html.Html] {
       ),
     ),
     class=@rabbita.Val::constant("resize-handle editor-resize-handle"),
-    on_frame=layout,
-    on_end=layout,
+    on_frame=layout_active_editor_surface,
+    on_end=layout_editor_surface_cmd(),
   )
 }
 
@@ -66,7 +65,6 @@ fn editor_resize_handle() -> @rabbita.Val[@html.Html] {
 fn tree_resize_handle(
   tree_layout : @rabbita.Val[TreeLayout],
 ) -> @rabbita.Val[@html.Html] {
-  let layout = layout_editor_surface_cmd()
   let spec = tree_layout.map(layout => {
     match layout {
       RightSidebar =>
@@ -92,8 +90,8 @@ fn tree_resize_handle(
   @resize_handle.resize_handle(
     spec~,
     class=@rabbita.Val::constant("resize-handle tree-resize-handle"),
-    on_frame=layout,
-    on_end=layout,
+    on_frame=layout_active_editor_surface,
+    on_end=layout_editor_surface_cmd(),
   )
 }
 
