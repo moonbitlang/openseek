@@ -141,8 +141,6 @@ import WebKit
               let composer = try? String(contentsOf: composerURL, encoding: .utf8),
               let options = try? JSONSerialization.data(withJSONObject: ["nativeMenu": menuButton != nil,
                   "hostedGlass": hostedGlass != nil]) else { return }
-        // The frontend module negotiates before DOMContentLoaded. Older bundles
-        // need navigation adapters only for the capabilities they leave out.
         let script = """
             document.addEventListener('DOMContentLoaded', () => {
                 const mobile = \(String(decoding: options, as: UTF8.self));

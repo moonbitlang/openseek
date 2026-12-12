@@ -1459,9 +1459,19 @@ let sidebarFixtureHTML = """
     }
 
     func testNativeSidebarOpensEachAdvertisedImport() async throws {
+        final class LegacyNavigation: NSObject, WKScriptMessageHandler {
+            var events: [String] = []
+
+            func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                if let event = (message.body as? [String: Any])?["event"] as? String { events.append(event) }
+            }
+        }
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
-        SettingsCloudFixture.removeLegacyScripts(from: web)
+        let scripts = web.configuration.userContentController
+        let legacy = LegacyNavigation()
+        scripts.removeScriptMessageHandler(forName: "consoleNavigation", contentWorld: .defaultClient)
+        scripts.add(legacy, contentWorld: .defaultClient, name: "consoleNavigation")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -1469,6 +1479,7 @@ let sidebarFixtureHTML = """
         defer { window.isHidden = true }
         try await waitForFrontend(web, at: Console.home)
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        legacy.events.removeAll()
         for (action, dialog) in [("importGithub", "github-import-dialog"), ("importCloud", "session-import-dialog")] {
             let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
             await fulfillment(of: [available], timeout: 8)
@@ -1496,6 +1507,7 @@ let sidebarFixtureHTML = """
             }
             _ = try await web.evaluateJavaScript("document.getElementById('\(dialog)').close()")
         }
+        XCTAssertEqual(legacy.events, [], "The negotiated shell must be the only presenter during imports")
     }
 
     func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {

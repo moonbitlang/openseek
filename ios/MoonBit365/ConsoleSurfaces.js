@@ -3,6 +3,13 @@ function consoleHasPresenter(domain) {
     return (document.documentElement.dataset.seekmoonMobileShell || '').split(' ').includes(domain);
 }
 
+function releaseConsoleAnchor(anchor, attribute) {
+    if (!anchor) return;
+    anchor.removeAttribute(attribute);
+    anchor.removeAttribute('aria-hidden');
+    anchor.removeAttribute('tabindex');
+}
+
 function consoleViewportFits() {
     // WebKit can still report scale > 1 after dismissing skill search even
     // when the full layout fits. Match native controls to the visible width.
@@ -22,6 +29,8 @@ function installHostedGlass(bridge) {
     const transfers = '#session-import-dialog, #conversation-export-dialog, #file-share-dialog';
     const contrast = matchMedia('(prefers-contrast: more)');
     const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
+    const listeners = new AbortController();
+    const {signal} = listeners;
     let frame, last, jumpAnchor, jump, transfer, token, opening;
     let keyboardMoving = false, keyboardVisible = false;
     let observed = [];
@@ -29,7 +38,7 @@ function installHostedGlass(bridge) {
     let containers = [];
     const changes = new MutationObserver(schedule);
     function schedule() {
-        if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
+        if (!frame && !signal.aborted) frame = requestAnimationFrame(() => { frame = 0; update(); });
     }
     window.consoleTransferKeyboard = (moving, visible) => {
         keyboardMoving = moving;
@@ -53,7 +62,7 @@ function installHostedGlass(bridge) {
             bridge.postMessage({event: 'transferBackdrop', token: opening.token});
         }
         schedule();
-    }, true);
+    }, {capture: true, signal});
     function setTransfer(node) {
         const next = node && opening?.dialog === node && opening.width === innerWidth && opening.theme === appearance()
             ? opening.token : null;
@@ -110,7 +119,7 @@ function installHostedGlass(bridge) {
         jumpAnchor = consoleHasPresenter('transcript') ? null : document.querySelector('[data-native-transcript-jump]');
         const next = fits && !dialogs.length && jumpAnchor && reachableJump(jumpAnchor) ? jumpAnchor : null;
         if (next !== jump) {
-            if (jump) { jump.removeAttribute('data-ios-jump'); jump.removeAttribute('aria-hidden'); jump.removeAttribute('tabindex'); }
+            releaseConsoleAnchor(jump, 'data-ios-jump');
             jump = next;
             if (jump) { jump.dataset.iosJump = ''; jump.setAttribute('aria-hidden', 'true'); jump.tabIndex = -1; }
         }
@@ -142,24 +151,44 @@ function installHostedGlass(bridge) {
         const key = JSON.stringify(data);
         if (last !== key) { last = key; bridge.postMessage({event: 'glass', data}); }
     }
-    contrast.addEventListener('change', schedule);
-    reduced.addEventListener('change', schedule);
-    document.addEventListener('focusin', schedule);
-    document.addEventListener('focusout', schedule);
-    new MutationObserver(schedule).observe(root, {attributes: true, attributeFilter: ['data-ios-opaque']});
-    document.addEventListener('scroll', () => { if (jumpAnchor || transfer) schedule(); }, {capture: true, passive: true});
+    contrast.addEventListener('change', schedule, {signal});
+    reduced.addEventListener('change', schedule, {signal});
+    document.addEventListener('focusin', schedule, {signal});
+    document.addEventListener('focusout', schedule, {signal});
+    const opacity = new MutationObserver(schedule);
+    opacity.observe(root, {attributes: true, attributeFilter: ['data-ios-opaque']});
+    document.addEventListener('scroll', () => { if (jumpAnchor || transfer) schedule(); }, {capture: true, passive: true, signal});
     document.addEventListener('transitionend', event => {
         if (transfer || event.target.matches?.('.editor, .content')) schedule();
-    }, true);
-    return update;
+    }, {capture: true, signal});
+    return {update, stop() {
+        listeners.abort();
+        cancelAnimationFrame(frame);
+        resize.disconnect();
+        changes.disconnect();
+        opacity.disconnect();
+        releaseConsoleAnchor(jump, 'data-ios-jump');
+        if (transfer) setTransfer(null);
+        delete window.consoleTransferKeyboard;
+        delete window.consoleGlassPrepared;
+    }};
 }
 
-function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
+function installConsoleSurfaces(mobile, bridge) {
     const root = document.documentElement;
-    const hostedGlass = mobile.hostedGlass && !consoleHasPresenter('hostedSurfaces') ? installHostedGlass(bridge) : null;
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', scheduleUpdate);
+    let hostedGlass = mobile.hostedGlass && !consoleHasPresenter('hostedSurfaces') ? installHostedGlass(bridge) : null;
     let lastPanel, panelMode, panelFrame, panelMessage;
+
+    function retireNegotiated() {
+        if (consoleHasPresenter('hostedSurfaces')) {
+            hostedGlass?.stop();
+            hostedGlass = null;
+        }
+        if (consoleHasPresenter('settingsNavigation')) {
+            cancelAnimationFrame(panelFrame);
+            root.removeAttribute('data-ios-settings-bar');
+        }
+    }
 
     function settings() {
         const dialogs = document.querySelectorAll('dialog[open]');
@@ -172,8 +201,8 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
             nativeDevices, nativeMCP, hosted, canvas: hosted ? consoleColorChannels(getComputedStyle(dialog).backgroundColor) : null};
     }
 
-    return () => {
-        hostedGlass?.();
+    function update() {
+        hostedGlass?.update();
         if (consoleHasPresenter('settingsNavigation')) return;
         const page = settings();
         const mode = page ? (page.hosted && page.section !== 'overview' ? 'toolbar' : 'settings') : null;
@@ -193,5 +222,6 @@ function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
             bridge.postMessage(panelMessage);
         });
         else bridge.postMessage(message);
-    };
+    }
+    return {update, retireNegotiated};
 }
