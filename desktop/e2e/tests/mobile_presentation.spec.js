@@ -10,11 +10,14 @@ async function installShell(page, capabilities) {
     window.openseekAndroidMobileShellV2 = {postMessage(raw) {
       const message = JSON.parse(raw);
       if (message.type === 'state') window.snapshots[message.domain] = message.data;
+      if (message.type === 'event' && message.domain === 'hostedSurfaces' && message.data.event === 'backdrop') {
+        window.backdropToken = message.data.token;
+      }
     }};
   }, capabilities);
 }
 
-async function openChat(page, cloud = new CloudHarness(page)) {
+async function openChat(page, cloud = new CloudHarness(page), capabilities = []) {
   const lines = Array.from({length: 80}, (_, i) => 'Transcript line ' + i);
   const content = [...lines, '**End of transcript**'].join('  \n');
   cloud.histories.set(sessionA, {generating: false, messages: [
@@ -22,7 +25,7 @@ async function openChat(page, cloud = new CloudHarness(page)) {
   ]});
   await cloud.install();
   await installShell(page, ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces',
-    'presentation', 'settingsNavigation', 'skills', 'chatHeader', 'transcript']);
+    'presentation', 'settingsNavigation', 'skills', 'chatHeader', 'transcript', ...capabilities]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({account: '123'});
   return cloud;
@@ -136,13 +139,44 @@ test('removing a covering Web dialog restores Settings and preserves the draft',
   expect(cloud.postCount).toBe(0);
 });
 
+test('an editor and transfer acknowledgements expire when their presentation closes', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await openChat(page, new CloudHarness(page), ['composer', 'hostedSurfaces']);
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, disabled: false});
+  const {token} = await snapshot(page, 'composer');
+  const text = '保留草稿';
+  expect(await perform(page, 'composer', 'edit', {token, text, revision: 1})).toBe(true);
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject({text, revision: 1});
+  const {account, scope} = await snapshot(page, 'sidebar');
+  expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
+  const form = page.getByRole('dialog', {name: 'Import conversation', exact: true});
+  await expect(form).toBeVisible();
+  await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: expect.any(String)}});
+  const {transfer} = await snapshot(page, 'hostedSurfaces');
+  expect(await page.evaluate(() => window.backdropToken)).toBe(transfer.token);
+  const keyboard = {token: transfer.token, moving: true, visible: true};
+  expect(await perform(page, 'hostedSurfaces', 'keyboard', keyboard)).toBe(true);
+  await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: null});
+  expect(await perform(page, 'hostedSurfaces', 'keyboard', {...keyboard, moving: false})).toBe(true);
+  await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: transfer.token}});
+  await form.getByRole('button', {name: 'Close', exact: true}).first().tap();
+  await expect(form).toBeHidden();
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, text});
+  expect(await perform(page, 'composer', 'send', {token, text, revision: 1, intent: 'send'})).toBe(false);
+  expect(cloud.postCount).toBe(0);
+  expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
+  await expect(form).toBeVisible();
+  await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: expect.not.stringMatching(transfer.token)}});
+  expect(await perform(page, 'hostedSurfaces', 'prepared', {token: transfer.token, available: false})).toBe(false);
+  await expect(form.getByRole('button', {name: 'Import JSON file', exact: true})).toBeEnabled();
+});
+
 for (const [surface, action, dismiss] of [
   ['export dialog', 'export', page => page.getByRole('dialog', {name: 'Export conversation', exact: true})
     .getByRole('button', {name: /close/i}).first()],
   ['full-screen file panel', 'panel', page => page.getByRole('button', {name: 'Hide panel', exact: true})],
 ]) {
   test(`closing the ${surface} restores the transcript jump with a fresh token`, {tag: '@webkit-layout'}, async ({page}) => {
-    await openChat(page);
+    await openChat(page, new CloudHarness(page), ['hostedSurfaces']);
     const transcript = page.locator('#transcript');
     const gap = () => transcript.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
     await expect(transcript.getByText('End of transcript', {exact: true})).toBeInViewport();
@@ -154,9 +188,12 @@ for (const [surface, action, dismiss] of [
     expect(await perform(page, 'chatHeader', action, {token: header.token})).toBe(true);
     const close = dismiss(page);
     await expect(close).toBeVisible();
+    const region = action === 'panel' ? 'file' : 'transfer';
+    await expect.poll(async () => (await snapshot(page, 'hostedSurfaces'))?.[region]).toBeTruthy();
     await expect.poll(() => snapshot(page, 'transcript')).toBeNull();
     expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
     await close.tap();
+    await expect.poll(async () => (await snapshot(page, 'hostedSurfaces'))?.[region]).toBeNull();
     await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
     const restored = await snapshot(page, 'transcript');
     expect(restored.token).not.toBe(jump.token);

@@ -37,9 +37,6 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
 }
 
 ///|
-let visibility : Map[Domain, (Bool) -> Unit] = Map([])
-
-///|
 extern "js" fn has_web_overlay() -> Bool =
   #|() => document.querySelector('dialog[open], [popover]:popover-open') !== null
 
@@ -76,7 +73,8 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     SettingsNavigation | SettingsDevices | SettingsMCP =>
       self.kind == "settings"
     Transcript => self.kind == "none" && self.transcript_visible
-    ChatHeader | Sidebar | CloudHistory | Workspaces => self.kind == "none"
+    Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
+      self.kind == "none"
     _ => true
   }
 }
@@ -90,6 +88,12 @@ pub fn conversation_exposed() -> Bool {
 
 ///|
 pub fn allows(domain : Domain) -> Bool {
+  if session.val is Some({ retired: true, .. }) {
+    return false
+  }
+  // The registered form lives in the Web top layer. Its commands validate the
+  // active modal and its own token, even when conversation controls are covered.
+  domain == HostedSurfaces ||
   !owns(domain) ||
   !owns(Presentation) ||
   (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())
@@ -127,9 +131,13 @@ pub fn present(
       snapshot["page"] = Json::string(value)
     }
     state(Presentation, Json::object(snapshot))
-    cover_composer(kind != "none")
+    if !owns(Composer) {
+      cover_composer(kind != "none")
+    }
   }
-  for surface, changed in visibility {
+  guard session.val is Some(current) && !current.retired else { return }
+  for surface, binding in current.bindings {
+    guard binding.on_visibility is Some(changed) else { continue }
     let exposed = layer.visible(surface)
     let was_exposed = previous is Some(old) && old.visible(surface)
     if exposed != was_exposed || (new_presentation && exposed) {
@@ -144,21 +152,12 @@ pub fn bind_controls(
   perform : (String, String, (Outcome) -> Unit) -> Bool,
   on_visibility? : (Bool) -> Unit,
 ) -> () -> Unit {
-  let stop = bind(domain, (command, finish) => {
-    allows(domain) &&
-    command.data is { "token": String(token), .. } &&
-    perform(token, command.action, finish)
-  })
-  if on_visibility is Some(changed) {
-    visibility[domain] = changed
-    changed(foreground.val is Some(layer) && layer.visible(domain))
-  }
-  () => {
-    stop()
-    if on_visibility is Some(changed) &&
-      visibility.get(domain) is Some(active) &&
-      physical_equal(active, changed) {
-      visibility.remove(domain)
-    }
-  }
+  bind(
+    domain,
+    (command, finish) => {
+      command.data is { "token": String(token), .. } &&
+      perform(token, command.action, finish)
+    },
+    on_visibility?,
+  )
 }

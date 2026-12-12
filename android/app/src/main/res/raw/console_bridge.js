@@ -1,7 +1,7 @@
 // Installed by the Android shell at document start on the trusted console origin.
 // The shared MoonBit/Rabbita page owns history, streaming, approvals and routing;
 // this bridge mirrors mounted navigation, workspaces, settings and skills state to Compose.
-((mobile) => {
+(() => {
     const ORIGIN = 'https://moonbit365.com';
     const CHANNEL_NAME = 'openseekAndroidNav';
 
@@ -146,16 +146,13 @@
     function boot() {
         if (!isConsole()) return;
 
-        const style = document.createElement('style');
-        style.id = 'openseek-android-mobile-style';
-        style.textContent = mobile.style;
-        (document.head || document.documentElement).append(style);
+        const projected = ['page', 'sidebar', 'workspaces', 'skills', 'chatHeader', 'settingsNavigation', 'presentation'];
+        const retired = () => projected.every(owns);
+        if (retired() && owns('transcript') && owns('appearance')) return;
 
         const compatibility = new AbortController();
         const preview = new AbortController();
         const observers = [];
-        const projected = ['page', 'sidebar', 'workspaces', 'skills', 'chatHeader', 'settingsNavigation', 'presentation'];
-        const retired = () => projected.every(owns);
         function useNegotiatedSurfaces() {
             if (owns('transcript')) preview.abort();
             if (!retired()) return;
@@ -166,11 +163,16 @@
                     delete window['__openseek' + name];
                 }
             }
+            if (owns('appearance')) {
+                if (owns('transcript')) negotiation.disconnect();
+                return;
+            }
             const root = document.documentElement;
             post({event: 'update', data: null, menu: null, commands: [], theme: root.dataset.theme ?? '',
                 canvas: colorChannels(getComputedStyle(root).backgroundColor) ?? colorChannels(getComputedStyle(document.body).backgroundColor)});
         }
-        new MutationObserver(useNegotiatedSurfaces).observe(document.documentElement, {
+        const negotiation = new MutationObserver(useNegotiatedSurfaces);
+        negotiation.observe(document.documentElement, {
             attributes: true, attributeFilter: ['data-seekmoon-mobile-shell', 'data-theme'],
         });
         useNegotiatedSurfaces();
@@ -899,4 +901,4 @@
     } else {
         boot();
     }
-})
+})();

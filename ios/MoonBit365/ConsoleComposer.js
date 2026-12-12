@@ -33,7 +33,14 @@
         current = null;
         publish();
     }
+    function modalChanged(event) {
+        if (current && presentationCovered === undefined && event.target instanceof HTMLDialogElement) publish();
+    }
     function present(owner, json, commands) {
+        if (!current && presentationCovered === undefined) {
+            document.addEventListener('toggle', modalChanged, true);
+            document.addEventListener('close', modalChanged, true);
+        }
         if (!current || current.owner !== owner || current.path !== location.pathname) {
             finishEdit(false);
             files.clear();
@@ -98,9 +105,4 @@
         return true;
     }
     window.consoleComposerV1 = {present, hide, perform, focus, setCovered};
-    for (const name of ['toggle', 'close']) {
-        document.addEventListener(name, event => {
-            if (presentationCovered === undefined && event.target instanceof HTMLDialogElement) publish();
-        }, true);
-    }
 })();

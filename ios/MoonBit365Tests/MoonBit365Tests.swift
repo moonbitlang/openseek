@@ -556,6 +556,7 @@ let sidebarFixtureHTML = """
     func testPackagedComposerEditsMarkedTextAndOpensTheAttachmentPicker() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
+        SettingsCloudFixture.removeLegacyScripts(from: web)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
@@ -662,6 +663,34 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
         dismiss.sendActions(for: .primaryActionTriggered)
         await waitUntil { !editor.isFirstResponder }
+    }
+
+    func testPackagedAppearanceUpdatesNativeKeyboardWithoutLegacyNavigation() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        SettingsCloudFixture.removeLegacyScripts(from: web)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let previous = scene.keyWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        try await waitForFrontend(web, at: Console.home)
+        try await performDrawerAction(.tool("settings"), in: controller)
+        let host = try XCTUnwrap(controller.children.compactMap { $0 as? UIHostingController<ConsoleSettingsScreen> }.first)
+        let navigation = host.rootView
+        navigation.navigate(try XCTUnwrap(navigation.navigation.sections.first { $0.id == "appearance" }).id)
+        try await waitForPageCondition("document.querySelector('[role=group][aria-label=Theme] button')", in: web)
+        for (label, style) in [("Dark", UIKeyboardAppearance.dark), ("Light", .light), ("System", .default)] {
+            _ = try await web.callAsyncJavaScript("""
+                const choices = document.querySelectorAll('[role=group][aria-label=Theme] button');
+                Array.from(choices).find(b => b.textContent.trim() === label).click();
+                """, arguments: ["label": label], in: nil, contentWorld: .page)
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                controller.composer.editor.keyboardAppearance == style
+            }, object: nil)
+            await fulfillment(of: [updated], timeout: 5)
+        }
     }
 
     func testNativeDeviceActionsUseTheVisibleFormInThePackagedConsole() async throws {
@@ -952,13 +981,8 @@ let sidebarFixtureHTML = """
         let controller = testConsole(store)
         controller.loadViewIfNeeded()
         let web = try XCTUnwrap(controller.composer.web)
-        // Run the packaged document with its startup scripts (including the V2
-        // descriptor) but without the document-end navigation/surfaces adapter.
-        let scripts = web.configuration.userContentController
-        let startup = scripts.userScripts.filter { $0.injectionTime == .atDocumentStart }
-        scripts.removeAllUserScripts()
-        startup.forEach(scripts.addUserScript)
-        scripts.addUserScript(SettingsCloudFixture.network())
+        SettingsCloudFixture.removeLegacyScripts(from: web)
+        web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const network = window.fetch;
             window.reconnect = false;
@@ -1356,6 +1380,22 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
+    func testAppearanceComposerAndRegisteredFormDecodeTheSharedFixture() throws {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
+        struct Snapshot<T: Decodable>: Decodable { let data: T }
+        struct Fixture: Decodable {
+            let appearance: Snapshot<ConsoleNavigation.Appearance>
+            let composer: Snapshot<ConsoleComposer.State>
+            let hostedSurfaces: Snapshot<ConsoleHostedGlass.Placement>
+        }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        XCTAssertEqual(fixture.appearance.data.mode, .dark)
+        XCTAssertEqual(fixture.appearance.data.rgb, [25, 25, 25])
+        XCTAssertEqual(fixture.composer.data.text, "你好")
+        XCTAssertEqual(fixture.composer.data.actions.first?.intent, "send")
+        XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
+    }
+
     func testWorkspaceActionsFromSharedShellFixture() throws {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
         struct Fixture: Decodable {
@@ -1421,6 +1461,7 @@ let sidebarFixtureHTML = """
     func testNativeSidebarOpensEachAdvertisedImport() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
+        SettingsCloudFixture.removeLegacyScripts(from: web)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -1439,6 +1480,20 @@ let sidebarFixtureHTML = """
             try await waitForPageCondition("document.getElementById('\(dialog)')?.open", in: web)
             let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
             await fulfillment(of: [closed], timeout: 5)
+            if action == "importCloud" {
+                let close = "document.querySelector('dialog:modal button[aria-label=Close]')"
+                try await waitForPageCondition("""
+                    (() => {
+                        const button = \(close);
+                        if (!button) return false;
+                        const r = button.getBoundingClientRect();
+                        return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                    })()
+                    """, in: web)
+                _ = try await web.evaluateJavaScript("\(close).click()")
+                try await waitForPageCondition("!document.querySelector('dialog:modal')", in: web)
+                continue
+            }
             _ = try await web.evaluateJavaScript("document.getElementById('\(dialog)').close()")
         }
     }
@@ -1593,6 +1648,7 @@ let sidebarFixtureHTML = """
     func testSlowCloudSendShowsOneBubbleAndRestoresDraftOnRejection() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
+        SettingsCloudFixture.removeLegacyScripts(from: web)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const fixtureFetch = window.fetch;
             window.creations = 0;

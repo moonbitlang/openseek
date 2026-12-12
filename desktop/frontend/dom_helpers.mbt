@@ -39,6 +39,30 @@ fn host_prefers_dark(is_desktop : Bool) -> Bool {
 }
 
 ///|
+/// Read the semantic canvas palette even while the WebView backing is transparent.
+extern "js" fn canvas_channels(effective : String) -> FixedArray[Int32] =
+  #|effective => {
+  #|  const style = getComputedStyle(document.documentElement);
+  #|  const css = (style.getPropertyValue('--mobile-' + effective + '-canvas') || style.getPropertyValue('--' + effective + '-bg-canvas')).trim();
+  #|  return /^#[0-9a-f]{6}$/i.test(css) ? [1, 3, 5].map(i => parseInt(css.slice(i, i + 2), 16)) : [];
+  #|}
+
+///|
+fn Theme::publish_appearance(self : Theme, system_dark : Bool) -> Unit {
+  guard @mobile_shell.owns(Appearance) else { return }
+  let effective = if self.is_dark(system_dark) { "dark" } else { "light" }
+  let rgb = canvas_channels(effective)
+  @mobile_shell.state(
+    Appearance,
+    if rgb.length() == 3 {
+      { "mode": self.wire(), "canvas": rgb }
+    } else {
+      Json::null()
+    },
+  )
+}
+
+///|
 /// Mirror the effective model theme onto the document root after update. CSS
 /// owns the palette; the command keeps the DOM write out of the pure handler.
 fn Theme::apply(self : Theme, system_dark : Bool) -> @cmd.Cmd {
@@ -47,6 +71,7 @@ fn Theme::apply(self : Theme, system_dark : Bool) -> @cmd.Cmd {
     @cmd.custom_cmd(_ => {
       if @dom.document().get_document_element() is Some(root) {
         root.set_attribute("data-theme", value)
+        self.publish_appearance(system_dark)
       }
     }),
     @fileeditor.apply_theme(value),

@@ -14,6 +14,16 @@ internal data class MobileAccount(val id: String, val scope: String) {
 }
 
 internal object MobileShellViews {
+    data class Appearance(val mode: String, val canvas: List<Int>)
+
+    fun appearance(data: JSONObject?): Appearance? {
+        val mode = data?.opt("mode") as? String ?: return null
+        if (mode !in setOf("system", "light", "dark")) return null
+        val rgb = data.optJSONArray("canvas") ?: return null
+        if (rgb.length() != 3) return null
+        return Appearance(mode, List(3) { i -> (rgb.opt(i) as? Int)?.takeIf { it in 0..255 } ?: return null })
+    }
+
     val emptyRemote = CatalogRemote(emptyList(), emptyList(), false, null, canRefresh = false)
 
     fun sidebar(data: JSONObject?): ConsoleCatalog? = runCatching {

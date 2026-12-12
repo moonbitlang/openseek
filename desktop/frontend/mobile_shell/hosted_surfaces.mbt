@@ -1,0 +1,204 @@
+///|
+/// Register the owning component's dialog before opening it so UIKit can
+/// capture the unobscured backdrop. The browser still owns focus and dismissal.
+pub fn show_transfer(id : String) -> @cmd.Cmd {
+  guard hosted_layout.val is Some(layout) else { return @dialog.show(id) }
+  let register = @cmd.custom_cmd(
+    _ => {
+      if @dom.document().get_element_by_id(id).to_option() is Some(node) &&
+        node.to_html_dialog_element() is Some(dialog) {
+        layout.open(dialog)
+      }
+    },
+    kind=@cmd.after_render,
+  )
+  @cmd.batch([register, @dialog.show(id)])
+}
+
+///|
+#external
+priv type HostedLayout
+
+///|
+let hosted_layout : Ref[HostedLayout?] = Ref(None)
+
+///|
+extern "js" fn HostedLayout::open(
+  self : HostedLayout,
+  dialog : @dom.HTMLDialogElement,
+) -> Unit =
+  #|(layout, dialog) => layout.open(dialog)
+
+///|
+extern "js" fn HostedLayout::schedule(self : HostedLayout) -> Unit =
+  #|layout => layout.schedule()
+
+///|
+extern "js" fn HostedLayout::stop(self : HostedLayout) -> Unit =
+  #|layout => layout.stop()
+
+///|
+extern "js" fn HostedLayout::command(
+  self : HostedLayout,
+  action : String,
+  payload : String,
+) -> Bool =
+  #|(layout, action, raw) => layout.command(action, JSON.parse(raw))
+
+///|
+fn start_hosted_surfaces() -> Unit {
+  let layout = install_hosted_layout(
+    raw => state(HostedSurfaces, @json.parse(raw) catch { _ => Json::null() }),
+    token => {
+      event(HostedSurfaces, {
+        "event": "backdrop",
+        "token": token.to_option().map_or(Json::null(), Json::string),
+      })
+    },
+    conversation_exposed,
+  )
+  hosted_layout.val = Some(layout)
+  ignore(
+    bind(
+      HostedSurfaces,
+      (cmd, finish) => {
+        guard layout.command(cmd.action, cmd.data.stringify()) else {
+          return false
+        }
+        finish(Completed)
+        true
+      },
+      on_visibility=_ => layout.schedule(),
+    ),
+  )
+}
+
+///|
+fn stop_hosted_surfaces() -> Unit {
+  if hosted_layout.val is Some(layout) {
+    layout.stop()
+    hosted_layout.val = None
+  }
+}
+
+///|
+extern "js" fn install_hosted_layout(
+  publish : (String) -> Unit,
+  capture : (@js.Nullable[String]) -> Unit,
+  exposed : () -> Bool,
+) -> HostedLayout =
+  #|(publish, capture, exposed) => {
+  #|  const root = document.documentElement;
+  #|  const contrast = matchMedia('(prefers-contrast: more)');
+  #|  const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
+  #|  const listeners = new AbortController();
+  #|  const options = {capture:true, signal:listeners.signal};
+  #|  const resize = new ResizeObserver(schedule);
+  #|  const appearance = new MutationObserver(schedule);
+  #|  appearance.observe(root, {attributes:true, attributeFilter:['data-ios-opaque', 'data-theme']});
+  #|  let toolbar, opening, frame = 0, stopped = false;
+  #|  let panes = new Set();
+  #|  let moving = false, keyboardVisible = false;
+  #|  const theme = () => root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  #|  const fits = () => !window.visualViewport || (Math.abs(visualViewport.width - root.clientWidth) < 1 &&
+  #|    !visualViewport.offsetLeft && !visualViewport.offsetTop);
+  #|  const translucent = () => fits() && !root.hasAttribute('data-ios-opaque') && !contrast.matches && !reduced.matches;
+  #|  function schedule() {
+  #|    if (!frame && !stopped) frame = requestAnimationFrame(() => { frame = 0; update(); });
+  #|  }
+  #|  function bounds(node) {
+  #|    if (!node?.isConnected || getComputedStyle(node).visibility !== 'visible') return null;
+  #|    const {x, y, width, height} = node.getBoundingClientRect();
+  #|    return width > 0 && height > 0 && x < innerWidth && y < innerHeight && x + width > 0 && y + height > 0
+  #|      ? {x, y, width, height} : null;
+  #|  }
+  #|  function mask(next, rect) {
+  #|    for (const pane of panes) if (!next.has(pane)) {
+  #|      pane.removeAttribute('data-ios-transfer-pane');
+  #|      pane.style.removeProperty('--ios-transfer-in-pane');
+  #|    }
+  #|    for (const pane of next) {
+  #|      const r = pane.getBoundingClientRect();
+  #|      pane.style.setProperty('--ios-transfer-in-pane', (rect.x-r.x) + 'px ' + (rect.y-r.y) + 'px');
+  #|      pane.toggleAttribute('data-ios-transfer-pane', true);
+  #|    }
+  #|    panes = next;
+  #|  }
+  #|  function clearForm() {
+  #|    if (opening) {
+  #|      resize.unobserve(opening.node);
+  #|      opening.node.removeAttribute('data-seekmoon-transfer');
+  #|      capture(null);
+  #|    }
+  #|    opening = null;
+  #|    moving = keyboardVisible = false;
+  #|    delete root.dataset.iosTransferGlass;
+  #|    mask(new Set());
+  #|  }
+  #|  function open(node) {
+  #|    if (node.open) return;
+  #|    clearForm();
+  #|    if (stopped || !translucent() || document.querySelector('dialog:modal, [popover]:popover-open')) return;
+  #|    opening = {node, token:crypto.randomUUID(), width:innerWidth, theme:theme()};
+  #|    node.setAttribute('data-seekmoon-transfer', '');
+  #|    resize.observe(node);
+  #|    capture(opening.token);
+  #|    schedule();
+  #|  }
+  #|  function update() {
+  #|    if (opening && !opening.node.matches(':modal')) clearForm();
+  #|    const layers = document.querySelectorAll('dialog:modal, [popover]:popover-open');
+  #|    const node = opening?.node;
+  #|    const usable = translucent();
+  #|    const rect = usable && node && layers.length === 1 && layers[0] === node &&
+  #|      opening.width === innerWidth && opening.theme === theme() && !moving &&
+  #|      (!node.contains(document.activeElement) || !document.activeElement.matches(':read-write') || keyboardVisible)
+  #|      ? bounds(node) : null;
+  #|    const next = new Set();
+  #|    if (rect) {
+  #|      root.dataset.iosTransferGlass ||= 'pending';
+  #|      root.style.setProperty('--ios-transfer-size', rect.width + 'px ' + rect.height + 'px');
+  #|      root.style.setProperty('--ios-transfer-position', rect.x + 'px ' + rect.y + 'px');
+  #|      for (const pane of node.parentElement.children) {
+  #|        if (pane instanceof HTMLElement && pane !== node && !(pane instanceof HTMLDialogElement)) next.add(pane);
+  #|      }
+  #|    } else { delete root.dataset.iosTransferGlass; }
+  #|    mask(next, rect);
+  #|    const file = usable && !layers.length && toolbar?.hasAttribute('active') && exposed() ? bounds(toolbar) : null;
+  #|    root.toggleAttribute('data-ios-file-glass', !!file);
+  #|    if (file) root.style.setProperty('--ios-file-bar-height', file.height + 'px');
+  #|    const transfer = rect && root.dataset.iosTransferGlass !== 'web' ? {token:opening.token, rect} : null;
+  #|    publish(JSON.stringify({theme:theme(), file, transfer}));
+  #|  }
+  #|  customElements.define('seekmoon-file-toolbar', class extends HTMLElement {
+  #|    static get observedAttributes() { return ['active']; }
+  #|    connectedCallback() { if (!stopped) { toolbar = this; resize.observe(this); schedule(); } }
+  #|    disconnectedCallback() { if (toolbar === this) { resize.unobserve(this); toolbar = null; schedule(); } }
+  #|    attributeChangedCallback() { schedule(); }
+  #|  });
+  #|  function scheduleActive() {
+  #|    if (opening || toolbar?.hasAttribute('active')) schedule();
+  #|  }
+  #|  for (const event of ['focusin','focusout','toggle','close','transitionend','transitioncancel','scroll'])
+  #|    document.addEventListener(event, scheduleActive, options);
+  #|  for (const [target, event] of [[window,'resize'],[window.visualViewport,'resize'],[window.visualViewport,'scroll'],
+  #|      [contrast,'change'],[reduced,'change']]) target?.addEventListener(event, schedule, options);
+  #|  schedule();
+  #|  return {open, schedule, command(action, args) {
+  #|    if (!opening || args.token !== opening.token || !opening.node.matches(':modal')) return false;
+  #|    if (action === 'prepared' && typeof args.available === 'boolean' && root.dataset.iosTransferGlass === 'pending') {
+  #|      root.dataset.iosTransferGlass = args.available ? 'shown' : 'web';
+  #|    } else if (action === 'keyboard' && typeof args.moving === 'boolean' && typeof args.visible === 'boolean') {
+  #|      moving = args.moving; keyboardVisible = args.visible;
+  #|    } else return false;
+  #|    schedule();
+  #|    return true;
+  #|  }, stop() {
+  #|    stopped = true;
+  #|    cancelAnimationFrame(frame);
+  #|    listeners.abort();
+  #|    resize.disconnect(); appearance.disconnect();
+  #|    clearForm();
+  #|    root.removeAttribute('data-ios-file-glass');
+  #|  }};
+  #|}

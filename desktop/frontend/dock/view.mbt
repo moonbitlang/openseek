@@ -174,6 +174,7 @@ pub fn tabs_bar(
   actions : LauncherActions,
   owner~ : @interop.ConversationIdentity,
   menu_open~ : Bool,
+  visible~ : Bool = false,
   expanded~ : Bool,
   toggle_menu~ : @cmd.Cmd,
   close_menu~ : @cmd.Cmd,
@@ -281,5 +282,18 @@ pub fn tabs_bar(
       ),
     )
   }
-  @html.div(class="editor-tabsbar", children)
+  if @mobile_shell.owns(HostedSurfaces) {
+    let attrs = @html.Attrs::build().class("editor-tabsbar")
+    @html.node(
+      "seekmoon-file-toolbar",
+      if visible {
+        attrs.attribute("active", "")
+      } else {
+        attrs
+      },
+      children,
+    )
+  } else {
+    @html.div(class="editor-tabsbar", children)
+  }
 }

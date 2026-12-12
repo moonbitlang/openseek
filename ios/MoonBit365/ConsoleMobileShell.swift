@@ -16,7 +16,7 @@ import WebKit
     }
     private struct Request {
         let domain: String
-        let continuation: CheckedContinuation<Bool, Never>
+        let completion: (Bool) -> Void
     }
     private var candidates: [String: Hello] = [:]
     private var requests: [String: Request] = [:]
@@ -78,21 +78,27 @@ import WebKit
     }
 
     func dispatch(_ action: String, in domain: String, data: Message, web: WKWebView) async -> Bool {
-        guard capabilities.contains(domain), let documentID else { return false }
+        await withCheckedContinuation { continuation in
+            send(action, in: domain, data: data, web: web) { continuation.resume(returning: $0) }
+        }
+    }
+
+    // Submit on the calling main-actor turn so edits, Return and picker items
+    // enter WebKit in their UIKit event order.
+    func send(_ action: String, in domain: String, data: Message, web: WKWebView, completion: @escaping (Bool) -> Void = { _ in }) {
+        guard capabilities.contains(domain), let documentID else { completion(false); return }
         let id = UUID().uuidString
         let command: Message = ["type": "command", "version": 2, "documentId": documentID, "domain": domain,
                                 "requestId": id, "action": action, "data": data]
-        return await withCheckedContinuation { continuation in
-            requests[id] = Request(domain: domain, continuation: continuation)
-            web.callAsyncJavaScript("return window.consoleMobileShellV2?.dispatch(command) === true",
-                                    arguments: ["command": command], in: nil, in: .page) { [weak self] result in
-                if (try? result.get()) as? Bool != true { self?.finish(id, success: false) }
-            }
+        requests[id] = Request(domain: domain, completion: completion)
+        web.callAsyncJavaScript("return window.consoleMobileShellV2?.dispatch(command) === true",
+                                arguments: ["command": command], in: nil, in: .page) { [weak self] result in
+            if (try? result.get()) as? Bool != true { self?.finish(id, success: false) }
         }
     }
 
     private func finish(_ id: String, success: Bool) {
-        requests.removeValue(forKey: id)?.continuation.resume(returning: success)
+        requests.removeValue(forKey: id)?.completion(success)
     }
 
     func cancelRequests(in domains: Set<String>) {

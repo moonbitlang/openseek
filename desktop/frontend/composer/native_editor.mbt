@@ -112,7 +112,7 @@ fn Entry::native_editor_subscription(
         let editor = current.controls
         emit(NativeControl(editor.identity, goal=editor.goal_mode, msg))
       }
-      let publish = native_editor_publisher(
+      let sink = native_editor_sink(
         (text, rendered) => {
           scheduler.add(
             @cmd.batch([
@@ -162,14 +162,11 @@ fn Entry::native_editor_subscription(
       fn present(editor : NativeEditor) -> Unit {
         let controls = editor.controls
         let mode = if controls.goal_mode { "goal:" } else { "message:" }
-        publish(
-          mode + controls.identity.message_owner_key(),
-          ToJson::to_json(editor).stringify(),
-        )
+        (sink.present)(mode + controls.identity.message_owner_key(), editor)
       }
       present(initial)
       Some({
-        unload: _ => hide_native_editor(),
+        unload: _ => (sink.close)(),
         update_tagger: next => {
           if next is NativeEditorBinding(updated) && updated != current {
             current = updated

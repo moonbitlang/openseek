@@ -154,7 +154,13 @@ fn Model::quote_replied(
 /// Focus the message composer after its draft has rendered, preserving text.
 pub fn focus_message_end() -> @cmd.Cmd {
   @cmd.custom_cmd(
-    _ => reveal_message_end(MessageInputId),
+    _ => {
+      if shell_editor_focus.val is Some(focus) {
+        focus()
+      } else if !@mobile_shell.owns(Composer) {
+        reveal_message_end(MessageInputId)
+      }
+    },
     kind=@cmd.after_render,
   )
 }

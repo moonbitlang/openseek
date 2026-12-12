@@ -62,7 +62,9 @@ pub fn start() -> Unit {
     guard offered.contains(domain.name()) else { return false }
     match domain {
       Sidebar | Workspaces => drawer
-      ChatHeader | Transcript | Skills | SettingsNavigation =>
+      HostedSurfaces =>
+        offered.contains("transcript") && offered.contains("presentation")
+      Composer | ChatHeader | Transcript | Skills | SettingsNavigation =>
         offered.contains("presentation")
       SettingsDevices | SettingsMCP =>
         offered.contains("presentation") &&
@@ -94,8 +96,13 @@ pub fn start() -> Unit {
       | SettingsDevices
       | SettingsMCP
       | Transcript
+      | Composer
+      | HostedSurfaces
       | ChatHeader => state(domain, Json::null())
       _ => ()
     }
+  }
+  if owns(HostedSurfaces) {
+    start_hosted_surfaces()
   }
 }

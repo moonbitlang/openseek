@@ -19,6 +19,9 @@ test "the production command and result codecs use the shared host fixture" {
   )
   for
     (name, domain) in [
+      ("appearance", Appearance),
+      ("composer", Composer),
+      ("hostedSurfaces", HostedSurfaces),
       ("account", Account),
       ("signedOut", Account),
       ("history", CloudHistory),
@@ -42,6 +45,7 @@ test "the production command and result codecs use the shared host fixture" {
   })
   let mut complete : ((Outcome) -> Unit)? = None
   current.bindings[CloudHistory] = {
+    on_visibility: None,
     perform: (_, done) => {
       complete = Some(done)
       true

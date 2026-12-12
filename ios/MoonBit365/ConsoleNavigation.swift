@@ -28,8 +28,24 @@ import WebKit
 
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
-    private let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory", "sidebar", "workspaces",
-        "chatHeader", "transcript", "skills", "settingsNavigation", "settingsDevices", "settingsMCP", "presentation"])
+    private lazy var shell: ConsoleMobileShell = {
+        var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
+            "chatHeader", "transcript", "skills", "settingsNavigation", "settingsDevices", "settingsMCP", "presentation"]
+        if hostedGlass != nil { domains.insert("hostedSurfaces") }
+        if web != nil && parent?.composer.web === web { domains.insert("composer") }
+        return ConsoleMobileShell(offering: domains)
+    }()
+    private var transferToken: String?
+    private var transferKeyboard = (moving: false, visible: false)
+    struct Appearance: Decodable {
+        enum Mode: String, Decodable { case system, light, dark }
+        let mode: Mode
+        let canvas: [Int]
+        var rgb: [CGFloat]? {
+            guard canvas.count == 3, canvas.allSatisfy({ (0...255).contains($0) }) else { return nil }
+            return canvas.map { CGFloat($0) }
+        }
+    }
     private var presentation: Presentation?
     private var skills: ConsoleSkillsBar.Page?
     private var jump: ConsoleTranscriptButton?
@@ -99,19 +115,41 @@ import WebKit
         NotificationCenter.default.addObserver(self, selector: #selector(updateTransparency),
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
         web.registerForTraitChanges([UITraitAccessibilityContrast.self], target: self, action: #selector(updateTransparency))
+        let scripts = web.configuration.userContentController
+        shell.install(in: scripts, handler: self)
+        parent.composer.shell = shell
+        hostedGlass?.shell = shell
+        if let cssURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
+           let css = try? String(contentsOf: cssURL, encoding: .utf8),
+           let encoded = try? JSONEncoder().encode(css) {
+            let installStyle = """
+                (() => {
+                    if (location.origin !== 'https://moonbit365.com' || !/^\\/(cloud(?:\\/|$)|device\\/)/.test(location.pathname)) return;
+                    const style = document.createElement('style');
+                    style.textContent = \(String(decoding: encoded, as: UTF8.self));
+                    if (document.documentElement) (document.head || document.documentElement).append(style);
+                    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => document.head?.append(style), {once:true});
+                })();
+                """
+            scripts.addUserScript(WKUserScript(source: installStyle, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        }
         guard let url = Bundle.main.url(forResource: "ConsoleNavigation", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8),
-              let cssURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
-              let css = try? String(contentsOf: cssURL, encoding: .utf8),
               let surfacesURL = Bundle.main.url(forResource: "ConsoleSurfaces", withExtension: "js"),
               let surfaces = try? String(contentsOf: surfacesURL, encoding: .utf8),
               let composerURL = Bundle.main.url(forResource: "ConsoleComposer", withExtension: "js"),
               let composer = try? String(contentsOf: composerURL, encoding: .utf8),
-              let options = try? JSONSerialization.data(withJSONObject: ["style": css, "nativeMenu": menuButton != nil,
+              let options = try? JSONSerialization.data(withJSONObject: ["nativeMenu": menuButton != nil,
                   "hostedGlass": hostedGlass != nil]) else { return }
-        let script = "((mobile) => {\n" + surfaces + "\n" + source + "\n})(" + String(decoding: options, as: UTF8.self) + ");"
-        let scripts = web.configuration.userContentController
-        shell.install(in: scripts, handler: self)
+        // The frontend module negotiates before DOMContentLoaded. Older bundles
+        // need navigation adapters only for the capabilities they leave out.
+        let script = """
+            document.addEventListener('DOMContentLoaded', () => {
+                const mobile = \(String(decoding: options, as: UTF8.self));
+                \(surfaces)
+                \(source)
+            }, {once:true});
+            """
         scripts.add(self, contentWorld: .defaultClient, name: "consoleNavigation")
         scripts.add(self, contentWorld: .page, name: "consolePageV1")
         scripts.add(self, contentWorld: .page, name: "consoleSidebarV1")
@@ -132,7 +170,7 @@ import WebKit
             scripts.addUserScript(WKUserScript(source: composer, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
         scripts.addScriptMessageHandler(self, contentWorld: .page, name: "consoleHistoryCache")
-        scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        scripts.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -146,6 +184,9 @@ import WebKit
                     setCatalog(nil)
                     receiveCatalog(catalog)
                 }
+                if shell.capabilities.contains("appearance") { setAppearance(mode: nil, rgb: nil) }
+                if shell.capabilities.contains("composer") { parent?.setComposer(nil) }
+                if shell.capabilities.contains("hostedSurfaces") { hostedGlass?.update(nil) }
                 if shell.capabilities.contains("cloudHistory") { setCloudChats([]) }
                 if shell.capabilities.contains("sidebar") {
                     canSwipe = conversationExposed
@@ -204,6 +245,7 @@ import WebKit
             return
         }
         if message.name == "consoleComposerV1" {
+            guard !shell.capabilities.contains("composer") else { return }
             if event == "state" {
                 if body["data"] is NSNull { parent?.setComposer(nil) }
                 else if let data = body["data"] as? [String: Any],
@@ -217,10 +259,12 @@ import WebKit
             return
         }
         if event == "transferBackdrop" {
+            guard !shell.capabilities.contains("hostedSurfaces") else { return }
             hostedGlass?.captureBackdrop(for: body["token"] as? String)
             return
         }
         if event == "glass", let hostedGlass {
+            guard !shell.capabilities.contains("hostedSurfaces") else { return }
             let placement = Self.decode(ConsoleHostedGlass.Placement.self, body["data"])
             hostedGlass.update(placement)
             if !shell.capabilities.contains("transcript") { jump?.anchor = placement?.jump }
@@ -235,24 +279,14 @@ import WebKit
             return
         }
         guard event == "update" else { return }
-        switch body["theme"] as? String {
-        case "dark": web?.overrideUserInterfaceStyle = .dark
-        case "light": web?.overrideUserInterfaceStyle = .light
-        default: web?.overrideUserInterfaceStyle = .unspecified
+        if !shell.capabilities.contains("appearance") {
+            setAppearance(mode: body["theme"] as? String, rgb: body["canvas"] as? [CGFloat], dim: body["dialogDim"] as? CGFloat)
         }
-        if let rgb = body["canvas"] as? [CGFloat], rgb.count == 3 {
-            pageCanvas = UIColor(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255, alpha: 1)
-        } else { pageCanvas = nil }
-        parent?.composer.setAppearance(web?.overrideUserInterfaceStyle ?? .unspecified)
-        skillsBar?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
-        parent?.setPageCanvas(pageCanvas, dialogDim: body["dialogDim"] as? CGFloat)
         menuCovered = !shell.capabilities.contains("sidebar") && (body["menu"] as? [String: Any])?["covered"] as? Bool == true
         updateWebBacking()
         webModal = body["modal"] as? Bool == true
-        jump?.style = web?.overrideUserInterfaceStyle ?? .unspecified
         if shell.capabilities.contains("sidebar") {
             canSwipe = conversationExposed
-            menuButton?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         } else if let menuButton {
             canSwipe = body["canSwipe"] as? Bool == true
             if let frame = body["menu"] as? [String: Any], let x = frame["x"] as? CGFloat,
@@ -266,21 +300,39 @@ import WebKit
                     menuButton.isUserInteractionEnabled = !covered
                     menuButton.isAccessibilityElement = !covered
                 }
-                switch body["theme"] as? String {
-                case "dark": menuButton.overrideUserInterfaceStyle = .dark
-                case "light": menuButton.overrideUserInterfaceStyle = .light
-                default: menuButton.overrideUserInterfaceStyle = .unspecified
-                }
             } else { menuBounds = nil }
         }
         layoutControls()
         if !acting && !edge.isEnabled && menuBounds == nil { drawer?.settle(open: false) }
     }
 
+    private func setAppearance(mode: String?, rgb: [CGFloat]?, dim: CGFloat? = nil) {
+        let style: UIUserInterfaceStyle = mode == "dark" ? .dark : mode == "light" ? .light : .unspecified
+        web?.overrideUserInterfaceStyle = style
+        parent?.composer.setAppearance(style)
+        menuButton?.overrideUserInterfaceStyle = style
+        skillsBar?.overrideUserInterfaceStyle = style
+        settings?.overrideUserInterfaceStyle = style
+        welcome?.overrideUserInterfaceStyle = style
+        drawer?.overrideUserInterfaceStyle = style
+        jump?.style = style
+        pageCanvas = rgb.flatMap { $0.count == 3 ? UIColor(red: $0[0]/255, green: $0[1]/255, blue: $0[2]/255, alpha: 1) : nil }
+        parent?.setPageCanvas(pageCanvas, dialogDim: dim)
+        updateWebBacking()
+    }
+
     private func receive(_ type: String, domain: String, payload: Any?) {
         guard let page = web?.url else { return }
         if type == "event" {
             let event = payload as? [String: Any]
+            if domain == "composer", event?["event"] as? String == "focus", let token = event?["token"] as? String {
+                parent?.composer.revealEnd(token: token)
+            }
+            if domain == "hostedSurfaces", event?["event"] as? String == "backdrop" {
+                transferToken = event?["token"] as? String
+                hostedGlass?.captureBackdrop(for: transferToken)
+                if transferToken != nil { updateTransferKeyboard(moving: transferKeyboard.moving, visible: transferKeyboard.visible) }
+            }
             if domain == "sidebar", event?["event"] as? String == "open", let model,
                event?["account"] as? String == model.catalog.account,
                event?["scope"] as? String == model.catalog.scope { openNavigation() }
@@ -288,6 +340,14 @@ import WebKit
             return
         }
         switch domain {
+        case "appearance":
+            let state = Self.decode(Appearance.self, payload).flatMap { $0.rgb == nil ? nil : $0 }
+            setAppearance(mode: state?.mode.rawValue, rgb: state?.rgb)
+        case "composer":
+            parent?.setComposer(Self.decode(ConsoleComposer.State.self, payload))
+        case "hostedSurfaces":
+            hostedGlass?.update(Self.decode(ConsoleHostedGlass.Placement.self, payload))
+            updateWebBacking()
         case "page": receivePage(payload, at: page)
         case "account":
             let id = (payload as? [String: Any])?["id"] as? String
@@ -497,7 +557,13 @@ import WebKit
     }
 
     func updateTransferKeyboard(moving: Bool, visible: Bool) {
+        transferKeyboard = (moving, visible)
         guard hostedGlass != nil, let web, Console.isPage(web.url) else { return }
+        if shell.capabilities.contains("hostedSurfaces") {
+            guard let token = transferToken else { return }
+            shell.send("keyboard", in: "hostedSurfaces", data: ["token": token, "moving": moving, "visible": visible], web: web)
+            return
+        }
         web.callAsyncJavaScript("window.consoleTransferKeyboard?.(moving, visible)",
             arguments: ["moving": moving, "visible": visible], in: nil, in: .defaultClient, completionHandler: nil)
     }
@@ -630,6 +696,8 @@ import WebKit
     func reset() {
         documentActive = false
         shell.reset()
+        transferToken = nil
+        setAppearance(mode: nil, rgb: nil)
         accountID = nil
         accountScope = nil
         pendingHistory = nil
@@ -648,8 +716,6 @@ import WebKit
         jump?.action = nil
         jump?.anchor = nil
         parent?.setComposer(nil)
-        parent?.setPageCanvas(nil)
-        pageCanvas = nil
         menuCovered = false
         webModal = false
         updateWebBacking()
@@ -682,6 +748,7 @@ import WebKit
         } else if welcome == nil {
             drawer?.settle(open: false, animated: false)
             let host = UIHostingController(rootView: WelcomeScreen { [weak parent] method in parent?.beginSignIn(method: method) })
+            host.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
             parent.addChild(host)
             host.view.translatesAutoresizingMaskIntoConstraints = false
             parent.view.addSubview(host.view)

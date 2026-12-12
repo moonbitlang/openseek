@@ -156,7 +156,7 @@ function installHostedGlass(bridge) {
 
 function installConsoleSurfaces(mobile, bridge, scheduleUpdate) {
     const root = document.documentElement;
-    const hostedGlass = mobile.hostedGlass ? installHostedGlass(bridge) : null;
+    const hostedGlass = mobile.hostedGlass && !consoleHasPresenter('hostedSurfaces') ? installHostedGlass(bridge) : null;
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', scheduleUpdate);
     let lastPanel, panelMode, panelFrame, panelMessage;

@@ -47,7 +47,10 @@ async function installIPhoneConsole(page, { settingsNavigationV1 = true, cached 
     }
     ${composer}
     document.addEventListener('DOMContentLoaded', () => {
-      const mobile = {style: ${JSON.stringify(style)}, nativeMenu: true, hostedGlass: true};
+      const sheet = document.createElement('style');
+      sheet.textContent = ${JSON.stringify(style)};
+      document.head.append(sheet);
+      const mobile = {nativeMenu: true, hostedGlass: true};
       ${surfaces}
       ${navigation}
     }, { once: true });
@@ -246,7 +249,7 @@ async function installAndroidConsole(page, { historyV1 = true, workspacesV1 = fa
     if (${historyV1}) {
       window.openseekAndroidCloudHistoryV1 = { postMessage(raw) { window.androidHistory = JSON.parse(raw); } };
     }
-    ${bridge}({style: ''});
+    ${bridge}
   ` });
   return cloud;
 }

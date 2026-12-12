@@ -53,7 +53,9 @@ Skills and other available tools have their own rows. Tap the account avatar in 
 
 The chat input uses a native multiline text view. It grows with your draft and stays above the keyboard. Return submits or accepts the current completion. Shift-Return on a hardware keyboard inserts a new line. Tap the keyboard button beside the draft to dismiss the keyboard. The attachment, send and stop buttons use the active conversation’s actions. The shared console owns draft storage, upload progress, attachment previews, model selection and message delivery.
 
-The bundled composer publishes its current text, available actions and attachment policy to UIKit through `consoleComposerV1`. Edits carry the active editor’s token and a revision so a delayed keystroke cannot reach another conversation or its goal. UIKit owns selection, marked text and undo. The [composer subscription](../desktop/frontend/composer/native_editor.mbt) publishes the active editor and routes native input through the same edit, completion and submit actions as the browser.
+The `composer` domain of `SeekMoonMobileShell/2` publishes text, available actions and attachment policy to UIKit. UIKit owns selection, marked text and undo. Edits, Return and Send carry the active editor token and draft revision. When a tap includes newly committed text, the shared editor waits for that revision to render before applying the action. Changing the conversation, goal or covering presentation retires the token and pending file batches. Older Web bundles use `consoleComposerV1`. [Shared editor](../desktop/frontend/composer/shell_editor.mbt)
+
+The `appearance` snapshot supplies the theme preference and canvas RGB channels independently of navigation. On iOS 26 and later, `hostedSurfaces` lets the Web file toolbar and transfer forms register their bounds. UIKit acknowledges a captured backdrop with the form’s token. The Web form keeps handling focus and input, including while the keyboard moves or the viewport is zoomed. [Hosted layout](../desktop/frontend/mobile_shell/hosted_surfaces.mbt)
 
 ## Sign-in
 
