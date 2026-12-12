@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { drawerDomains, installShell, perform as command, snapshot as shellState } from './support/mobile_shell.js';
+import { drawerDomains, installMobileStyles, installShell, perform as command, snapshot as shellState } from './support/mobile_shell.js';
 import { readFile } from 'node:fs/promises';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC, settledResponse } from './support/cloud_harness.js';
@@ -16,8 +16,9 @@ test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true
 
 async function installIPhoneConsole(page, { settingsNavigationV1 = true, cached = true } = {}) {
   const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
-  const [composer, surfaces, navigation, style] = await Promise.all(
-    ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js', 'ConsoleMobile.css'].map(name => readFile(new URL(name, shell), 'utf8')),
+  await installMobileStyles(page, 'ios');
+  const [composer, surfaces, navigation] = await Promise.all(
+    ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js'].map(name => readFile(new URL(name, shell), 'utf8')),
   );
   const cloud = new CloudHarness(page, { cached });
   await cloud.install();
@@ -48,9 +49,6 @@ async function installIPhoneConsole(page, { settingsNavigationV1 = true, cached 
     }
     ${composer}
     document.addEventListener('DOMContentLoaded', () => {
-      const sheet = document.createElement('style');
-      sheet.textContent = ${JSON.stringify(style)};
-      document.head.append(sheet);
       const mobile = {nativeMenu: true, hostedGlass: true};
       ${surfaces}
       ${navigation}
@@ -227,6 +225,7 @@ const navigateSettings = (page, action, token) => page.evaluate(([id, token]) =>
 async function installAndroidConsole(page, { historyV1 = true } = {}) {
   const cloud = new CloudHarness(page);
   await cloud.install();
+  await installMobileStyles(page, 'android');
   const bridge = await readFile(new URL('../../../android/app/src/main/res/raw/console_bridge.js', import.meta.url), 'utf8');
   await page.addInitScript({ content: `
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonAndroid/${historyV1 ? '0.2.78' : '0.2.76'} SeekMoonNativeNav/1' });

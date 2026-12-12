@@ -68,6 +68,7 @@ android {
 
 val bundleConsole by tasks.registering(Sync::class) {
     val bundle = rootProject.layout.projectDirectory.dir("../desktop/dist/browser")
+    from(rootProject.file("../desktop/styles/mobile_content.css"))
     // The document names the shared frontend under root-absolute /assets/
     // URLs, which the WebView answers from this bundle's assets directory.
     from(bundle) {

@@ -1,0 +1,247 @@
+.cloud-home-downloads, #sidebar-menu-download {
+  display: none !important;
+}
+
+main > .composer .composer-input > textarea#task {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  font-size: max(16px, var(--font-size-md, 1em));
+}
+
+main > .composer .composer-input > textarea#task:placeholder-shown {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+main > .composer #composer-followup-select {
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 22px;
+}
+
+.iphone-picker {
+  position: relative;
+}
+
+.iphone-picker > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  font-size: max(16px, 1em);
+}
+
+.iphone-picker:has(select:focus-visible) > .composer-model {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.iphone-picker:has(select:disabled) {
+  opacity: 0.55;
+}
+
+#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title) {
+  min-height: 100cqh;
+  gap: 6px;
+  padding: 12px 0;
+  font-size: max(18px, 1.2rem);
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+
+#transcript:lang(zh) { --mobile-greeting: "欢迎回来"; }
+#transcript:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --mobile-greeting: "歡迎回來"; }
+#transcript:lang(es) { --mobile-greeting: "Qué gusto verte"; }
+#transcript:lang(ja) { --mobile-greeting: "おかえりなさい"; }
+
+#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title)::before {
+  content: var(--mobile-greeting, "Welcome back");
+}
+
+#transcript .stream > .empty:has(> .empty-title) > .empty-badge {
+  display: none;
+}
+
+#transcript .stream > .empty:has(> .empty-badge) > .empty-title {
+  font: inherit;
+  color: var(--color-text-secondary);
+  text-wrap: balance;
+}
+
+#session-import-dialog .session-import-actions :is(button, input) {
+  min-height: var(--mobile-touch-size);
+}
+
+#session-import-dialog .session-import-actions input {
+  font-size: max(16px, 1em) !important;
+}
+
+:is(.jump-latest, [data-native-transcript-jump]) {
+  min-width: var(--mobile-touch-size);
+  min-height: var(--mobile-touch-size);
+}
+
+:is(.mobile-hosted-tool, .settings-tab-panel) .form-row :is(input:not([type=checkbox]), textarea),
+#skills-search, #archived-chats-filter {
+  --rui-control-font-size: max(16px, 1em);
+  font-size: max(16px, 1em);
+}
+
+:is(.mobile-hosted-tool, .settings-tab-panel) .form-row-controls {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+:is(.mobile-hosted-tool > .form-layout, .settings-tab-panel) :is(button[data-slot="button"], a.button, .setting-select-button) {
+  min-height: 44px;
+}
+
+.settings-segmented .segmented-option {
+  min-height: 40px;
+}
+
+.archived-chat-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.archived-chats-page [data-slot="input-group"], .skills-toolbar .search-field {
+  --rui-input-group-height: var(--mobile-touch-size);
+}
+
+.skills-page {
+  padding: 8px 16px 0;
+  gap: 10px !important;
+}
+
+.skills-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.skills-toolbar {
+  gap: 8px;
+  align-items: stretch;
+}
+
+.skills-toolbar .search-field {
+  min-width: 0;
+  flex: 1 1 10em;
+  padding-block: 0;
+}
+
+#skills-search {
+  min-height: var(--mobile-touch-size);
+  background: transparent;
+  border: 0;
+}
+
+.skills-library-select {
+  flex: 1 1 100%;
+  max-width: none;
+}
+
+.skills-toolbar > .setting-select {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
+.skill-detail-page :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
+  min-height: 44px;
+  border-radius: 22px !important;
+}
+
+.skills-page :is(.skill-summary, .skills-tab, .skills-library-select button),
+:is(.skills-page, .skill-detail-page) .menu-surface button,
+.archived-chat-actions button {
+  min-height: 44px;
+}
+
+:is(.skills-page, .skill-detail-page) :is(.skill-menu-trigger, button[role="switch"]) {
+  min-width: 44px;
+}
+
+.skills-grid .skill-row, .skill-detail-header {
+  padding: 14px 16px;
+}
+
+.skill-desc {
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.skill-detail-page {
+  min-width: 0;
+}
+
+.skill-detail-page .skill-file-bar {
+  padding-block: 8px;
+}
+
+@media (max-height: 480px) {
+  .skills-page {
+    overflow: auto;
+    grid-template-rows: auto auto auto !important;
+    align-content: start;
+  }
+
+  .skills-page :is(.skills-results-region, .skills-results) {
+    display: block;
+    overflow: visible;
+  }
+}
+
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog)[open] {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  inset: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none;
+  border-radius: 0 !important;
+  background: var(--color-bg-canvas) !important;
+}
+
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-header"] {
+  min-height: 56px;
+  padding: 6px 16px !important;
+  box-sizing: border-box;
+}
+
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
+  font-size: 20px !important;
+  font-weight: 600 !important;
+}
+
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
+  min-width: var(--mobile-touch-size);
+  min-height: var(--mobile-touch-size);
+  align-self: center;
+}
+
+:is(#settings-dialog, #management-dialog) .settings-tabs {
+  --settings-columns: minmax(0, 1fr);
+  --settings-rows: auto minmax(0, 1fr);
+}
+
+:is(#settings-dialog, #management-dialog) .settings-tab-list {
+  flex-flow: row nowrap !important;
+  justify-content: flex-start;
+  overflow-x: auto;
+  padding: 4px 12px 8px !important;
+  gap: var(--mobile-tab-gap) !important;
+}
+
+:is(#settings-dialog, #management-dialog) .settings-tab-list .settings-tab {
+  min-height: 44px !important;
+  border-radius: 14px;
+}
