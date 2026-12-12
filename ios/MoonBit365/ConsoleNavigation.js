@@ -8,21 +8,19 @@
     if (!isConsole() || document.documentElement.hasAttribute('data-seekmoon-account')) return;
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
-    if (['appearance', 'sidebar', 'presentation', 'settingsNavigation'].every(consoleHasPresenter) &&
-        (!mobile.hostedGlass || consoleHasPresenter('hostedSurfaces'))) return;
+    function hasNavigation() {
+        return ['sidebar', 'presentation', 'settingsNavigation'].every(consoleHasPresenter);
+    }
+    function fullyNegotiated() {
+        return hasNavigation() && consoleHasPresenter('appearance') &&
+            (!mobile.hostedGlass || consoleHasPresenter('hostedSurfaces'));
+    }
+    if (fullyNegotiated()) return;
 
     let nativeAnchor;
     let lastPlacement;
     function update() {
         if (!isConsole()) return;
-        if (observingLegacy && consoleHasPresenter('sidebar') && consoleHasPresenter('presentation') &&
-            consoleHasPresenter('settingsNavigation') &&
-            (!mobile.hostedGlass || consoleHasPresenter('transcript'))) {
-            observingLegacy = false;
-            legacyStyles.disconnect();
-            legacyTree.disconnect();
-            for (const event of legacyEvents) document.removeEventListener(event, scheduleUpdate, true);
-        }
         const button = consoleHasPresenter('sidebar') ? null : document.getElementById('native-sidebar-toggle');
         const rect = button?.getBoundingClientRect();
         const reachable = !!rect && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
@@ -31,7 +29,7 @@
         const covered = !!content && dialogs.length === 1 &&
             dialogs[0].matches(':modal:not(#settings-dialog, #skills-dialog, #skill-detail-dialog)');
         document.documentElement.toggleAttribute('data-ios-chat-dialog', covered);
-        updateSurfaces();
+        surfaces.update();
         const behindWeb = covered && mobile.hostedGlass;
         document.documentElement.toggleAttribute('data-ios-covered-menu', behindWeb);
         const canSwipe = reachable && !button.disabled && !behindWeb;
@@ -39,11 +37,7 @@
         const anchor = mobile.nativeMenu && (reachable || behindWeb) && !button.disabled &&
             consoleViewportFits() && (behindWeb || (!viewport?.offsetTop && !viewport?.offsetLeft)) ? button : null;
         if (anchor !== nativeAnchor) {
-            if (nativeAnchor) {
-                nativeAnchor.removeAttribute('data-ios-native-menu');
-                nativeAnchor.removeAttribute('aria-hidden');
-                nativeAnchor.removeAttribute('tabindex');
-            }
+            releaseConsoleAnchor(nativeAnchor, 'data-ios-native-menu');
             nativeAnchor = anchor;
             if (anchor) {
                 anchor.setAttribute('data-ios-native-menu', '');
@@ -67,16 +61,18 @@
 
     let frame;
     function scheduleUpdate() {
-        if (frame) return;
+        if (frame || listeners.signal.aborted) return;
         frame = requestAnimationFrame(() => {
             frame = null;
             update();
         });
     }
-    window.addEventListener('resize', scheduleUpdate);
-    window.visualViewport?.addEventListener('resize', scheduleUpdate);
-    window.visualViewport?.addEventListener('scroll', scheduleUpdate);
-    let observingLegacy = true;
+    const listeners = new AbortController();
+    const options = {signal: listeners.signal};
+    window.addEventListener('resize', scheduleUpdate, options);
+    window.visualViewport?.addEventListener('resize', scheduleUpdate, options);
+    window.visualViewport?.addEventListener('scroll', scheduleUpdate, options);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleUpdate, options);
     const legacyEvents = ['toggle', 'transitionend', 'transitioncancel', 'animationend', 'animationcancel'];
     for (const event of legacyEvents) {
         document.addEventListener(event, scheduleUpdate, true);
@@ -100,9 +96,32 @@
             'data-native-settings-page', 'data-native-settings-devices', 'data-native-settings-mcp', 'data-native-transcript-jump',
             'aria-selected', 'aria-checked', 'aria-pressed', 'aria-expanded', 'title', 'aria-label']
     });
-    new MutationObserver(scheduleUpdate).observe(document.documentElement, {
+    const surfaces = installConsoleSurfaces(mobile, bridge);
+    function retireNegotiated() {
+        surfaces.retireNegotiated();
+        if (!hasNavigation()) return;
+        const complete = fullyNegotiated();
+        if (complete || !mobile.hostedGlass || consoleHasPresenter('transcript')) {
+            legacyStyles.disconnect();
+            legacyTree.disconnect();
+            for (const event of legacyEvents) document.removeEventListener(event, scheduleUpdate, true);
+        }
+        if (complete) {
+            rootChanges.disconnect();
+            listeners.abort();
+            cancelAnimationFrame(frame);
+            releaseConsoleAnchor(nativeAnchor, 'data-ios-native-menu');
+            document.documentElement.removeAttribute('data-ios-chat-dialog');
+            document.documentElement.removeAttribute('data-ios-covered-menu');
+        }
+    }
+    const rootChanges = new MutationObserver(records => {
+        if (records.some(record => record.attributeName === 'data-seekmoon-mobile-shell')) retireNegotiated();
+        scheduleUpdate();
+    });
+    rootChanges.observe(document.documentElement, {
         attributes: true, attributeFilter: ['data-theme', 'data-seekmoon-mobile-shell']
     });
-    const updateSurfaces = installConsoleSurfaces(mobile, bridge, scheduleUpdate);
+    retireNegotiated();
     update();
 })();
