@@ -25,6 +25,7 @@ export async function installShell(page, capabilities) {
     window.shellEvents = {};
     window.openseekAndroidMobileShellV2 = {postMessage(raw) {
       const message = JSON.parse(raw);
+      if (message.type === 'hello') window.shellHello = message;
       if (message.type === 'state') window.snapshots[message.domain] = message.data;
       if (message.type === 'event') window.shellEvents[message.domain] = message.data;
     }};

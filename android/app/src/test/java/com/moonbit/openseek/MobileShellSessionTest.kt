@@ -9,15 +9,15 @@ class MobileShellSessionTest {
         JSONObject(it.readText())
     }
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
+    private fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
 
     @Test fun appearanceDecodesTheSharedCanvasAndRejectsInvalidChannels() {
-        val data = fixture.getJSONObject("appearance").getJSONObject("data")
+        val data = data("appearance")
         assertEquals(MobileShellViews.Appearance("dark", listOf(25, 25, 25)), MobileShellViews.appearance(data))
         assertNull(MobileShellViews.appearance(data.put("canvas", org.json.JSONArray("[25,256,0]"))))
     }
 
     @Test fun controlsBelongToThePresentationThatPublishedThem() {
-        fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
         val conversation = requireNotNull(MobileShellPanels.presentation(data("conversation")))
         val settings = requireNotNull(MobileShellPanels.presentation(data("settingsOverview")))
         val jump = data("jump")
@@ -26,6 +26,58 @@ class MobileShellSessionTest {
         assertEquals("Jump to latest", MobileShellPanels.jump(jump)?.label)
         assertEquals("export", MobileShellPanels.header(data("chatHeader"))?.actions?.single()?.id)
         assertNull(MobileShellPanels.presentation(JSONObject().put("kind", "none")))
+    }
+
+    @Test fun sharedDrawerAndPanelActionsKeepTheirOwnersAndAvailability() {
+        val sidebar = requireNotNull(MobileShellViews.sidebar(data("sidebar")))
+        assertEquals(MobileAccount.decode(data("account")), sidebar.owner)
+        assertTrue(sidebar.canCreate)
+        assertTrue(sidebar.tools.map { it.id }.containsAll(listOf("settings", "skills")))
+        val skills = requireNotNull(MobileShellPanels.skills(data("skills"))).page
+        assertEquals("discover", skills.tabs.single { it.selected }.id)
+        assertFalse(requireNotNull(skills.refresh).disabled)
+
+        val navigation = requireNotNull(MobileShellPanels.navigation(data("settingsNavigation")))
+        val overview = requireNotNull(MobileShellPanels.presentation(data("settingsOverview")))
+        assertTrue(overview.matches(data("settingsNavigation")))
+        assertFalse(overview.matches(data("settingsDevices")))
+        assertTrue(navigation.sections.map { it.id }.containsAll(listOf("connectors", "remote")))
+        val device = requireNotNull(MobileShellPanels.devices(data("settingsDevices"))).rows.single()
+        assertEquals("remove:" + device.id, device.controls.single().id)
+        val form = requireNotNull(MobileShellPanels.connectors(data("settingsMCP")))
+        assertTrue(form.controls.single().disabled)
+        val row = form.rows.single()
+        assertEquals(SettingsStatus.Kind.CODE, row.statuses.single().kind)
+        assertEquals("link", row.controls.single { it.id == "authorize" }.kind)
+    }
+
+    @Test fun onlyTheMatchingTerminalResultSettlesARequest() {
+        val sent = mutableListOf<JSONObject>()
+        val admissions = mutableListOf<(Boolean) -> Unit>()
+        val outcomes = mutableListOf<Boolean>()
+        val shell = MobileShellSession({ _, reply -> reply(true) }, { message, admit ->
+            sent.add(message)
+            admissions.add(admit)
+        }, {})
+        shell.documentCommitted()
+        shell.receive(sample("hello"))
+        fun open() = shell.command("cloudHistory", "open", data("open"), outcomes::add)
+        fun reply(name: String) = JSONObject(sample(name)).put("requestId", sent.last().getString("requestId"))
+        open()
+        shell.receive(reply("accepted").toString())
+        shell.receive(reply("completed").put("documentId", "old").toString())
+        shell.receive(reply("completed").put("requestId", "other").toString())
+        assertTrue(outcomes.isEmpty())
+        shell.receive(reply("failed").toString())
+        shell.receive(reply("completed").toString())
+        admissions.single()(false)
+        assertEquals(listOf(false), outcomes)
+
+        open()
+        shell.navigationStarted()
+        shell.receive(reply("completed").toString())
+        admissions.last()(true)
+        assertEquals(listOf(false, false), outcomes)
     }
 
     @Test fun negotiatedDocumentOwnsItsDomainsAndItsCommandResults() {
@@ -39,16 +91,18 @@ class MobileShellSessionTest {
         shell.documentCommitted()
         shell.receive(sample("hello"))
         shell.receive(sample("account"))
+        shell.receive(sample("sidebar"))
+        shell.receive(sample("openSidebar"))
         shell.receive(sample("history"))
         assertTrue(events.isEmpty())
         checks.single()(true)
+        assertTrue(events.none { it is ConsoleBridgeEvent.ShellEvent })
         assertEquals(listOf("account", "cloudHistory"), events.filterIsInstance<ConsoleBridgeEvent.ShellState>().map { it.domain })
         val open = fixture.getJSONObject("open")
         val outcomes = mutableListOf<Boolean>()
         shell.command(open.getString("domain"), open.getString("action"), open.getJSONObject("data"), outcomes::add)
         val request = sent.single()
-        assertEquals(open.getString("documentId"), request.getString("documentId"))
-        assertEquals(open.getJSONObject("data").toString(), request.getJSONObject("data").toString())
+        assertTrue(request.similar(JSONObject(sample("open")).put("requestId", request.getString("requestId"))))
         fun reply(name: String) = JSONObject(sample(name)).put("requestId", request.getString("requestId"))
         shell.receive(reply("completed").put("domain", "page").toString())
         shell.receive(reply("accepted").toString())

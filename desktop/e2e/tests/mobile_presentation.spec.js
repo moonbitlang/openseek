@@ -53,12 +53,27 @@ test('Page alone owns sign-in from the first render on Cloud and device links', 
 
 test('a partial shell without Page keeps Web sign-in and returns to the requested chat', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page, {cached: false}).install();
-  await installShell(page, ['account']);
+  // Without presentation the native editor and tools cannot own the chat.
+  await installShell(page, ['account', 'account', 'future', 'sidebar', 'workspaces',
+    'composer', 'skills', 'chatHeader', 'transcript', 'settingsNavigation', 'settingsDevices', 'settingsMCP']);
   const href = authOrigin + '/cloud/session/' + sessionA;
   await page.goto(href);
   await page.getByRole('main').getByRole('button', {name: 'Sign in', exact: true}).click();
   await expect(page.locator('#task')).toBeEnabled();
+  const {hello, documentId} = await page.evaluate(() => ({
+    hello: window.shellHello, documentId: window.consoleMobileShellV2.documentId,
+  }));
+  expect(hello).toMatchObject({version: 2, documentId, capabilities: ['account'], href});
   await expect(page).toHaveURL(href);
+});
+
+test('presentation alone cannot take over settings forms or the transfer dialog', {tag: '@webkit-layout'}, async ({page}) => {
+  await new CloudHarness(page).install();
+  await installShell(page, ['presentation', 'settingsDevices', 'settingsMCP', 'hostedSurfaces']);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect(page.locator('#task')).toBeEditable();
+  expect(await page.evaluate(() => window.shellHello.capabilities)).toEqual(['presentation']);
+  await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'none'});
 });
 
 test('a phone can answer a question and tap the editor with a hosted header', {tag: '@webkit-layout'}, async ({page}) => {
