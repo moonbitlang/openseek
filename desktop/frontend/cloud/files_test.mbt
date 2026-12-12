@@ -20,27 +20,28 @@ async fn check_directory_requests() -> Unit {
   let requests = []
   let restore = mock_file_http(200, (url, method_, authorization) => {
     requests.push((url, method_, authorization))
-    "{\"entries\":[{\"name\":\"hello.txt\",\"is_dir\":false},{\"name\":\"src\",\"is_dir\":true}]}"
+    "{\"entries\":[{\"name\":\"hello.txt\",\"is_dir\":false},{\"name\":\"src\",\"is_dir\":true}],\"directories\":{\"src\":[{\"name\":\"empty\",\"is_dir\":true}],\"src/empty\":[]}}"
   })
   defer restore()
   let reply = @cloud.read_directory("test-token", "session/?", "")
   assert_true(
-    reply is { entries: [file, directory], } &&
+    reply is { entries: [file, directory], .. } &&
     file.name == "hello.txt" &&
     !file.is_dir &&
     directory.name == "src" &&
     directory.is_dir,
   )
+  assert_true(reply.directories.get("src/empty") is Some([]))
   ignore(@cloud.read_directory("test-token", "session/?", "src/hello world#?"))
   assert_eq(requests, [
     (
-      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files?path=",
+      @cloud.cloud_origin + "/v1/sessions/session%2F%3F/files?path=&depth=3",
       "GET",
       "Bearer test-token",
     ),
     (
       @cloud.cloud_origin +
-      "/v1/sessions/session%2F%3F/files?path=src%2Fhello%20world%23%3F",
+      "/v1/sessions/session%2F%3F/files?path=src%2Fhello%20world%23%3F&depth=3",
       "GET",
       "Bearer test-token",
     ),

@@ -418,7 +418,7 @@ pub(all) enum Msg {
   DirExpand(@pathx.Relative)
   DirToggle(@pathx.Relative)
   EnsureFileIndex
-  DirLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @pathx.Relative, entries~ : Array[FileEntry])
+  DirLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @pathx.Relative, entries~ : Array[FileEntry], prefetched~ : Map[@pathx.Relative, (Array[FileEntry]?, Array[FileEntry])])
   DirFailed(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @pathx.Relative, message~ : Failure)
   FilesIndexed(owner~ : @interop.ConversationIdentity, epoch~ : Int32, files~ : Array[@pathx.Relative], truncated~ : Bool)
   FileIndexFailed(owner~ : @interop.ConversationIdentity, epoch~ : Int32)

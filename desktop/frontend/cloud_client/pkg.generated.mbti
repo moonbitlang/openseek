@@ -30,7 +30,7 @@ pub async fn materialize_semantic_selection(String, String, @protocol.Materializ
 
 pub async fn prepare_attachment(String, String, @protocol.AttachmentSource) -> @protocol.PrepareAttachmentReply
 
-pub async fn read_directory(String, String, String) -> @protocol.ReadDirReply
+pub async fn read_directory(String, String, String) -> DirectoryListing
 
 pub async fn read_file(String, String, String, allow_large? : Bool) -> @protocol.ReadFileReply
 
@@ -66,6 +66,11 @@ pub(all) suberror RequestError {
 pub(all) struct Access {
   token : String
   epoch : Int32
+}
+
+pub(all) struct DirectoryListing {
+  entries : Array[@protocol.DirEntry]
+  directories : Map[String, Array[@protocol.DirEntry]]
 }
 
 #derive(Eq)
