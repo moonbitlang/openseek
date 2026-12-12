@@ -120,12 +120,25 @@ pub fn component(
     },
     on_open_change=actions.tab_menu_changed,
   )
-  localized_input.view3(semantic_review, tab_menu, (
+  let resize_handles = @fileeditor.resize_handles(
+    locale,
+    input.map(input => input.file_panel),
+    input.map(input => input.file_ctx),
+  )
+  localized_input.view4(semantic_review, tab_menu, resize_handles, (
     localized,
     semantic_review,
     tab_menu,
+    resize_handles,
   ) => {
     let (input, locale) = localized
-    panel_view(locale~, input, actions, semantic_review~, tab_menu~)
+    panel_view(
+      locale~,
+      input,
+      actions,
+      semantic_review~,
+      tab_menu~,
+      resize_handles~,
+    )
   })
 }

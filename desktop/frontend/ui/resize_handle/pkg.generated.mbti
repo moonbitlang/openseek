@@ -1,0 +1,51 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/ui/resize_handle"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn resize_handle(spec~ : @rabbita.Val[Spec], class~ : @rabbita.Val[String], id? : @rabbita.Val[String], label? : @rabbita.Val[String], key_step? : Int32, on_frame? : () -> Unit, on_end? : @cmd.Cmd) -> @rabbita.Val[@html.Html]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Axis {
+  Col
+  Row
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Edge {
+  Start
+  End
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LengthUnit {
+  Px
+  Rem(base_px~ : Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Spec {
+  axis : Axis
+  container : String
+  edge : Edge
+  property : String
+  min_px : Double
+  max_px : Double?
+  reserve_px : Double
+  unit : LengthUnit
+  keyboard_target : String?
+}
+pub fn Spec::Spec(axis~ : Axis, container~ : String, edge~ : Edge, property~ : String, min_px~ : Double, max_px? : Double, reserve_px~ : Double, unit? : LengthUnit, keyboard_target? : String) -> Self
+
+// Type aliases
+
+// Traits

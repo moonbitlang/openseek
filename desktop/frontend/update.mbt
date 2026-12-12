@@ -1628,7 +1628,6 @@ fn update_msg(
           device,
           load_saved_settings(is_desktop=model.is_desktop, dispatch),
           watch_color_scheme(dispatch, model.is_desktop),
-          request_sidebar_resize_mount(),
           measure_scrollbar_lane(),
         ]),
         { ..model, downloads, },

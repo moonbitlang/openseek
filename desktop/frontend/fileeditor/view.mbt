@@ -190,22 +190,6 @@ pub fn editor_classes(state : State, ctx : Ctx) -> String {
 }
 
 ///|
-/// A grab strip on the editor's left edge for drag-to-resize. Absolutely
-/// positioned, so it is not a grid item and never disturbs the pane's
-/// children; its drag is wired imperatively (see editor_resize.mbt). Always
-/// rendered (CSS hides it while the panel is closed) so its position among
-/// the editor's children — and thus the never-re-keyed viewer host — stays
-/// stable.
-pub fn resize_handle_view() -> @html.Html {
-  @html.div(
-    attrs=@html.Attrs::build()
-      .id(ResizeHandleId)
-      .class("resize-handle editor-resize-handle"),
-    ([] : Array[@html.Html]),
-  )
-}
-
-///|
 /// The viewer-plus-tree body under the strip and breadcrumb: the embedded
 /// viewer with its notice overlay, and the workspace tree (expandable and
 /// always rooted at the workspace root) as a toggleable pane on
@@ -224,6 +208,7 @@ pub fn body_view(
   state : State,
   ctx : Ctx,
   semantic_review~ : @html.Html = @html.nothing,
+  resize_handles~ : ResizeHandles = ResizeHandles::empty(),
 ) -> @html.Html {
   // The stable elements the code Viewer, MarkdownViewer, and switchable Line
   // DiffEditor attach their imperative DOM into. Semantic review owns keyed
@@ -464,7 +449,7 @@ pub fn body_view(
         pdf_capture_feedback_view(state, ctx),
       ],
     ),
-    tree_pane(locale~, dispatch, state, ctx),
+    tree_pane(locale~, dispatch, state, ctx, resize_handles~),
     pdf_password_dialog(locale~, dispatch, state, ctx),
   ])
 }
@@ -642,6 +627,7 @@ fn tree_pane(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
+  resize_handles~ : ResizeHandles = ResizeHandles::empty(),
 ) -> @html.Html {
   let visible_error = if state.explorer_mode is ExplorerSearch {
     None
@@ -669,7 +655,16 @@ fn tree_pane(
   } else {
     match state.explorer_mode {
       ExplorerFiles => file_inventory(locale~, dispatch, state, ctx)
-      ExplorerChanges => [review_git_layout(locale~, dispatch, state, ctx)]
+      ExplorerChanges =>
+        [
+          review_git_layout(
+            locale~,
+            dispatch,
+            state,
+            ctx,
+            git_graph_handle=resize_handles.git_graph,
+          ),
+        ]
       ExplorerSearch =>
         match ctx.search_input() {
           Some(input) =>
@@ -689,14 +684,8 @@ fn tree_pane(
     class="file-tree-pane",
     attrs=@action_menu.file_context_attrs("file-tree"),
     [
-      // The grab strip on the panel's top seam for drag-to-resize; wired
-      // imperatively like the editor's left-edge handle (see tree_resize.mbt).
-      @html.div(
-        attrs=@html.Attrs::build()
-          .id(TreeResizeHandleId)
-          .class("resize-handle tree-resize-handle"),
-        ([] : Array[@html.Html]),
-      ),
+      // The grab strip on the panel's viewer-facing seam for drag-to-resize.
+      resize_handles.tree,
       @html.div(
         class="explorer-tabs",
         attrs=@html.Attrs::build()
@@ -787,8 +776,8 @@ fn review_git_sections(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
+  git_graph_handle~ : @html.Html = @html.nothing,
 ) -> @html.Html {
-  let split_hidden = state.changes_collapsed || state.git_graph_collapsed
   let layout_class = if state.changes_collapsed {
     "review-git-layout changes-collapsed"
   } else if state.git_graph_collapsed {
@@ -829,35 +818,7 @@ fn review_git_sections(
           ),
         ],
       ),
-      @html.div(
-        class=if split_hidden {
-          "resize-handle review-split-handle hidden"
-        } else {
-          "resize-handle review-split-handle"
-        },
-        title=ui(locale, ResizeGraph),
-        attrs=@html.Attrs::build()
-          .id(GitGraphResizeHandleId)
-          .role("separator")
-          .tabindex(0)
-          .aria_label(ui(locale, ResizeGraph))
-          .aria_orientation("horizontal")
-          .on_keydown(event => {
-            match event.key() {
-              "ArrowUp" => {
-                event.prevent_default()
-                adjust_git_graph_split(-24)
-              }
-              "ArrowDown" => {
-                event.prevent_default()
-                adjust_git_graph_split(24)
-              }
-              _ => ()
-            }
-            @cmd.none
-          }),
-        ([] : Array[@html.Html]),
-      ),
+      git_graph_handle,
       @html.section(
         class=if state.git_graph_collapsed {
           "review-section git-graph-section collapsed"
@@ -3909,9 +3870,10 @@ fn review_git_layout(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
+  git_graph_handle~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   @html.div(class="review-filter-layout", [
     review_filter_controls(locale~, dispatch, state),
-    review_git_sections(locale~, dispatch, state, ctx),
+    review_git_sections(locale~, dispatch, state, ctx, git_graph_handle~),
   ])
 }
