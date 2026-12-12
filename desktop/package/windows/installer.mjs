@@ -25,11 +25,16 @@ export function customizeInstaller(script) {
   replace(`    nsExec::Exec 'taskkill /F /T /IM "moonbit365.exe"'\n    Pop $0\n    Sleep 500`,
     '    ; OpenSeekPrepareInstall checked the running application identity.');
   insert('  CreateShortCut "$SMPROGRAMS', '  !insertmacro OpenSeekRetireLegacy');
-  replace('!define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"',
-    '!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DesktopShortcut)"');
+  replace('!define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"', [
+    '!define MUI_FINISHPAGE_RUN "$INSTDIR\\moonbit365.exe"',
+    '!define MUI_FINISHPAGE_RUN_TEXT "$(RunMoonBit365)"',
+    '!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DesktopShortcut)"',
+  ].join("\n"));
   replace('!insertmacro MUI_LANGUAGE "English"', [
     '!insertmacro MUI_LANGUAGE "English"',
     '!insertmacro MUI_LANGUAGE "SimpChinese"',
+    'LangString RunMoonBit365 ${LANG_ENGLISH} "Run MoonBit365"',
+    'LangString RunMoonBit365 ${LANG_SIMPCHINESE} "运行 MoonBit365"',
     'LangString DesktopShortcut ${LANG_ENGLISH} "Add a desktop shortcut"',
     'LangString DesktopShortcut ${LANG_SIMPCHINESE} "添加快捷方式到桌面"',
   ].join("\n"));
