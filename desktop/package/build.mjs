@@ -6,7 +6,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { execFileSync, spawnSync } from "node:child_process";
-import { stageDesktopShare } from "./resources.mjs";
+import { stageDesktopShare, stageWebAssetTree } from "./resources.mjs";
 import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
@@ -406,7 +406,7 @@ class Build {
     } else {
       await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
     }
-    await this.sharedWeb(assets);
+    await this.sharedWeb(assets, profile);
     // The web app manifest and its icons; index.html links them.
     for (const name of PwaFiles) {
       await cp(join(this.desktop, "pwa", name), join(assets, name));
@@ -421,7 +421,7 @@ class Build {
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(assets, "viz/viz_app.js"));
   }
 
-  async sharedWeb(output) {
+  async sharedWeb(output, profile) {
     const generated = join(this.webTarget, "web");
     for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
       await cp(join(generated, name), join(output, name));
@@ -431,12 +431,10 @@ class Build {
     if (!OfficeFontFiles.every(name => existsSync(join(fonts, name)))) {
       throw new Error(`generated Office font assets are missing under ${fonts}`);
     }
-    await cp(fonts, join(output, "fonts"), { recursive: true });
-    await cp(join(generated, "licenses/office-viewer"), join(output, "licenses/office-viewer"), { recursive: true });
     await cp(join(generated, "pdf-runtime.js"), join(output, "pdf-runtime.js"));
-    await cp(join(generated, "vendor/pdfjs"), join(output, "vendor/pdfjs"), { recursive: true });
-    await cp(join(generated, "vendor/katex"), join(output, "vendor/katex"), { recursive: true });
-    await cp(join(generated, "mermaid"), join(output, "mermaid"), { recursive: true });
+    for (const name of ["fonts", "licenses/office-viewer", "vendor/pdfjs", "vendor/katex", "mermaid"]) {
+      await stageWebAssetTree(join(generated, name), join(output, name), profile);
+    }
   }
 
   async native(profile) {
