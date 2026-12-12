@@ -5,10 +5,17 @@ priv struct EditorSink {
 }
 
 ///|
-#derive(FromJson)
 priv struct DraftRevision {
   text : String
   revision : Int32
+}
+
+///|
+impl FromJson for DraftRevision with fn from_json(json, path) {
+  guard json is { "text": String(text), "revision": revision, .. } else {
+    raise @json.JsonDecodeError((path, "expected a composer draft revision"))
+  }
+  { text, revision: @json.from_json(revision, path=path.add_key("revision")), }
 }
 
 ///|
@@ -36,11 +43,20 @@ extern "js" fn attachment_file(
   #|}
 
 ///|
-#derive(FromJson)
 priv struct PickedFile {
   batch : String
   file : Json
   last : Bool
+}
+
+///|
+impl FromJson for PickedFile with fn from_json(json, path) {
+  guard json is { "batch": String(batch), "file": file, "last": last, .. } else {
+    raise @json.JsonDecodeError((path, "expected a picked file"))
+  }
+  // receive_attachment validates the file after removing its batch so that
+  // a malformed item discards the whole selection.
+  { batch, file, last: @json.from_json(last, path=path.add_key("last")), }
 }
 
 ///|
