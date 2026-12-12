@@ -119,9 +119,11 @@ import WebKit
         shell.install(in: scripts, handler: self)
         parent.composer.shell = shell
         hostedGlass?.shell = shell
-        if let cssURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
-           let css = try? String(contentsOf: cssURL, encoding: .utf8),
-           let encoded = try? JSONEncoder().encode(css) {
+        if let contentURL = Bundle.main.url(forResource: "mobile_content", withExtension: "css"),
+           let content = try? String(contentsOf: contentURL, encoding: .utf8),
+           let platformURL = Bundle.main.url(forResource: "ConsoleMobile", withExtension: "css"),
+           let platform = try? String(contentsOf: platformURL, encoding: .utf8),
+           let encoded = try? JSONEncoder().encode(content + "\n" + platform) {
             let installStyle = """
                 (() => {
                     if (location.origin !== 'https://moonbit365.com' || !/^\\/(cloud(?:\\/|$)|device\\/)/.test(location.pathname)) return;

@@ -1,13 +1,13 @@
 /* Installed by the Android shell in its trusted console document. */
 :root {
+    --mobile-touch-size: 48px;
+    --mobile-tab-gap: 6px;
     --android-chat-canvas: var(--color-bg-canvas, Canvas);
     --android-surface: var(--color-bg-surface, Canvas);
     --android-grouped-bg: light-dark(#f4f4f6, #141414);
     --android-edge: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
     --android-shadow: 0 2px 10px rgb(0 0 0 / 8%);
 }
-
-.cloud-home-downloads, #sidebar-menu-download { display: none !important; }
 
 /* Keep initial cold load and terminal unavailable screens behind the native cover. */
 :root:not([data-seekmoon-mobile-shell~="page"]):not([data-android-inline-loading]) .app:has(> .content > main > :is(.cloud-home, .portal, .navigation-notice, .conversation-load-state)[aria-busy="true"]),
@@ -67,88 +67,15 @@ main > .composer .composer-inner {
     background: var(--android-surface);
     box-shadow: var(--android-shadow);
 }
-main > .composer .composer-input > textarea#task {
-    background: transparent;
-    box-shadow: none;
-    border-color: transparent;
-    font-size: max(16px, var(--font-size-md, 1em));
-}
-/* Keep predicted placeholders on one line so they do not resize the composer unexpectedly. */
-main > .composer .composer-input > textarea#task:placeholder-shown {
-    white-space: pre;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-main > .composer #composer-followup-select {
-    min-height: 44px;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    border-radius: 22px;
-}
 
-/* Native system select overlay for composer model and effort pickers. */
-.iphone-picker { position: relative; }
-.iphone-picker > select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    margin: 0;
-    font-size: max(16px, 1em);
-}
-.iphone-picker:has(select:focus-visible) > .composer-model {
-    outline: 2px solid var(--color-focus-ring);
-}
-.iphone-picker:has(select:disabled) { opacity: 0.55; }
-
-/* Full-screen mobile layout for Settings and Skills dialogs. */
-:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog)[open] {
-    width: 100% !important;
-    max-width: none !important;
-    height: 100% !important;
-    max-height: 100% !important;
-    inset: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none;
-    border-radius: 0 !important;
-    background: var(--color-bg-canvas) !important;
-}
-:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-header"] {
-    min-height: 56px;
-    padding: 6px 16px !important;
-    box-sizing: border-box;
-}
 :is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
-    font-size: 20px !important;
-    font-weight: 600 !important;
     line-height: 1.25 !important;
 }
 :is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
-    min-width: 48px;
-    min-height: 48px;
-    align-self: center;
     margin: 4px 8px !important;
     border-radius: 999px !important;
 }
 
-:is(#settings-dialog, #management-dialog) .settings-tabs {
-    --settings-columns: minmax(0, 1fr);
-    --settings-rows: auto minmax(0, 1fr);
-}
-:is(#settings-dialog, #management-dialog) .settings-tab-list {
-    flex-flow: row nowrap !important;
-    justify-content: flex-start;
-    overflow-x: auto;
-    padding: 4px 12px 8px !important;
-    gap: 6px !important;
-}
-:is(#settings-dialog, #management-dialog) .settings-tab-list .settings-tab {
-    min-height: 44px !important;
-    border-radius: 14px;
-}
 :is(#settings-dialog, #management-dialog) .settings-tab-panel {
     padding: 16px 16px 28px;
 }
@@ -181,15 +108,9 @@ main > .composer #composer-followup-select {
     width: 100%;
     text-align: start;
 }
-:is(#settings-dialog, #management-dialog) .settings-tab-panel .form-row :is(input:not([type=checkbox]), textarea) {
-    font-size: max(16px, 1em);
-}
 :is(#settings-dialog, #management-dialog) .form-row-controls {
     width: 100%;
-    min-width: 0;
-    max-width: 100%;
     justify-content: flex-start;
-    flex-wrap: wrap;
 }
 /* Equal-width segmented controls with strictly centered option text. */
 :is(#settings-dialog, #management-dialog) .settings-segmented {
@@ -206,7 +127,6 @@ main > .composer #composer-followup-select {
     justify-content: center;
     text-align: center;
     min-width: 0;
-    min-height: 40px;
     padding: 0 10px;
     border-radius: 11px;
     font-size: 14px;
@@ -214,7 +134,6 @@ main > .composer #composer-followup-select {
 }
 /* Center text inside action buttons and ensure mobile touch target height. */
 :is(#settings-dialog, #management-dialog) .settings-tab-panel :is(button[data-slot="button"], a.button, .setting-select-button) {
-    min-height: 44px;
     border-radius: 14px;
 }
 :is(#settings-dialog, #management-dialog) .settings-tab-panel :is(button[data-slot="button"], a.button) {
@@ -223,8 +142,7 @@ main > .composer #composer-followup-select {
     justify-content: center;
     text-align: center;
 }
-:is(#settings-dialog, #management-dialog) .form-section-body,
-:is(#skills-dialog, #management-dialog) .skill-row {
+:is(#settings-dialog, #management-dialog) .form-section-body {
     border-radius: 18px;
 }
 :is(#settings-dialog, #management-dialog) #settings-panel-account .form-row-controls:has(.console-avatar) {
@@ -238,14 +156,6 @@ main > .composer #composer-followup-select {
     border-radius: 50%;
     object-fit: cover;
 }
-:is(#settings-panel-data, #settings-panel-archived-chats) .archived-chat-row {
-    flex-wrap: wrap;
-    row-gap: 8px;
-}
-:is(#settings-panel-data, #settings-panel-archived-chats) .archived-chat-actions button {
-    min-height: 44px;
-}
-
 /* Hosted-only settings sections keep their Web editors beneath the native TopAppBar on the same grouped canvas. */
 html[data-android-settings-bar] :is(#settings-dialog, #management-dialog) {
     grid-template-rows: 56px minmax(0, 1fr);
@@ -264,70 +174,10 @@ html[data-android-settings-bar] :is(#settings-dialog, #management-dialog) .form-
     display: none;
 }
 
-/* Mobile Skills list and detail layout. */
-:is(#skills-dialog, #management-dialog) .skills-page {
-    padding: 8px 16px 0;
-    gap: 10px !important;
-}
-:is(#skills-dialog, #management-dialog) .skills-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-}
-:is(#skills-dialog, #management-dialog) .skills-toolbar {
-    gap: 8px;
-    align-items: stretch;
-}
-:is(#skills-dialog, #management-dialog) .skills-toolbar .search-field {
-    min-width: 0;
-    flex: 1 1 10em;
-    min-height: 48px;
-    border-radius: 24px;
-    padding-block: 0;
-}
-:is(#skills-dialog, #management-dialog) #skills-search {
-    font-size: max(16px, 1em);
-    min-height: 48px;
-    background: transparent;
-    border: 0;
-}
-:is(#skills-dialog, #management-dialog) .skills-library-select {
-    flex: 1 1 100%;
-    max-width: none;
-}
-:is(#skills-dialog, #management-dialog) .skills-toolbar > .setting-select {
-    flex: 0 1 auto;
-    width: auto;
-}
-:is(#skills-dialog, #management-dialog) .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
-#skill-detail-dialog :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
-    min-height: 44px;
-    border-radius: 22px !important;
-}
-:is(#skills-dialog, #management-dialog) .skills-page :is(.skill-menu-trigger, button[role="switch"]),
-#skill-detail-dialog :is(.skill-menu-trigger, button[role="switch"]) {
-    min-width: 44px;
-}
-:is(#skills-dialog, #management-dialog) .skills-grid .skill-row,
-#skill-detail-dialog .skill-detail-header {
-    padding: 14px 16px;
+.skills-grid .skill-row, .skill-detail-header {
     border-radius: 18px;
     border: 1px solid var(--android-edge);
     background: var(--android-surface);
-}
-:is(#skills-dialog, #management-dialog) .skill-desc {
-    font-size: 1rem;
-    line-height: 1.45;
-}
-#skill-detail-dialog .skill-detail-page {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-#skill-detail-dialog .skill-detail-header > .skill-header {
-    display: flex;
-    flex-wrap: wrap;
-}
-#skill-detail-dialog .skill-file-bar {
-    padding-block: 8px;
 }
 #skill-detail-dialog .dialog-scroll-body {
     padding: 10px 16px 24px;
@@ -350,44 +200,13 @@ html[data-android-skills-bar="list"] :is(#skills-dialog, #management-dialog) :is
     display: none !important;
 }
 
-/* Empty transcript mobile greeting. */
-#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title) {
-    min-height: 100cqh;
-    gap: 6px;
-    padding: 12px 0;
-    font-size: max(18px, 1.2rem);
-    line-height: 1.4;
-    color: var(--color-text-primary);
-}
-#transcript:lang(zh) { --android-greeting: "欢迎回来"; }
-#transcript:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --android-greeting: "歡迎回來"; }
-#transcript:lang(es) { --android-greeting: "Qué gusto verte"; }
-#transcript:lang(ja) { --android-greeting: "おかえりなさい"; }
-#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title)::before {
-    content: var(--android-greeting, "Welcome back");
-}
-#transcript .stream > .empty:has(> .empty-title) > .empty-badge { display: none; }
-#transcript .stream > .empty:has(> .empty-badge) > .empty-title {
-    font: inherit;
-    color: var(--color-text-secondary);
-    text-wrap: balance;
-}
-
 /* Touch-friendly transfer dialogs and jump-to-latest control. */
 dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     border-radius: 24px !important;
     border: 1px solid var(--android-edge) !important;
     box-shadow: var(--shadow-overlay);
 }
-#session-import-dialog .session-import-actions :is(button, input) {
-    min-height: 48px;
-}
-#session-import-dialog .session-import-actions input {
-    font-size: max(16px, 1em) !important;
-}
 .jump-latest {
-    min-width: 48px;
-    min-height: 48px;
     border-radius: 999px !important;
     box-shadow: var(--android-shadow);
 }

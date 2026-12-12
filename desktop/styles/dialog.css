@@ -161,6 +161,16 @@ dialog.dialog-scroll-layout[open] {
   background: var(--color-bg-canvas);
 }
 
+.mobile-hosted-tool > .form-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.mobile-hosted-tool > .skill-detail-page {
+  padding: 10px 16px 20px;
+}
+
 /* UIKit overlays its toolbar. Compose insets the WebView itself. */
 html[data-seekmoon-mobile-platform="ios"] .mobile-hosted-tool {
   padding-top: 56px;

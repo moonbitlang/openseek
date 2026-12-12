@@ -1,6 +1,24 @@
+import { readFile } from 'node:fs/promises';
+
 export const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces'];
 
+export async function installMobileStyles(page, platform) {
+  const files = [
+    '../../../styles/mobile_content.css',
+    platform === 'ios' ? '../../../../ios/MoonBit365/ConsoleMobile.css' : '../../../../android/app/src/main/res/raw/console_mobile.css',
+  ];
+  const styles = await Promise.all(files.map(file => readFile(new URL(file, import.meta.url), 'utf8')));
+  await page.addInitScript(css => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = css;
+      document.head.append(style);
+    }, {once: true});
+  }, styles.join('\n'));
+}
+
 export async function installShell(page, capabilities) {
+  await installMobileStyles(page, 'android');
   await page.addInitScript(capabilities => {
     window.seekMoonMobileShellHost = {version: 2, capabilities};
     window.snapshots = {};

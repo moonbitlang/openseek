@@ -29,7 +29,8 @@ internal class ConsoleBridge(
     fun install(): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
-        val css = context.resources.openRawResource(R.raw.console_mobile).bufferedReader().use { it.readText() }
+        val content = context.assets.open("mobile_content.css").bufferedReader().use { it.readText() }
+        val platform = context.resources.openRawResource(R.raw.console_mobile).bufferedReader().use { it.readText() }
         val js = context.resources.openRawResource(R.raw.console_bridge).bufferedReader().use { it.readText() }
         val stylesheet = """
             (() => {
@@ -37,7 +38,7 @@ internal class ConsoleBridge(
                 document.addEventListener('DOMContentLoaded', () => {
                     const style = document.createElement('style');
                     style.id = 'openseek-android-mobile-style';
-                    style.textContent = ${JSONObject.quote(css)};
+                    style.textContent = ${JSONObject.quote(content + "\n" + platform)};
                     document.head.append(style);
                 }, {once:true});
             })();

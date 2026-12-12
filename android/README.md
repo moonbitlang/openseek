@@ -231,9 +231,15 @@ the task to the background.
 
 The [browser tests](../desktop/e2e/README.md) exercise the shared frontend,
 including fallback behavior when a capability is missing. The installed APK
-additionally supplies Compose controls, a [mobile stylesheet](app/src/main/res/raw/console_mobile.css)
-and the WebView message channels. It serves `/assets/` from the APK or the
-selected Browser release. Use the emulator checks below to exercise this boundary.
+additionally supplies Compose controls and the WebView message channels.
+It serves `/assets/` from the APK or the selected Browser release.
+
+Both phone apps inject the [shared content styles](../desktop/styles/mobile_content.css)
+before their platform overrides ([Android](app/src/main/res/raw/console_mobile.css),
+[iOS](../ios/MoonBit365/ConsoleMobile.css)). These sheets ship with the apps,
+not the selected Browser release, so they also apply after a Browser rollback.
+Keep layouts specific to the current hosted markup in the Browser bundle.
+Use the emulator checks below to exercise this boundary.
 
 WebView cannot fetch a `blob:` download and drops the anchor's `download`
 name. A document-start script on the application origin remembers each blob
