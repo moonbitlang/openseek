@@ -17,6 +17,15 @@ enum SettingsCloudFixture {
         return web
     }
 
+    @MainActor static func removeLegacyScripts(from web: WKWebView) {
+        let scripts = web.configuration.userContentController
+        let retained = scripts.userScripts.filter {
+            !($0.source.contains("window.consoleComposerV1 =") || $0.source.contains("function installConsoleSurfaces("))
+        }
+        scripts.removeAllUserScripts()
+        retained.forEach(scripts.addUserScript)
+    }
+
     static func network(deviceOnline: Bool = true) -> WKUserScript {
         WKUserScript(source: """
         localStorage.setItem('openseek.language', 'en');

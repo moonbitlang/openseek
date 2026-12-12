@@ -100,7 +100,7 @@ pub fn Model::open(
   channel~ : @interop.ChannelId = Local,
 ) -> (@cmd.Cmd, Model) {
   (
-    @dialog.show("\{self.id_prefix}-dialog"),
+    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
       ..self,
       generation: self.generation + 1,
@@ -265,7 +265,7 @@ pub fn Model::is_open(self : Model) -> Bool {
 ///|
 pub fn Model::open_cloud(self : Model, session~ : String) -> (@cmd.Cmd, Model) {
   (
-    @dialog.show("\{self.id_prefix}-dialog"),
+    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
       ..self,
       generation: self.generation + 1,
@@ -320,7 +320,10 @@ fn Model::file_pending(self : Model) -> Bool {
 
 ///|
 fn Model::reopen(self : Model) -> (@cmd.Cmd, Model) {
-  (@dialog.show("\{self.id_prefix}-dialog"), { ..self, visible: true, })
+  (
+    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
+    { ..self, visible: true, },
+  )
 }
 
 ///|
@@ -334,7 +337,7 @@ pub fn Model::open_file(self : Model, source : FileSource) -> (@cmd.Cmd, Model) 
     return self.reopen()
   }
   (
-    @dialog.show("\{self.id_prefix}-dialog"),
+    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
       ..self,
       generation: self.generation + 1,

@@ -1,5 +1,6 @@
 ///|
 priv struct Binding {
+  on_visibility : ((Bool) -> Unit)?
   perform : (Command, (Outcome) -> Unit) -> Bool
 }
 
@@ -124,14 +125,18 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
 pub fn bind(
   domain : Domain,
   perform : (Command, (Outcome) -> Unit) -> Bool,
+  on_visibility? : (Bool) -> Unit,
 ) -> () -> Unit {
   guard session.val is Some(current) &&
     !current.retired &&
     current.capabilities.contains(domain) else {
     return () => ()
   }
-  let binding = { perform, }
+  let binding = { perform, on_visibility, }
   current.bindings[domain] = binding
+  if on_visibility is Some(changed) {
+    changed(foreground.val is Some(layer) && layer.visible(domain))
+  }
   () => {
     if current.bindings.get(domain) is Some(active) &&
       physical_equal(active, binding) {
@@ -144,6 +149,7 @@ pub fn bind(
 pub fn retire() -> Unit {
   if session.val is Some(current) && !current.retired {
     current.retired = true
+    stop_hosted_surfaces()
     current.bindings.clear()
     for command in current.pending.values().to_array() {
       current.finish(command, Rejected)

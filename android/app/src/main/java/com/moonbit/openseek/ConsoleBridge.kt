@@ -31,12 +31,23 @@ internal class ConsoleBridge(
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
         val css = context.resources.openRawResource(R.raw.console_mobile).bufferedReader().use { it.readText() }
         val js = context.resources.openRawResource(R.raw.console_bridge).bufferedReader().use { it.readText() }
-        val options = JSONObject().put("style", css).toString()
+        val stylesheet = """
+            (() => {
+                if (window !== window.top || !/^\/(cloud(?:\/|$)|device\/|console\/android\/)/.test(location.pathname)) return;
+                document.addEventListener('DOMContentLoaded', () => {
+                    const style = document.createElement('style');
+                    style.id = 'openseek-android-mobile-style';
+                    style.textContent = ${JSONObject.quote(css)};
+                    document.head.append(style);
+                }, {once:true});
+            })();
+        """.trimIndent()
         val origins = setOf(ConsoleOrigin.ORIGIN)
         WebViewCompat.addWebMessageListener(webView, "openseekAndroidMobileShellV2", origins) { _, message, _, top, _ ->
             if (top) message.data?.let(shell::receive)
         }
-        WebViewCompat.addDocumentStartJavaScript(webView, "${MobileShellSession.descriptor()}\n$js($options);", origins)
+        WebViewCompat.addDocumentStartJavaScript(webView, "${MobileShellSession.descriptor()}\n$stylesheet", origins)
+        WebViewCompat.addDocumentStartJavaScript(webView, js, origins)
         WebViewCompat.addWebMessageListener(webView, CHANNEL, origins) { _, message, _, isMainFrame, _ ->
             if (!isMainFrame || shell.crashed) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener

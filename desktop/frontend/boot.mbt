@@ -540,6 +540,9 @@ extern "js" fn native_component_publisher(
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
+  if @mobile_shell.owns(Appearance) {
+    Theme::System.publish_appearance(host_prefers_dark(false))
+  }
   // Every host serves the frontend's resources under /assets/, independent of
   // the page route (index.html names the same root-absolute directory).
   @editor_viewer.set_mermaid_module_url("/assets/mermaid/mermaid.esm.min.mjs")
@@ -631,8 +634,8 @@ fn main {
     SettingsNavigation,
   )
   let pending_settings_action : Ref[String?] = Ref(None)
-  let native_composer = user_agent.contains(" SeekMoonIOS/") &&
-    native_composer_available()
+  let native_composer = @mobile_shell.owns(Composer) ||
+    (user_agent.contains(" SeekMoonIOS/") && native_composer_available())
   let native_sidebar = @mobile_shell.owns(Sidebar) ||
     user_agent.contains(" SeekMoonIOS/") ||
     user_agent.contains(" SeekMoonNativeNav/")

@@ -17,6 +17,7 @@ import WebKit
         let attachments: ComposerAttachmentPolicy?
     }
 
+    weak var shell: ConsoleMobileShell?
     weak var web: WKWebView?
     weak var viewport: UIView?
     let editor = ComposerTextView()
@@ -266,12 +267,15 @@ import WebKit
                     for (index, file) in files.enumerated() {
                         guard self.state?.token == token else { return }
                         let payload = try await file.payload(for: policy)
-                        guard let web = self.web, Console.isPage(web.url), self.state?.token == token else { return }
-                        let accepted = try await web.callAsyncJavaScript("""
-                            return await window.consoleComposerV1?.perform(token, 'pickFile', {batch, file, last})
-                            """, arguments: ["token": token, "batch": batch, "file": payload, "last": index == files.count - 1],
-                            in: nil, contentWorld: .page)
-                        guard accepted as? Bool == true else { return }
+                        let accepted = await withCheckedContinuation { continuation in
+                            self.call(token, "pickFile", ["batch": batch, "file": payload, "last": index == files.count - 1]) {
+                                continuation.resume(returning: $0)
+                            }
+                        }
+                        guard accepted else {
+                            self.call(token, "discardFiles", ["batch": batch])
+                            return
+                        }
                     }
                 } catch {
                     guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
@@ -303,11 +307,19 @@ import WebKit
         updateEnabledActions()
     }
 
-    private func call(_ token: String, _ action: String, _ payload: [String: Any], completion: (@MainActor @Sendable () -> Void)? = nil) {
-        guard let web, Console.isPage(web.url) else { completion?(); return }
-        web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
-            arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page,
-            completionHandler: { _ in completion?() })
+    private func call(_ token: String, _ action: String, _ payload: [String: Any],
+                      completion: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
+        guard state?.token == token, let web, Console.isPage(web.url) else { completion(false); return }
+        if let shell, shell.capabilities.contains("composer") {
+            var data = payload
+            data["token"] = token
+            shell.send(action, in: "composer", data: data, web: web, completion: completion)
+        } else {
+            web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
+                arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page) { result in
+                completion((try? result.get()) as? Bool == true)
+            }
+        }
     }
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
@@ -335,7 +347,7 @@ import WebKit
                     filename = name
                 }
                 self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
-                                           "base64": data.base64EncodedString()]) { self.finishedReading(token) }
+                                           "base64": data.base64EncodedString()]) { _ in self.finishedReading(token) }
             }
         }
     }

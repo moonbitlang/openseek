@@ -84,6 +84,26 @@ async function panels(cloud) {
   await editor.fill('');
   await tap('Navigation');
   await tap('Settings');
+  await tap('Appearance');
+  const theme = page.getByRole('group', { name: 'Theme', exact: true });
+  for (const mode of ['Dark', 'Light', 'System']) {
+    await theme.getByRole('button', { name: mode, exact: true }).click();
+    if (mode === 'System') break;
+    // Native insets are controlled by Compose, independent of the WebView's palette.
+    let applied = false;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const window = adb('shell', 'dumpsys', 'window', 'windows').split(/Window #\d+ Window\{/)
+        .find(entry => entry.split('\n')[0].includes(pkg + '/'));
+      if (window && window.includes('LIGHT_STATUS_BAR') === (mode === 'Light')) {
+        applied = true;
+        break;
+      }
+      await delay(100);
+    }
+    assert.ok(applied, 'system bar appearance follows ' + mode);
+  }
+  console.log('PASS: Android system bars follow the hosted appearance setting');
+  await tap('Back');
   await tap('Remote');
   await tap('Add a device');
   const dialog = page.getByRole('dialog', { name: 'Add a device', exact: true });
@@ -190,7 +210,8 @@ async function run() {
     console.log('Verified served frontend.js ' + digest);
   }
   const capabilities = await page.evaluate(() => window.consoleMobileShellV2?.capabilities ?? []);
-  for (const domain of ['sidebar', 'workspaces', 'account', 'cloudHistory', 'presentation', 'skills', 'settingsNavigation', 'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript']) {
+  assert.ok(!capabilities.includes('composer'), 'Android keeps the Web editor');
+  for (const domain of ['appearance', 'sidebar', 'workspaces', 'account', 'cloudHistory', 'presentation', 'skills', 'settingsNavigation', 'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript']) {
     assert.ok(capabilities.includes(domain), domain);
   }
   // Open both same-labelled rows through the system accessibility tree.

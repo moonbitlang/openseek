@@ -10,6 +10,12 @@ class MobileShellSessionTest {
     }
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
 
+    @Test fun appearanceDecodesTheSharedCanvasAndRejectsInvalidChannels() {
+        val data = fixture.getJSONObject("appearance").getJSONObject("data")
+        assertEquals(MobileShellViews.Appearance("dark", listOf(25, 25, 25)), MobileShellViews.appearance(data))
+        assertNull(MobileShellViews.appearance(data.put("canvas", org.json.JSONArray("[25,256,0]"))))
+    }
+
     @Test fun controlsBelongToThePresentationThatPublishedThem() {
         fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
         val conversation = requireNotNull(MobileShellPanels.presentation(data("conversation")))

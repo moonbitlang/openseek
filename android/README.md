@@ -156,10 +156,13 @@ Account and Devices settings render as native grouped Material 3 screens while
 hosted editors (such as Engine or Archived chats) and Skills keep their web
 content beneath a native top bar.
 
-The existing frontend owns streaming, approvals, stop, conversation history and
-WebSocket reconnection. Android owns keyboard/system-bar insets, theme-synced
-system bars, file selection, downloads, Back and WebView lifecycle. No
-notification/background-service guarantee is provided.
+The shared frontend owns the Web editor, streaming, approvals, stop,
+conversation history and WebSocket reconnection. The `appearance` domain of
+`SeekMoonMobileShell/2` supplies the theme preference and canvas RGB channels
+to Compose. The navigation channel supplies them for older Web bundles.
+Android owns keyboard and system-bar insets, theme-synced system bars, file
+selection, downloads, Back and WebView lifecycle. Notifications and background
+services are not guaranteed.
 
 ## Authentication and assets
 
@@ -244,7 +247,8 @@ sending/stopping and that an export's Download opens Android's save dialog,
 then reloads the real entry page. It preserves application data and credentials.
 The drawer smoke uses the installed debug APK's WebView and taps Compose controls
 to open same-title chats, import a repository or a JSON conversation, expand a
-workspace and refresh an empty device list. Set `SHELL_WEB_SHA256` to the digest
+workspace, refresh an empty device list and switch the system bars between
+light and dark appearance. Set `SHELL_WEB_SHA256` to the digest
 of the expected `desktop/dist/browser/assets/frontend.js` to verify the served bundle.
 These fixture checks do not establish an end-to-end run on your real computer;
 that requires signing into GitHub and choosing your online device.

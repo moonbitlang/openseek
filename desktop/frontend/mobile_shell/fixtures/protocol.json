@@ -14,5 +14,8 @@
   "settingsOverview": {"version":2,"documentId":"doc-a","type":"state","domain":"presentation","data":{"kind":"settings","page":"overview","presentationId":"settings-1","accountScope":"scope-a"}},
   "chatHeader": {"version":2,"documentId":"doc-a","type":"state","domain":"chatHeader","data":{"token":"menu","presentationId":"conversation-1","actions":[{"id":"export","title":"Export"}]}},
   "jump": {"version":2,"documentId":"doc-a","type":"state","domain":"transcript","data":{"token":"transcript","presentationId":"conversation-1","label":"Jump to latest"}},
+  "appearance": {"version":2,"documentId":"doc-a","type":"state","domain":"appearance","data":{"mode":"dark","canvas":[25,25,25]}},
+  "composer": {"version":2,"documentId":"doc-a","type":"state","domain":"composer","data":{"token":"editor-1","revision":3,"text":"你好","placeholder":"Message","disabled":false,"covered":false,"sending":false,"completion":false,"history":false,"prediction":false,"goal":false,"actions":[{"id":"send","intent":"send","label":"Send","enabled":true}],"attachments":null}},
+  "hostedSurfaces": {"version":2,"documentId":"doc-a","type":"state","domain":"hostedSurfaces","data":{"theme":"light","file":null,"transfer":{"token":"transfer-1","rect":{"x":12,"y":100,"width":310,"height":200}}}},
   "workspaces": {"version":2,"documentId":"doc-a","type":"state","domain":"workspaces","data":{"account":"account-a","scope":"scope-a","devices":[],"projects":[{"id":{"account":"account-a","channel":"remote.mac","root":"/lab"},"title":"Lab","current":false,"actions":["newConversation","showMore"],"chats":[{"session":"s1","title":"Notes","current":false,"actions":["openConversation"]}]}],"loading":false,"error":null,"inWorkspace":true,"actions":["refreshDevices"]}}
 }

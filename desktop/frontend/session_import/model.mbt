@@ -66,7 +66,7 @@ pub fn Model::is_open(self : Model) -> Bool {
 ///|
 pub fn Model::open(self : Model, target : Target) -> (@cmd.Cmd, Model) {
   (
-    @dialog.show(DialogId),
+    @mobile_shell.show_transfer(DialogId),
     {
       generation: self.generation + 1,
       content: Some({ target, link: "", operation: Ready, }),

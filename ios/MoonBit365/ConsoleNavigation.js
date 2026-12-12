@@ -8,9 +8,8 @@
     if (!isConsole() || document.documentElement.hasAttribute('data-seekmoon-account')) return;
 
     const bridge = window.webkit.messageHandlers.consoleNavigation;
-    const style = document.createElement('style');
-    style.textContent = mobile.style;
-    document.head.append(style);
+    if (['appearance', 'sidebar', 'presentation', 'settingsNavigation'].every(consoleHasPresenter) &&
+        (!mobile.hostedGlass || consoleHasPresenter('hostedSurfaces'))) return;
 
     let nativeAnchor;
     let lastPlacement;

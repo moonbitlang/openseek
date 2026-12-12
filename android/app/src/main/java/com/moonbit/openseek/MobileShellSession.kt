@@ -188,7 +188,7 @@ internal class MobileShellSession(
     }
 
     companion object {
-        val CAPABILITIES = setOf("page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
+        val CAPABILITIES = setOf("appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
             "skills", "chatHeader", "transcript", "settingsNavigation", "settingsDevices", "settingsMCP")
 
         fun descriptor(): String {

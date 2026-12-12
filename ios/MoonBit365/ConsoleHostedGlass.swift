@@ -17,6 +17,7 @@ import WebKit
         let jump, transfer: AnchoredBox?
     }
 
+    weak var shell: ConsoleMobileShell?
     private weak var web: WKWebView?
     private let file: UIVisualEffectView
     private let transfer = UIView()
@@ -63,7 +64,7 @@ import WebKit
     }
 
     func captureBackdrop(for token: String?) {
-        // beforetoggle is sent before WebKit presents the form. Copy its last
+        // The opening event precedes presentation of the form. Copy the last
         // displayed pixels once, keeping them fixed when the keyboard resizes the web view.
         openingBackdrop = nil
         guard let token, let web, web.window != nil, !web.bounds.isEmpty else { return }
@@ -88,9 +89,13 @@ import WebKit
                 if let captured = openingBackdrop, captured.token == token {
                     backdrop.image = captured.image
                 }
-                web?.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
-                    arguments: ["token": token, "available": backdrop.image != nil],
-                    in: nil, in: .defaultClient, completionHandler: nil)
+                let available = backdrop.image != nil
+                if let shell, shell.capabilities.contains("hostedSurfaces"), let web {
+                    shell.send("prepared", in: "hostedSurfaces", data: ["token": token, "available": available], web: web)
+                } else {
+                    web?.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
+                        arguments: ["token": token, "available": available], in: nil, in: .defaultClient, completionHandler: nil)
+                }
             }
             transfer.isHidden = backdrop.image == nil
         }

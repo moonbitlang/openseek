@@ -138,6 +138,7 @@ fn panel_view(
         input.dock,
         chips,
         launcher,
+        visible=input.visible,
         menu_open=input.menu_open,
         expanded=input.expanded,
         toggle_menu=actions.toggle_menu,

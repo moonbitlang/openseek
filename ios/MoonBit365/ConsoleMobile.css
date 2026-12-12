@@ -1,6 +1,8 @@
 /* Installed by the iPhone shell in its trusted console document. Keep the
    document canvas intact so WebKit can extend it into both safe areas. */
 :root {
+    --mobile-light-canvas: #ffffff;
+    --mobile-dark-canvas: #000000;
     --ios-chat-canvas: Canvas;
     --ios-dialog-dim: 50%;
     --ios-glass: color-mix(in srgb, var(--color-bg-surface) 81%, transparent);
@@ -10,7 +12,7 @@
 }
 
 @supports (color: light-dark(white, black)) {
-    :root { --ios-chat-canvas: light-dark(white, black); }
+    :root { --ios-chat-canvas: light-dark(var(--mobile-light-canvas), var(--mobile-dark-canvas)); }
 }
 @supports not (color: light-dark(white, black)) {
     :root {
@@ -231,7 +233,7 @@ dialog[data-native-skills-toolbar] [data-slot="dialog-header"] {
 
 /* Hosted controls retain their own actions, accents, text and focus rings. */
 .app :is(.menu-surface, .jump-latest, [data-native-transcript-jump], .editor-tabsbar),
-dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
     box-shadow: var(--ios-shadow);
@@ -239,7 +241,7 @@ dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialo
     backdrop-filter: var(--ios-blur);
 }
 .app :is(.menu-surface, .editor-tabsbar) { border-radius: 16px; }
-dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     border-radius: 22px !important;
 }
 :is(.jump-latest, [data-native-transcript-jump]) { min-width: 44px; min-height: 44px; transform: translateY(-48px); }
@@ -254,7 +256,7 @@ html[data-ios-file-glass] .content.panel-open > .editor {
     background: linear-gradient(to bottom, transparent var(--ios-file-bar-height), var(--color-bg-canvas) var(--ios-file-bar-height));
 }
 html[data-ios-file-glass] .editor-tabsbar,
-html[data-ios-transfer-glass="shown"] dialog:is(#session-import-dialog, #conversation-export-dialog, #file-share-dialog):modal {
+html[data-ios-transfer-glass="shown"] dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog):modal {
     background: transparent !important; border-color: transparent !important; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;
 }

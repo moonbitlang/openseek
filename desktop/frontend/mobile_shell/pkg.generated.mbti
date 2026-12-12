@@ -2,13 +2,14 @@
 package "openseek_desktop/frontend/mobile_shell"
 
 import {
+  "moonbit-community/rabbita/cmd",
   "moonbitlang/core/json",
 }
 
 // Values
 pub fn allows(Domain) -> Bool
 
-pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool) -> () -> Unit
+pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
 
 pub fn bind_controls(Domain, (String, String, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
 
@@ -27,6 +28,8 @@ pub fn presentation_id() -> String?
 pub fn publisher(Domain) -> ((String) -> Unit)?
 
 pub fn retire() -> Unit
+
+pub fn show_transfer(String) -> @cmd.Cmd
 
 pub fn start() -> Unit
 
@@ -58,6 +61,9 @@ pub(all) enum Domain {
   SettingsMCP
   ChatHeader
   Transcript
+  Appearance
+  Composer
+  HostedSurfaces
 }
 
 pub(all) enum Outcome {

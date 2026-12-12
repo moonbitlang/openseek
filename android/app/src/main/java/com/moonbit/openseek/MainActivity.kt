@@ -236,6 +236,8 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
                 bridge.shell.navigationStarted()
+                themeOverride = ""
+                canvasRgb = null
                 accountHistory.identify(null)
                 drawerAccount = null
                 sharedSidebar = null
@@ -578,8 +580,10 @@ class MainActivity : ComponentActivity() {
             }
             is ConsoleBridgeEvent.Update -> {
                 webDialogOpen = event.covered
-                themeOverride = event.theme
-                canvasRgb = event.canvasRgb
+                if (!bridge.shell.owns("appearance")) {
+                    themeOverride = event.theme
+                    canvasRgb = event.canvasRgb
+                }
                 if (!bridge.shell.owns("chatHeader")) headerCommands = event.commands
                 if (!bridge.shell.owns("sidebar")) {
                     menuPlacement = event.menu
@@ -610,6 +614,10 @@ class MainActivity : ComponentActivity() {
             }
             is ConsoleBridgeEvent.RefreshDone -> Unit
             is ConsoleBridgeEvent.ShellConnected -> {
+                if ("appearance" in event.domains) {
+                    themeOverride = ""
+                    canvasRgb = null
+                }
                 if ("cloudHistory" in event.domains) cloudHistory = emptyList()
                 if ("sidebar" in event.domains) {
                     catalog = null
@@ -622,6 +630,11 @@ class MainActivity : ComponentActivity() {
                 if ("chatHeader" in event.domains) headerCommands = emptyList()
             }
             is ConsoleBridgeEvent.ShellState -> when (event.domain) {
+                "appearance" -> {
+                    val appearance = MobileShellViews.appearance(event.data)
+                    themeOverride = appearance?.mode.orEmpty()
+                    canvasRgb = appearance?.canvas
+                }
                 "page" -> showShellPage(MobileShellPage.decode(event.data))
                 "account" -> {
                     val previous = drawerAccount

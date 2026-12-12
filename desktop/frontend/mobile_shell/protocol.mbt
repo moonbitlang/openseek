@@ -13,6 +13,9 @@ pub(all) enum Domain {
   SettingsMCP
   ChatHeader
   Transcript
+  Appearance
+  Composer
+  HostedSurfaces
 }
 
 ///|
@@ -30,6 +33,9 @@ fn Domain::name(self : Domain) -> String {
     SettingsMCP => "settingsMCP"
     ChatHeader => "chatHeader"
     Transcript => "transcript"
+    Appearance => "appearance"
+    Composer => "composer"
+    HostedSurfaces => "hostedSurfaces"
   }
 }
 
@@ -47,6 +53,9 @@ let domains : Array[Domain] = [
   SettingsMCP,
   ChatHeader,
   Transcript,
+  Appearance,
+  Composer,
+  HostedSurfaces,
 ]
 
 ///|
