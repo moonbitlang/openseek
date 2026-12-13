@@ -169,10 +169,7 @@ fn subagent_count(
 /// without path separators or NUL. Broader than a job artifact name: a
 /// session may be named with spaces or any Unicode.
 fn valid_session_id(id : String) -> Bool {
-  !(id is ("" | "." | "..")) &&
-  !id.contains("/") &&
-  !id.contains("\\") &&
-  !id.contains("\u{0}")
+  !(id is ("" | "." | "..")) && !id.contains_any(chars="/\\\u{0}")
 }
 
 ///|
