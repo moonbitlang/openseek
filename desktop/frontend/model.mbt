@@ -2179,6 +2179,13 @@ priv enum Msg {
   // away — the directory and the sessions inside it stay, so re-adding
   // restores them.
   RemoveProject(@interop.ChannelId, @common.Uri)
+  // Drag-reorder a project relative to a sibling on the same device.
+  ReorderProject(
+    @interop.ChannelId,
+    @common.Uri,
+    @common.Uri,
+    @project.DropPlacement,
+  )
   // Open settings without replacing the current conversation or page.
   OpenWorkspaceSettings(@interop.ChannelId, @common.Uri)
   CloseWorkspaceSettings
@@ -2570,6 +2577,11 @@ priv enum DeviceMsg {
   // list means the reply could not be read as resources.
   ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
   ProjectFailed(String)
+  ProjectReorderFailed(
+    message~ : String,
+    connection_generation~ : Int32,
+    request_generation~ : Int32,
+  )
   // One workspace's desktop-owned settings — the reply to
   // `workspace.settings_get`, fenced per workspace like `WorktreesLoaded`.
   // A failed read dispatches nothing and keeps the Local default everywhere.

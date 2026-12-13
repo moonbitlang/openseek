@@ -345,6 +345,24 @@ pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
 ) -> @rabbita.Val[RenderedSection] {
+  let drag = ProjectDragController::new()
+  let drag_sub_id = fresh_project_drag_id()
+  let _ = @rabbita.create_state((), update=(m, _ : Unit, _) => (m, @cmd.none), subscriptions=(
+    _,
+    _,
+  ) => {
+    @sub.custom_sub(
+      drag_sub_id,
+      @sub.Scope::Local,
+      ProjectDragSub,
+      @sub.SubLoader((_, _) => {
+        Some({
+          unload: _ => drag.cancel(suppress_click=false),
+          update_tagger: _ => (),
+        })
+      }),
+    )
+  })
   let entry_inputs = input.map3(locale, search, (input, locale, search) => {
     @vector.from_array(input.entries.map(entry => (locale, entry, search)))
   })
@@ -378,6 +396,7 @@ pub fn component(
   input.map3(entry_rows, locale, (input, entry_rows, locale) => {
     // The shipped iPhone shell uses the legacy class and `section:<id>:` prefix.
     let key = "section:\{input.id}:group"
+    let content_id = key + ":content"
     let tools : Array[@html.Html] = []
     if input.action is Some(action) {
       tools.push(
@@ -396,8 +415,15 @@ pub fn component(
       row: (
         key,
         @html.div(
-          id=key + ":content",
+          id=content_id,
           class="sidebar-group-content sidebar-section-entries",
+          attrs=@html.Attrs::build().on_mousedown(event => {
+            drag.handle_mousedown(
+              event,
+              container_id=content_id,
+              on_reorder=actions.project.reorder,
+            )
+          }),
           Map::from_iter(entry_rows.iter()),
         ),
       ),

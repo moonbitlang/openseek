@@ -499,6 +499,17 @@ pub fn endpoints(
         error => raise error
       }
     }),
+    Endpoint(@commands.workspace_reorder, payload => {
+      let chat_root = Some(@host.chat_workspace_root())
+      @engine.reorder_workspaces(state.manager, payload.paths, workspaces => {
+        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+      }) catch {
+        @engine.EngineError(message) => WorkspaceError(message)
+        @workspaces.WorkspaceError(message) => WorkspaceError(message)
+        @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
+        error => raise error
+      }
+    }),
     Endpoint(@commands.workspace_settings_get, payload => {
       state.manager.workspaces().settings(payload.workspace)
     }),

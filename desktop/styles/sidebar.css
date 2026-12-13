@@ -435,6 +435,40 @@
   transition: row-gap var(--disclosure-duration) ease;
 }
 
+.sidebar-project {
+  position: relative;
+}
+
+.sidebar-project[data-project-dragging="true"] {
+  opacity: 0.45;
+}
+
+.sidebar-project[data-drop-position="before"]::before,
+.sidebar-project[data-drop-position="after"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-3);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.sidebar-project[data-drop-position="before"]::before {
+  top: -1px;
+}
+
+.sidebar-project[data-drop-position="after"]::after {
+  bottom: -1px;
+}
+
+html[data-project-reordering],
+html[data-project-reordering] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 .sidebar-disclosure.is-collapsed {
   row-gap: 0;
 }
@@ -1289,4 +1323,12 @@
 
 .workspace-row:is(:focus-within, :has(.workspace-menu-button[aria-expanded="true"])) .row-archive {
   visibility: visible;
+}
+
+html[data-project-reordering] .workspace-row:hover .workspace-host {
+  visibility: visible;
+}
+
+html[data-project-reordering] .workspace-row:hover .row-archive {
+  visibility: hidden;
 }

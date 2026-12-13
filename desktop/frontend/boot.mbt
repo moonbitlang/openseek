@@ -458,6 +458,25 @@ fn SidebarDispatcher::project_detach(
 }
 
 ///|
+fn SidebarDispatcher::project_reorder(
+  self : SidebarDispatcher,
+  dragged : @project.Id,
+  target : @project.Id,
+  placement : @project.DropPlacement,
+) -> @cmd.Cmd {
+  guard dragged.channel() == target.channel() else { return @cmd.none }
+  guard @interop.ChannelId::from_uri_authority(dragged.channel())
+    is Some(channel) else {
+    return self.unroutable("reorder", "channel \{dragged.channel()}")
+  }
+  guard @resource.of_path(channel, dragged.root()) is Some(dragged_uri) &&
+    @resource.of_path(channel, target.root()) is Some(target_uri) else {
+    return @cmd.none
+  }
+  self.emit(ReorderProject(channel, dragged_uri, target_uri, placement))
+}
+
+///|
 fn SidebarDispatcher::section_action(
   self : SidebarDispatcher,
   intent : @section.Intent,
@@ -498,6 +517,9 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
         Some(Remote(host)) => self.emit(Ssh(Details(host)))
         _ => @cmd.none
       }
+    },
+    reorder: (dragged, target, placement) => {
+      self.project_reorder(dragged, target, placement)
     },
     conversation,
   }

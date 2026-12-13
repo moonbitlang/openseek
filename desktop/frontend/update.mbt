@@ -3233,6 +3233,39 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
+    ReorderProject(channel, dragged, target, placement) => {
+      guard @resource.belongs_to(dragged, channel) &&
+        @resource.belongs_to(target, channel) else {
+        return (@cmd.none, model)
+      }
+      guard model.device_state(channel) is Some(dev) && dev.bridge is Connected else {
+        return (@cmd.none, model)
+      }
+      guard reorder_workspace_uris(
+          dev.workspace_uris(),
+          dragged,
+          target,
+          placement,
+        )
+        is Some(reordered) else {
+        return (@cmd.none, model)
+      }
+      let request_generation = dev.projects_request_generation + 1
+      let next = model.replace_device({
+        ..dev.with_workspaces(reordered),
+        projects_request_generation: request_generation,
+      })
+      (
+        reorder_projects(
+          dispatch,
+          channel,
+          reordered.map(uri => uri.path),
+          connection_generation=dev.connection_generation,
+          request_generation~,
+        ),
+        next,
+      )
+    }
     OpenWorkspaceSettings(channel, workspace) =>
       (
         @cmd.none,
@@ -5528,6 +5561,27 @@ fn update_device_msg(
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
+      let filtered = paths.filter(path => {
+        !is_chat_workspace(channel, chat_root, path)
+      })
+      if dev.project_catalog is Some(Ok(_)) &&
+        dev.chat_root == chat_root &&
+        model.pending_project_adoption is None &&
+        same_workspace_set(dev.workspace_uris(), filtered) {
+        let next = model.replace_device({
+          ..dev.with_workspaces(filtered),
+          chat_root,
+          projects_request_generation: dev.projects_request_generation + 1,
+        })
+        let cmd = if model.is_desktop &&
+          channel is Remote(id) &&
+          model.ssh_ui.hosts.any(host => host.id == id) {
+          save_ssh_projects(dispatch, id, filtered)
+        } else {
+          @cmd.none
+        }
+        return (cmd, next)
+      }
       let next = model.replace_device({
         ..dev,
         chat_root,
@@ -5594,6 +5648,34 @@ fn update_device_msg(
         model
       }
       model.notify_notice(dispatch, WorkspaceFailure(message.to_string()))
+    }
+    ProjectReorderFailed(message~, connection_generation~, request_generation~) => {
+      let (notice_cmd, notified) = model.notify_notice(
+        dispatch,
+        WorkspaceFailure(message),
+      )
+      guard connection_generation == dev.connection_generation &&
+        request_generation == dev.projects_request_generation &&
+        dev.bridge is Connected else {
+        return (notice_cmd, notified)
+      }
+      let next_generation = dev.projects_request_generation + 1
+      let reconciled = notified.replace_device({
+        ..dev,
+        projects_request_generation: next_generation,
+      })
+      (
+        @cmd.batch([
+          notice_cmd,
+          fetch_projects(
+            dispatch,
+            channel,
+            dev.connection_generation,
+            next_generation,
+          ),
+        ]),
+        reconciled,
+      )
     }
     WorkspaceSettingsLoaded(
       workspace~,

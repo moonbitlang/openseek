@@ -250,3 +250,56 @@ async test "attaching a path that cannot be inspected says so" {
   )
   assert_eq(workspaces.registered(), [])
 }
+
+///|
+/// Reordering persists across reads, preserves `initialized`, resolves symlinks,
+/// ignores detached/unknown entries, deduplicates duplicates, and keeps
+/// concurrently attached workspaces at the end in their existing relative order.
+#cfg(not(platform="windows"))
+async test "reordering workspaces persists order without adding or dropping entries" {
+  let dir = @fs.tmpdir(prefix="openseek-workspace-reorder-")
+  defer @fs.remove(dir, recursive=true)
+  let root : @pathx.Path = Path(dir)
+  let workspaces = @workspaces.Registry(
+    home=root.join("home"),
+    documents_dir=root.join("home/Documents"),
+  )
+  let a = root.join("alpha")
+  let b = root.join("beta")
+  let c = root.join("gamma")
+  let unknown = root.join("unknown")
+  let link_b = root.join("beta-link")
+  @fsx.ensure_dir(a)
+  @fsx.ensure_dir(b)
+  @fsx.ensure_dir(c)
+  @fsx.ensure_dir(unknown)
+  @fs.symlink(link_b.to_string(), target=b.to_string())
+  ignore(workspaces.initialize())
+  let attached_a = workspaces.add(a.to_string(), _ => ())
+  let attached_b = workspaces.add(b.to_string(), _ => ())
+  let attached_c = workspaces.add(c.to_string(), _ => ())
+  let default_ws = attached_a[0]
+  let ws_a = attached_a[1]
+  let ws_b = attached_b[2]
+  let ws_c = attached_c[3]
+  // Stale client omits `ws_c`, mentions `unknown`, duplicates `ws_b` via a symlink,
+  // and puts `ws_b` before `ws_a`.
+  let committed : Array[Array[@pathx.Absolute]] = []
+  let reordered = workspaces.reorder(
+    [link_b.to_string(), unknown.to_string(), ws_a.0, ws_b.0],
+    paths => committed.push(paths),
+  )
+  let expected = [ws_b, ws_a, default_ws, ws_c]
+  assert_eq(reordered, expected)
+  assert_eq(committed, [expected])
+  assert_eq(workspaces.registered(), expected)
+  // `initialized` stays true so another launch does not re-attach the default.
+  assert_true(workspaces.initialize() is None)
+  // Control characters in requested paths are rejected without mutating disk.
+  assert_true(
+    registry_refusal(() => {
+      ignore(workspaces.reorder(["\{ws_a.0}\u{0000}"], _ => ()))
+    }).contains("control characters"),
+  )
+  assert_eq(workspaces.registered(), expected)
+}

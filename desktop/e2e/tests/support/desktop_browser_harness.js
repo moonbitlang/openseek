@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 26;
+    this.hostProtocol = 27;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -833,6 +833,28 @@ export class DesktopBrowserHarness {
         if (path && !this.workspaces.includes(path)) {
           this.workspaces.push(path);
         }
+        return { workspaces: [...this.workspaces] };
+      }
+      case 'workspace.reorder': {
+        const requested = Array.isArray(request.params?.paths)
+          ? request.params.paths
+          : [];
+        const reordered = [];
+        for (const path of requested) {
+          if (this.workspaces.includes(path) && !reordered.includes(path)) {
+            reordered.push(path);
+          }
+        }
+        for (const path of this.workspaces) {
+          if (!reordered.includes(path)) {
+            reordered.push(path);
+          }
+        }
+        this.workspaces = reordered;
+        this.notify('workspace.changed', {
+          workspaces: [...this.workspaces],
+          chat_root: this.chatRoot,
+        });
         return { workspaces: [...this.workspaces] };
       }
       case 'jobs.list': {
