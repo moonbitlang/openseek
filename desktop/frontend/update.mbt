@@ -1766,10 +1766,11 @@ fn update_msg(
         save_conversation_pin(key, pinned),
         {
           ..model,
-          pinned_conversations: pinned_conversations_with(
+          pinned_conversations: string_list_with(
             model.pinned_conversations,
             key,
-            pinned,
+            present=pinned,
+            limit=PinnedConversationsLimit,
           ),
         },
       )

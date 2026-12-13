@@ -4361,22 +4361,6 @@ fn approvals_with(
 }
 
 ///|
-/// Merge one conversation's pin state into the persisted list, newest pin first.
-fn pinned_conversations_with(
-  keys : Array[String],
-  key : String,
-  pinned : Bool,
-) -> Array[String] {
-  let merged : Array[String] = if pinned { [key] } else { [] }
-  for existing in keys {
-    if existing != key && merged.length() < PinnedConversationsLimit {
-      merged.push(existing)
-    }
-  }
-  merged
-}
-
-///|
 /// The conversation on screen, when there is one. `None` is the state the app
 /// starts in and returns to whenever no project can hold a chat: the registry
 /// has not arrived yet, or every project was detached. A conversation is

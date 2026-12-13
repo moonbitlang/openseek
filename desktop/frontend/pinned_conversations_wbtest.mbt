@@ -149,21 +149,36 @@ test "pinned Cloud conversations float to the top of Chats" {
 ///|
 test "pinned conversation storage parser deduplicates, ignores invalid items, and enforces cap" {
   assert_eq(
-    parse_pinned_conversations("[\"a\", \"\", 42, \"b\", \"a\", null]"),
+    parse_string_list(
+      "[\"a\", \"\", 42, \"b\", \"a\", null]",
+      limit=PinnedConversationsLimit,
+    ),
     ["a", "b"],
   )
-  assert_true(parse_pinned_conversations("not json").is_empty())
-  assert_true(parse_pinned_conversations("{}").is_empty())
+  assert_true(
+    parse_string_list("not json", limit=PinnedConversationsLimit).is_empty(),
+  )
+  assert_true(
+    parse_string_list("{}", limit=PinnedConversationsLimit).is_empty(),
+  )
   let keys : Array[String] = [
     for index in 0..<(PinnedConversationsLimit + 5) => "conversation:k\{index}"
   ]
   let folded = keys.fold(init=[], (acc, key) => {
-    pinned_conversations_with(acc, key, true)
+    string_list_with(acc, key, present=true, limit=PinnedConversationsLimit)
   })
   assert_eq(folded.length(), PinnedConversationsLimit)
   assert_eq(folded[0], "conversation:k\{PinnedConversationsLimit + 4}")
-  assert_eq(parse_pinned_conversations(Json(folded).stringify()), folded)
-  let removed = pinned_conversations_with(folded, folded[0], false)
+  assert_eq(
+    parse_string_list(Json(folded).stringify(), limit=PinnedConversationsLimit),
+    folded,
+  )
+  let removed = string_list_with(
+    folded,
+    folded[0],
+    present=false,
+    limit=PinnedConversationsLimit,
+  )
   assert_eq(removed.length(), PinnedConversationsLimit - 1)
   assert_false(removed.contains(folded[0]))
 }
