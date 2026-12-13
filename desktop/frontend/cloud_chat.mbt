@@ -675,10 +675,16 @@ fn Model::cloud_chat_rows(
   self : Model,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
+  let pinned_keys = Set::from_array(self.pinned_conversations)
   self.cloud
   .sidebar_sessions()
   .filter(item => !item.archived)
   .map(item => {
+    let row_id = @conversation.Id(
+      source=@conversation.CloudLive,
+      channel=account,
+      conversation=item.id,
+    )
     cloud_chat_row(
       item,
       account,
@@ -690,6 +696,7 @@ fn Model::cloud_chat_rows(
       self.cloud.deletions.contains(item.id) ||
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
+      pinned=pinned_keys.contains(row_id.key()),
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -725,6 +732,7 @@ fn cloud_chat_row(
   conversation : @cloud.Conversation?,
   pending : Bool,
   rename : ConversationRename?,
+  pinned~ : Bool = false,
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
@@ -747,6 +755,7 @@ fn cloud_chat_row(
       label: cloud_chat_title(item, locale),
       nested: false,
       active,
+      pinned: !archived && pinned,
       loading: active && conversation is Some({ loading: true, .. }),
       load_failed: conversation.map_or(false, conversation => {
         conversation.history_required && conversation.notice is Some(_)

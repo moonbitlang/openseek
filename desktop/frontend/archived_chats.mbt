@@ -174,6 +174,7 @@ fn archived_groups(
         label: session_item_label(item),
         nested: false,
         active: false,
+        pinned: false,
         loading: false,
         load_failed: false,
         running: false,

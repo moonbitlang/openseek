@@ -3,6 +3,7 @@ fn live_row(
   source : @conversation.ConversationSource,
   trailing : Array[@conversation.TrailingAction],
   running~ : Bool = false,
+  pinned~ : Bool = false,
 ) -> @conversation.Input {
   {
     id: @conversation.Id(source~, channel="local", conversation="chat-1"),
@@ -10,6 +11,7 @@ fn live_row(
     label: "Chat one",
     nested: false,
     active: false,
+    pinned,
     loading: false,
     load_failed: false,
     running,
@@ -26,6 +28,7 @@ fn live_row(
 fn menu_actions(input : @conversation.Input) -> Array[(String, Bool, Bool)] {
   let actions : @conversation.Actions = {
     open: _ => @cmd.none,
+    pin: (_, _) => @cmd.none,
     archive: _ => @cmd.none,
     restore: _ => @cmd.none,
     delete: _ => @cmd.none,
@@ -48,12 +51,20 @@ test "a live row lists Delete only where its source offers one" {
     Delete(title="Delete permanently"),
   ])
   assert_eq(menu_actions(deletable), [
+    ("Pin", true, false),
+    ("Rename…", true, false),
+    ("Archive", true, false),
+    ("Delete…", true, true),
+  ])
+  assert_eq(menu_actions({ ..deletable, pinned: true, }), [
+    ("Unpin", true, false),
     ("Rename…", true, false),
     ("Archive", true, false),
     ("Delete…", true, true),
   ])
   let archive_only = live_row(OpenSeekLive, [Archive(title="Archive")])
   assert_eq(menu_actions(archive_only), [
+    ("Pin", true, false),
     ("Rename…", true, false),
     ("Archive", true, false),
   ])

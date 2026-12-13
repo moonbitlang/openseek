@@ -246,6 +246,17 @@ const FoldedProjectsStorageKey : String = "openseek.folded_projects"
 const FoldedProjectsLimit : Int32 = 256
 
 ///|
+/// Sidebar conversations pinned to the top of their list, newest pin first.
+/// Stored as `@conversation.Id::key()` strings so local, remote SSH, and Cloud
+/// conversations stay cleanly separated in one page-local preference.
+const PinnedConversationsStorageKey : String = "openseek.pinned_conversations"
+
+///|
+/// Cap persisted pinned conversation keys so one localStorage value stays
+/// bounded over time, matching `ConversationApprovalsLimit`.
+const PinnedConversationsLimit : Int32 = 200
+
+///|
 /// The app's appearance choice. System preference is tracked separately on
 /// the model so this enum always describes exactly what Settings displays.
 #derive(Eq)
@@ -1478,6 +1489,8 @@ priv struct Model {
   default_agent : AgentChoice
   // Absent conversations use auto-review.
   conversation_approval_modes : Array[(String, @protocol.OpenSeekApproval)]
+  // `@conversation.Id::key()` strings pinned to the top of their sidebar list.
+  pinned_conversations : Array[String]
   // The DeepSeek (and non-GLM custom-model) reasoning choice new chats start
   // from, and the fallback for a stored session that recorded none. GLM
   // keeps a separate preference below because its forced-thinking low mode
@@ -2048,6 +2061,9 @@ priv enum Msg {
   // startup.
   SidebarModeSelected(@sidebar.Mode)
   SidebarModeLoaded(@sidebar.Mode)
+  // Sidebar conversation pins restored at startup or toggled from a row menu.
+  PinnedConversationsLoaded(Array[String])
+  ConversationPinToggled(String, Bool)
   // A Settings selection fixes the page to Light or Dark and persists it.
   ThemeChanged(String)
   LanguageLoaded(@i18n.Preference?, Array[String])
@@ -2986,6 +3002,7 @@ fn initial_model(
     default_prompt: @prompt.Model::new(),
     default_agent: OpenSeekAgent,
     conversation_approval_modes: [],
+    pinned_conversations: [],
     openseek_reasoning: ThinkingHigh,
     glm_reasoning: ThinkingOff,
     openai_oauth_reasoning: None,

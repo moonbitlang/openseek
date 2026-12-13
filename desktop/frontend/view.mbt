@@ -101,6 +101,7 @@ fn session_component_input(
   label : String,
   archivable~ : Bool = false,
   nested~ : Bool = false,
+  pinned_keys? : Set[String],
   worktree? : String,
   root? : String,
 ) -> @conversation.Input {
@@ -139,20 +140,27 @@ fn session_component_input(
   } else {
     session_id
   }
+  let id = @conversation.Id(
+    source=@conversation.OpenSeekLive,
+    channel=channel.uri_authority(),
+    conversation=session_id,
+    root?,
+  )
+  let is_pinned = archivable &&
+    (match pinned_keys {
+      Some(keys) => keys.contains(id.key())
+      None => model.pinned_conversations.contains(id.key())
+    })
   model.decorate_conversation_input({
     // The store placement rides in `root`: session ids may repeat across
     // project stores, and without it two same-id rows would collide on one
     // key in the sidebar's keyed container.
-    id: @conversation.Id(
-      source=@conversation.OpenSeekLive,
-      channel=channel.uri_authority(),
-      conversation=session_id,
-      root?,
-    ),
+    id,
     title,
     label,
     nested,
     active,
+    pinned: is_pinned,
     loading: false,
     load_failed: false,
     running,
@@ -199,6 +207,7 @@ fn Model::push_group_component_inputs(
   workspace : @common.Uri,
   listed~ : (String) -> Bool,
   archived~ : (String) -> Bool,
+  pinned_keys? : Set[String],
 ) -> Unit {
   let composing = self.composing_new_chat()
   // Every row in this group shares the group's store placement; it becomes
@@ -285,6 +294,7 @@ fn Model::push_group_component_inputs(
           session_item_label(item),
           archivable=!local_worktrees.contains(item.id),
           nested=true,
+          pinned_keys?,
           worktree?=match local_worktrees.get(item.id) {
             Some(worktree) => worktree
             None => worktree_name_for(dev, workspace, item.id)
@@ -336,6 +346,35 @@ fn[T] ordered_by_recency(rows : Array[(RowStamp, T)]) -> Array[T] {
 }
 
 ///|
+/// Keep pinned conversations ahead of unpinned rows while preserving recency
+/// and assembly order within each group.
+fn ordered_conversations(
+  rows : Array[(RowStamp, @conversation.Input)],
+) -> Array[@conversation.Input] {
+  let keyed = rows.mapi((index, row) => (index, row.0, row.1))
+  keyed.sort_by((a, b) => {
+    let (a_index, a_stamp, a_row) = a
+    let (b_index, b_stamp, b_row) = b
+    if a_row.pinned != b_row.pinned {
+      if a_row.pinned {
+        -1
+      } else {
+        1
+      }
+    } else if a_stamp.rank() != b_stamp.rank() {
+      a_stamp.rank().compare(b_stamp.rank())
+    } else if a_stamp is ActiveAt(a_ms) &&
+      b_stamp is ActiveAt(b_ms) &&
+      a_ms != b_ms {
+      b_ms.compare(a_ms)
+    } else {
+      a_index.compare(b_index)
+    }
+  })
+  keyed.map(row => row.2)
+}
+
+///|
 priv struct WorkSidebarProject {
   workspace : @common.Uri
   row : @project.Input
@@ -346,7 +385,7 @@ priv struct WorkSidebarProject {
 fn WorkSidebarProject::project_input(
   self : WorkSidebarProject,
 ) -> @project.Input {
-  { ..self.row, conversations: ordered_by_recency(self.conversations), }
+  { ..self.row, conversations: ordered_conversations(self.conversations), }
 }
 
 ///|
@@ -385,6 +424,7 @@ fn Model::work_sidebar_projects(
   // archive reply and the list refetch that follows it.
   let archived_ids = Set::from_iter(dev.archived.iter().map(item => item.id))
   let archived = (id : String) => archived_ids.contains(id)
+  let pinned_keys = Set::from_array(self.pinned_conversations)
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let mut visible_projects = 0
   for ws in dev.workspaces {
@@ -399,7 +439,14 @@ fn Model::work_sidebar_projects(
       continue
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
-    self.push_group_component_inputs(stamped, dev, ws.uri, listed~, archived~)
+    self.push_group_component_inputs(
+      stamped,
+      dev,
+      ws.uri,
+      listed~,
+      archived~,
+      pinned_keys~,
+    )
     let activation = if dev.active_project == Some(ws.uri) &&
       chat_activation is Some(_) {
       chat_activation
@@ -501,6 +548,7 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
       previous.conversation_load_failure,
     ) &&
     physical_equal(self.conversation_rename, previous.conversation_rename) &&
+    physical_equal(self.pinned_conversations, previous.pinned_conversations) &&
     physical_equal(self.changes, previous.changes) else {
     return false
   }
@@ -565,7 +613,7 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
       id: "openseek.recent-conversations",
       label: @settings.text(self.locale, RecentConversations),
       action: None,
-      conversations: ordered_by_recency(recent),
+      conversations: ordered_conversations(recent),
     }),
   ]
 }
@@ -3044,7 +3092,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   } else if self.cloud_list_placeholder() is Some(row) {
     entries.push(@section.Placeholder(row))
   }
-  for row in ordered_by_recency(self.cloud_chat_rows()) {
+  for row in ordered_conversations(self.cloud_chat_rows()) {
     entries.push(@section.Conversation(row))
   }
   // Archived Cloud chats live on Settings' archived page.

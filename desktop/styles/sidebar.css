@@ -368,6 +368,18 @@
   color: var(--color-danger);
 }
 
+/* Subtle pin indicator inside `.row-status` so it stays in flow at rest
+   without overlapping titles and cleanly yields to `.row-actions` on hover. */
+.row-pin-icon {
+  --icon-size: var(--icon-md);
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-text-muted);
+}
+
 /* Compact PR status indicator placed inside `.row-status` so it stays in flow
    at rest without overlapping titles and cleanly yields to the hover-overlaid
    `.row-actions` menu. */
