@@ -23,6 +23,7 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
   model.export_dialog.is_open() ||
   model.file_share_dialog.is_open() ||
   model.session_import_dialog.is_open() ||
+  model.keyboard_shortcuts_open ||
   model.workspace_settings_dialog is Some(_) ||
   model.archive_confirm is Some(_) ||
   model.delete_confirm is Open(_) ||
@@ -145,6 +146,11 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       "settings-dialog",
       previous.web_settings_dialog_open(),
       model.web_settings_dialog_open(),
+    ),
+    (
+      @keyboard_shortcuts.DialogId,
+      previous.keyboard_shortcuts_open,
+      model.keyboard_shortcuts_open,
     ),
     (
       "skills-dialog",
@@ -353,6 +359,8 @@ fn reconcile_transient_overlays(
   // Detaching a workspace or losing its device also dismisses it.
   let model = {
     ..model,
+    keyboard_shortcuts_open: model.keyboard_shortcuts_open &&
+    !(model.is_desktop && model.bridge_state() is BridgeLost(_)),
     workspace_settings_dialog: model.workspace_settings_dialog.filter(dialog => {
       !(model.is_desktop && model.bridge_state() is BridgeLost(_)) &&
       model

@@ -2527,6 +2527,22 @@ fn update_msg(
     }
     CloseSettings =>
       (@cmd.none, { ..model, settings_open: false, settings_overview: false, })
+    OpenKeyboardShortcuts =>
+      if model.can_open_keyboard_shortcuts() {
+        (@cmd.none, { ..model, keyboard_shortcuts_open: true, })
+      } else {
+        (@cmd.none, model)
+      }
+    CloseKeyboardShortcuts =>
+      (@cmd.none, { ..model, keyboard_shortcuts_open: false, })
+    ToggleKeyboardShortcuts =>
+      if model.keyboard_shortcuts_open {
+        (@cmd.none, { ..model, keyboard_shortcuts_open: false, })
+      } else if model.can_open_keyboard_shortcuts() {
+        (@cmd.none, { ..model, keyboard_shortcuts_open: true, })
+      } else {
+        (@cmd.none, model)
+      }
     ArchivedChatsQueryChanged(query) =>
       (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)

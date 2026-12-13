@@ -44,6 +44,19 @@ fn app_shortcut_sub_loader(
           (message is QuickOpenOpen(@quick_open.Symbols) && !symbols) {
           return
         }
+        // Keep Cmd/Ctrl+/ available for toggling line comments inside Monaco,
+        // and Ctrl+/ available for readline undo inside xterm on non-Apple
+        // platforms; Cmd/Ctrl+? still opens the shortcuts cheat sheet anywhere.
+        if message is ToggleKeyboardShortcuts &&
+          keyboard.key() == "/" &&
+          @dom.document()
+          .get_active_element()
+          .map_or(false, element => {
+            element.closest(".monaco-editor") is Some(_) ||
+            (!is_apple && element.closest(".terminal-panel") is Some(_))
+          }) {
+          return
+        }
         // In a real browser these chords overlap print/new-tab, new-window,
         // bookmark, and page zoom commands. The app deliberately replaces them in both
         // shells; capture also reaches past Monaco/xterm before either can
@@ -92,7 +105,7 @@ fn app_shortcut_sub_loader(
 /// browser console. Apple platforms use Cmd; other platforms use Ctrl. P/T
 /// open Quick Open, N starts a chat, O adds a project, B toggles the left
 /// sidebar, Shift+B toggles the right panel, and Shift+F opens Search.
-/// Period opens Settings.
+/// Period opens Settings and Slash/Question toggles Keyboard Shortcuts.
 /// Plus/equal and minus adjust the app font size, including held-key repeats.
 /// Quick Open chords the palette cannot answer keep their browser meaning.
 fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
@@ -242,6 +255,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     "+" | "=" => return Some(FontSizeAdjusted(1))
     "-" if !keyboard.shift_key() => return Some(FontSizeAdjusted(-1))
     "." if !keyboard.repeat() => return Some(OpenSetup)
+    "/" | "?" if !keyboard.repeat() => return Some(ToggleKeyboardShortcuts)
     _ => ()
   }
   guard !keyboard.repeat() else { return None }
@@ -675,7 +689,13 @@ fn main {
       // `with_init(dispatch(Init))` did before the 0.13 migration.
       init=emit => {
         (
-          initial_model(desktop~, local_console~, android~, native_sidebar~),
+          initial_model(
+            desktop~,
+            local_console~,
+            android~,
+            native_sidebar~,
+            is_apple=app_shortcut_platform_is_apple(),
+          ),
           emit(Init),
         )
       },

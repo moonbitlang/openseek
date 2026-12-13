@@ -1511,6 +1511,9 @@ priv struct Model {
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
   workspace_settings_dialog : WorkspaceSettingsDialog?
+  // Whether this page runs on an Apple platform (macOS/iOS) so keyboard
+  // shortcut labels match the global shortcut listener's Cmd vs Ctrl mapping.
+  is_apple : Bool
   // Whether this page is the desktop window (the proton webview) rather than
   // a browser reached through a relay. Probed once at startup. Gates the
   // self-update flow: applying an update swaps the
@@ -1663,6 +1666,7 @@ priv struct Model {
   archived_chats_query : String
   skills_dialog_open : Bool
   schedules_dialog_open : Bool
+  keyboard_shortcuts_open : Bool
   artifact_followup : ArtifactFollowup?
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
@@ -2017,6 +2021,9 @@ priv enum Msg {
   InvokeSettingsDevice(NativeSettingsDevices, SettingsDeviceAction)
   InvokeSettingsMCP(NativeSettingsMCP, @connectors.Msg)
   CloseSettings
+  OpenKeyboardShortcuts
+  CloseKeyboardShortcuts
+  ToggleKeyboardShortcuts
   ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings
   Navigation(NavigationMsg)
@@ -2889,6 +2896,7 @@ fn initial_model(
   local_console~ : Bool = false,
   android~ : Bool = false,
   native_sidebar~ : Bool = false,
+  is_apple~ : Bool = false,
   domestic_site~ : Bool = @cloud_client.domestic_site,
 ) -> Model {
   // Read once here (main runs before the first render); afterwards the
@@ -2975,6 +2983,7 @@ fn initial_model(
     setup_api_key_generation: 0,
     openai_oauth_callback_input: "",
     custom_model: None,
+    is_apple,
     is_desktop: desktop,
     domestic_site,
     is_android_app: android,
@@ -3050,6 +3059,7 @@ fn initial_model(
     archived_chats_query: "",
     skills_dialog_open: false,
     schedules_dialog_open: false,
+    keyboard_shortcuts_open: false,
     artifact_followup: None,
     navigation: AppNavigation::empty(),
     navigation_initial: if desktop {
@@ -3104,6 +3114,21 @@ fn Model::sidebar_open(self : Model) -> Bool {
   } else {
     self.sidebar.desktop_open
   }
+}
+
+///|
+/// Whether the shortcuts cheat sheet may open over the current surface.
+/// Settings stays eligible because the dialog opens above it and returns
+/// cleanly on close; blocking confirmation/picker/connection-lost surfaces
+/// keep exclusive ownership of keyboard input.
+fn Model::can_open_keyboard_shortcuts(self : Model) -> Bool {
+  !(self.is_desktop && self.bridge_state() is BridgeLost(_)) &&
+  self.project_picker is None &&
+  self.workspace_settings_dialog is None &&
+  self.archive_confirm is None &&
+  !(self.delete_confirm is Open(_)) &&
+  !self.api_setup.is_open() &&
+  !self.self_update.confirming_restart()
 }
 
 ///|
