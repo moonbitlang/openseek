@@ -237,7 +237,7 @@ pub fn brief_line(text : String, limit~ : Int32 = 72) -> String {
   for ch in text {
     match ch {
       '\n' | '\r' | '\t' => sanitized.write_char(' ')
-      '\u{00}'..<='\u{1F}' | '\u{7F}' => ()
+      ch if ch.is_ascii_control() => ()
       _ => sanitized.write_char(ch)
     }
   }
