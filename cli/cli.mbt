@@ -42,7 +42,7 @@ pub fn terminal_safe_line(text : String, limit~ : Int32 = 72) -> String {
         continue true, count + 1
       }
       continue true, count
-    } else if ch is ('\u{00}'..<='\u{1F}' | '\u{7F}'..<='\u{9F}') {
+    } else if ch.is_control() {
       continue last_was_space, count
     } else {
       out.write_char(ch)
