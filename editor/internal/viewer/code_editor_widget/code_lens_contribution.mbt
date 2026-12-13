@@ -225,8 +225,7 @@ fn CodeEditorWidget::begin_code_lens_refresh(
     }
     self.render_code_lens_items(
       items.filter(lens => {
-        code_lens_range_is_valid(model, lens.range) &&
-        !lens.title.trim().is_empty()
+        code_lens_range_is_valid(model, lens.range) && !lens.title.is_blank()
       }),
     )
   })

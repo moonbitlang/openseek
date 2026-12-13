@@ -217,7 +217,7 @@ pub fn MarkdownDocumentView::source_selection(
     return None
   }
   let rendered_text = markdown_selection_text(self.article)
-  let selected_text = if rendered_text.trim().is_empty() {
+  let selected_text = if rendered_text.is_blank() {
     // Images have no native selected text. Keep their mapped Markdown source
     // in the captured snapshot so every feedback host gets useful context.
     self.source[source_range.start:source_range.end_exclusive].to_owned()
