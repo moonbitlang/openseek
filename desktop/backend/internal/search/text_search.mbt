@@ -571,7 +571,7 @@ fn text_search_regex_escape(value : String) -> String {
   let escaped = "\\{}*+?|^$.[]()"
   let result = StringBuilder()
   for char in value {
-    if escaped.contains(char.to_string()) {
+    if escaped.contains_char(char) {
       result.write_char('\\')
     }
     result.write_char(char)
@@ -912,8 +912,7 @@ fn text_search_regex_error_message(detail : String) -> String {
   }
   guard diagnostic is Some(diagnostic) else { return "Regex parse error" }
   match [..diagnostic.split(":")] {
-    [.., reason] if !reason.trim().is_empty() =>
-      "Regex parse error: \{reason.trim()}"
+    [.., reason] if !reason.is_blank() => "Regex parse error: \{reason.trim()}"
     _ => "Regex parse error"
   }
 }
