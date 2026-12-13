@@ -433,7 +433,7 @@ fn github_review_mutation_args(
 
 ///|
 fn github_review_valid_id(id : String) -> Bool {
-  !id.is_empty() && id.all(c => c is ('0'..<='9')) && id.any(c => c != '0')
+  !id.is_empty() && id.all(c => c.is_ascii_digit()) && id.any(c => c != '0')
 }
 
 ///|
