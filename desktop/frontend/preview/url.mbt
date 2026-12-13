@@ -4,15 +4,6 @@
 // navigated by the native view, which does the real parsing.
 
 ///|
-fn ascii_lower(text : String) -> String {
-  let buf = StringBuilder()
-  for ch in text {
-    buf.write_char(ch.to_ascii_lowercase())
-  }
-  buf.to_string()
-}
-
-///|
 /// The authority part of an http(s) URL: everything between `scheme://` and
 /// the first `/`, `?`, or `#`. `None` for any other scheme.
 fn authority_of(url : String) -> String? {
@@ -38,11 +29,11 @@ pub fn host_of(url : String) -> String? {
         break
       }
     }
-    return Some(ascii_lower(buf.to_string()))
+    return Some(buf.to_string().to_lower())
   }
   match host_port.split(":").collect() {
-    [host, ..] => Some(ascii_lower(host.to_owned()))
-    [] => Some(ascii_lower(host_port))
+    [host, ..] => Some(host.to_lower().to_owned())
+    [] => Some(host_port.to_lower())
   }
 }
 
@@ -68,15 +59,10 @@ fn document_of(url : String) -> String {
 /// One decimal IPv4 octet's value, or `None` when the text is not one.
 fn octet_value(text : StringView) -> Int32? {
   guard all_digits(text) && text.length() <= 3 else { return None }
-  let value = for ch in text; value = 0 {
-    continue value * 10 + (ch.to_int() - '0'.to_int())
-  } nobreak {
-    value
-  }
-  if value <= 255 {
-    Some(value)
-  } else {
-    None
+  try @string.parse_int(text, radix=10) catch {
+    _ => None
+  } noraise {
+    value => if value <= 255 { Some(value) } else { None }
   }
 }
 
@@ -118,14 +104,10 @@ fn all_digits(text : StringView) -> Bool {
 /// The draft's first segment — everything before the path, query, or
 /// fragment — where a scheme or port would live.
 fn head_of(text : StringView) -> String {
-  let buf = StringBuilder()
-  for ch in text {
-    if ch == '/' || ch == '?' || ch == '#' {
-      break
-    }
-    buf.write_char(ch)
+  match text.find_by(ch => ch is ('/' | '?' | '#')) {
+    Some(end) => text.unsafe_view(start=0, end~).to_owned()
+    None => text.to_owned()
   }
-  buf.to_string()
 }
 
 ///|
