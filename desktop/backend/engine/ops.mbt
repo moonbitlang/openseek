@@ -905,6 +905,22 @@ pub async fn detach_workspace(
 }
 
 ///|
+pub async fn reorder_workspaces(
+  manager : EngineManager,
+  paths : Array[String],
+  on_committed : (Array[String]) -> Unit,
+) -> @protocol.WorkspacesReply {
+  let raw_paths : Array[String] = []
+  for path in paths {
+    raw_paths.push(@pathx.Absolute::parse_resource_path(path).0)
+  }
+  let updated = manager.workspaces.reorder(raw_paths, ordered => {
+    on_committed(ordered.map(path => path.resource_path()))
+  })
+  Workspaces(updated.map(path => path.resource_path()), chat_root=None)
+}
+
+///|
 #cfg(not(platform="windows"))
 fn has_finished_run(events : Array[EngineEvent], run_id : String) -> Bool {
   events.any(event => event is Finished(payload) && payload.run_id == run_id)

@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 26
+pub const HostProtocolRevision : Int32 = 27
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -2953,6 +2953,13 @@ pub(all) struct WorkspacePayload {
 pub fn WorkspacePayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkspacePayload
 pub impl @json.ToJson for WorkspacePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorkspaceReorderPayload {
+  paths : Array[String]
+}
+pub impl @json.FromJson for WorkspaceReorderPayload
+pub impl @json.ToJson for WorkspaceReorderPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspaceSettingsGetPayload {

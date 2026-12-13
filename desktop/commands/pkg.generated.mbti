@@ -331,6 +331,8 @@ pub let workspace_list : Command[@protocol.EmptyPayload, @protocol.WorkspacesRep
 
 pub let workspace_remove : Command[@protocol.WorkspacePayload, @protocol.WorkspacesReply]
 
+pub let workspace_reorder : Command[@protocol.WorkspaceReorderPayload, @protocol.WorkspacesReply]
+
 pub let workspace_settings_get : Command[@protocol.WorkspaceSettingsGetPayload, @protocol.WorkspaceSettingsPayload]
 
 pub let workspace_settings_set : Command[@protocol.WorkspaceSettingsSetPayload, @protocol.WorkspaceSettingsPayload]

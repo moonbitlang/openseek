@@ -355,6 +355,61 @@ pub async fn Registry::remove(
 }
 
 ///|
+fn reorder_paths(
+  current : Array[@pathx.Absolute],
+  requested : Array[@pathx.Absolute],
+) -> Array[@pathx.Absolute] {
+  let next : Array[@pathx.Absolute] = []
+  for path in requested {
+    if current.contains(path) && !next.contains(path) {
+      next.push(path)
+    }
+  }
+  for path in current {
+    if !next.contains(path) {
+      next.push(path)
+    }
+  }
+  next
+}
+
+///|
+/// Reorder already-registered workspaces without adding or removing entries.
+/// Unregistered entries in `order` are ignored, duplicates keep their first
+/// occurrence, and registered workspaces omitted from `order` stay at the tail
+/// in their existing relative order so a stale client never resurrects a
+/// detached directory or erases a concurrently attached one.
+pub async fn Registry::reorder(
+  self : Registry,
+  order : Array[String],
+  on_committed : (Array[@pathx.Absolute]) -> Unit raise,
+) -> Array[@pathx.Absolute] {
+  let requested : Array[@pathx.Absolute] = []
+  for path in order {
+    guard !path.any(ch => ch.is_control()) else {
+      raise WorkspaceError("workspace path contains control characters")
+    }
+    let canonical = canonical_path(self.expanded_path(path))
+    if !requested.contains(canonical) {
+      requested.push(canonical)
+    }
+  }
+  self.lock.acquire()
+  defer self.lock.release()
+  let shared = self.lock_registry_file()
+  defer shared.release()
+  let registry = self.read_registry_unlocked()
+  let reordered = reorder_paths(registry.workspaces, requested)
+  @async.protect_from_cancel(() => {
+    if reordered != registry.workspaces {
+      self.write_registry({ ..registry, workspaces: reordered, })
+    }
+    on_committed(reordered)
+  })
+  reordered
+}
+
+///|
 /// Expand and absolutize a user-supplied workspace path: `~` becomes the home
 /// directory, a relative path resolves against the process cwd.
 pub fn Registry::expanded_path(

@@ -45,6 +45,13 @@ pub(all) struct Host {
 
 ///|
 #derive(Debug, Eq)
+pub(all) enum DropPlacement {
+  Before
+  After
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
   title : String
@@ -56,6 +63,7 @@ pub(all) struct Input {
   activation : String?
   can_start : Bool
   managed : Bool
+  reorderable : Bool
   conversations : Array[@conversation.Input]
 }
 
@@ -71,6 +79,7 @@ pub(all) struct Actions {
   open_settings : (Id) -> @cmd.Cmd
   detach : (Id) -> @cmd.Cmd
   host_details : (Id) -> @cmd.Cmd
+  reorder : (Id, Id, DropPlacement) -> @cmd.Cmd
   conversation : @conversation.Actions
 }
 
@@ -284,8 +293,22 @@ pub fn disclosure_branch(
   rows : Map[String, @html.Html],
   collapsed~ : Bool,
   active~ : Bool = false,
+  project_id? : Id,
+  reorderable~ : Bool = false,
 ) -> @html.Html {
   let row_class = if active { "workspace-row active" } else { "workspace-row" }
+  let branch_attrs = @html.Attrs::build()
+  if project_id is Some(id) {
+    ignore(
+      branch_attrs
+      .data_set("project-source", id.source)
+      .data_set("project-channel", id.channel)
+      .data_set("project-root", id.root),
+    )
+    if reorderable {
+      ignore(branch_attrs.data_set("project-reorderable", "true"))
+    }
+  }
   // The shipped iPhone shell uses `sidebar-project` to identify project rows.
   @html.div(
     class=if collapsed {
@@ -293,6 +316,7 @@ pub fn disclosure_branch(
     } else {
       "sidebar-project sidebar-disclosure"
     },
+    attrs=branch_attrs,
     [
       @html.div(class=row_class, title~, [
         label,
@@ -482,6 +506,8 @@ pub fn component(
     }
     (
       key,
+      input.id,
+      focus is None && !searching && input.managed && input.reorderable,
       input.activation is Some(_),
       input.title,
       context,
@@ -490,12 +516,32 @@ pub fn component(
       collapsed,
     )
   })
-  let context = @action_menu.row_context(rendered.map(row => row.3))
+  let context = @action_menu.row_context(rendered.map(row => row.5))
   rendered.map2(context, (row, context) => {
-    let (id, active, title, _, trailing, rows, collapsed) = row
+    let (
+      id,
+      project_id,
+      reorderable,
+      active,
+      title,
+      _,
+      trailing,
+      rows,
+      collapsed,
+    ) = row
     (
       id,
-      disclosure_branch(id, title, context, trailing, rows, collapsed~, active~),
+      disclosure_branch(
+        id,
+        title,
+        context,
+        trailing,
+        rows,
+        collapsed~,
+        active~,
+        project_id~,
+        reorderable~,
+      ),
     )
   })
 }

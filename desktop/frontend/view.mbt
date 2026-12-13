@@ -386,6 +386,13 @@ fn Model::work_sidebar_projects(
   let archived_ids = Set::from_iter(dev.archived.iter().map(item => item.id))
   let archived = (id : String) => archived_ids.contains(id)
   let chat_activation = self.work_sidebar_chat_activation(dev)
+  let mut visible_projects = 0
+  for ws in dev.workspaces {
+    if !dev.is_chat_workspace(ws.uri) {
+      visible_projects += 1
+    }
+  }
+  let reorderable = dev.bridge is Connected && visible_projects >= 2
   let projects : Array[WorkSidebarProject] = []
   for ws in dev.workspaces {
     if dev.is_chat_workspace(ws.uri) {
@@ -426,6 +433,7 @@ fn Model::work_sidebar_projects(
         activation,
         can_start: self.can_start_work_chat(dev),
         managed: true,
+        reorderable,
         conversations: [],
       },
     })

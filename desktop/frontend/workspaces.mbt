@@ -95,6 +95,97 @@ fn remove_project(
 }
 
 ///|
+fn reorder_workspace_uris(
+  uris : Array[@common.Uri],
+  dragged : @common.Uri,
+  target : @common.Uri,
+  placement : @project.DropPlacement,
+) -> Array[@common.Uri]? {
+  guard dragged != target && uris.contains(dragged) && uris.contains(target) else {
+    return None
+  }
+  let reordered : Array[@common.Uri] = []
+  for uri in uris {
+    if uri == dragged {
+      continue
+    }
+    if uri == target {
+      match placement {
+        Before => {
+          reordered.push(dragged)
+          reordered.push(uri)
+        }
+        After => {
+          reordered.push(uri)
+          reordered.push(dragged)
+        }
+      }
+    } else {
+      reordered.push(uri)
+    }
+  }
+  if reordered == uris {
+    None
+  } else {
+    Some(reordered)
+  }
+}
+
+///|
+fn same_workspace_set(
+  current : Array[@common.Uri],
+  next : Array[@common.Uri],
+) -> Bool {
+  guard current.length() == next.length() else { return false }
+  for uri in next {
+    if !current.contains(uri) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn reorder_projects(
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  paths : Array[String],
+  connection_generation~ : Int32,
+  request_generation~ : Int32,
+) -> @cmd.Cmd {
+  let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let reply = @interop.bridge_request_in_order(
+        channel,
+        @commands.workspace_reorder,
+        { paths, },
+        lane="workspace.reorder:" + channel.uri_authority(),
+      ) catch {
+        error => {
+          if @interop.bridge_connection_lost(channel, error) {
+            return
+          }
+          WorkspaceError(@interop.bridge_error_text(error))
+        }
+      }
+      if reply is WorkspaceError(message) {
+        scheduler.add(
+          dispatch(
+            ProjectReorderFailed(
+              message~,
+              connection_generation~,
+              request_generation~,
+            ),
+          ),
+        )
+      }
+    })
+    |> ignore
+  })
+}
+
+///|
 fn project_action(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
@@ -1349,4 +1440,120 @@ fn adopt_picked_directory(
       }),
     },
   )
+}
+
+///|
+test "reordering projects updates device order optimistically and guards invalid drops" {
+  let dispatch = test_dispatch()
+  let a = @interop.ChannelId::Local.test_resource("/work/a")
+  let b = @interop.ChannelId::Local.test_resource("/work/b")
+  let c = @interop.ChannelId::Local.test_resource("/work/c")
+  let remote = @interop.ChannelId::Remote("ssh-1").test_resource("/work/remote")
+  let base = test_model().with_dev(dev => {
+    ..dev
+    .with_workspaces([a, b, c])
+    .with_worktrees(a, test_worktree_rows(), generation=2)
+    .with_workspace_settings(a, true, generation=3),
+    project_catalog: Some(Ok(())),
+  })
+  let gen_before = base.dev().projects_request_generation
+  let sessions_gen = base.dev().sessions_request_generation
+
+  // Move C before A optimistically while preserving each workspace's mirrors.
+  let (_, moved) = update(dispatch, ReorderProject(Local, c, a, Before), base)
+  assert_eq(moved.dev().workspace_uris(), [c, a, b])
+  assert_eq(moved.dev().projects_request_generation, gen_before + 1)
+  assert_eq(moved.dev().sessions_request_generation, sessions_gen)
+  assert_true(moved.dev().workspace_settings_row(a) is Some(_))
+
+  // A matching post-commit pure-reorder broadcast updates order without
+  // re-fetching sessions or worktrees.
+  let (_, echoed) = update_dev(
+    dispatch,
+    ProjectsChanged([c, a, b], chat_root=None),
+    moved,
+  )
+  assert_eq(echoed.dev().workspace_uris(), [c, a, b])
+  assert_eq(echoed.dev().sessions_request_generation, sessions_gen)
+  assert_eq(
+    echoed.dev().worktrees_request_generation,
+    moved.dev().worktrees_request_generation,
+  )
+
+  // Move C after B.
+  let (_, moved_after) = update(
+    dispatch,
+    ReorderProject(Local, c, b, After),
+    echoed,
+  )
+  assert_eq(moved_after.dev().workspace_uris(), [a, b, c])
+
+  // No-op drops (same slot or same project) and cross-channel drops do not
+  // mutate order or advance the generation token.
+  let noop_gen = moved_after.dev().projects_request_generation
+  let (_, same_slot) = update(
+    dispatch,
+    ReorderProject(Local, a, b, Before),
+    moved_after,
+  )
+  assert_eq(same_slot.dev().projects_request_generation, noop_gen)
+  let (_, cross_channel) = update(
+    dispatch,
+    ReorderProject(Local, a, remote, After),
+    moved_after,
+  )
+  assert_eq(cross_channel.dev().projects_request_generation, noop_gen)
+
+  // Offline devices refuse reorders until reconnected.
+  let offline = moved_after.with_dev(dev => {
+    ..dev,
+    bridge: BridgeLost("offline"),
+  })
+  let (_, refused) = update(
+    dispatch,
+    ReorderProject(Local, c, a, Before),
+    offline,
+  )
+  assert_eq(refused.dev().workspace_uris(), [a, b, c])
+  assert_eq(refused.dev().projects_request_generation, noop_gen)
+}
+
+///|
+test "failed project reorder surfaces notice and reconciles current generation only" {
+  let dispatch = test_dispatch()
+  let a = @interop.ChannelId::Local.test_resource("/work/a")
+  let b = @interop.ChannelId::Local.test_resource("/work/b")
+  let base = test_model().with_dev(dev => {
+    ..dev.with_workspaces([a, b]),
+    project_catalog: Some(Ok(())),
+  })
+  let (_, moved) = update(dispatch, ReorderProject(Local, b, a, Before), base)
+  let reorder_gen = moved.dev().projects_request_generation
+
+  // A failure for a superseded generation surfaces the notice without starting
+  // a stale reconciliation read.
+  let (_, stale_failed) = update_dev(
+    dispatch,
+    ProjectReorderFailed(
+      message="stale failure",
+      connection_generation=moved.dev().connection_generation,
+      request_generation=reorder_gen - 1,
+    ),
+    moved,
+  )
+  assert_eq(stale_failed.dev().projects_request_generation, reorder_gen)
+
+  // A failure for the current generation bumps the token to fetch canonical
+  // disk order back from the host.
+  let (_, failed) = update_dev(
+    dispatch,
+    ProjectReorderFailed(
+      message="disk read-only",
+      connection_generation=moved.dev().connection_generation,
+      request_generation=reorder_gen,
+    ),
+    moved,
+  )
+  assert_eq(failed.dev().projects_request_generation, reorder_gen + 1)
+  assert_true(!failed.notifications.is_empty())
 }
