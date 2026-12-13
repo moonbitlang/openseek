@@ -55,7 +55,7 @@ async fn validate_pattern_repair_candidate(
     if code == 0 {
       PatternRepairValid
     } else {
-      let detail = if !result.stderr_text().trim().is_empty() {
+      let detail = if !result.stderr_text().is_blank() {
         result.stderr_text()
       } else {
         result.stdout_text()

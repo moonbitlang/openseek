@@ -164,7 +164,7 @@ async fn LocalConsole::handle(
       })
     DeviceSocket =>
       if request.headers.get("upgrade") is Some(upgrade) &&
-        upgrade.to_lower() == "websocket" {
+        upgrade.equal_ignore_ascii_case("websocket") {
         serve_ws(state, request, conn)
       } else {
         respond_status(conn, 400, "Bad Request")
