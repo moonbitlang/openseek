@@ -44,6 +44,11 @@ fn load_saved_settings(
       is Some(mode) {
       scheduler.add(dispatch(SidebarModeLoaded(mode)))
     }
+    if load_setting(PinnedConversationsStorageKey) is Some(stored) {
+      scheduler.add(
+        dispatch(PinnedConversationsLoaded(parse_pinned_conversations(stored))),
+      )
+    }
     scheduler.add(
       dispatch(
         CloudFollowupLoaded(load_setting(CloudFollowupBehaviorStorageKey)),
@@ -209,6 +214,35 @@ fn parse_conversation_approvals(
     }
   }
   choices
+}
+
+///|
+/// Persist one conversation's pin state, merging into the stored list so a
+/// second relay tab does not overwrite pins toggled elsewhere.
+fn save_conversation_pin(key : String, pinned : Bool) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let stored = load_setting(PinnedConversationsStorageKey)
+      .map(parse_pinned_conversations)
+      .unwrap_or([])
+    let keys = pinned_conversations_with(stored, key, pinned)
+    save_setting(PinnedConversationsStorageKey, Json(keys).stringify())
+  })
+}
+
+///|
+fn parse_pinned_conversations(text : String) -> Array[String] {
+  let keys : Array[String] = []
+  guard (@json.parse(text) catch { _ => return [] }) is Array(rows) else {
+    return []
+  }
+  for row in rows {
+    guard keys.length() < PinnedConversationsLimit else { break }
+    guard row is String(key) && !key.is_empty() else { continue }
+    if !keys.contains(key) {
+      keys.push(key)
+    }
+  }
+  keys
 }
 
 ///|

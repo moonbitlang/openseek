@@ -139,20 +139,22 @@ fn session_component_input(
   } else {
     session_id
   }
+  let id = @conversation.Id(
+    source=@conversation.OpenSeekLive,
+    channel=channel.uri_authority(),
+    conversation=session_id,
+    root?,
+  )
   model.decorate_conversation_input({
     // The store placement rides in `root`: session ids may repeat across
     // project stores, and without it two same-id rows would collide on one
     // key in the sidebar's keyed container.
-    id: @conversation.Id(
-      source=@conversation.OpenSeekLive,
-      channel=channel.uri_authority(),
-      conversation=session_id,
-      root?,
-    ),
+    id,
     title,
     label,
     nested,
     active,
+    pinned: archivable && model.pinned_conversations.contains(id.key()),
     loading: false,
     load_failed: false,
     running,
@@ -336,6 +338,35 @@ fn[T] ordered_by_recency(rows : Array[(RowStamp, T)]) -> Array[T] {
 }
 
 ///|
+/// Keep pinned conversations ahead of unpinned rows while preserving recency
+/// and assembly order within each group.
+fn ordered_conversations(
+  rows : Array[(RowStamp, @conversation.Input)],
+) -> Array[@conversation.Input] {
+  let keyed = rows.mapi((index, row) => (index, row.0, row.1))
+  keyed.sort_by((a, b) => {
+    let (a_index, a_stamp, a_row) = a
+    let (b_index, b_stamp, b_row) = b
+    if a_row.pinned != b_row.pinned {
+      if a_row.pinned {
+        -1
+      } else {
+        1
+      }
+    } else if a_stamp.rank() != b_stamp.rank() {
+      a_stamp.rank().compare(b_stamp.rank())
+    } else if a_stamp is ActiveAt(a_ms) &&
+      b_stamp is ActiveAt(b_ms) &&
+      a_ms != b_ms {
+      b_ms.compare(a_ms)
+    } else {
+      a_index.compare(b_index)
+    }
+  })
+  keyed.map(row => row.2)
+}
+
+///|
 priv struct WorkSidebarProject {
   workspace : @common.Uri
   row : @project.Input
@@ -346,7 +377,7 @@ priv struct WorkSidebarProject {
 fn WorkSidebarProject::project_input(
   self : WorkSidebarProject,
 ) -> @project.Input {
-  { ..self.row, conversations: ordered_by_recency(self.conversations), }
+  { ..self.row, conversations: ordered_conversations(self.conversations), }
 }
 
 ///|
@@ -501,6 +532,7 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
       previous.conversation_load_failure,
     ) &&
     physical_equal(self.conversation_rename, previous.conversation_rename) &&
+    physical_equal(self.pinned_conversations, previous.pinned_conversations) &&
     physical_equal(self.changes, previous.changes) else {
     return false
   }
@@ -565,7 +597,7 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
       id: "openseek.recent-conversations",
       label: @settings.text(self.locale, RecentConversations),
       action: None,
-      conversations: ordered_by_recency(recent),
+      conversations: ordered_conversations(recent),
     }),
   ]
 }
@@ -3044,7 +3076,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   } else if self.cloud_list_placeholder() is Some(row) {
     entries.push(@section.Placeholder(row))
   }
-  for row in ordered_by_recency(self.cloud_chat_rows()) {
+  for row in ordered_conversations(self.cloud_chat_rows()) {
     entries.push(@section.Conversation(row))
   }
   // Archived Cloud chats live on Settings' archived page.

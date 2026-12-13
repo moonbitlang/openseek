@@ -22,6 +22,7 @@ pub fn open_id(Id, scope? : String) -> String
 // Types and methods
 pub(all) struct Actions {
   open : (Id) -> @cmd.Cmd
+  pin : (Id, Bool) -> @cmd.Cmd
   archive : (Id) -> @cmd.Cmd
   restore : (Id) -> @cmd.Cmd
   delete : (Id) -> @cmd.Cmd
@@ -64,6 +65,7 @@ pub(all) struct Input {
   label : String
   nested : Bool
   active : Bool
+  pinned : Bool
   loading : Bool
   load_failed : Bool
   running : Bool

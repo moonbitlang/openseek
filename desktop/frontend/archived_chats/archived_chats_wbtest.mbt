@@ -11,6 +11,7 @@ fn row(id : String, label : String) -> @conversation.Input {
     label,
     nested: false,
     active: false,
+    pinned: false,
     loading: false,
     load_failed: false,
     running: false,

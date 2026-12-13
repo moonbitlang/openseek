@@ -37,9 +37,9 @@
   color: inherit;
 }
 .action-menu-icon-placeholder {
-  flex: 0 0 var(--icon-size);
-  width: var(--icon-size);
-  height: var(--icon-size);
+  flex: 0 0 var(--icon-size, var(--icon-lg));
+  width: var(--icon-size, var(--icon-lg));
+  height: var(--icon-size, var(--icon-lg));
 }
 
 /* Floating reply beside a fresh text selection. The action-menu module

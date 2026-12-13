@@ -172,6 +172,7 @@ pub(all) struct Input {
   label : String
   nested : Bool
   active : Bool
+  pinned : Bool
   loading : Bool
   load_failed : Bool
   running : Bool
@@ -193,6 +194,7 @@ pub fn Input::id(self : Input) -> Id {
 /// local disclosure state.
 pub(all) struct Actions {
   open : (Id) -> @cmd.Cmd
+  pin : (Id, Bool) -> @cmd.Cmd
   archive : (Id) -> @cmd.Cmd
   restore : (Id) -> @cmd.Cmd
   delete : (Id) -> @cmd.Cmd
@@ -314,6 +316,21 @@ fn Input::menu_entries_for_kind(
   match kind {
     LiveMenu => {
       let entries : Array[@action_menu.Entry] = [
+        Action({
+          label: ui(locale, if self.pinned { UnpinLabel } else { PinLabel }),
+          title: ui(
+            locale,
+            if self.pinned {
+              UnpinConversation
+            } else {
+              PinConversation
+            },
+          ),
+          icon: Some(@icons.icon(@icons.icon_pin)),
+          enabled: true,
+          destructive: false,
+          command: (actions.pin)(self.id, !self.pinned),
+        }),
         Action({
           label: ui(locale, RenameLabel),
           title: ui(locale, RenameConversation),
@@ -610,7 +627,9 @@ pub fn component(
         )
       },
       by=pair => {
-        Repr::Repr((pair.0.id, pair.0.label, pair.0.trailing, pair.1)).to_string()
+        Repr::Repr(
+          (pair.0.id, pair.0.label, pair.0.pinned, pair.0.trailing, pair.1),
+        ).to_string()
       },
     )
   let input = input.map2(menu, (input, menu) => (input, menu))
@@ -630,6 +649,9 @@ pub fn component(
     }
     if input.active {
       class += " active"
+    }
+    if input.pinned {
+      class += " pinned"
     }
     if search.selected is Some(id) && id == input.id {
       class += " search-selected"
@@ -696,6 +718,17 @@ pub fn component(
       },
     ]
     let status : Array[@html.Html] = []
+    if input.pinned {
+      let pin_label = ui(locale, PinnedLabel)
+      status.push(
+        @html.span(
+          class="row-pin-icon",
+          title=pin_label,
+          attrs=@html.Attrs::build().aria_label(pin_label),
+          @icons.icon(@icons.icon_pin),
+        ),
+      )
+    }
     if input.pull_request_badge(locale) is Some(badge) {
       status.push(badge)
     }
@@ -778,6 +811,7 @@ pub fn component(
           rename,
           input.openable,
           input.active,
+          input.pinned,
           input.trailing,
           locale,
           search.query,

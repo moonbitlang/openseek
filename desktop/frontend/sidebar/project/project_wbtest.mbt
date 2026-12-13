@@ -2,6 +2,7 @@
 fn test_conversations(
   count : Int32,
   active_index? : Int32,
+  pinned_index? : Int32,
 ) -> Array[@conversation.Input] {
   let conversations : Array[@conversation.Input] = []
   for index = 0; index < count; index = index + 1 {
@@ -16,6 +17,7 @@ fn test_conversations(
       label: "Chat \{id}",
       nested: true,
       active: active_index == Some(index),
+      pinned: pinned_index == Some(index),
       loading: false,
       load_failed: false,
       running: false,
@@ -44,6 +46,15 @@ test "a conversation being renamed stays in the compact preview" {
 ///|
 test "show more skips an active chat that was already visible" {
   let rows = test_conversations(20, active_index=7)
+  assert_eq(next_preview_limit(PreviewLimit, rows), 13)
+}
+
+///|
+test "a pinned conversation stays in the compact preview and show more skips it" {
+  let row = test_conversations(1)[0]
+  assert_false(stays_visible(row))
+  assert_true(stays_visible({ ..row, pinned: true, }))
+  let rows = test_conversations(20, pinned_index=6)
   assert_eq(next_preview_limit(PreviewLimit, rows), 13)
 }
 

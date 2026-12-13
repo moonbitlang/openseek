@@ -513,6 +513,7 @@ fn SidebarDispatcher::section_action(
 fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
   let conversation : @conversation.Actions = {
     open: id => self.conversation_open(id),
+    pin: (id, pinned) => self.emit(ConversationPinToggled(id.key(), pinned)),
     archive: id => self.conversation_archive(id),
     restore: id => self.conversation_restore(id),
     delete: id => self.conversation_delete(id),

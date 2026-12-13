@@ -1752,6 +1752,27 @@ fn update_msg(
         @cmd.none,
         { ..model, display: { ..model.display, work_sidebar_layout: layout, }, },
       )
+    PinnedConversationsLoaded(keys) => {
+      let merged = model.pinned_conversations.copy()
+      for key in keys {
+        if !merged.contains(key) && merged.length() < PinnedConversationsLimit {
+          merged.push(key)
+        }
+      }
+      (@cmd.none, { ..model, pinned_conversations: merged, })
+    }
+    ConversationPinToggled(key, pinned) =>
+      (
+        save_conversation_pin(key, pinned),
+        {
+          ..model,
+          pinned_conversations: pinned_conversations_with(
+            model.pinned_conversations,
+            key,
+            pinned,
+          ),
+        },
+      )
     CloudFollowupLoaded(value) => {
       guard !model.has_host() && value is Some(value) else {
         return (@cmd.none, model)

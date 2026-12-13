@@ -171,11 +171,11 @@ pub const PreviewLimit : Int32 = 5
 const PreviewStep : Int32 = 7
 
 ///|
-/// A row the compact preview must not hide: the conversation on screen, and
-/// one whose title is being edited — a refresh can reorder the list under
-/// the field.
+/// A row the compact preview must not hide: the conversation on screen,
+/// pinned conversations, and one whose title is being edited — a refresh can
+/// reorder the list under the field.
 pub fn stays_visible(row : @conversation.Input) -> Bool {
-  row.active || row.rename is Some(_)
+  row.active || row.pinned || row.rename is Some(_)
 }
 
 ///|
