@@ -116,7 +116,7 @@ fn slugify(name : String) -> String {
   let mut wrote_alnum = false
   let mut pending_dash = false
   for ch in name {
-    let lowered = if ch is ('A'..<='Z') { ch.to_ascii_lowercase() } else { ch }
+    let lowered = ch.to_ascii_lowercase()
     if lowered is ('a'..<='z' | '0'..<='9') {
       if pending_dash && wrote_alnum {
         builder.write_char('-')

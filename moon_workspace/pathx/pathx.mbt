@@ -109,7 +109,7 @@ pub fn Absolute::to_uri_path(self : Absolute) -> String? {
   if @path.sep == '\\' {
     let normalized = normalized.replace_all(old="\\", new="/")
     guard normalized is [drive, ':', '/', .. rest] &&
-      drive.is_ascii_path_drive() else {
+      drive.is_ascii_alphabetic() else {
       return None
     }
     Some("/\{drive.to_ascii_lowercase()}:/\{rest}")
@@ -153,7 +153,7 @@ pub fn Absolute::parse_resource_path(
     raise InvalidResourcePath
   }
   let native = if @path.sep == '\\' {
-    guard path is ['/', drive, ':', '/', ..] && drive.is_ascii_path_drive() else {
+    guard path is ['/', drive, ':', '/', ..] && drive.is_ascii_alphabetic() else {
       raise InvalidResourcePath
     }
     Path(path[1:].to_owned())
@@ -179,12 +179,6 @@ pub impl Show for InvalidResourcePath with fn output(_self, logger) {
 
 ///|
 pub extend InvalidResourcePath with Show::{output, to_string}
-
-///|
-/// Whether this character can name a Windows drive in an absolute path.
-fn Char::is_ascii_path_drive(self : Char) -> Bool {
-  self is ('a'..<='z' | 'A'..<='Z')
-}
 
 ///|
 /// Append a relative path and normalize the absolute result using the current

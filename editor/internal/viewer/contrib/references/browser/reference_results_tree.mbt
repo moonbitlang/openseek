@@ -1009,13 +1009,14 @@ fn ReferenceResultsTree::reveal_row(
 
 ///|
 fn reference_results_parse_index(raw : String) -> Int32? {
-  guard raw.length() > 0 && raw.length() <= 9 else { return None }
-  let mut value = 0
-  for unit in raw {
-    guard unit >= '0' && unit <= '9' else { return None }
-    value = value * 10 + (unit.to_int() - '0'.to_int())
+  guard !raw.is_empty() && raw.length() <= 9 && raw.all(c => c.is_ascii_digit()) else {
+    return None
   }
-  Some(value)
+  try @string.parse_int(raw, radix=10) catch {
+    _ => None
+  } noraise {
+    value => Some(value)
+  }
 }
 
 ///|

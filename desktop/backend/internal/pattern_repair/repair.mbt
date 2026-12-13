@@ -304,7 +304,7 @@ async fn request_pattern_repair_candidate(
           Candidate(candidate, message, trace)
         }
         Some(Err(error)) => Failed(error, trace)
-        None if !stderr.trim().is_empty() =>
+        None if !stderr.is_blank() =>
           Failed(pattern_repair_diagnostic(stderr), trace)
         None if code != 0 =>
           Failed(

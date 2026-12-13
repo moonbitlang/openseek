@@ -14,10 +14,16 @@ pub(all) enum AccountAction {
 }
 
 ///|
-/// The id of the grab strip the sidebar renders on its right edge. The
-/// shell's sidebar resize (desktop/frontend/sidebar_resize.mbt) finds the
-/// handle by this id to install its drag listeners.
-pub const ResizeHandleId : String = "sidebar-resize-handle"
+let sidebar_resize_spec : @resize_handle.Spec = @resize_handle.Spec(
+  axis=Col,
+  container=".app",
+  edge=Start,
+  property="--sidebar-width",
+  min_px=220.0,
+  max_px=480.0,
+  reserve_px=360.0,
+  unit=Rem(base_px=15.0),
+)
 
 ///|
 /// Chats are Cloud conversations; Work conversations belong to registered projects.
@@ -508,7 +514,17 @@ pub fn component(
       ),
     ])
   })
-  input.map4(chat_list, work_list, menu, (input, chat_list, work_list, menu) => {
+  let resize_handle = @resize_handle.resize_handle(
+    spec=@rabbita.Val::constant(sidebar_resize_spec),
+    class=@rabbita.Val::constant("resize-handle sidebar-resize-handle"),
+  )
+  input.map5(chat_list, work_list, menu, resize_handle, (
+    input,
+    chat_list,
+    work_list,
+    menu,
+    resize_handle,
+  ) => {
     let rows : Map[String, @html.Html] = Map([])
     for index, notice in input.notices {
       rows["notice:\{index}"] = @html.div(
@@ -566,15 +582,9 @@ pub fn component(
           @icons.icon(@icons.icon_settings_gear),
         ),
       ]),
-      // Grab strip for drag-to-resize; wired imperatively by the shell's
-      // sidebar_resize. Absolutely positioned, so it is not a grid item and
-      // never disturbs the aside's rows.
-      @html.div(
-        attrs=@html.Attrs::build()
-          .id(ResizeHandleId)
-          .class("resize-handle sidebar-resize-handle"),
-        ([] : Array[@html.Html]),
-      ),
+      // Grab strip for drag-to-resize. Absolutely positioned, so it is not a
+      // grid item and never disturbs the aside's rows.
+      resize_handle,
     ])
   })
 }

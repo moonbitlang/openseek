@@ -12,7 +12,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 25
+pub const HostProtocolRevision : Int32 = 26
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -2471,6 +2471,7 @@ pub impl @json.ToJson for SetSkillEnabledReply
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SettingsSetPayload {
+  expected_revision : Int32?
   provider : String?
   providers : Map[String, ProviderPatch]?
   followup_behavior : String?

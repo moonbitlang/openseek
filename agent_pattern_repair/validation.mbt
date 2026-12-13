@@ -33,7 +33,7 @@ fn pattern_repair_validator_from_environment() -> PatternRepairValidator raise P
   let validator : PatternRepairValidator = @json.from_json(json) catch {
     _ => raise Unavailable
   }
-  if validator.command.trim().is_empty() {
+  if validator.command.is_blank() {
     raise Unavailable
   }
   validator
@@ -97,7 +97,7 @@ async fn validate_pattern_tool_action(
       is_error=true,
     )
   }
-  if pattern.trim().is_empty() || pattern.length() > MaxPatternChars {
+  if pattern.is_blank() || pattern.length() > MaxPatternChars {
     return @agent_tool.respond(
       "validate_pattern requires a non-empty pattern within the size limit.",
       is_error=true,

@@ -101,7 +101,7 @@ fn CustomModelDraft::window_value(self : CustomModelDraft) -> Int32? {
 
 ///|
 fn CustomModelDraft::window_ok(self : CustomModelDraft) -> Bool {
-  self.window.trim().is_empty() || self.window_value() is Some(_)
+  self.window.is_blank() || self.window_value() is Some(_)
 }
 
 ///|
@@ -131,7 +131,8 @@ fn CustomModelDraft::can_submit(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
 ) -> Bool {
-  !self.id.trim().is_empty() &&
+  (self.original is Some(_) || existing.length() < @protocol.MaxCustomModels) &&
+  !self.id.is_blank() &&
   self.id_error(existing) is None &&
   self.window_ok()
 }
@@ -187,25 +188,34 @@ fn Model::custom_models(self : Model) -> Array[@protocol.CustomModel] {
 }
 
 ///|
-fn save_custom_models(
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
+fn custom_models_settings_patch(
   models : Array[@protocol.CustomModel],
-  connection_generation : Int32,
-) -> @cmd.Cmd {
-  push_host_settings(
-    dispatch,
-    channel,
+  credential? : @protocol.ProviderPatch,
+) -> @protocol.SettingsSetPayload {
+  settings_patch(providers?=credential.map(edit => { "custom": edit }), models~)
+}
+
+///|
+/// Keep edits made while a save was in flight. After an add or rename,
+/// further edits to the same draft now target the committed model id.
+fn Model::accept_custom_model(
+  self : Model,
+  submitted : CustomModelDraft,
+) -> Model {
+  guard self.custom_model is Some(draft) && draft.original == submitted.original else {
+    return self
+  }
+  if draft == submitted {
+    { ..self, custom_model: None, }
+  } else {
     {
-      provider: None,
-      providers: None,
-      followup_behavior: None,
-      prompt_source: None,
-      custom_prompt: None,
-      models: Some(models),
-    },
-    connection_generation,
-  )
+      ..self,
+      custom_model: Some({
+        ..draft,
+        original: Some(submitted.id.trim().to_owned()),
+      }),
+    }
+  }
 }
 
 ///|
@@ -216,13 +226,29 @@ fn Model::update_custom_model(
 ) -> (@cmd.Cmd, Model) {
   match (msg, self.custom_model) {
     (Add, _) =>
-      (@cmd.none, { ..self, custom_model: Some(CustomModelDraft::empty()), })
+      if self.custom_models().length() >= @protocol.MaxCustomModels {
+        (@cmd.none, self)
+      } else {
+        (
+          @cmd.none,
+          {
+            ..self.reopen_closing_setup(),
+            custom_model: Some(CustomModelDraft::empty()),
+          },
+        )
+      }
     (Edit(id), _) => {
       let entries = self.custom_models()
       let draft = entries
         .search_by(entry => entry.id == id)
         .map(index => CustomModelDraft::of(entries[index]))
-      (@cmd.none, { ..self, custom_model: draft, })
+      (
+        @cmd.none,
+        {
+          ..(if draft is Some(_) { self.reopen_closing_setup() } else { self }),
+          custom_model: draft,
+        },
+      )
     }
     (IdChanged(value), Some(draft)) =>
       (@cmd.none, { ..self, custom_model: Some({ ..draft, id: value, }), })
@@ -232,37 +258,52 @@ fn Model::update_custom_model(
       (@cmd.none, { ..self, custom_model: Some({ ..draft, window: value, }), })
     (Cancel, _) => (@cmd.none, { ..self, custom_model: None, })
     (Submit, Some(draft)) => {
-      let existing = self.custom_models()
+      guard !self.host_settings_saving() &&
+        self.host_settings() is Some(settings) else {
+        return (@cmd.none, self)
+      }
+      let existing = settings.models
       if draft.can_submit(existing) {
-        (
-          save_custom_models(
-            dispatch,
-            self.focused,
-            draft.apply(existing),
-            self.focused_connection_generation(),
-          ),
-          { ..self, custom_model: None, },
+        let models = draft.apply(existing)
+        // Bundle an unsaved Custom API key only inside the setup modal once a
+        // plausible Custom URL is present, and include that URL in the same
+        // patch so an invalid URL rejects the credential write atomically.
+        let credential : @protocol.ProviderPatch? = if self.api_setup.is_open() &&
+          settings.endpoint.provider is Custom &&
+          settings.endpoint.ready() &&
+          self.staged_api_key() is Some(key) {
+          Some({
+            api_url: settings.endpoint.config(Custom).api_url,
+            api_key: Some(key),
+          })
+        } else {
+          None
+        }
+        self.enqueue_focused_settings(
+          dispatch,
+          custom_models_settings_patch(models, credential?),
+          submitted_draft=draft,
         )
       } else {
         (@cmd.none, self)
       }
     }
     (Delete(id), _) => {
-      let next = self.custom_models().filter(entry => entry.id != id)
-      (
-        save_custom_models(
-          dispatch,
-          self.focused,
-          next,
-          self.focused_connection_generation(),
-        ),
-        {
-          ..self,
-          custom_model: match self.custom_model {
-            Some({ original: Some(original), .. }) if original == id => None
-            other => other
-          },
+      guard !self.host_settings_saving() &&
+        self.host_settings() is Some(settings) else {
+        return (@cmd.none, self)
+      }
+      let next_models = settings.models.filter(entry => entry.id != id)
+      let prepared = {
+        ..self,
+        custom_model: match self.custom_model {
+          Some({ original: Some(original), .. }) if original == id => None
+          other => other
         },
+      }
+      prepared.enqueue_focused_settings(
+        dispatch,
+        custom_models_settings_patch(next_models),
       )
     }
     _ => (@cmd.none, self)
@@ -308,4 +349,46 @@ test "custom model draft validates ids, windows, and applies edits in place" {
   }.apply(existing)
   assert_eq(renamed.map(m => m.id), ["alpha-v2", "deepseek-flash"])
   assert_eq(renamed[0].label, None)
+}
+
+///|
+test "custom_models_settings_patch omits providers unless a custom key is bundled" {
+  let models : Array[@protocol.CustomModel] = [
+    { id: "gemini-4-hydrogen", label: None, context_window: 1_000_000, },
+  ]
+  json_inspect(custom_models_settings_patch(models).to_json(), content={
+    "models": [{ "id": "gemini-4-hydrogen", "context_window": 1000000 }],
+  })
+  json_inspect(
+    custom_models_settings_patch(models, credential={
+      api_url: Some("https://proxy.example/v1"),
+      api_key: Some("sk-custom"),
+    }).to_json(),
+    content={
+      "providers": {
+        "custom": {
+          "api_url": "https://proxy.example/v1",
+          "api_key": "sk-custom",
+        },
+      },
+      "models": [{ "id": "gemini-4-hydrogen", "context_window": 1000000 }],
+    },
+  )
+  // Enforces the host's MaxCustomModels cap for new entries while still
+  // allowing edits to existing entries at the cap.
+  let full : Array[@protocol.CustomModel] = [
+    for i in 0..<@protocol.MaxCustomModels => {
+      {
+        id: "m-\{i}",
+        label: None,
+        context_window: @protocol.DefaultCustomModelContextWindow,
+      }
+    }
+  ]
+  assert_false(
+    { ..CustomModelDraft::empty(), id: "overflow", }.can_submit(full),
+  )
+  assert_true(
+    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.can_submit(full),
+  )
 }

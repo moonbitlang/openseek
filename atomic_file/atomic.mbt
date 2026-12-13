@@ -30,11 +30,7 @@ pub async fn write_atomic(
   guard @env.rand(16) is Some(bytes) else {
     fail("could not name a private temporary file beside \{path}")
   }
-  let suffix = StringBuilder()
-  for byte in bytes {
-    suffix.write_string(byte.to_hex())
-  }
-  let temp = "\{parent}.openseek-write-\{suffix}"
+  let temp = "\{parent}.openseek-write-\{@hex.encode(bytes)}"
   // Do not register cleanup until exclusive creation succeeds: on collision
   // the existing directory entry is not ours to remove.
   let file = @async.protect_from_cancel(() => {

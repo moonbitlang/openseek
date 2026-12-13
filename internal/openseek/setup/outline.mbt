@@ -66,13 +66,7 @@ fn sanitize_name(name : String) -> String {
       sb.write_string("…")
       break
     }
-    sb.write_char(
-      if ch is ('\u{00}'..<='\u{1F}' | '\u{7F}') {
-        '?'
-      } else {
-        ch
-      },
-    )
+    sb.write_char(if ch.is_ascii_control() { '?' } else { ch })
     continue count + 1
   }
   sb.to_string()

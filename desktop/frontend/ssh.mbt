@@ -1185,7 +1185,7 @@ fn ssh_draft(ui : SshUi) -> @protocol.SshProfile {
     id: ui.editing.unwrap_or(""),
     command: ui.command,
     projects: None,
-    display_name: if ui.display_name.trim().is_empty() {
+    display_name: if ui.display_name.is_blank() {
       None
     } else {
       Some(ui.display_name.trim().to_owned())
@@ -1572,7 +1572,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
           ),
           @rui.button(
             variant=Default,
-            disabled=ui.busy || connecting || ui.command.trim().is_empty(),
+            disabled=ui.busy || connecting || ui.command.is_blank(),
             on_click=dispatch(
               Ssh(
                 match pending {

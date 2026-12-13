@@ -240,7 +240,7 @@ pub async fn import_session(
   }
   if response.code is (400 | 404 | 410 | 502) {
     let message = data.text() catch { _ => "" }
-    if !message.trim().is_empty() {
+    if !message.is_blank() {
       return Err(@cloud_client.RemoteMessage(message.trim().to_owned()))
     }
   }

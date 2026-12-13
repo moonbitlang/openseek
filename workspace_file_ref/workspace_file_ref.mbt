@@ -182,7 +182,7 @@ fn closing_fence(
       while count < candidate.length() && candidate[count] == '`' {
         count += 1
       }
-      if count >= minimum && candidate[count:].trim().is_empty() {
+      if count >= minimum && candidate[count:].is_blank() {
         return Some(index)
       }
     }
@@ -197,7 +197,7 @@ fn is_absolute_or_uri(path : String) -> Bool {
   path == "~" ||
   path.has_prefix("~/") ||
   path.has_prefix("~\\") ||
-  path.to_lower().has_prefix("file:") ||
+  has_ascii_prefix_ignore_case(path, "file:") ||
   (path.length() >= 2 && path[1] == ':')
 }
 

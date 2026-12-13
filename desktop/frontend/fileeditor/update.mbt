@@ -4,17 +4,11 @@
 // a reply that lost a device/session switch is dropped against `ctx`/`state`.
 
 ///|
-/// Attach the viewer the first time the panel has real width, install the
-/// resize-drag handle, and re-measure on every width change. Idempotent, so
-/// every panel-opening path batches it in front of its own work.
+/// Attach the viewer the first time the panel has real width and re-measure on
+/// every width change. Idempotent, so every panel-opening path batches it in
+/// front of its own work.
 pub fn mount_cmds(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
-  @cmd.batch([
-    request_viewer_mount(dispatch),
-    request_resize_handle_mount(),
-    request_tree_resize_mount(),
-    request_git_graph_resize_mount(),
-    request_viewer_remeasure(),
-  ])
+  @cmd.batch([request_viewer_mount(dispatch), request_viewer_remeasure()])
 }
 
 ///|
@@ -2994,7 +2988,7 @@ fn update_inner(
       guard ctx.active_history_diff is None &&
         ctx.active_file is Some(path) &&
         state.docs.get(path) is Some({ state: TabOffice(..), .. }) &&
-        !state.office_query.trim().is_empty() else {
+        !state.office_query.is_blank() else {
         return (@cmd.none, state)
       }
       let next_index = match state.office_search_match {
@@ -3025,7 +3019,7 @@ fn update_inner(
         ctx.active_history_diff is None &&
         ctx.active_file == Some(path) &&
         state.office_query == query &&
-        !query.trim().is_empty() &&
+        !query.is_blank() &&
         state.docs.get(path) is Some({ state: TabOffice(..), .. }) else {
         return (@cmd.none, state)
       }

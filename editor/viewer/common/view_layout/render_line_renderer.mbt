@@ -971,22 +971,9 @@ fn write_css_px(html : StringBuilder, value : Double) -> Unit {
 }
 
 ///|
+/// Mirrors `to4CharHex` (renderViewLine.ts): `n.toString(16).toUpperCase().padStart(4, "0")`; `n` is a UTF-16 code unit.
 fn to_4_char_hex(n : Int32) -> String {
-  let sb = StringBuilder()
-  append_code(sb, hex_digit((n >> 12) & 0xF))
-  append_code(sb, hex_digit((n >> 8) & 0xF))
-  append_code(sb, hex_digit((n >> 4) & 0xF))
-  append_code(sb, hex_digit(n & 0xF))
-  sb.to_string()
-}
-
-///|
-fn hex_digit(value : Int32) -> Int32 {
-  if value < 10 {
-    0x30 + value
-  } else {
-    0x41 + value - 10
-  }
+  n.to_string(radix=16).to_upper().pad_start(4, '0')
 }
 
 ///|

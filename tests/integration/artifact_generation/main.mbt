@@ -14,7 +14,7 @@ fn main {
       "providers": { "deepseek": { "api_key": String(api_key), .. }, .. },
       ..
     } &&
-    !api_key.trim().is_empty() else {
+    !api_key.is_blank() else {
     fail("live acceptance requires the configured DeepSeek provider")
   }
   let resuming = rest is [_]

@@ -417,13 +417,7 @@ pub async fn revision_commit(
 
 ///|
 pub fn valid_commit_identity(revision : String) -> Bool {
-  guard revision.length() is (40 | 64) else { return false }
-  for character in revision {
-    guard character is ('0'..<='9' | 'a'..<='f' | 'A'..<='F') else {
-      return false
-    }
-  }
-  true
+  revision.length() is (40 | 64) && revision.all(c => c.is_ascii_hexdigit())
 }
 
 ///|

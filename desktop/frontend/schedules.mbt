@@ -253,14 +253,14 @@ fn schedule_form_spec(
   guard minutes >= 1 && minutes <= 525600 && timeout >= 1 && timeout <= 1440 else {
     return Err(ui(locale, ScheduleRange))
   }
-  guard !form.name.trim().is_empty() && !form.task.trim().is_empty() else {
+  guard !form.name.is_blank() && !form.task.is_blank() else {
     return Err(ui(locale, ScheduleRequired))
   }
   Ok({
     name: form.name.trim().to_owned(),
     workspace: form.workspace,
     task: form.task,
-    model: if form.model.trim().is_empty() {
+    model: if form.model.is_blank() {
       None
     } else {
       Some(form.model.trim().to_owned())

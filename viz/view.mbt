@@ -842,12 +842,7 @@ fn plan_evolves(
 ) -> Bool {
   guard baseline is Some(prev) && !prev.is_empty() else { return false }
   let carried = steps.count_if(step => prev.any(old => old.title == step.title))
-  let smaller = if steps.length() < prev.length() {
-    steps.length()
-  } else {
-    prev.length()
-  }
-  carried * 2 >= smaller
+  carried * 2 >= steps.length().min(prev.length())
 }
 
 ///|
@@ -3232,47 +3227,12 @@ fn subrun_child_id(
 fn subrun_chip(child_id : String) -> @html.Html {
   @html.a(
     class="chip-link",
-    href="#s=\{encode_hash_component(child_id)}",
+    // The reader is `URLSearchParams`, which turns a bare `+` into a space;
+    // child ids are user-chosen, so encode everything outside the RFC 3986
+    // unreserved set.
+    href="#s=\{@percent.encode(child_id)}",
     title="Open the subagent's own transcript",
   ) <| "↳ subagent"
-}
-
-///|
-/// Percent-encode a value for a `#key=value` hash parameter. The reader is
-/// `URLSearchParams`, which decodes `%XX` and turns a bare `+` into a
-/// space — parent session ids are user-chosen and unrestricted, so
-/// everything outside the RFC 3986 unreserved set is encoded, UTF-8
-/// bytewise.
-fn encode_hash_component(value : String) -> String {
-  let hex = [
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F",
-  ]
-  let out = StringBuilder()
-  fn put_byte(b : Int32) -> Unit {
-    out <+ "%\{hex[b >> 4 & 0xF]}\{hex[b & 0xF]}"
-  }
-
-  for c in value {
-    let code = c.to_int()
-    if c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_' | '.' | '~') {
-      out <+ "\{c}"
-    } else if code < 0x80 {
-      put_byte(code)
-    } else if code < 0x800 {
-      put_byte(0xC0 | (code >> 6))
-      put_byte(0x80 | (code & 0x3F))
-    } else if code < 0x10000 {
-      put_byte(0xE0 | (code >> 12))
-      put_byte(0x80 | ((code >> 6) & 0x3F))
-      put_byte(0x80 | (code & 0x3F))
-    } else {
-      put_byte(0xF0 | (code >> 18))
-      put_byte(0x80 | ((code >> 12) & 0x3F))
-      put_byte(0x80 | ((code >> 6) & 0x3F))
-      put_byte(0x80 | (code & 0x3F))
-    }
-  }
-  out.to_string()
 }
 
 ///|

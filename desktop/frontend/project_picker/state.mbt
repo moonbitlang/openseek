@@ -351,7 +351,7 @@ pub fn State::handle(
     CreateFolder =>
       match (self.location, self.new_folder) {
         (Some(Directory(parent)), Some(name)) if !self.loading &&
-          !name.trim().is_empty() => {
+          !name.is_blank() => {
           let generation = fresh_request_generation()
           (
             create_folder(

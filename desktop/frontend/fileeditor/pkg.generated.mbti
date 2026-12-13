@@ -3,6 +3,7 @@ package "openseek_desktop/frontend/fileeditor"
 
 import {
   "moonbit-community/office-viewer/viewer",
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
@@ -39,7 +40,7 @@ pub fn apply_theme(String) -> @cmd.Cmd
 
 pub fn basename(@pathx.Relative) -> String
 
-pub fn body_view(locale? : @i18n.Locale, @cmd.Emit[Msg], State, Ctx, semantic_review? : @html.Html) -> @html.Html
+pub fn body_view(locale? : @i18n.Locale, @cmd.Emit[Msg], State, Ctx, semantic_review? : @html.Html, resize_handles? : ResizeHandles) -> @html.Html
 
 pub fn breadcrumb_view(desktop? : Bool, locale? : @i18n.Locale, @cmd.Emit[Msg], State, Ctx, reveal? : (String, @cmd.Cmd)?, share? : @cmd.Cmd?, preview? : @cmd.Cmd?) -> @html.Html
 
@@ -79,7 +80,7 @@ pub fn remove_editor_feedback(ModelUri, String) -> @cmd.Cmd
 
 pub fn request_viewer_remeasure() -> @cmd.Cmd
 
-pub fn resize_handle_view() -> @html.Html
+pub fn resize_handles(@rabbita.Val[@i18n.Locale], @rabbita.Val[State], @rabbita.Val[Ctx]) -> @rabbita.Val[ResizeHandles]
 
 pub fn semantic_review_view(locale? : @i18n.Locale, @cmd.Emit[Msg], State) -> @html.Html
 
@@ -626,6 +627,14 @@ pub fn RegionFeedbackPreview::url(Self) -> String
 
 #derive(Eq)
 type RemovedDirectoryRead
+
+#derive(Eq)
+pub(all) struct ResizeHandles {
+  editor : @html.Html
+  tree : @html.Html
+  git_graph : @html.Html
+}
+pub fn ResizeHandles::empty() -> Self
 
 #derive(Eq)
 pub struct ReviewActiveHunk {

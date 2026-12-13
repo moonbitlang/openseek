@@ -29,9 +29,7 @@ async fn skills_request(
     204 => Ok(None)
     400 | 404 | 409 | 502 => {
       let message = data.text() catch { _ => "" }
-      guard !message.trim().is_empty() else {
-        raise RequestError(Http(response.code))
-      }
+      guard !message.is_blank() else { raise RequestError(Http(response.code)) }
       Err(message.trim().to_owned())
     }
     code => {

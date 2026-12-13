@@ -13,9 +13,7 @@ fn github_drafts_path(runtime_dir : String?, url : String) -> @pathx.Path raise 
   }
   // Encoding makes the complete PR URL the identity without treating URL
   // segments as filesystem paths. Bound each component for long enterprise URLs.
-  let encoded = @base64.encode(@utf8.encode(url), padding=false)
-    .replace_all(old="/", new="_")
-    .replace_all(old="+", new="-")
+  let encoded = @base64.encode(@utf8.encode(url), padding=false, url_safe=true)
   let mut path : @pathx.Path = dir
   path = path.join("github-comment-drafts")
   for offset = 0; offset < encoded.length(); offset = offset + 100 {

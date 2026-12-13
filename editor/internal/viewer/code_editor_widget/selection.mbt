@@ -184,22 +184,7 @@ fn selection_rich_text_to_copy(
   selection : @core.Selection,
   snapshot : @model.TextSnapshot,
 ) -> String {
-  "<pre class=\"readonly-editor-copy\">\{escape_copy_html(selection_plain_text_to_copy(selection, snapshot))}</pre>"
-}
-
-///|
-fn escape_copy_html(text : String) -> String {
-  let out = StringBuilder()
-  for ch in text {
-    match ch {
-      '<' => out.write_string("&lt;")
-      '>' => out.write_string("&gt;")
-      '&' => out.write_string("&amp;")
-      '"' => out.write_string("&quot;")
-      _ => out.write_char(ch)
-    }
-  }
-  out.to_string()
+  "<pre class=\"readonly-editor-copy\">\{@base_common.escape_html(selection_plain_text_to_copy(selection, snapshot))}</pre>"
 }
 
 ///|

@@ -61,7 +61,7 @@ fn HostEndpoint::key_saved(self : HostEndpoint) -> Bool {
 ///|
 /// A connection's mirror before its first authoritative status.
 fn HostSettingsMirror::loading() -> HostSettingsMirror {
-  { current: None, saves: 0, deferred: None, error: None, }
+  { current: None, pending: @vector.empty(), deferred: None, error: None, }
 }
 
 ///|
@@ -100,31 +100,69 @@ fn HostSettingsMirror::hold(
 }
 
 ///|
-/// One optimistic write: the edited endpoint shows at once and the write is
-/// counted until its reply settles. Nothing changes before the first
-/// snapshot.
-fn HostSettingsMirror::edit(
-  self : HostSettingsMirror,
-  endpoint : HostEndpoint,
-) -> HostSettingsMirror {
-  guard self.current is Some(current) else { return self }
-  { ..self.write_sent(), current: Some({ ..current, endpoint, }), }
+/// Read the active provider directly, even when the patch also edits models.
+fn provider_edit(
+  patch : @protocol.SettingsSetPayload,
+  provider : ApiProvider,
+) -> @protocol.ProviderPatch? {
+  patch.providers.bind(edits => edits.get(provider.wire()))
 }
 
 ///|
-/// One write went out; its reply settles it.
-fn HostSettingsMirror::write_sent(
-  self : HostSettingsMirror,
-) -> HostSettingsMirror {
-  { ..self, saves: self.saves + 1, }
+fn HostEndpoint::with_custom_url(
+  self : HostEndpoint,
+  api_url : String?,
+) -> HostEndpoint {
+  let config = { ..self.config(Custom), api_url, }
+  { ..self, providers: self.providers.insert(Custom, config), }
 }
 
 ///|
-/// One write's reply arrived, successful or not.
-fn HostSettingsMirror::write_settled(
+fn HostSettingsMirror::enqueue(
   self : HostSettingsMirror,
+  patch : @protocol.SettingsSetPayload,
+  key_generation? : Int32,
+  submitted_draft? : CustomModelDraft,
 ) -> HostSettingsMirror {
-  { ..self, saves: if self.saves > 0 { self.saves - 1 } else { 0 }, }
+  {
+    ..self,
+    pending: self.pending.push({ patch, key_generation, submitted_draft, }),
+  }
+}
+
+///|
+/// Adopt the host's canonical URL for our own URL edit only. A newer local
+/// edit wins, and a deferred snapshot changing the URL still invalidates the key.
+fn HostSettingsMirror::applied(
+  self : HostSettingsMirror,
+  settings : HostSettings,
+) -> HostSettingsMirror {
+  let current = if self.current is Some(current) &&
+    self.pending.get(0) is Some(write) &&
+    provider_edit(write.patch, Custom) is Some({ api_url: Some(url), .. }) &&
+    current.endpoint.config(Custom).api_url == Some(url) {
+    let url = settings.endpoint.config(Custom).api_url
+    Some({ ..current, endpoint: current.endpoint.with_custom_url(url), })
+  } else {
+    self.current
+  }
+  { ..self.hold(settings), current, pending: self.pending.drop(1), }
+}
+
+///|
+/// Only the latest key submission can still own the cleared input.
+fn HostSettingsMirror::restorable_api_key(
+  self : HostSettingsMirror,
+  provider : ApiProvider,
+  generation : Int32,
+) -> String? {
+  for write in self.pending {
+    if write.key_generation == Some(generation) &&
+      provider_edit(write.patch, provider) is Some({ api_key: Some(key), .. }) {
+      return Some(key)
+    }
+  }
+  None
 }
 
 ///|
@@ -170,19 +208,21 @@ fn fetch_host_settings(
 
 ///|
 /// Push one settings patch to the host. The reply carries the post-write
-/// state (`HostSettingsApplied` reconciles the mirror once no more writes
-/// are in flight); a failure surfaces as a toast and leaves the host store
-/// unchanged.
+/// state (`HostSettingsApplied` drains any queued follow-up write with the
+/// confirmed revision and reconciles the mirror once empty); a failure aborts
+/// dependent queued writes, surfaces as a toast, and refreshes host truth.
 fn push_host_settings(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   patch : @protocol.SettingsSetPayload,
   connection_generation : Int32,
+  expected_revision~ : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
+  let patch = { ..patch, expected_revision: Some(expected_revision), }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let reply = @interop.bridge_request(
+      let reply = @interop.bridge_request_in_order(
         channel, @commands.settings_set, patch,
       ) catch {
         error => {
@@ -211,48 +251,141 @@ fn push_host_settings(
 }
 
 ///|
+/// Queue one settings write on the focused host. At most one `settings.set` is
+/// in flight per host so each queued write sends the preceding write's
+/// confirmed revision and dependent writes abort automatically on failure.
+fn Model::enqueue_focused_settings(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  patch : @protocol.SettingsSetPayload,
+  endpoint? : HostEndpoint,
+  submitted_draft? : CustomModelDraft,
+) -> (@cmd.Cmd, Model) {
+  guard self.host_settings() is Some(current) else { return (@cmd.none, self) }
+  let mirror = self.host_settings_mirror()
+  let writes_key = provider_edit(patch, current.endpoint.provider)
+    is Some({ api_key: Some(_), .. })
+  let next = if writes_key { self.with_setup_api_key("") } else { self }
+  let key_generation = if writes_key {
+    Some(next.setup_api_key_generation)
+  } else {
+    None
+  }
+  let cmd = if mirror.pending.is_empty() {
+    push_host_settings(
+      dispatch,
+      self.focused,
+      patch,
+      self.focused_connection_generation(),
+      expected_revision=current.revision,
+    )
+  } else {
+    @cmd.none
+  }
+  let current = { ..current, endpoint: endpoint.unwrap_or(current.endpoint), }
+  let queued = mirror.enqueue(patch, key_generation?, submitted_draft?)
+  (
+    cmd,
+    next.map_host_settings(self.focused, _ => {
+      ..queued,
+      current: Some(current),
+    }),
+  )
+}
+
+///|
+fn Model::staged_api_key(self : Model) -> String? {
+  let key = self.setup_api_key.trim()
+  if key.is_empty() {
+    None
+  } else {
+    Some(key.to_owned())
+  }
+}
+
+///|
+/// Persist a non-blank staged API key for the focused host's active provider.
+/// When `settle_setup` is true, completing setup retires the modal (Custom
+/// remains open until explicitly finished).
+fn Model::commit_staged_api_key(
+  self : Model,
+  dispatch : @cmd.Emit[Msg],
+  settle_setup~ : Bool = false,
+) -> (@cmd.Cmd, Model) {
+  guard self.host_settings() is Some({ endpoint, .. }) else {
+    return (@cmd.none, self)
+  }
+  guard self.staged_api_key() is Some(api_key) else { return (@cmd.none, self) }
+  match endpoint.provider {
+    MoonBit365 | OpenAIOAuth => (@cmd.none, self)
+    Deepseek | Glm | OpenRouter | Custom as provider => {
+      let (cmd, next) = self.enqueue_focused_settings(
+        dispatch,
+        api_key_settings_patch(
+          provider,
+          api_key,
+          api_url?=if provider is Custom {
+            endpoint.config(Custom).api_url
+          } else {
+            None
+          },
+        ),
+        endpoint={
+          ..endpoint,
+          providers: endpoint.providers.insert(provider, {
+            ..endpoint.config(provider),
+            has_api_key: true,
+          }),
+        },
+      )
+      (cmd, if settle_setup { next.settle_api_setup() } else { next })
+    }
+  }
+}
+
+///|
+fn settings_patch(
+  provider? : String,
+  providers? : Map[String, @protocol.ProviderPatch],
+  followup_behavior? : String,
+  prompt_source? : String,
+  custom_prompt? : String,
+  models? : Array[@protocol.CustomModel],
+) -> @protocol.SettingsSetPayload {
+  {
+    expected_revision: None,
+    provider,
+    providers,
+    followup_behavior,
+    prompt_source,
+    custom_prompt,
+    models,
+  }
+}
+
+///|
 fn provider_settings_patch(
   provider : ApiProvider,
 ) -> @protocol.SettingsSetPayload {
-  {
-    provider: Some(provider.wire()),
-    providers: None,
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(provider=provider.wire())
 }
 
 ///|
 /// The URL is sent verbatim (not omitted when blank): a present-but-empty
 /// field is the wire's "clear the stored value".
 fn custom_url_settings_patch(url : String) -> @protocol.SettingsSetPayload {
-  {
-    provider: None,
-    providers: Some({ "custom": { api_url: Some(url), api_key: None, } }),
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(providers={ "custom": { api_url: Some(url), api_key: None, } })
 }
 
 ///|
 fn api_key_settings_patch(
   provider : ApiProvider,
   key : String,
+  api_url? : String,
 ) -> @protocol.SettingsSetPayload {
-  {
-    provider: None,
-    providers: Some(
-      Map([(provider.wire(), { api_url: None, api_key: Some(key), })]),
-    ),
-    followup_behavior: None,
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(
+    providers=Map([(provider.wire(), { api_url, api_key: Some(key), })]),
+  )
 }
 
 ///|
@@ -298,14 +431,7 @@ test "OpenRouter has independent settings" {
 fn followup_behavior_patch(
   behavior : FollowupBehavior,
 ) -> @protocol.SettingsSetPayload {
-  {
-    provider: None,
-    providers: None,
-    followup_behavior: Some(behavior.wire()),
-    prompt_source: None,
-    custom_prompt: None,
-    models: None,
-  }
+  settings_patch(followup_behavior=behavior.wire())
 }
 
 ///|

@@ -373,7 +373,7 @@ fn github_review_mutation_args(
         line > 0 &&
         !path.is_empty() &&
         valid_commit_identity(head) &&
-        !body.trim().is_empty() else {
+        !body.is_blank() else {
         raise InvalidRequest("Choose a valid PR line and enter a comment.")
       }
       args.append([
@@ -393,7 +393,7 @@ fn github_review_mutation_args(
       ])
     }
     Reply(comment~, body~) => {
-      guard github_review_valid_id(comment) && !body.trim().is_empty() else {
+      guard github_review_valid_id(comment) && !body.is_blank() else {
         raise InvalidRequest("Enter a reply to an existing comment.")
       }
       args.append([
@@ -433,7 +433,7 @@ fn github_review_mutation_args(
 
 ///|
 fn github_review_valid_id(id : String) -> Bool {
-  !id.is_empty() && id.all(c => c is ('0'..<='9')) && id.any(c => c != '0')
+  !id.is_empty() && id.all(c => c.is_ascii_digit()) && id.any(c => c != '0')
 }
 
 ///|

@@ -262,12 +262,9 @@ pub impl FromJson for ScheduleSpec with fn from_json(json, path) {
     obj.required_json("timeout_minutes"),
     path=path.add_key("timeout_minutes"),
   )
-  guard !name.trim().is_empty() &&
-    (
-      workspace is None ||
-      (workspace is Some(value) && !value.trim().is_empty())
-    ) &&
-    !task.trim().is_empty() &&
+  guard !name.is_blank() &&
+    (workspace is None || (workspace is Some(value) && !value.is_blank())) &&
+    !task.is_blank() &&
     timeout_minutes >= 1 &&
     timeout_minutes <= 1440 else {
     raise JsonDecodeError(

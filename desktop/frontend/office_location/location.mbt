@@ -91,7 +91,7 @@ pub fn parse(reference : String) -> Reference? {
     positive(page, maximum=2147483647) is Some(page) {
     PdfPage(page)
   } else if lower.has_suffix(".docx") && fields.length() == 1 {
-    if fields.get("heading") is Some(heading) && !heading.trim().is_empty() {
+    if fields.get("heading") is Some(heading) && !heading.is_blank() {
       WordHeading(heading)
     } else if fields.get("paragraph") is Some(selector) &&
       selector.has_prefix("/docx/body/") {

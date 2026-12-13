@@ -309,7 +309,7 @@ pub async fn session_command(
       guard !auto else {
         raise EngineError("autonomous goal continuation is not supported yet")
       }
-      guard !text.trim().is_empty() else {
+      guard !text.is_blank() else {
         raise EngineError("goal text must not be empty")
       }
       submit_session_command(

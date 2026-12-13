@@ -32,7 +32,7 @@ async fn github_command(
       _ => "GitHub CLI returned unreadable error output."
     }
     raise Unavailable(
-      if detail.trim().is_empty() {
+      if detail.is_blank() {
         "GitHub CLI failed (exit \{code})."
       } else {
         detail.trim().to_owned()

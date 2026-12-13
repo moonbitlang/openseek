@@ -428,5 +428,5 @@ async fn revision_commit(dir : @path.Path, revision : String) -> String? {
 ///|
 fn valid_commit_identity(revision : String) -> Bool {
   (revision.length() == 40 || revision.length() == 64) &&
-  revision.all(c => c is ('0'..<='9' | 'a'..<='f' | 'A'..<='F'))
+  revision.all(c => c.is_ascii_hexdigit())
 }

@@ -167,7 +167,7 @@ fn parse_optional_expiry_field(
 ) -> String? raise MalformedBalance {
   match fields.get(key) {
     None | Some(Null) => None
-    Some(String(text)) if !text.trim().is_empty() => Some(text)
+    Some(String(text)) if !text.is_blank() => Some(text)
     Some(_) => raise MalformedBalance
   }
 }

@@ -809,12 +809,7 @@ fn as_formatted(uri : Uri, skip_encoding : Bool) -> String {
 
 ///|
 fn last_index_of_char(s : String, code : Int32) -> Int32 {
-  for i in s.length()>..0 {
-    if s[i].to_int() == code {
-      return i
-    }
-  }
-  -1
+  s.rev_find_code_unit(code.to_uint16()).unwrap_or(-1)
 }
 
 ///|

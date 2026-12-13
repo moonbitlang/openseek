@@ -18,9 +18,7 @@ fn header_annotations(schema : Json) -> Array[ParameterHeader] raise {
             annotation is String(name) &&
             name != "" &&
             name.all(c => {
-              (c >= 'a' && c <= 'z') ||
-              (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') ||
+              c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9') ||
               "!#$%&'*+-.^_`|~".contains_char(c)
             }) else {
             raise HeaderError("invalid or unreachable x-mcp-header")
