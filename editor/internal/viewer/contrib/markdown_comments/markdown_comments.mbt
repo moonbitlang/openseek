@@ -264,28 +264,12 @@ fn strip_interior_star(line : String) -> String {
 
 ///|
 fn leading_indent_end(text : String) -> Int32 {
-  let mut offset = 0
-  while offset < text.length() {
-    let code = text[offset].to_int()
-    if code != 32 && code != 9 {
-      break
-    }
-    offset += 1
-  }
-  offset
+  text.length() - text.trim_start(chars=" \t").length()
 }
 
 ///|
 fn trailing_content_end(text : String) -> Int32 {
-  let mut offset = text.length()
-  while offset > 0 {
-    let code = text[offset - 1].to_int()
-    if code != 32 && code != 9 {
-      break
-    }
-    offset -= 1
-  }
-  offset
+  text.trim_end(chars=" \t").length()
 }
 
 ///|
@@ -295,28 +279,22 @@ fn matches_at(text : String, offset : Int32, candidate : String) -> Bool {
     offset + candidate.length() > text.length() {
     return false
   }
-  for index in 0..<candidate.length() {
-    if text[offset + index] != candidate[index] {
-      return false
-    }
-  }
-  true
+  text.range_equal(
+    start=offset,
+    candidate,
+    other_start=0,
+    len=candidate.length(),
+  )
 }
 
 ///|
 fn find_from(text : String, candidate : String, start : Int32) -> Int32 {
-  if candidate == "" {
-    return -1
+  let from = start.max(0)
+  guard candidate != "" && from <= text.length() else { return -1 }
+  match text.unsafe_view(start=from, end=text.length()).find(candidate) {
+    Some(index) => from + index
+    None => -1
   }
-  let last_start = text.length() - candidate.length()
-  let mut offset = start.max(0)
-  while offset <= last_start {
-    if matches_at(text, offset, candidate) {
-      return offset
-    }
-    offset += 1
-  }
-  -1
 }
 
 ///|
