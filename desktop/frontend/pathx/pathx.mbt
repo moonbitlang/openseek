@@ -47,5 +47,5 @@ pub fn Relative::contains(self : Relative, path : Relative) -> Bool {
     return true
   }
   let prefix = if root.has_suffix("/") { root } else { "\{root}/" }
-  path.strip_prefix(prefix) is Some(_)
+  path.has_prefix(prefix)
 }
