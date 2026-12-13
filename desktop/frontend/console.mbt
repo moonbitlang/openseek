@@ -779,7 +779,8 @@ test "a revoked page device takes its settings and conversations with it" {
         @interop.ChannelId::Remote("d_a").test_project(),
       ),
     )
-    .with_host_settings(_ => {
+    .with_host_settings(mirror => {
+      ..mirror.enqueue(settings_patch()).enqueue(settings_patch()),
       current: Some(
         host_settings(
           provider="custom",
@@ -789,7 +790,6 @@ test "a revoked page device takes its settings and conversations with it" {
           has_custom_key=true,
         ),
       ),
-      saves: 2,
       deferred: Some(
         host_settings(provider="deepseek", revision=8, has_deepseek_key=true),
       ),

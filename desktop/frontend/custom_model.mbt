@@ -190,13 +190,32 @@ fn Model::custom_models(self : Model) -> Array[@protocol.CustomModel] {
 ///|
 fn custom_models_settings_patch(
   models : Array[@protocol.CustomModel],
-  custom_api_url? : String,
-  custom_api_key? : String,
+  credential? : @protocol.ProviderPatch,
 ) -> @protocol.SettingsSetPayload {
-  let providers : Map[String, @protocol.ProviderPatch]? = custom_api_key.map(key => {
-    "custom": { api_url: custom_api_url, api_key: Some(key), },
-  })
-  settings_patch(providers?, models~)
+  settings_patch(providers?=credential.map(edit => { "custom": edit }), models~)
+}
+
+///|
+/// Keep edits made while a save was in flight. After an add or rename,
+/// further edits to the same draft now target the committed model id.
+fn Model::accept_custom_model(
+  self : Model,
+  submitted : CustomModelDraft,
+) -> Model {
+  guard self.custom_model is Some(draft) && draft.original == submitted.original else {
+    return self
+  }
+  if draft == submitted {
+    { ..self, custom_model: None, }
+  } else {
+    {
+      ..self,
+      custom_model: Some({
+        ..draft,
+        original: Some(submitted.id.trim().to_owned()),
+      }),
+    }
+  }
 }
 
 ///|
@@ -207,13 +226,29 @@ fn Model::update_custom_model(
 ) -> (@cmd.Cmd, Model) {
   match (msg, self.custom_model) {
     (Add, _) =>
-      (@cmd.none, { ..self, custom_model: Some(CustomModelDraft::empty()), })
+      if self.custom_models().length() >= @protocol.MaxCustomModels {
+        (@cmd.none, self)
+      } else {
+        (
+          @cmd.none,
+          {
+            ..self.reopen_closing_setup(),
+            custom_model: Some(CustomModelDraft::empty()),
+          },
+        )
+      }
     (Edit(id), _) => {
       let entries = self.custom_models()
       let draft = entries
         .search_by(entry => entry.id == id)
         .map(index => CustomModelDraft::of(entries[index]))
-      (@cmd.none, { ..self, custom_model: draft, })
+      (
+        @cmd.none,
+        {
+          ..(if draft is Some(_) { self.reopen_closing_setup() } else { self }),
+          custom_model: draft,
+        },
+      )
     }
     (IdChanged(value), Some(draft)) =>
       (@cmd.none, { ..self, custom_model: Some({ ..draft, id: value, }), })
@@ -233,41 +268,21 @@ fn Model::update_custom_model(
         // Bundle an unsaved Custom API key only inside the setup modal once a
         // plausible Custom URL is present, and include that URL in the same
         // patch so an invalid URL rejects the credential write atomically.
-        let (custom_api_url, custom_api_key) = if self.api_setup.is_open() &&
+        let credential : @protocol.ProviderPatch? = if self.api_setup.is_open() &&
           settings.endpoint.provider is Custom &&
-          settings.endpoint.ready() {
-          let trimmed = self.setup_api_key.trim().to_owned()
-          if trimmed.is_empty() {
-            (None, None)
-          } else {
-            (settings.endpoint.config(Custom).api_url, Some(trimmed))
-          }
+          settings.endpoint.ready() &&
+          self.staged_api_key() is Some(key) {
+          Some({
+            api_url: settings.endpoint.config(Custom).api_url,
+            api_key: Some(key),
+          })
         } else {
-          (None, None)
+          None
         }
-        // Keep `current.models` authoritative until the host accepts the write
-        // so pending or rejected catalog edits cannot realign draft chats or
-        // enable Done before confirmation.
-        let next = {
-          ..self.map_host_settings(self.focused, mirror => mirror.write_sent()),
-          custom_model: None,
-        }
-        let next = if custom_api_key is Some(_) {
-          next.with_setup_api_key("")
-        } else {
-          next
-        }
-        (
-          self.push_focused_settings(
-            dispatch,
-            custom_models_settings_patch(
-              models,
-              custom_api_url?,
-              custom_api_key?,
-            ),
-            key_generation=next.setup_api_key_generation,
-          ),
-          next,
+        self.enqueue_focused_settings(
+          dispatch,
+          custom_models_settings_patch(models, credential?),
+          submitted_draft=draft,
         )
       } else {
         (@cmd.none, self)
@@ -279,19 +294,16 @@ fn Model::update_custom_model(
         return (@cmd.none, self)
       }
       let next_models = settings.models.filter(entry => entry.id != id)
-      let next = {
-        ..self.map_host_settings(self.focused, mirror => mirror.write_sent()),
+      let prepared = {
+        ..self,
         custom_model: match self.custom_model {
           Some({ original: Some(original), .. }) if original == id => None
           other => other
         },
       }
-      (
-        self.push_focused_settings(
-          dispatch,
-          custom_models_settings_patch(next_models),
-        ),
-        next,
+      prepared.enqueue_focused_settings(
+        dispatch,
+        custom_models_settings_patch(next_models),
       )
     }
     _ => (@cmd.none, self)
@@ -348,11 +360,10 @@ test "custom_models_settings_patch omits providers unless a custom key is bundle
     "models": [{ "id": "gemini-4-hydrogen", "context_window": 1000000 }],
   })
   json_inspect(
-    custom_models_settings_patch(
-      models,
-      custom_api_url="https://proxy.example/v1",
-      custom_api_key="sk-custom",
-    ).to_json(),
+    custom_models_settings_patch(models, credential={
+      api_url: Some("https://proxy.example/v1"),
+      api_key: Some("sk-custom"),
+    }).to_json(),
     content={
       "providers": {
         "custom": {

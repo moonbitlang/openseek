@@ -61,7 +61,7 @@ fn HostEndpoint::key_saved(self : HostEndpoint) -> Bool {
 ///|
 /// A connection's mirror before its first authoritative status.
 fn HostSettingsMirror::loading() -> HostSettingsMirror {
-  { current: None, saves: 0, deferred: None, error: None, }
+  { current: None, pending: @vector.empty(), deferred: None, error: None, }
 }
 
 ///|
@@ -100,46 +100,69 @@ fn HostSettingsMirror::hold(
 }
 
 ///|
-/// One optimistic write: the edited endpoint shows at once and the write is
-/// counted until its reply settles. Nothing changes before the first
-/// snapshot.
-fn HostSettingsMirror::edit(
-  self : HostSettingsMirror,
-  endpoint : HostEndpoint,
-) -> HostSettingsMirror {
-  guard self.current is Some(current) else { return self }
-  { ..self.write_sent(), current: Some({ ..current, endpoint, }), }
+/// Read the active provider directly, even when the patch also edits models.
+fn provider_edit(
+  patch : @protocol.SettingsSetPayload,
+  provider : ApiProvider,
+) -> @protocol.ProviderPatch? {
+  patch.providers.bind(edits => edits.get(provider.wire()))
 }
 
 ///|
-/// One write went out; its reply settles it.
-fn HostSettingsMirror::write_sent(
-  self : HostSettingsMirror,
-) -> HostSettingsMirror {
-  { ..self, saves: self.saves + 1, }
+fn HostEndpoint::with_custom_url(
+  self : HostEndpoint,
+  api_url : String?,
+) -> HostEndpoint {
+  let config = { ..self.config(Custom), api_url, }
+  { ..self, providers: self.providers.insert(Custom, config), }
 }
 
 ///|
-/// The revision this client expects the host to hold before its next
-/// `settings.set` applies, accounting for confirmed deferred snapshots and
-/// writes already queued in order.
-fn HostSettingsMirror::next_expected_revision(
+fn HostSettingsMirror::enqueue(
   self : HostSettingsMirror,
-) -> Int32? {
-  guard self.current is Some(current) else { return None }
-  let base = match self.deferred {
-    Some(deferred) if deferred.revision > current.revision => deferred.revision
-    _ => current.revision
+  patch : @protocol.SettingsSetPayload,
+  key_generation? : Int32,
+  submitted_draft? : CustomModelDraft,
+) -> HostSettingsMirror {
+  {
+    ..self,
+    pending: self.pending.push({ patch, key_generation, submitted_draft, }),
   }
-  Some(base + self.saves)
 }
 
 ///|
-/// One write's reply arrived, successful or not.
-fn HostSettingsMirror::write_settled(
+/// Adopt the host's canonical URL for our own URL edit only. A newer local
+/// edit wins, and a deferred snapshot changing the URL still invalidates the key.
+fn HostSettingsMirror::applied(
   self : HostSettingsMirror,
+  settings : HostSettings,
 ) -> HostSettingsMirror {
-  { ..self, saves: if self.saves > 0 { self.saves - 1 } else { 0 }, }
+  let current = if self.current is Some(current) &&
+    self.pending.get(0) is Some(write) &&
+    provider_edit(write.patch, Custom) is Some({ api_url: Some(url), .. }) &&
+    current.endpoint.config(Custom).api_url == Some(url) {
+    let url = settings.endpoint.config(Custom).api_url
+    Some({ ..current, endpoint: current.endpoint.with_custom_url(url), })
+  } else {
+    self.current
+  }
+  { ..self.hold(settings), current, pending: self.pending.drop(1), }
+}
+
+///|
+/// Only the latest key submission can still own the cleared input.
+fn HostSettingsMirror::restorable_api_key(
+  self : HostSettingsMirror,
+  provider : ApiProvider,
+  generation : Int32,
+) -> String? {
+  for write in self.pending {
+    if write.key_generation == Some(generation) &&
+      provider_edit(write.patch, provider) is Some({ api_key: Some(key), .. }) {
+      return Some(key)
+    }
+  }
+  None
 }
 
 ///|
@@ -184,36 +207,19 @@ fn fetch_host_settings(
 }
 
 ///|
-fn patch_api_key(
-  patch : @protocol.SettingsSetPayload,
-) -> (ApiProvider, String)? {
-  guard patch.providers is Some(providers) else { return None }
-  for name, edit in providers {
-    if edit.api_key is Some(key) && !key.is_blank() {
-      return Some((ApiProvider::parse(name), key))
-    }
-  }
-  None
-}
-
-///|
 /// Push one settings patch to the host. The reply carries the post-write
-/// state (`HostSettingsApplied` reconciles the mirror once no more writes
-/// are in flight); a failure surfaces as a toast and leaves the host store
-/// unchanged.
+/// state (`HostSettingsApplied` drains any queued follow-up write with the
+/// confirmed revision and reconciles the mirror once empty); a failure aborts
+/// dependent queued writes, surfaces as a toast, and refreshes host truth.
 fn push_host_settings(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   patch : @protocol.SettingsSetPayload,
   connection_generation : Int32,
-  expected_revision? : Int32,
-  key_generation~ : Int32 = 0,
+  expected_revision~ : Int32,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
-  let patch = { ..patch, expected_revision, }
-  let restored_api_key = patch_api_key(patch).map(pair => {
-    (pair.0, pair.1, key_generation)
-  })
+  let patch = { ..patch, expected_revision: Some(expected_revision), }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let reply = @interop.bridge_request_in_order(
@@ -225,7 +231,6 @@ fn push_host_settings(
               HostSettingsSaveFailed(
                 @interop.bridge_error_text(error),
                 connection_generation~,
-                restored_api_key~,
               ),
             ),
           )
@@ -246,20 +251,56 @@ fn push_host_settings(
 }
 
 ///|
-fn Model::push_focused_settings(
+/// Queue one settings write on the focused host. At most one `settings.set` is
+/// in flight per host so each queued write sends the preceding write's
+/// confirmed revision and dependent writes abort automatically on failure.
+fn Model::enqueue_focused_settings(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   patch : @protocol.SettingsSetPayload,
-  key_generation~ : Int32 = 0,
-) -> @cmd.Cmd {
-  push_host_settings(
-    dispatch,
-    self.focused,
-    patch,
-    self.focused_connection_generation(),
-    expected_revision?=self.host_settings_expected_revision(),
-    key_generation~,
+  endpoint? : HostEndpoint,
+  submitted_draft? : CustomModelDraft,
+) -> (@cmd.Cmd, Model) {
+  guard self.host_settings() is Some(current) else { return (@cmd.none, self) }
+  let mirror = self.host_settings_mirror()
+  let writes_key = provider_edit(patch, current.endpoint.provider)
+    is Some({ api_key: Some(_), .. })
+  let next = if writes_key { self.with_setup_api_key("") } else { self }
+  let key_generation = if writes_key {
+    Some(next.setup_api_key_generation)
+  } else {
+    None
+  }
+  let cmd = if mirror.pending.is_empty() {
+    push_host_settings(
+      dispatch,
+      self.focused,
+      patch,
+      self.focused_connection_generation(),
+      expected_revision=current.revision,
+    )
+  } else {
+    @cmd.none
+  }
+  let current = { ..current, endpoint: endpoint.unwrap_or(current.endpoint), }
+  let queued = mirror.enqueue(patch, key_generation?, submitted_draft?)
+  (
+    cmd,
+    next.map_host_settings(self.focused, _ => {
+      ..queued,
+      current: Some(current),
+    }),
   )
+}
+
+///|
+fn Model::staged_api_key(self : Model) -> String? {
+  let key = self.setup_api_key.trim()
+  if key.is_empty() {
+    None
+  } else {
+    Some(key.to_owned())
+  }
 }
 
 ///|
@@ -274,31 +315,30 @@ fn Model::commit_staged_api_key(
   guard self.host_settings() is Some({ endpoint, .. }) else {
     return (@cmd.none, self)
   }
-  let api_key = self.setup_api_key.trim().to_owned()
-  if api_key.is_empty() {
-    return (@cmd.none, self)
-  }
+  guard self.staged_api_key() is Some(api_key) else { return (@cmd.none, self) }
   match endpoint.provider {
     MoonBit365 | OpenAIOAuth => (@cmd.none, self)
     Deepseek | Glm | OpenRouter | Custom as provider => {
-      let next = self
-        .edit_host_endpoint({
+      let (cmd, next) = self.enqueue_focused_settings(
+        dispatch,
+        api_key_settings_patch(
+          provider,
+          api_key,
+          api_url?=if provider is Custom {
+            endpoint.config(Custom).api_url
+          } else {
+            None
+          },
+        ),
+        endpoint={
           ..endpoint,
           providers: endpoint.providers.insert(provider, {
             ..endpoint.config(provider),
             has_api_key: true,
           }),
-        })
-        .with_setup_api_key("")
-      let next = if settle_setup { next.settle_api_setup() } else { next }
-      (
-        self.push_focused_settings(
-          dispatch,
-          api_key_settings_patch(provider, api_key),
-          key_generation=next.setup_api_key_generation,
-        ),
-        next,
+        },
       )
+      (cmd, if settle_setup { next.settle_api_setup() } else { next })
     }
   }
 }
@@ -341,9 +381,10 @@ fn custom_url_settings_patch(url : String) -> @protocol.SettingsSetPayload {
 fn api_key_settings_patch(
   provider : ApiProvider,
   key : String,
+  api_url? : String,
 ) -> @protocol.SettingsSetPayload {
   settings_patch(
-    providers=Map([(provider.wire(), { api_url: None, api_key: Some(key), })]),
+    providers=Map([(provider.wire(), { api_url, api_key: Some(key), })]),
   )
 }
 

@@ -34,6 +34,7 @@ fn custom_model_rows(
       @ui.form_row("", [
         @rui.button(
           variant=secondary_variant,
+          disabled=model.saving || entries.length() >= @protocol.MaxCustomModels,
           on_click=dispatch(CustomModel(Add)),
           @settings.text(locale, AddModel),
         ),

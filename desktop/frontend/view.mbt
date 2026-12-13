@@ -1596,7 +1596,7 @@ fn engine_preferences_section(
       locale,
       dispatch.map(msg => Prompt(msg)),
       ready=settings_loaded,
-      saving=host is Some(h) && h.saves > 0,
+      saving=host is Some(h) && !h.pending.is_empty(),
       open=menu is Some(PromptMenu),
       toggle=dispatch(ToggleSelectMenu(PromptMenu)),
       dismiss=dispatch(CloseSelectMenu),
