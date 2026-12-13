@@ -90,7 +90,7 @@ pub fn ssh_connection_arguments(command : String) -> Array[String] raise {
 /// Display metadata comes from the same tokenizer used for execution. A config
 /// alias remains an alias: resolving ~/.ssh/config belongs to the native host.
 pub fn SshProfile::display_label(self : SshProfile) -> String {
-  if self.display_name is Some(name) && !name.trim().is_empty() {
+  if self.display_name is Some(name) && !name.is_blank() {
     return name.trim().to_owned()
   }
   let options = ssh_connection_arguments(self.command) catch {
