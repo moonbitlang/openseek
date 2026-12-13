@@ -387,7 +387,7 @@ fn markdown_fence(text : String) -> String {
   let longest = for char in text; current = 0, longest = 0 {
     if char == '`' {
       let next = current + 1
-      continue next, if next > longest { next } else { longest }
+      continue next, next.max(longest)
     } else {
       continue 0, longest
     }
