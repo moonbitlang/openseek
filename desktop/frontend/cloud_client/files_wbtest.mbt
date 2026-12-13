@@ -1,28 +1,39 @@
 ///|
+fn encode_json_bytes(json : Json) -> Bytes {
+  @utf8.encode(json.stringify())
+}
+
+///|
 test "Cloud cached content retains only the server's opaque HTTP validator" {
   let etag = "W/\"content-v1-opaque\""
-  let reply = validated_reply(
-    {
+  let reply = decode_read_file_reply(
+    encode_json_bytes({
       "kind": "content",
       "content": "hello",
       "absolute": "/hello.txt",
       "sig": "wire-signature",
-    },
+    }),
     Some(etag),
   )
   assert_eq(
     reply,
     @protocol.Content(content="hello", absolute="/hello.txt", sig=etag),
   )
-  assert_true(validated_reply({ "kind": "oversized" }, None) is Oversized)
-  assert_true(validated_reply({ "kind": "binary" }, None) is Binary)
-  let binary = validated_reply(
-    {
+  assert_true(
+    decode_read_file_reply(encode_json_bytes({ "kind": "oversized" }), None)
+    is Oversized,
+  )
+  assert_true(
+    decode_read_file_reply(encode_json_bytes({ "kind": "binary" }), None)
+    is Binary,
+  )
+  let binary = decode_read_file_reply(
+    encode_json_bytes({
       "kind": "binary_content",
       "data_base64": "AA==",
       "media_type": "image/png",
       "sig": "wire",
-    },
+    }),
     Some(etag),
   )
   assert_eq(
@@ -36,13 +47,13 @@ test "Cloud cached content retains only the server's opaque HTTP validator" {
   for etag in [None, Some("")] {
     let malformed = try {
       ignore(
-        validated_reply(
-          {
+        decode_read_file_reply(
+          encode_json_bytes({
             "kind": "content",
             "content": "hello",
             "absolute": "/hello.txt",
             "sig": "wire",
-          },
+          }),
           etag,
         ),
       )

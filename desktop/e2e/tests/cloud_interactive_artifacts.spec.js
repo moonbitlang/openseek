@@ -87,10 +87,11 @@ class CloudArtifactHarness extends CloudHarness {
       if (!body) {
         return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
       }
+      const payload = JSON.stringify(body);
       if (['content', 'binary_content'].includes(body.kind)) {
-        headers.ETag = `W/"content-v1-${createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+        headers.ETag = `W/"content-v1-${createHash('sha256').update(payload).digest('hex')}"`;
       }
-      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) });
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: payload });
     }
     if (/^\/v1\/sessions\/[^/]+\/commands$/.test(url.pathname) && request.method() === 'POST') {
       const envelope = request.postDataJSON();

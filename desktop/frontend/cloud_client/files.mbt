@@ -72,29 +72,102 @@ fn file_content_path(
 }
 
 ///|
+/// Decode `ReadFileReply` with the JS engine's native UTF-8 and JSON decoders
+/// so multi-megabyte `allow_large=true` artifact payloads do not stall the UI
+/// thread or time out under pure-MoonBit JSON parsing.
+extern "js" fn decode_read_file_reply_raw(bytes : Bytes) -> FixedArray[String] =
+  #| (bytes) => {
+  #|   try {
+  #|     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  #|     const v = JSON.parse(text);
+  #|     if (!v || typeof v !== "object" || Array.isArray(v)) return [];
+  #|     if (v.kind === "binary") return ["binary"];
+  #|     if (v.kind === "oversized") return ["oversized"];
+  #|     if (
+  #|       v.kind === "content" &&
+  #|       typeof v.content === "string" &&
+  #|       typeof v.absolute === "string" &&
+  #|       typeof v.sig === "string"
+  #|     ) {
+  #|       return ["content", v.content, v.absolute, v.sig];
+  #|     }
+  #|     if (
+  #|       v.kind === "binary_content" &&
+  #|       typeof v.data_base64 === "string" &&
+  #|       typeof v.media_type === "string" &&
+  #|       typeof v.sig === "string"
+  #|     ) {
+  #|       return ["binary_content", v.data_base64, v.media_type, v.sig];
+  #|     }
+  #|     return [];
+  #|   } catch {
+  #|     return [];
+  #|   }
+  #| }
+
+///|
+#external
+priv type RawFileResponse
+
+///|
+/// Read a `/files/content` response directly via `fetch` + `arrayBuffer()` so
+/// multi-megabyte `allow_large=true` artifact payloads bypass the small-chunk
+/// coroutine pipe in `@http.request`.
+extern "js" fn fetch_raw_file(
+  url : String,
+  authorization : String,
+  signal : @js_async.AbortSignal,
+) -> @js_async.Promise[RawFileResponse] =
+  #| async (url, authorization, signal) => {
+  #|   const response = await fetch(url, {
+  #|     method: "GET",
+  #|     headers: { Authorization: authorization },
+  #|     signal,
+  #|   });
+  #|   const status = response.status;
+  #|   if (status !== 200 && status !== 201 && status !== 204) {
+  #|     return { status, etag: "", bytes: new Uint8Array(0) };
+  #|   }
+  #|   const etag = response.headers.get("ETag") || "";
+  #|   const bytes = new Uint8Array(await response.arrayBuffer());
+  #|   return { status, etag, bytes };
+  #| }
+
+///|
+extern "js" fn RawFileResponse::status(self : RawFileResponse) -> Int32 =
+  #| (r) => r.status
+
+///|
+extern "js" fn RawFileResponse::etag(self : RawFileResponse) -> String =
+  #| (r) => r.etag
+
+///|
+extern "js" fn RawFileResponse::bytes(self : RawFileResponse) -> Bytes =
+  #| (r) => r.bytes
+
+///|
 /// A Cloud content signature is the server's opaque HTTP validator. It stays
 /// with the existing cached document; Host signatures keep their own meaning.
-fn validated_reply(
-  json : Json,
+fn decode_read_file_reply(
+  bytes : Bytes,
   etag : String?,
 ) -> @protocol.ReadFileReply raise RequestError {
-  let reply : @protocol.ReadFileReply = @json.from_json(json) catch {
+  match decode_read_file_reply_raw(bytes) {
+    ["binary"] => @protocol.Binary
+    ["oversized"] => @protocol.Oversized
+    ["content", content, absolute, _] => {
+      guard etag is Some(sig) && !sig.is_empty() else {
+        raise RequestError(Malformed)
+      }
+      @protocol.Content(content~, absolute~, sig~)
+    }
+    ["binary_content", data_base64, media_type, _] => {
+      guard etag is Some(sig) && !sig.is_empty() else {
+        raise RequestError(Malformed)
+      }
+      @protocol.BinaryContent(data_base64~, media_type~, sig~)
+    }
     _ => raise RequestError(Malformed)
-  }
-  match reply {
-    Content(content~, absolute~, ..) => {
-      guard etag is Some(sig) && !sig.is_empty() else {
-        raise RequestError(Malformed)
-      }
-      Content(content~, absolute~, sig~)
-    }
-    BinaryContent(data_base64~, media_type~, ..) => {
-      guard etag is Some(sig) && !sig.is_empty() else {
-        raise RequestError(Malformed)
-      }
-      BinaryContent(data_base64~, media_type~, sig~)
-    }
-    Binary | Oversized => reply
   }
 }
 
@@ -106,17 +179,24 @@ pub async fn read_file(
   path : String,
   allow_large~ : Bool = false,
 ) -> @protocol.ReadFileReply {
-  let (response, data) = @http.request(
+  let abort_controller = @js_async.AbortController::new()
+  let raw = fetch_raw_file(
     cloud_origin + file_content_path(session, path, allow_large),
-    Get,
-    { "Authorization": "Bearer " + token },
-    "",
-  ) catch {
+    "Bearer " + token,
+    abort_controller.signal(),
+  ).wait(abort_controller~) catch {
     _ => raise RequestError(Unreachable)
   }
-  check_status(response.code)
-  let json = data.json() catch { _ => raise RequestError(Malformed) }
-  validated_reply(json, response.headers.get("ETag"))
+  check_status(raw.status())
+  let etag = raw.etag()
+  decode_read_file_reply(
+    raw.bytes(),
+    if etag.is_empty() {
+      None
+    } else {
+      Some(etag)
+    },
+  )
 }
 
 ///|
