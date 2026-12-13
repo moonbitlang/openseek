@@ -571,7 +571,7 @@ fn text_search_regex_escape(value : String) -> String {
   let escaped = "\\{}*+?|^$.[]()"
   let result = StringBuilder()
   for char in value {
-    if escaped.contains(char.to_string()) {
+    if escaped.contains_char(char) {
       result.write_char('\\')
     }
     result.write_char(char)

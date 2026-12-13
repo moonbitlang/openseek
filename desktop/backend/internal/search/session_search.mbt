@@ -194,33 +194,10 @@ pub async fn SessionSearchService::run(self : SessionSearchService) -> Unit {
 }
 
 ///|
-fn hex_digit_lower(nibble : Int32) -> Char {
-  match nibble & 0xf {
-    0 => '0'
-    1 => '1'
-    2 => '2'
-    3 => '3'
-    4 => '4'
-    5 => '5'
-    6 => '6'
-    7 => '7'
-    8 => '8'
-    9 => '9'
-    10 => 'a'
-    11 => 'b'
-    12 => 'c'
-    13 => 'd'
-    14 => 'e'
-    _ => 'f'
-  }
-}
-
-///|
+/// Four lowercase hex digits of a UTF-16 code unit (0..=0xffff), as JSON
+/// `\uXXXX` escapes write it.
 fn write_hex4(out : StringBuilder, value : Int32) -> Unit {
-  out.write_char(hex_digit_lower((value >> 12) & 0xf))
-  out.write_char(hex_digit_lower((value >> 8) & 0xf))
-  out.write_char(hex_digit_lower((value >> 4) & 0xf))
-  out.write_char(hex_digit_lower(value & 0xf))
+  out.write_string(value.to_string(radix=16).pad_start(4, '0'))
 }
 
 ///|
