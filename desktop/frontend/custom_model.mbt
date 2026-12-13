@@ -223,7 +223,8 @@ fn Model::update_custom_model(
       (@cmd.none, { ..self, custom_model: Some({ ..draft, window: value, }), })
     (Cancel, _) => (@cmd.none, { ..self, custom_model: None, })
     (Submit, Some(draft)) => {
-      guard self.host_settings() is Some(settings) else {
+      guard !self.host_settings_saving() &&
+        self.host_settings() is Some(settings) else {
         return (@cmd.none, self)
       }
       let existing = settings.models
@@ -250,11 +251,11 @@ fn Model::update_custom_model(
         let next = {
           ..self.map_host_settings(self.focused, mirror => mirror.write_sent()),
           custom_model: None,
-          setup_api_key: if custom_api_key is Some(_) {
-            ""
-          } else {
-            self.setup_api_key
-          },
+        }
+        let next = if custom_api_key is Some(_) {
+          next.with_setup_api_key("")
+        } else {
+          next
         }
         (
           self.push_focused_settings(
@@ -264,6 +265,7 @@ fn Model::update_custom_model(
               custom_api_url?,
               custom_api_key?,
             ),
+            key_generation=next.setup_api_key_generation,
           ),
           next,
         )
@@ -272,7 +274,8 @@ fn Model::update_custom_model(
       }
     }
     (Delete(id), _) => {
-      guard self.host_settings() is Some(settings) else {
+      guard !self.host_settings_saving() &&
+        self.host_settings() is Some(settings) else {
         return (@cmd.none, self)
       }
       let next_models = settings.models.filter(entry => entry.id != id)
