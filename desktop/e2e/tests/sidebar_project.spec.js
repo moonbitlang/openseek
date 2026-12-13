@@ -124,3 +124,42 @@ test('pressing Escape cancels project drag and reorder failure reconciles with t
   await expect(page.getByText(/disk read-only/)).toBeVisible();
   await expect.poll(() => projectLabels(page)).toEqual(['alpha', 'beta', 'gamma']);
 });
+
+test('folded sidebar projects persist across reloads and auto-reveal when active', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.workspaces = ['/alpha', '/beta'];
+  await app.install();
+  await app.goto();
+
+  const alpha = page.locator('.sidebar-project .workspace-disclosure').filter({
+    hasText: 'alpha',
+  });
+  const beta = page.locator('.sidebar-project .workspace-disclosure').filter({
+    hasText: 'beta',
+  });
+  await expect(alpha).toHaveAttribute('aria-expanded', 'true');
+  await expect(beta).toHaveAttribute('aria-expanded', 'true');
+
+  // Fold beta (inactive project) and verify it persists in localStorage.
+  await beta.click();
+  await expect(beta).toHaveAttribute('aria-expanded', 'false');
+
+  // Reload the page: alpha stays expanded (active), beta stays folded.
+  await app.goto();
+  await expect(alpha).toHaveAttribute('aria-expanded', 'true');
+  await expect(beta).toHaveAttribute('aria-expanded', 'false');
+
+  // Activating a conversation inside folded beta auto-reveals beta.
+  const betaRow = page.locator('.sidebar-project').filter({ hasText: 'beta' });
+  await betaRow.locator('.workspace-row').hover();
+  await betaRow.getByRole('button', { name: 'New conversation in this project', exact: true }).click();
+  await expect(beta).toHaveAttribute('aria-expanded', 'true');
+
+  // Unfold beta explicitly, reload, and verify it stays expanded.
+  await beta.click();
+  await expect(beta).toHaveAttribute('aria-expanded', 'false');
+  await beta.click();
+  await expect(beta).toHaveAttribute('aria-expanded', 'true');
+  await app.goto();
+  await expect(beta).toHaveAttribute('aria-expanded', 'true');
+});

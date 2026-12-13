@@ -64,6 +64,7 @@ pub(all) struct Input {
   can_start : Bool
   managed : Bool
   reorderable : Bool
+  initial_folded : Bool
   conversations : Array[@conversation.Input]
 }
 
@@ -80,6 +81,7 @@ pub(all) struct Actions {
   detach : (Id) -> @cmd.Cmd
   host_details : (Id) -> @cmd.Cmd
   reorder : (Id, Id, DropPlacement) -> @cmd.Cmd
+  set_folded : (Id, Bool) -> @cmd.Cmd
   conversation : @conversation.Actions
 }
 
@@ -95,22 +97,41 @@ pub(all) struct Focus {
 ///|
 /// A fold is stamped with the activation it was made under, so revealing is
 /// edge-triggered without watching input transitions: only an activation
-/// different from the stamped one forces the branch open.
+/// different from the stamped one forces the branch open. `Inherit` follows
+/// `initial_folded` until the user explicitly toggles this project in the
+/// current session.
 #derive(Eq)
 priv enum Fold {
+  Inherit
   Open
   Folded(String?)
 }
 
 ///|
-fn Fold::is_folded(self : Fold, activation : String?) -> Bool {
-  guard self is Folded(during) else { return false }
+fn Fold::effective(self : Fold, initial_folded : Bool) -> Fold {
+  match self {
+    Inherit => if initial_folded { Folded(None) } else { Open }
+    _ => self
+  }
+}
+
+///|
+fn Fold::is_folded(
+  self : Fold,
+  activation : String?,
+  initial_folded~ : Bool = false,
+) -> Bool {
+  guard self.effective(initial_folded) is Folded(during) else { return false }
   activation is None || activation == during
 }
 
 ///|
-fn Fold::toggle(self : Fold, activation : String?) -> Fold {
-  if self.is_folded(activation) {
+fn Fold::toggle(
+  self : Fold,
+  activation : String?,
+  initial_folded~ : Bool = false,
+) -> Fold {
+  if self.is_folded(activation, initial_folded~) {
     Open
   } else {
     Folded(activation)
@@ -120,16 +141,27 @@ fn Fold::toggle(self : Fold, activation : String?) -> Fold {
 ///|
 fn overview_disclosure(
   input : @rabbita.Val[Input],
+  actions : Actions,
 ) -> (@rabbita.Val[Bool], @cmd.Cmd) {
-  let activation = input.map(input => input.activation)
+  let state_input = input.map(input => {
+    (input.id, input.activation, input.initial_folded)
+  })
   let (fold, toggle) = @rabbita.create_state_with_input(
-    input=activation,
-    init=(_, _) => (Open, @cmd.none),
-    update=(fold, activation, _ : Unit, _) => {
-      (fold.toggle(activation), @cmd.none)
+    input=state_input,
+    init=(_, _) => (Inherit, @cmd.none),
+    update=(fold, state_input, _ : Unit, _) => {
+      let (id, activation, initial_folded) = state_input
+      let next = fold.toggle(activation, initial_folded~)
+      let folded_now = next.is_folded(activation, initial_folded~)
+      (next, (actions.set_folded)(id, folded_now))
     },
   )
-  (fold.map2(activation, Fold::is_folded), toggle(()))
+  (
+    fold.map2(state_input, (fold, state_input) => {
+      fold.is_folded(state_input.1, initial_folded=state_input.2)
+    }),
+    toggle(()),
+  )
 }
 
 ///|
@@ -363,7 +395,7 @@ pub fn component(
   })
   let (folded, toggle) = match focus {
     Some(focus) => (focus.folded, focus.toggle)
-    None => overview_disclosure(input)
+    None => overview_disclosure(input, actions)
   }
   let (preview_limit, show_more) = @rabbita.create_state_with_input(
     input=input.map(input => input.conversations),
@@ -473,7 +505,11 @@ pub fn component(
         input.label,
         input.title,
         collapsed~,
-        toggle,
+        if searching {
+          @cmd.none
+        } else {
+          toggle
+        },
         channel=input.id.channel(),
       ),
       definition: if input.managed {

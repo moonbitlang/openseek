@@ -411,11 +411,12 @@ fn Model::work_sidebar_projects(
     } else {
       self.device(dev.channel).map(host => host.name)
     }
+    let id = @project.Id(source="openseek.projects", channel~, root=ws.uri.path)
     projects.push({
       workspace: ws.uri,
       conversations: stamped,
       row: {
-        id: @project.Id(source="openseek.projects", channel~, root=ws.uri.path),
+        id,
         title: match host_name {
           None => ws.uri.path
           Some(name) => name + " · " + ws.uri.path
@@ -434,6 +435,7 @@ fn Model::work_sidebar_projects(
         can_start: self.can_start_work_chat(dev),
         managed: true,
         reorderable,
+        initial_folded: self.folded_projects.contains(id.key()),
         conversations: [],
       },
     })
@@ -487,6 +489,7 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
     self.is_desktop == previous.is_desktop &&
     physical_equal(self.ssh_ui.hosts, previous.ssh_ui.hosts) &&
     self.sidebar_mode == previous.sidebar_mode &&
+    physical_equal(self.folded_projects, previous.folded_projects) &&
     physical_equal(self.session_search_hosts, previous.session_search_hosts) &&
     self.screen == previous.screen &&
     self.focused == previous.focused &&
