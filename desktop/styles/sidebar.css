@@ -463,10 +463,14 @@
   bottom: -1px;
 }
 
-html[data-project-reordering],
-html[data-project-reordering] * {
+html[data-project-reordering] {
   cursor: grabbing !important;
-  user-select: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
+  pointer-events: none !important;
 }
 
 .sidebar-disclosure.is-collapsed {

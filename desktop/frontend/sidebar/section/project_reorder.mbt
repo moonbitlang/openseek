@@ -199,11 +199,19 @@ fn project_id_of_element(el : @dom.Element) -> @project.Id? {
 }
 
 ///|
-fn suppress_next_click() -> Unit {
+/// Swallow the synthetic `click` that follows an active drag release.
+/// When `wait_for_mouseup` is true (drag cancelled via Escape or right-click
+/// while the primary button is still held), keep the suppressor armed until
+/// that button is released so releasing over the dragged row does not toggle
+/// its disclosure.
+fn suppress_next_click(wait_for_mouseup~ : Bool = false) -> Unit {
   let doc = @dom.document()
   let mut timer : Int32? = None
   let mut installed = true
-  let mut listener : ((@dom.Event) -> Unit)? = None
+  let mut on_click_ref : ((@dom.Event) -> Unit)? = None
+  let mut on_mouseup_ref : ((@dom.Event) -> Unit)? = None
+  let mut on_mousedown_ref : ((@dom.Event) -> Unit)? = None
+  let mut on_blur_ref : ((@dom.Event) -> Unit)? = None
   let cleanup = () => {
     guard installed else { return }
     installed = false
@@ -211,8 +219,17 @@ fn suppress_next_click() -> Unit {
       timer = None
       @dom.window().clear_timeout(id)
     }
-    if listener is Some(fn_) {
+    if on_click_ref is Some(fn_) {
       doc.remove_event_listener_with_options("click", fn_, capture=true)
+    }
+    if on_mouseup_ref is Some(fn_) {
+      doc.remove_event_listener_with_options("mouseup", fn_, capture=true)
+    }
+    if on_mousedown_ref is Some(fn_) {
+      doc.remove_event_listener_with_options("mousedown", fn_, capture=true)
+    }
+    if on_blur_ref is Some(fn_) {
+      @dom.window().remove_event_listener("blur", fn_)
     }
   }
   let on_click : (@dom.Event) -> Unit = event => {
@@ -220,9 +237,30 @@ fn suppress_next_click() -> Unit {
     event.stop_propagation()
     cleanup()
   }
-  listener = Some(on_click)
+  on_click_ref = Some(on_click)
   doc.add_event_listener_with_options("click", on_click, capture=true)
-  timer = Some(@dom.window().set_timeout(() => cleanup(), 0))
+  if wait_for_mouseup {
+    let on_mouseup : (@dom.Event) -> Unit = event => {
+      guard event
+        .to_mouse_event()
+        .map_or(false, mouse => mouse.get_button() == 0) else {
+        return
+      }
+      if timer is None {
+        timer = Some(@dom.window().set_timeout(() => cleanup(), 0))
+      }
+    }
+    let on_mousedown : (@dom.Event) -> Unit = _ => cleanup()
+    let on_blur : (@dom.Event) -> Unit = _ => cleanup()
+    on_mouseup_ref = Some(on_mouseup)
+    on_mousedown_ref = Some(on_mousedown)
+    on_blur_ref = Some(on_blur)
+    doc.add_event_listener_with_options("mouseup", on_mouseup, capture=true)
+    doc.add_event_listener_with_options("mousedown", on_mousedown, capture=true)
+    @dom.window().add_event_listener("blur", on_blur)
+  } else {
+    timer = Some(@dom.window().set_timeout(() => cleanup(), 0))
+  }
 }
 
 ///|
@@ -298,7 +336,7 @@ fn ProjectDragController::cancel(
   suppress_click~ : Bool,
 ) -> Unit {
   if self.teardown() is Some(drag) && suppress_click && drag.active {
-    suppress_next_click()
+    suppress_next_click(wait_for_mouseup=true)
   }
 }
 
@@ -314,12 +352,17 @@ fn ProjectDragController::update_target(self : ProjectDragController) -> Unit {
   for el in elements {
     guard project_id_of_element(el) is Some(id) else { continue }
     let rect = el.get_bounding_client_rect()
+    guard rect.get_bottom() > rect.get_top() else { continue }
     let midpoint = (rect.get_top() + rect.get_bottom()) / 2.0
     bands.push({ id, midpoint, })
     by_id.push((id, el))
     if id == drag.dragged {
       el.set_attribute(ProjectDraggingAttr, "true")
     }
+  }
+  if bands.is_empty() {
+    self.cancel(suppress_click=false)
+    return
   }
   let next = resolve_project_drop(bands, drag.dragged, drag.last_y)
   drag.drop = next
@@ -426,7 +469,12 @@ fn ProjectDragController::begin(
     self.update_target()
     self.schedule_auto_scroll()
   }
-  let mouseup : (@dom.Event) -> Unit = _ => self.finish()
+  let mouseup : (@dom.Event) -> Unit = event => {
+    guard event.to_mouse_event().map_or(false, mouse => mouse.get_button() == 0) else {
+      return
+    }
+    self.finish()
+  }
   let keydown : (@dom.Event) -> Unit = event => {
     if event_is_escape(event) && self.current is Some(drag) && drag.active {
       event.prevent_default()
@@ -437,6 +485,7 @@ fn ProjectDragController::begin(
   let contextmenu : (@dom.Event) -> Unit = event => {
     if self.current is Some(drag) && drag.active {
       event.prevent_default()
+      event.stop_propagation()
       self.cancel(suppress_click=true)
     } else {
       self.cancel(suppress_click=false)

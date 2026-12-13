@@ -99,13 +99,19 @@ test('pressing Escape cancels project drag and reorder failure reconciles with t
 
   await expect.poll(() => projectLabels(page)).toEqual(['alpha', 'beta', 'gamma']);
 
-  // Escape mid-drag cancels without sending workspace.reorder.
+  // Escape mid-drag cancels without sending workspace.reorder or toggling fold
+  // when the mouse is released back over the dragged project header.
+  const gammaDisclosure = page.getByRole('button', { name: 'gamma', exact: true });
+  await expect(gammaDisclosure).toHaveAttribute('aria-expanded', 'true');
+  const gammaBox = await gammaDisclosure.boundingBox();
   const dragCancel = await dragProject(page, 'gamma', 'alpha', 'before');
   await expect(dragCancel.targetProject).toHaveAttribute('data-drop-position', 'before');
   await page.keyboard.press('Escape');
+  await page.mouse.move(gammaBox.x + gammaBox.width / 2, gammaBox.y + gammaBox.height / 2);
   await page.mouse.up();
 
   await expect(dragCancel.targetProject).not.toHaveAttribute('data-drop-position');
+  await expect(gammaDisclosure).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => projectLabels(page)).toEqual(['alpha', 'beta', 'gamma']);
   expect(app.requests.some(r => r.method === 'workspace.reorder')).toBe(false);
 

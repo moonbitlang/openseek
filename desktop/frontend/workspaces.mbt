@@ -156,10 +156,11 @@ fn reorder_projects(
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let reply = @interop.bridge_request(
+      let reply = @interop.bridge_request_in_order(
         channel,
         @commands.workspace_reorder,
         { paths, },
+        lane="workspace.reorder:" + channel.uri_authority(),
       ) catch {
         error => {
           if @interop.bridge_connection_lost(channel, error) {

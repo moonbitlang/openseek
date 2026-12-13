@@ -559,6 +559,7 @@ Notification:
 | `workspace.list` | `{}` | `{workspaces: […]}` |
 | `workspace.add` | `{path}` | the updated list |
 | `workspace.remove` | `{path}` | the updated list — refused while any conversation operation is still being prepared, or while a run/compaction in that workspace is active; idle engines and their final follower scan are drained before the registry entry is committed |
+| `workspace.reorder` | `{paths}` | the updated list — persists the requested display order across registered workspaces (omitted or newly added entries keep their relative order at the tail) and broadcasts `workspace.changed` under the registry lock |
 | `workspace.settings_get` | `{workspace}` | `{workspace, worktree_mode}` — the workspace's desktop-owned settings (`<workspace>/.openseek/settings.json`); `worktree_mode` says whether a NEW conversation starts in a fresh bound git worktree instead of the workspace root, and a missing file or field reads as the Local default (`false`). Only a registered workspace may be read |
 | `workspace.settings_set` | `{workspace, worktree_mode}` | the committed `{workspace, worktree_mode}` — the write and its broadcast are one serialized commit; unknown fields a newer build stored in the file survive the rewrite |
 
