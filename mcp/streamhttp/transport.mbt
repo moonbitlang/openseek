@@ -631,7 +631,7 @@ async fn SseLineReader::next_line(self : SseLineReader) -> String? {
     self.start = 0
   }
   for ;; {
-    let mut i = if self.scan > self.start { self.scan } else { self.start }
+    let mut i = self.scan.max(self.start)
     while i < self.buf.length() {
       let byte = self.buf[i]
       if byte == b'\n' {
