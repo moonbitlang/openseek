@@ -35,7 +35,7 @@ fn is_regex_word_char(code : UInt16) -> Bool {
 /// the `[^...\s]+` character class (`wordHelper.ts:39`). Whitespace follows the
 /// repo convention (space/tab), the only whitespace present in line content.
 fn is_word_break(code : UInt16) -> Bool {
-  code is (' ' | '\t') || usual_word_separators.code_units().contains(code)
+  code is (' ' | '\t') || usual_word_separators.contains_code_unit(code)
 }
 
 ///|
