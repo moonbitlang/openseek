@@ -470,9 +470,9 @@ checked-in SHA-256 digests; every desktop and browser package copies the local
 outputs beside the frontend bundle, so end users never fetch Mermaid from a
 CDN.
 
-The file panel imports the pinned `Lampese/office-viewer` Mooncakes package.
-Existing `.docx`, `.xlsx`, and `.pdf` paths open in the file panel and are read
-as bounded binary payloads (up to 20 MiB). DOCX/XLSX use the standalone viewer's
+The file panel imports the pinned `moonbit-community/office-viewer` Mooncakes
+package. Existing `.docx`, `.xlsx`, `.pptx`, and `.pdf` paths open in the file panel and are read
+as bounded binary payloads (up to 20 MiB). DOCX/XLSX/PPTX use the standalone viewer's
 `office.mbt` reader/layout pipeline. PDFs use its asynchronous PDF.js surface,
 with page navigation, zoom, fit to width, rotation, search, and password prompts.
 In Word and PDF previews, the **Page thumbnails** toolbar button opens a
@@ -523,7 +523,7 @@ preview it and select the content to quote; attaching a document creates no
 extracted-text or JSON sidecar.
 Browser and desktop packages copy the metric-compatible Office fonts and the
 accompanying copyright, license and modification notices from the pinned
-`Lampese/office-viewer@0.2.3` package into the final web resource tree. The
+`moonbit-community/office-viewer` package into the final web resource tree. The
 browser-ready fonts retain the layout engine's glyphs and metrics and use
 distinct internal names for the modified font programs. No separate font
 checkout or duplicated font assets are needed.
@@ -787,7 +787,7 @@ with `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 ### Office width fitting
 
-The fit-width integration requires the `Lampese/office-viewer@0.2.3`
+The fit-width integration requires the pinned `moonbit-community/office-viewer`
 package for width measurement, observation, document rendering, selections,
 fonts, and PDF.js. A local Office Viewer checkout is not required.
 
