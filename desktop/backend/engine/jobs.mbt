@@ -584,8 +584,7 @@ async fn await_job_settlement(
 /// Unknown ID formats retain their existing stable lexical ordering.
 fn job_id_order_key(id : String) -> String {
   guard id.length() == 22 else { return id }
-  let encoded = id.replace_all(old="-", new="+").replace_all(old="_", new="/")
-  @x_uuid.from_bytes(@base64.decode("\{encoded}==")).to_string() catch {
+  @x_uuid.from_bytes(@base64.decode(id, url_safe=true)).to_string() catch {
     _ => id
   }
 }
