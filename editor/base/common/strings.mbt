@@ -100,15 +100,7 @@ pub fn single_letter_hash(n : Int32) -> String {
 /// charwise UTF-16 code-unit lexicographic. Required because MoonBit's
 /// built-in `String` compare is length-first (`"z" > "aa"` here, not there).
 pub fn compare(a : String, b : String) -> Int32 {
-  let a_len = a.length()
-  let b_len = b.length()
-  for i in 0..<a_len.min(b_len) {
-    let order = a[i].compare(b[i])
-    if order != 0 {
-      return order
-    }
-  }
-  a_len.compare(b_len)
+  a.lexical_compare(b)
 }
 
 ///|

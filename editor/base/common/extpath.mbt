@@ -7,16 +7,7 @@
 /// `[\\/]` → `sep` global replace (the regex bodies of extpath.ts:22 and
 /// extpath.ts:71).
 fn replace_path_separators(os_path : String, sep : String) -> String {
-  let sb = StringBuilder()
-  for unit in os_path.code_units() {
-    let code = unit.to_int()
-    if is_path_separator(code) {
-      sb.write_string(sep)
-    } else {
-      sb.write_char(Int32::unsafe_to_char(code))
-    }
-  }
-  sb.to_string()
+  os_path.replace_all(old="\\", new="/").replace_all(old="/", new=sep)
 }
 
 ///|
