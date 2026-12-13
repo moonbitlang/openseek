@@ -90,12 +90,11 @@ fn ordinal_of(id : String) -> Int32? {
     digits.all(c => c.is_ascii_digit()) else {
     return None
   }
-  let ordinal = for c in digits; ordinal = 0 {
-    continue ordinal * 10 + (c.to_int() - '0'.to_int())
-  } nobreak {
-    ordinal
+  try @string.parse_int(digits, radix=10) catch {
+    _ => None
+  } noraise {
+    ordinal => Some(ordinal)
   }
-  Some(ordinal)
 }
 
 ///|
