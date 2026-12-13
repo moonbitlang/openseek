@@ -48,16 +48,8 @@ fn panel_view(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
+  resize_handle~ : @html.Html = @html.nothing,
 ) -> @html.Html {
-  // Always render the grab strip so its position and the terminal host's
-  // sibling index remain stable across open/close renders. Its listeners are
-  // installed imperatively on the first terminal open (see resize.mbt).
-  let resize_handle = @html.div(
-    attrs=@html.Attrs::build()
-      .id(TerminalResizeHandleId)
-      .class("resize-handle terminal-resize-handle"),
-    ([] : Array[@html.Html]),
-  )
   let items : Array[@html.Html] = [
     @html.span(class="terminal-title", ui(locale, TerminalLabel)),
     ..match ctx.host_name {

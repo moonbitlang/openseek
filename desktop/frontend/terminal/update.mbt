@@ -65,10 +65,7 @@ fn open_new_tab(
       state.interrupted_channels
     },
   }
-  let mount = @cmd.batch([
-    terminal_resizer.mount(),
-    mount_tab(dispatch, key, focus=command is None, show=on_screen),
-  ])
+  let mount = mount_tab(dispatch, key, focus=command is None, show=on_screen)
   // A tab opened for a workspace that is not on screen joins its group
   // quietly: the display, and that group's remembered tab, stay as they are.
   if on_screen {

@@ -4,17 +4,11 @@
 // a reply that lost a device/session switch is dropped against `ctx`/`state`.
 
 ///|
-/// Attach the viewer the first time the panel has real width, install the
-/// resize-drag handle, and re-measure on every width change. Idempotent, so
-/// every panel-opening path batches it in front of its own work.
+/// Attach the viewer the first time the panel has real width and re-measure on
+/// every width change. Idempotent, so every panel-opening path batches it in
+/// front of its own work.
 pub fn mount_cmds(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
-  @cmd.batch([
-    request_viewer_mount(dispatch),
-    request_resize_handle_mount(),
-    request_tree_resize_mount(),
-    request_git_graph_resize_mount(),
-    request_viewer_remeasure(),
-  ])
+  @cmd.batch([request_viewer_mount(dispatch), request_viewer_remeasure()])
 }
 
 ///|
