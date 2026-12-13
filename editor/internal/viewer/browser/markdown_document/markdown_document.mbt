@@ -787,14 +787,14 @@ fn markdown_fold_toggle_section(event : @rdom.Event) -> Int32? {
 /// Digit-only parser for source offsets and control
 /// indices. Malformed attributes are ignored instead of selecting index 0.
 fn markdown_parse_dom_index(raw : String) -> Int32? {
-  guard raw.length() > 0 && raw.length() <= 9 else { return None }
-  let value = for unit in raw; value = 0 {
-    guard unit >= '0' && unit <= '9' else { return None }
-    continue value * 10 + (unit.to_int() - '0'.to_int())
-  } nobreak {
-    value
+  guard !raw.is_empty() && raw.length() <= 9 && raw.all(c => c.is_ascii_digit()) else {
+    return None
   }
-  Some(value)
+  try @string.parse_int(raw, radix=10) catch {
+    _ => None
+  } noraise {
+    value => Some(value)
+  }
 }
 
 ///|
