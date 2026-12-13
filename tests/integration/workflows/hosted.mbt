@@ -406,7 +406,7 @@ async fn run_against(
             let authorized = head.headers
               .iter()
               .any(entry => {
-                entry.0.to_string().to_lower() == "authorization" &&
+                entry.0.to_string().equal_ignore_ascii_case("authorization") &&
                 entry.1 == "Bearer fixture-token"
               })
             assert_true(authorized)

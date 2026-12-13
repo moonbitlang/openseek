@@ -79,7 +79,7 @@ async fn run_auth_login(matches : @argparse.Matches) -> Unit {
             }
             break
           }
-          if raw.trim().is_empty() {
+          if raw.is_blank() {
             continue
           }
           try session.submit_manual(raw) catch {

@@ -9,7 +9,7 @@ priv suberror BrowserCaptureError {
 /// also verifies the browser instance if another process wins the bind race.
 async fn prepare_debugging() -> Int32 {
   let configured = @env.get_env_var("PROTON_REMOTE_DEBUGGING_PORT")
-  if configured is Some(value) && value != "0" && !value.trim().is_empty() {
+  if configured is Some(value) && value != "0" && !value.is_blank() {
     let port = @string.parse_int(value.trim())
     guard port >= 1024 && port <= 65535 else {
       raise BrowserCaptureError("Invalid PROTON_REMOTE_DEBUGGING_PORT")

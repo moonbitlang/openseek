@@ -182,7 +182,7 @@ fn closing_fence(
       while count < candidate.length() && candidate[count] == '`' {
         count += 1
       }
-      if count >= minimum && candidate[count:].trim().is_empty() {
+      if count >= minimum && candidate[count:].is_blank() {
         return Some(index)
       }
     }

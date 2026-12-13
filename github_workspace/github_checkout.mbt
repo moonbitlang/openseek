@@ -137,7 +137,7 @@ fn github_checkout_failure(details : String) -> GithubCheckoutReply {
     .unwrap_or_else(() => {
       details
       .split("\n")
-      .find_first(line => !line.trim().is_empty())
+      .find_first(line => !line.is_blank())
       .map(line => line.to_owned())
       .unwrap_or("Checkout failed.")
     })

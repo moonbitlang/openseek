@@ -50,7 +50,7 @@ async fn pull_request_checks_paginated(
 ///|
 fn valid_check_head(head : String) -> Bool {
   (head.length() == 40 || head.length() == 64) &&
-  head.all(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+  head.all(c => c is ('0'..<='9' | 'a'..<='f'))
 }
 
 ///|
