@@ -17,6 +17,8 @@ const ARTIFACT_DEFAULT_FONT_SIZE : Int32 = 15
 /// Serializes inside the frame, so the parent only receives a string and
 /// validates it as JSON. State that is not plain JSON data posts no payload.
 let artifact_frame_bridge : String =
+  #|document.currentScript?.remove();
+  #|const postToParent = parent.postMessage.bind(parent);
   #|const DEFAULT_FONT_SIZE = 15;
   #|const normalizeFontSize = value =>
   #|  typeof value === "number" && Number.isFinite(value) && value >= 10 && value <= 32
@@ -86,21 +88,47 @@ let artifact_frame_bridge : String =
   #|        throw new TypeError("Component state must be JSON data");
   #|      });
   #|    } catch {}
-  #|    parent.postMessage({ type: "openseek-artifact-state", version: 2, token, payload }, "*");
+  #|    postToParent({ type: "openseek-artifact-state", version: 2, token, payload }, "*");
   #|  },
   #|};
 
 ///|
 let artifact_frame_followup : String =
-  #|window.openseekArtifact.sendFollowUpMessage = ({ prompt, title = "" }) => {
-  #|  parent.postMessage({ type: "openseek-artifact-followup", version: 2, token, prompt, title }, "*");
+  #|const getNow = performance.now.bind(performance);
+  #|const userActivation = navigator.userActivation;
+  #|const isActiveGetter = userActivation
+  #|  ? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(userActivation) ?? {}, "isActive")?.get
+  #|  : null;
+  #|let lastTrustedInputAt = -Infinity;
+  #|const clearTrustedInput = () => {
+  #|  lastTrustedInputAt = -Infinity;
+  #|};
+  #|const markTrustedInput = event => {
+  #|  if (!event.isTrusted) return;
+  #|  if ((event.type === "pointerdown" || event.type === "pointerup") && (event.pointerType === "touch" || event.button !== 0)) return;
+  #|  if (event.type === "keydown" && (event.repeat || event.key === "Escape" || event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta" || event.key === "Tab")) return;
+  #|  lastTrustedInputAt = getNow();
+  #|};
+  #|for (const type of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) {
+  #|  addEventListener(type, markTrustedInput, { capture: true, passive: true });
+  #|}
+  #|for (const type of ["blur", "pointercancel"]) {
+  #|  addEventListener(type, clearTrustedInput, { capture: true, passive: true });
+  #|}
+  #|window.openseekArtifact.sendFollowUpMessage = ({ prompt, title = "" } = {}) => {
+  #|  const childActive = isActiveGetter
+  #|    ? isActiveGetter.call(userActivation)
+  #|    : userActivation?.isActive;
+  #|  if (childActive === false || getNow() - lastTrustedInputAt > 1000) return;
+  #|  lastTrustedInputAt = -Infinity;
+  #|  postToParent({ type: "openseek-artifact-followup", version: 2, token, followupToken, prompt, title }, "*");
   #|};
 
 ///|
 fn artifact_srcdoc(
   content : String,
   token : String,
-  followup_enabled~ : Bool,
+  followup_token~ : String? = None,
   theme~ : String,
   locale~ : String,
   font_size~ : Int32 = ARTIFACT_DEFAULT_FONT_SIZE,
@@ -108,7 +136,13 @@ fn artifact_srcdoc(
   let token = Json::string(token).stringify()
   let initial_theme = Json::string(theme).stringify()
   let initial_locale = Json::string(locale).stringify()
-  let followup = if followup_enabled { artifact_frame_followup } else { "" }
+  let followup = match followup_token {
+    Some(followup_token) => {
+      let followup_token = Json::string(followup_token).stringify()
+      "const followupToken = \{followup_token};\n\{artifact_frame_followup}"
+    }
+    None => ""
+  }
   let bridge_script = "const token = \{token};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\nconst initialFontSize = \{font_size};\n\{artifact_frame_bridge}\n\{followup}"
   @workspace_file_ref.artifact_srcdoc(content, bridge_script~)
 }
@@ -182,6 +216,10 @@ fn sync_artifact_frame_errors(
     if node.query_selector("[data-artifact-error]") is Some(note) {
       set_text_content(note, error)
     }
+    if node.query_selector("[data-artifact-retry]") is Some(retry) {
+      set_text_content(retry, ui(locale, ArtifactRetry))
+      set_display(retry, if failure.is_retryable() { "" } else { "none" })
+    }
   }
 }
 
@@ -213,6 +251,7 @@ fn settle_artifact_frames(
       frame.remove_attribute("data-artifact-loaded")
       frame.remove_attribute("data-artifact-reference")
       frame.remove_attribute("data-artifact-token")
+      frame.remove_attribute("data-artifact-followup-token")
       frame.remove_attribute("data-artifact-theme")
       frame.remove_attribute("data-artifact-locale")
       frame.remove_attribute("data-artifact-font-size")
@@ -228,6 +267,7 @@ fn settle_artifact_frames(
     }
     let fallback = node.query_selector("[data-artifact-fallback]")
     let error_note = node.query_selector("[data-artifact-error]")
+    let retry_button = node.query_selector("[data-artifact-retry]")
     let hide_fallback = () => {
       if node.has_attribute("title") {
         node.remove_attribute("title")
@@ -241,10 +281,21 @@ fn settle_artifact_frames(
           set_display(note, "none")
         }
       }
+      if retry_button is Some(retry) && !is_hidden(retry) {
+        set_display(retry, "none")
+      }
     }
     match state {
       ReadyArtifact(content) => {
         let token = @uuid.mint()
+        let followup_token = if followup_enabled {
+          let value = @uuid.mint()
+          frame.set_attribute("data-artifact-followup-token", value)
+          Some(value)
+        } else {
+          frame.remove_attribute("data-artifact-followup-token")
+          None
+        }
         frame.set_attribute("data-artifact-token", token)
         frame.set_attribute("data-artifact-theme", theme)
         frame.set_attribute("data-artifact-locale", locale_tag)
@@ -262,7 +313,7 @@ fn settle_artifact_frames(
           artifact_srcdoc(
             content,
             token,
-            followup_enabled~,
+            followup_token~,
             theme~,
             locale=locale_tag,
             font_size~,
@@ -287,6 +338,10 @@ fn settle_artifact_frames(
             set_display(note, "")
           }
         }
+        if retry_button is Some(retry) {
+          set_text_content(retry, ui(locale, ArtifactRetry))
+          set_display(retry, if failure.is_retryable() { "" } else { "none" })
+        }
       }
       LoadingArtifact => hide_fallback()
     }
@@ -298,7 +353,12 @@ priv enum ArtifactFrameMessage {
   ArtifactHeight(Int32)
   /// `payload` is absent when the frame could not serialize its state.
   ArtifactState(token~ : String, payload~ : String?)
-  ArtifactFollowup(token~ : String, prompt~ : String, title~ : String)
+  ArtifactFollowup(
+    token~ : String,
+    followup_token~ : String,
+    prompt~ : String,
+    title~ : String,
+  )
 }
 
 ///|
@@ -347,6 +407,8 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
     Some("openseek-artifact-followup") => {
       guard number("version") == Some(2.0) &&
         string("token") is Some(token) &&
+        string("followupToken") is Some(followup_token) &&
+        !followup_token.is_empty() &&
         string("prompt") is Some(prompt) &&
         string("title") is Some(title) else {
         return None
@@ -356,6 +418,7 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
       Some(
         ArtifactFollowup(
           token~,
+          followup_token~,
           prompt=prompt.to_owned(),
           title=title.trim().to_owned(),
         ),
@@ -395,10 +458,51 @@ fn current_artifact_frame(
 }
 
 ///|
+fn is_frame_above_viewport(
+  frame_bottom : Double,
+  frame_width : Double,
+  frame_height : Double,
+  viewport_top : Double,
+) -> Bool {
+  (frame_width > 0.0 || frame_height > 0.0) &&
+  frame_bottom <= viewport_top + 1.0
+}
+
+///|
+fn artifact_above_viewport(
+  frame : @dom.Element,
+  transcript : @dom.Element,
+) -> Bool {
+  let viewport_top = transcript.get_bounding_client_rect().get_top()
+  let rect = frame.get_bounding_client_rect()
+  if rect.get_width() > 0.0 || rect.get_height() > 0.0 {
+    return is_frame_above_viewport(
+      rect.get_bottom(),
+      rect.get_width(),
+      rect.get_height(),
+      viewport_top,
+    )
+  }
+  match frame.closest("#stream > *") {
+    Some(row) => {
+      let row_rect = row.get_bounding_client_rect()
+      is_frame_above_viewport(
+        row_rect.get_bottom(),
+        row_rect.get_width(),
+        row_rect.get_height(),
+        viewport_top,
+      )
+    }
+    None => false
+  }
+}
+
+///|
 /// Installs the frame message and selection listeners. Returns the uninstaller.
 fn artifact_frame_listener(
-  changed : () -> Unit,
+  on_resize : (@dom.Element, () -> Bool) -> Unit,
   interact : (String, ArtifactInteraction) -> Unit,
+  retry : (String, String) -> Unit,
 ) -> () -> Unit {
   // Keyed by frame generation token; a reloaded frame gets a new token, so
   // a stale entry is never read again.
@@ -412,19 +516,21 @@ fn artifact_frame_listener(
     match message {
       ArtifactHeight(height) => {
         let height = "\{height}px"
-        if frame.to_html_element() is Some(frame) {
-          let style = frame.get_style()
-          let height_changed = style.get_property_value("height") != height
-          if height_changed {
-            style.set_property("height", height)
+        on_resize(frame, () => {
+          if frame.to_html_element() is Some(frame) {
+            let style = frame.get_style()
+            let height_changed = style.get_property_value("height") != height
+            if height_changed {
+              style.set_property("height", height)
+            }
+            if style.get_property_value("opacity") != "1" {
+              style.set_property("opacity", "1")
+            }
+            height_changed
+          } else {
+            false
           }
-          if style.get_property_value("opacity") != "1" {
-            style.set_property("opacity", "1")
-          }
-          if height_changed {
-            changed()
-          }
-        }
+        })
       }
       ArtifactState(token~, payload~) => {
         guard current_artifact_frame(frame, token) is Some((node, reference, _)) else {
@@ -447,8 +553,10 @@ fn artifact_frame_listener(
           }
         }
       }
-      ArtifactFollowup(token~, prompt~, title~) => {
+      ArtifactFollowup(token~, followup_token~, prompt~, title~) => {
         guard current_artifact_frame(frame, token) is Some((_, _, owner)) &&
+          frame.get_attribute("data-artifact-followup-token") ==
+          Some(followup_token) &&
           frame_has_user_activation(frame) else {
           return
         }
@@ -460,9 +568,19 @@ fn artifact_frame_listener(
     }
   }
   let click : @dom.Listener = event => {
-    guard event_is_trusted(event) &&
-      event.target().to_element() is Some(target) &&
-      target.closest("#transcript .chat-artifact-context") is Some(button) &&
+    guard event_is_trusted(event) && event.target().to_element() is Some(target) else {
+      return
+    }
+    if target.closest("#transcript [data-artifact-retry]") is Some(button) {
+      guard button.closest("[data-transcript-artifact]") is Some(node) &&
+        node.get_attribute("data-artifact-owner") is Some(owner) &&
+        node.get_attribute("data-transcript-artifact") is Some(reference) else {
+        return
+      }
+      retry(owner, reference)
+      return
+    }
+    guard target.closest("#transcript .chat-artifact-context") is Some(button) &&
       !button.has_attribute("disabled") &&
       button.closest("[data-transcript-artifact]") is Some(node) &&
       node.query_selector("iframe") is Some(frame) &&
@@ -497,7 +615,7 @@ fn artifact_frame_listener(
         .unwrap_or(ARTIFACT_DEFAULT_FONT_SIZE)
       post_context_to_frame(frame, token, theme, locale, font_size)
     }
-    schedule_frame_reveal_failsafe(frame, token, changed)
+    schedule_frame_reveal_failsafe(frame, token, on_resize)
   }
   let doc_target = @dom.document().as_event_target()
   @dom.window().add_event_listener("message", message)
@@ -524,8 +642,14 @@ extern "js" fn event_is_trusted(event : @dom.Event) -> Bool =
   #|(event) => event.isTrusted
 
 ///|
+/// On WebKit / iOS WKWebView, tapping a `<button>` inside a sandboxed `srcdoc`
+/// iframe propagates transient user activation to the parent document without
+/// necessarily moving `document.activeElement` onto the `<iframe>`. Combined
+/// with the closure-private `followupToken` gated on trusted input inside the
+/// frame itself, checking parent `userActivation` preserves the anti-spoofing
+/// invariant while supporting mobile WebViews.
 extern "js" fn frame_has_user_activation(frame : @dom.Element) -> Bool =
-  #|frame => document.activeElement === frame && navigator.userActivation?.isActive === true
+  #|frame => document.activeElement === frame ? (navigator.userActivation?.isActive ?? true) : navigator.userActivation?.isActive === true
 
 ///|
 extern "js" fn post_context_to_frame(
@@ -555,18 +679,20 @@ extern "js" fn set_text_content(element : @dom.Element, text : String) -> Unit =
 extern "js" fn schedule_frame_reveal_failsafe(
   frame : @dom.Element,
   token : String,
-  changed : () -> Unit,
+  on_resize : (@dom.Element, () -> Bool) -> Unit,
 ) -> Unit =
-  #|(frame, token, changed) => {
+  #|(frame, token, onResize) => {
   #|  requestAnimationFrame(() => requestAnimationFrame(() => {
   #|    if (!frame.isConnected) return;
   #|    if (frame.getAttribute("data-artifact-token") !== token) return;
   #|    if (frame.style.display === "none" || frame.style.opacity === "1") return;
-  #|    const prevHeight = frame.style.height;
-  #|    if (!prevHeight || prevHeight === "1px") {
-  #|      frame.style.height = "420px";
-  #|    }
-  #|    frame.style.opacity = "1";
-  #|    if (frame.style.height !== prevHeight) changed();
+  #|    onResize(frame, () => {
+  #|      const prevHeight = frame.style.height;
+  #|      if (!prevHeight || prevHeight === "1px") {
+  #|        frame.style.height = "420px";
+  #|      }
+  #|      frame.style.opacity = "1";
+  #|      return frame.style.height !== prevHeight;
+  #|    });
   #|  }));
   #|}

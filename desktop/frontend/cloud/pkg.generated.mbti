@@ -69,7 +69,7 @@ pub struct CachedTranscript {
 pub enum CommandInput {
   Native(@openseek_protocol.Command)
   Terminal(@composer.ShellCommand?)
-  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource])
+  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource], preserve_draft~ : Bool)
 }
 
 #derive(Eq)
@@ -92,6 +92,7 @@ pub struct ControlInput {
   acknowledged : Bool
   unknown : Bool
   result_id : String?
+  preserve_draft : Bool
 }
 
 #derive(Eq)
@@ -220,6 +221,7 @@ pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
 pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
+pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
 
 #derive(Eq)
 pub struct Creation {
@@ -468,6 +470,7 @@ pub struct Submission {
   known_tasks : Array[String]
   first_history_offset : Int32
   result_id : String?
+  preserve_draft : Bool
 }
 
 #derive(Eq)

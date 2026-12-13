@@ -64,6 +64,8 @@ struct Input {
   minimal : Bool
   source : Source
   focused : @interop.ChannelId?
+  cloud_account : String?
+  cloud_access : @cloud_client.Access?
   active_session : String
   archived : Bool
   can_fork : Bool
@@ -117,6 +119,8 @@ pub fn Input::Input(
   minimal~ : Bool = false,
   source~ : Source,
   focused? : @interop.ChannelId,
+  cloud_account? : String,
+  cloud_access? : @cloud_client.Access,
   identity? : String,
   active_session~ : String,
   archived~ : Bool = false,
@@ -149,6 +153,8 @@ pub fn Input::Input(
     minimal,
     source,
     focused,
+    cloud_account,
+    cloud_access,
     active_session,
     archived,
     can_fork,
@@ -184,6 +190,7 @@ pub(all) struct Actions {
   jump : @cmd.Emit[@mention_context.Target]
   open_review_changes : @cmd.Emit[@mention_context.ReviewChanges]
   artifact_context : @cmd.Emit[ArtifactInteraction]
+  cloud_unauthorized : @cmd.Emit[@cloud_client.Access]
   /// Open another session's transcript. Used by a sub-run tool card to reach
   /// the child transcript it names.
   open_session : @cmd.Emit[String]
@@ -226,11 +233,8 @@ priv enum Msg {
   ImageRequested(String)
   ImageResolved(ImageOwner, String, ImageReadResult)
   ArtifactRequested(String)
-  ArtifactResolved(
-    ArtifactOwner,
-    String,
-    Result[@protocol.ReadFileReply, String],
-  )
+  ArtifactRetryRequested(String)
+  ArtifactResolved(ArtifactOwner, String, ArtifactReadResult)
   Overview(@transcript_overview.Msg)
 }
 
@@ -241,6 +245,9 @@ fn Model::update(
   msg : Msg,
   emit : @cmd.Emit[Msg],
   mounted~ : () -> Bool = () => true,
+  cloud_unauthorized~ : @cmd.Emit[@cloud_client.Access] = @cmd.Emit(_ => {
+    @cmd.none
+  }),
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
   // root can move (a worktree gets bound after the first send). Never project
@@ -324,7 +331,30 @@ fn Model::update(
     }
     ArtifactRequested(reference) => {
       let (artifact_files, command) = self.artifact_files.begin_read(
-        artifact_owner, reference, emit,
+        artifact_owner,
+        input.cloud_access,
+        reference,
+        emit,
+      )
+      (
+        { ..self, artifact_files, },
+        @cmd.batch([
+          command,
+          artifact_files.apply_after_render(
+            artifact_owner,
+            theme=current_artifact_theme,
+            locale=input.locale,
+            font_size=input.font_size,
+          ),
+        ]),
+      )
+    }
+    ArtifactRetryRequested(reference) => {
+      let (artifact_files, command) = self.artifact_files.retry_read(
+        artifact_owner,
+        input.cloud_access,
+        reference,
+        emit,
       )
       (
         { ..self, artifact_files, },
@@ -341,16 +371,21 @@ fn Model::update(
     }
     ArtifactResolved(owner, reference, result) => {
       guard owner == artifact_owner else { return (self, @cmd.none) }
-      let artifact_files = self.artifact_files.settle(reference, result)
-      (
-        { ..self, artifact_files, },
+      let (artifact_files, unauthorized) = self.artifact_files.settle(
+        reference, result,
+      )
+      let commands : Array[@cmd.Cmd] = [
         artifact_files.apply_after_render(
           artifact_owner,
           theme=current_artifact_theme,
           locale=input.locale,
           font_size=input.font_size,
         ),
-      )
+      ]
+      if unauthorized is Some(access) {
+        commands.push(cloud_unauthorized(access))
+      }
+      ({ ..self, artifact_files, }, @cmd.batch(commands))
     }
     Overview(msg) => {
       let previous_active = self.overview.active
@@ -426,7 +461,15 @@ pub fn component(
         ]),
       )
     },
-    update=(state, input, msg, emit) => state.update(input, msg, emit, mounted~),
+    update=(state, input, msg, emit) => {
+      state.update(
+        input,
+        msg,
+        emit,
+        mounted~,
+        cloud_unauthorized=actions.cloud_unauthorized,
+      )
+    },
     subscriptions=(model, input, emit) => {
       let scroll = transcript_subscription(
         model,
@@ -958,6 +1001,7 @@ fn transcript_sub_loader(
         }
         if pinned {
           transcript.set_scroll_top(transcript.get_scroll_height())
+          last_top = transcript.get_scroll_top()
         } else if is_scroll_pinned(transcript) {
           pinned = true
           scheduler.add(emit(Pinned(true)))
@@ -977,14 +1021,44 @@ fn transcript_sub_loader(
         element => last_top = element.get_scroll_top(),
         localization,
       )
-      let remove_artifact_listener = artifact_frame_listener(on_size_changed, (
-        owner,
-        interaction,
-      ) => {
-        if owner == artifact_owner {
-          scheduler.add(artifact_context(interaction))
+      let on_artifact_resize = (frame : @dom.Element, apply_height : () -> Bool) => {
+        let transcript = @dom.document()
+          .get_element_by_id("transcript")
+          .to_option()
+        let anchor = match transcript {
+          Some(transcript) if !pinned &&
+            artifact_above_viewport(frame, transcript) =>
+            match capture_anchor(transcript) {
+              (Element(offset~, ..), Some(target)) =>
+                Some((transcript, target, offset))
+              _ => None
+            }
+          _ => None
         }
-      })
+        guard apply_height() else { return }
+        if anchor is Some((transcript, target, offset)) &&
+          target.get_is_connected() &&
+          transcript.contains(target.as_node()) {
+          ignore(align_scroll_anchor(transcript, target, offset))
+        }
+        on_size_changed()
+        if transcript is Some(transcript) && transcript.get_is_connected() {
+          last_top = transcript.get_scroll_top()
+        }
+      }
+      let remove_artifact_listener = artifact_frame_listener(
+        on_artifact_resize,
+        (owner, interaction) => {
+          if owner == artifact_owner {
+            scheduler.add(artifact_context(interaction))
+          }
+        },
+        (owner, reference) => {
+          if owner == artifact_owner {
+            scheduler.add(emit(ArtifactRetryRequested(reference)))
+          }
+        },
+      )
       Some({
         unload: scheduler => {
           remove_artifact_listener()
@@ -1178,7 +1252,7 @@ fn TranscriptDomMount::observe_content(
   if self.element is Some(element) {
     observer.observe(element.as_node(), child_list=true, subtree=true, attribute_filter=[
       "data-transcript-diagram", "data-transcript-diagram-source", "data-transcript-theme",
-      "data-transcript-artifact", "data-transcript-image",
+      "data-transcript-artifact", "data-artifact-owner", "data-transcript-image",
     ])
   }
 }

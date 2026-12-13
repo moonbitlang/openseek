@@ -7,6 +7,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
+  "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/composer",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
@@ -33,6 +34,7 @@ pub(all) struct Actions {
   jump : @cmd.Emit[@mention_context.Target]
   open_review_changes : @cmd.Emit[@mention_context.ReviewChanges]
   artifact_context : @cmd.Emit[ArtifactInteraction]
+  cloud_unauthorized : @cmd.Emit[@cloud_client.Access]
   open_session : @cmd.Emit[String]
   fork : @cmd.Emit[Int32]
   edit_user : @cmd.Emit[(Int32, @composer.Draft)]
@@ -52,7 +54,7 @@ pub(all) enum ArtifactInteraction {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, project_label? : String, current_project~ : @common.Uri?, projects~ : Array[ProjectChoice], can_choose_project~ : Bool, project_menu_open~ : Bool, project_query~ : String, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String) -> Self
+pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, cloud_account? : String, cloud_access? : @cloud_client.Access, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, project_label? : String, current_project~ : @common.Uri?, projects~ : Array[ProjectChoice], can_choose_project~ : Bool, project_menu_open~ : Bool, project_query~ : String, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String) -> Self
 
 #derive(Eq)
 pub(all) struct ProjectChoice {

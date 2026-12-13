@@ -271,7 +271,7 @@ fn Model::transcript_input(
     )
   }
   if self.screen is Chat &&
-    self.cloud_identity() is Some(owner) &&
+    self.cloud_identity() is Some(@interop.Cloud(account~, session~) as owner) &&
     self.cloud_conversation() is Some(conversation) {
     let items = conversation.items(self.locale)
     let (streaming_reasoning, reasoning_complete) = conversation.visible_reasoning(
@@ -283,8 +283,13 @@ fn Model::transcript_input(
       font_size~,
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
+      cloud_account=account,
+      cloud_access?=self.account
+        .filter(auth => auth.user.user_id == account)
+        .map(auth => { token: auth.token, epoch: self.cloud.epoch, }),
       identity=owner.key(),
-      active_session=owner.session(),
+      active_session=session,
+      archived=self.cloud_archived(),
       scroll=self.remembered_scroll(),
       current_project=None,
       projects=[],

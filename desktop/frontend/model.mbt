@@ -2015,6 +2015,7 @@ priv enum Msg {
     Result[Array[@skills.InstalledItem], String],
   )
   CloudSkillsExpired(@cloud_client.Access)
+  CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
   DeviceAccountExpired(@interop.ChannelId, Int32, String)
   RemoteAccessSet(Bool)

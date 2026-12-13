@@ -89,6 +89,7 @@ export class CloudHarness {
     await this.page.exposeFunction('cloudWaitForEvent', index => this.eventPauses?.get(index));
     await this.page.exposeFunction('cloudStreamCancelled', () => this.streamCancellations++);
     await this.page.addInitScript(({ cached, authOrigin, cloudOrigin }) => {
+      if (window !== window.top) return;
       window.cloudUnhandledRejections = [];
       window.addEventListener('unhandledrejection', event => window.cloudUnhandledRejections.push(String(event.reason)));
       const key = 'seekmoon.cloud.token.v1';

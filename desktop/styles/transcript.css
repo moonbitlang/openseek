@@ -634,6 +634,7 @@
 .msg-content :is(.chat-code-toolbar,
   .moonbit-viewer-markdown-diagram-controls,
   .chat-artifact-context,
+  .chat-artifact-retry,
   .workspace-file-card) {
   -webkit-user-select: none;
   user-select: none;
@@ -1199,12 +1200,43 @@
   }
 }
 
+.msg-content.markdown .chat-artifact-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .msg-content.markdown .chat-artifact-error {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
   color: var(--color-danger);
   overflow-wrap: anywhere;
+}
+
+.msg-content.markdown .chat-artifact-retry {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-control);
+  line-height: var(--line-height-normal);
+  cursor: pointer;
+}
+
+.msg-content.markdown .chat-artifact-retry:hover {
+  background-image: var(--hover-layer);
+}
+
+.msg-content.markdown .chat-artifact-retry:focus-visible {
+  background-color: var(--color-bg-subtle);
 }
 
 .msg-content.markdown .chat-artifact-context {

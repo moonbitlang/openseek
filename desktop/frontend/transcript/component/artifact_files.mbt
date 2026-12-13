@@ -1,10 +1,25 @@
 ///|
+const ArtifactMaxBytes : Int32 = 8 * 1024 * 1024
+
+///|
+#derive(Eq)
+priv enum ArtifactOrigin {
+  HostOrigin(
+    channel~ : @interop.ChannelId,
+    workspace~ : @common.Uri?,
+    checkout~ : @common.Uri?,
+  )
+  // Keep credentials out of ArtifactOwner so Bearer tokens can never reach
+  // DOM attributes (`data-artifact-owner`, `data-artifact-loaded`) or keys.
+  CloudOrigin(account~ : String, epoch~ : Int32)
+  NoOrigin
+}
+
+///|
 #derive(Eq)
 priv struct ArtifactOwner {
-  channel : @interop.ChannelId?
+  origin : ArtifactOrigin
   session : String
-  workspace : @common.Uri?
-  checkout : @common.Uri?
   archived : Bool
   followup_enabled : Bool
 }
@@ -22,11 +37,16 @@ pub(all) enum ArtifactInteraction {
 
 ///|
 fn Input::artifact_owner(self : Input) -> ArtifactOwner {
+  let origin = match (self.focused, self.cloud_account, self.cloud_access) {
+    (Some(channel), _, _) =>
+      HostOrigin(channel~, workspace=self.current_project, checkout=self.root)
+    (None, Some(account), Some(access)) =>
+      CloudOrigin(account~, epoch=access.epoch)
+    _ => NoOrigin
+  }
   {
-    channel: self.focused,
+    origin,
     session: self.active_session,
-    workspace: self.current_project,
-    checkout: self.root,
     archived: self.archived,
     followup_enabled: self.source is OpenSeek && !self.archived,
   }
@@ -34,14 +54,34 @@ fn Input::artifact_owner(self : Input) -> ArtifactOwner {
 
 ///|
 fn ArtifactOwner::key(self : ArtifactOwner) -> String {
-  Json([
-    self.channel.map(channel => channel.uri_authority()).unwrap_or(""),
-    self.workspace.map(workspace => workspace.to_string()).unwrap_or(""),
-    self.checkout.map(root => root.to_string()).unwrap_or(""),
-    self.session,
-    self.archived.to_string(),
-    self.followup_enabled.to_string(),
-  ]).stringify()
+  match self.origin {
+    HostOrigin(channel~, workspace~, checkout~) =>
+      Json([
+        "host",
+        channel.uri_authority(),
+        workspace.map(workspace => workspace.to_string()).unwrap_or(""),
+        checkout.map(root => root.to_string()).unwrap_or(""),
+        self.session,
+        self.archived.to_string(),
+        self.followup_enabled.to_string(),
+      ]).stringify()
+    CloudOrigin(account~, epoch~) =>
+      Json([
+        "cloud",
+        account,
+        epoch.to_string(),
+        self.session,
+        self.archived.to_string(),
+        self.followup_enabled.to_string(),
+      ]).stringify()
+    NoOrigin =>
+      Json([
+        "none",
+        self.session,
+        self.archived.to_string(),
+        self.followup_enabled.to_string(),
+      ]).stringify()
+  }
 }
 
 ///|
@@ -51,6 +91,7 @@ priv enum ArtifactFailure {
   Oversized
   PreviewUnavailable
   ReadError(String)
+  CloudError(@cloud_client.Failure)
 }
 
 ///|
@@ -63,7 +104,75 @@ fn ArtifactFailure::message(
     Oversized => ui(locale, ArtifactOversized)
     PreviewUnavailable => ui(locale, ArtifactPreviewUnavailable)
     ReadError(error) => error
+    CloudError(failure) => failure.text(locale)
   }
+}
+
+///|
+fn ArtifactFailure::is_retryable(self : ArtifactFailure) -> Bool {
+  match self {
+    Unavailable | Oversized | PreviewUnavailable => false
+    ReadError(_) => true
+    CloudError(Unreachable | Malformed) => true
+    CloudError(Http(code)) =>
+      code == 408 || code == 409 || code == 429 || code >= 500
+    CloudError(_) => false
+  }
+}
+
+///|
+priv enum ArtifactReadResult {
+  ArtifactReply(@protocol.ReadFileReply)
+  ArtifactHostError(String)
+  ArtifactCloudError(@cloud_client.Failure, @cloud_client.Access)
+}
+
+///|
+fn utf8_byte_length_exceeds(content : String, limit : Int32) -> Bool {
+  let len = content.length()
+  if len > limit {
+    return true
+  }
+  if len <= limit / 3 {
+    return false
+  }
+  let mut bytes = 0
+  let mut i = 0
+  while i < len {
+    let unit = content.code_unit_at(i).to_int()
+    if unit <= 0x7F {
+      bytes += 1
+      i += 1
+    } else if unit <= 0x7FF {
+      bytes += 2
+      i += 1
+    } else if unit >= 0xD800 && unit <= 0xDBFF && i + 1 < len {
+      let low = content.code_unit_at(i + 1).to_int()
+      if low >= 0xDC00 && low <= 0xDFFF {
+        bytes += 4
+        i += 2
+      } else {
+        bytes += 3
+        i += 1
+      }
+    } else {
+      bytes += 3
+      i += 1
+    }
+    if bytes > limit {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn valid_cloud_session_id(session : String) -> Bool {
+  !session.is_empty() &&
+  session != "." &&
+  session != ".." &&
+  !session.contains("/") &&
+  !session.contains("\\")
 }
 
 ///|
@@ -109,12 +218,21 @@ fn artifact_file_view(
         attrs=@html.Attrs::build().data_set("artifact-fallback", ""),
         [
           card,
-          @html.p(
-            class="chat-artifact-error",
-            style=["display:none"],
-            attrs=@html.Attrs::build().data_set("artifact-error", ""),
-            "",
-          ),
+          @html.div(class="chat-artifact-error-row", [
+            @html.p(
+              class="chat-artifact-error",
+              style=["display:none"],
+              attrs=@html.Attrs::build().data_set("artifact-error", ""),
+              "",
+            ),
+            @html.button(
+              type_="button",
+              class="chat-artifact-retry",
+              style=["display:none"],
+              attrs=@html.Attrs::build().data_set("artifact-retry", ""),
+              ui(locale, ArtifactRetry),
+            ),
+          ]),
         ],
       ),
       @html.iframe(
@@ -159,6 +277,7 @@ fn discover_artifact_files(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
 fn ArtifactFileCache::begin_read(
   self : ArtifactFileCache,
   owner : ArtifactOwner,
+  cloud_access : @cloud_client.Access?,
   reference : String,
   emit : @cmd.Emit[Msg],
 ) -> (ArtifactFileCache, @cmd.Cmd) {
@@ -166,53 +285,130 @@ fn ArtifactFileCache::begin_read(
     return (self, @cmd.none)
   }
   let files = self.0.copy()
-  guard owner.channel is Some(channel) &&
-    @transcript.file_target(
-      owner.workspace,
-      owner.checkout,
-      owner.session,
-      owner.archived,
-      reference,
-    )
-    is Some((root, path)) &&
-    @resource.path_for(root, channel) is Some(root) else {
-    files[reference] = FailedArtifact(Unavailable)
-    return (ArtifactFileCache(files), @cmd.none)
-  }
-  files[reference] = LoadingArtifact
-  let command = @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result = Ok(
-        @interop.bridge_request(channel, @commands.fs_read_file, {
-          path,
-          root: Some(root),
-          max_bytes: Some(8 * 1024 * 1024),
-        }),
-      ) catch {
-        error => Err(error.to_string())
+  match owner.origin {
+    HostOrigin(channel~, workspace~, checkout~) => {
+      guard @transcript.file_target(
+          workspace,
+          checkout,
+          owner.session,
+          owner.archived,
+          reference,
+        )
+        is Some((root, path)) &&
+        @resource.path_for(root, channel) is Some(root) else {
+        files[reference] = FailedArtifact(Unavailable)
+        return (ArtifactFileCache(files), @cmd.none)
       }
-      scheduler.add(emit(ArtifactResolved(owner, reference, result)))
-    })
-    |> ignore
-  })
-  (ArtifactFileCache(files), command)
+      files[reference] = LoadingArtifact
+      let command = @cmd.custom_cmd(scheduler => {
+        @js.Promise::from_async(() => {
+          let result = ArtifactReply(
+            @interop.bridge_request(channel, @commands.fs_read_file, {
+              path,
+              root: Some(root),
+              max_bytes: Some(ArtifactMaxBytes),
+            }),
+          ) catch {
+            error => ArtifactHostError(error.to_string())
+          }
+          scheduler.add(emit(ArtifactResolved(owner, reference, result)))
+        })
+        |> ignore
+      })
+      (ArtifactFileCache(files), command)
+    }
+    CloudOrigin(epoch~, ..) => {
+      guard cloud_access is Some(access) &&
+        access.epoch == epoch &&
+        valid_cloud_session_id(owner.session) &&
+        @workspace_file_ref.parse(
+          @workspace_file_ref.FenceLanguage,
+          reference,
+          closed=true,
+        )
+        is Some(file) else {
+        files[reference] = FailedArtifact(Unavailable)
+        return (ArtifactFileCache(files), @cmd.none)
+      }
+      let path = match file.artifact_path() {
+        Some(relative) => "scratch/artifact/\{relative}"
+        None => file.path.replace_all(old="\\", new="/")
+      }
+      files[reference] = LoadingArtifact
+      let command = @cmd.custom_cmd(scheduler => {
+        @js.Promise::from_async(() => {
+          let result = ArtifactReply(
+            @cloud_client.read_file(
+              access.token,
+              owner.session,
+              path,
+              allow_large=true,
+            ),
+          ) catch {
+            @cloud_client.RequestError(failure) =>
+              ArtifactCloudError(failure, access)
+            _ => ArtifactCloudError(Unreachable, access)
+          }
+          scheduler.add(emit(ArtifactResolved(owner, reference, result)))
+        })
+        |> ignore
+      })
+      (ArtifactFileCache(files), command)
+    }
+    NoOrigin => {
+      files[reference] = FailedArtifact(Unavailable)
+      (ArtifactFileCache(files), @cmd.none)
+    }
+  }
+}
+
+///|
+fn ArtifactFileCache::retry_read(
+  self : ArtifactFileCache,
+  owner : ArtifactOwner,
+  cloud_access : @cloud_client.Access?,
+  reference : String,
+  emit : @cmd.Emit[Msg],
+) -> (ArtifactFileCache, @cmd.Cmd) {
+  guard self.0.get(reference) is Some(FailedArtifact(failure)) &&
+    failure.is_retryable() else {
+    return (self, @cmd.none)
+  }
+  let files = self.0.copy()
+  files.remove(reference)
+  ArtifactFileCache(files).begin_read(owner, cloud_access, reference, emit)
 }
 
 ///|
 fn ArtifactFileCache::settle(
   self : ArtifactFileCache,
   reference : String,
-  result : Result[@protocol.ReadFileReply, String],
-) -> ArtifactFileCache {
-  guard self.0.get(reference) is Some(LoadingArtifact) else { return self }
-  let files = self.0.copy()
-  files[reference] = match result {
-    Ok(@protocol.Content(content~, ..)) => ReadyArtifact(content)
-    Ok(@protocol.Oversized) => FailedArtifact(Oversized)
-    Ok(_) => FailedArtifact(PreviewUnavailable)
-    Err(error) => FailedArtifact(ReadError(error))
+  result : ArtifactReadResult,
+) -> (ArtifactFileCache, @cloud_client.Access?) {
+  guard self.0.get(reference) is Some(LoadingArtifact) else {
+    return (self, None)
   }
-  ArtifactFileCache(files)
+  let files = self.0.copy()
+  let mut unauthorized : @cloud_client.Access? = None
+  files[reference] = match result {
+    ArtifactReply(@protocol.Content(content~, ..)) =>
+      if utf8_byte_length_exceeds(content, ArtifactMaxBytes) {
+        FailedArtifact(Oversized)
+      } else {
+        ReadyArtifact(content)
+      }
+    ArtifactReply(@protocol.Oversized) => FailedArtifact(Oversized)
+    ArtifactReply(_) => FailedArtifact(PreviewUnavailable)
+    ArtifactHostError(error) => FailedArtifact(ReadError(error))
+    ArtifactCloudError(Unauthorized, access) => {
+      unauthorized = Some(access)
+      FailedArtifact(CloudError(Unauthorized))
+    }
+    ArtifactCloudError(Http(404), _) => FailedArtifact(Unavailable)
+    ArtifactCloudError(Busy, _) => FailedArtifact(CloudError(Http(409)))
+    ArtifactCloudError(failure, _) => FailedArtifact(CloudError(failure))
+  }
+  (ArtifactFileCache(files), unauthorized)
 }
 
 ///|

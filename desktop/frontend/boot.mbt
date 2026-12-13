@@ -1090,6 +1090,7 @@ fn main {
                 ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~)
             }
           }),
+          cloud_unauthorized: emit.map(access => CloudArtifactExpired(access)),
           choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
           new_project: emit(AddProjectRequested),
           toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),

@@ -12,6 +12,12 @@ pub struct ControlInput {
   acknowledged : Bool
   unknown : Bool
   result_id : String?
+  preserve_draft : Bool
+}
+
+///|
+fn ControlInput::preserves_draft(self : ControlInput) -> Bool {
+  self.preserve_draft || self.result_id is Some(_)
 }
 
 ///|
@@ -44,12 +50,21 @@ fn control_draft(content : @wire.Content) -> @composer.Draft {
 }
 
 ///|
+fn format_control_text(text : String) -> String {
+  match @mention_context.parse(text) {
+    Some(parsed) => parsed.display_text()
+    None => text
+  }
+}
+
+///|
 fn ControlInput::content(self : ControlInput) -> String {
-  match self.operation {
+  let text = match self.operation {
     Steer(content~, ..) | QueueAdd(content~, ..) | QueueEdit(content~, ..) =>
       content.text()
     _ => self.draft.map_or("", draft => draft.prompt())
   }
+  format_control_text(text)
 }
 
 ///|
@@ -172,7 +187,7 @@ pub fn Conversation::control_context(
       })
     let queue : Array[@composer.QueuedInput] = control.queue.map(item => {
       id: item.id,
-      content: item.content.text(),
+      content: format_control_text(item.content.text()),
       state: @composer.Queued(
         editing=self.queue_edit == Some(item.id),
         steer_available=control.status == Running &&
@@ -211,7 +226,7 @@ fn Conversation::acknowledge_control(
     !input.acknowledged else {
     return self
   }
-  let consumes_draft = input.result_id is None &&
+  let consumes_draft = !input.preserves_draft() &&
     input.draft is Some(_) &&
     !(input.operation is QueueSteer(..)) &&
     self.task == Some(input.task_id)
@@ -256,7 +271,7 @@ fn Conversation::reject_control(
     is Some(input) else {
     return self
   }
-  let recovered = if input.result_id is None &&
+  let recovered = if !input.preserves_draft() &&
     (input.acknowledged || input.operation is QueueSteer(..)) {
     input.draft
   } else {
@@ -498,6 +513,7 @@ fn State::begin_control(
     acknowledged: false,
     unknown: false,
     result_id: None,
+    preserve_draft: false,
   }
   let next = self.replace(session, {
     ..conversation,

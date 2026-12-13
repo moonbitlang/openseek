@@ -2303,7 +2303,7 @@ fn update_msg(
       account_preferences_loaded(dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
-    CloudSkillsExpired(access) =>
+    CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
       if model.cloud_skills_access() == Some(access) {
         expire_account(dispatch, model)
       } else {

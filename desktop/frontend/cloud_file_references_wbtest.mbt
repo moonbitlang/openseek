@@ -279,3 +279,102 @@ test "session file cards resolve menu actions against the same durable project p
   )
   assert_true(model.workspace_file("scratch/artifact/../other.html") is None)
 }
+
+///|
+test "Cloud interactive follow-ups submit with preserved draft and close when archived or expired" {
+  let model = integrated_cloud_model()
+  let slot = model.transcript_slot().unwrap().key()
+  let snapshot = @mention_context.artifact_snapshot(
+    "scratch/artifact/speedup-v1.html", "{\"title\":\"Parallel speedup · 50% sequential\",\"state\":{\"serial_percent\":50,\"workers\":8}}",
+  ).unwrap()
+  // Live Cloud transcript and unsent Cloud draft project distinct inputs.
+  let live_input = model.transcript_input()
+  assert_false(model.cloud_archived())
+  let (_, draft_model) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Create),
+    model,
+  )
+  assert_true(draft_model.cloud_draft_identity() is Some(_))
+  assert_true(live_input != draft_model.transcript_input())
+
+  // Idle Cloud conversation accepts ArtifactFollowupRequested and sends with preserved draft.
+  let user_draft : @composer.Draft = {
+    task: "Keep my draft",
+    mentions: [],
+    images: [],
+  }
+  let conv = model.cloud.conversations["cloud-a"]
+  let with_draft = {
+    ..model,
+    cloud: model.cloud.replace("cloud-a", {
+      ..conv,
+      initial_submission: Some(user_draft),
+    }),
+  }
+  let (_, opened) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Why is it 1.78x?",
+      title="Explain this speedup",
+      snapshot=Some(snapshot),
+    ),
+    with_draft,
+  )
+  assert_true(opened.artifact_followup is Some(_))
+  let (_, sent) = update(test_dispatch(), ArtifactFollowupConfirmed, opened)
+  assert_true(sent.artifact_followup is None)
+  let sent_conv = sent.cloud.conversations["cloud-a"]
+  assert_true(
+    sent_conv.pending
+    is Some({ preserve_draft: true, result_id: None, content, .. }) &&
+    content.text().contains("Why is it 1.78x?") &&
+    content.text().contains("<interactive_answer>"),
+  )
+  assert_eq(sent_conv.initial_submission, Some(user_draft))
+
+  // Archiving a Cloud conversation dismisses an open follow-up dialog and blocks new requests.
+  let archived_open = {
+    ..opened,
+    cloud: {
+      ..opened.cloud,
+      sessions: opened.cloud.sessions.map(session => {
+        ..session,
+        archived: true,
+      }),
+    },
+  }
+  let (_, reconciled) = update(test_dispatch(), CloseSelectMenu, archived_open)
+  assert_true(reconciled.artifact_followup is None)
+  let (_, ignored) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Should not open",
+      title="Archived",
+      snapshot=Some(snapshot),
+    ),
+    reconciled,
+  )
+  assert_true(ignored.artifact_followup is None)
+
+  // CloudArtifactExpired expires only the matching access token+epoch.
+  let current_access = model.cloud_skills_access().unwrap()
+  let stale_access : @cloud_client.Access = {
+    token: "stale-token",
+    epoch: current_access.epoch,
+  }
+  let (_, kept) = update(
+    test_dispatch(),
+    CloudArtifactExpired(stale_access),
+    model,
+  )
+  assert_true(kept.account is Some(_))
+  let (_, expired) = update(
+    test_dispatch(),
+    CloudArtifactExpired(current_access),
+    model,
+  )
+  assert_true(expired.account is None)
+}
