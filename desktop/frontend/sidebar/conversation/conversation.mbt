@@ -724,7 +724,7 @@ pub fn component(
         @html.span(
           class="row-pin-icon",
           title=pin_label,
-          attrs=@html.Attrs::build().aria_label(pin_label),
+          attrs=@html.Attrs::build().role("img").aria_label(pin_label),
           @icons.icon(@icons.icon_pin),
         ),
       )

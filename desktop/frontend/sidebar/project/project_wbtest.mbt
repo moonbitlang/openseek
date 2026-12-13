@@ -55,7 +55,22 @@ test "a pinned conversation stays in the compact preview and show more skips it"
   assert_false(stays_visible(row))
   assert_true(stays_visible({ ..row, pinned: true, }))
   let rows = test_conversations(20, pinned_index=6)
-  assert_eq(next_preview_limit(PreviewLimit, rows), 13)
+  let next = next_preview_limit(PreviewLimit, rows)
+  assert_eq(next, 12)
+  assert_eq(preview_cutoff(next, rows), 13)
+}
+
+///|
+test "five or more pinned conversations still preserve unpinned preview slots" {
+  let rows = test_conversations(20).mapi((index, row) => {
+    ..row,
+    pinned: index < 6,
+  })
+  // Six pinned rows plus PreviewLimit (5) unpinned rows are shown initially.
+  assert_eq(preview_cutoff(PreviewLimit, rows), 11)
+  // Clicking Show more reveals seven additional unpinned rows beyond those 11.
+  let next = next_preview_limit(PreviewLimit, rows)
+  assert_eq(preview_cutoff(next, rows), 18)
 }
 
 ///|

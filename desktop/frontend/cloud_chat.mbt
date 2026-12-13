@@ -675,6 +675,7 @@ fn Model::cloud_chat_rows(
   self : Model,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
+  let pinned_keys = Set::from_array(self.pinned_conversations)
   self.cloud
   .sidebar_sessions()
   .filter(item => !item.archived)
@@ -695,7 +696,7 @@ fn Model::cloud_chat_rows(
       self.cloud.deletions.contains(item.id) ||
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
-      pinned=self.pinned_conversations.contains(row_id.key()),
+      pinned=pinned_keys.contains(row_id.key()),
       pull_request=pull_request_badge(
         self.changes,
         self.locale,

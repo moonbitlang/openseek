@@ -24,6 +24,8 @@ pub fn new_conversation_button(String, @cmd.Cmd, disabled? : Bool) -> @html.Html
 
 pub fn next_preview_limit(Int32, Array[@conversation.Input]) -> Int32
 
+pub fn preview_cutoff(Int32, Array[@conversation.Input]) -> Int32
+
 pub fn stays_visible(@conversation.Input) -> Bool
 
 // Errors

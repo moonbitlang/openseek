@@ -179,6 +179,24 @@ pub fn stays_visible(row : @conversation.Input) -> Bool {
 }
 
 ///|
+/// Number of leading rows shown before `Show more`, preserving `limit`
+/// unpinned slots even when five or more conversations are pinned at the top.
+pub fn preview_cutoff(
+  limit : Int32,
+  rows : Array[@conversation.Input],
+) -> Int32 {
+  let mut unpinned = 0
+  let mut index = 0
+  while index < rows.length() && unpinned < limit {
+    if !rows[index].pinned {
+      unpinned += 1
+    }
+    index += 1
+  }
+  index
+}
+
+///|
 /// Advance past seven conversations that are actually hidden. A row may
 /// already be visible beyond the compact prefix (`stays_visible`); skipping
 /// it here means one click still reveals seven new rows rather than six.
@@ -186,15 +204,19 @@ pub fn next_preview_limit(
   current : Int32,
   rows : Array[@conversation.Input],
 ) -> Int32 {
-  let mut limit = current
+  let mut budget = current
+  let mut index = preview_cutoff(current, rows)
   let mut revealed = 0
-  while limit < rows.length() && revealed < PreviewStep {
-    if !stays_visible(rows[limit]) {
+  while index < rows.length() && revealed < PreviewStep {
+    if !rows[index].pinned {
+      budget += 1
+    }
+    if !stays_visible(rows[index]) {
       revealed += 1
     }
-    limit += 1
+    index += 1
   }
-  limit
+  budget
 }
 
 ///|
@@ -522,9 +544,12 @@ pub fn component(
       },
     }
     let rows : Map[String, @html.Html] = Map([])
+    let cutoff = preview_cutoff(limit, input.conversations)
     let mut hidden = false
     for index in 0..<conversation_rows.length() {
-      if searching || index < limit || stays_visible(input.conversations[index]) {
+      if searching ||
+        index < cutoff ||
+        stays_visible(input.conversations[index]) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
       } else {

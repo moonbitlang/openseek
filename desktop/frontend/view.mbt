@@ -101,6 +101,7 @@ fn session_component_input(
   label : String,
   archivable~ : Bool = false,
   nested~ : Bool = false,
+  pinned_keys? : Set[String],
   worktree? : String,
   root? : String,
 ) -> @conversation.Input {
@@ -145,6 +146,11 @@ fn session_component_input(
     conversation=session_id,
     root?,
   )
+  let is_pinned = archivable &&
+    (match pinned_keys {
+      Some(keys) => keys.contains(id.key())
+      None => model.pinned_conversations.contains(id.key())
+    })
   model.decorate_conversation_input({
     // The store placement rides in `root`: session ids may repeat across
     // project stores, and without it two same-id rows would collide on one
@@ -154,7 +160,7 @@ fn session_component_input(
     label,
     nested,
     active,
-    pinned: archivable && model.pinned_conversations.contains(id.key()),
+    pinned: is_pinned,
     loading: false,
     load_failed: false,
     running,
@@ -201,6 +207,7 @@ fn Model::push_group_component_inputs(
   workspace : @common.Uri,
   listed~ : (String) -> Bool,
   archived~ : (String) -> Bool,
+  pinned_keys? : Set[String],
 ) -> Unit {
   let composing = self.composing_new_chat()
   // Every row in this group shares the group's store placement; it becomes
@@ -287,6 +294,7 @@ fn Model::push_group_component_inputs(
           session_item_label(item),
           archivable=!local_worktrees.contains(item.id),
           nested=true,
+          pinned_keys?,
           worktree?=match local_worktrees.get(item.id) {
             Some(worktree) => worktree
             None => worktree_name_for(dev, workspace, item.id)
@@ -416,6 +424,7 @@ fn Model::work_sidebar_projects(
   // archive reply and the list refetch that follows it.
   let archived_ids = Set::from_iter(dev.archived.iter().map(item => item.id))
   let archived = (id : String) => archived_ids.contains(id)
+  let pinned_keys = Set::from_array(self.pinned_conversations)
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let mut visible_projects = 0
   for ws in dev.workspaces {
@@ -430,7 +439,14 @@ fn Model::work_sidebar_projects(
       continue
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
-    self.push_group_component_inputs(stamped, dev, ws.uri, listed~, archived~)
+    self.push_group_component_inputs(
+      stamped,
+      dev,
+      ws.uri,
+      listed~,
+      archived~,
+      pinned_keys~,
+    )
     let activation = if dev.active_project == Some(ws.uri) &&
       chat_activation is Some(_) {
       chat_activation

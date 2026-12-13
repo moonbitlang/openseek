@@ -59,10 +59,11 @@ fn NativeWorkspacesInput::snapshot(
   let projects : Array[NativeWorkspaceProject] = []
   for project in self.projects {
     let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
+    let cutoff = @project.preview_cutoff(limit, project.conversations)
     let chats : Array[NativeWorkspaceChat] = []
     let mut more = false
     for i, row in project.conversations {
-      if i < limit || @project.stays_visible(row) {
+      if i < cutoff || @project.stays_visible(row) {
         chats.push({
           session: row.id.conversation,
           title: row.label,
