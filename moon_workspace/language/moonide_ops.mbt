@@ -258,7 +258,7 @@ fn parse_moonide_codelens_output(
       fields.get("range") is Some(raw_range) &&
       fields.get("command") is Some(Object(command)) &&
       command.get("title") is Some(String(title)) &&
-      !title.trim().is_empty() &&
+      !title.is_blank() &&
       command.get("command") is Some(String(command_id)) &&
       command.get("arguments") is Some(Array(arguments)) else {
       continue

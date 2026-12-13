@@ -12,7 +12,7 @@ struct PatternRepairReport {
 ///|
 fn PatternRepairReport::validate(self : PatternRepairReport) -> Array[String] {
   let problems : Array[String] = []
-  if self.candidate_pattern.trim().is_empty() {
+  if self.candidate_pattern.is_blank() {
     problems.push("candidate_pattern must not be empty")
   }
   if self.candidate_pattern.length() > MaxPatternChars {

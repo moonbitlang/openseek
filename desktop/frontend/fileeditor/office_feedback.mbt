@@ -494,9 +494,9 @@ fn excel_feedback_cell(address : StringView) -> (Int32, Int32)? {
   let mut column = 0
   let mut digits = false
   for ch in address.to_owned() {
-    if !digits && ch >= 'A' && ch <= 'Z' {
+    if !digits && ch is ('A'..<='Z') {
       column = column * 26 + ch.to_int() - 64
-    } else if ch >= '0' && ch <= '9' {
+    } else if ch is ('0'..<='9') {
       digits = true
       row = row * 10 + ch.to_int() - 48
     } else {
