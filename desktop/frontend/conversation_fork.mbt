@@ -95,10 +95,7 @@ fn Model::finish_fork(
           model.retire_deleted_edit_source(pending, fresh_session),
         )
       }
-      let sessions = dev.sessions.filter(item => {
-        item.id != reply.session || item.workspace != pending.source.workspace
-      })
-      sessions.push({
+      let dev = dev.upsert_session({
         id: reply.session,
         title: Some(reply.title),
         workspace: pending.source.workspace,
@@ -113,7 +110,7 @@ fn Model::finish_fork(
         pull_requests: [],
       })
       let mut model = model
-        .replace_device({ ..dev, sessions, })
+        .replace_device(dev)
         .with_approval(pending.source.channel, reply.session, pending.approval)
       if pending.is_edit() {
         let conv = model
@@ -310,11 +307,11 @@ test "fork and message editing are pure and preserve navigation" {
     result,
     fresh_session="desktop-fallback",
   )
-  assert_true(done.dev().sessions == done_again.dev().sessions)
-  assert_true(away.dev().sessions == model.dev().sessions)
+  assert_true(done.dev().all_sessions() == done_again.dev().all_sessions())
+  assert_true(away.dev().all_sessions() == model.dev().all_sessions())
   assert_eq(done.active_session, "desktop-other")
   assert_true(done.conversation_fork is None)
-  assert_true(done.dev().sessions.any(item => item.id == "desktop-fork"))
+  assert_true(done.dev().has_session_id("desktop-fork"))
 
   // The edit entry point shares these guards and pending-completion rules.
   let source = {

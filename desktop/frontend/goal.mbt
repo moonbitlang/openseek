@@ -706,10 +706,7 @@ test "archiving discards the goal draft with its conversation" {
         edit: Some({ draft: "a goal still being written", }),
       },
     })
-    .with_dev(dev => {
-      ..dev,
-      sessions: [placed_archived_item("desktop-test")],
-    })
+    .with_dev(dev => dev.with_sessions([placed_archived_item("desktop-test")]))
   let (_, next) = update_dev(
     dispatch,
     SessionsChanged(
@@ -738,10 +735,7 @@ test "archiving discards a goal that was sent but never confirmed" {
         pending: Some(test_goal_command(Setting("a goal still in flight"))),
       },
     })
-    .with_dev(dev => {
-      ..dev,
-      sessions: [placed_archived_item("desktop-test")],
-    })
+    .with_dev(dev => dev.with_sessions([placed_archived_item("desktop-test")]))
   let (_, next) = update_dev(
     dispatch,
     SessionsChanged(
@@ -772,10 +766,7 @@ test "archiving carries no goal the record already confirmed" {
         goal: Some({ text: "the goal on record", blocked: None, }),
       },
     })
-    .with_dev(dev => {
-      ..dev,
-      sessions: [placed_archived_item("desktop-test")],
-    })
+    .with_dev(dev => dev.with_sessions([placed_archived_item("desktop-test")]))
   let (_, next) = update_dev(
     dispatch,
     SessionsChanged(

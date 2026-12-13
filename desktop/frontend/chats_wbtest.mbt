@@ -232,7 +232,7 @@ test "Host catalogs retain project history and exclude retired standalone histor
     ),
     model,
   )
-  assert_eq(model.dev().sessions.map(item => item.id), [ordinary.id])
+  assert_eq(model.dev().all_sessions().map(item => item.id), [ordinary.id])
   let archived = { ..ordinary, id: "project-archived", }
   let (_, model) = update_dev(
     dispatch,

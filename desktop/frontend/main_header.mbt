@@ -13,14 +13,17 @@ fn Model::selected_conversation_title(self : Model) -> String {
     return "MoonBit 365"
   }
   if self.device_state(selected.channel) is Some(device) {
-    let items = match selected.record {
-      LiveRecord => device.sessions
-      ArchivedRecord => device.archived
+    let found = match selected.record {
+      LiveRecord => device.find_session(selected.workspace, selected.session)
+      ArchivedRecord =>
+        device.archived
+        .iter()
+        .find_first(item => {
+          item.id == selected.session && item.workspace == selected.workspace
+        })
     }
-    for item in items {
-      if item.id == selected.session && item.workspace == selected.workspace {
-        return session_item_label(item)
-      }
+    if found is Some(item) {
+      return session_item_label(item)
     }
   }
   if self.find_conversation(selected.channel, selected.session) is Some(conv) &&

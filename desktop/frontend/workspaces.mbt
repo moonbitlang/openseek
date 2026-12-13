@@ -289,9 +289,9 @@ test "detaching the active workspace opens the newest remaining conversation" {
       checkout_location: Project(root=gone),
     })
     .with_dev(dev => {
-      ..dev,
-      active_project: Some(gone),
-      sessions: [
+      ..dev
+      .with_workspaces([gone, kept_workspace])
+      .with_sessions([
         {
           id: "desktop-kept",
           title: Some("kept"),
@@ -310,7 +310,8 @@ test "detaching the active workspace opens the newest remaining conversation" {
           model_settings: None,
           pull_requests: [],
         },
-      ],
+      ]),
+      active_project: Some(gone),
     })
   let (_, next) = update_dev(
     dispatch,
@@ -324,7 +325,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   )
   inspect(next.dev().workspaces.length(), content="1")
   inspect(next.dev().sessions_request_generation, content="1")
-  inspect(next.dev().sessions.length(), content="1")
+  inspect(next.dev().all_sessions().length(), content="1")
   inspect(next.active_session, content="desktop-kept")
   assert_eq(next.active().checkout_location, Project(root=kept_workspace))
   assert_true(next.active().sync is Reloading(..))
@@ -386,9 +387,9 @@ test "detaching the active workspace preserves a fallback worktree" {
     })
     .replace_conversation(fallback)
     .with_dev(dev => {
-      ..dev.with_workspaces([gone, kept_project]),
-      active_project: Some(gone),
-      sessions: [
+      ..dev
+      .with_workspaces([gone, kept_project])
+      .with_sessions([
         {
           id: fallback.session_id,
           title: Some("kept worktree"),
@@ -407,7 +408,8 @@ test "detaching the active workspace preserves a fallback worktree" {
           model_settings: None,
           pull_requests: [],
         },
-      ],
+      ]),
+      active_project: Some(gone),
     })
   let (_, next) = update_dev(
     dispatch,
@@ -423,6 +425,105 @@ test "detaching the active workspace preserves a fallback worktree" {
 }
 
 ///|
+test "detaching the active workspace picks the newest remaining session across workspaces" {
+  let dispatch = test_dispatch()
+  let gone = @interop.ChannelId::Local.test_resource("/gone")
+  let first_kept = @interop.ChannelId::Local.test_resource("/alpha")
+  let second_kept = @interop.ChannelId::Local.test_resource("/beta")
+  // `first_kept` appears earlier in workspace registration order, but
+  // `second_kept` holds a more recently updated session — fallback must follow
+  // recency across surviving workspaces rather than workspace order alone.
+  let model = test_model()
+    .replace_conversation({
+      ..test_conversation(),
+      checkout_location: Project(root=gone),
+    })
+    .with_dev(dev => {
+      ..dev
+      .with_workspaces([first_kept, second_kept, gone])
+      .with_sessions([
+        {
+          id: "desktop-older",
+          title: Some("older"),
+          workspace: first_kept,
+          workspace_name: "alpha",
+          updated_at_ms: Some(1000.0),
+          model_settings: None,
+          pull_requests: [],
+        },
+        {
+          id: "desktop-newer",
+          title: Some("newer"),
+          workspace: second_kept,
+          workspace_name: "beta",
+          updated_at_ms: Some(2500.0),
+          model_settings: None,
+          pull_requests: [],
+        },
+        {
+          id: "desktop-test",
+          title: Some("gone"),
+          workspace: gone,
+          workspace_name: "gone",
+          updated_at_ms: Some(3000.0),
+          model_settings: None,
+          pull_requests: [],
+        },
+      ]),
+      active_project: Some(gone),
+    })
+  let (_, next) = update_dev(
+    dispatch,
+    ProjectsChanged([first_kept, second_kept], chat_root=None),
+    model,
+  )
+  assert_eq(next.active_session, "desktop-newer")
+  assert_eq(next.active().checkout_location, Project(root=second_kept))
+  assert_eq(next.dev().active_project, Some(second_kept))
+  assert_eq(next.dev().sessions_in(gone).length(), 0)
+  assert_eq(next.dev().sessions_in(first_kept).length(), 1)
+  assert_eq(next.dev().sessions_in(second_kept).length(), 1)
+  // Equal or missing timestamps break ties deterministically by workspace order.
+  let unstamped = test_model()
+    .replace_conversation({
+      ..test_conversation(),
+      checkout_location: Project(root=gone),
+    })
+    .with_dev(dev => {
+      ..dev
+      .with_workspaces([first_kept, second_kept, gone])
+      .with_sessions([
+        {
+          id: "desktop-first",
+          title: Some("first"),
+          workspace: first_kept,
+          workspace_name: "alpha",
+          updated_at_ms: None,
+          model_settings: None,
+          pull_requests: [],
+        },
+        {
+          id: "desktop-second",
+          title: Some("second"),
+          workspace: second_kept,
+          workspace_name: "beta",
+          updated_at_ms: None,
+          model_settings: None,
+          pull_requests: [],
+        },
+      ]),
+      active_project: Some(gone),
+    })
+  let (_, tied) = update_dev(
+    dispatch,
+    ProjectsChanged([first_kept, second_kept], chat_root=None),
+    unstamped,
+  )
+  assert_eq(tied.active_session, "desktop-first")
+  assert_eq(tied.dev().active_project, Some(first_kept))
+}
+
+///|
 test "detaching the last workspace leaves the app on onboarding" {
   let dispatch = test_dispatch()
   let gone = @interop.ChannelId::Local.test_resource("/gone")
@@ -432,9 +533,9 @@ test "detaching the last workspace leaves the app on onboarding" {
       checkout_location: Project(root=gone),
     })
     .with_dev(dev => {
-      ..dev.with_workspaces([gone]),
-      active_project: Some(gone),
-      sessions: [
+      ..dev
+      .with_workspaces([gone])
+      .with_sessions([
         {
           id: "desktop-test",
           title: Some("gone"),
@@ -444,7 +545,8 @@ test "detaching the last workspace leaves the app on onboarding" {
           model_settings: None,
           pull_requests: [],
         },
-      ],
+      ]),
+      active_project: Some(gone),
     })
   let (_, detached) = update_dev(
     dispatch,
@@ -452,7 +554,7 @@ test "detaching the last workspace leaves the app on onboarding" {
     model,
   )
   inspect(detached.active_session, content="")
-  inspect(detached.dev().sessions.length(), content="0")
+  inspect(detached.dev().all_sessions().length(), content="0")
   assert_true(detached.dev().active_project is None)
   assert_true(detached.conversations.is_empty())
   let (_, stale) = update(
@@ -472,7 +574,7 @@ test "detaching the last workspace leaves the app on onboarding" {
   )
   // The detach refresh advanced the session request generation, so a list
   // issued before the registry commit cannot resurrect the removed chat.
-  inspect(stale.dev().sessions.length(), content="0")
+  inspect(stale.dev().all_sessions().length(), content="0")
   assert_true(stale.conversations.is_empty())
   // With no project left to hold a chat, a rotation has nowhere to land:
   // the app stays on onboarding until one is attached.
@@ -618,8 +720,9 @@ test "opening a stored session joins its project and loaded worktree" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([workspace]),
-    sessions: [
+    dev
+    .with_workspaces([workspace])
+    .with_sessions([
       {
         id: "desktop-w",
         title: Some("in project"),
@@ -629,7 +732,7 @@ test "opening a stored session joins its project and loaded worktree" {
         model_settings: None,
         pull_requests: [],
       },
-    ],
+    ])
   })
   let (_, opening) = update(
     dispatch,

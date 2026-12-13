@@ -81,26 +81,27 @@ test "sidebar body search deduplicates title+body hits, keeps live-only scope, a
   let dev = {
     ..empty_device_state(@interop.ChannelId::Local),
     bridge: BridgeState::Connected,
-    workspaces: [Workspace(workspace)],
-    sessions: [
-      @transcript.SessionListItem::{
-        id: "release",
-        title: Some("Release notes"),
-        workspace,
-        workspace_name: "/workspace",
-        updated_at_ms: Some(2.0),
-        model_settings: None,
-        pull_requests: [],
-      },
-      @transcript.SessionListItem::{
-        id: "both",
-        title: Some("Ceramic gasket checklist"),
-        workspace,
-        workspace_name: "/workspace",
-        updated_at_ms: Some(3.0),
-        model_settings: None,
-        pull_requests: [],
-      },
+    workspaces: [
+      Workspace(workspace, sessions=[
+        @transcript.SessionListItem::{
+          id: "release",
+          title: Some("Release notes"),
+          workspace,
+          workspace_name: "/workspace",
+          updated_at_ms: Some(2.0),
+          model_settings: None,
+          pull_requests: [],
+        },
+        @transcript.SessionListItem::{
+          id: "both",
+          title: Some("Ceramic gasket checklist"),
+          workspace,
+          workspace_name: "/workspace",
+          updated_at_ms: Some(3.0),
+          model_settings: None,
+          pull_requests: [],
+        },
+      ]),
     ],
     archived: [
       @transcript.SessionListItem::{
