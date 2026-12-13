@@ -113,7 +113,7 @@ fn office_search_command(
   scroll~ : Bool,
 ) -> @cmd.Cmd {
   let query = state.office_query
-  if query.trim().is_empty() {
+  if query.is_blank() {
     return @cmd.custom_cmd(
       _ => {
         ignore(

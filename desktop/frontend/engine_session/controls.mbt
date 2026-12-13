@@ -133,7 +133,7 @@ pub fn State::act(
     EditGoal => return ({ ..self, edit: Some({ draft: self.seed(), }), }, None)
     CloseGoal => return ({ ..self, edit: None, }, None)
     SetGoal(text) => {
-      guard self.edit is Some(_) && !text.trim().is_empty() else {
+      guard self.edit is Some(_) && !text.is_blank() else {
         return (self, None)
       }
       @wire.GoalSet(text=text.trim().to_owned(), auto=false)

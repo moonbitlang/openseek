@@ -25,7 +25,7 @@ pub fn OfficeSelectionPreview::materialized_selection(
     reference.get("file") is Some(String(_)) {
     reference["file"] = source["file"]
   }
-  if !comment.trim().is_empty() {
+  if !comment.is_blank() {
     fields["comment"] = Json(comment.trim().to_owned())
   }
   Some(value.stringify())
@@ -97,7 +97,7 @@ pub fn State::pending_office_selection(
 pub fn State::has_pinned_office_selection(self : State, ctx : Ctx) -> Bool {
   self.pending_office_selection(ctx) is Some(_) &&
   self.office_selection_comment is Some(comment) &&
-  !comment.trim().is_empty()
+  !comment.is_blank()
 }
 
 ///|

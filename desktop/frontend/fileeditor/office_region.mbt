@@ -178,7 +178,7 @@ fn OfficeRegionPreview::materialized_selection(
     },
     "annotation": Json(self.request.id.to_string()),
   }
-  if !comment.trim().is_empty() {
+  if !comment.is_blank() {
     payload.set("comment", Json(comment.trim().to_owned()))
   }
   Json::object(payload).stringify()

@@ -326,7 +326,7 @@ fn working_feedback_message(
     file~,
     range=feedback.range,
     quote=match feedback.selected_text {
-      Some(selected) if !selected.trim().is_empty() => selected
+      Some(selected) if !selected.is_blank() => selected
       _ => model.get_value_in_range(feedback.range)
     },
     comment=feedback.text,

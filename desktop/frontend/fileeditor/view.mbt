@@ -2182,7 +2182,7 @@ fn office_viewer_toolbar(
           ),
         ],
       ),
-      ..if !pdf && !state.office_query.trim().is_empty() {
+      ..if !pdf && !state.office_query.is_blank() {
         let (current, total) = state.office_search_match.unwrap_or((0, 0))
         let no_matches = total <= 0
         [

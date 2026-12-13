@@ -2994,7 +2994,7 @@ fn update_inner(
       guard ctx.active_history_diff is None &&
         ctx.active_file is Some(path) &&
         state.docs.get(path) is Some({ state: TabOffice(..), .. }) &&
-        !state.office_query.trim().is_empty() else {
+        !state.office_query.is_blank() else {
         return (@cmd.none, state)
       }
       let next_index = match state.office_search_match {
@@ -3025,7 +3025,7 @@ fn update_inner(
         ctx.active_history_diff is None &&
         ctx.active_file == Some(path) &&
         state.office_query == query &&
-        !query.trim().is_empty() &&
+        !query.is_blank() &&
         state.docs.get(path) is Some({ state: TabOffice(..), .. }) else {
         return (@cmd.none, state)
       }

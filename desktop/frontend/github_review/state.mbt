@@ -443,7 +443,7 @@ pub fn update(
         state.review is Some(review) &&
         state.drafts.iter().find_first(draft => draft.target == target)
         is Some(draft) &&
-        !draft.body.trim().is_empty() else {
+        !draft.body.is_blank() else {
         return (@cmd.none, state)
       }
       let action : @protocol.GithubReviewAction = match target {

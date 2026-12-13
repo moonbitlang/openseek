@@ -259,7 +259,7 @@ fn schedule_entry_row(
       ],
     ),
   ]
-  if entry.spec.model is Some(model_name) && !model_name.trim().is_empty() {
+  if entry.spec.model is Some(model_name) && !model_name.is_blank() {
     meta_items.push(
       @html.span(class="schedule-meta-item schedule-meta-model", model_name),
     )
