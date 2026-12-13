@@ -1,0 +1,8 @@
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rui",
+  "openseek_desktop/frontend/i18n",
+}
+
+supported_targets = "js"

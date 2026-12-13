@@ -1887,6 +1887,32 @@ fn settings_notifications_rows(
 }
 
 ///|
+fn settings_keyboard_shortcuts_row(
+  dispatch : @cmd.Emit[Msg],
+  locale : @i18n.Locale,
+  is_apple~ : Bool,
+) -> @html.Html {
+  @ui.form_row(
+    @keyboard_shortcuts.text(locale, Title),
+    [
+      @rui.button(
+        variant=Outline,
+        class="settings-shortcuts-button",
+        on_click=dispatch(OpenKeyboardShortcuts),
+        [
+          @html.span(@keyboard_shortcuts.text(locale, ViewShortcuts)),
+          @keyboard_shortcuts.chord_view(
+            @keyboard_shortcuts.trigger_keys(is_apple~),
+            compact=true,
+          ),
+        ],
+      ),
+    ],
+    desc=@keyboard_shortcuts.text(locale, SettingsDescription),
+  )
+}
+
+///|
 fn settings_updates_group(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
@@ -2612,6 +2638,13 @@ fn view(
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
+    ),
+    @keyboard_shortcuts.dialog_view(
+      locale=model.locale,
+      is_apple=model.is_apple,
+      is_desktop=model.is_desktop,
+      open=model.keyboard_shortcuts_open,
+      on_close=dispatch(CloseKeyboardShortcuts),
     ),
     model.export_dialog.view(
       locale=model.locale,
