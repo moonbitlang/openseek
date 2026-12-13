@@ -270,7 +270,7 @@ async fn manifest_mtime(dir : @pathx.Absolute) -> Int64? {
     guard @fs.exists(path) else { continue }
     let seconds = (@fs.mtime(path) catch { _ => continue }).sec()
     newest = match newest {
-      Some(current) => Some(if seconds > current { seconds } else { current })
+      Some(current) => Some(current.max(seconds))
       None => Some(seconds)
     }
   }
