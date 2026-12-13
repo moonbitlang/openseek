@@ -1309,18 +1309,20 @@ fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
 priv enum ApiSetupState {
   Armed
   Open
+  // Waiting for Done's final API-key save to succeed before closing.
+  Closing
   Dismissed
 }
 
 ///|
 fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
-  self is Open
+  self is (Open | Closing)
 }
 
 ///|
 fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
   match self {
-    Open => Armed
+    Open | Closing => Armed
     Armed | Dismissed => self
   }
 }
@@ -1483,6 +1485,9 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // Monotonic counter incremented on every edit/clear of `setup_api_key` so a
+  // failed older write never overwrites a newer staged or submitted key.
+  setup_api_key_generation : Int32
   // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
   openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
@@ -1841,6 +1846,14 @@ priv struct HostSettings {
 }
 
 ///|
+#derive(Eq)
+priv struct QueuedSettingsWrite {
+  patch : @protocol.SettingsSetPayload
+  key_generation : Int32?
+  submitted_draft : CustomModelDraft?
+}
+
+///|
 /// One device's host-settings mirror for its current bridge connection.
 #derive(Eq)
 priv struct HostSettingsMirror {
@@ -1848,11 +1861,9 @@ priv struct HostSettingsMirror {
   // edits made since. `None` until this connection accepts one; every
   // control that edits the settings stays disabled until then.
   current : HostSettings?
-  // Writes still in flight. While any are, incoming broadcasts and `get`
-  // replies may predate an optimistic edit, so the newest status waits in
-  // `deferred` until the last write settles instead of clobbering the form
-  // mid-edit.
-  saves : Int32
+  // Only the head is in flight. Its reply supplies the next write's revision.
+  // Broadcasts and reads wait in deferred until the queue drains.
+  pending : @vector.Vector[QueuedSettingsWrite]
   deferred : HostSettings?
   // Why the last `settings.get` failed, shown with a retry until a status
   // lands.
@@ -2011,6 +2022,8 @@ priv enum Msg {
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
+  // The API-setup modal's explicit "Done" button once Custom setup is usable.
+  FinishApiSetup
   ToggleSidebar
   // The sidebar header's Chat/Work switch, and the stored pick read back at
   // startup.
@@ -2376,7 +2389,7 @@ priv enum DeviceMsg {
   FilePanel(@fileeditor.Msg)
   // The host's settings, from a `settings.get` reply or a peer client's
   // edit broadcast as `settings.changed`. Applied only while no local write
-  // is in flight — see `HostSettingsMirror::saves`.
+  // is in flight — see `HostSettingsMirror::pending`.
   HostSettingsLoaded(HostSettings, connection_generation~ : Int32?)
   HostSettingsLoadFailed(String, connection_generation~ : Int32)
   // A `settings.set` this client sent came back with the post-write state.
@@ -2947,6 +2960,7 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    setup_api_key_generation: 0,
     openai_oauth_callback_input: "",
     custom_model: None,
     is_desktop: desktop,
@@ -3389,15 +3403,23 @@ fn Model::map_host_settings(
 }
 
 ///|
+fn Model::with_setup_api_key(self : Model, value : String) -> Model {
+  {
+    ..self,
+    setup_api_key: value,
+    setup_api_key_generation: self.setup_api_key_generation + 1,
+  }
+}
+
+///|
 /// Drop the focused host's form state before the UI acts on another host
 /// or connection: the staged key and any unsaved prompt text were typed for
 /// the old one, and the setup modal closes with the snapshot it was
 /// rendering. The next authoritative snapshot reopens it if still warranted.
 fn Model::reset_api_setup(self : Model) -> Model {
   {
-    ..self,
+    ..self.with_setup_api_key(""),
     api_setup: self.api_setup.close(),
-    setup_api_key: "",
     openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3425,9 +3447,18 @@ fn Model::host_settings_error(self : Model) -> String? {
 }
 
 ///|
+fn Model::reopen_closing_setup(self : Model) -> Model {
+  if self.api_setup is Closing {
+    { ..self, api_setup: Open, }
+  } else {
+    self
+  }
+}
+
+///|
 /// Whether the focused host has settings writes in flight.
 fn Model::host_settings_saving(self : Model) -> Bool {
-  self.focused_device() is Some(dev) && dev.host_settings.saves > 0
+  self.focused_device() is Some(dev) && !dev.host_settings.pending.is_empty()
 }
 
 ///|
@@ -3441,7 +3472,40 @@ fn Model::apply_host_settings(
   channel : @interop.ChannelId,
   settings : HostSettings,
 ) -> Model {
+  let previous_endpoint = self
+    .device_state(channel)
+    .bind(dev => dev.host_settings.current)
+    .map(current => current.endpoint)
   let next = self.map_host_settings(channel, mirror => mirror.apply(settings))
+  let endpoint_changed = channel == next.focused &&
+    (match previous_endpoint {
+      None => true
+      Some(previous) =>
+        previous.provider != settings.endpoint.provider ||
+        (
+          settings.endpoint.provider is Custom &&
+          previous.config(Custom).api_url !=
+          settings.endpoint.config(Custom).api_url
+        )
+    })
+  // Drop an orphaned custom-model edit draft if its target entry disappeared
+  // or the host switched away from Custom.
+  let custom_model = if channel == next.focused {
+    match next.custom_model {
+      Some(_) if !(settings.endpoint.provider is Custom) => None
+      Some({ original: Some(original), .. }) if !settings.models.any(entry => {
+          entry.id == original
+        }) => None
+      other => other
+    }
+  } else {
+    next.custom_model
+  }
+  let next = if endpoint_changed {
+    { ..next.with_setup_api_key(""), custom_model, }
+  } else {
+    { ..next, custom_model, }
+  }
   let next = if channel == next.focused {
     next.receive_default_prompt()
   } else {
@@ -3483,14 +3547,6 @@ fn Model::override_followup_behavior(
       endpoint: { ..current.endpoint, followup_behavior: behavior, },
     }),
   })
-}
-
-///|
-/// Record an optimistic edit of the focused host's endpoint; the caller
-/// pushes the matching `settings.set` patch. Nothing changes before the
-/// first snapshot — the edit handlers check that first.
-fn Model::edit_host_endpoint(self : Model, endpoint : HostEndpoint) -> Model {
-  self.map_host_settings(self.focused, mirror => mirror.edit(endpoint))
 }
 
 ///|
@@ -3735,7 +3791,18 @@ fn Model::settle_api_setup(self : Model) -> Model {
     self.select_menu
   }
   if self.api_ready() {
-    { ..self, api_setup: Armed, select_menu, }
+    // Custom setup spans URL, optional API key, and custom models, so once
+    // the modal is open on Custom it stays open until the user explicitly
+    // finishes (`Closing` retires once its final save settles) or switches to
+    // another ready provider/surface.
+    if self.api_setup is Open &&
+      self.api_provider() is Custom &&
+      !self.settings_dialog_open() &&
+      !self.cloud_selected() {
+      self
+    } else {
+      { ..self, api_setup: Armed, select_menu, }
+    }
   } else if self.api_setup is Dismissed ||
     self.settings_dialog_open() ||
     self.cloud_selected() {

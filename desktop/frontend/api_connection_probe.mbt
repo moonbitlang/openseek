@@ -26,7 +26,7 @@ fn HostSettingsMirror::probe_payload(
 ) -> @protocol.ApiConnectionProbePayload? {
   guard bridge is Connected &&
     key.is_blank() &&
-    self.saves == 0 &&
+    self.pending.is_empty() &&
     self.current is Some(settings) &&
     settings.endpoint.ready() else {
     return None
