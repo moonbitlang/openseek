@@ -609,12 +609,7 @@ async fn session_path_reply(
 /// Mirror the session-store id validation enough for URL handling. File scan
 /// paths are catalog-derived, but a legacy bare-id URL still needs an id check.
 fn valid_session_id(value : String) -> Bool {
-  value != "" &&
-  !value.contains("/") &&
-  !value.contains("\\") &&
-  !value.contains("\u{0}") &&
-  value != "." &&
-  value != ".."
+  !(value is ("" | "." | "..")) && !value.contains_any(chars="/\\\u{0}")
 }
 
 ///|
@@ -1118,16 +1113,7 @@ async fn collect_session_files(
 
 ///|
 fn stable_session_key(path : String) -> String {
-  let builder = StringBuilder()
-  builder <+ "file-"
-  for byte in @utf8.encode(path) {
-    let value = byte.to_int()
-    if value < 16 {
-      builder <+ "0"
-    }
-    builder <+ "\{value.to_string(radix=16)}"
-  }
-  builder.to_string()
+  "file-\{@hex.encode(@utf8.encode(path))}"
 }
 
 ///|
