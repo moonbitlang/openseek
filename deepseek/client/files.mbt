@@ -136,7 +136,7 @@ fn ImageUpload::validate(self : ImageUpload) -> Unit raise FileUploadError {
   if self.filename.is_blank() ||
     self.filename.char_length() > 512 ||
     self.filename.contains_any(chars="\"\\/") ||
-    self.filename.any(ch => ch < ' ' || ch == '\u007f') {
+    self.filename.any(ch => ch.is_ascii_control()) {
     raise InvalidFilename
   }
   if self.expires_after_seconds is Some(seconds) &&
