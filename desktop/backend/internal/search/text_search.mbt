@@ -912,8 +912,7 @@ fn text_search_regex_error_message(detail : String) -> String {
   }
   guard diagnostic is Some(diagnostic) else { return "Regex parse error" }
   match [..diagnostic.split(":")] {
-    [.., reason] if !reason.trim().is_empty() =>
-      "Regex parse error: \{reason.trim()}"
+    [.., reason] if !reason.is_blank() => "Regex parse error: \{reason.trim()}"
     _ => "Regex parse error"
   }
 }
