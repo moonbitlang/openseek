@@ -1557,3 +1557,64 @@ test "failed project reorder surfaces notice and reconciles current generation o
   assert_eq(failed.dev().projects_request_generation, reorder_gen + 1)
   assert_true(!failed.notifications.is_empty())
 }
+
+///|
+test "folded project preferences parse safely, stay bounded, and clear on detach" {
+  let dispatch = test_dispatch()
+  let a = @interop.ChannelId::Local.test_resource("/work/a")
+  let b = @interop.ChannelId::Local.test_resource("/work/b")
+  let key_a = @project.Id(
+    source="openseek.projects",
+    channel="local",
+    root=a.path,
+  ).key()
+  let key_b = @project.Id(
+    source="openseek.projects",
+    channel="local",
+    root=b.path,
+  ).key()
+
+  // Parser ignores non-strings, blanks, and duplicates while respecting cap.
+  assert_eq(
+    parse_string_list(
+      "[\"\{key_a}\", \"\", 7, \"\{key_a}\", \"\{key_b}\"]",
+      limit=2,
+    ),
+    [key_a, key_b],
+  )
+  assert_eq(parse_string_list("not json", limit=4), [])
+
+  let base = test_model().with_dev(dev => dev.with_workspaces([a, b]))
+  let (_, loaded) = update(dispatch, FoldedProjectsLoaded([key_b]), base)
+  assert_false(loaded.same_workspace_overview(base))
+  let inputs = loaded.work_project_inputs(loaded.dev())
+  assert_false(inputs[0].initial_folded)
+  assert_true(inputs[1].initial_folded)
+
+  // Toggling fold updates the newest-first list and marks the row folded.
+  let (_, folded_a) = update(dispatch, ProjectFoldToggled(key_a, true), loaded)
+  assert_eq(folded_a.folded_projects, [key_a, key_b])
+
+  // Unfolding removes the key.
+  let (_, unfolded_a) = update(
+    dispatch,
+    ProjectFoldToggled(key_a, false),
+    folded_a,
+  )
+  assert_eq(unfolded_a.folded_projects, [key_b])
+
+  // Requesting detach does not speculatively erase fold state before the host
+  // commits; only the committed registry snapshot clears it.
+  let (_, detach_requested) = update(
+    dispatch,
+    RemoveProject(Local, b),
+    unfolded_a,
+  )
+  assert_eq(detach_requested.folded_projects, [key_b])
+  let (_, committed_detach) = update(
+    dispatch,
+    FromDevice(Local, ProjectsChanged([a], chat_root=None)),
+    detach_requested,
+  )
+  assert_eq(committed_detach.folded_projects, [])
+}

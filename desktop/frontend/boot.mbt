@@ -535,6 +535,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     reorder: (dragged, target, placement) => {
       self.project_reorder(dragged, target, placement)
     },
+    set_folded: (id, folded) => self.emit(ProjectFoldToggled(id.key(), folded)),
     conversation,
   }
   let section : @section.Actions = {

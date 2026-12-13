@@ -73,3 +73,18 @@ test "toggling a revealed branch folds what the user sees" {
   assert_false(folded.is_folded(active))
   assert_true(folded.toggle(active).is_folded(active))
 }
+
+///|
+test "inherited persisted fold starts folded when inactive and reveals on activation" {
+  let active = Some("desktop-a")
+  assert_false(Fold::Inherit.is_folded(None, initial_folded=false))
+  assert_true(Fold::Inherit.is_folded(None, initial_folded=true))
+  assert_false(Fold::Inherit.is_folded(active, initial_folded=true))
+  // Unfolding a persisted folded branch opens it explicitly.
+  let opened = Fold::Inherit.toggle(None, initial_folded=true)
+  assert_false(opened.is_folded(None, initial_folded=true))
+  // Folding an active branch that was auto-revealed stamps the current activation.
+  let refolded = Fold::Inherit.toggle(active, initial_folded=true)
+  assert_true(refolded.is_folded(active, initial_folded=true))
+  assert_false(refolded.is_folded(Some("desktop-b"), initial_folded=true))
+}

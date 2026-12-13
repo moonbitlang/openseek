@@ -237,6 +237,15 @@ const ConversationApprovalsStorageKey : String = "openseek.conversation_asks"
 const ConversationApprovalsLimit : Int32 = 200
 
 ///|
+/// Sidebar projects explicitly folded by the user, newest first, keyed by
+/// `@project.Id::key()`. Capped so detached or remote projects never grow
+/// browser storage without bound.
+const FoldedProjectsStorageKey : String = "openseek.folded_projects"
+
+///|
+const FoldedProjectsLimit : Int32 = 256
+
+///|
 /// The app's appearance choice. System preference is tracked separately on
 /// the model so this enum always describes exactly what Settings displays.
 #derive(Eq)
@@ -1588,6 +1597,9 @@ priv struct Model {
   // the detailed transcript: it stays across conversation switches and
   // launches. The stylesheet decides whether it is a rail or a panel.
   overview_open : Bool
+  // Sidebar project keys explicitly folded by the user (`@project.Id::key()`),
+  // persisted in localStorage so project disclosure survives reloads.
+  folded_projects : Array[String]
   // Whether the one-time MoonBit 365 provider privacy notice above the Work
   // composer is pending load, visible, or acknowledged.
   moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
@@ -2259,6 +2271,8 @@ priv enum Msg {
   ToggleOverview
   InvokeChatHeader(NativeChatHeader, ChatHeaderAction)
   OverviewLoaded(Bool)
+  FoldedProjectsLoaded(Array[String])
+  ProjectFoldToggled(String, Bool)
   MoonBit365PrivacyNoticeLoaded(Bool)
   Overview(@conversation_overview.Msg)
   // Clicks away from a transient menu, one per menu, and Back on a narrow
@@ -3029,6 +3043,7 @@ fn initial_model(
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
     overview_open: false,
+    folded_projects: [],
     moonbit365_privacy_notice: Pending,
     show_icp_filing,
     overview: @conversation_overview.State::initial(),

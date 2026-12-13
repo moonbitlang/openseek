@@ -460,6 +460,35 @@ fn adopt_projects(
   let workspace_settings_request_generation = dev.workspace_settings_request_generation +
     1
   let commands : Array[@cmd.Cmd] = []
+  let mut folded_projects = model.folded_projects
+  // Clear saved fold state only once a previously loaded catalog commits a
+  // workspace's removal, so a refused detach never unfolds the row and
+  // cross-tab or remote detaches still clean localStorage.
+  if dev.project_catalog is Some(Ok(_)) {
+    for ws in dev.workspaces {
+      if !paths.contains(ws.uri) {
+        let key = @project.Id(
+          source="openseek.projects",
+          channel=channel.uri_authority(),
+          root=ws.uri.path,
+        ).key()
+        if folded_projects.contains(key) {
+          folded_projects = string_list_with(
+            folded_projects,
+            key,
+            present=false,
+            limit=FoldedProjectsLimit,
+          )
+        }
+        commands.push(save_project_fold(key, false))
+      }
+    }
+  }
+  let model = if physical_equal(folded_projects, model.folded_projects) {
+    model
+  } else {
+    { ..model, folded_projects, }
+  }
   if model.is_desktop &&
     channel is Remote(id) &&
     model.ssh_ui.hosts.any(host => host.id == id) {
@@ -3820,6 +3849,21 @@ fn update_msg(
         (@cmd.none, model)
       }
     OverviewLoaded(overview_open) => (@cmd.none, { ..model, overview_open, })
+    FoldedProjectsLoaded(folded_projects) =>
+      (@cmd.none, { ..model, folded_projects, })
+    ProjectFoldToggled(key, folded) =>
+      (
+        save_project_fold(key, folded),
+        {
+          ..model,
+          folded_projects: string_list_with(
+            model.folded_projects,
+            key,
+            present=folded,
+            limit=FoldedProjectsLimit,
+          ),
+        },
+      )
     MoonBit365PrivacyNoticeLoaded(dismissed) => {
       let moonbit365_privacy_notice : MoonBit365PrivacyNoticeState = match
         model.moonbit365_privacy_notice {
