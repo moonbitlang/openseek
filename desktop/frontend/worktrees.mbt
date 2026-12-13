@@ -570,7 +570,9 @@ fn DeviceState::worktree_row(
   project : @common.Uri,
   session : String,
 ) -> WorktreeRow? {
-  guard self.worktrees_for(project) is Some(group) else { return None }
+  guard self.workspace(project) is Some({ worktrees: Some(group), .. }) else {
+    return None
+  }
   for row in group.rows {
     if row.sessions.contains(session) {
       return Some(row)
@@ -590,7 +592,7 @@ fn DeviceState::conversation_checkout_location(
   session : String,
   current : CheckoutLocation,
 ) -> CheckoutLocation {
-  if self.worktrees_for(project) is Some(group) {
+  if self.workspace(project) is Some({ worktrees: Some(group), .. }) {
     for row in group.rows {
       if row.sessions.contains(session) {
         return Worktree(project~, name=row.name)
@@ -627,7 +629,7 @@ fn Model::conversation_placement(
   match conv.checkout_location {
     Project(root~) => {
       guard self.device_state(conv.device) is Some(dev) &&
-        dev.worktrees_for(root) is Some(_) else {
+        dev.workspace(root) is Some({ worktrees: Some(_), .. }) else {
         return None
       }
       Some(@interop.WorkspaceRoot(root~))
@@ -637,7 +639,9 @@ fn Model::conversation_placement(
       // exposing a live placement so no file or terminal request can combine
       // that name with the project's main checkout.
       guard self.device_state(conv.device) is Some(dev) else { return None }
-      guard dev.worktrees_for(project) is Some(_) else { return None }
+      guard dev.workspace(project) is Some({ worktrees: Some(_), .. }) else {
+        return None
+      }
       guard dev.worktree_row(project, conv.session_id) is Some(row) else {
         // The registry is authoritative once loaded. A missing binding means
         // the host unbound this session and the update path will transition
@@ -667,16 +671,10 @@ fn DeviceState::with_worktrees(
   rows : Array[WorktreeRow],
   generation~ : Int32,
 ) -> DeviceState {
-  let worktrees : WorkspaceWorktrees = { rows, generation, }
-  if self.has_workspace(project) {
-    self.map_workspace(project, ws => { ..ws, worktrees: Some(worktrees), })
-  } else if !(self.project_catalog is Some(Ok(_))) {
-    let pending = self.pending_worktrees.filter(entry => entry.uri != project)
-    pending.push({ uri: project, worktrees, })
-    { ..self, pending_worktrees: pending, }
-  } else {
-    self
-  }
+  self.map_workspace(project, ws => {
+    ..ws,
+    worktrees: Some({ rows, generation, }),
+  })
 }
 
 ///|
@@ -686,7 +684,11 @@ fn DeviceState::worktree_generation(
   self : DeviceState,
   project : @common.Uri,
 ) -> Int32 {
-  self.worktrees_for(project).map(group => group.generation).unwrap_or(-1)
+  self
+  .workspace(project)
+  .bind(ws => ws.worktrees)
+  .map(group => group.generation)
+  .unwrap_or(-1)
 }
 
 ///|
@@ -1537,7 +1539,7 @@ test "detaching a workspace drops its worktrees and rejects stragglers" {
 }
 
 ///|
-test "worktree evidence arriving before the first catalog survives adoption" {
+test "worktree events wait for workspace adoption and retry reloads projects" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let worktree_root = @interop.ChannelId::Local.test_resource(
@@ -1559,37 +1561,21 @@ test "worktree evidence arriving before the first catalog survives adoption" {
     .with_dev(dev => {
       ..dev,
       workspaces: [],
-      pending_worktrees: [],
-      project_catalog: None,
+      project_catalog: Some(Err("offline")),
     })
-  // A broadcast arriving before `ProjectsLoaded` is buffered and resolves the
-  // conversation immediately once the authoritative catalog adopts `workspace`.
+  // Worktree events for an unregistered workspace are ignored before catalog
+  // adoption; `adopt_projects` fetches a fresh snapshot once the workspace
+  // enters `dev.workspaces`.
   let (_, broadcast) = update_dev(
     dispatch,
     WorktreesChanged(rows, workspace~),
     booting,
   )
-  assert_true(
-    broadcast.conversation_placement(broadcast.active())
-    is Some(@interop.Worktree(name="wt", ..)),
+  assert_true(broadcast.conversation_placement(broadcast.active()) is None)
+  assert_eq(
+    broadcast.dev().worktrees_request_generation,
+    booting.dev().worktrees_request_generation,
   )
-  let (_, adopted) = update_dev(
-    dispatch,
-    ProjectsLoaded(
-      [workspace],
-      connection_generation=0,
-      request_generation=0,
-      chat_root=None,
-    ),
-    broadcast,
-  )
-  assert_true(adopted.dev().pending_worktrees.is_empty())
-  assert_true(
-    adopted.conversation_placement(adopted.active())
-    is Some(@interop.Worktree(name="wt", ..)),
-  )
-  // Explicit recovery before `ProjectsLoaded` also surfaces failures and accepts
-  // successful replies.
   let (_, failed) = update_dev(
     dispatch,
     WorktreesFailed(
@@ -1600,20 +1586,99 @@ test "worktree evidence arriving before the first catalog survives adoption" {
     ),
     booting,
   )
-  assert_eq(failed.notifications.length(), 1)
-  let (_, retried) = update_dev(
+  assert_eq(failed.notifications.length(), 0)
+  let (_, loaded_early) = update_dev(
     dispatch,
     WorktreesLoaded(
-      [],
+      rows,
       workspace~,
       connection_generation=0,
-      request_generation=2,
+      request_generation=1,
     ),
-    failed,
+    booting,
   )
   assert_true(
-    retried.conversation_placement(retried.active())
-    is Some(@interop.WorkspaceRoot(..)),
+    loaded_early.conversation_placement(loaded_early.active()) is None,
+  )
+  // Retrying placement while the workspace is missing and the project catalog
+  // has not loaded retries `fetch_projects` instead of issuing a worktree read
+  // whose reply would be dropped.
+  let projects_gen = booting.dev().projects_request_generation
+  let worktrees_gen = booting.dev().worktrees_request_generation
+  let (_, retried_catalog) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreePlacementRetried(
+        identity=booting.composer_input().identity,
+      ),
+    ),
+    booting,
+  )
+  assert_eq(retried_catalog.dev().projects_request_generation, projects_gen + 1)
+  assert_eq(retried_catalog.dev().worktrees_request_generation, worktrees_gen)
+  assert_true(retried_catalog.dev().project_catalog is None)
+  // Clicking Retry again while `fetch_projects` is already in flight reuses
+  // that request instead of invalidating its reply.
+  let (_, retried_again) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreePlacementRetried(
+        identity=retried_catalog.composer_input().identity,
+      ),
+    ),
+    retried_catalog,
+  )
+  assert_eq(retried_again.dev().projects_request_generation, projects_gen + 1)
+  assert_eq(retried_again.dev().worktrees_request_generation, worktrees_gen)
+  // Once `ProjectsLoaded` adopts `workspace`, the fan-out worktree reply
+  // resolves placement.
+  let (_, adopted) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      [workspace],
+      connection_generation=0,
+      request_generation=retried_catalog.dev().projects_request_generation,
+      chat_root=None,
+    ),
+    retried_again,
+  )
+  assert_eq(adopted.dev().worktrees_request_generation, worktrees_gen + 1)
+  let (_, resolved) = update_dev(
+    dispatch,
+    WorktreesLoaded(
+      rows,
+      workspace~,
+      connection_generation=0,
+      request_generation=adopted.dev().worktrees_request_generation,
+    ),
+    adopted,
+  )
+  assert_true(
+    resolved.conversation_placement(resolved.active())
+    is Some(@interop.Worktree(name="wt", ..)),
+  )
+  // Once the catalog is adopted, retrying placement for an unregistered
+  // workspace does not issue either request.
+  let unregistered = booting.with_dev(dev => {
+    ..dev,
+    project_catalog: Some(Ok(())),
+  })
+  let (_, ignored) = update(
+    dispatch,
+    ComposerAction(
+      @composer.WorktreePlacementRetried(
+        identity=unregistered.composer_input().identity,
+      ),
+    ),
+    unregistered,
+  )
+  assert_eq(
+    ignored.dev().projects_request_generation,
+    unregistered.dev().projects_request_generation,
+  )
+  assert_eq(
+    ignored.dev().worktrees_request_generation,
+    unregistered.dev().worktrees_request_generation,
   )
 }
 

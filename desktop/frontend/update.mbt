@@ -4593,7 +4593,8 @@ fn Model::reject_start(
   let (notice, updated) = self
     .replace_conversation(next)
     .notify_error(dispatch, message)
-  if updated.device_state(channel) is Some(dev) {
+  if updated.device_state(channel) is Some(dev) &&
+    dev.has_workspace(conv.project()) {
     // A checkout deleted outside the app cannot publish a registry
     // notification. Refresh placement after every rejected workspace start;
     // a newly missing row then exposes Repair/Archive immediately.
@@ -4892,7 +4893,6 @@ fn update_device_msg(
           worktrees: None,
           settings: None,
         }),
-        pending_worktrees: [],
         // Replies from writes issued on the dead bridge carry their captured
         // generation and are ignored below. The new host may have restarted
         // its in-memory settings revision, so its first authoritative status
@@ -5727,11 +5727,11 @@ fn update_device_msg(
       connection_generation~,
       request_generation~,
     ) => {
-      // The staleness fence is per workspace — plus confirmed catalog
-      // membership once loaded, so a straggler reply issued before detach
-      // cannot resurrect a removed workspace's worktrees while pre-catalog
-      // replies still land before `ProjectsLoaded`.
-      guard dev.accepts_worktrees(workspace) &&
+      // The staleness fence is per workspace — plus registry membership,
+      // matching `WorkspaceSettingsLoaded`, because pruning a detached
+      // workspace discards its generation and a straggler reply must not
+      // resurrect it (pre-catalog events wait for `adopt_projects`'s fan-out).
+      guard dev.has_workspace(workspace) &&
         connection_generation == dev.connection_generation &&
         request_generation > dev.worktree_generation(workspace) else {
         return (@cmd.none, model)
@@ -5765,7 +5765,7 @@ fn update_device_msg(
       // A later snapshot or broadcast for this workspace makes an older
       // failure irrelevant, just as a dead connection's rejection must not
       // pop over the newly connected UI.
-      guard dev.accepts_worktrees(workspace) &&
+      guard dev.has_workspace(workspace) &&
         connection_generation == dev.connection_generation &&
         request_generation > dev.worktree_generation(workspace) else {
         return (@cmd.none, model)
@@ -5776,7 +5776,7 @@ fn update_device_msg(
       )
     }
     WorktreesChanged(rows, workspace~) => {
-      guard dev.accepts_worktrees(workspace) else { return (@cmd.none, model) }
+      guard dev.has_workspace(workspace) else { return (@cmd.none, model) }
       // The post-commit broadcast is newer than every list request issued so
       // far; advance the mint and stamp this workspace's rows with the new
       // token so an older reply for it can never roll the broadcast back.
