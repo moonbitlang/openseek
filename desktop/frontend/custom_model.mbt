@@ -101,7 +101,7 @@ fn CustomModelDraft::window_value(self : CustomModelDraft) -> Int32? {
 
 ///|
 fn CustomModelDraft::window_ok(self : CustomModelDraft) -> Bool {
-  self.window.trim().is_empty() || self.window_value() is Some(_)
+  self.window.is_blank() || self.window_value() is Some(_)
 }
 
 ///|
@@ -131,9 +131,7 @@ fn CustomModelDraft::can_submit(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
 ) -> Bool {
-  !self.id.trim().is_empty() &&
-  self.id_error(existing) is None &&
-  self.window_ok()
+  !self.id.is_blank() && self.id_error(existing) is None && self.window_ok()
 }
 
 ///|

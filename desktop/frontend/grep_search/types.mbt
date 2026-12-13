@@ -143,9 +143,7 @@ pub fn State::selected_semantic_reference(
   let page = self.page
   let matches = selected_semantic_hits(page.semantic.hits, page.selected)
   guard !matches.is_empty() else { return None }
-  let patterns = page.semantic.patterns.filter(pattern => {
-    !pattern.trim().is_empty()
-  })
+  let patterns = page.semantic.patterns.filter(pattern => !pattern.is_blank())
   Some({
     // The root is payload data; keeping it out of the snapshot id avoids
     // serializing the same absolute path twice in the mention envelope.

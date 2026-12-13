@@ -41,7 +41,7 @@ pub fn Stream::event(self : Stream, event : @transcript.EngineEvent) -> Stream {
     @transcript.ReasoningMessage(text) =>
       {
         ..self,
-        reasoning: if text.trim().is_empty() {
+        reasoning: if text.is_blank() {
           None
         } else {
           Some({ content: text, complete: true, })

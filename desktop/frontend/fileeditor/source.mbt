@@ -332,7 +332,7 @@ async fn[Payload : ToJson, Reply : FromJson] read_review_source(
         _ => {
           // Review conflicts concern Git snapshots, not chat generation.
           let message = data.text() catch { _ => "" }
-          guard !message.trim().is_empty() else {
+          guard !message.is_blank() else {
             raise @cloud_client.RequestError(@cloud_client.Http(response.code))
           }
           raise SourceError(

@@ -84,7 +84,7 @@ fn add_project_picker_capture(
     let action = if (key.meta_key() || key.ctrl_key()) &&
       !key.alt_key() &&
       !key.shift_key() &&
-      key.key().to_lower() == "l" {
+      key.key().equal_ignore_ascii_case("l") {
       on_edit_path
     } else {
       if key.ctrl_key() || key.meta_key() || key.alt_key() || key.shift_key() {

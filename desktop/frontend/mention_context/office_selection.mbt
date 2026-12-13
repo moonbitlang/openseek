@@ -164,7 +164,7 @@ pub fn office_selection_title(materialized : String) -> String {
 fn office_selection_comment(materialized : String) -> String? {
   let value = @json.parse(materialized) catch { _ => return None }
   match value {
-    { "comment": String(text), .. } if !text.trim().is_empty() => Some(text)
+    { "comment": String(text), .. } if !text.is_blank() => Some(text)
     _ => None
   }
 }

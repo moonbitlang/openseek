@@ -181,7 +181,7 @@ pub fn composer(
             variant=Secondary,
             compact=true,
             class="github-review-send",
-            disabled=state.busy || !enabled || body.trim().is_empty(),
+            disabled=state.busy || !enabled || body.is_blank(),
             on_click=emit(Send(target)),
             if state.busy {
               ui(locale, SendingLabel)

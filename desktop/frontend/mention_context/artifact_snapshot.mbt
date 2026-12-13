@@ -33,7 +33,7 @@ fn decode_artifact_snapshot(
     return None
   }
   guard value is { "title": String(title), "state": state, .. } &&
-    !title.trim().is_empty() &&
+    !title.is_blank() &&
     title.length() <= 160 &&
     @utf8.encode(state.stringify()).length() <= 12 * 1024 else {
     return None
