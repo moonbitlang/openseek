@@ -93,11 +93,7 @@ fn loop_segment_text(schedule : Schedule?) -> String {
 
 ///|
 fn format_two_digits(value : Int64) -> String {
-  if value < 10L {
-    "0\{value}"
-  } else {
-    value.to_string()
-  }
+  value.to_string().pad_start(2, '0')
 }
 
 ///|
@@ -118,8 +114,7 @@ fn format_elapsed_compact(elapsed_seconds : Int64) -> String {
 
 ///|
 fn elapsed_seconds(started_ms : Int64, now_ms : Int64) -> Int64 {
-  let elapsed_ms = if now_ms > started_ms { now_ms - started_ms } else { 0L }
-  elapsed_ms / 1000L
+  (now_ms - started_ms).max(0L) / 1000L
 }
 
 ///|
