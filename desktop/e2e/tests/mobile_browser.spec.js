@@ -661,28 +661,57 @@ test('Android can reconnect an MCP server through its current Settings channel',
     .toContainEqual({kind: 'code', text: 'NOTES-42'});
 });
 
+const shellFixtures = JSON.parse(await readFile(
+  new URL('../../frontend/mobile_shell/fixtures/protocol.json', import.meta.url), 'utf8',
+));
+
+// Match the examples decoded by both native hosts against live renderer output.
+// Allow extra controls and translations while keeping action IDs and wire types.
+function shellSample(value, key) {
+  if (Array.isArray(value)) {
+    return value.length ? expect.arrayContaining(value.map(item => shellSample(item))) : expect.any(Array);
+  }
+  if (value && typeof value === 'object') {
+    return expect.objectContaining(Object.fromEntries(
+      Object.entries(value).map(([name, child]) => [name, shellSample(child, name)]),
+    ));
+  }
+  if (typeof value === 'string' && !['id', 'kind', 'page', 'event'].includes(key)) return expect.any(String);
+  return value;
+}
+
+async function expectShellSnapshot(page, {domain, data}) {
+  let state;
+  await expect.poll(async () => {
+    state = await shellState(page, domain);
+    return state;
+  }, {message: 'Shared mobile shell contract for ' + domain}).toEqual(shellSample(data));
+  if (data.presentationId) {
+    expect(state.presentationId).toBe((await shellState(page, 'presentation')).presentationId);
+  }
+  return state;
+}
+
 async function openShellSettings(page, section, domain) {
   await installShell(page, [...drawerDomains, 'presentation', 'settingsNavigation', domain]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
-  const {account, scope} = await shellState(page, 'sidebar');
+  const {account, scope} = await expectShellSnapshot(page, shellFixtures.sidebar);
+  expect(account).toBe('123');
+  expect(await shellState(page, 'account')).toMatchObject({id: account, scope});
   expect(await command(page, 'sidebar', 'settings', {account, scope})).toBe(true);
-  const navigation = () => shellState(page, 'settingsNavigation');
-  await expect.poll(navigation).toMatchObject({page: 'overview'});
-  const {token} = await navigation();
+  const {token} = await expectShellSnapshot(page, shellFixtures.settingsNavigation);
   expect(await command(page, 'settingsNavigation', section, {token})).toBe(true);
-  await expect.poll(navigation).toMatchObject({page: section});
+  await expect.poll(() => shellState(page, 'settingsNavigation')).toMatchObject({page: section});
 }
 
 test('native device removal opens a Web confirmation and retires the covered form', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page).install();
   await openShellSettings(page, 'remote', 'settingsDevices');
-  const snapshot = () => shellState(page, 'settingsDevices');
-  await expect.poll(snapshot).toMatchObject({devices: [expect.objectContaining({name: 'Test Mac'})]});
-  const {token, devices} = await snapshot();
+  const {token, devices} = await expectShellSnapshot(page, shellFixtures.settingsDevices);
+  expect(devices[0].name).toBe('Test Mac');
   expect(await command(page, 'settingsDevices', devices[0].remove.id, {token})).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toContainText('Test Mac');
-  await expect.poll(snapshot).toBeNull();
+  await expect.poll(() => shellState(page, 'settingsDevices')).toBeNull();
   expect(await command(page, 'settingsDevices', devices[0].remove.id, {token})).toBe(false);
 });
 
@@ -696,9 +725,9 @@ test('shared MCP actions use the displayed server and authorization attempt', { 
   const initial = await snapshot();
   const connect = initial.form.rows[1].controls[0].id;
   expect(await perform(initial, connect)).toBe(true);
-  await expect.poll(async () => (await snapshot()).form.rows.at(-1).statuses).toContainEqual({kind: 'code', text: 'NOTES-42'});
+  const waiting = await expectShellSnapshot(page, shellFixtures.settingsMCP);
+  expect(waiting.form.rows.at(-1).statuses).toContainEqual({kind: 'code', text: 'NOTES-42'});
   expect(requests.filter(r => r.op === 'connect').map(r => r.id)).toEqual(['second:notes']);
-  const waiting = await snapshot();
   const [link, cancel] = waiting.form.rows.at(-1).controls;
   expect(await perform(initial, connect)).toBe(false);
   expect(await perform(waiting, waiting.form.refresh.id)).toBe(false);
@@ -865,8 +894,7 @@ test('the native Skills toolbar can act only on the selected library', { tag: '@
   const {account, scope} = await shellState(page, 'sidebar');
   expect(await command(page, 'sidebar', 'skills', {account, scope})).toBe(true);
   const snapshot = () => shellState(page, 'skills');
-  await expect.poll(snapshot).toMatchObject({list: {tabs: [{id: 'discover'}, {id: 'installed', count: 1}]}});
-  const device = (await snapshot()).token;
+  const device = (await expectShellSnapshot(page, shellFixtures.skills)).token;
   const act = (token, id) => command(page, 'skills', id, {token});
   expect(await act(device, 'installed')).toBe(true);
   await expect(page.getByRole('tabpanel').getByRole('button', {name: 'local-notes'})).toBeVisible();

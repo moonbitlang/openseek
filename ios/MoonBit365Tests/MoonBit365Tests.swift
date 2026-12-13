@@ -83,9 +83,67 @@ let sidebarFixtureHTML = """
         await fulfillment(of: [settled], timeout: 8)
     }
 
-    func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {
+    private func shellFixture() throws -> Data {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
-        let fixture = try String(contentsOf: url, encoding: .utf8)
+        return try Data(contentsOf: url)
+    }
+
+    func testOnlyTheMatchingTerminalResultSettlesAShellRequest() async throws {
+        let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
+        let hello = try XCTUnwrap(messages["hello"])
+        let document = try XCTUnwrap(hello["documentId"] as? String)
+        let web = WKWebView()
+        web.loadHTMLString("""
+            <script>
+            window.commands = [];
+            window.consoleMobileShellV2 = {documentId: '\(document)', dispatch(command) {
+                commands.push(command);
+                return true;
+            }};
+            </script>
+            """, baseURL: Console.home)
+        try await waitForPageCondition("window.consoleMobileShellV2", in: web)
+        let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory"])
+        let ready = expectation(description: "negotiated document")
+        func receive(_ message: ConsoleMobileShell.Message) {
+            shell.receive(message, in: web, didNegotiate: { ready.fulfill() },
+                          deliver: { _, _, _ in XCTFail("Unexpected state or event") })
+        }
+        receive(hello)
+        await fulfillment(of: [ready], timeout: 5)
+        // The partial hello does not grant the drawer, even in the live document.
+        receive(try XCTUnwrap(messages["sidebar"]))
+        receive(try XCTUnwrap(messages["openSidebar"]))
+        let open = try XCTUnwrap(messages["open"])
+        let data = try XCTUnwrap(open["data"] as? ConsoleMobileShell.Message)
+        var outcomes: [Bool] = []
+        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        try await waitForPageCondition("commands.length === 1", in: web)
+        let raw = try await web.evaluateJavaScript("commands[0]")
+        let sent = try XCTUnwrap(raw as? ConsoleMobileShell.Message)
+        let id = try XCTUnwrap(sent["requestId"] as? String)
+        XCTAssertEqual(sent as NSDictionary, open.merging(["requestId": id]) { _, new in new } as NSDictionary)
+        func reply(_ name: String, _ fields: ConsoleMobileShell.Message = [:]) throws {
+            var result = try XCTUnwrap(messages[name])
+            result["requestId"] = id
+            receive(result.merging(fields) { _, new in new })
+        }
+        try reply("accepted")
+        try reply("completed", ["domain": "page"])
+        try reply("completed", ["documentId": "old"])
+        try reply("completed", ["requestId": "other"])
+        XCTAssertTrue(outcomes.isEmpty)
+        try reply("failed")
+        try reply("completed")
+        XCTAssertEqual(outcomes, [false])
+
+        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        shell.reset()
+        XCTAssertEqual(outcomes, [false, false])
+    }
+
+    func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {
+        let fixture = String(decoding: try shellFixture(), as: UTF8.self)
         let controller = testConsole()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -1380,15 +1438,41 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(remote.displayName(for: offline), "Office")
     }
 
+    private struct Snapshot<T: Decodable>: Decodable { let data: T }
+
+    func testDrawerAndPanelActionsDecodeTheSharedFixture() throws {
+        struct Fixture: Decodable {
+            let sidebar: Snapshot<ConsoleCatalog>
+            let skills: Snapshot<ConsoleSkillsBar.Page>
+            let settingsNavigation: Snapshot<ConsoleSettingsNavigation>
+            let settingsDevices: Snapshot<ConsoleSettingsDevices>
+            let settingsMCP: Snapshot<ConsoleSettingsMCP>
+        }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
+        let catalog = fixture.sidebar.data
+        XCTAssertEqual(catalog.scope, "scope-a")
+        XCTAssertNotNil(catalog.action("settings"))
+        XCTAssertNotNil(catalog.action("skills"))
+        let tabs = try XCTUnwrap(fixture.skills.data.list).tabs
+        XCTAssertEqual(tabs.first(where: \.selected)?.id, "discover")
+        XCTAssertEqual(tabs.first { $0.id == "installed" }?.count, 1)
+        XCTAssertTrue(Set(fixture.settingsNavigation.data.sections.map(\.id)).isSuperset(of: ["remote", "connectors"]))
+        let device = try XCTUnwrap(fixture.settingsDevices.data.devices.first)
+        XCTAssertEqual(device.remove?.id, "remove:" + device.id)
+        let form = fixture.settingsMCP.data.form
+        XCTAssertTrue(form.refresh.disabled)
+        let row = try XCTUnwrap(form.rows.first)
+        XCTAssertEqual(row.statuses.first?.kind, .code)
+        XCTAssertEqual(row.controls.first { $0.id == "authorize" }?.kind, .link)
+    }
+
     func testAppearanceComposerAndRegisteredFormDecodeTheSharedFixture() throws {
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
-        struct Snapshot<T: Decodable>: Decodable { let data: T }
         struct Fixture: Decodable {
             let appearance: Snapshot<ConsoleNavigation.Appearance>
             let composer: Snapshot<ConsoleComposer.State>
             let hostedSurfaces: Snapshot<ConsoleHostedGlass.Placement>
         }
-        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
         XCTAssertEqual(fixture.appearance.data.mode, .dark)
         XCTAssertEqual(fixture.appearance.data.rgb, [25, 25, 25])
         XCTAssertEqual(fixture.composer.data.text, "你好")
@@ -1397,12 +1481,10 @@ let sidebarFixtureHTML = """
     }
 
     func testWorkspaceActionsFromSharedShellFixture() throws {
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
         struct Fixture: Decodable {
-            struct Snapshot: Decodable { let data: ConsoleWorkspaces }
-            let workspaces: Snapshot
+            let workspaces: Snapshot<ConsoleWorkspaces>
         }
-        let remote = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).workspaces.data
+        let remote = try JSONDecoder().decode(Fixture.self, from: shellFixture()).workspaces.data
         let project = try XCTUnwrap(remote.projects.first)
         XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
         XCTAssertTrue(try XCTUnwrap(project.chats.first).offersOpen)
