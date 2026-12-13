@@ -78,7 +78,7 @@ pub async fn random_salt() -> String {
   guard dir.rev_split_once(prefix) is Some((_, suffix)) else { return "" }
   let salt = StringBuilder()
   for ch in suffix {
-    if ch is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z') {
+    if ch.is_ascii_alphabetic() || ch.is_ascii_digit() {
       salt <+ "\{ch}"
     }
   }

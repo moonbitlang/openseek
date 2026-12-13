@@ -96,9 +96,9 @@ pub async fn RequestReader::head(self : RequestReader) -> Map[String, String] {
     guard name
       .iter()
       .all(c => {
-        (c >= 'a' && c <= 'z') ||
-        (c >= '0' && c <= '9') ||
-        "!#$%&'*+-.^_`|~".contains(c.to_string())
+        c.is_ascii_lowercase() ||
+        c.is_ascii_digit() ||
+        "!#$%&'*+-.^_`|~".contains_char(c)
       }) &&
       !headers.contains(name) else {
       fail("Invalid or duplicate HTTP header")
@@ -131,7 +131,7 @@ pub async fn RequestReader::body(
         bytes.push(self.byte())
       }
     }
-    (None, Some(encoding)) if encoding.to_lower() == "chunked" =>
+    (None, Some(encoding)) if encoding.equal_ignore_ascii_case("chunked") =>
       for ;; {
         let line = self.line(16)
         guard !line.is_empty() && line.all(c => c.is_ascii_hexdigit()) else {
