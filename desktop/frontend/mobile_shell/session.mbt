@@ -62,18 +62,6 @@ pub fn event(domain : Domain, data : Json) -> Unit {
 }
 
 ///|
-pub fn publisher(domain : Domain) -> ((String) -> Unit)? {
-  if owns(domain) {
-    Some(raw => {
-      let data = @json.parse(raw) catch { _ => Json::null() }
-      state(domain, data)
-    })
-  } else {
-    None
-  }
-}
-
-///|
 fn Session::finish(
   self : Session,
   command : Command,

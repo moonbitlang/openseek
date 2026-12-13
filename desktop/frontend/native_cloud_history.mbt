@@ -102,7 +102,7 @@ priv suberror NativeCloudHistory {
 fn native_cloud_history_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  legacy : ((String) -> Unit)?,
+  legacy : ((Json) -> Unit)?,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-cloud-history",
@@ -130,6 +130,16 @@ fn native_cloud_history_subscription(
       guard payload is NativeCloudHistory(initial) else { return None }
       let mut input = initial
       let mut rows = input.chats()
+      fn publish_history(account : String?) {
+        if @mobile_shell.owns(CloudHistory) {
+          @mobile_shell.state(CloudHistory, {
+            "account": account.map_or(Json::null(), Json::string),
+            "chats": ToJson::to_json(rows),
+          })
+        } else if legacy is Some(publish) {
+          publish(ToJson::to_json(rows))
+        }
+      }
       fn present() {
         @mobile_shell.state(
           Account,
@@ -138,13 +148,7 @@ fn native_cloud_history_subscription(
             "scope": input.account_epoch.to_string(),
           }),
         )
-        @mobile_shell.state(CloudHistory, {
-          "account": input.account.map_or(Json::null(), Json::string),
-          "chats": ToJson::to_json(rows),
-        })
-        if legacy is Some(publish) {
-          publish(ToJson::to_json(rows).stringify())
-        }
+        publish_history(input.account)
       }
       let close = if @mobile_shell.owns(CloudHistory) {
         @mobile_shell.bind(CloudHistory, (cmd, finish) => {
@@ -189,13 +193,7 @@ fn native_cloud_history_subscription(
           rows = []
           close()
           @mobile_shell.state(Account, Json::null())
-          @mobile_shell.state(CloudHistory, {
-            "account": Json::null(),
-            "chats": [],
-          })
-          if legacy is Some(publish) {
-            publish("[]")
-          }
+          publish_history(None)
         },
         update_tagger: next => {
           if next is NativeCloudHistory(updated) && !updated.same_source(input) {

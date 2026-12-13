@@ -176,13 +176,12 @@ priv enum NativeSidebarEvent {
 ///|
 fn NativeSidebarEvent::send(
   self : NativeSidebarEvent,
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> Unit {
   if @mobile_shell.owns(Sidebar) {
     match self {
       State(catalog) =>
-        @mobile_shell.state(
-          Sidebar,
+        publish(
           catalog.map_or(Json::null(), catalog => {
             catalog.encode(negotiated=true)
           }),
@@ -195,7 +194,7 @@ fn NativeSidebarEvent::send(
         })
     }
   } else {
-    publish(ToJson::to_json(self).stringify())
+    publish(ToJson::to_json(self))
   }
 }
 
@@ -255,7 +254,7 @@ priv suberror NativeSidebar {
 fn native_sidebar_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-sidebar",

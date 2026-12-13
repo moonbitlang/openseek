@@ -161,7 +161,7 @@ priv suberror NativeSettingsUpdate {
 fn NativeSettingsComponent::subscription(
   self : NativeSettingsComponent,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
   pending : Ref[String?],
 ) -> @sub.Sub {
   let (channel, marker, domain) : (String, String, @mobile_shell.Domain) = match
@@ -196,7 +196,7 @@ fn NativeSettingsComponent::subscription(
     fn hide() {
       if token is Some(_) {
         replace_token(None)
-        publish("null")
+        publish(Json::null())
       }
     }
     fn show() {
@@ -206,7 +206,7 @@ fn NativeSettingsComponent::subscription(
         token: value,
         component: current,
       }
-      publish(ToJson::to_json(snapshot).stringify())
+      publish(ToJson::to_json(snapshot))
     }
     fn perform(
       received : String,
@@ -263,7 +263,7 @@ fn NativeSettingsComponent::subscription(
           if @mobile_shell.owns(domain) {
             @mobile_shell.event(domain, link)
           } else {
-            publish(link.stringify())
+            publish(link)
           }
           finish(Completed)
         }

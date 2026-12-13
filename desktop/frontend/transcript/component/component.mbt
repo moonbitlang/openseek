@@ -390,7 +390,7 @@ fn Model::update(
 pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
-  native_jump? : (String) -> Unit,
+  native_jump? : (Json) -> Unit,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
   let synced_artifact_context = Ref(("", "", 0))

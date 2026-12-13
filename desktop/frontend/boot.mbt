@@ -526,20 +526,6 @@ extern "js" fn android_navigation_available() -> Bool =
   #|() => typeof window.openseekAndroidNav?.postMessage === "function"
 
 ///|
-/// Older iOS archives use WebKit object messages. The only V1 component
-/// shipped in Android is Cloud History, which receives JSON text.
-extern "js" fn legacy_component_publisher(
-  channel : String,
-  android~ : Bool,
-) -> @js.Nullable[(String) -> Unit] =
-  #|(channel, android) => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
-  #|  if (typeof target?.postMessage !== "function") return null;
-  #|  return json => target.postMessage(android ? json : JSON.parse(json));
-  #|}
-
-///|
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
@@ -571,12 +557,13 @@ fn main {
   fn mobile_publisher(
     domain : @mobile_shell.Domain,
     ios_channel : String,
-  ) -> ((String) -> Unit)? {
-    match @mobile_shell.publisher(domain) {
-      Some(send) => Some(send)
-      None if ios =>
-        legacy_component_publisher(ios_channel, android=false).to_option()
-      None => None
+  ) -> ((Json) -> Unit)? {
+    if @mobile_shell.owns(domain) {
+      Some(data => @mobile_shell.state(domain, data))
+    } else if ios {
+      @mobile_shell.legacy_publisher(ios_channel, android=false)
+    } else {
+      None
     }
   }
   let native_page = mobile_publisher(Page, "consolePageV1").map(
@@ -590,7 +577,7 @@ fn main {
     } else {
       "consoleCloudHistoryV1"
     }
-    legacy_component_publisher(channel, android~).to_option()
+    @mobile_shell.legacy_publisher(channel, android~)
   }
   let sidebar_publisher = mobile_publisher(Sidebar, "consoleSidebarV1")
   let native_workspaces = mobile_publisher(Workspaces, "consoleWorkspacesV1")

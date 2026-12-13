@@ -10,9 +10,10 @@ extern "js" fn get_host() -> @js.Nullable[Host] =
   #|  if (offer?.version !== 2 || !Array.isArray(offer.capabilities)) return null;
   #|  const ios = window.webkit?.messageHandlers?.consoleMobileShellV2;
   #|  const android = window.openseekAndroidMobileShellV2;
-  #|  const send = ios?.postMessage ? raw => ios.postMessage(JSON.parse(raw)) :
-  #|    android?.postMessage ? raw => android.postMessage(raw) : null;
-  #|  return send && {capabilities: offer.capabilities.filter(v => typeof v === 'string'), href: location.href, send};
+  #|  const target = ios?.postMessage ? ios : android;
+  #|  if (typeof target?.postMessage !== 'function') return null;
+  #|  return {capabilities: offer.capabilities.filter(v => typeof v === 'string'), href: location.href,
+  #|    target, android: target !== ios};
   #|}
 
 ///|
@@ -24,8 +25,53 @@ extern "js" fn Host::href(self : Host) -> String =
   #|host => host.href
 
 ///|
-extern "js" fn Host::send(self : Host, raw : String) -> Bool =
-  #|(host, raw) => { try { host.send(raw); return true; } catch { return false; } }
+extern "js" fn Host::android(self : Host) -> Bool =
+  #|host => host.android
+
+///|
+extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
+  #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
+
+///|
+/// Both bridge versions use structured WebKit messages and JSON text on Android.
+fn message_body(data : Json, android~ : Bool) -> @js.Value raise {
+  if android {
+    @js.Value::cast_from(data.stringify())
+  } else {
+    @js.Value::from_json(data)
+  }
+}
+
+///|
+fn Host::send(self : Host, data : Json) -> Bool {
+  let body = message_body(data, android=self.android()) catch {
+    _ => return false
+  }
+  self.post(body)
+}
+
+///|
+extern "js" fn legacy_channel(
+  channel : String,
+  android~ : Bool,
+) -> @js.Nullable[(@js.Value) -> Unit] =
+  #|(channel, android) => {
+  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
+  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
+  #|  if (typeof target?.postMessage !== "function") return null;
+  #|  return body => target.postMessage(body);
+  #|}
+
+///|
+pub fn legacy_publisher(channel : String, android~ : Bool) -> ((Json) -> Unit)? {
+  guard legacy_channel(channel, android~).to_option() is Some(post) else {
+    return None
+  }
+  Some(data => {
+    let body = message_body(data, android~) catch { _ => return }
+    post(body)
+  })
+}
 
 ///|
 extern "js" fn install(
@@ -74,7 +120,7 @@ pub fn start() -> Unit {
   })
   guard !capabilities.is_empty() else { return }
   let current = Session::new(@uuid.mint(), capabilities, value => {
-    ignore(host.send(value.stringify()))
+    ignore(host.send(value))
   })
   session.val = Some(current)
   let uninstall = install(
@@ -83,7 +129,7 @@ pub fn start() -> Unit {
     raw => current.dispatch(raw),
     retire,
   )
-  if !host.send(hello(current.id, host.href(), capabilities).stringify()) {
+  if !host.send(hello(current.id, host.href(), capabilities)) {
     uninstall()
     session.val = None
     return
