@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/string",
   "moonbitlang/openseek_protocol" @wire,
   "openseek_desktop/protocol",
   "openseek_desktop/frontend/transcript",
