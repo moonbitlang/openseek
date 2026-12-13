@@ -97,7 +97,7 @@ pub fn sections(
     item(InsertNewline, [[Shift, Literal("Enter")]]),
     item(AcceptPrediction, [[Literal("Tab")]]),
     item(PromptHistory, [[Literal("↑")], [Literal("↓")]]),
-    item(MentionFileOrSymbol, [[Literal("@")]]),
+    item(MentionFileOrSymbol, [[Literal("@")], [Literal("#")]]),
     item(SlashCommands, [[Literal("/")]]),
   ]
   [

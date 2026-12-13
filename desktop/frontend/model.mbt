@@ -3105,6 +3105,21 @@ fn Model::sidebar_open(self : Model) -> Bool {
 }
 
 ///|
+/// Whether the shortcuts cheat sheet may open over the current surface.
+/// Settings stays eligible because the dialog opens above it and returns
+/// cleanly on close; blocking confirmation/picker/connection-lost surfaces
+/// keep exclusive ownership of keyboard input.
+fn Model::can_open_keyboard_shortcuts(self : Model) -> Bool {
+  !(self.is_desktop && self.bridge_state() is BridgeLost(_)) &&
+  self.project_picker is None &&
+  self.workspace_settings_dialog is None &&
+  self.archive_confirm is None &&
+  !(self.delete_confirm is Open(_)) &&
+  !self.api_setup.is_open() &&
+  !self.self_update.confirming_restart()
+}
+
+///|
 fn Model::with_sidebar_open(self : Model, open : Bool) -> Model {
   let sidebar = if self.narrow {
     { ..self.sidebar, drawer_open: open, }

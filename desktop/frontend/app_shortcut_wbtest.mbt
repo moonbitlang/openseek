@@ -100,4 +100,29 @@ test "keyboard shortcuts modal toggles cleanly, covers native browser views, and
   )
   assert_true(back_to_settings.settings_open)
   assert_false(back_to_settings.keyboard_shortcuts_open)
+  // Opening Settings while Shortcuts is already open dismisses Shortcuts first
+  // so it never gets trapped beneath Settings and Settings' button stays live.
+  let (_, reopen_setup) = update(test_dispatch(), OpenSetup, opened)
+  assert_true(reopen_setup.settings_open)
+  assert_false(reopen_setup.keyboard_shortcuts_open)
+  let (_, reopened_from_settings) = update(
+    test_dispatch(),
+    OpenKeyboardShortcuts,
+    reopen_setup,
+  )
+  assert_true(reopened_from_settings.keyboard_shortcuts_open)
+  assert_true(
+    native_dialog_ops(reopen_setup, reopened_from_settings)
+    is [Show("keyboard-shortcuts-dialog")],
+  )
+  // Quick Open does not open over Keyboard Shortcuts.
+  assert_true(opened.quick_open_target() is None)
+  // Blocking modals like API setup prevent opening Shortcuts over them.
+  let blocked = { ..base, api_setup: Open, }
+  let (_, still_blocked) = update(
+    test_dispatch(),
+    ToggleKeyboardShortcuts,
+    blocked,
+  )
+  assert_false(still_blocked.keyboard_shortcuts_open)
 }

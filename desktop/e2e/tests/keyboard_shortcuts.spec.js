@@ -1,13 +1,21 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-test('Cmd+/ toggles the keyboard shortcuts dialog on macOS and Escape closes it', async ({ page }) => {
-  await page.addInitScript(() => {
+async function mockPlatform(page, { platform, userAgentDataPlatform }) {
+  await page.addInitScript(({ platform, userAgentDataPlatform }) => {
+    Object.defineProperty(navigator, 'userAgentData', {
+      configurable: true,
+      get: () => ({ platform: userAgentDataPlatform }),
+    });
     Object.defineProperty(navigator, 'platform', {
       configurable: true,
-      get: () => 'MacIntel',
+      get: () => platform,
     });
-  });
+  }, { platform, userAgentDataPlatform });
+}
+
+test('Cmd+/ toggles the keyboard shortcuts dialog on macOS and Escape closes it', async ({ page }) => {
+  await mockPlatform(page, { platform: 'MacIntel', userAgentDataPlatform: 'macOS' });
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -32,16 +40,7 @@ test('Cmd+/ toggles the keyboard shortcuts dialog on macOS and Escape closes it'
 });
 
 test('Ctrl+/ opens the shortcuts dialog with Ctrl labels on non-Apple platforms', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgentData', {
-      configurable: true,
-      get: () => ({ platform: 'Windows' }),
-    });
-    Object.defineProperty(navigator, 'platform', {
-      configurable: true,
-      get: () => 'Win32',
-    });
-  });
+  await mockPlatform(page, { platform: 'Win32', userAgentDataPlatform: 'Windows' });
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
@@ -57,12 +56,7 @@ test('Ctrl+/ opens the shortcuts dialog with Ctrl labels on non-Apple platforms'
 });
 
 test('Settings opens the keyboard shortcuts dialog above Settings and returns cleanly on close', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'platform', {
-      configurable: true,
-      get: () => 'MacIntel',
-    });
-  });
+  await mockPlatform(page, { platform: 'MacIntel', userAgentDataPlatform: 'macOS' });
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();

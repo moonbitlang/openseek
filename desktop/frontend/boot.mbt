@@ -44,14 +44,17 @@ fn app_shortcut_sub_loader(
           (message is QuickOpenOpen(@quick_open.Symbols) && !symbols) {
           return
         }
-        // Keep Cmd/Ctrl+/ available for toggling line comments inside Monaco;
-        // Cmd/Ctrl+? still opens the shortcuts cheat sheet from anywhere.
+        // Keep Cmd/Ctrl+/ available for toggling line comments inside Monaco,
+        // and Ctrl+/ available for readline undo inside xterm on non-Apple
+        // platforms; Cmd/Ctrl+? still opens the shortcuts cheat sheet anywhere.
         if message is ToggleKeyboardShortcuts &&
           keyboard.key() == "/" &&
           @dom.document()
           .get_active_element()
-          .bind(element => element.closest(".monaco-editor"))
-          is Some(_) {
+          .map_or(false, element => {
+            element.closest(".monaco-editor") is Some(_) ||
+            (!is_apple && element.closest(".terminal-panel") is Some(_))
+          }) {
           return
         }
         // In a real browser these chords overlap print/new-tab, new-window,

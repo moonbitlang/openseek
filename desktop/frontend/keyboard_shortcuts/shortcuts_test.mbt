@@ -13,6 +13,7 @@ test "Apple desktop shortcuts use macOS symbols and include Cmd+J and Cmd+W" {
   assert_eq(groups[1].entries[5].chords, [["⌘", "J"], ["⌃", "`"]])
   assert_eq(groups[1].entries.length(), 7)
   assert_eq(groups[1].entries[6].chords, [["⌘", "W"]])
+  assert_eq(groups[2].entries[4].chords, [["@"], ["#"]])
   assert_eq(@keyboard_shortcuts.trigger_keys(is_apple=true), ["⌘", "/"])
 }
 
