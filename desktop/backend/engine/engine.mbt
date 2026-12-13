@@ -1422,7 +1422,7 @@ fn first_path_entry(path : String?) -> String {
 /// blocks commonly carry `Path`, which `@sys.get_env_vars` preserves.
 fn path_env_value(env : Map[String, String]) -> String? {
   for name, value in env {
-    if name.to_upper() == "PATH" {
+    if name.equal_ignore_ascii_case("PATH") {
       return Some(value)
     }
   }
