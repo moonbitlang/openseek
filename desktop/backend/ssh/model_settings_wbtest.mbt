@@ -6,7 +6,7 @@ async test "SSH bootstrap preserves its startup pipe and passes provider credent
   let directory = @fs.tmpdir(prefix="ssh-model-settings-")
   defer @fs.remove(directory, recursive=true)
   let home = "\{directory}/home with spaces"
-  let prepared = "\{home}/.openseek/ssh/v\{CliRelease}"
+  let prepared = "\{home}/.openseek/ssh/moonbit365-server-v\{ServerRelease}"
   @fs.mkdir("\{prepared}/bin", recursive=true)
   @fs.write_text("\{prepared}/.prepared", "")
   @fs.write_text(

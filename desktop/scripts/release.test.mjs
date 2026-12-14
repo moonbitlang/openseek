@@ -166,11 +166,11 @@ async function stampFixture(t) {
   t.after(() => fs.rm(repo, { recursive: true, force: true }));
   await fs.mkdir(join(release.desktop, "backend/ssh"), { recursive: true });
   await fs.writeFile(join(repo, "moon.mod"), 'name = "moonbitlang/openseek"\nversion = "0.8.2"\n');
-  await fs.writeFile(join(release.desktop, "backend/ssh/version.mbt"), '///|\nconst CliRelease = "0.7.1"\n');
+  await fs.writeFile(join(release.desktop, "backend/ssh/version.mbt"), '///|\nconst ServerRelease = "0.7.1"\n');
   return release;
 }
 
-test("stamp aligns Desktop versions while taking SSH's CLI version from the root manifest", async t => {
+test("stamp aligns Desktop and SSH server versions independently of the engine", async t => {
   const release = await stampFixture(t);
   // Each member with the sibling modules its manifest pins.
   const members = {
@@ -201,27 +201,22 @@ test("stamp aligns Desktop versions while taking SSH's CLI version from the root
   }
   const config = JSON.parse(await fs.readFile(join(release.desktop, "proton.project.json"), "utf8"));
   assert.equal(config.package.version, "0.2.0");
-  assert.equal(await fs.readFile(join(release.desktop, "backend/ssh/version.mbt"), "utf8"), '///|\nconst CliRelease = "0.8.2"\n');
+  assert.equal(await fs.readFile(join(release.desktop, "backend/ssh/version.mbt"), "utf8"), '///|\nconst ServerRelease = "0.2.0"\n');
   assert.match(await fs.readFile(join(release.desktop, "../moon.mod"), "utf8"), /^version = "0\.8\.2"$/m);
   await fs.writeFile(join(release.desktop, "../moon.mod"), 'version = "0.8.3"\n');
   await release.stamp("0.2.1");
-  assert.equal(await fs.readFile(join(release.desktop, "backend/ssh/version.mbt"), "utf8"), '///|\nconst CliRelease = "0.8.3"\n');
+  assert.equal(await fs.readFile(join(release.desktop, "backend/ssh/version.mbt"), "utf8"), '///|\nconst ServerRelease = "0.2.1"\n');
   assert.equal(await release.moduleVersion(), "0.2.1");
 });
 
-for (const scenario of [
-  { name: "missing CLI version", file: "../moon.mod", content: 'name = "moonbitlang/openseek"\n', error: /could not read CLI version/ },
-  { name: "missing patch target", file: "backend/ssh/version.mbt", content: '///|\nconst Renamed = "0.7.1"\n', error: /expected one CliRelease constant/ },
-]) {
-  test(`stamp rejects ${scenario.name} instead of retaining a stale version`, async t => {
-    const release = await stampFixture(t);
-    await fs.writeFile(join(release.desktop, scenario.file), scenario.content);
-    const source = join(release.desktop, "backend/ssh/version.mbt");
-    const before = await fs.readFile(source, "utf8");
-    await assert.rejects(release.stamp("0.2.0"), scenario.error);
-    assert.equal(await fs.readFile(source, "utf8"), before);
-  });
-}
+test("stamp rejects a missing SSH server version declaration", async t => {
+  const release = await stampFixture(t);
+  const source = join(release.desktop, "backend/ssh/version.mbt");
+  const before = '///|\nconst Renamed = "0.7.1"\n';
+  await fs.writeFile(source, before);
+  await assert.rejects(release.stamp("0.2.0"), /expected one ServerRelease constant/);
+  assert.equal(await fs.readFile(source, "utf8"), before);
+});
 
 test("missing artifacts have a useful message and retain the filesystem cause", async t => {
   const error = Object.assign(new Error("no such file"), { code: "ENOENT" });
@@ -243,7 +238,8 @@ const ReleaseFiles = {
   android: "MoonBit365-android.apk",
   "windows-x64": "MoonBit365-windows-x64-setup.exe",
 };
-const GithubFiles = [...Object.values(ReleaseFiles), windowsManifest, windowsSignature];
+const ServerFiles = ["moonbit365-server-linux-x64.tar.gz", "moonbit365-server-linux-arm64.tar.gz", "moonbit365-server-macos-arm64.tar.gz", "SHA256SUMS"];
+const GithubFiles = [...Object.values(ReleaseFiles), windowsManifest, windowsSignature, ...ServerFiles];
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" },
 });
@@ -273,7 +269,7 @@ async function githubFixture(t, { published = false } = {}) {
   release.dist = join(release.desktop, "dist");
   await fs.mkdir(release.dist, { recursive: true });
   t.after(() => fs.rm(release.desktop, { recursive: true, force: true }));
-  for (const file of Object.values(ReleaseFiles)) await fs.writeFile(join(release.dist, file), `built ${file}`);
+  for (const file of [...Object.values(ReleaseFiles), ...ServerFiles]) await fs.writeFile(join(release.dist, file), `built ${file}`);
   t.mock.method(release, "moduleVersion", async () => "0.1.9");
   t.mock.method(release, "repository", () => "owner/repo");
   t.mock.method(release, "unpackBrowser", async () => {});
@@ -443,7 +439,7 @@ test("upload adopts a public release's assets instead of replacing them with a r
   const setup = canonical.assets.find(asset => asset.name === ReleaseFiles["windows-x64"]);
   await fs.writeFile(join(release.dist, setup.name), setup.bytes);
   await signFixture(release);
-  for (const file of [windowsManifest, windowsSignature]) {
+  for (const file of [windowsManifest, windowsSignature, ...ServerFiles]) {
     canonical.assets.push(asset(file, await fs.readFile(join(release.dist, file))));
     await fs.writeFile(join(release.dist, file), "rebuilt on retry");
   }
