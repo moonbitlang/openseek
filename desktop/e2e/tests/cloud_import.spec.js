@@ -56,12 +56,17 @@ async function githubPicker(page, desktop, lastPage = 2) {
     if (number === 2) await next.promise;
     const repos = number === lastPage ? [repository] : Array.from({ length: 100 }, (_, i) =>
       ({ ...repository, full_name: 'octo/repo-' + ((number - 1) * 100 + i) }));
+    if (number === lastPage) {
+      repos.push({ ...repository, owner: 'team', owner_type: 'Organization', full_name: 'team/demo' });
+      repos.push({ ...repository, owner: 'alex', full_name: 'alex/demo' });
+      repos.push({ ...repository, full_name: 'octo/repo-0' });
+    }
     return route.fulfill({ json: {
       repos, connected: true, login: 'octo', has_more: number < lastPage,
       authorize_url: 'https://github.com/settings/connections/applications/example',
     } });
   });
-  await page.route('**/v1/me/github/repos/octo/demo/branches?*', route =>
+  await page.route('**/v1/me/github/repos/octo/*/branches?*', route =>
     route.fulfill({ json: { branches: ['main', 'topic'], has_more: false } }));
   await cloud.goto();
   await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
@@ -70,31 +75,34 @@ async function githubPicker(page, desktop, lastPage = 2) {
   return { cloud, dialog, repository, pages, resume: next.resolve };
 }
 
-test('GitHub import appends repositories as the list scrolls without locking existing rows', async ({ page }) => {
-  const { dialog, pages, resume } = await githubPicker(page, false);
-  expect(pages).toEqual([1]);
-  const list = dialog.locator('.picker-list');
-  await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+test('GitHub import loads every page without scrolling and preserves the selected branch', async ({ page }) => {
+  const { dialog, pages, resume } = await githubPicker(page, false, 4);
+  const first = dialog.getByRole('button', { name: 'octo/repo-0', exact: true });
+  const branch = dialog.getByRole('combobox', { name: 'Branch' });
   try {
     await expect.poll(() => pages).toEqual([1, 2]);
-    await expect(dialog.getByRole('button', { name: 'octo/repo-99' })).toBeEnabled();
+    await first.click();
+    await branch.selectOption('topic');
+    await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
   } finally {
     resume();
   }
   await expect(dialog.getByRole('button', { name: 'octo/demo' })).toBeVisible();
-  expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  expect(pages).toEqual([1, 2]);
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(branch).toHaveValue('topic');
+  expect(pages).toEqual([1, 2, 3, 4]);
 });
 
-test('GitHub import bounds automatic filtering and lets the user continue searching', async ({ page }) => {
+test('GitHub import filters by name and owner as later pages arrive', async ({ page }) => {
   const { dialog, pages, resume } = await githubPicker(page, false, 4);
-  resume();
   await dialog.getByRole('textbox', { name: 'Filter repositories' }).fill('demo');
-  const more = dialog.getByRole('button', { name: 'Load more repositories' });
-  await expect(more).toBeVisible();
-  expect(pages).toEqual([1, 2, 3]);
-  await more.click();
+  resume();
   await expect(dialog.getByRole('button', { name: 'octo/demo' })).toBeVisible();
+  await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('team');
+  await expect(dialog.getByRole('button', { name: 'team/demo' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'octo/demo' })).toHaveCount(0);
+  await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('alex');
+  await expect(dialog.getByRole('button', { name: 'alex/demo' })).toBeVisible();
   expect(pages).toEqual([1, 2, 3, 4]);
 });
 

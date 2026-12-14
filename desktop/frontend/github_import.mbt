@@ -10,7 +10,7 @@ priv enum GithubRequest {
 #derive(Eq)
 priv struct GithubPicker {
   dialog_id : String
-  request : Int32
+  loading_repos : Bool
   busy : GithubRequest?
   connected : Bool
   authorize : String?
@@ -18,7 +18,6 @@ priv struct GithubPicker {
   partial : Bool
   login : String
   repos : Array[@github_types.Repository]
-  next_page : Int32?
   query : String
   owner : String
   selected : @github_types.Repository?
@@ -34,14 +33,13 @@ priv enum GithubPickerMsg {
   Show
   Close
   Refresh
-  More
   Search(String)
   Owner(String)
   Select(@github_types.Repository)
   MoreBranches
   Branch(String)
   Confirm
-  Received(String, Int32, Result[Json, @cloud_client.Failure])
+  Received(String, GithubRequest, Result[Json, @cloud_client.Failure])
 }
 
 ///|
@@ -52,7 +50,6 @@ fn GithubPicker::load(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   guard model.account is Some(account) else { return (@cmd.none, model) }
-  let n = self.request + 1
   let cmd = @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let result : Result[Json, @cloud_client.Failure] = Ok(
@@ -61,22 +58,18 @@ fn GithubPicker::load(
         @cloud_client.RequestError(error) => Err(error)
         _ => Err(@cloud_client.Unreachable)
       }
-      scheduler.add(dispatch(GithubImport(Received(self.dialog_id, n, result))))
+      scheduler.add(
+        dispatch(GithubImport(Received(self.dialog_id, request, result))),
+      )
     })
     |> ignore
   })
-  (
-    cmd,
-    {
-      ..model,
-      github_import: Some({
-        ..self,
-        request: n,
-        busy: Some(request),
-        error: None,
-      }),
-    },
-  )
+  let picker = match request {
+    Repositories(1) => { ..self, loading_repos: true, error: None, }
+    Repositories(_) => { ..self, loading_repos: true, }
+    _ => { ..self, busy: Some(request), error: None, }
+  }
+  (cmd, { ..model, github_import: Some(picker), })
 }
 
 ///|
@@ -106,10 +99,13 @@ fn GithubPicker::list_reply(
   }
   let connected : Bool = @json.from_json(connected_value)
   let more : Bool = @json.from_json(more_value)
-  let rows = values.map(v => @json.from_json(v))
+  let rows : Array[@github_types.Repository] = values.map(v => {
+    @json.from_json(v)
+  })
   {
     ..self,
     connected,
+    loading_repos: more,
     selected: if connected {
       self.selected
     } else {
@@ -118,6 +114,7 @@ fn GithubPicker::list_reply(
     authorize: github_link(url),
     sso: match json {
       { "sso_url": url, .. } => github_link(url)
+      _ if page > 1 => self.sso
       _ => None
     },
     login: match json {
@@ -128,43 +125,12 @@ fn GithubPicker::list_reply(
     repos: if page == 1 {
       rows
     } else {
-      self.repos + rows
-    },
-    next_page: if more {
-      Some(page + 1)
-    } else {
-      None
+      // The updated-at order can shift between pages.
+      let seen = Set::from_array(self.repos.map(r => r.full_name))
+      self.repos + rows.filter(r => !seen.contains(r.full_name))
     },
   }
 }
-
-///|
-fn GithubPicker::blocked(self : GithubPicker) -> Bool {
-  match self.busy {
-    None => false
-    Some(Repositories(page)) => page == 1
-    _ => true
-  }
-}
-
-///|
-fn GithubPicker::filtering(self : GithubPicker) -> Bool {
-  !self.query.is_empty() || !self.owner.is_empty()
-}
-
-///|
-fn GithubPicker::filtered_repos(
-  self : GithubPicker,
-) -> Array[@github_types.Repository] {
-  let query = self.query.to_lower()
-  self.repos.filter(r => {
-    (self.owner.is_empty() || self.owner == r.owner) &&
-    r.full_name.to_lower().contains(query)
-  })
-}
-
-///|
-const GITHUB_VISIBLE_ROWS = 12
 
 ///|
 fn update_github_picker(
@@ -178,7 +144,7 @@ fn update_github_picker(
   if msg is Show {
     let picker : GithubPicker = {
       dialog_id: @repo_uuid.mint(),
-      request: 0,
+      loading_repos: false,
       busy: None,
       connected: false,
       authorize: None,
@@ -186,7 +152,6 @@ fn update_github_picker(
       partial: false,
       login: "",
       repos: [],
-      next_page: None,
       query: "",
       owner: "",
       selected: None,
@@ -210,27 +175,17 @@ fn update_github_picker(
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     (@cmd.none, { ..model, github_import: Some(p), })
   }
-  fn show_repos(p : GithubPicker) -> (@cmd.Cmd, Model) {
-    // A short list may not scroll. Bound automatic searches on large accounts.
-    if p.busy is None &&
-      p.next_page is Some(page) &&
-      page <= 3 &&
-      p.filtering() &&
-      p.filtered_repos().length() < GITHUB_VISIBLE_ROWS {
-      p.load(Repositories(page), dispatch, model)
-    } else {
-      save(p)
-    }
-  }
   match msg {
     Show => (@cmd.none, model)
     Close if p.busy is Some(Create(_, _, _)) => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
-    Received(id, n, reply) => {
-      guard id == p.dialog_id && n == p.request && p.busy is Some(request) else {
-        return (@cmd.none, model)
+    Received(id, request, reply) => {
+      guard id == p.dialog_id else { return (@cmd.none, model) }
+      // Repository pages can arrive while loading branches or creating a chat.
+      let p = match request {
+        Repositories(_) => { ..p, loading_repos: false, }
+        _ => { ..p, busy: None, }
       }
-      let p = { ..p, busy: None, }
       let json = match reply {
         Ok(json) => json
         Err(failure) =>
@@ -250,7 +205,14 @@ fn update_github_picker(
       }
       try {
         match request {
-          Repositories(page) => show_repos(p.list_reply(page, json))
+          Repositories(page) => {
+            let next = p.list_reply(page, json)
+            if next.loading_repos {
+              next.load(Repositories(page + 1), dispatch, model)
+            } else {
+              save(next)
+            }
+          }
           Branches(repo, page) => {
             let result : @github_types.BranchPage = @json.from_json(json)
             let rows = result.branches.filter(b => b != repo.default_branch)
@@ -293,22 +255,13 @@ fn update_github_picker(
           save({ ..p, error: Some(github_failure(model.locale, Malformed)), })
       }
     }
-    Refresh =>
-      match p.busy {
-        None | Some(Repositories(_)) => p.load(Repositories(1), dispatch, model)
-        _ => (@cmd.none, model)
-      }
-    _ if p.blocked() => (@cmd.none, model)
-    More =>
-      if p.busy is None && p.next_page is Some(page) {
-        p.load(Repositories(page), dispatch, model)
-      } else {
-        (@cmd.none, model)
-      }
+    _ if p.busy is Some(_) => (@cmd.none, model)
+    Refresh if p.loading_repos => (@cmd.none, model)
+    Refresh => p.load(Repositories(1), dispatch, model)
     Search(query) =>
-      show_repos({ ..p, query, selected: None, branch: "", creation_id: None, })
+      save({ ..p, query, selected: None, branch: "", creation_id: None, })
     Owner(owner) =>
-      show_repos({ ..p, owner, selected: None, branch: "", creation_id: None, })
+      save({ ..p, owner, selected: None, branch: "", creation_id: None, })
     Select(repo) =>
       {
         ..p,
@@ -405,7 +358,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   guard model.github_import is Some(p) else { return @html.nothing }
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
-  let busy = p.blocked()
+  let busy = p.busy is Some(_)
   fn text(
     en : String,
     zh : String,
@@ -439,7 +392,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   let refresh_button = @rui.button(
     variant=Ghost,
     size=IconSm,
-    disabled=busy,
+    disabled=busy || p.loading_repos,
     title=refresh,
     attrs=@html.Attrs::build().aria_label(refresh),
     on_click=emit(Refresh),
@@ -459,8 +412,10 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     if !p.login.is_empty() {
       owners.push((p.login, p.login))
     }
+    let seen = Set([p.login])
     for r in p.repos {
-      if r.owner_type == "Organization" && !owners.any(o => o.0 == r.owner) {
+      if !seen.contains(r.owner) {
+        seen.insert(r.owner)
         owners.push((r.owner, r.owner))
       }
     }
@@ -487,7 +442,11 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         refresh_button,
       ]),
     )
-    let repos = p.filtered_repos()
+    let query = p.query.to_lower()
+    let repos = p.repos.filter(r => {
+      (p.owner.is_empty() || p.owner == r.owner) &&
+      (query.is_empty() || r.full_name.to_lower().contains(query))
+    })
     if p.selected is Some(repo) &&
       !repos.any(r => r.full_name == repo.full_name) {
       repos.push(repo)
@@ -503,7 +462,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         attrs=@html.Attrs::build().aria_pressed(selected.to_string()),
       )
     })
-    if rows.is_empty() && p.next_page is None && p.busy is None {
+    if rows.is_empty() && !p.loading_repos && p.error is None {
       rows.push(
         @html.div(
           class="picker-empty",
@@ -518,45 +477,15 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         ),
       )
     }
-    if p.next_page is Some(_) &&
-      p.busy is None &&
-      (p.filtering() || p.error is Some(_)) {
-      rows.push(
-        @rui.button(
-          variant=Ghost,
-          on_click=emit(More),
-          text(
-            "Load more repositories", "加载更多仓库", "載入更多儲存庫",
-            "リポジトリをさらに読み込む", "Cargar más repositorios",
-          ),
-        ),
-      )
-    }
     body.push(
       @project_picker.picker_list(
         repo_label,
-        if p.busy is Some(Repositories(_)) {
+        if p.loading_repos {
           loading
-        } else if p.next_page is Some(_) && !p.filtering() {
-          repos.length().to_string() + "+"
         } else {
           repos.length().to_string()
         },
-        attrs=@html.Attrs::build()
-          .aria_label(repo_label)
-          .on_scroll(event => {
-            guard p.next_page is Some(_) &&
-              p.busy is None &&
-              p.error is None &&
-              event.target().to_element() is Some(el) &&
-              el.get_scroll_height() -
-              el.get_scroll_top() -
-              el.get_client_height() <=
-              120.0 else {
-              return @cmd.none
-            }
-            emit(More)
-          }),
+        attrs=@html.Attrs::build().aria_label(repo_label),
         rows,
       ),
     )
@@ -573,7 +502,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         ),
       ),
     )
-  } else if busy {
+  } else if p.loading_repos {
     body.push(
       @html.div(
         class="picker-empty",
