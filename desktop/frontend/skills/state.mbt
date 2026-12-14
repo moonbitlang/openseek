@@ -228,11 +228,6 @@ fn State::preview_for(self : State, library : Library) -> Preview {
 }
 
 ///|
-pub fn State::filter_menu_open(self : State) -> Bool {
-  self.filter_open
-}
-
-///|
 pub fn State::detail_open(self : State, library : Library) -> Bool {
   self.detail_target(library) is Some(_)
 }
