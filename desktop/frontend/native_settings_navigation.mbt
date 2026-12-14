@@ -164,22 +164,21 @@ fn NativeSettingsComponent::subscription(
   publish : (Json) -> Unit,
   pending : Ref[String?],
 ) -> @sub.Sub {
-  let (channel, marker, domain) : (String, String, @mobile_shell.Domain) = match
-    self {
+  let (channel, marker, endpoint) = match self {
     Devices(_) =>
       (
-        "consoleSettingsDevicesV1",
-        "data-native-settings-devices",
-        SettingsDevices,
+        "consoleSettingsDevicesV1", "data-native-settings-devices", @mobile_shell.settings_devices,
       )
-    MCP(_) => ("consoleSettingsMCPV1", "data-native-settings-mcp", SettingsMCP)
+    MCP(_) =>
+      (
+        "consoleSettingsMCPV1", "data-native-settings-mcp", @mobile_shell.settings_mcp,
+      )
     Navigation(_) =>
       (
-        "consoleSettingsNavigationV1",
-        "data-native-settings-page",
-        SettingsNavigation,
+        "consoleSettingsNavigationV1", "data-native-settings-page", @mobile_shell.settings_navigation,
       )
   }
+  let domain = endpoint.domain
   @crash_page.until_crash(channel, NativeSettingsUpdate(self), (
     payload,
     scheduler,
@@ -209,10 +208,10 @@ fn NativeSettingsComponent::subscription(
       publish(ToJson::to_json(snapshot))
     }
     fn perform(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard pending.val is None &&
         token == Some(received) &&
         current.action(id) is Some(action) else {
@@ -272,10 +271,10 @@ fn NativeSettingsComponent::subscription(
     }
     let visible = visible => if visible { show() } else { hide() }
     let stop = if @mobile_shell.owns(domain) {
-      @mobile_shell.bind_controls(domain, perform, on_visibility=visible)
+      endpoint.bind(perform, on_visibility=visible)
     } else {
       listen_settings_actions(channel, marker, visible, (token, id) => {
-        perform(token, id, _ => ())
+        perform({ token, id, }, _ => ())
       })
     }
     Some({

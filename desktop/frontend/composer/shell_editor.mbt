@@ -5,22 +5,8 @@ priv struct EditorSink {
 }
 
 ///|
-priv struct DraftRevision {
-  text : String
-  revision : Int32
-}
-
-///|
-impl FromJson for DraftRevision with fn from_json(json, path) {
-  guard json is { "text": String(text), "revision": revision, .. } else {
-    raise @json.JsonDecodeError((path, "expected a composer draft revision"))
-  }
-  { text, revision: @json.from_json(revision, path=path.add_key("revision")), }
-}
-
-///|
 priv struct PendingEdit {
-  draft : DraftRevision
+  draft : @mobile_shell.DraftRevision
   waiters : Array[(Bool) -> Unit]
 }
 
@@ -41,64 +27,6 @@ extern "js" fn attachment_file(
   #|    return new File([bytes], name, {type: mime});
   #|  } catch { return null; }
   #|}
-
-///|
-priv struct PickedFile {
-  batch : String
-  file : Json
-  last : Bool
-}
-
-///|
-impl FromJson for PickedFile with fn from_json(json, path) {
-  guard json is { "batch": String(batch), "file": file, "last": last, .. } else {
-    raise @json.JsonDecodeError((path, "expected a picked file"))
-  }
-  // receive_attachment validates the file after removing its batch so that
-  // a malformed item discards the whole selection.
-  { batch, file, last: @json.from_json(last, path=path.add_key("last")), }
-}
-
-///|
-/// Only a complete picker selection is submitted to the shared file reader.
-/// Paste represents one standalone file and never joins a picker batch.
-fn receive_attachment(
-  cmd : @mobile_shell.Command,
-  batches : Map[String, Array[@image_input.BrowserFile]],
-  attach : (FixedArray[@image_input.BrowserFile], (Bool) -> Unit) -> Unit,
-  done : (Bool) -> Unit,
-) -> Bool {
-  let (file, batch, last) = if cmd.action == "pickFile" {
-    let part : PickedFile = @json.from_json(cmd.data) catch {
-      _ => return false
-    }
-    (part.file, Some(part.batch), part.last)
-  } else {
-    (cmd.data, None, true)
-  }
-  let files = batch.bind(id => batches.get(id)).unwrap_or([])
-  if batch is Some(id) {
-    batches.remove(id)
-  }
-  guard file
-    is {
-      "name": String(name),
-      "type": String(mime),
-      "base64": String(data),
-      ..
-    } &&
-    attachment_file(name, mime, data).to_option() is Some(item) else {
-    return false
-  }
-  files.push(item)
-  if last {
-    attach(FixedArray::makei(files.length(), i => files[i]), done)
-  } else if batch is Some(id) {
-    batches[id] = files
-    done(true)
-  }
-  true
-}
 
 ///|
 let shell_editor_focus : Ref[(() -> Unit)?] = Ref(None)
@@ -159,47 +87,65 @@ fn native_editor_sink(
     visible &&
     @mobile_shell.allows(Composer)
   }
-  let stop = @mobile_shell.bind(
-    Composer,
+  let stop = @mobile_shell.composer.bind(
     (cmd, finish) => {
-      guard cmd.data is { "token": String(id), .. } &&
-        available(id) &&
-        editor is Some(current) else {
-        return false
-      }
+      let id = cmd.token
+      guard available(id) && editor is Some(current) else { return false }
       fn done(ok : Bool) -> Unit {
         finish(if ok { Completed } else { Rejected })
       }
+      fn read_file(
+        file : @mobile_shell.Attachment,
+      ) -> @image_input.BrowserFile? {
+        attachment_file(file.name, file.mime, file.base64).to_option()
+      }
       match cmd.action {
-        "discardFiles" => {
-          guard cmd.data is { "batch": String(batch), .. } &&
-            batches.contains(batch) else {
-            return false
-          }
+        InvalidPick(batch~) => {
+          batches.remove(batch)
+          false
+        }
+        DiscardFiles(batch~) => {
+          guard batches.contains(batch) else { return false }
           batches.remove(batch)
           done(true)
           true
         }
-        "paste" | "pickFile" =>
-          current.controls.can_attach &&
-          receive_attachment(cmd, batches, attach, done)
-        "edit" | "key" | "send" | "goal" | "stop" => {
-          let draft : DraftRevision = @json.from_json(cmd.data) catch {
-            _ => return false
+        Paste(file) => {
+          guard current.controls.can_attach && read_file(file) is Some(item) else {
+            return false
           }
+          attach([item], done)
+          true
+        }
+        PickFile(batch~, file~, last~) => {
+          guard current.controls.can_attach else { return false }
+          let files = batches.get(batch).unwrap_or([])
+          batches.remove(batch)
+          guard read_file(file) is Some(item) else { return false }
+          files.push(item)
+          if last {
+            attach(FixedArray::makei(files.length(), i => files[i]), done)
+          } else {
+            batches[batch] = files
+            done(true)
+          }
+          true
+        }
+        Draft(draft, action) => {
           guard draft.revision >= revision else { return false }
           // A stale button must not replace the draft while we wait for the
           // committed text. Its intent can change (e.g. Send becomes Queue).
-          let execute : (EditorControls) -> Bool = match
-            (cmd.action, cmd.data) {
-            ("edit", _) => _ => true
-            ("key", { "key": String(k), .. }) =>
-              controls => !controls.disabled && key(k)
-            (button, { "intent": String(intent), .. }) if current.controls.actions.any(a => {
-                  a.intent.native_control() == (button, intent)
-                },
-              ) => _ => activate(intent)
-            _ => return false
+          let execute : (EditorControls) -> Bool = match action {
+            Edit => _ => true
+            Key(k) => controls => !controls.disabled && key(k)
+            Activate(button~, intent~) => {
+              guard current.controls.actions.any(a => {
+                a.intent.native_control() == (button, intent)
+              }) else {
+                return false
+              }
+              _ => activate(intent)
+            }
           }
           // UIKit includes committed marked text in the action itself. Both an
           // edit and a Return for that revision wait for the same Rabbita render.
@@ -241,7 +187,6 @@ fn native_editor_sink(
           }
           true
         }
-        _ => false
       }
     },
     on_visibility=exposed => {

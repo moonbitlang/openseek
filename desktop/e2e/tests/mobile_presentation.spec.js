@@ -129,6 +129,23 @@ test('removing a covering Web dialog restores Settings and preserves the draft',
   expect(cloud.postCount).toBe(0);
 });
 
+test('only the owning editor can invalidate a partial file selection', {tag: '@webkit-layout'}, async ({page}) => {
+  await openChat(page, new CloudHarness(page), ['composer']);
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, attachments: expect.any(Object)});
+  const {token} = await snapshot(page, 'composer');
+  const batch = 'selection';
+  const file = {name: 'note.txt', type: 'text/plain', base64: 'SGk='};
+  const pick = data => perform(page, 'composer', 'pickFile', {token, batch, file, last: false, ...data});
+  const discard = () => perform(page, 'composer', 'discardFiles', {token, batch});
+
+  expect(await pick()).toBe(true);
+  expect(await pick({token: 'retired', file: null, last: true})).toBe(false);
+  expect(await discard()).toBe(true);
+  expect(await pick()).toBe(true);
+  expect(await pick({file: null, last: true})).toBe(false);
+  expect(await discard()).toBe(false);
+});
+
 test('an editor and transfer acknowledgements expire when their presentation closes', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = await openChat(page, new CloudHarness(page), ['composer', 'hostedSurfaces']);
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, disabled: false});

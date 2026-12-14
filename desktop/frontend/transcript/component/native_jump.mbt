@@ -72,14 +72,10 @@ fn NativeJump::subscription(
       true
     }
     let stop = if @mobile_shell.owns(Transcript) {
-      @mobile_shell.bind_controls(
-        Transcript,
-        (token, id, finish) => id == "jumpToLatest" && invoke(token, finish),
-        on_visibility=visible => {
-          self.exposed = visible
-          ignore(self.present(self.label))
-        },
-      )
+      @mobile_shell.transcript.bind(invoke, on_visibility=visible => {
+        self.exposed = visible
+        ignore(self.present(self.label))
+      })
     } else {
       listen_native_jump(token => invoke(token, _ => ()))
     }

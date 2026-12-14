@@ -145,19 +145,3 @@ pub fn present(
     }
   }
 }
-
-///|
-pub fn bind_controls(
-  domain : Domain,
-  perform : (String, String, (Outcome) -> Unit) -> Bool,
-  on_visibility? : (Bool) -> Unit,
-) -> () -> Unit {
-  bind(
-    domain,
-    (command, finish) => {
-      command.data is { "token": String(token), .. } &&
-      perform(token, command.action, finish)
-    },
-    on_visibility?,
-  )
-}
