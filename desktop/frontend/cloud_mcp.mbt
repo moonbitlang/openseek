@@ -1,4 +1,21 @@
 ///|
+extern "js" fn mint_cloud_client_id() -> String =
+  #| () => {
+  #|   const crypto = globalThis.crypto;
+  #|   if (crypto && typeof crypto.randomUUID === "function") {
+  #|     return crypto.randomUUID();
+  #|   }
+  #|   let id = "c-";
+  #|   for (let i = 0; i < 4; i++) {
+  #|     id += Math.floor((1 + Math.random()) * 0x100000000).toString(16).slice(1);
+  #|   }
+  #|   return id;
+  #| }
+
+///|
+let page_cloud_client_id : String = mint_cloud_client_id()
+
+///|
 priv suberror CloudMcpConnection {
   CloudMcpConnection
 }
@@ -19,7 +36,13 @@ fn cloud_mcp_subscriptions(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
       .map_or(true, owner => owner.session() != session) &&
       !model.cloud.retired.contains(session) &&
       !model.cloud.deletions.contains(session) => {
-        cloud_mcp_connection(account, model.cloud.epoch, session, emit)
+        cloud_mcp_connection(
+          account,
+          model.cloud.epoch,
+          session,
+          model.cloud_client_id,
+          emit,
+        )
       }
     ],
   )
@@ -30,10 +53,11 @@ fn cloud_mcp_connection(
   account : @protocol.AccountSession,
   epoch : Int32,
   session : String,
+  client_id : String,
   emit : @cmd.Emit[Msg],
 ) -> @sub.Sub {
   @sub.custom_sub(
-    "cloud-mcp-\{epoch}:\{account.user.user_id}:\{session}",
+    "cloud-mcp-\{epoch}:\{account.user.user_id}:\{session}:\{client_id}",
     Local,
     CloudMcpConnection,
     (_, scheduler) => {
@@ -69,7 +93,11 @@ fn cloud_mcp_connection(
         }
         socket.set_with_string("onopen", (_ : @js.Value) => {
           if live() {
-            send({ "type": "auth", "token": Json(account.token) })
+            send({
+              "type": "auth",
+              "token": Json(account.token),
+              "client_id": Json(client_id),
+            })
           }
         })
         socket.set_with_string("onmessage", (event : @js.Value) => {

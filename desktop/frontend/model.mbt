@@ -1562,6 +1562,8 @@ priv struct Model {
   page_hidden : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
+  // Stable per-page identifier tying `/mcp` sockets to originating Cloud prompts.
+  cloud_client_id : String
   // From the same op: a development build's console entry URL, the loopback
   // origin the host serves this frontend on for the system browser. None in
   // a release build and in a browser page.
@@ -3022,6 +3024,7 @@ fn initial_model(
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
     app_version: "development",
+    cloud_client_id: page_cloud_client_id,
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
     // and verifies its selected device, if any, before that channel opens;
