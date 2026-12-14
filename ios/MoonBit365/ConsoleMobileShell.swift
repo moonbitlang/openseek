@@ -81,10 +81,13 @@ enum MobileCommand {
               let id = body["documentId"] as? String, !id.isEmpty,
               let type = body["type"] as? String else { return }
         if type == "hello" {
-            guard documentID == nil, candidates[id] == nil, let names = body["capabilities"] as? [String],
-                  Set(names).isSubset(of: offered), let href = body["href"] as? String,
+            guard documentID == nil, candidates[id] == nil,
+                  let names = body["capabilities"] as? [String], !names.isEmpty,
+                  let href = body["href"] as? String,
                   let url = URL(string: href), Console.isPage(url), Console.isPage(web.url) else { return }
-            let hello = Hello(Set(names))
+            let selected = Set(names)
+            guard selected.count == names.count, selected.isSubset(of: offered) else { return }
+            let hello = Hello(selected)
             candidates[id] = hello
             // A queued hello from a replaced document can have the exact same URL.
             web.callAsyncJavaScript("return window.consoleMobileShellV2?.documentId === id", arguments: ["id": id],

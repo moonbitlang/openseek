@@ -105,6 +105,19 @@ class MobileShellSessionTest {
         assertEquals(listOf(false, false), outcomes)
     }
 
+    @Test fun invalidCapabilitiesCannotClaimTheShellDocument() {
+        val invalid = fixture.getJSONObject("invalidHelloCapabilities")
+        for (name in invalid.keys()) {
+            val events = mutableListOf<ConsoleBridgeEvent>()
+            val shell = MobileShellSession({ _, reply -> reply(true) }, { _, _ -> }, events::add)
+            shell.documentCommitted()
+            shell.receive(JSONObject(sample("hello")).put("capabilities", invalid.get(name)).toString())
+            assertTrue(name, events.isEmpty())
+            shell.receive(sample("hello"))
+            assertEquals(name, ConsoleBridgeEvent.ShellConnected(setOf("page", "account", "cloudHistory")), events.single())
+        }
+    }
+
     @Test fun negotiatedDocumentOwnsItsDomainsAndItsCommandResults() {
         val checks = mutableListOf<(Boolean) -> Unit>()
         val sent = mutableListOf<JSONObject>()
