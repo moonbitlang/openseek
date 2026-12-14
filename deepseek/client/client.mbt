@@ -236,8 +236,9 @@ pub fn Client::context_window(self : Client) -> Int32 {
 /// By default a failure after the first SSE event is final: the completion is
 /// already running and billed, and replaying it could duplicate content or
 /// regenerate a tool call. Supplying `on_retry` says the consumer can discard
-/// every fragment it received from a failed attempt, which lets a socket
-/// error, EOF before `[DONE]`, or idle timeout reopen the same request.
+/// every fragment it received from a failed attempt. This allows retries for
+/// socket errors, EOF before `[DONE]`, idle timeouts and DeepSeek inference
+/// resource exhaustion.
 /// Malformed SSE and errors raised by the delta callbacks stay final either
 /// way.
 ///
@@ -272,13 +273,20 @@ fn retryable_status(code : Int32) -> Bool {
 }
 
 ///|
-/// An explicit DeepSeek generation outcome is final, even when the provider
-/// ran out of capacity. Replaying the request can repeat billable work.
+/// The provider reported why generation ended before completion.
 priv suberror DeepSeekFinishError {
   LengthLimit
   ContentFiltered
   InsufficientSystemResource
   GenerationAborted
+}
+
+///|
+fn DeepSeekFinishError::retryable(self : DeepSeekFinishError) -> Bool {
+  match self {
+    InsufficientSystemResource => true
+    LengthLimit | ContentFiltered | GenerationAborted => false
+  }
 }
 
 ///|
@@ -324,11 +332,14 @@ priv suberror RetryableApiError {
 }
 
 ///|
-/// Failures where the connection died mid-stream. These are the only errors an
-/// opted-in stream handler may retry after output has started; malformed SSE
-/// and delta-callback errors are plain `Failure` values and stay final.
+/// Interruptions that a stream handler can recover from by discarding the
+/// failed attempt's output. Malformed SSE and callback errors stay final.
 fn is_stream_interruption(error : Error) -> Bool {
-  error is (IdleTimeout(_, _) | StreamEnded | StreamTransport(_))
+  match error {
+    IdleTimeout(_, _) | StreamEnded | StreamTransport(_) => true
+    DeepSeekFinishError::_ as finish => finish.retryable()
+    _ => false
+  }
 }
 
 ///|
@@ -374,7 +385,8 @@ async fn[T] Client::with_retries(
           HttpStatusError(code, _) => !retryable_status(code)
           @openai_oauth.OAuthError(_) => true
           @openai_oauth.OAuthTransientError(_) => false
-          DeepSeekFinishError::_ | Failure::_ | @http.URIParseError::_ => true
+          DeepSeekFinishError::_ as finish => !finish.retryable()
+          Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
       if progress is Some(progress) {
@@ -409,8 +421,8 @@ async fn[T] Client::with_retries(
 /// the request in SSE streaming mode while still receiving the accumulated
 /// response as the return value. `max_tokens` optionally caps generated tokens
 /// for auxiliary requests; omitted requests retain the provider default.
-/// A DeepSeek completion interrupted by a length limit, content filter,
-/// resource shortage or abort fails without replaying the request.
+/// DeepSeek inference resource exhaustion uses the existing retry budget
+/// and stream replay policy. Length limits, content filters and aborts are final.
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
