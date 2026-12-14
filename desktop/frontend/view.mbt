@@ -1576,20 +1576,16 @@ fn settings_segmented(
   options : Array[(Bool, @settings.Message, Msg)],
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @ui.segmented_control(
-    class="settings-segmented",
-    attrs=@html.Attrs::build()
-      .role("group")
-      .aria_label(@settings.text(locale, label)),
+  @ui.settings_segmented(
+    label=@settings.text(locale, label),
+    disabled~,
     options.map(option => {
       let (active, label, message) = option
-      @ui.segmented_option(
-        active~,
-        disabled~,
-        on_click=dispatch(message),
-        attrs=@html.Attrs::build().aria_pressed(active.to_string()),
-        @settings.text(locale, label),
-      )
+      {
+        label: @settings.text(locale, label),
+        active,
+        on_click: dispatch(message),
+      }
     }),
   )
 }

@@ -1187,8 +1187,8 @@ type ComposerActionIdentity = @composer.Identity
 
 ///|
 /// The one custom select menu currently open in the desktop. Explicit
-/// variants keep mutually exclusive menus deterministic across composer,
-/// app-settings, and workspace-settings views.
+/// variants keep mutually exclusive menus deterministic across composer and
+/// app-settings views.
 #derive(Eq)
 priv enum SelectMenu {
   OpenSeekModelMenu

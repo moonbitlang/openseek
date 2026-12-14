@@ -213,29 +213,6 @@ h2 {
   white-space: nowrap;
 }
 
-.settings-segmented {
-  --segmented-item-radius: calc(var(--radius-control) - 2px);
-  width: fit-content;
-}
-
-.settings-segmented .segmented-option {
-  flex: 0 0 auto;
-  min-width: 4.25rem;
-  min-height: 1.9rem;
-  padding: 0 var(--space-4);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-  white-space: nowrap;
-}
-
-.settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--color-bg-elevated);
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-control);
-  box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35)),
-    0 0 0 1px color-mix(in srgb, var(--color-border) 55%, transparent);
-}
-
 .settings-tab-panel .form-row:not(.stack) .setting-select-button {
   --setting-select-font-size: var(--font-size-sm);
   width: 15.5rem;
