@@ -396,13 +396,8 @@ pub fn component(
   let synced_artifact_context = Ref(("", "", 0))
   let jump = native_jump.map(publish => {
     (
-      {
-        publish,
-        action: None,
-        label: None,
-        exposed: !@mobile_shell.owns(Transcript),
-        mounted: true,
-      } : NativeJump)
+      { publish, action: None, label: None, exposed: false, mounted: true, } :
+      NativeJump)
   })
   let mounted = () => jump.map_or(true, binding => binding.mounted)
   let (state, emit) = @rabbita.create_state_with_input(
@@ -561,6 +556,15 @@ pub fn component(
         input.locale,
       )
     }
+    if jump is Some(binding) {
+      binding.present(
+        if state.pinned {
+          None
+        } else {
+          Some(ui(input.locale, JumpLatest))
+        },
+      )
+    }
     transcript_view(
       locale=input.locale,
       input,
@@ -592,15 +596,6 @@ pub fn component(
         },
       ),
       on_jump_latest=emit(JumpToLatest),
-      native_jump_token?=jump.bind(binding => {
-        binding.present(
-          if state.pinned {
-            None
-          } else {
-            Some(ui(input.locale, JumpLatest))
-          },
-        )
-      }),
     )
   })
 }

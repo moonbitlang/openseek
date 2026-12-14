@@ -19,8 +19,6 @@ pub fn conversation_exposed() -> Bool
 
 pub fn event(Domain, @json.Json) -> EventDelivery
 
-pub fn legacy_publisher(String) -> ((@json.Json) -> Unit)?
-
 pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 
 pub fn owns(Domain) -> Bool

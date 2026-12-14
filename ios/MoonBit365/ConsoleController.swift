@@ -12,7 +12,6 @@ import WebKit
     var hostedGlassCanvas: UIColor? {
         didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
     }
-    private var dialogDim: CGFloat?
     let inputViewport = UIView()
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
     private lazy var resizeWebForKeyboard = web.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
@@ -190,9 +189,8 @@ import WebKit
         }
     }
 
-    func setPageCanvas(_ color: UIColor?, dialogDim: CGFloat? = nil) {
+    func setPageCanvas(_ color: UIColor?) {
         pageCanvas = color
-        self.dialogDim = dialogDim
         paintCanvas()
     }
 
@@ -220,9 +218,8 @@ import WebKit
         let fill = color.cgColor.alpha > 0 ? color : .systemBackground
         // The WK dialog dims everything inside the web viewport. Continue the
         // same scrim into the safe areas, keeping the base under the glass opaque.
-        inputViewport.backgroundColor = dialogDim == nil ? nil : fill
-        conversationView.backgroundColor = dialogDim.map { fill.withAlphaComponent(1 - $0) } ?? fill
-        view.backgroundColor = dialogDim == nil ? fill : .black
+        conversationView.backgroundColor = fill
+        view.backgroundColor = fill
     }
 
     func loadLocalHTML(_ html: String, at url: URL) {

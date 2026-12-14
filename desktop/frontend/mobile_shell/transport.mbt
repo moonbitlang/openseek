@@ -33,7 +33,7 @@ extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
   #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
 
 ///|
-/// Both bridge versions use structured WebKit messages and JSON text on Android.
+/// WebKit accepts structured messages. Android's JavaScript interface accepts JSON text.
 fn message_body(data : Json, android~ : Bool) -> @js.Value raise {
   if android {
     @js.Value::cast_from(data.stringify())
@@ -48,26 +48,6 @@ fn Host::send(self : Host, data : Json) -> Bool {
     _ => return false
   }
   self.post(body)
-}
-
-///|
-extern "js" fn legacy_channel(
-  channel : String,
-) -> @js.Nullable[(@js.Value) -> Unit] =
-  #|channel => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = window.webkit?.messageHandlers?.[channel];
-  #|  if (typeof target?.postMessage !== "function") return null;
-  #|  return body => target.postMessage(body);
-  #|}
-
-///|
-pub fn legacy_publisher(channel : String) -> ((Json) -> Unit)? {
-  guard legacy_channel(channel).to_option() is Some(post) else { return None }
-  Some(data => {
-    let body = @js.Value::from_json(data) catch { _ => return }
-    post(body)
-  })
 }
 
 ///|
@@ -98,8 +78,8 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
-    offered.contains(name)
+  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
+    offered.contains(domain.name())
   })
   let capabilities = domains.filter(domain => {
     guard offered.contains(domain.name()) else { return false }

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 
-export const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces'];
+export const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces', 'presentation'];
 
 export const shellFixtures = JSON.parse(await readFile(
   new URL('../../../frontend/mobile_shell/fixtures/protocol.json', import.meta.url), 'utf8',
@@ -54,14 +54,32 @@ export async function installIOSStyles(page) {
   }, styles.join('\n'));
 }
 
-export async function installShell(page, capabilities) {
-  const ios = page.context().browser()?.browserType().name() === 'webkit';
+export async function installShell(page, capabilities, {ios = page.context().browser()?.browserType().name() === 'webkit'} = {}) {
   if (ios) await installIOSStyles(page);
   await page.addInitScript(({capabilities, ios}) => {
     window.seekMoonMobileShellHost = {version: 2, capabilities};
     window.snapshots = {};
     window.shellEvents = {};
+    const pending = new Map();
+    // Some tests queue multiple taps in the same render turn. Others need the
+    // terminal result, e.g. when an edit must render before Return.
+    window.shellCommand = (domain, action, data, requestId = crypto.randomUUID()) => {
+      const shell = window.consoleMobileShellV2;
+      return shell.dispatch({version: 2, type: 'command', documentId: shell.documentId, requestId, domain, action, data});
+    };
+    window.finishShellCommand = (domain, action, data) => new Promise(resolve => {
+      const id = crypto.randomUUID();
+      pending.set(id, resolve);
+      if (!window.shellCommand(domain, action, data, id)) {
+        pending.delete(id);
+        resolve(false);
+      }
+    });
     function receive(message) {
+      if (message.type === 'result' && message.status !== 'accepted') {
+        pending.get(message.requestId)?.(message.status === 'completed');
+        pending.delete(message.requestId);
+      }
       if (message.type === 'hello') window.shellHello = message;
       if (message.type === 'state') window.snapshots[message.domain] = message.data;
       if (message.type === 'event') window.shellEvents[message.domain] = message.data;

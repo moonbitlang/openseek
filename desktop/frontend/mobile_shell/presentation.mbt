@@ -71,10 +71,6 @@ extern "js" fn observe_overlay(
   #|}
 
 ///|
-extern "js" fn cover_composer(covered : Bool) -> Unit =
-  #|covered => globalThis.consoleComposerV1?.setCovered?.(covered)
-
-///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
     Skills => self.kind == "skills"
@@ -139,9 +135,6 @@ pub fn present(
       snapshot["page"] = Json::string(value)
     }
     state(Presentation, Json::object(snapshot))
-    if !owns(Composer) {
-      cover_composer(kind != "none")
-    }
   }
   guard session.val is Some(current) && !current.retired else { return }
   for surface, binding in current.bindings {

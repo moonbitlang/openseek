@@ -1,8 +1,4 @@
 ///|
-extern "js" fn native_composer_available() -> Bool =
-  #| () => typeof window.consoleComposerV1?.present === "function"
-
-///|
 fn Model::native_editor_presentation(
   self : Model,
 ) -> @composer.NativeEditorPresentation {

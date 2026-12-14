@@ -8,8 +8,6 @@ import WebKit
     private weak var web: WKWebView?
     private let send: (String) -> Void
     var action: Action? { didSet { button.accessibilityLabel = action?.label; layout() } }
-    var anchor: ConsoleHostedGlass.Placement.AnchoredBox? { didSet { layout() } }
-    var native = false
     var covered = false
 
     init(web: WKWebView, container: UIView, send: @escaping (String) -> Void) {
@@ -34,31 +32,14 @@ import WebKit
     }
 
     func layout() {
-        guard let web, let action else { button.isHidden = true; return }
-        let rect: CGRect
-        if native && !covered {
-            rect = CGRect(x: web.bounds.midX - 22, y: web.bounds.maxY - 56, width: 44, height: 44)
-        } else if !native, let anchor, anchor.token == action.token {
-            let inset = web.scrollView.adjustedContentInset
-            rect = anchor.rect.cgRect.offsetBy(dx: inset.left, dy: inset.top)
-        } else { button.isHidden = true; return }
+        guard let web, action != nil, !covered else { button.isHidden = true; return }
+        let rect = CGRect(x: web.bounds.midX - 22, y: web.bounds.maxY - 56, width: 44, height: 44)
         button.frame = web.convert(rect, to: button.superview)
         button.isHidden = false
     }
 
     private func jump() {
-        guard let web, Console.isPage(web.url), !button.isHidden, let action else { return }
-        if native {
-            if !covered { send(action.token) }
-        } else if let anchor, anchor.token == action.token {
-            let rect = anchor.rect.cgRect
-            // Older Web bundles own placement. An overlay can cover the anchor
-            // before WebKit's next layout message reaches UIKit.
-            web.callAsyncJavaScript("""
-                const hit = document.elementFromPoint(x, y)?.closest('[data-native-transcript-jump]');
-                return hit?.dataset.nativeTranscriptJump === token && window.consoleTranscriptV1?.jumpToLatest(token);
-                """, arguments: ["token": action.token, "x": rect.midX, "y": rect.midY],
-                in: nil, in: .page, completionHandler: nil)
-        }
+        guard !button.isHidden, let action else { return }
+        send(action.token)
     }
 }

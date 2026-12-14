@@ -8,7 +8,7 @@ struct ConsoleSettingsNavigation: Decodable {
     let sections: [Section]
 }
 
-struct ConsoleSettings: Decodable {
+enum ConsoleSettings {
     struct Control: Decodable, Identifiable {
         enum Kind: String, Decodable { case button, link, destructive }
         let id, label: String
@@ -30,15 +30,6 @@ struct ConsoleSettings: Decodable {
         let statuses: [Status]
         let controls: [Control]
     }
-    let section, theme: String
-    let hosted: Bool
-    let nativeDevices, nativeMCP: Bool?
-    let canvas: [CGFloat]?
-
-    var overview: Bool { section == "overview" }
-    var showsWebContent: Bool { hosted && !overview }
-    var showsDevices: Bool { nativeDevices == true && section == "remote" }
-    var showsMCP: Bool { nativeMCP == true && section == "connectors" }
 }
 
 struct ConsoleSettingsMCP: Decodable {
@@ -52,7 +43,6 @@ struct ConsoleSettingsMCP: Decodable {
 }
 
 struct ConsoleSettingsScreen: View {
-    let page: ConsoleSettings
     let navigation: ConsoleSettingsNavigation
     var identity: ConsoleCatalog.Identity?
     var devices: ConsoleSettingsDevices?
@@ -60,6 +50,8 @@ struct ConsoleSettingsScreen: View {
     let navigate: (String) -> Void
     let performDevice: (String, String) -> Void
     let performMCP: (String, String) -> Void
+
+    var showsWebContent: Bool { navigation.page != "overview" && devices == nil && mcp == nil }
 
     private enum Level: Hashable { case section }
 
@@ -69,10 +61,7 @@ struct ConsoleSettingsScreen: View {
         })
     }
 
-    private var hostedBackground: Color {
-        guard let rgb = page.canvas, rgb.count == 3 else { return Color(uiColor: .systemBackground) }
-        return Color(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255)
-    }
+    private let hostedBackground = Color(uiColor: .systemBackground)
 
     var body: some View {
         let title = navigation.sections.first { $0.id == navigation.page }?.label ?? String(localized: "Settings")
@@ -88,7 +77,7 @@ struct ConsoleSettingsScreen: View {
                 }
                 .navigationDestination(for: Level.self) { _ in
                     Group {
-                        if page.showsWebContent {
+                        if showsWebContent {
                             if #available(iOS 26.0, *) {
                                 Color.clear.toolbarBackground(.hidden, for: .navigationBar)
                             } else {
@@ -227,7 +216,7 @@ struct ConsoleSettingsScreen: View {
                 }
             }.padding(16)
         }
-        .id(page.section)
+        .id(navigation.page)
         .background(Color(uiColor: .systemGroupedBackground))
     }
 

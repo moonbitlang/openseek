@@ -631,48 +631,24 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  let ios = user_agent.contains(" SeekMoonIOS/")
-  fn mobile_publisher(
-    domain : @mobile_shell.Domain,
-    ios_channel : String,
-  ) -> ((Json) -> Unit)? {
+  fn mobile_publisher(domain : @mobile_shell.Domain) -> ((Json) -> Unit)? {
     if @mobile_shell.owns(domain) {
       Some(data => @mobile_shell.state(domain, data))
-    } else if ios {
-      @mobile_shell.legacy_publisher(ios_channel)
     } else {
       None
     }
   }
-  let native_page = mobile_publisher(Page, "consolePageV1").map(
-    NativePageLifecycle::new,
-  )
-  let native_history = if ios && !@mobile_shell.owns(CloudHistory) {
-    @mobile_shell.legacy_publisher("consoleCloudHistoryV1")
-  } else {
-    None
-  }
-  let sidebar_publisher = mobile_publisher(Sidebar, "consoleSidebarV1")
-  let native_workspaces = mobile_publisher(Workspaces, "consoleWorkspacesV1")
-  let native_skills = mobile_publisher(Skills, "consoleSkillsV1")
-  let native_header = mobile_publisher(ChatHeader, "consoleChatHeaderV1")
-  let native_jump = mobile_publisher(Transcript, "consoleTranscriptV1")
-  let native_settings_devices = mobile_publisher(
-    SettingsDevices,
-    "consoleSettingsDevicesV1",
-  )
-  let native_settings_mcp = mobile_publisher(
-    SettingsMCP,
-    "consoleSettingsMCPV1",
-  )
-  let native_settings_navigation = mobile_publisher(
-    SettingsNavigation,
-    "consoleSettingsNavigationV1",
-  )
+  let native_page = mobile_publisher(Page).map(NativePageLifecycle::new)
+  let native_workspaces = mobile_publisher(Workspaces)
+  let native_skills = mobile_publisher(Skills)
+  let native_header = mobile_publisher(ChatHeader)
+  let native_jump = mobile_publisher(Transcript)
+  let native_settings_devices = mobile_publisher(SettingsDevices)
+  let native_settings_mcp = mobile_publisher(SettingsMCP)
+  let native_settings_navigation = mobile_publisher(SettingsNavigation)
   let pending_settings_action : Ref[String?] = Ref(None)
-  let native_composer = @mobile_shell.owns(Composer) ||
-    (ios && native_composer_available())
-  let native_sidebar = @mobile_shell.owns(Sidebar) || ios
+  let native_composer = @mobile_shell.owns(Composer)
+  let native_sidebar = @mobile_shell.owns(Sidebar)
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -727,13 +703,16 @@ fn main {
         // A native action can already be queued when recovery retires its owner.
         guard !@crash_page.is_showing() else { return (model, @cmd.none) }
         let (cmd, next) = match msg {
-          ToggleSidebar if sidebar_publisher is Some(publish) &&
+          ToggleSidebar if native_sidebar &&
             model.native_sidebar_opener() is Some(account) =>
             (
               @cmd.custom_cmd(_ => {
-                NativeSidebarEvent::Open(account, model.account_epoch).send(
-                  publish,
-                )
+                @mobile_shell.event(Sidebar, {
+                  "event": "open",
+                  "account": account,
+                  "scope": model.account_epoch.to_string(),
+                })
+                |> ignore
               }),
               model,
             )
@@ -945,15 +924,11 @@ fn main {
         if @mobile_shell.owns(Presentation) {
           subs.push(model.mobile_presentation_subscription())
         }
-        if native_history is Some(_) ||
-          @mobile_shell.owns(CloudHistory) ||
-          @mobile_shell.owns(Account) {
-          subs.push(
-            native_cloud_history_subscription(model, emit, native_history),
-          )
+        if @mobile_shell.owns(CloudHistory) || @mobile_shell.owns(Account) {
+          subs.push(native_cloud_history_subscription(model, emit))
         }
-        if sidebar_publisher is Some(publish) {
-          subs.push(native_sidebar_subscription(model, emit, publish))
+        if native_sidebar {
+          subs.push(native_sidebar_subscription(model, emit))
         }
         if native_header is Some(publish) &&
           model.native_chat_header() is Some(header) {
@@ -1170,7 +1145,7 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let sidebar_html = if @mobile_shell.owns(Sidebar) {
+    let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)
     } else {
       @sidebar.component(
@@ -1423,9 +1398,6 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          native_sidebar_toggle=sidebar_publisher is Some(_) &&
-            model.native_sidebar_opener() is Some(_),
-          native_chat_header=native_header is Some(_),
           native_page?,
           native_editor=native_composer,
         )
@@ -1450,16 +1422,7 @@ fn main {
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
-    let settings = settings_dialog_view(
-      state,
-      device,
-      api,
-      locale,
-      emit,
-      native_devices=native_settings_devices is Some(_),
-      native_mcp=native_settings_mcp is Some(_),
-      native_navigation=native_settings_navigation is Some(_),
-    )
+    let settings = settings_dialog_view(state, device, api, locale, emit)
     let skills = skills_dialog_views(
       state,
       locale,

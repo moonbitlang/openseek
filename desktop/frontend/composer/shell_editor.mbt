@@ -38,15 +38,6 @@ fn native_editor_sink(
   activate : (String) -> Bool,
   attach : (FixedArray[@image_input.BrowserFile], (Bool) -> Unit) -> Unit,
 ) -> EditorSink {
-  guard @mobile_shell.owns(Composer) else {
-    let publish = native_editor_publisher(edit, key, activate, attach)
-    return {
-      present: (owner, editor) => {
-        publish(owner, ToJson::to_json(editor).stringify())
-      },
-      close: hide_native_editor,
-    }
-  }
   let mut editor : NativeEditor? = None
   let mut owner = ""
   let mut path = ""

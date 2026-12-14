@@ -12,7 +12,7 @@ async function openChat(page, cloud = new CloudHarness(page), capabilities = [])
   ]});
   await cloud.install();
   await installShell(page, [...drawerDomains,
-    'presentation', 'settingsNavigation', 'skills', 'chatHeader', 'transcript', ...capabilities]);
+    'settingsNavigation', 'skills', 'chatHeader', 'transcript', ...capabilities]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({account: '123'});
   return cloud;
@@ -79,7 +79,7 @@ test('presentation alone cannot take over settings forms or the transfer dialog'
 test('a failed chat keeps Web retry without exposing desktop conversation actions', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
-  await installShell(page, [...drawerDomains, 'presentation', 'chatHeader']);
+  await installShell(page, [...drawerDomains, 'chatHeader']);
   const history = '**/v1/sessions/' + sessionA + '/messages*';
   const fail = route => route.abort('failed');
   await page.route(history, fail);
