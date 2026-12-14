@@ -1,3 +1,4 @@
+import { devices } from '@playwright/test';
 import { test, expect } from './support/test.js';
 import {
   drawerDomains, expectShellSnapshot, installIOSStyles, installShell, perform as command,
@@ -258,23 +259,31 @@ test('iPhone opens Cloud history by account and session over V1', { tag: '@webki
   await expect.poll(rows).toEqual([{ ...second, current: true }, { ...first, current: false }]);
 });
 
-test('the Web editor previews a Cloud send while the session is being created', {tag: '@webkit-layout'}, async ({page}) => {
-  const cloud = new CloudHarness(page);
-  await cloud.install();
-  const creation = Promise.withResolvers();
-  cloud.pauseCreate = creation.promise;
-  await page.goto(authOrigin + '/cloud');
-  const text = 'Sent from the Web editor';
-  await page.locator('#task').fill(text);
-  const message = page.locator('#transcript').getByText(text, {exact: true});
-  try {
-    await page.getByRole('button', {name: 'Send', exact: true}).click();
+test.describe('Mobile Web editor', () => {
+  test.use({
+    userAgent: async ({browserName}, use) => {
+      await use(devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 7'].userAgent);
+    },
+  });
+
+  test('previews a Cloud send while the session is being created', {tag: '@webkit-layout'}, async ({page}) => {
+    const cloud = new CloudHarness(page);
+    await cloud.install();
+    const creation = Promise.withResolvers();
+    cloud.pauseCreate = creation.promise;
+    await page.goto(authOrigin + '/cloud');
+    const text = 'Sent from the Web editor';
+    await page.locator('#task').fill(text);
+    const message = page.locator('#transcript').getByText(text, {exact: true});
+    try {
+      await page.getByRole('button', {name: 'Send', exact: true}).click();
+      await expect(message).toBeVisible();
+      expect(cloud.postCount).toBe(0);
+    } finally { creation.resolve(); }
+    await expect.poll(() => cloud.completedPromptStreams).toBe(1);
+    expect(cloud.postCount).toBe(1);
     await expect(message).toBeVisible();
-    expect(cloud.postCount).toBe(0);
-  } finally { creation.resolve(); }
-  await expect.poll(() => cloud.completedPromptStreams).toBe(1);
-  expect(cloud.postCount).toBe(1);
-  await expect(message).toBeVisible();
+  });
 });
 
 function seedLongChat(cloud, session) {
