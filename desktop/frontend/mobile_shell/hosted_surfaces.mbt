@@ -55,21 +55,36 @@ extern "js" fn HostedLayout::keyboard(
   #|(layout, token, moving, visible) => layout.keyboard(token, moving, visible)
 
 ///|
-fn HostedLayout::command(self : HostedLayout, cmd : Command) -> Bool {
-  match (cmd.action, cmd.data) {
-    ("prepared", { "token": String(token), "available": available, .. }) =>
-      self.prepared(token, @json.from_json(available)) catch {
-        _ => false
-      }
-    (
-      "keyboard",
-      { "token": String(token), "moving": moving, "visible": visible, .. },
-    ) =>
-      self.keyboard(token, @json.from_json(moving), @json.from_json(visible)) catch {
-        _ => false
-      }
-    _ => false
-  }
+priv enum SurfaceAction {
+  Prepared(token~ : String, available~ : Bool)
+  Keyboard(token~ : String, moving~ : Bool, visible~ : Bool)
+}
+
+///|
+let hosted_surfaces : Endpoint[SurfaceAction] = {
+  domain: HostedSurfaces,
+  decode: (action, data) => {
+    guard data is { "token": String(token), .. } && !token.is_blank() else {
+      return None
+    }
+    match (action, data) {
+      ("prepared", { "available": available, .. }) =>
+        Some(Prepared(token~, available=@json.from_json(available))) catch {
+          _ => None
+        }
+      ("keyboard", { "moving": moving, "visible": visible, .. }) =>
+        Some(
+          Keyboard(
+            token~,
+            moving=@json.from_json(moving),
+            visible=@json.from_json(visible),
+          ),
+        ) catch {
+          _ => None
+        }
+      _ => None
+    }
+  },
 }
 
 ///|
@@ -108,10 +123,14 @@ fn start_hosted_surfaces() -> Unit {
   )
   hosted_layout.val = Some(layout)
   ignore(
-    bind(
-      HostedSurfaces,
-      (cmd, finish) => {
-        guard layout.command(cmd) else { return false }
+    hosted_surfaces.bind(
+      (action, finish) => {
+        let handled = match action {
+          Prepared(token~, available~) => layout.prepared(token, available)
+          Keyboard(token~, moving~, visible~) =>
+            layout.keyboard(token, moving, visible)
+        }
+        guard handled else { return false }
         finish(Completed)
         true
       },

@@ -395,10 +395,14 @@ class MainActivity : ComponentActivity() {
                             activePanel == null && !welcomeVisible && !loadingCoverVisible) {
                             Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp)) {
                                 if (jump != null) TextButton(onClick = {
-                                    if (sharedJump == jump && presentation == "none") panelCommand("transcript", jump.token, "jumpToLatest")
+                                    if (sharedJump == jump && presentation == "none") {
+                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
+                                    }
                                 }) { Text(jump.label) }
                                 if (header != null && header.actions.isNotEmpty()) ChatActionsMenu(header.actions) { id ->
-                                    if (sharedHeader == header && presentation == "none") panelCommand("chatHeader", header.token, id)
+                                    if (sharedHeader == header && presentation == "none") {
+                                        bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
+                                    }
                                 }
                             }
                         }
@@ -696,7 +700,7 @@ class MainActivity : ComponentActivity() {
                 if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
                     val panel = activePanel as? ConsolePanel.Settings
                     val url = (event.data.opt("url") as? String)?.let(Uri::parse)
-                    if (panel?.formDomain == "settingsMCP" && panel.formToken == event.data.opt("token") &&
+                    if (panel?.formDomain == ControlDomain.SETTINGS_MCP && panel.formToken == event.data.opt("token") &&
                         url?.scheme in setOf("https", "http") && !url?.host.isNullOrEmpty()) {
                         try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: ActivityNotFoundException) {
                             Toast.makeText(this, R.string.no_app_open_link, Toast.LENGTH_SHORT).show()
@@ -728,13 +732,13 @@ class MainActivity : ComponentActivity() {
             "skills" -> sharedSkills?.takeIf { it.page.detail == (sharedPresentation?.page == "detail") }
             "settings" -> sharedNavigation?.takeIf { it.page == sharedPresentation?.page }?.let { nav ->
                 val domain = when (nav.page) {
-                    "remote" -> "settingsDevices".takeIf(bridge.shell::owns)
-                    "connectors" -> "settingsMCP".takeIf(bridge.shell::owns)
+                    "remote" -> ControlDomain.SETTINGS_DEVICES.takeIf { bridge.shell.owns(it.wire) }
+                    "connectors" -> ControlDomain.SETTINGS_MCP.takeIf { bridge.shell.owns(it.wire) }
                     else -> null
                 }
                 val form = when (domain) {
-                    "settingsDevices" -> sharedDevices
-                    "settingsMCP" -> sharedMCP
+                    ControlDomain.SETTINGS_DEVICES -> sharedDevices
+                    ControlDomain.SETTINGS_MCP -> sharedMCP
                     else -> null
                 }
                 MobileShellPanels.settings(nav, form, domain, AccountIdentity(catalog?.account.orEmpty(), catalog?.avatar),
@@ -745,13 +749,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun panelCommand(domain: String, token: String, action: String) {
-        bridge.shell.command(domain, action, JSONObject().put("token", token))
-    }
-
     private fun skillsAction(panel: ConsolePanel.Skills, id: String) {
         if (activePanel != panel) return
-        if (panel.token != null) panelCommand("skills", panel.token, id) else bridge.performSkillsAction(id)
+        if (panel.token != null) {
+            bridge.shell.command(MobileCommand.control(ControlDomain.SKILLS, panel.token, id))
+        } else bridge.performSkillsAction(id)
     }
 
     private fun settingsAction(panel: ConsolePanel.Settings, id: String) {
@@ -759,9 +761,9 @@ class MainActivity : ComponentActivity() {
         if (panel.navigationToken == null) {
             if (id == "back") bridge.openSettingsOverview() else bridge.performSettingsAction(id)
         } else if (id == "back" || id == "close" || panel.page.sections.any { it.id == id }) {
-            panelCommand("settingsNavigation", panel.navigationToken, id)
+            bridge.shell.command(MobileCommand.control(ControlDomain.SETTINGS_NAVIGATION, panel.navigationToken, id))
         } else if (panel.formDomain != null && panel.formToken != null) {
-            panelCommand(panel.formDomain, panel.formToken, id)
+            bridge.shell.command(MobileCommand.control(panel.formDomain, panel.formToken, id))
         }
     }
 
@@ -826,7 +828,7 @@ class MainActivity : ComponentActivity() {
             if (owner != drawerAccount || owner != catalog?.owner) return
             val name = if (action == "tool") id else action
             if (name == null || current.tools.none { it.id == name && it.enabled }) return
-            bridge.shell.command("sidebar", name, owner.commandData()) { handled ->
+            bridge.shell.command(MobileCommand.sidebar(owner, name)) { handled ->
                 finishNavigation(handled, close = name != "retry")
             }
             return
@@ -836,20 +838,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun workspaceAction(action: String, project: CatalogProject, session: String?) {
+    private fun workspaceAction(project: CatalogProject, action: WorkspaceAction) {
         if (!bridge.shell.owns("workspaces")) {
             when (action) {
-                "newConversation" -> performAction("newWork", project.id)
-                "openConversation" -> performAction("chat", session)
-                "showMore" -> performAction("more", project.id)
+                WorkspaceAction.NewConversation -> performAction("newWork", project.id)
+                is WorkspaceAction.OpenConversation -> performAction("chat", action.session)
+                WorkspaceAction.ShowMore -> performAction("more", project.id)
             }
             return
         }
-        if (project.owner == null || project.owner != drawerAccount) return
-        val data = project.owner.commandData().put("channel", project.channel).put("root", project.id)
-        if (session != null) data.put("session", session)
-        bridge.shell.command("workspaces", action, data) { handled ->
-            finishNavigation(handled, close = action != "showMore")
+        if (project.owner != drawerAccount) return
+        val command = MobileCommand.workspace(project, action) ?: return
+        bridge.shell.command(command) { handled ->
+            finishNavigation(handled, close = action != WorkspaceAction.ShowMore)
         }
     }
 
@@ -868,7 +869,7 @@ class MainActivity : ComponentActivity() {
             val current = sharedWorkspaces ?: return
             if (current.owner != drawerAccount || !current.remote.canRefresh) return
             workspacesRefreshing = true
-            bridge.shell.command("workspaces", "refreshDevices", current.owner.commandData()) {
+            bridge.shell.command(MobileCommand.refreshDevices(current.owner)) {
                 workspacesRefreshing = false
             }
             return

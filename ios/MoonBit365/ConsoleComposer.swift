@@ -2,6 +2,43 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
+enum ComposerInput {
+    enum Key: String {
+        case enter = "Enter", tab = "Tab", escape = "Escape", up = "ArrowUp", down = "ArrowDown"
+    }
+
+    struct Draft {
+        let text: String
+        let revision: Int
+        var payload: [String: Any] { ["text": text, "revision": revision] }
+    }
+
+    case edit(Draft)
+    case key(Key, Draft)
+    case activate(ConsoleComposer.Action, Draft)
+    case paste(ComposerAttachment)
+    case pickFile(ComposerAttachment, batch: String, last: Bool)
+    case discardFiles(batch: String)
+
+    var wire: (action: String, data: [String: Any]) {
+        switch self {
+        case let .edit(draft): return ("edit", draft.payload)
+        case let .key(key, draft):
+            var data = draft.payload
+            data["key"] = key.rawValue
+            return ("key", data)
+        case let .activate(action, draft):
+            var data = draft.payload
+            data["intent"] = action.intent
+            return (action.id, data)
+        case let .paste(file): return ("paste", file.payload)
+        case let .pickFile(file, batch, last):
+            return ("pickFile", ["batch": batch, "file": file.payload, "last": last])
+        case let .discardFiles(batch): return ("discardFiles", ["batch": batch])
+        }
+    }
+}
+
 /// The chat's editing row. Its intrinsic height and the keyboard layout guide
 /// determine the space left for the transcript.
 @MainActor final class ConsoleComposer: UIView, UITextViewDelegate, UITextPasteDelegate {
@@ -224,19 +261,19 @@ import WebKit
     }
     func textViewDidChange(_ textView: UITextView) {
         guard let state, editor.text != revisionText else { return }
-        call(state.token, "edit", draftPayload())
+        call(state.token, .edit(draft()))
         updateTextLayout()
     }
 
     // IME confirmation may change the text before the delegate delivers its edit.
     // Capture the same revision in the action that uses the final text.
-    private func draftPayload() -> [String: Any] {
+    private func draft() -> ComposerInput.Draft {
         let text = editor.text ?? ""
         if text != revisionText {
             revisionText = text
             revision += 1
         }
-        return ["revision": revision, "text": text]
+        return .init(text: text, revision: revision)
     }
 
     private func activate(_ id: String) {
@@ -247,9 +284,7 @@ import WebKit
             return
         }
         editor.unmarkText()
-        var payload = draftPayload()
-        payload["intent"] = action.intent
-        call(state.token, id, payload)
+        call(state.token, .activate(action, draft()))
     }
 
     private func chooseAttachment(_ source: ConsoleAttachmentPicker.Source, token: String) {
@@ -268,18 +303,18 @@ import WebKit
                         guard self.state?.token == token else { return }
                         let payload = try await file.payload(for: policy)
                         let accepted = await withCheckedContinuation { continuation in
-                            self.call(token, "pickFile", ["batch": batch, "file": payload, "last": index == files.count - 1]) {
+                            self.call(token, .pickFile(payload, batch: batch, last: index == files.count - 1)) {
                                 continuation.resume(returning: $0)
                             }
                         }
                         guard accepted else {
-                            self.call(token, "discardFiles", ["batch": batch])
+                            self.call(token, .discardFiles(batch: batch))
                             return
                         }
                     }
                 } catch {
                     guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
-                    self.call(token, "discardFiles", ["batch": batch])
+                    self.call(token, .discardFiles(batch: batch))
                     let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                     presenter.present(alert, animated: true)
@@ -288,11 +323,9 @@ import WebKit
         }
     }
 
-    private func key(_ key: String) {
-        guard let state, editor.markedTextRange == nil, key != "Enter" || state.completion || readingAttachments == 0 else { return }
-        var payload = draftPayload()
-        payload["key"] = key
-        call(state.token, "key", payload)
+    private func key(_ key: ComposerInput.Key) {
+        guard let state, editor.markedTextRange == nil, key != .enter || state.completion || readingAttachments == 0 else { return }
+        call(state.token, .key(key, draft()))
     }
 
     private func updateEnabledActions() {
@@ -307,14 +340,13 @@ import WebKit
         updateEnabledActions()
     }
 
-    private func call(_ token: String, _ action: String, _ payload: [String: Any],
+    private func call(_ token: String, _ input: ComposerInput,
                       completion: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
         guard state?.token == token, let web, Console.isPage(web.url) else { completion(false); return }
         if let shell, shell.capabilities.contains("composer") {
-            var data = payload
-            data["token"] = token
-            shell.send(action, in: "composer", data: data, web: web, completion: completion)
+            shell.send(.composer(input, token: token), web: web, completion: completion)
         } else {
+            let (action, payload) = input.wire
             web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
                 arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page) { result in
                 completion((try? result.get()) as? Bool == true)
@@ -346,8 +378,8 @@ import WebKit
                 } else {
                     filename = name
                 }
-                self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
-                                           "base64": data.base64EncodedString()]) { _ in self.finishedReading(token) }
+                let attachment = ComposerAttachment(name: filename, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
+                self.call(token, .paste(attachment)) { _ in self.finishedReading(token) }
             }
         }
     }
@@ -356,11 +388,11 @@ import WebKit
 @MainActor final class ComposerTextView: UITextView {
     private let draftUndo = UndoManager()
     override var undoManager: UndoManager? { draftUndo }
-    var onKey: ((String) -> Void)?
+    var onKey: ((ComposerInput.Key) -> Void)?
     var completion = false, prediction = false, history = false, editingGoal = false
 
     override func insertText(_ text: String) {
-        if text == "\n", markedTextRange == nil { onKey?("Enter") }
+        if text == "\n", markedTextRange == nil { onKey?(.enter) }
         else { super.insertText(text) }
     }
 
@@ -386,10 +418,10 @@ import WebKit
     @objc private func shortcut(_ command: UIKeyCommand) {
         switch command.input {
         case "\r": super.insertText("\n")
-        case "\t": onKey?("Tab")
-        case UIKeyCommand.inputEscape: onKey?("Escape")
-        case UIKeyCommand.inputUpArrow: onKey?("ArrowUp")
-        case UIKeyCommand.inputDownArrow: onKey?("ArrowDown")
+        case "\t": onKey?(.tab)
+        case UIKeyCommand.inputEscape: onKey?(.escape)
+        case UIKeyCommand.inputUpArrow: onKey?(.up)
+        case UIKeyCommand.inputDownArrow: onKey?(.down)
         default: break
         }
     }

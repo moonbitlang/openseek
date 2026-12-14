@@ -95,7 +95,7 @@ test "malformed and foreign commands never reach a bound action or produce a rep
   with_shell([CloudHistory], (current, replies) => {
     let mut invoked = false
     ignore(
-      bind(CloudHistory, (_, _) => {
+      cloud_history.bind((_, _) => {
         invoked = true
         false
       }),
@@ -118,7 +118,7 @@ test "an in-flight duplicate cannot settle the original request" {
   with_shell([CloudHistory], (current, replies) => {
     let mut complete : ((Outcome) -> Unit)? = None
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         complete = Some(done)
         true
       }),
@@ -138,7 +138,7 @@ test "only admitted commands report acceptance before synchronous completion" {
   let fixtures = shell_fixtures()
   let open = fixtures["open"].stringify()
   with_shell([CloudHistory], (current, replies) => {
-    let stop = bind(CloudHistory, (_, done) => {
+    let stop = cloud_history.bind((_, done) => {
       done(Failed("offline"))
       done(Completed)
       true
@@ -148,7 +148,7 @@ test "only admitted commands report acceptance before synchronous completion" {
     stop()
     replies.clear()
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         done(Completed)
         false
       }),
@@ -191,7 +191,7 @@ test "retirement rejects pending work once and silences late callbacks" {
   with_shell([CloudHistory], (current, messages) => {
     let mut finish : ((Outcome) -> Unit)? = None
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         finish = Some(done)
         true
       }),
@@ -219,7 +219,7 @@ test "changing account replaces the controls even on the same conversation surfa
   let current = Session::new("doc", [Presentation, ChatHeader], _ => ())
   session.val = Some(current)
   foreground.val = None
-  let stop = bind_controls(ChatHeader, (_, _, _) => false, on_visibility=visible => {
+  let stop = chat_header.bind((_, _) => false, on_visibility=visible => {
     if visible {
       state(ChatHeader, { "token": "export" })
     }

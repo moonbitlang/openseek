@@ -172,7 +172,8 @@ internal class MobileShellSession(
         }
     }
 
-    fun command(domain: String, action: String, data: JSONObject, done: (Boolean) -> Unit = {}) {
+    fun command(input: MobileCommand, done: (Boolean) -> Unit = {}) {
+        val domain = input.domain
         val current = document
         if (current == null || crashed || !owns(domain)) {
             done(false)
@@ -180,9 +181,7 @@ internal class MobileShellSession(
         }
         val id = UUID.randomUUID().toString()
         requests[id] = Request(domain, done)
-        val message = JSONObject().put("version", 2).put("documentId", current).put("type", "command")
-            .put("domain", domain).put("action", action).put("data", data).put("requestId", id)
-        send(message) { admitted ->
+        send(input.encode(current, id)) { admitted ->
             if (!admitted) requests.remove(id)?.done(false)
         }
     }

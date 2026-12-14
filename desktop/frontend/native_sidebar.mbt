@@ -301,11 +301,10 @@ fn native_sidebar_subscription(
         true
       }
       let close = if @mobile_shell.owns(Sidebar) {
-        @mobile_shell.bind(Sidebar, (cmd, finish) => {
-          cmd.data is { "account": String(account), "scope": String(scope), .. } &&
+        @mobile_shell.sidebar.bind((cmd, finish) => {
           current is Some(catalog) &&
-          scope == catalog.account_epoch.to_string() &&
-          perform(account, cmd.action, finish)
+          cmd.scope == catalog.account_epoch.to_string() &&
+          perform(cmd.account, cmd.id, finish)
         })
       } else {
         native_sidebar_listen((account, id) => perform(account, id, _ => ()))

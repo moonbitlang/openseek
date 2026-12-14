@@ -737,6 +737,8 @@ test('Cloud Quick Open finds files and workspace symbols without a host and atta
   await symbols.getByRole('combobox').fill('#hell');
   await expect.poll(() => queries).toContainEqual({ query: 'hell' });
   await symbols.getByRole('option').click();
+  // The file is already visible while the modal still owns keyboard input.
+  await expect(symbols).toHaveCount(0);
   await expect(source(page)).toContainText('Cloud text');
 
   await page.locator('#task').fill('Explain #hello');

@@ -12,20 +12,8 @@ fn Model::can_open_native_history(
 
 ///|
 #derive(Eq)
-priv struct NativeCloudChatID {
-  account : String
-  session : String
-}
-
-///|
-impl ToJson for NativeCloudChatID with fn to_json(self) {
-  { "account": self.account, "session": self.session }
-}
-
-///|
-#derive(Eq)
 priv struct NativeCloudChat {
-  id : NativeCloudChatID
+  id : @mobile_shell.CloudChatId
   title : String
   current : Bool
 }
@@ -151,15 +139,9 @@ fn native_cloud_history_subscription(
         publish_history(input.account)
       }
       let close = if @mobile_shell.owns(CloudHistory) {
-        @mobile_shell.bind(CloudHistory, (cmd, finish) => {
-          guard cmd.action == "open" &&
-            cmd.data
-            is { "account": String(account), "session": String(session), .. } &&
-            rows.any(row => {
-              row.id.account == account && row.id.session == session
-            }) else {
-            return false
-          }
+        @mobile_shell.cloud_history.bind((id, finish) => {
+          guard rows.any(row => row.id == id) else { return false }
+          let { account, session, } = id
           scheduler.add(
             emit(
               MobileAction(

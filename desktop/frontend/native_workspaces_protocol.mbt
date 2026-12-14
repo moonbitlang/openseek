@@ -39,19 +39,6 @@ impl ToJson for NativeWorkspaceDevice with fn to_json(self) {
 
 ///|
 #derive(Eq)
-priv struct NativeWorkspaceProjectID {
-  account : String
-  channel : String
-  root : String
-}
-
-///|
-impl ToJson for NativeWorkspaceProjectID with fn to_json(self) {
-  { "account": self.account, "channel": self.channel, "root": self.root }
-}
-
-///|
-#derive(Eq)
 priv struct NativeWorkspaceChat {
   session : String
   title : String
@@ -86,7 +73,7 @@ fn NativeWorkspaceChat::encode(
 ///|
 #derive(Eq)
 priv struct NativeWorkspaceProject {
-  id : NativeWorkspaceProjectID
+  id : @mobile_shell.WorkspaceProjectId
   title : String
   current : Bool
   can_create : Bool

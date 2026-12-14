@@ -141,10 +141,10 @@ pub fn ToolbarPage::subscription(
     let mut current = initial
     let mut token = Some(new_toolbar_token())
     fn invoke(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
@@ -158,7 +158,7 @@ pub fn ToolbarPage::subscription(
       }
     }
     let stop = if @mobile_shell.owns(Skills) {
-      @mobile_shell.bind_controls(Skills, invoke, on_visibility=visible => {
+      @mobile_shell.skills.bind(invoke, on_visibility=visible => {
         token = if visible { Some(new_toolbar_token()) } else { None }
         if visible {
           send()
@@ -168,7 +168,7 @@ pub fn ToolbarPage::subscription(
       })
     } else {
       send()
-      listen_toolbar((token, action) => invoke(token, action, _ => ()))
+      listen_toolbar((token, action) => invoke({ token, id: action, }, _ => ()))
     }
     Some({
       unload: _ => {

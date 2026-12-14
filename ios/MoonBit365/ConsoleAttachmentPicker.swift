@@ -15,12 +15,17 @@ struct ComposerAttachmentPolicy: Decodable, Equatable {
     var allowsImages: Bool { types.contains { $0.conforms(to: .image) } }
 }
 
+struct ComposerAttachment {
+    let name, type, base64: String
+    var payload: [String: String] { ["name": name, "type": type, "base64": base64] }
+}
+
 enum ComposerPickedFile {
     case document(URL), photo(NSItemProvider), camera(UIImage)
 
     // A Photos file representation exists only for the provider callback.
     // Read one representation at a time and preserve the batch's selection order.
-    func payload(for policy: ComposerAttachmentPolicy) async throws -> [String: String] {
+    func payload(for policy: ComposerAttachmentPolicy) async throws -> ComposerAttachment {
         switch self {
         case .document(let url):
             return try Self.read(url, policy: policy)
@@ -50,7 +55,7 @@ enum ComposerPickedFile {
         UTType(filenameExtension: url.pathExtension) ?? (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? .data
     }
 
-    private static func read(_ url: URL, policy: ComposerAttachmentPolicy, suggestedName: String? = nil) throws -> [String: String] {
+    private static func read(_ url: URL, policy: ComposerAttachmentPolicy, suggestedName: String? = nil) throws -> ComposerAttachment {
         if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > policy.maxBytes {
             throw CocoaError(.fileReadTooLarge)
         }
@@ -58,13 +63,13 @@ enum ComposerPickedFile {
         guard data.count <= policy.maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let type = type(of: url)
         let filename = suggestedName.map { URL(fileURLWithPath: $0).deletingPathExtension().appendingPathExtension(url.pathExtension).lastPathComponent }
-        return ["name": filename ?? url.lastPathComponent, "type": type.preferredMIMEType ?? "", "base64": data.base64EncodedString()]
+        return ComposerAttachment(name: filename ?? url.lastPathComponent, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
     }
 
-    private static func jpeg(_ image: UIImage, name: String, limit: Int) throws -> [String: String] {
+    private static func jpeg(_ image: UIImage, name: String, limit: Int) throws -> ComposerAttachment {
         guard let data = image.jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileReadCorruptFile) }
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
-        return ["name": (name as NSString).deletingPathExtension + ".jpg", "type": "image/jpeg", "base64": data.base64EncodedString()]
+        return ComposerAttachment(name: (name as NSString).deletingPathExtension + ".jpg", type: "image/jpeg", base64: data.base64EncodedString())
     }
 }
 

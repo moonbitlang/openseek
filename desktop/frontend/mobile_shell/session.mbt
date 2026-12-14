@@ -110,17 +110,24 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
 }
 
 ///|
-pub fn bind(
-  domain : Domain,
-  perform : (Command, (Outcome) -> Unit) -> Bool,
+pub fn[A] Endpoint::bind(
+  self : Endpoint[A],
+  perform : (A, (Outcome) -> Unit) -> Bool,
   on_visibility? : (Bool) -> Unit,
 ) -> () -> Unit {
+  let domain = self.domain
   guard session.val is Some(current) &&
     !current.retired &&
     current.capabilities.contains(domain) else {
     return () => ()
   }
-  let binding = { perform, on_visibility, }
+  let binding : Binding = {
+    on_visibility,
+    perform: (command, done) => {
+      (self.decode)(command.action, command.data) is Some(action) &&
+      perform(action, done)
+    },
+  }
   current.bindings[domain] = binding
   if on_visibility is Some(changed) {
     changed(foreground.val is Some(layer) && layer.visible(domain))

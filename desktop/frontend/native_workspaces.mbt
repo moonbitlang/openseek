@@ -96,20 +96,21 @@ fn NativeWorkspacesInput::snapshot(
 
 ///|
 extern "js" fn native_workspaces_listen(
-  perform : (String, String, String, String, String) -> Bool,
+  create : (String, String, String) -> Bool,
+  open_chat : (String, String, String, String) -> Bool,
+  more : (String, String, String) -> Bool,
   refresh : (String, (Bool) -> Unit) -> Unit,
   cancel_refresh : () -> Unit,
 ) -> () -> Unit =
-  #|(perform, refresh, cancelRefresh) => {
+  #|(create, openChat, more, refresh, cancelRefresh) => {
   #|  let pending;
-  #|  function projectAction(action, id, session = "") {
-  #|    return typeof id?.account === "string" && typeof id.channel === "string" &&
-  #|      typeof id.root === "string" && perform(action, id.account, id.channel, id.root, session);
+  #|  function valid(id) {
+  #|    return typeof id?.account === "string" && typeof id.channel === "string" && typeof id.root === "string";
   #|  }
   #|  window.consoleWorkspacesV1 = {
-  #|    newConversation: id => projectAction("newConversation", id),
-  #|    openConversation: (id, session) => typeof session === "string" && projectAction("openConversation", id, session),
-  #|    showMore: id => projectAction("showMore", id),
+  #|    newConversation: id => valid(id) && create(id.account, id.channel, id.root),
+  #|    openConversation: (id, session) => valid(id) && typeof session === "string" && openChat(id.account, id.channel, id.root, session),
+  #|    showMore: id => valid(id) && more(id.account, id.channel, id.root),
   #|    refreshDevices(account) {
   #|      if (typeof account !== "string") return Promise.resolve(false);
   #|      if (pending) return pending.account === account ? pending.promise : Promise.resolve(false);
@@ -165,13 +166,11 @@ fn native_workspaces_subscription(
         }
       }
       fn perform(
-        action : String,
-        account : String,
-        channel : String,
-        root : String,
-        session : String,
+        target : @mobile_shell.WorkspaceProjectId,
+        action : @mobile_shell.ProjectAction,
         done : (@mobile_shell.Outcome) -> Unit,
       ) -> Bool {
+        let { account, channel, root, } = target
         guard current.account == Some(account) &&
           current.projects
           .iter()
@@ -202,12 +201,13 @@ fn native_workspaces_subscription(
                     is Some(live) else {
                     return false
                   }
-                  if action == "newConversation" {
-                    live.can_start
-                  } else {
-                    live.conversations.any(row => {
-                      row.id.conversation == session && row.openable
-                    })
+                  match action {
+                    NewConversation => live.can_start
+                    OpenConversation(session~) =>
+                      live.conversations.any(row => {
+                        row.id.conversation == session && row.openable
+                      })
+                    ShowMore => false
                   }
                 },
                 msg,
@@ -217,9 +217,11 @@ fn native_workspaces_subscription(
           }),
         }
         match action {
-          "newConversation" if project.can_start =>
+          NewConversation => {
+            guard project.can_start else { return false }
             scheduler.add(dispatcher.project_new(project.id))
-          "openConversation" => {
+          }
+          OpenConversation(session~) => {
             let visible = @project.preview_visibility(
               limit,
               project.conversations,
@@ -232,14 +234,13 @@ fn native_workspaces_subscription(
             }
             return false
           }
-          "showMore" => {
+          ShowMore => {
             let next = @project.next_preview_limit(limit, project.conversations)
             guard next > limit else { return false }
             limits[project.id] = next
             present()
             done(Completed)
           }
-          _ => return false
         }
         true
       }
@@ -276,36 +277,38 @@ fn native_workspaces_subscription(
         }
       }
       let close = if @mobile_shell.owns(Workspaces) {
-        @mobile_shell.bind(Workspaces, (cmd, done) => {
-          guard cmd.data
-            is { "account": String(account), "scope": String(scope), .. } &&
-            scope == current.account_epoch.to_string() &&
-            current.account == Some(account) else {
+        @mobile_shell.workspaces.bind((cmd, done) => {
+          guard cmd.scope == current.account_epoch.to_string() else {
             return false
           }
-          if cmd.action == "refreshDevices" {
-            guard !current.busy && !current.loading && pending is None else {
-              return false
+          match cmd.action {
+            RefreshDevices(account~) => {
+              guard current.account == Some(account) &&
+                !current.busy &&
+                !current.loading &&
+                pending is None else {
+                return false
+              }
+              refresh(account, ok => {
+                done(if ok { Completed } else { Failed("refreshDevices") })
+              })
+              true
             }
-            refresh(account, ok => {
-              done(if ok { Completed } else { Failed("refreshDevices") })
-            })
-            true
-          } else if cmd.data
-            is { "channel": String(channel), "root": String(root), .. } {
-            let session = match cmd.data {
-              { "session": String(id), .. } => id
-              _ => ""
-            }
-            perform(cmd.action, account, channel, root, session, done)
-          } else {
-            false
+            Project(target, action) => perform(target, action, done)
           }
         })
       } else {
         native_workspaces_listen(
-          (a, owner, channel, root, id) => {
-            perform(a, owner, channel, root, id, _ => ())
+          (account, channel, root) => {
+            perform({ account, channel, root, }, NewConversation, _ => ())
+          },
+          (account, channel, root, session) => {
+            perform({ account, channel, root, }, OpenConversation(session~), _ => {
+              ()
+            })
+          },
+          (account, channel, root) => {
+            perform({ account, channel, root, }, ShowMore, _ => ())
           },
           refresh,
           () => finish(false),

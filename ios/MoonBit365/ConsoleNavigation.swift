@@ -101,8 +101,10 @@ import WebKit
             container.addSubview(button)
             menuButton = button
             jump = ConsoleTranscriptButton(web: web, container: container) { [weak self] token in
-                guard let self, conversationExposed, jump?.action?.token == token else { return }
-                perform("jumpToLatest", in: "transcript", token: token)
+                guard let self, conversationExposed, jump?.action?.token == token,
+                      let web = self.web, documentActive, self.parent?.awaitingDocumentCommit == false,
+                      Console.isPage(web.url) else { return }
+                shell.send(.jumpToLatest(token: token), web: web)
             }
         }
         if #available(iOS 26.0, *), let container = web.superview {
@@ -561,7 +563,7 @@ import WebKit
         guard hostedGlass != nil, let web, Console.isPage(web.url) else { return }
         if shell.capabilities.contains("hostedSurfaces") {
             guard let token = transferToken else { return }
-            shell.send("keyboard", in: "hostedSurfaces", data: ["token": token, "moving": moving, "visible": visible], web: web)
+            shell.send(.keyboard(token: token, moving: moving, visible: visible), web: web)
             return
         }
         web.callAsyncJavaScript("window.consoleTransferKeyboard?.(moving, visible)",
@@ -583,7 +585,7 @@ import WebKit
                       self.ownsMenuPlacement ? self.conversationExposed : self.canSwipe,
                       self.menuButton?.isHidden == false, self.parent?.awaitingDocumentCommit == false,
                       let web = self.web, Console.isPage(web.url) else { return }
-                self.perform(item.id, in: "chatHeader", token: menu.token)
+                self.perform(item.id, in: .chatHeader, token: menu.token)
             }
         }
         menuButton.menu = UIMenu(children: actions)
@@ -602,7 +604,7 @@ import WebKit
         }
         let bar = ConsoleSkillsBar(page: page) { [weak self] id in
             guard let self, skillsBar?.rootView.page.token == page.token else { return }
-            perform(id, in: "skills", token: page.token)
+            perform(id, in: .skills, token: page.token)
         }
         if let skillsBar {
             skillsBar.rootView = bar
@@ -638,13 +640,13 @@ import WebKit
                                           mcp: page.showsMCP ? settingsMCP : nil, navigate: { [weak self] id in
             guard let self, self.settings?.rootView.navigation.token == navigation.token,
                   self.settingsNavigation?.token == navigation.token else { return }
-            perform(id, in: "settingsNavigation", token: navigation.token)
+            perform(id, in: .settingsNavigation, token: navigation.token)
         }, performDevice: { [weak self] token, id in
             guard let self, self.settingsDevices?.token == token, self.settings?.rootView.page.showsDevices == true else { return }
-            perform(id, in: "settingsDevices", token: token)
+            perform(id, in: .settingsDevices, token: token)
         }) { [weak self] token, id in
             guard let self, self.settingsMCP?.token == token, self.settings?.rootView.page.showsMCP == true else { return }
-            perform(id, in: "settingsMCP", token: token)
+            perform(id, in: .settingsMCP, token: token)
         }
         if let settings {
             settings.rootView = screen
@@ -675,12 +677,13 @@ import WebKit
                                hosted: !devices && !mcp, nativeDevices: devices, nativeMCP: mcp, canvas: nil)
     }
 
-    private func perform(_ action: String, in domain: String, token: String) {
+    private func perform(_ action: String, in control: MobileCommand.Control, token: String) {
+        let domain = control.rawValue
         guard let web, documentActive, parent?.awaitingDocumentCommit == false, Console.isPage(web.url) else { return }
         if shell.capabilities.contains(domain), let document = shell.documentID {
             Task {
                 guard shell.documentID == document else { return }
-                _ = await shell.dispatch(action, in: domain, data: ["token": token], web: web)
+                _ = await shell.dispatch(.control(control, token: token, id: action), web: web)
             }
         } else if let channel = Self.legacyPresentationDomains.first(where: { $0.value == domain })?.key {
             web.callAsyncJavaScript("return window[channel]?.perform(token, action)",
@@ -787,7 +790,7 @@ import WebKit
                         guard let self, catalogID == id, let web else { return }
                         if shell.capabilities.contains("workspaces") {
                             guard workspaces.account == account, workspaces.offersRefresh, let scope = workspaces.scope else { return }
-                            _ = await shell.dispatch("refreshDevices", in: "workspaces", data: ["account": account, "scope": scope], web: web)
+                            _ = await shell.dispatch(.refreshDevices(account: account, scope: scope), web: web)
                         } else {
                             _ = try? await web.callAsyncJavaScript("return await window.consoleWorkspacesV1?.refreshDevices(account)",
                                 arguments: ["account": account], in: nil, contentWorld: .page)
@@ -867,62 +870,55 @@ import WebKit
         case cloudChat(ConsoleCloudChat.ID)
         case workspace(ConsoleWorkspaces.Action)
         case sidebar(String, ConsoleCatalog.Action)
+
+        @MainActor func performLegacy(in web: WKWebView) async -> Bool {
+            let script: String
+            var arguments: [String: Any]
+            switch self {
+            case let .cloudChat(id):
+                script = "window.consoleCloudHistoryV1?.open(account, session)"
+                arguments = ["account": id.account, "session": id.session]
+            case let .workspace(action):
+                let id = action.project
+                arguments = ["project": ["account": id.account, "channel": id.channel, "root": id.root]]
+                switch action {
+                case .newConversation: script = "window.consoleWorkspacesV1?.newConversation(project)"
+                case let .openConversation(_, session):
+                    arguments["session"] = session
+                    script = "window.consoleWorkspacesV1?.openConversation(project, session)"
+                case .showMore: script = "window.consoleWorkspacesV1?.showMore(project)"
+                }
+            case let .sidebar(account, shortcut):
+                script = "window.consoleSidebarV1?.perform(account, shortcut)"
+                arguments = ["account": account, "shortcut": shortcut.id]
+            }
+            return (try? await web.callAsyncJavaScript("return \(script) ?? false",
+                arguments: arguments, in: nil, contentWorld: .page)) as? Bool == true
+        }
     }
 
     private func perform(_ action: DrawerAction) {
         guard !acting, let web, Console.isPage(web.url), let model else { return }
         let source = drawer
-        let command: String
-        let domain, operation: String
-        var arguments: [String: Any]
+        let input: MobileCommand?
         let closesDrawer: Bool
         switch action {
         case let .cloudChat(id):
             guard model.catalog.account == id.account, cloudChats.contains(where: { $0.id == id }) else { return }
-            domain = "cloudHistory"
-            operation = "open"
-            command = "window.consoleCloudHistoryV1?.open(account, session)"
-            arguments = ["account": id.account, "session": id.session]
+            input = shell.capabilities.contains("cloudHistory") ? .open(id) : nil
             closesDrawer = source != nil
         case let .workspace(action):
-            domain = "workspaces"
-            let project: ConsoleWorkspaces.Project.ID
-            arguments = [:]
-            switch action {
-            case let .newConversation(id):
-                project = id
-                operation = "newConversation"
-                command = "window.consoleWorkspacesV1?.newConversation(project)"
-                closesDrawer = source != nil
-            case let .openConversation(id, session):
-                project = id
-                operation = "openConversation"
-                arguments["session"] = session
-                command = "window.consoleWorkspacesV1?.openConversation(project, session)"
-                closesDrawer = source != nil
-            case let .showMore(id):
-                project = id
-                operation = "showMore"
-                command = "window.consoleWorkspacesV1?.showMore(project)"
-                closesDrawer = false
-            }
-            guard project.account == model.catalog.account else { return }
-            let scope = ["account": project.account, "channel": project.channel, "root": project.root]
-            if shell.capabilities.contains(domain) {
-                guard let owner = workspaces.scope, owner == model.catalog.scope else { return }
-                arguments.merge(scope) { current, _ in current }
-                arguments["scope"] = owner
-            }
-            else { arguments["project"] = scope }
+            guard action.project.account == model.catalog.account else { return }
+            if shell.capabilities.contains("workspaces") {
+                guard let scope = workspaces.scope, scope == model.catalog.scope else { return }
+                input = .workspace(action, scope: scope)
+            } else { input = nil }
+            if case .showMore = action { closesDrawer = false } else { closesDrawer = source != nil }
         case let .sidebar(account, shortcut):
-            domain = "sidebar"
-            operation = shortcut.id
-            command = "window.consoleSidebarV1?.perform(account, shortcut)"
-            arguments = ["account": account]
-            if shell.capabilities.contains(domain) {
+            if shell.capabilities.contains("sidebar") {
                 guard model.catalog.account == account, model.catalog.action(shortcut.id) != nil, let scope = model.catalog.scope else { return }
-                arguments["scope"] = scope
-            } else { arguments["shortcut"] = shortcut.id }
+                input = .sidebar(shortcut, account: account, scope: scope)
+            } else { input = nil }
             closesDrawer = source != nil && shortcut != .retry
         }
         acting = true
@@ -931,11 +927,10 @@ import WebKit
             defer { acting = false }
             guard self.model === model else { return }
             let handled: Bool
-            if shell.capabilities.contains(domain) {
-                handled = await shell.dispatch(operation, in: domain, data: arguments, web: web)
+            if let input {
+                handled = await shell.dispatch(input, web: web)
             } else {
-                handled = (try? await web.callAsyncJavaScript("return \(command) ?? false",
-                    arguments: arguments, in: nil, contentWorld: .page)) as? Bool == true
+                handled = await action.performLegacy(in: web)
             }
             if handled && closesDrawer {
                 _ = try? await web.callAsyncJavaScript("await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",

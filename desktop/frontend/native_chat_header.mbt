@@ -86,10 +86,10 @@ fn NativeChatHeader::subscription(
     let mut current = initial
     let mut token = Some(@repo_uuid.mint())
     fn perform(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard token == Some(received) else { return false }
       for action in current.actions {
         if action.id() == id {
@@ -119,7 +119,7 @@ fn NativeChatHeader::subscription(
       }
     }
     let stop = if @mobile_shell.owns(ChatHeader) {
-      @mobile_shell.bind_controls(ChatHeader, perform, on_visibility=visible => {
+      @mobile_shell.chat_header.bind(perform, on_visibility=visible => {
         token = if visible { Some(@repo_uuid.mint()) } else { None }
         if visible {
           send()
@@ -129,7 +129,9 @@ fn NativeChatHeader::subscription(
       })
     } else {
       send()
-      listen_chat_header((token, action) => perform(token, action, _ => ()))
+      listen_chat_header((token, action) => {
+        perform({ token, id: action, }, _ => ())
+      })
     }
     Some({
       unload: _ => {

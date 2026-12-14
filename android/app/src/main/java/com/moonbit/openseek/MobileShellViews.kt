@@ -3,8 +3,6 @@ package com.moonbit.openseek
 import org.json.JSONObject
 
 internal data class MobileAccount(val id: String, val scope: String) {
-    fun commandData() = JSONObject().put("account", id).put("scope", scope)
-
     companion object {
         fun decode(data: JSONObject?, idKey: String = "id"): MobileAccount? = runCatching {
             val obj = requireNotNull(data)
