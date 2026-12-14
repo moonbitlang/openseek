@@ -192,6 +192,7 @@ fn NativeSidebarEvent::send(
           "account": account,
           "scope": epoch.to_string(),
         })
+        |> ignore
     }
   } else {
     publish(ToJson::to_json(self))

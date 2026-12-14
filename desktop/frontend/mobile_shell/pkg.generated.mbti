@@ -17,7 +17,7 @@ pub let composer : Endpoint[ComposerCommand]
 
 pub fn conversation_exposed() -> Bool
 
-pub fn event(Domain, @json.Json) -> Unit
+pub fn event(Domain, @json.Json) -> Bool
 
 pub fn legacy_publisher(String, android~ : Bool) -> ((@json.Json) -> Unit)?
 

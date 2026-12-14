@@ -69,9 +69,15 @@ internal class MobileShellSession(
     private val verifyDocument: (String, (Boolean) -> Unit) -> Unit,
     private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
     private val update: (ConsoleBridgeEvent) -> Unit,
+    private val scheduleTimeout: (Runnable) -> Runnable,
 ) {
     private data class Candidate(val domains: Set<String>, val queued: MutableList<JSONObject> = mutableListOf())
-    private data class Request(val domain: String, val done: (Boolean) -> Unit)
+    private class Request(val domain: String, val cancelTimeout: Runnable, val done: (Boolean) -> Unit) {
+        fun finish(success: Boolean) {
+            cancelTimeout.run()
+            done(success)
+        }
+    }
     private val candidates = mutableMapOf<String, Candidate>()
     private val requests = mutableMapOf<String, Request>()
     private var committed = false
@@ -115,7 +121,7 @@ internal class MobileShellSession(
     private fun cancelRequests() {
         val retired = requests.values.toList()
         requests.clear()
-        retired.forEach { it.done(false) }
+        retired.forEach { it.finish(false) }
     }
 
     fun receive(raw: String) {
@@ -164,25 +170,29 @@ internal class MobileShellSession(
                 val id = message.opt("requestId") as? String ?: return
                 if (requests[id]?.domain != domain) return
                 when (message.opt("status")) {
-                    "completed" -> requests.remove(id)?.done(true)
-                    "failed", "rejected" -> requests.remove(id)?.done(false)
+                    "completed" -> requests.remove(id)?.finish(true)
+                    "failed", "rejected" -> requests.remove(id)?.finish(false)
                     "accepted" -> Unit
                 }
             }
         }
     }
 
-    fun command(input: MobileCommand, done: (Boolean) -> Unit = {}) {
+    fun command(input: MobileCommand, done: ((Boolean) -> Unit)? = null) {
         val domain = input.domain
         val current = document
         if (current == null || crashed || !owns(domain)) {
-            done(false)
+            done?.invoke(false)
             return
         }
         val id = UUID.randomUUID().toString()
-        requests[id] = Request(domain, done)
+        // Missing results leave the outcome unknown. Expire the waiter without replaying the command.
+        if (done != null) {
+            val cancel = scheduleTimeout(Runnable { requests.remove(id)?.finish(false) })
+            requests[id] = Request(domain, cancel, done)
+        }
         send(input.encode(current, id)) { admitted ->
-            if (!admitted) requests.remove(id)?.done(false)
+            if (!admitted) requests.remove(id)?.finish(false)
         }
     }
 

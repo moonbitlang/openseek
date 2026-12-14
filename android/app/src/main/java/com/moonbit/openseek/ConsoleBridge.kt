@@ -24,6 +24,10 @@ internal class ConsoleBridge(
             evaluateAction("window.consoleMobileShellV2?.dispatch($envelope)", result)
         },
         update = onEvent,
+        scheduleTimeout = { expire ->
+            webView.postDelayed(expire, RESULT_TIMEOUT_MS)
+            Runnable { webView.removeCallbacks(expire) }
+        },
     )
 
     fun install(): Boolean {
@@ -137,6 +141,7 @@ internal class ConsoleBridge(
     }
 
     private companion object {
+        const val RESULT_TIMEOUT_MS = 60_000L
         const val CHANNEL = "openseekAndroidNav"
         const val HISTORY_CHANNEL = "openseekAndroidCloudHistoryV1"
         const val BACK_SCRIPT =

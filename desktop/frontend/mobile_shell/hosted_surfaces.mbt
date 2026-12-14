@@ -118,6 +118,7 @@ fn start_hosted_surfaces() -> Unit {
         "event": "backdrop",
         "token": token.to_option().map_or(Json::null(), Json::string),
       })
+      |> ignore
     },
     conversation_exposed,
   )

@@ -196,6 +196,20 @@ let sidebarFixtureHTML = """
         shell.send(.open(chat), web: web) { outcomes.append($0) }
         shell.reset()
         XCTAssertEqual(outcomes, [false, false])
+
+        // The dispatcher accepts the command, but no result reaches WebKit.
+        let silent = ConsoleMobileShell(offering: shell.offered, resultTimeout: .zero)
+        let connected = expectation(description: "reconnected")
+        silent.receive(hello, in: web, didNegotiate: { connected.fulfill() }, deliver: { _, _, _ in })
+        await fulfillment(of: [connected], timeout: 5)
+        let expired = expectation(description: "lost result")
+        silent.send(.open(chat), web: web) { outcomes.append($0); expired.fulfill() }
+        await fulfillment(of: [expired], timeout: 5)
+        try await waitForPageCondition("commands.length === 3", in: web)
+        var late = try XCTUnwrap(messages["completed"])
+        late["requestId"] = try await web.evaluateJavaScript("commands[2].requestId")
+        silent.receive(late, in: web, didNegotiate: { XCTFail() }, deliver: { _, _, _ in })
+        XCTAssertEqual(outcomes, [false, false, false])
     }
 
     func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {

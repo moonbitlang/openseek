@@ -8,7 +8,7 @@ priv struct Binding {
 priv struct Session {
   id : String
   capabilities : Array[Domain]
-  send : (Json) -> Unit
+  post : (Json) -> Bool
   bindings : Map[Domain, Binding]
   snapshots : Map[Domain, Json]
   pending : Map[String, Command]
@@ -22,12 +22,12 @@ let session : Ref[Session?] = Ref(None)
 fn Session::new(
   id : String,
   capabilities : Array[Domain],
-  send : (Json) -> Unit,
+  post : (Json) -> Bool,
 ) -> Session {
   {
     id,
     capabilities,
-    send,
+    post,
     bindings: {},
     snapshots: {},
     pending: {},
@@ -41,24 +41,32 @@ pub fn owns(domain : Domain) -> Bool {
 }
 
 ///|
+/// Only snapshots and request-scoped results are safe to repeat. Retry once
+/// in order, before a newer presentation or its controls can overtake them.
+fn Session::deliver(self : Session, body : Json) -> Bool {
+  (self.post)(body) || (self.post)(body)
+}
+
+///|
 pub fn state(domain : Domain, data : Json) -> Unit {
   let data = presentation_data(domain, data)
   if session.val is Some(current) &&
     !current.retired &&
     current.capabilities.contains(domain) &&
-    current.snapshots.get(domain) != Some(data) {
+    current.snapshots.get(domain) != Some(data) &&
+    current.deliver(message(current.id, "state", domain, data)) {
     current.snapshots[domain] = data
-    (current.send)(message(current.id, "state", domain, data))
   }
 }
 
 ///|
-pub fn event(domain : Domain, data : Json) -> Unit {
-  if session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) {
-    (current.send)(message(current.id, "event", domain, data))
-  }
+/// Events can trigger external actions such as opening an authorization URL.
+/// The caller decides how to handle a failed post. Never replay the event.
+pub fn event(domain : Domain, data : Json) -> Bool {
+  session.val is Some(current) &&
+  !current.retired &&
+  current.capabilities.contains(domain) &&
+  (current.post)(message(current.id, "event", domain, data))
 }
 
 ///|
@@ -66,11 +74,14 @@ fn Session::finish(
   self : Session,
   command : Command,
   outcome : Outcome,
-) -> Unit {
-  if self.pending.contains(command.request_id) {
-    self.pending.remove(command.request_id)
-    (self.send)(command.result(Some(outcome)))
+) -> Bool {
+  guard self.pending.get(command.request_id) is Some(active) &&
+    physical_equal(active, command) else {
+    return false
   }
+  let delivered = self.deliver(command.result(Some(outcome)))
+  self.pending.remove(command.request_id)
+  delivered
 }
 
 ///|
@@ -84,7 +95,7 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
   guard !self.pending.contains(command.request_id) else { return false }
   guard self.bindings.get(command.domain) is Some(binding) &&
     allows(command.domain) else {
-    (self.send)(command.result(Some(Rejected)))
+    ignore(self.deliver(command.result(Some(Rejected))))
     return false
   }
   self.pending[command.request_id] = command
@@ -92,21 +103,24 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
   let mut early : Outcome? = None
   let ok = (binding.perform)(command, outcome => {
     if admitted {
-      self.finish(command, outcome)
+      // Dispatch has returned. The host bounds its wait if both posts fail.
+      ignore(self.finish(command, outcome))
     } else if early is None {
       early = Some(outcome)
     }
   })
-  if !ok {
-    self.finish(command, Rejected)
-  } else {
-    (self.send)(command.result(None))
-    admitted = true
-    if early is Some(outcome) {
-      self.finish(command, outcome)
-    }
+  guard ok else {
+    ignore(self.finish(command, Rejected))
+    return false
   }
-  ok
+  // Acceptance is advisory. The action is already running and its terminal
+  // result can settle the caller even if this notification is lost.
+  ignore((self.post)(command.result(None)))
+  admitted = true
+  match early {
+    Some(outcome) => self.finish(command, outcome)
+    None => true
+  }
 }
 
 ///|
@@ -147,7 +161,7 @@ pub fn retire() -> Unit {
     stop_hosted_surfaces()
     current.bindings.clear()
     for command in current.pending.values().to_array() {
-      current.finish(command, Rejected)
+      ignore(current.finish(command, Rejected))
     }
   }
 }

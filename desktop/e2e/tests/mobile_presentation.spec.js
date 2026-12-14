@@ -129,6 +129,36 @@ test('removing a covering Web dialog restores Settings and preserves the draft',
   expect(cloud.postCount).toBe(0);
 });
 
+test('a failed shell post can recover the result without sending the chat twice', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await openChat(page, new CloudHarness(page), ['composer']);
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, disabled: false});
+  const {token} = await snapshot(page, 'composer');
+  const draft = {token, revision: 1, text: 'Send once'};
+  expect(await perform(page, 'composer', 'edit', draft)).toBe(true);
+  await expect.poll(() => snapshot(page, 'composer')).toMatchObject(draft);
+
+  await page.evaluate(() => {
+    const host = window.webkit?.messageHandlers?.consoleMobileShellV2 ?? window.openseekAndroidMobileShellV2;
+    const post = host.postMessage;
+    let failedRequest;
+    host.postMessage = raw => {
+      const message = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (message.domain === 'composer' && message.status === 'completed') {
+        if (!failedRequest) {
+          failedRequest = message.requestId;
+          throw new Error('Simulated post failure');
+        }
+        window.recoveredResult = message.requestId === failedRequest;
+      }
+      post(raw);
+    };
+  });
+  expect(await perform(page, 'composer', 'send', {...draft, intent: 'send'})).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.recoveredResult)).toBe(true);
+  await expect(page.locator('#transcript')).toContainText('calculation complete.');
+  expect(cloud.postCount).toBe(1);
+});
+
 test('only the owning editor can invalidate a partial file selection', {tag: '@webkit-layout'}, async ({page}) => {
   await openChat(page, new CloudHarness(page), ['composer']);
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, attachments: expect.any(Object)});

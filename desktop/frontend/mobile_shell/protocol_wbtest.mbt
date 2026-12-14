@@ -68,13 +68,18 @@ test "every mobile domain has a shared state envelope" {
 fn with_shell(
   capabilities : Array[Domain],
   run : (Session, Array[Json]) -> Unit raise,
+  post~ : (Json) -> Bool = _ => true,
 ) -> Unit raise {
   let previous = session.val
   defer {
     session.val = previous
   }
   let messages : Array[Json] = []
-  let current = Session::new("doc-a", capabilities, msg => messages.push(msg))
+  let current = Session::new("doc-a", capabilities, msg => {
+    guard post(msg) else { return false }
+    messages.push(msg)
+    true
+  })
   session.val = Some(current)
   run(current, messages)
 }
@@ -172,16 +177,117 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
   with_shell([Sidebar], (_, messages) => {
     state(Sidebar, catalog)
     state(Sidebar, catalog)
-    event(Sidebar, opened)
-    event(Sidebar, opened)
+    assert_true(event(Sidebar, opened))
+    assert_true(event(Sidebar, opened))
     state(Appearance, Json::null())
-    event(Appearance, opened)
+    assert_false(event(Appearance, opened))
     assert_eq(messages, [
       fixtures["sidebar"],
       fixtures["openSidebar"],
       fixtures["openSidebar"],
     ])
   })
+}
+
+///|
+test "only delivered snapshots coalesce and one-shot events never retry" {
+  let mut online = true
+  let mut first = true
+  let mut events = 0
+  with_shell(
+    [Sidebar],
+    (_, messages) => {
+      state(Sidebar, { "scope": "first" })
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+      ])
+      online = false
+      assert_false(event(Sidebar, { "event": "open" }))
+      assert_eq(events, 1)
+      state(Sidebar, Json::null())
+      online = true
+      state(Sidebar, Json::null())
+      state(Sidebar, Json::null())
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+        message("doc-a", "state", Sidebar, Json::null()),
+      ])
+    },
+    post=body => {
+      if first {
+        first = false
+        return false
+      }
+      if body is { "type": "event", .. } {
+        events += 1
+      }
+      online
+    },
+  )
+}
+
+///|
+test "lost acceptance and first terminal post do not replay the action" {
+  let fixtures = shell_fixtures()
+  let mut attempts = 0
+  let mut actions = 0
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      ignore(
+        cloud_history.bind((_, done) => {
+          actions += 1
+          done(Completed)
+          true
+        }),
+      )
+      assert_true(current.dispatch(fixtures["open"].stringify()))
+      assert_eq(actions, 1)
+      assert_eq(messages, [fixtures["completed"]])
+    },
+    post=body => {
+      if body == fixtures["accepted"] {
+        return false
+      }
+      attempts += 1
+      attempts > 1
+    },
+  )
+}
+
+///|
+test "a broken return channel releases synchronous and asynchronous requests" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  let mut online = false
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      let stop = cloud_history.bind((_, done) => {
+        done(Completed)
+        true
+      })
+      assert_false(current.dispatch(open))
+      stop()
+      let completions : Array[(Outcome) -> Unit] = []
+      ignore(
+        cloud_history.bind((_, done) => {
+          completions.push(done)
+          true
+        }),
+      )
+      assert_true(current.dispatch(open))
+      completions[0](Completed)
+      assert_true(messages.is_empty())
+      // A late callback cannot settle a new request reusing the released ID.
+      online = true
+      assert_true(current.dispatch(open))
+      completions[0](Rejected)
+      completions[1](Completed)
+      assert_eq(messages, [fixtures["accepted"], fixtures["completed"]])
+    },
+    post=_ => online,
+  )
 }
 
 ///|
@@ -203,7 +309,7 @@ test "retirement rejects pending work once and silences late callbacks" {
     done(Completed)
     assert_false(current.dispatch(open))
     state(CloudHistory, Json::null())
-    event(CloudHistory, {})
+    assert_false(event(CloudHistory, {}))
     assert_eq(messages, [fixtures["accepted"], fixtures["rejected"]])
   })
 }
@@ -216,7 +322,7 @@ test "changing account replaces the controls even on the same conversation surfa
     session.val = previous
     foreground.val = previous_layer
   }
-  let current = Session::new("doc", [Presentation, ChatHeader], _ => ())
+  let current = Session::new("doc", [Presentation, ChatHeader], _ => true)
   session.val = Some(current)
   foreground.val = None
   let stop = chat_header.bind((_, _) => false, on_visibility=visible => {
