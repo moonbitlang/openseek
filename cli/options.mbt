@@ -148,7 +148,7 @@ pub fn agent_shared_options(
       long="retry-backoff-ms",
       env="OPENSEEK_RETRY_BACKOFF_MS",
       global~,
-      about="Initial retry delay in milliseconds (default 500). The delay doubles up to 5s.",
+      about="Initial retry delay in milliseconds (default 500). The delay doubles up to 60s.",
     ),
     OptionArg(
       "max-steps",
