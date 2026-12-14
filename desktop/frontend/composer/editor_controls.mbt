@@ -64,6 +64,7 @@ fn EditorControls::key_message(
   submit~ : Bool,
   at_edge~ : () -> Bool = () => true,
 ) -> Msg? {
+  guard !self.disabled else { return None }
   if self.menu_open {
     return match key {
       "ArrowDown" => Some(CompletionMove(1))

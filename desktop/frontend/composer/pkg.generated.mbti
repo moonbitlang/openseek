@@ -311,6 +311,7 @@ pub(all) struct Presentation {
   status : Array[StatusComponent]
   placeholder : String
   disabled : Bool
+  starting : Bool
   primary_action : PrimaryAction
   images_enabled : Bool
 }

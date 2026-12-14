@@ -32,6 +32,7 @@ fn Input::fixture(task : String) -> Input {
       status: [],
       placeholder: "Prompt",
       disabled: false,
+      starting: false,
       primary_action: Send(available=true),
     },
   }

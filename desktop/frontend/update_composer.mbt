@@ -797,24 +797,12 @@ fn update_host_composer_action(
     }
     @composer.GoalCancelled(..) =>
       apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
+    @composer.GoalEditStarted(..) | @composer.GoalCleared(..) if conv.is_archived_read_only() ||
+      conv.composer_disabled() => (@cmd.none, model)
     @composer.GoalEditStarted(..) =>
-      if conv.is_archived_read_only() ||
-        conv.run is Starting(..) ||
-        conv.pending_semantic_submission is Some(_) ||
-        conv.saving_queue_edit() {
-        (@cmd.none, model)
-      } else {
-        apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
-      }
+      apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
     @composer.GoalCleared(..) =>
-      if conv.is_archived_read_only() ||
-        conv.run is Starting(..) ||
-        conv.pending_semantic_submission is Some(_) ||
-        conv.saving_queue_edit() {
-        (@cmd.none, model)
-      } else {
-        apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
-      }
+      apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
     @composer.GoalSubmitted(draft~, prompt_present~, ..) => {
       if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
         return (@cmd.none, model)

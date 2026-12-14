@@ -387,6 +387,7 @@ fn Entry::view(
   }
   let view : View = {
     editor,
+    starting: input.presentation.starting,
     before_inner: context,
     mentions: [
       ..self.mention_chips(locale~, emit, disabled=locked),
