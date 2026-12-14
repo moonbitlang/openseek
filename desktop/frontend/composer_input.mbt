@@ -50,6 +50,13 @@ fn Model::connection_banner(self : Model) -> @composer.ContextComponent {
 }
 
 ///|
+fn Conversation::composer_disabled(self : Conversation) -> Bool {
+  self.run is Starting(..) ||
+  self.pending_semantic_submission is Some(_) ||
+  self.saving_queue_edit()
+}
+
+///|
 /// Project the root application state into the composer's fixed package
 /// boundary. This method is the only place where composer availability and
 /// surrounding root-owned presentation are derived from `Model`.
@@ -406,9 +413,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       } else {
         shell_text(self.locale, AskPlaceholder)
       },
-      // Freeze submissions while their snapshot or queue mutation is in
-      // flight, so a later edit cannot be cleared by an earlier response.
-      disabled: semantic_selection_pending || queue_save_pending,
+      disabled: conv.composer_disabled(),
+      starting: conv.run is Starting(..),
       primary_action,
     },
   }
@@ -470,6 +476,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
       status: [],
       placeholder: "",
       disabled: true,
+      starting: false,
       primary_action: @composer.Send(available=false),
     },
   }
