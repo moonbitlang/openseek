@@ -107,11 +107,11 @@ renders Settings navigation, Devices and MCP. General, Appearance and other
 hosted settings share the responsive Web forms with Desktop. These forms and
 Skills sit beneath a native top bar.
 
-Back closes native overlays first (Settings section, Skills bar, Remote
-Workspaces, Sidebar drawer), then dispatches the frontend's cancelable
-`openseek-back` event on the document so the frontend closes its topmost open
-layer (a menu, dialog or panel), and finally navigates WebView history or moves
-the task to the background.
+Back dismisses a native drawer or full-screen native panel first. In a hosted
+Settings or Skills page, `openseek-back` lets the Web menu close before the
+native toolbar navigates away. A menu keeps the page's toolbar and inset;
+a modal dialog takes over the screen. When no layer handles Back, the app
+navigates WebView history or moves the task to the background.
 
 ## Authentication and assets
 

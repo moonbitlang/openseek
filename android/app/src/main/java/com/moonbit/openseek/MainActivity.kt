@@ -816,16 +816,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleBack() {
-        when (val panel = activePanel) {
-            is ConsolePanel.Settings -> {
-                settingsAction(panel, if (panel.page.overview) panel.page.close else "back")
-                return
-            }
-            is ConsolePanel.Skills -> {
-                skillsAction(panel, panel.page.close.id)
-                return
-            }
-            null -> Unit
+        val panel = activePanel
+        if (panel is ConsolePanel.Settings && !panel.page.showsWebContent) {
+            settingsAction(panel, if (panel.page.overview) panel.page.close else "back")
+            return
         }
         if (workspacesOpen) {
             workspacesOpen = false
@@ -837,7 +831,12 @@ class MainActivity : ComponentActivity() {
         }
         if (ConsoleOrigin.contains(webView.url)) {
             bridge.dispatchWebBack { handled ->
-                if (!handled) navigateBack()
+                if (handled || panel != activePanel) return@dispatchWebBack
+                when (panel) {
+                    is ConsolePanel.Settings -> settingsAction(panel, "back")
+                    is ConsolePanel.Skills -> skillsAction(panel, panel.page.close.id)
+                    null -> navigateBack()
+                }
             }
         } else {
             navigateBack()

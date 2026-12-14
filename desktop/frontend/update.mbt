@@ -2577,7 +2577,15 @@ fn update_msg(
       )
     }
     CloseSettings =>
-      (@cmd.none, { ..model, settings_open: false, settings_overview: false, })
+      (
+        @cmd.none,
+        {
+          ..model,
+          settings_open: false,
+          settings_overview: false,
+          select_menu: None,
+        },
+      )
     OpenKeyboardShortcuts =>
       if model.can_open_keyboard_shortcuts() {
         (@cmd.none, { ..model, keyboard_shortcuts_open: true, })
