@@ -101,38 +101,92 @@ fn settings_section_component(
             )
           },
         )
-      let language = state
+      let language_select = state
         .map(m => m.display.language)
-        .view4(
-          locale,
-          state.map(m => m.select_menu),
-          state.map(m => {
-            if m.has_host() {
-              None
-            } else {
-              Some(m.cloud_followup_behavior)
-            }
-          }),
-          (language, locale, menu, followup) => {
-            settings_language_rows(dispatch, language, locale, menu, followup)
+        .map2(locale, (language, locale) => (language, locale))
+        .switch_by(
+          input => {
+            let (language, locale) = input
+            @select.setting(
+              id="language-select",
+              options=[
+                { value: "system", label: @settings.text(locale, System), },
+                { value: "en", label: "English", },
+                { value: "zh-Hans", label: "简体中文", },
+                { value: "zh-Hant", label: "繁體中文", },
+                { value: "ja", label: "日本語", },
+                { value: "es", label: "Español", },
+              ],
+              selected=language.wire(),
+              aria_label=@settings.text(locale, Language),
+              change=@cmd.Emit(value => {
+                dispatch(LanguageChanged(value, browser_languages()))
+              }),
+            )
+          },
+          by=input => {
+            let (language, locale) = input
+            "\{locale.tag()}:\{language.wire()}"
           },
         )
-      let notifications = state
+      let language = language_select.view3(
+        locale,
+        state.map(m => {
+          if m.has_host() {
+            None
+          } else {
+            Some(m.cloud_followup_behavior)
+          }
+        }),
+        (language_select, locale, followup) => {
+          settings_language_rows(dispatch, language_select, locale, followup)
+        },
+      )
+      let notifications_select = state
         .map(m => m.display.notification_corner)
-        .view4(
-          locale,
-          state.map(m => m.select_menu),
-          state.map(m => {
-            if !m.is_desktop && m.account is Some(_) {
-              Some(m.account_controls.web_push)
-            } else {
-              None
-            }
-          }),
-          (corner, locale, menu, push) => {
-            settings_notifications_rows(dispatch, corner, locale, menu, push)
+        .map2(locale, (corner, locale) => (corner, locale))
+        .switch_by(
+          input => {
+            let (corner, locale) = input
+            @select.setting(
+              id="notification-corner-select",
+              options=[
+                {
+                  value: "bottom-right",
+                  label: @settings.text(locale, BottomRight),
+                },
+                {
+                  value: "bottom-left",
+                  label: @settings.text(locale, BottomLeft),
+                },
+                { value: "top-right", label: @settings.text(locale, TopRight), },
+                { value: "top-left", label: @settings.text(locale, TopLeft), },
+              ],
+              selected=corner.wire(),
+              aria_label=@settings.text(locale, NotificationCorner),
+              change=dispatch.map(value => NotificationCornerChanged(value)),
+            )
+          },
+          by=input => {
+            let (corner, locale) = input
+            "\{locale.tag()}:\{corner.wire()}"
           },
         )
+      let notifications = notifications_select.view3(
+        locale,
+        state.map(m => {
+          if !m.is_desktop && m.account is Some(_) {
+            Some(m.account_controls.web_push)
+          } else {
+            None
+          }
+        }),
+        (notifications_select, locale, push) => {
+          settings_notifications_rows(
+            dispatch, notifications_select, locale, push,
+          )
+        },
+      )
       let updates = state
         .map(m => (m.is_desktop, m.app_version))
         .view4(
@@ -174,31 +228,67 @@ fn settings_section_component(
         @html.fragment([account, preferences, updates])
       })
     }
-    Appearance =>
+    Appearance => {
+      let font_size_select = state
+        .map(m => {
+          m.display.app_font_size.unwrap_or_else(AppFontSize::current).wire()
+        })
+        .map2(locale, (selected, locale) => (selected, locale))
+        .switch_by(
+          input => {
+            let (selected, locale) = input
+            @select.setting(
+              id="font-size-select",
+              options=[
+                for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
+                  { value: size.to_string(), label: "\{size}px", }
+                }
+              ],
+              selected~,
+              aria_label=@settings.text(locale, FontSize),
+              change=dispatch.map(value => FontSizeChanged(value)),
+            )
+          },
+          by=input => {
+            let (selected, locale) = input
+            "\{locale.tag()}:\{selected}"
+          },
+        )
       state
       .map(m => (m.display, !m.native_sidebar))
-      .view3(locale, state.map(m => m.select_menu), (display, locale, menu) => {
+      .view3(locale, font_size_select, (display, locale, font_size_select) => {
         settings_appearance_groups(
           dispatch,
           display.0,
           locale,
-          menu,
+          font_size_select,
           show_sidebar_layout=display.1,
         )
       })
+    }
     Engine => {
-      let preferences = locale.view5(
-        device.map(d => d.map(d => d.host_settings)),
+      let host = device.map(d => d.map(d => d.host_settings))
+      let prompt_rows = @prompt.component(
         state.map(m => m.default_prompt),
+        locale,
+        dispatch.map(msg => Prompt(msg)),
+        ready=host.map(h => h.bind(h => h.current) is Some(_)),
+        saving=host.map(h => h is Some(h) && !h.pending.is_empty()),
+      )
+      let preferences = locale.view4(
+        host,
+        prompt_rows,
         state.map(m => m.max_steps),
-        state.map(m => m.select_menu),
-        (locale, host, prompt, steps, menu) => {
-          engine_preferences_section(
-            dispatch, locale, host, prompt, steps, menu,
-          )
+        (locale, host, prompt_rows, steps) => {
+          engine_preferences_section(dispatch, locale, host, prompt_rows, steps)
         },
       )
-      let endpoint = api.map(api => {
+      let provider_select = api_provider_select(
+        api,
+        dispatch,
+        id="settings-api-provider-select",
+      )
+      let endpoint = api.view2(provider_select, (api, provider_select) => {
         @html.fragment([
           if !api.loaded {
             @html.div(
@@ -210,7 +300,7 @@ fn settings_section_component(
           },
           @ui.form_section(
             @settings.text(api.locale, ApiModels),
-            api_settings_rows(dispatch, api, id_prefix="settings-api"),
+            api_settings_rows(dispatch, api, provider_select),
           ),
         ])
       })

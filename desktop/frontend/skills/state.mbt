@@ -50,7 +50,6 @@ struct State {
   detail_visible : Bool
   section : BrowseSection
   filter : StatusFilter
-  filter_open : Bool
   installed_loading : Bool
 }
 
@@ -229,11 +228,6 @@ fn State::preview_for(self : State, library : Library) -> Preview {
 }
 
 ///|
-pub fn State::filter_menu_open(self : State) -> Bool {
-  self.filter_open
-}
-
-///|
 pub fn State::detail_open(self : State, library : Library) -> Bool {
   self.detail_target(library) is Some(_)
 }
@@ -270,7 +264,6 @@ pub fn State::empty() -> State {
     detail_visible: false,
     section: Discover,
     filter: AllSkills,
-    filter_open: false,
     installed_loading: false,
   }
 }
@@ -329,7 +322,6 @@ pub(all) enum Msg {
   )
   BackToList
   Browse(BrowseSection)
-  SetFilterOpen(Bool)
   FilterBy(StatusFilter)
   ClearFilters
   // Select a library in page state, then ask the root to read its contents.
@@ -357,7 +349,6 @@ pub fn State::opening(
     selection: Some({ library: input.library, installed: input.installed, }),
     toolbar_generation: self.toolbar_generation + 1,
     installed_loading: input.available() && input.installed.is_empty(),
-    filter_open: false,
   }
   guard input.available() else { return (@cmd.none, state) }
   let (cmd, catalog) = match state.catalog {
@@ -549,22 +540,14 @@ pub fn State::handle(
         None,
       )
     BackToList => (@cmd.none, self, None)
-    Browse(section) =>
-      (
-        scroll_results_to_start(),
-        { ..self, section, filter_open: false, },
-        None,
-      )
-    SetFilterOpen(open) => (@cmd.none, { ..self, filter_open: open, }, None)
-    FilterBy(filter) =>
-      (scroll_results_to_start(), { ..self, filter, filter_open: false, }, None)
+    Browse(section) => (scroll_results_to_start(), { ..self, section, }, None)
+    FilterBy(filter) => (scroll_results_to_start(), { ..self, filter, }, None)
     ClearFilters =>
       (
         scroll_results_to_start(),
         {
           ..self,
           query: "",
-          filter_open: false,
           filter: if self.section is Discover {
             self.filter
           } else {

@@ -5,7 +5,6 @@ priv struct ApiSettingsInput {
   focused : @interop.ChannelId
   is_desktop : Bool
   remote_connecting : Bool
-  select_menu : SelectMenu?
   provider : ApiProvider
   ready : Bool
   loaded : Bool
@@ -33,12 +32,11 @@ fn api_settings_value(
       (d.host_settings, d.bridge, d.connection_generation, d.openai_oauth)
     })
   })
-  host.map8(
+  host.map7(
     state.map(m => m.focused),
     state.map(m => (m.setup_api_key, m.openai_oauth_callback_input)),
     state.map(m => (m.api_connection_probe, m.api_balance)),
     state.map(m => m.custom_model),
-    state.map(m => m.select_menu),
     state.map(m => m.locale),
     state.map(m => (m.is_desktop, m.account_controls.connecting)),
     (
@@ -47,7 +45,6 @@ fn api_settings_value(
       key_and_callback,
       probe_and_balance,
       custom_model,
-      select_menu,
       locale,
       desktop_remote,
     ) => {
@@ -61,7 +58,6 @@ fn api_settings_value(
         locale,
         is_desktop,
         remote_connecting,
-        select_menu,
         provider: settings.map_or(Deepseek, s => s.endpoint.provider),
         ready: settings is Some(s) && s.endpoint.ready(),
         loaded: settings is Some(_),
@@ -88,6 +84,54 @@ fn api_settings_value(
         balance_queryable: host is Some((mirror, bridge, _, _)) &&
         api_balance_queryable_for(focused, bridge, mirror.current),
         balance,
+      }
+    },
+  )
+}
+
+///|
+fn api_provider_select(
+  api : @rabbita.Val[ApiSettingsInput],
+  dispatch : @cmd.Emit[Msg],
+  id~ : String,
+) -> @rabbita.Val[@html.Html] {
+  api
+  .map(api => {
+    if @interop.is_native_ssh(api.focused) {
+      None
+    } else {
+      Some((api.locale, api.provider, api.loaded))
+    }
+  })
+  .switch_by(
+    input => {
+      guard input is Some((locale, provider, loaded)) else {
+        return @rabbita.Val::constant(@html.nothing)
+      }
+      @select.setting(
+        id~,
+        options=[
+          {
+            value: "deepseek",
+            label: @settings.text(locale, DeepseekOfficial),
+          },
+          { value: "moonbit365", label: "MoonBit 365", },
+          { value: "openai_oauth", label: "OpenAI (ChatGPT)", },
+          { value: "glm", label: @settings.text(locale, GlmOfficial), },
+          { value: "openrouter", label: "OpenRouter", },
+          { value: "custom", label: @settings.text(locale, CustomUrl), },
+        ],
+        selected=provider.wire(),
+        aria_label=@settings.text(locale, ApiEndpoint),
+        change=dispatch.map(value => ProviderChanged(value)),
+        disabled=!loaded,
+      )
+    },
+    by=input => {
+      match input {
+        None => ""
+        Some((locale, provider, loaded)) =>
+          "\{locale.tag()}:\{provider.wire()}:\{loaded}"
       }
     },
   )

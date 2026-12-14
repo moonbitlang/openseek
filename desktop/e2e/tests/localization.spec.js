@@ -65,7 +65,7 @@ test('system language resolves at startup, handles storage failure, and manual s
   await page.getByRole('tab', { name: '外观', exact: true }).click();
   await expect(page.getByRole('group', { name: '主题', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: '引擎', exact: true }).click();
-  await expect(page.getByRole('button', { name: '模型服务商', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '模型服务商', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');

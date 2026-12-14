@@ -1,90 +1,101 @@
 ///|
-/// Render the preference editor. The host supplies its shared menu controls;
-/// selection, text editing, persistence, and prompt resolution stay here.
-pub fn Model::view(
-  self : Model,
-  locale : @i18n.Locale,
+fn Source::wire(self : Source) -> String {
+  match self {
+    Builtin => "builtin_moonbit_guide"
+    Custom => "custom"
+  }
+}
+
+///|
+/// Render the preference editor with a RUI-backed source selector. Selection,
+/// text editing, persistence, and prompt resolution stay in this package.
+pub fn component(
+  model : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
   dispatch : @cmd.Emit[Msg],
-  ready~ : Bool,
-  saving~ : Bool,
-  open~ : Bool,
-  toggle~ : @cmd.Cmd,
-  dismiss~ : @cmd.Cmd,
-) -> Array[@html.Html] {
-  [
-    @ui.form_row(
-      text(locale, AdditionalPrompt),
-      [
-        @select.Control(
+  ready~ : @rabbita.Val[Bool],
+  saving~ : @rabbita.Val[Bool],
+) -> @rabbita.Val[@html.Html] {
+  let disabled = ready.map2(saving, (ready, saving) => !ready || saving)
+  let choice_select = model
+    .map(m => m.source)
+    .map3(locale, disabled, (source, locale, disabled) => {
+      (source, locale, disabled)
+    })
+    .switch_by(
+      input => {
+        let (source, locale, disabled) = input
+        @select.setting(
           id="prompt-choice",
-          groups=[
+          options=[
             {
-              label: text(locale, AdditionalPrompt),
-              options: [
-                @select.ViewOption(
-                  value="builtin_moonbit_guide",
-                  label=text(locale, MoonBitGuide),
-                ),
-                @select.ViewOption(
-                  value="custom",
-                  label=text(locale, CustomPrompt),
-                ),
-              ],
+              value: "builtin_moonbit_guide",
+              label: text(locale, MoonBitGuide),
             },
+            { value: "custom", label: text(locale, CustomPrompt), },
           ],
-          selected=match self.source {
-            Builtin => "builtin_moonbit_guide"
-            Custom => "custom"
-          },
-          disabled=!ready || saving,
-          open~,
-          toggle~,
-          dismiss~,
-          change=@cmd.Emit(value => {
-            @cmd.batch([dispatch(Selected(value)), dismiss])
-          }),
-          title=text(locale, AdditionalPrompt),
+          selected=source.wire(),
+          disabled~,
           aria_label=text(locale, AdditionalPrompt),
-          presentation=Setting,
-        ).render(),
-      ],
-      desc=text(locale, AdditionalPromptDescription),
-    ),
-    ..if self.source is Custom {
+          change=dispatch.map(value => Selected(value)),
+        )
+      },
+      by=input => {
+        let (source, locale, disabled) = input
+        "\{locale.tag()}:\{source.wire()}:\{disabled}"
+      },
+    )
+  model.view5(locale, ready, saving, choice_select, (
+    model,
+    locale,
+    ready,
+    saving,
+    choice_select,
+  ) => {
+    @html.fragment(
       [
         @ui.form_row(
-          text(locale, CustomPrompt),
-          [
-            @rui.textarea(
-              class="prompt-input",
-              value=self.draft.unwrap_or(self.custom_text),
-              disabled=!ready || saving,
-              rows=6,
-              on_input=dispatch.map(text => Edited(text)),
-              attrs=@html.Attrs::build()
-                .aria_label(text(locale, CustomPrompt))
-                .data_set("focus-owner", ""),
-            ),
-            @html.div(class="prompt-save-bar", [
-              @html.span(
-                class="prompt-save-status",
-                attrs=@html.Attrs::build().role("status"),
-                if self.draft is Some(_) && !saving {
-                  text(locale, UnsavedChanges)
-                } else {
-                  ""
-                },
-              ),
-              @rui.button(
-                disabled=!ready || saving || self.draft is None,
-                on_click=dispatch(Save),
-                text(locale, if saving { Saving } else { SavePrompt }),
-              ),
-            ]),
-          ],
-          stack=true,
+          text(locale, AdditionalPrompt),
+          [choice_select],
+          desc=text(locale, AdditionalPromptDescription),
         ),
-      ]
-    },
-  ]
+        ..if model.source is Custom {
+          [
+            @ui.form_row(
+              text(locale, CustomPrompt),
+              [
+                @rui.textarea(
+                  class="prompt-input",
+                  value=model.draft.unwrap_or(model.custom_text),
+                  disabled=!ready || saving,
+                  rows=6,
+                  on_input=dispatch.map(text => Edited(text)),
+                  attrs=@html.Attrs::build()
+                    .aria_label(text(locale, CustomPrompt))
+                    .data_set("focus-owner", ""),
+                ),
+                @html.div(class="prompt-save-bar", [
+                  @html.span(
+                    class="prompt-save-status",
+                    attrs=@html.Attrs::build().role("status"),
+                    if model.draft is Some(_) && !saving {
+                      text(locale, UnsavedChanges)
+                    } else {
+                      ""
+                    },
+                  ),
+                  @rui.button(
+                    disabled=!ready || saving || model.draft is None,
+                    on_click=dispatch(Save),
+                    text(locale, if saving { Saving } else { SavePrompt }),
+                  ),
+                ]),
+              ],
+              stack=true,
+            ),
+          ]
+        },
+      ],
+    )
+  })
 }
