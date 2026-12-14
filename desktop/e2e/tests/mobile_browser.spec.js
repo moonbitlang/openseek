@@ -1,6 +1,6 @@
 import { test, expect } from './support/test.js';
 import {
-  drawerDomains, expectShellSnapshot, installMobileStyles, installShell, perform as command,
+  drawerDomains, expectShellSnapshot, installIOSStyles, installShell, perform as command,
   performSample, shellFixtures, snapshot as shellState,
 } from './support/mobile_shell.js';
 import { readFile } from 'node:fs/promises';
@@ -19,7 +19,7 @@ test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true
 
 async function installIPhoneConsole(page, { settingsNavigationV1 = true, cached = true } = {}) {
   const shell = new URL('../../../ios/MoonBit365/', import.meta.url);
-  await installMobileStyles(page, 'ios');
+  await installIOSStyles(page);
   const [composer, surfaces, navigation] = await Promise.all(
     ['ConsoleComposer.js', 'ConsoleSurfaces.js', 'ConsoleNavigation.js'].map(name => readFile(new URL(name, shell), 'utf8')),
   );
@@ -225,29 +225,6 @@ const settingsNavigation = page => page.evaluate(() => window.iphone.settingsNav
 const navigateSettings = (page, action, token) => page.evaluate(([id, token]) =>
   window.consoleSettingsNavigationV1?.perform(token ?? window.iphone.settingsNavigation?.token, id) ?? false, [action, token]);
 
-async function installAndroidConsole(page, { historyV1 = true } = {}) {
-  const cloud = new CloudHarness(page);
-  await cloud.install();
-  await installMobileStyles(page, 'android');
-  const bridge = await readFile(new URL('../../../android/app/src/main/res/raw/console_bridge.js', import.meta.url), 'utf8');
-  await page.addInitScript({ content: `
-    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonAndroid/${historyV1 ? '0.2.78' : '0.2.76'} SeekMoonNativeNav/1' });
-    window.openseekAndroidNav = { postMessage(raw) {
-      const message = JSON.parse(raw);
-      if (message.event === 'update') {
-        window.androidCatalog = message.data;
-        window.androidHeader = message.commands;
-      }
-      if (message.event === 'panel') window.androidPanel = message;
-    } };
-    if (${historyV1}) {
-      window.openseekAndroidCloudHistoryV1 = { postMessage(raw) { window.androidHistory = JSON.parse(raw); } };
-    }
-    ${bridge}
-  ` });
-  return cloud;
-}
-
 test('iPhone offers a way back to Cloud from an offline device', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page);
   await page.route('**/v2/devices', route => route.fulfill({json: {devices: [
@@ -261,37 +238,29 @@ test('iPhone offers a way back to Cloud from an offline device', { tag: '@webkit
   await expect(page).toHaveURL(authOrigin + '/cloud');
 });
 
-for (const [platform, install, readHistory] of [
-  ['iPhone', installIPhoneConsole, () => window.iphone.history],
-  ['Android', installAndroidConsole, () => window.androidHistory],
-]) {
-  test(`${platform} opens Cloud history by account and session over V1`, { tag: '@webkit-layout' }, async ({ page }) => {
-    const cloud = await install(page);
-    cloud.sessionIds.push(sessionC);
-    cloud.archived.add(sessionC);
-    cloud.titles.set(sessionB, cloud.titles.get(sessionA));
-    cloud.sessionSettings.set(sessionB, { updated_at: 2000 });
-    await page.goto(authOrigin + '/cloud/session/' + sessionA);
-    const rows = () => page.evaluate(readHistory);
-    const first = { id: { account: '123', session: sessionA }, title: 'Cloud fixture A', current: true };
-    const second = { id: { account: '123', session: sessionB }, title: first.title, current: false };
-    await expect.poll(rows).toEqual([second, first]);
-    const result = await page.evaluate(({id, archived}) => {
-      const { open } = window.consoleCloudHistoryV1;
-      return [open('another-account', id.session), open(id.account, archived), open(id.account, id.session)];
-    }, { id: second.id, archived: sessionC });
-    expect(result).toEqual([false, false, true]);
-    await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-    await expect.poll(rows).toEqual([{ ...second, current: true }, { ...first, current: false }]);
-  });
-}
+test('iPhone opens Cloud history by account and session over V1', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.sessionIds.push(sessionC);
+  cloud.archived.add(sessionC);
+  cloud.titles.set(sessionB, cloud.titles.get(sessionA));
+  cloud.sessionSettings.set(sessionB, { updated_at: 2000 });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const rows = () => page.evaluate(() => window.iphone.history);
+  const first = { id: { account: '123', session: sessionA }, title: 'Cloud fixture A', current: true };
+  const second = { id: { account: '123', session: sessionB }, title: first.title, current: false };
+  await expect.poll(rows).toEqual([second, first]);
+  const result = await page.evaluate(({id, archived}) => {
+    const { open } = window.consoleCloudHistoryV1;
+    return [open('another-account', id.session), open(id.account, archived), open(id.account, id.session)];
+  }, { id: second.id, archived: sessionC });
+  expect(result).toEqual([false, false, true]);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect.poll(rows).toEqual([{ ...second, current: true }, { ...first, current: false }]);
+});
 
-test('Android before native navigation previews a Cloud send while the session is being created', {tag: '@webkit-layout'}, async ({page}) => {
+test('the Web editor previews a Cloud send while the session is being created', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgent', {value: navigator.userAgent + ' SeekMoonAndroid/0.2.75'});
-  });
   const creation = Promise.withResolvers();
   cloud.pauseCreate = creation.promise;
   await page.goto(authOrigin + '/cloud');
@@ -306,25 +275,6 @@ test('Android before native navigation previews a Cloud send while the session i
   await expect.poll(() => cloud.completedPromptStreams).toBe(1);
   expect(cloud.postCount).toBe(1);
   await expect(message).toBeVisible();
-});
-
-test('Android 0.2.76 navigation opens Cloud history and sends from the Web editor', { tag: '@webkit-layout' }, async ({ page }) => {
-  const cloud = await installAndroidConsole(page, { historyV1: false });
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const chat = () => page.evaluate(() => window.androidCatalog?.chats.find(row => row.title === 'Cloud fixture B'));
-  await expect.poll(chat).toMatchObject({ current: false });
-  expect(await page.evaluate(() => typeof window.consoleCloudHistoryV1)).toBe('undefined');
-  expect(await page.evaluate(() => typeof window.consoleSidebarV1)).toBe('undefined');
-  const { id } = await chat();
-  expect(await page.evaluate(id => window.__openseekNavAction('chat', id), id)).toBe(true);
-  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-  await expect.poll(chat).toMatchObject({ current: true });
-  await page.locator('#task').fill('From the Android editor');
-  await page.locator('#send').click();
-  await expect.poll(() => cloud.postCount).toBe(1);
-  expect(cloud.histories.get(sessionB).messages.find(message => message.kind === 'user').data.content).toBe('From the Android editor');
-  await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');
-  await expect(page.locator('#stop')).toHaveCount(0);
 });
 
 function seedLongChat(cloud, session) {
@@ -380,8 +330,9 @@ test('iPhone jumps within the current transcript without clicking a web button',
   await expect.poll(snapshot).toBeNull();
 });
 
-test('Android without the transcript channel still jumps using the web control', {tag: '@webkit-layout'}, async ({page}) => {
-  const cloud = await installAndroidConsole(page);
+test('the browser jumps using the web control', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
   seedLongChat(cloud, sessionA);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   const transcript = page.locator('#transcript');
@@ -389,7 +340,6 @@ test('Android without the transcript channel still jumps using the web control',
   await transcript.evaluate(el => { el.scrollTop = 0; });
   await page.getByRole('button', {name: 'Jump to latest'}).click();
   await expect(transcript.getByText(`End of ${sessionA}`, {exact: true})).toBeInViewport();
-  expect(await page.evaluate(() => typeof window.consoleTranscriptV1)).toBe('undefined');
 });
 
 test('iPhone conversation menu rejects actions from a previous chat', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -435,15 +385,6 @@ test('iPhone conversation menu rejects actions from a previous chat', { tag: '@w
   await expect(dialog).toBeHidden();
   await expect.poll(() => chatHeader(page)).toMatchObject({token: expect.any(String)});
   expect(await performHeader(page, current.token, 'overview')).toBe(false);
-});
-
-test('Android keeps its existing conversation menu without opting into the new channel', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page);
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => page.evaluate(() => window.androidHeader)).toContain('Show panel');
-  expect(await page.evaluate(() => typeof window.consoleChatHeaderV1)).toBe('undefined');
-  expect(await page.evaluate(() => window.__openseekNavAction('header', 'Show panel'))).toBe(true);
-  await expect(page.getByRole('button', {name: 'Hide panel', exact: true})).toBeVisible();
 });
 
 test('iPhone navigation starts a Cloud draft and opens the Skills and Settings panels', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -605,33 +546,6 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   await expect.poll(snapshot).toMatchObject({devices: [{id: 'device-a'}]});
 });
 
-async function openAndroidSettings(page) {
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'settings'))).toBe(true);
-  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'settings'))).toBe(true);
-  const panel = () => page.evaluate(() => window.androidPanel?.data);
-  await expect.poll(panel).toMatchObject({sections: expect.any(Array)});
-  return panel;
-}
-
-async function openAndroidSettingsSection(page, section) {
-  const panel = await openAndroidSettings(page);
-  const tab = (await panel()).sections.find(tab => tab.sourceID === 'settings-tab-' + section);
-  expect(await page.evaluate(id => window.__openseekSettingsAction(id), tab.id)).toBe(true);
-  return panel;
-}
-
-test('Android opens the device form with its existing Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page);
-  const panel = await openAndroidSettingsSection(page, 'remote');
-  expect(await page.evaluate(() => typeof window.consoleSettingsNavigationV1)).toBe('undefined');
-  await expect.poll(panel).toMatchObject({rows: expect.arrayContaining([expect.objectContaining({title: 'Test Mac'})])});
-  const row = (await panel()).rows.find(row => row.title === 'Test Mac');
-  expect(await page.evaluate(() => typeof window.consoleSettingsDevicesV1)).toBe('undefined');
-  expect(await page.evaluate(id => window.__openseekSettingsAction(id), row.controls[0].id)).toBe(true);
-  await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toBeVisible();
-});
-
 async function installMCPFixture(page) {
   const server = {id: 'notes', name: 'Notes', skill: 'notes', source: 'notes', auth: 'oauth', connected: true, error: null};
   const other = {...server, id: 'second:notes', connected: false};
@@ -648,21 +562,6 @@ async function installMCPFixture(page) {
   });
   return requests;
 }
-
-test('Android can reconnect an MCP server through its current Settings channel', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page);
-  const requests = await installMCPFixture(page);
-  const panel = await openAndroidSettingsSection(page, 'connectors');
-  await expect.poll(panel).toMatchObject({hosted: false, rows: [
-    expect.objectContaining({title: 'Notes'}), expect.objectContaining({title: 'Notes'}),
-  ]});
-  expect(await page.evaluate(() => typeof window.consoleSettingsMCPV1)).toBe('undefined');
-  const button = (await panel()).rows[0].controls.find(control => control.label === 'Reconnect');
-  expect(await page.evaluate(id => window.__openseekSettingsAction(id), button.id)).toBe(true);
-  await expect.poll(() => requests.some(request => request.op === 'connect' && request.id === 'notes')).toBe(true);
-  await expect.poll(async () => (await panel()).rows.flatMap(row => row.statuses))
-    .toContainEqual({kind: 'code', text: 'NOTES-42'});
-});
 
 async function openShellSettings(page, section, domain) {
   await installShell(page, [...drawerDomains, 'presentation', 'settingsNavigation', domain]);
@@ -843,19 +742,6 @@ test('iPhone Skills toolbar yields to the checkout confirmation and resumes afte
   expect(await act(originalToken, 'close')).toBe(false);
   expect(await act((await toolbar()).token, 'close')).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Skills', exact: true})).toBeHidden();
-});
-
-test('Android with its existing Skills toolbar can browse the installed library', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page);
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => page.evaluate(() => window.androidCatalog?.tools.some(tool => tool.id === 'skills'))).toBe(true);
-  expect(await page.evaluate(() => window.__openseekNavAction('tool', 'skills'))).toBe(true);
-  const panel = () => page.evaluate(() => window.androidPanel);
-  await expect.poll(panel).toMatchObject({mode: 'list', data: {tabs: [{selected: true}, {selected: false}]}});
-  expect(await page.evaluate(() => window.__openseekSkillsAction(window.androidPanel.data.tabs[1].id))).toBe(true);
-  await expect(page.getByRole('tabpanel').getByRole('button', {name: 'typst'})).toBeVisible();
-  expect(await page.evaluate(() => window.__openseekSkillsAction(window.androidPanel.data.close.id))).toBe(true);
-  await expect(page.locator('#skills-dialog')).toBeHidden();
 });
 
 test('the native Skills toolbar can act only on the selected library', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -1173,20 +1059,6 @@ test('iPhone opens remote project history and starts a chat through the workspac
   });
   expect(await act('newConversation', first.id)).toBe(false);
   expect(await act('openConversation', first.id, 'session-1')).toBe(false);
-});
-
-test('legacy Android navigation opens projects and refreshes devices', { tag: '@webkit-layout' }, async ({ page }) => {
-  await installAndroidConsole(page);
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const projects = () => page.evaluate(() => window.androidCatalog?.remote?.projects);
-  await expect.poll(projects).toMatchObject([{channel: 'remote.device-a', canCreate: true}]);
-  expect(await page.evaluate(() => typeof window.consoleWorkspacesV1)).toBe('undefined');
-  const [project] = await projects();
-  expect(await page.evaluate(id => window.__openseekNavAction('newWork', id), project.id)).toBe(true);
-  await expect(page).toHaveURL(/\/device\/device-a\/chat/);
-  const roster = page.waitForRequest(request => new URL(request.url()).pathname === '/v2/devices');
-  expect(await page.evaluate(() => window.__openseekRefreshWorkspaces('refresh-from-drawer'))).toBe(true);
-  await roster;
 });
 
 test('iPhone workspaces distinguish a pending or failed project read from an empty result', { tag: '@webkit-layout' }, async ({ page }) => {

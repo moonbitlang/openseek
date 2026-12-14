@@ -2372,7 +2372,6 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
-  legacy_android_workspaces~ : Bool = false,
   native_sidebar_toggle~ : Bool = false,
   native_chat_header~ : Bool = false,
   native_page? : NativePageLifecycle,
@@ -2609,19 +2608,6 @@ fn view(
   } else {
     sidebar_attrs
   }
-  let sidebar_attrs = if legacy_android_workspaces {
-    // Android 0.2.76–0.2.78 read this roster even for devices with no projects.
-    let roster : Json = {
-      "devices": model.devices.map(device => {
-        device.workspace_device(model.locale, online=device.is_online())
-      }),
-      "loading": model.console.roster_sync.loading(),
-      "error": model.workspace_roster_error().map_or(Json::null(), Json::string),
-    }
-    sidebar_attrs.data_set("remote-roster", roster.stringify())
-  } else {
-    sidebar_attrs
-  }
   let web_sidebar = !@mobile_shell.owns(Sidebar) && hosted_access is None
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
@@ -2782,21 +2768,6 @@ fn view(
     model.focused == Local &&
     model.bridge_state() is BridgeLost(message) {
     children.push(bridge_lost_overlay(locale=model.locale, message))
-  }
-  if legacy_android_workspaces && model.console.auth is AuthSignedIn(..) {
-    // The native pull gesture invokes the same command as Settings. Its
-    // completion follows the roster generation even for an unchanged reply.
-    children.push(
-      @html.button(
-        hidden=true,
-        type_="button",
-        value=model.console.roster_request_generation.to_string(),
-        disabled=model.console.busy || model.console.roster_sync.loading(),
-        attrs=@html.Attrs::build().data_set("native-refresh-devices", ""),
-        on_click=dispatch(Console(RefreshClicked)),
-        @sidebar_messages.text(model.locale, Refresh),
-      ),
-    )
   }
   @html.div(
     class=app_shell_class(model.sidebar_open()),

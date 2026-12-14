@@ -11,7 +11,7 @@ class MobileShellSessionTest {
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
     private fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
 
-    private val openChat = MobileCommand.open(RecentChatId.Cloud("account-a", "22222222-2222-4222-8222-222222222222"))
+    private val openChat = MobileCommand.open(RecentChatId("account-a", "22222222-2222-4222-8222-222222222222"))
     private val timeouts = mutableSetOf<Runnable>()
 
     private fun scheduleTimeout(expire: Runnable): Runnable {
@@ -27,7 +27,7 @@ class MobileShellSessionTest {
         }
         val history = requireNotNull(AccountHistory.decode(data("history")))
         val chat = history.chats.single { !it.current }
-        check("open", MobileCommand.open(chat.id as RecentChatId.Cloud))
+        check("open", MobileCommand.open(chat.id))
         val catalog = requireNotNull(MobileShellViews.workspaces(data("workspaces")))
         val project = catalog.remote.projects.single()
         val visible = project.chats.first { it.canOpen }
@@ -76,7 +76,7 @@ class MobileShellSessionTest {
     @Test fun sharedDrawerAndPanelActionsKeepTheirOwnersAndAvailability() {
         val sidebar = requireNotNull(MobileShellViews.sidebar(data("sidebar")))
         assertEquals(MobileAccount.decode(data("account")), sidebar.owner)
-        assertTrue(sidebar.canCreate)
+        assertTrue(sidebar.tools.any { it.id == "newCloud" })
         assertTrue(sidebar.tools.map { it.id }.containsAll(listOf("settings", "skills")))
         val skills = requireNotNull(MobileShellPanels.skills(data("skills"))).page
         assertEquals("discover", skills.tabs.single { it.selected }.id)

@@ -560,10 +560,6 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
 }
 
 ///|
-extern "js" fn android_navigation_available() -> Bool =
-  #|() => typeof window.openseekAndroidNav?.postMessage === "function"
-
-///|
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
@@ -591,7 +587,6 @@ fn main {
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
   let ios = user_agent.contains(" SeekMoonIOS/")
-  let android_nav = android && android_navigation_available()
   fn mobile_publisher(
     domain : @mobile_shell.Domain,
     ios_channel : String,
@@ -599,7 +594,7 @@ fn main {
     if @mobile_shell.owns(domain) {
       Some(data => @mobile_shell.state(domain, data))
     } else if ios {
-      @mobile_shell.legacy_publisher(ios_channel, android=false)
+      @mobile_shell.legacy_publisher(ios_channel)
     } else {
       None
     }
@@ -607,15 +602,10 @@ fn main {
   let native_page = mobile_publisher(Page, "consolePageV1").map(
     NativePageLifecycle::new,
   )
-  let native_history = if @mobile_shell.owns(CloudHistory) || (!ios && !android) {
-    None
+  let native_history = if ios && !@mobile_shell.owns(CloudHistory) {
+    @mobile_shell.legacy_publisher("consoleCloudHistoryV1")
   } else {
-    let channel = if android {
-      "openseekAndroidCloudHistoryV1"
-    } else {
-      "consoleCloudHistoryV1"
-    }
-    @mobile_shell.legacy_publisher(channel, android~)
+    None
   }
   let sidebar_publisher = mobile_publisher(Sidebar, "consoleSidebarV1")
   let native_workspaces = mobile_publisher(Workspaces, "consoleWorkspacesV1")
@@ -637,7 +627,7 @@ fn main {
   let pending_settings_action : Ref[String?] = Ref(None)
   let native_composer = @mobile_shell.owns(Composer) ||
     (ios && native_composer_available())
-  let native_sidebar = @mobile_shell.owns(Sidebar) || ios || android_nav
+  let native_sidebar = @mobile_shell.owns(Sidebar) || ios
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -1101,9 +1091,7 @@ fn main {
           match slot {
             None => @rabbita.Val::constant(@html.nothing)
             Some(slot) => {
-              // Only the legacy Android navigation script inserts its own bubble.
-              let show_submissions = native_composer ||
-                (mobile && (!android_nav || @mobile_shell.owns(Transcript)))
+              let show_submissions = native_composer || mobile
               let input = state.map(model => {
                 model.transcript_input(show_submissions~)
               })
@@ -1400,7 +1388,6 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          legacy_android_workspaces=android_nav && native_workspaces is None,
           native_sidebar_toggle=sidebar_publisher is Some(_) &&
             model.native_sidebar_opener() is Some(_),
           native_chat_header=native_header is Some(_),

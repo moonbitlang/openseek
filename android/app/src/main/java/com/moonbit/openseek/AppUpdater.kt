@@ -159,7 +159,7 @@ internal class AppUpdater(private val activity: Activity) {
                 val apk = row.second.toUri().path?.let(::File) ?: return
                 thread(name = "app-update-verify") {
                     val digest = try {
-                        apk.inputStream().use { AppUpdate.copyWithSha256(it, null) }
+                        apk.inputStream().use(AppUpdate::sha256)
                     } catch (e: IOException) {
                         Log.w(TAG, "reading the downloaded update failed", e)
                         null

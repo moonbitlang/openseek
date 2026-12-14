@@ -39,10 +39,10 @@ export async function expectShellSnapshot(page, {domain, data}) {
   return state;
 }
 
-export async function installMobileStyles(page, platform) {
+export async function installIOSStyles(page) {
   const files = [
     '../../../styles/mobile_content.css',
-    platform === 'ios' ? '../../../../ios/MoonBit365/ConsoleMobile.css' : '../../../../android/app/src/main/res/raw/console_mobile.css',
+    '../../../../ios/MoonBit365/ConsoleMobile.css',
   ];
   const styles = await Promise.all(files.map(file => readFile(new URL(file, import.meta.url), 'utf8')));
   await page.addInitScript(css => {
@@ -56,7 +56,7 @@ export async function installMobileStyles(page, platform) {
 
 export async function installShell(page, capabilities) {
   const ios = page.context().browser()?.browserType().name() === 'webkit';
-  await installMobileStyles(page, ios ? 'ios' : 'android');
+  if (ios) await installIOSStyles(page);
   await page.addInitScript(({capabilities, ios}) => {
     window.seekMoonMobileShellHost = {version: 2, capabilities};
     window.snapshots = {};
