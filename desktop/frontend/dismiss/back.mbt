@@ -216,7 +216,17 @@ fn request_native_dialog_close() -> Bool {
 ///|
 /// Route host Back through the native cancel event before considering page layers.
 fn back() -> Bool {
-  close_auto_popover() || request_native_dialog_close() || dismiss_top()
+  if close_auto_popover() || request_native_dialog_close() {
+    return true
+  }
+  // With no menu above a hosted tool, Back belongs to its native toolbar,
+  // not to a drawer or file panel still mounted behind the tool.
+  if @dom.document().query_selector(".mobile-hosted-tool").to_option()
+    is Some(tool) &&
+    !has_visible_custom_menu(tool) {
+    return false
+  }
+  dismiss_top()
 }
 
 ///|

@@ -152,7 +152,8 @@ textarea {
   border-radius: var(--radius-control);
   font-size: var(--font-size-md);
 
-  &:disabled {
+  &:disabled,
+  &:where(.composer-input > textarea[readonly]) {
     cursor: default;
     opacity: 0.55;
   }

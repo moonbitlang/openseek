@@ -41,6 +41,11 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   if model.select_menu is Some(_) {
     layer_at(TopLayer, "back-select-menu", CloseSelectMenu)
   }
+  if model.skills_dialog_open &&
+    !model.skills_detail_dialog_open() &&
+    model.skills.filter_menu_open() {
+    layer_at(TopLayer, "back-skills-filter", Skills(SetFilterOpen(false)))
+  }
   if model.git_details_open {
     layer("back-git-details", CloseGitDetails)
   }

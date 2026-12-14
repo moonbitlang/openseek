@@ -30,51 +30,46 @@ test "the production command and result codecs use the shared host fixture" {
 }
 
 ///|
-test "every mobile domain has a shared state envelope" {
+test "the shared examples cover every negotiated state domain" {
   let fixtures = shell_fixtures()
-  let samples : Array[(String, Domain)] = [
-    ("appearance", Appearance),
-    ("composer", Composer),
-    ("hostedSurfaces", HostedSurfaces),
-    ("account", Account),
-    ("signedOut", Account),
-    ("history", CloudHistory),
-    ("emptyHistory", CloudHistory),
-    ("workspaces", Workspaces),
-    ("sidebar", Sidebar),
-    ("skills", Skills),
-    ("settingsNavigation", SettingsNavigation),
-    ("settingsDevices", SettingsDevices),
-    ("settingsMCP", SettingsMCP),
-    ("conversation", Presentation),
-    ("settingsOverview", Presentation),
-    ("chatHeader", ChatHeader),
-    ("jump", Transcript),
-    ("page", Page),
-    ("crashed", Page),
-  ]
-  for domain in domains {
-    assert_true(samples.any(pair => pair.1 == domain), msg=domain.name())
-  }
-  for (name, domain) in samples {
-    guard fixtures[name] is { "data": data, .. } else {
-      fail("missing snapshot " + name)
+  let covered : Set[String] = Set([])
+  for key, sample in fixtures {
+    guard sample is { "type": String("state"), .. } else { continue }
+    guard sample
+      is {
+        "domain": String(name),
+        "version": version,
+        "documentId": String("doc-a"),
+        "data": _,
+        ..
+      } &&
+      version == Json::number(2) else {
+      fail("invalid state example " + key)
     }
-    assert_eq(message("doc-a", "state", domain, data), fixtures[name])
+    covered.insert(name)
   }
+  for domain in domains {
+    assert_true(covered.contains(domain.name()), msg=domain.name())
+  }
+  assert_eq(covered.length(), domains.length())
 }
 
 ///|
 fn with_shell(
   capabilities : Array[Domain],
   run : (Session, Array[Json]) -> Unit raise,
+  post~ : (Json) -> Bool = _ => true,
 ) -> Unit raise {
   let previous = session.val
   defer {
     session.val = previous
   }
   let messages : Array[Json] = []
-  let current = Session::new("doc-a", capabilities, msg => messages.push(msg))
+  let current = Session::new("doc-a", capabilities, msg => {
+    guard post(msg) else { return false }
+    messages.push(msg)
+    true
+  })
   session.val = Some(current)
   run(current, messages)
 }
@@ -95,7 +90,7 @@ test "malformed and foreign commands never reach a bound action or produce a rep
   with_shell([CloudHistory], (current, replies) => {
     let mut invoked = false
     ignore(
-      bind(CloudHistory, (_, _) => {
+      cloud_history.bind((_, _) => {
         invoked = true
         false
       }),
@@ -118,7 +113,7 @@ test "an in-flight duplicate cannot settle the original request" {
   with_shell([CloudHistory], (current, replies) => {
     let mut complete : ((Outcome) -> Unit)? = None
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         complete = Some(done)
         true
       }),
@@ -138,7 +133,7 @@ test "only admitted commands report acceptance before synchronous completion" {
   let fixtures = shell_fixtures()
   let open = fixtures["open"].stringify()
   with_shell([CloudHistory], (current, replies) => {
-    let stop = bind(CloudHistory, (_, done) => {
+    let stop = cloud_history.bind((_, done) => {
       done(Failed("offline"))
       done(Completed)
       true
@@ -148,7 +143,7 @@ test "only admitted commands report acceptance before synchronous completion" {
     stop()
     replies.clear()
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         done(Completed)
         false
       }),
@@ -164,18 +159,15 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
   guard fixtures["sidebar"] is { "data": catalog, .. } else {
     fail("missing sidebar")
   }
-  let opened : Json = {
-    "event": "open",
-    "account": "account-a",
-    "scope": "scope-a",
-  }
+  let opened : Json = { "event": "open", "account": "account-a", "scope": "7" }
+  assert_true(event(Sidebar, opened) is Unavailable)
   with_shell([Sidebar], (_, messages) => {
     state(Sidebar, catalog)
     state(Sidebar, catalog)
-    event(Sidebar, opened)
-    event(Sidebar, opened)
+    assert_true(event(Sidebar, opened) is Posted)
+    assert_true(event(Sidebar, opened) is Posted)
     state(Appearance, Json::null())
-    event(Appearance, opened)
+    assert_true(event(Appearance, opened) is Unavailable)
     assert_eq(messages, [
       fixtures["sidebar"],
       fixtures["openSidebar"],
@@ -185,13 +177,135 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
 }
 
 ///|
+test "a failed sign-out notification retries once on the active account channel" {
+  let mut attempts = 0
+  with_shell(
+    [Account],
+    (_, messages) => {
+      notify_signed_out()
+      assert_eq(messages, [
+        message("doc-a", "event", Account, { "event": "signedOut" }),
+      ])
+      retire()
+      notify_signed_out()
+      assert_eq(attempts, 2)
+    },
+    post=_ => {
+      attempts += 1
+      attempts == 2
+    },
+  )
+}
+
+///|
+test "only delivered snapshots coalesce and one-shot events never retry" {
+  let mut online = true
+  let mut first = true
+  let mut events = 0
+  with_shell(
+    [Sidebar],
+    (_, messages) => {
+      state(Sidebar, { "scope": "first" })
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+      ])
+      online = false
+      assert_true(event(Sidebar, { "event": "open" }) is Failed)
+      assert_eq(events, 1)
+      state(Sidebar, Json::null())
+      online = true
+      state(Sidebar, Json::null())
+      state(Sidebar, Json::null())
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+        message("doc-a", "state", Sidebar, Json::null()),
+      ])
+    },
+    post=body => {
+      if first {
+        first = false
+        return false
+      }
+      if body is { "type": "event", .. } {
+        events += 1
+      }
+      online
+    },
+  )
+}
+
+///|
+test "lost acceptance and first terminal post do not replay the action" {
+  let fixtures = shell_fixtures()
+  let mut attempts = 0
+  let mut actions = 0
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      ignore(
+        cloud_history.bind((_, done) => {
+          actions += 1
+          done(Completed)
+          true
+        }),
+      )
+      assert_true(current.dispatch(fixtures["open"].stringify()))
+      assert_eq(actions, 1)
+      assert_eq(messages, [fixtures["completed"]])
+    },
+    post=body => {
+      if body == fixtures["accepted"] {
+        return false
+      }
+      attempts += 1
+      attempts > 1
+    },
+  )
+}
+
+///|
+test "a broken return channel releases synchronous and asynchronous requests" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  let mut online = false
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      let stop = cloud_history.bind((_, done) => {
+        done(Completed)
+        true
+      })
+      assert_false(current.dispatch(open))
+      stop()
+      let completions : Array[(Outcome) -> Unit] = []
+      ignore(
+        cloud_history.bind((_, done) => {
+          completions.push(done)
+          true
+        }),
+      )
+      assert_true(current.dispatch(open))
+      completions[0](Completed)
+      assert_true(messages.is_empty())
+      // A late callback cannot settle a new request reusing the released ID.
+      online = true
+      assert_true(current.dispatch(open))
+      completions[0](Rejected)
+      completions[1](Completed)
+      assert_eq(messages, [fixtures["accepted"], fixtures["completed"]])
+    },
+    post=_ => online,
+  )
+}
+
+///|
 test "retirement rejects pending work once and silences late callbacks" {
   let fixtures = shell_fixtures()
   let open = fixtures["open"].stringify()
   with_shell([CloudHistory], (current, messages) => {
     let mut finish : ((Outcome) -> Unit)? = None
     ignore(
-      bind(CloudHistory, (_, done) => {
+      cloud_history.bind((_, done) => {
         finish = Some(done)
         true
       }),
@@ -203,7 +317,7 @@ test "retirement rejects pending work once and silences late callbacks" {
     done(Completed)
     assert_false(current.dispatch(open))
     state(CloudHistory, Json::null())
-    event(CloudHistory, {})
+    assert_true(event(CloudHistory, {}) is Unavailable)
     assert_eq(messages, [fixtures["accepted"], fixtures["rejected"]])
   })
 }
@@ -216,10 +330,10 @@ test "changing account replaces the controls even on the same conversation surfa
     session.val = previous
     foreground.val = previous_layer
   }
-  let current = Session::new("doc", [Presentation, ChatHeader], _ => ())
+  let current = Session::new("doc", [Presentation, ChatHeader], _ => true)
   session.val = Some(current)
   foreground.val = None
-  let stop = bind_controls(ChatHeader, (_, _, _) => false, on_visibility=visible => {
+  let stop = chat_header.bind((_, _) => false, on_visibility=visible => {
     if visible {
       state(ChatHeader, { "token": "export" })
     }

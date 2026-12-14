@@ -63,7 +63,7 @@ internal fun RemoteWorkspacesScreen(
     refreshing: Boolean,
     darkTheme: Boolean = isSystemInDarkTheme(),
     onRefresh: () -> Unit,
-    onAction: (String, CatalogProject, String?) -> Unit,
+    onAction: (CatalogProject, WorkspaceAction) -> Unit,
     onShowSidebar: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -286,14 +286,14 @@ internal fun RemoteWorkspacesScreen(
                             expanded = expanded,
                             onToggle = {
                                 if (!hasChats) {
-                                    onAction("newConversation", project, null)
+                                    onAction(project, WorkspaceAction.NewConversation)
                                 } else {
                                     foldedProjects = if (expanded) foldedProjects + key else foldedProjects - key
                                 }
                             },
-                            onNewChat = { onAction("newConversation", project, null) },
-                            onOpenChat = { chatId -> onAction("openConversation", project, chatId) },
-                            onShowMore = { onAction("showMore", project, null) },
+                            onNewChat = { onAction(project, WorkspaceAction.NewConversation) },
+                            onOpenChat = { chatId -> onAction(project, WorkspaceAction.OpenConversation(chatId)) },
+                            onShowMore = { onAction(project, WorkspaceAction.ShowMore) },
                         )
                     }
                 }

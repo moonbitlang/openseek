@@ -37,18 +37,26 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
 }
 
 ///|
+/// A hosted tool's own popovers share its toolbar. A dialog, even inside
+/// that tool, covers the toolbar and must retire its native commands.
 extern "js" fn has_web_overlay() -> Bool =
-  #|() => document.querySelector('dialog[open], [popover]:popover-open') !== null
+  #|() => document.querySelector('dialog[open], [popover]:popover-open:not(.mobile-hosted-tool *)') !== null
 
 ///|
-/// Web-owned dialogs and popovers are the browser's top layer. Listen to their
-/// standard lifecycle, and to removal while covered (removal fires no close).
-pub extern "js" fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit =
-  #|changed => {
+pub fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit {
+  observe_overlay(has_web_overlay, changed)
+}
+
+///|
+extern "js" fn observe_overlay(
+  is_covered : () -> Bool,
+  changed : (Bool) -> Unit,
+) -> () -> Unit =
+  #|(isCovered, changed) => {
   #|  let covered = false;
   #|  const removed = new MutationObserver(sync);
   #|  function sync() {
-  #|    const next = !!document.querySelector('dialog[open], [popover]:popover-open');
+  #|    const next = isCovered();
   #|    if (covered === next) return;
   #|    covered = next;
   #|    if (next) removed.observe(document, {subtree:true, childList:true});
@@ -61,10 +69,6 @@ pub extern "js" fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit =
   #|  sync();
   #|  return () => { removed.disconnect(); attributes.disconnect(); document.removeEventListener('toggle', sync, true); };
   #|}
-
-///|
-extern "js" fn cover_composer(covered : Bool) -> Unit =
-  #|covered => globalThis.consoleComposerV1?.setCovered?.(covered)
 
 ///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
@@ -131,9 +135,6 @@ pub fn present(
       snapshot["page"] = Json::string(value)
     }
     state(Presentation, Json::object(snapshot))
-    if !owns(Composer) {
-      cover_composer(kind != "none")
-    }
   }
   guard session.val is Some(current) && !current.retired else { return }
   for surface, binding in current.bindings {
@@ -144,20 +145,4 @@ pub fn present(
       changed(exposed)
     }
   }
-}
-
-///|
-pub fn bind_controls(
-  domain : Domain,
-  perform : (String, String, (Outcome) -> Unit) -> Bool,
-  on_visibility? : (Bool) -> Unit,
-) -> () -> Unit {
-  bind(
-    domain,
-    (command, finish) => {
-      command.data is { "token": String(token), .. } &&
-      perform(token, command.action, finish)
-    },
-    on_visibility?,
-  )
 }

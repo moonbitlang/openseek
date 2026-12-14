@@ -175,8 +175,8 @@ async function run() {
     page.getByRole('button', {name: 'Try again', exact: true}).click(),
   ]);
   assert.ok(await page.evaluate(() =>
-    window.consoleMobileShellV2?.capabilities.includes('page') && !window.__openseekNavAction
-  ), 'the app negotiated Page and retired legacy navigation');
+    window.consoleMobileShellV2?.capabilities.includes('page')
+  ), 'the app negotiated Page');
   await tap('Continue with GitHub');
   await returnFromBrowser();
   assert.equal((await nativeControls('Continue with GitHub')).length, 1);

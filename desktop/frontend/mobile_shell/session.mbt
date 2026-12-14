@@ -8,7 +8,7 @@ priv struct Binding {
 priv struct Session {
   id : String
   capabilities : Array[Domain]
-  send : (Json) -> Unit
+  post : (Json) -> Bool
   bindings : Map[Domain, Binding]
   snapshots : Map[Domain, Json]
   pending : Map[String, Command]
@@ -22,12 +22,12 @@ let session : Ref[Session?] = Ref(None)
 fn Session::new(
   id : String,
   capabilities : Array[Domain],
-  send : (Json) -> Unit,
+  post : (Json) -> Bool,
 ) -> Session {
   {
     id,
     capabilities,
-    send,
+    post,
     bindings: {},
     snapshots: {},
     pending: {},
@@ -41,23 +41,57 @@ pub fn owns(domain : Domain) -> Bool {
 }
 
 ///|
+fn active_session(domain : Domain) -> Session? {
+  guard session.val is Some(current) &&
+    !current.retired &&
+    current.capabilities.contains(domain) else {
+    return None
+  }
+  Some(current)
+}
+
+///|
+/// Retry idempotent messages once, in order, before a newer presentation
+/// or its controls can overtake them.
+fn Session::deliver(self : Session, body : Json) -> Bool {
+  (self.post)(body) || (self.post)(body)
+}
+
+///|
 pub fn state(domain : Domain, data : Json) -> Unit {
   let data = presentation_data(domain, data)
-  if session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) &&
-    current.snapshots.get(domain) != Some(data) {
+  if active_session(domain) is Some(current) &&
+    current.snapshots.get(domain) != Some(data) &&
+    current.deliver(message(current.id, "state", domain, data)) {
     current.snapshots[domain] = data
-    (current.send)(message(current.id, "state", domain, data))
   }
 }
 
 ///|
-pub fn event(domain : Domain, data : Json) -> Unit {
-  if session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) {
-    (current.send)(message(current.id, "event", domain, data))
+/// iOS checks its current credential before clearing it, so a duplicate
+/// sign-out is safe even if the first post reached the host before failing.
+pub fn notify_signed_out() -> Unit {
+  guard active_session(Account) is Some(current) else { return }
+  let body = message(current.id, "event", Account, { "event": "signedOut" })
+  ignore(current.deliver(body))
+}
+
+///|
+pub(all) enum EventDelivery {
+  Posted
+  Unavailable
+  Failed
+}
+
+///|
+/// Returns Unavailable without posting if the domain has no active session.
+/// Never replay a one-shot event, which may already have opened an external URL.
+pub fn event(domain : Domain, data : Json) -> EventDelivery {
+  guard active_session(domain) is Some(current) else { return Unavailable }
+  if (current.post)(message(current.id, "event", domain, data)) {
+    Posted
+  } else {
+    Failed
   }
 }
 
@@ -66,11 +100,14 @@ fn Session::finish(
   self : Session,
   command : Command,
   outcome : Outcome,
-) -> Unit {
-  if self.pending.contains(command.request_id) {
-    self.pending.remove(command.request_id)
-    (self.send)(command.result(Some(outcome)))
+) -> Bool {
+  guard self.pending.get(command.request_id) is Some(active) &&
+    physical_equal(active, command) else {
+    return false
   }
+  let delivered = self.deliver(command.result(Some(outcome)))
+  self.pending.remove(command.request_id)
+  delivered
 }
 
 ///|
@@ -84,7 +121,7 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
   guard !self.pending.contains(command.request_id) else { return false }
   guard self.bindings.get(command.domain) is Some(binding) &&
     allows(command.domain) else {
-    (self.send)(command.result(Some(Rejected)))
+    ignore(self.deliver(command.result(Some(Rejected))))
     return false
   }
   self.pending[command.request_id] = command
@@ -92,35 +129,41 @@ fn Session::dispatch(self : Session, raw : String) -> Bool {
   let mut early : Outcome? = None
   let ok = (binding.perform)(command, outcome => {
     if admitted {
-      self.finish(command, outcome)
+      // Dispatch has returned. The host bounds its wait if both posts fail.
+      ignore(self.finish(command, outcome))
     } else if early is None {
       early = Some(outcome)
     }
   })
-  if !ok {
-    self.finish(command, Rejected)
-  } else {
-    (self.send)(command.result(None))
-    admitted = true
-    if early is Some(outcome) {
-      self.finish(command, outcome)
-    }
+  guard ok else {
+    ignore(self.finish(command, Rejected))
+    return false
   }
-  ok
+  // Acceptance is advisory. The action is already running and its terminal
+  // result can settle the caller even if this notification is lost.
+  ignore((self.post)(command.result(None)))
+  admitted = true
+  match early {
+    Some(outcome) => self.finish(command, outcome)
+    None => true
+  }
 }
 
 ///|
-pub fn bind(
-  domain : Domain,
-  perform : (Command, (Outcome) -> Unit) -> Bool,
+pub fn[A] Endpoint::bind(
+  self : Endpoint[A],
+  perform : (A, (Outcome) -> Unit) -> Bool,
   on_visibility? : (Bool) -> Unit,
 ) -> () -> Unit {
-  guard session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) else {
-    return () => ()
+  let domain = self.domain
+  guard active_session(domain) is Some(current) else { return () => () }
+  let binding : Binding = {
+    on_visibility,
+    perform: (command, done) => {
+      (self.decode)(command.action, command.data) is Some(action) &&
+      perform(action, done)
+    },
   }
-  let binding = { perform, on_visibility, }
   current.bindings[domain] = binding
   if on_visibility is Some(changed) {
     changed(foreground.val is Some(layer) && layer.visible(domain))
@@ -140,7 +183,7 @@ pub fn retire() -> Unit {
     stop_hosted_surfaces()
     current.bindings.clear()
     for command in current.pending.values().to_array() {
-      current.finish(command, Rejected)
+      ignore(current.finish(command, Rejected))
     }
   }
 }

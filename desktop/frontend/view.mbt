@@ -1721,20 +1721,16 @@ fn settings_segmented(
   options : Array[(Bool, @settings.Message, Msg)],
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @ui.segmented_control(
-    class="settings-segmented",
-    attrs=@html.Attrs::build()
-      .role("group")
-      .aria_label(@settings.text(locale, label)),
+  @ui.settings_segmented(
+    label=@settings.text(locale, label),
+    disabled~,
     options.map(option => {
       let (active, label, message) = option
-      @ui.segmented_option(
-        active~,
-        disabled~,
-        on_click=dispatch(message),
-        attrs=@html.Attrs::build().aria_pressed(active.to_string()),
-        @settings.text(locale, label),
-      )
+      {
+        label: @settings.text(locale, label),
+        active,
+        on_click: dispatch(message),
+      }
     }),
   )
 }
@@ -2376,9 +2372,6 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
-  legacy_android_workspaces~ : Bool = false,
-  native_sidebar_toggle~ : Bool = false,
-  native_chat_header~ : Bool = false,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
@@ -2407,8 +2400,9 @@ fn view(
   }
   let file_panel_visible = model.file_panel_visible()
   let terminal_panel_visible = model.terminal_panel_visible()
-  let hosted_header = @mobile_shell.owns(ChatHeader) &&
-    column is (Transcript(..) | CloudTranscript(..))
+  // Loading and recovery have no native menu. Keep their Web actions in the
+  // page body without bringing back the desktop conversation controls.
+  let hosted_header = @mobile_shell.owns(ChatHeader)
   let (content, page) = if hosted_access is Some(page) {
     ([], page)
   } else if notice is Some(notice) {
@@ -2587,7 +2581,7 @@ fn view(
       content_class += " terminal-maximized"
     }
   }
-  let (chat, page_layout) = native_page.map_or((false, None), lifecycle => {
+  let page_layout = native_page.bind(lifecycle => {
     lifecycle.present(
       page,
       chat_visible=!file_panel_visible &&
@@ -2608,24 +2602,6 @@ fn view(
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
   let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
-  let sidebar_attrs = if native_sidebar_toggle {
-    sidebar_attrs.id("native-sidebar-toggle")
-  } else {
-    sidebar_attrs
-  }
-  let sidebar_attrs = if legacy_android_workspaces {
-    // Android 0.2.76–0.2.78 read this roster even for devices with no projects.
-    let roster : Json = {
-      "devices": model.devices.map(device => {
-        device.workspace_device(model.locale, online=device.is_online())
-      }),
-      "loading": model.console.roster_sync.loading(),
-      "error": model.workspace_roster_error().map_or(Json::null(), Json::string),
-    }
-    sidebar_attrs.data_set("remote-roster", roster.stringify())
-  } else {
-    sidebar_attrs
-  }
   let web_sidebar = !@mobile_shell.owns(Sidebar) && hosted_access is None
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
@@ -2656,19 +2632,7 @@ fn view(
             @mobile_shell.owns(SettingsNavigation) &&
             model.settings_navigation_page() is Some(_)
           )
-        let attrs = @html.Attrs::build().inert(
-          hosted_tool || hosted_access is Some(_),
-        )
-        if native_chat_header {
-          let attrs = attrs.data_set("native-chat-header", "")
-          if chat && native_sidebar_toggle {
-            attrs.data_set("native-chat-layout", "")
-          } else {
-            attrs
-          }
-        } else {
-          attrs
-        }
+        @html.Attrs::build().inert(hosted_tool || hosted_access is Some(_))
       },
       [
         if hosted_access is Some(_) || (hosted_header && !file_panel_visible) {
@@ -2758,7 +2722,7 @@ fn view(
   // keeping it mounted lets the closing transition finish before it becomes
   // inert. Appended after the stable shell children so toggling never re-keys
   // them.
-  if model.narrow {
+  if web_sidebar && model.narrow {
     children.push(
       @html.div(
         class=if model.sidebar.drawer_open {
@@ -2786,21 +2750,6 @@ fn view(
     model.focused == Local &&
     model.bridge_state() is BridgeLost(message) {
     children.push(bridge_lost_overlay(locale=model.locale, message))
-  }
-  if legacy_android_workspaces && model.console.auth is AuthSignedIn(..) {
-    // The native pull gesture invokes the same command as Settings. Its
-    // completion follows the roster generation even for an unchanged reply.
-    children.push(
-      @html.button(
-        hidden=true,
-        type_="button",
-        value=model.console.roster_request_generation.to_string(),
-        disabled=model.console.busy || model.console.roster_sync.loading(),
-        attrs=@html.Attrs::build().data_set("native-refresh-devices", ""),
-        on_click=dispatch(Console(RefreshClicked)),
-        @sidebar_messages.text(model.locale, Refresh),
-      ),
-    )
   }
   @html.div(
     class=app_shell_class(model.sidebar_open()),

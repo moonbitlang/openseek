@@ -8,10 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -354,15 +352,11 @@ internal fun WelcomeScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FloatingMenuButton(
-    commands: List<String>,
     onClick: () -> Unit,
-    onCommand: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     val navDescription = stringResource(R.string.navigation)
 
     Box(modifier = modifier) {
@@ -376,32 +370,13 @@ internal fun FloatingMenuButton(
                 .size(44.dp)
                 .clip(CircleShape)
                 .semantics { contentDescription = navDescription }
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = { if (commands.isNotEmpty()) menuExpanded = true },
-                ),
+                .clickable(role = Role.Button, onClick = onClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(R.drawable.ic_menu_two_line),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            commands.forEach { title ->
-                DropdownMenuItem(
-                    text = { Text(title) },
-                    onClick = {
-                        menuExpanded = false
-                        onCommand(title)
-                    },
                 )
             }
         }
@@ -431,7 +406,7 @@ internal fun SidebarDrawerPanel(
     catalog: ConsoleCatalog,
     recentChats: List<RecentChat>,
     onOpenChat: (RecentChatId) -> Unit,
-    onAction: (String, String?) -> Unit,
+    onAction: (String) -> Unit,
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -562,22 +537,6 @@ internal fun SidebarDrawerPanel(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (query.isEmpty()) {
-                    if (catalog.owner == null) item(key = "action_new_cloud") {
-                        DrawerActionRow(
-                            title = stringResource(R.string.new_chat),
-                            iconRes = R.drawable.ic_edit_square,
-                            enabled = catalog.canCreate,
-                            onClick = { onAction("newCloud", null) },
-                        )
-                    }
-                    if (catalog.owner == null) item(key = "action_import") {
-                        DrawerActionRow(
-                            title = stringResource(R.string.import_conversation),
-                            iconRes = R.drawable.ic_download,
-                            enabled = catalog.canImport,
-                            onClick = { onAction("importCloud", null) },
-                        )
-                    }
                     item(key = "action_workspaces") {
                         DrawerActionRow(
                             title = stringResource(R.string.workspaces),
@@ -599,7 +558,7 @@ internal fun SidebarDrawerPanel(
                             title = tool.title,
                             iconRes = iconRes,
                             enabled = tool.enabled,
-                            onClick = { onAction("tool", tool.id) },
+                            onClick = { onAction(tool.id) },
                         )
                     }
                 }
@@ -632,7 +591,7 @@ internal fun SidebarDrawerPanel(
                             )
                             if (catalog.canRetry) {
                                 Spacer(Modifier.height(6.dp))
-                                OutlinedButton(onClick = { onAction("retry", null) }) {
+                                OutlinedButton(onClick = { onAction("retry") }) {
                                     Text(stringResource(R.string.retry))
                                 }
                             }
@@ -682,7 +641,7 @@ internal fun SidebarDrawerPanel(
                     }
                     if (settingsTool != null) {
                         IconButton(
-                            onClick = { onAction("tool", settingsTool.id) },
+                            onClick = { onAction(settingsTool.id) },
                             enabled = settingsTool.enabled,
                         ) {
                             Icon(

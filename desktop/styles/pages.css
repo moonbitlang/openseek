@@ -148,16 +148,20 @@ h2 {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.settings-tab-panels,
+.mobile-hosted-tool:has(>.settings-content) {
   container: settings-content / inline-size;
 }
 
-.settings-tab-panel {
+.settings-tab-panel,
+.mobile-hosted-tool>.settings-content {
   padding: 1.25rem 1.75rem 1.75rem;
 }
 
-.settings-tab-panel>.form-layout {
-  width: 100%;
-  max-width: none;
+.settings-content {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .settings-profile {
@@ -224,101 +228,73 @@ h2 {
   gap: var(--space-3);
 }
 
-.settings-tab-panel .form-row:has(.settings-update-actions) .form-row-description {
+.settings-content .form-row:has(.settings-update-actions) .form-row-description {
   white-space: nowrap;
 }
 
-.settings-segmented {
-  --segmented-item-radius: calc(var(--radius-control) - 2px);
-  width: fit-content;
-}
-
-.settings-segmented .segmented-option {
-  flex: 0 0 auto;
-  min-width: 4.25rem;
-  min-height: 1.9rem;
-  padding: 0 var(--space-4);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-  white-space: nowrap;
-}
-
-.settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--color-bg-elevated);
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-control);
-  box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35)),
-    0 0 0 1px color-mix(in srgb, var(--color-border) 55%, transparent);
-}
-
-.settings-tab-panel .form-row:not(.stack) .setting-select-button {
-  --setting-select-font-size: var(--font-size-sm);
-  width: 15.5rem;
-}
-
-.settings-tab-panel .form-row:not(.stack) input.setting-input {
-  --app-input-width: 13.5rem;
+.settings-content .form-row :is(input.setting-input, textarea.prompt-input) {
   --rui-control-font-size: var(--font-size-sm);
 }
 
-.settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
-  --app-input-width: 8rem;
-  text-align: end;
-}
+@media (width > 760px) {
+  @container settings-content (width > 38rem) {
+    .form-row:not(.stack) .setting-select-button {
+      --setting-select-font-size: var(--font-size-sm);
+      width: 15.5rem;
+    }
 
-.settings-tab-panel .form-row.stack input.setting-input,
-.settings-tab-panel .form-row.stack textarea.prompt-input {
-  --rui-control-font-size: var(--font-size-sm);
+    .form-row:not(.stack) input.setting-input {
+      --app-input-width: 13.5rem;
+    }
+
+    .form-row:not(.stack) input.setting-input[type="number"] {
+      --app-input-width: 8rem;
+      text-align: end;
+    }
+  }
 }
 
 @container settings-content (max-width: 38rem) {
-  .settings-tab-panel {
+  .form-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .archived-chat-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-tab-panel,
+  .mobile-hosted-tool>.settings-content {
     padding: var(--space-5);
   }
 
-  .settings-tab-panel .form-row {
+  .form-row {
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-3);
   }
 
-  .settings-tab-panel .form-row-controls {
+  .form-row-controls {
     width: 100%;
+    min-width: 0;
     flex-wrap: wrap;
     justify-content: flex-start;
-  }
-
-  .settings-tab-panel .form-row:not(.stack) .setting-select-button,
-  .settings-tab-panel .form-row:not(.stack) input.setting-input,
-  .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
-    --app-input-width: 100%;
-    width: 100%;
-    text-align: start;
   }
 
   .settings-profile-actions {
     width: 100%;
   }
 
-  .settings-tab-panel .form-section-header {
+  .form-section-header {
     flex-wrap: wrap;
   }
 
-  .settings-tab-panel .form-section-header h2 {
+  .form-section-header h2 {
     white-space: normal;
   }
 }
 
 @media (max-width: 760px) {
-
-  .settings-tab-panel .form-row:not(.stack) .setting-select-button,
-  .settings-tab-panel .form-row:not(.stack) input.setting-input,
-  .settings-tab-panel .form-row:not(.stack) input.setting-input[type="number"] {
-    --app-input-width: 100%;
-    width: 100%;
-    text-align: start;
-  }
-
   .settings-tabs {
     --settings-columns: minmax(0, 1fr);
     --settings-rows: auto minmax(0, 1fr);
@@ -533,6 +509,7 @@ button.archived-chat-open:hover .archived-chat-title {
   height: 100%;
   min-height: 0;
   padding: var(--space-5) var(--space-7) 0;
+  grid-template-rows: auto auto minmax(0, 1fr);
   container: skills / inline-size;
 }
 
@@ -596,6 +573,20 @@ button.archived-chat-open:hover .archived-chat-title {
 @container skills (max-width: 42rem) {
   .skills-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 480px) {
+  .skills-page {
+    overflow: auto;
+    grid-template-rows: auto auto auto;
+    align-content: start;
+  }
+
+  .skills-results-region,
+  .skills-results {
+    display: block;
+    overflow: visible;
   }
 }
 
@@ -767,17 +758,6 @@ button.archived-chat-open:hover .archived-chat-title {
 .skill-update-badge>.icon {
   width: 12px;
   height: 12px;
-}
-
-@media (pointer: coarse) {
-  .skill-installed-actions {
-    grid-template-columns: 44px 44px;
-  }
-
-  .skill-menu-trigger {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 .skill-preview {
@@ -1015,6 +995,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skill-detail-page {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

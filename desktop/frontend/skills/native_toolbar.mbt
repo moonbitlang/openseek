@@ -71,13 +71,6 @@ extern "js" fn new_toolbar_token() -> String =
   #|() => crypto.randomUUID()
 
 ///|
-extern "js" fn listen_toolbar(perform : (String, String) -> Bool) -> () -> Unit =
-  #|perform => {
-  #|  window.consoleSkillsV1 = {perform};
-  #|  return () => { delete window.consoleSkillsV1; };
-  #|}
-
-///|
 priv suberror NativeSkillsToolbar {
   NativeSkillsToolbar(ToolbarPage)
 }
@@ -139,12 +132,12 @@ pub fn ToolbarPage::subscription(
   ) => {
     guard payload is NativeSkillsToolbar(initial) else { return None }
     let mut current = initial
-    let mut token = Some(new_toolbar_token())
+    let mut token : String? = None
     fn invoke(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
@@ -157,19 +150,14 @@ pub fn ToolbarPage::subscription(
         publish(ToJson::to_json(snapshot))
       }
     }
-    let stop = if @mobile_shell.owns(Skills) {
-      @mobile_shell.bind_controls(Skills, invoke, on_visibility=visible => {
-        token = if visible { Some(new_toolbar_token()) } else { None }
-        if visible {
-          send()
-        } else {
-          publish(Json::null())
-        }
-      })
-    } else {
-      send()
-      listen_toolbar((token, action) => invoke(token, action, _ => ()))
-    }
+    let stop = @mobile_shell.skills.bind(invoke, on_visibility=visible => {
+      token = if visible { Some(new_toolbar_token()) } else { None }
+      if visible {
+        send()
+      } else {
+        publish(Json::null())
+      }
+    })
     Some({
       unload: _ => {
         token = None

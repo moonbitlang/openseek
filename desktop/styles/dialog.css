@@ -321,12 +321,6 @@ dialog.keyboard-shortcuts-dialog {
   background: var(--color-bg-canvas);
 }
 
-.mobile-hosted-tool > .form-layout {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  padding: var(--space-5);
-}
-
 .mobile-hosted-tool > .skill-detail-page {
   padding: 10px 16px 20px;
 }

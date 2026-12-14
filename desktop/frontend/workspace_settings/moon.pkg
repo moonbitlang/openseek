@@ -5,13 +5,10 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dialog",
   "moonbit-community/rabbita/html",
-  "moonbit-community/rabbita/sub",
   "moonbitlang/editor/base/common",
-  "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/resource",
-  "openseek_desktop/frontend/ui/select",
   "openseek_desktop/frontend/ui",
 }
 

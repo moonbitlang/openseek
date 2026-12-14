@@ -143,6 +143,7 @@ let default_wasm_policy : @wasm_policy.Policy = Policy(
     ("git", ["rm"]),
     ("git", ["mv"]),
     ("git", ["init"]),
+    ("git", ["clone"]),
     ("git", ["fetch"]),
     ("git", ["pull"]),
     ("git", ["push"]),
@@ -176,7 +177,7 @@ let default_wasm_policy : @wasm_policy.Policy = Policy(
     // Deliberately absent, matching the forms the shell tool pre-blocked:
     // `am`/`apply` (import arbitrary bytes), `clean` (permanently removes
     // untracked files), `bisect` (`run` executes a command),
-    // `clone`, and the plumbing (`fast-import`, `read-tree`, `update-index`,
+    // and the plumbing (`fast-import`, `read-tree`, `update-index`,
     // `filter-branch`). In each of those the dangerous form is selected by a
     // FLAG, which follows the subcommand and so cannot be excluded by a prefix —
     // leaving the whole subcommand out is the only setting available.

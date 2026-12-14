@@ -10,31 +10,13 @@ import XCTest
 // Page-side fixtures drive the same messages as the packaged renderer.
 private let pageFixtureHTML = """
     <script>
+    const documentId = crypto.randomUUID();
+    window.consoleMobileShellV2 = {documentId};
+    const post = message => webkit.messageHandlers.consoleMobileShellV2.postMessage({version: 2, documentId, ...message});
+    post({type: 'hello', href: location.href, capabilities: ['page']});
     function reportPage(state, fields = {}) {
-        window.webkit.messageHandlers.consolePageV1.postMessage({href: location.href, state, ...fields});
+        post({type: 'state', domain: 'page', data: {href: location.href, state, ...fields}});
     }
-    </script>
-    """
-
-let sidebarFixtureHTML = """
-    \(pageFixtureHTML)
-    <script>
-    window.consoleSidebarV1 = {perform(account, action) {
-        if (account !== 'fixture') return false;
-        const dialog = document.getElementById(action + '-dialog');
-        if (!dialog) return false;
-        dialog.showModal();
-        return true;
-    }};
-    addEventListener('load', () => {
-        reportPage('chat');
-        const tools = ['settings', 'skills'].filter(id => document.getElementById(id + '-dialog'))
-            .map(id => ({id, title: id}));
-        webkit.messageHandlers.consoleSidebarV1.postMessage({event: 'state', data: {
-            account: 'fixture', identity: {login: 'Fixture', avatar: null}, tools,
-            canCreate: true, canImport: true, canRetry: false, notice: null
-        }});
-    });
     </script>
     """
 
@@ -88,6 +70,84 @@ let sidebarFixtureHTML = """
         return try Data(contentsOf: url)
     }
 
+    func testTypedCommandsMatchSharedWireExamples() throws {
+        let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
+        func check(_ key: String, _ command: MobileCommand) throws {
+            let sample = try XCTUnwrap(samples[key])
+            let (domain, action, data) = command.wire
+            XCTAssertEqual(domain, sample["domain"] as? String, key)
+            XCTAssertEqual(action, sample["action"] as? String, key)
+            XCTAssertEqual(data as NSDictionary, sample["data"] as? NSDictionary, key)
+        }
+        func state<T: Decodable>(_ key: String, _ type: T.Type) throws -> T {
+            let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(samples[key]?["data"]))
+            return try JSONDecoder().decode(type, from: data)
+        }
+        let workspaces = try state("workspaces", ConsoleWorkspaces.self)
+        let scope = try XCTUnwrap(workspaces.scope)
+        let project = try XCTUnwrap(workspaces.projects.first)
+        let chat = try XCTUnwrap(project.chats.first(where: \.offersOpen))
+        try check("openWorkspace", .workspace(.openConversation(project.id, session: chat.session), scope: scope))
+        try check("newWorkspace", .workspace(.newConversation(project.id), scope: scope))
+        try check("moreWorkspace", .workspace(.showMore(project.id), scope: scope))
+        try check("refreshWorkspace", .refreshDevices(account: XCTUnwrap(workspaces.account), scope: scope))
+        let sidebar = try state("sidebar", ConsoleCatalog.self)
+        let settings = try XCTUnwrap(sidebar.action("settings"))
+        try check("openSettings", .sidebar(.init(id: settings.id), account: sidebar.account, scope: sidebar.scope))
+        let skills = try state("skills", ConsoleSkillsBar.Page.self)
+        let tab = try XCTUnwrap(skills.list?.tabs.first { !$0.selected })
+        try check("selectTab", .control(.skills, token: skills.token, id: tab.id))
+        let nav = try state("settingsNavigation", ConsoleSettingsNavigation.self)
+        let remote = try XCTUnwrap(nav.sections.first { $0.id == "remote" })
+        try check("openDevices", .control(.settingsNavigation, token: nav.token, id: remote.id))
+        let devices = try state("settingsDevices", ConsoleSettingsDevices.self)
+        let remove = try XCTUnwrap(devices.devices.first?.remove)
+        try check("removeDevice", .control(.settingsDevices, token: devices.token, id: remove.id))
+        let mcp = try state("settingsMCP", ConsoleSettingsMCP.self)
+        let link = try XCTUnwrap(mcp.form.rows.first?.controls.first { $0.kind == .link })
+        try check("authorize", .control(.settingsMCP, token: mcp.token, id: link.id))
+        try check("export", .control(.chatHeader, token: "menu", id: "export"))
+        try check("jumpToLatest", .jumpToLatest(token: "transcript"))
+        let glass = try state("hostedSurfaces", ConsoleHostedGlass.Placement.self)
+        let transfer = try XCTUnwrap(glass.transfer)
+        try check("prepared", .prepared(token: transfer.token, available: true))
+        try check("keyboard", .keyboard(token: transfer.token, moving: false, visible: true))
+        let editor = try state("composer", ConsoleComposer.State.self)
+        let draft = ComposerInput.Draft(text: editor.text, revision: editor.revision)
+        let file = ComposerAttachment(name: "note.txt", type: "text/plain", base64: "SGk=")
+        try check("edit", .composer(.edit(draft), token: editor.token))
+        try check("key", .composer(.key(.enter, draft), token: editor.token))
+        let send = try XCTUnwrap(editor.actions.first { $0.enabled && $0.id == "send" })
+        try check("send", .composer(.activate(send, draft), token: editor.token))
+        for (id, intent) in [("goal", "setGoal"), ("stop", "stop")] {
+            let action = ConsoleComposer.Action(id: id, intent: intent, label: id, enabled: true)
+            try check(id, .composer(.activate(action, draft), token: editor.token))
+        }
+        try check("paste", .composer(.paste(file), token: editor.token))
+        try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: editor.token))
+        try check("discardFiles", .composer(.discardFiles(batch: "b"), token: editor.token))
+    }
+
+    func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
+        let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
+        let hello = try XCTUnwrap(messages["hello"])
+        let document = try XCTUnwrap(hello["documentId"] as? String)
+        let web = WKWebView()
+        web.loadHTMLString("<script>window.consoleMobileShellV2 = {documentId: '\(document)'}</script>", baseURL: Console.home)
+        try await waitForPageCondition("window.consoleMobileShellV2", in: web)
+
+        for (name, invalid) in try XCTUnwrap(messages["invalidHelloCapabilities"]) {
+            let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory", "sidebar"])
+            let ready = expectation(description: name)
+            var malformed = hello
+            malformed["capabilities"] = invalid
+            shell.receive(malformed, in: web, didNegotiate: { XCTFail(name); ready.fulfill() }, deliver: { _, _, _ in })
+            shell.receive(hello, in: web, didNegotiate: { ready.fulfill() }, deliver: { _, _, _ in })
+            await fulfillment(of: [ready], timeout: 5)
+            XCTAssertEqual(shell.capabilities, ["page", "account", "cloudHistory"], name)
+        }
+    }
+
     func testOnlyTheMatchingTerminalResultSettlesAShellRequest() async throws {
         let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         let hello = try XCTUnwrap(messages["hello"])
@@ -115,9 +175,9 @@ let sidebarFixtureHTML = """
         receive(try XCTUnwrap(messages["sidebar"]))
         receive(try XCTUnwrap(messages["openSidebar"]))
         let open = try XCTUnwrap(messages["open"])
-        let data = try XCTUnwrap(open["data"] as? ConsoleMobileShell.Message)
+        let chat = try JSONDecoder().decode(ConsoleCloudChat.ID.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(open["data"])))
         var outcomes: [Bool] = []
-        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        shell.send(.open(chat), web: web) { outcomes.append($0) }
         try await waitForPageCondition("commands.length === 1", in: web)
         let raw = try await web.evaluateJavaScript("commands[0]")
         let sent = try XCTUnwrap(raw as? ConsoleMobileShell.Message)
@@ -137,9 +197,23 @@ let sidebarFixtureHTML = """
         try reply("completed")
         XCTAssertEqual(outcomes, [false])
 
-        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        shell.send(.open(chat), web: web) { outcomes.append($0) }
         shell.reset()
         XCTAssertEqual(outcomes, [false, false])
+
+        // The dispatcher accepts the command, but no result reaches WebKit.
+        let silent = ConsoleMobileShell(offering: shell.offered, resultTimeout: .zero)
+        let connected = expectation(description: "reconnected")
+        silent.receive(hello, in: web, didNegotiate: { connected.fulfill() }, deliver: { _, _, _ in })
+        await fulfillment(of: [connected], timeout: 5)
+        let expired = expectation(description: "lost result")
+        silent.send(.open(chat), web: web) { outcomes.append($0); expired.fulfill() }
+        await fulfillment(of: [expired], timeout: 5)
+        try await waitForPageCondition("commands.length === 3", in: web)
+        var late = try XCTUnwrap(messages["completed"])
+        late["requestId"] = try await web.evaluateJavaScript("commands[2].requestId")
+        silent.receive(late, in: web, didNegotiate: { XCTFail() }, deliver: { _, _, _ in })
+        XCTAssertEqual(outcomes, [false, false, false])
     }
 
     func testMobileShellRoutesNativeHistoryByIDAndRetiresThePreviousDocument() async throws {
@@ -156,12 +230,10 @@ let sidebarFixtureHTML = """
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         let html = """
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <button id="native-sidebar-toggle">Open</button>
             <script>
             const f = \(fixture);
             const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage(m);
-            const catalog = account => webkit.messageHandlers.consoleSidebarV1.postMessage({event:'state',data:{
-                account,identity:{login:account},tools:[],canCreate:true,canImport:true,canRetry:false}});
+            const catalog = account => post({...f.sidebar, data:{...f.sidebar.data, account}});
             window.opened = [];
             window.consoleMobileShellV2 = {documentId: f.hello.documentId, dispatch(command) {
                 if (command.type !== 'command' || command.version !== 2 || command.documentId !== this.documentId ||
@@ -173,8 +245,9 @@ let sidebarFixtureHTML = """
                 return true;
             }};
             addEventListener('load', () => {
-                post(f.hello);
+                post({...f.hello, capabilities:[...f.hello.capabilities, 'sidebar', 'workspaces', 'presentation']});
                 post(f.page);
+                post(f.conversation);
                 post(f.history);
                 catalog(f.account.data.id);
                 post(f.account);
@@ -212,9 +285,8 @@ let sidebarFixtureHTML = """
         let oldChat = try XCTUnwrap(modelA.cloudChats.first)
         _ = try await web.evaluateJavaScript("""
             catalog('account-b');
-            post({...f.account,data:{id:'account-b'}});
+            post({...f.account,data:{...f.account.data,id:'account-b'}});
             post(f.history);
-            webkit.messageHandlers.consoleCloudHistoryV1.postMessage(f.history.data.chats);
             true;
             """)
         try await until { drawerA.parent == nil }
@@ -285,15 +357,12 @@ let sidebarFixtureHTML = """
         XCTAssertTrue(rabbit.isHidden, "A later page load must not replay the launch mark")
         let stored = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(stored as? String, "fixture")
-        let loadingHeader = try await web.callAsyncJavaScript("""
-            document.querySelector('#app').innerHTML = '<div class="app" data-native-page="loading"><div class="content"><main><div class="topbar">New chat</div><section id="transcript">Conversation</section></main></div></div>';
+        _ = try await web.evaluateJavaScript("""
+            document.querySelector('#app').innerHTML = '<section id="transcript">Conversation</section>';
             reportPage('loading', {inline: false});
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            return getComputedStyle(document.querySelector('.topbar')).visibility;
-            """, arguments: [:], in: nil, contentWorld: .page)
-        XCTAssertEqual(loadingHeader as? String, "hidden")
+            """)
         XCTAssertFalse(cover.isHidden, "The presence of transcript markup must not release the native cover")
-        _ = try await web.evaluateJavaScript("document.querySelector('.app').removeAttribute('data-native-page'); reportPage('chat')")
+        _ = try await web.evaluateJavaScript("reportPage('chat')")
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [rendered], timeout: 10)
         XCTAssertNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
@@ -303,9 +372,6 @@ let sidebarFixtureHTML = """
         _ = try await web.evaluateJavaScript("reportPage('ready')")
         let recoverable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
         await fulfillment(of: [recoverable], timeout: 5)
-        var white: CGFloat = 0
-        XCTAssertTrue(web.underPageBackgroundColor.resolvedColor(with: web.traitCollection).getWhite(&white, alpha: nil))
-        XCTAssertEqual(white, 25.0 / 255.0, accuracy: 0.005, "The status and home indicator areas should match the page canvas")
     }
 
     func testRendererCrashRevealsRecoveryUntilReloadRebindsTheComposer() async throws {
@@ -328,7 +394,6 @@ let sidebarFixtureHTML = """
         let url = try XCTUnwrap(web.url)
         let reload = try await web.evaluateJavaScript("""
             window.dispatchEvent(new ErrorEvent('error', {error: new Error('Fixture render failure')}));
-            window.webkit.messageHandlers.consolePageV1.postMessage({href: location.href, state: 'signIn'});
             document.getElementById('frontend-crash-reload')?.textContent;
             """)
         XCTAssertEqual(reload as? String, "Reload")
@@ -341,234 +406,67 @@ let sidebarFixtureHTML = """
         try await openChat()
     }
 
-    @available(iOS 26.0, *)
-    func testChatMenuReplacesWebControlAndYieldsToModal() async throws {
-        let controller = testConsole()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = controller
-        let previousKey = scene.keyWindow
-        window.makeKeyAndVisible()
-        window.layoutIfNeeded()
-        defer {
-            window.isHidden = true
-            previousKey?.makeKey()
-        }
-        let conversation = controller.conversationView
-        let web = try XCTUnwrap(conversation.subviews.compactMap { $0 as? WKWebView }.first)
-        let button = try XCTUnwrap(conversation.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
-        let url = try await waitForWelcome(controller)
-        controller.loadLocalHTML("""
-            <html data-theme="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>[data-theme=dark]{color-scheme:dark} [data-theme=light]{color-scheme:light}
-            .sidebar-toggle { position:fixed; left:15px; top:8px; width:36px; height:36px }
-            .composer-inner {position:absolute;bottom:10px;height:50px;width:90%}</style></head>
-            <body><div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
-            \(sidebarFixtureHTML)
-            <div class="content" data-native-chat-header data-native-chat-layout><button class="right-panel-toggle" title="Files">Files</button>
-            <main><div class="topbar"><h1>New chat</h1><span>Ready</span>
-            <button title="Export">Export</button>
-            <button title="Busy" disabled>Busy</button></div><div class="transcript"></div>
-            <div class="composer"><div class="composer-inner"><textarea id="task"></textarea></div></div></main></div></div>
-            <dialog id="session-import-dialog"><div class="session-import-actions"><input placeholder="Share link"></div></dialog></body></html>
-            """, at: url)
-        func waitForButton(visible: Bool) async {
-            let state = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isHidden != visible }, object: nil)
-            await fulfillment(of: [state], timeout: 5)
-        }
-        await waitForButton(visible: true)
-        _ = try await web.evaluateJavaScript("""
-            const cover = document.createElement('div');
-            cover.id = 'navigation-cover';
-            cover.style.cssText = 'position:fixed;inset:0;z-index:9000';
-            document.body.append(cover);
-            """)
-        await waitForButton(visible: false)
-        XCTAssertFalse(edge.isEnabled)
-        _ = try await web.evaluateJavaScript("document.getElementById('navigation-cover').style.pointerEvents = 'none'")
-        await waitForButton(visible: true)
-        XCTAssertTrue(edge.isEnabled)
-        let replaced = try await web.evaluateJavaScript("""
-            const anchor = document.querySelector('.sidebar-toggle');
-            getComputedStyle(anchor).opacity === '0' && anchor.getAttribute('aria-hidden') === 'true' && anchor.tabIndex === -1
-            """)
-        XCTAssertEqual(replaced as? Bool, true)
-        XCTAssertEqual(button.frame.size, CGSize(width: 36, height: 36))
-        XCTAssertEqual(button.frame.minY, web.frame.minY + web.scrollView.adjustedContentInset.top + 8, accuracy: 1)
-        XCTAssertEqual(button.overrideUserInterfaceStyle, .dark)
-        XCTAssertTrue(conversation.hitTest(CGPoint(x: button.frame.minX - 3, y: button.frame.midY), with: nil) === button)
-        let hidden = try await web.evaluateJavaScript("""
-            ['.topbar h1', '.topbar span', '.topbar button', '.right-panel-toggle']
-                .every(selector => getComputedStyle(document.querySelector(selector)).visibility === 'hidden')
-            """)
-        XCTAssertEqual(hidden as? Bool, true)
-        _ = try await web.evaluateJavaScript("document.getElementById('session-import-dialog').showModal()")
-        let covered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isUserInteractionEnabled }, object: nil)
-        await fulfillment(of: [covered], timeout: 5)
-        XCTAssertFalse(button.isHidden)
-        XCTAssertFalse(edge.isEnabled)
-        XCTAssertFalse(button.isAccessibilityElement)
-        XCTAssertLessThan(try XCTUnwrap(conversation.subviews.firstIndex(of: button)), try XCTUnwrap(conversation.subviews.firstIndex(of: web)))
-        let preserved = try await web.evaluateJavaScript("""
-            document.documentElement.hasAttribute('data-ios-covered-menu') &&
-            getComputedStyle(document.querySelector('.topbar')).visibility === 'hidden' &&
-            getComputedStyle(document.querySelector('.right-panel-toggle')).visibility === 'hidden' &&
-            getComputedStyle(document.querySelector('.content'), '::before').color === 'rgb(0, 0, 0)'
-            """)
-        XCTAssertEqual(preserved as? Bool, true)
-        _ = try await web.evaluateJavaScript("document.documentElement.dataset.theme = 'light'")
-        let light = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.overrideUserInterfaceStyle == .light }, object: nil)
-        await fulfillment(of: [light], timeout: 5)
-        var white: CGFloat = 0, opacity: CGFloat = 0
-        XCTAssertTrue(try XCTUnwrap(conversation.backgroundColor).getWhite(&white, alpha: &opacity))
-        XCTAssertEqual(white * opacity, 0.5, accuracy: 0.01)
-        _ = try await web.evaluateJavaScript("document.querySelector('dialog').close()")
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isUserInteractionEnabled }, object: nil)
-        await fulfillment(of: [restored], timeout: 5)
-        XCTAssertTrue(button.isAccessibilityElement)
-        XCTAssertTrue(edge.isEnabled)
-        XCTAssertTrue(try XCTUnwrap(conversation.backgroundColor).getWhite(&white, alpha: &opacity))
-        XCTAssertEqual(white * opacity, 1, accuracy: 0.01)
-        XCTAssertEqual(button.overrideUserInterfaceStyle, .light)
+    func testPackagedComposerAndImportWithHostedGlass() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Hosted glass requires iOS 26") }
+        try await checkPackagedEditing(partial: false)
     }
 
-    @available(iOS 26.0, *)
-    func testComposerAndHostedDeviceSettingsShareTheLivePage() async throws {
+    func testPackagedComposerAndImportWithoutPageOrHostedGlass() async throws {
+        try await checkPackagedEditing(partial: true)
+    }
+
+    private func checkPackagedEditing(partial: Bool) async throws {
         let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        if partial {
+            web.configuration.userContentController.addUserScript(WKUserScript(source: """
+                const host = window.seekMoonMobileShellHost;
+                host.capabilities = host.capabilities.filter(name => !['page', 'hostedSurfaces'].includes(name));
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
-        let previousKey = scene.keyWindow
         window.makeKeyAndVisible()
-        window.layoutIfNeeded()
-        defer {
-            window.isHidden = true
-            previousKey?.makeKey()
-        }
-        let shell = controller.conversationView
-        let web = try XCTUnwrap(shell.subviews.compactMap { $0 as? WKWebView }.first)
+        defer { window.isHidden = true; previous?.makeKey() }
+        try await waitForFrontend(web, at: Console.home)
+        let capabilities = try await web.evaluateJavaScript("consoleMobileShellV2.capabilities") as? [String]
+        XCTAssertEqual(capabilities?.contains("page"), !partial)
+        XCTAssertEqual(capabilities?.contains("hostedSurfaces"), !partial)
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         let composer = controller.composer
-        let editor = composer.editor
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
-            await fulfillment(of: [check], timeout: 8)
+        func waitUntil(_ condition: @escaping () -> Bool, line: UInt = #line) async {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+            let outcome = await XCTWaiter.fulfillment(of: [ready], timeout: 8)
+            XCTAssertEqual(outcome, .completed, line: line)
         }
-        try await waitForWelcome(controller)
-        controller.loadLocalHTML("""
-            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>:root{color-scheme:dark;--color-bg-canvas:#191919}</style>
-            <div id="app" class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
-            \(sidebarFixtureHTML)
-            <div class="content"><main><div class="topbar"></div><div id="transcript">Conversation</div>
-            <section class="composer" data-native-draft></section></main></div></div>
-            <dialog id="settings-dialog"><button data-slot="dialog-close" onclick="this.parentNode.close()">Done</button>
-            <section id="settings-panel-general" hidden><section class="form-section">
-            <div class="form-row"><span class="form-row-label">Account</span><div class="form-row-controls"><span>Test user</span></div></div>
-            </section></section>
-            <section id="settings-panel-remote"><section class="form-section"><div class="form-row">
-            <div class="form-row-label">Test Mac</div><div class="form-row-controls"><span>Online</span>
-            <button class="danger" onclick="confirmDevice.showModal()">Remove</button></div></div></section></section>
-            <section id="settings-panel-engine" hidden><input type="password" value="local-test-value"></section></dialog>
-            <dialog id="confirmDevice"><button onclick="confirmDevice.close()">Cancel</button></dialog>
-            <script>
-            const draft = {text:'', placeholder:'Message', disabled:false, sending:false, goal:false,
-                completion:false, history:false, prediction:false, attachments:{accept:'.pdf',maxBytes:20971520},
-                actions:[{id:'attach',intent:'attach',label:'Attach',enabled:true},{id:'send',intent:'send',label:'Send',enabled:true}]};
-            const draw = () => consoleComposerV1.present('device:fixture', JSON.stringify(draft), {
-                edit(text, rendered) { draft.text = text; draw(); rendered(); },
-                activate(intent) { window.sent = draft.text; return intent === 'send'; }
-            });
-            window.fixtureDraft = draft;
-            window.addEventListener('load', draw, {once:true});
-            const settings = document.getElementById('settings-dialog');
-            const sections = [{id:'remote', label:'Devices'}, {id:'engine', label:'Engine'}, {id:'general', label:'General'}];
-            let token;
-            function show(page) {
-                settings.dataset.nativeSettingsPage = page;
-                for (const section of sections) {
-                    document.getElementById('settings-panel-' + section.id).hidden = section.id !== page;
-                }
-                token = crypto.randomUUID();
-                webkit.messageHandlers.consoleSettingsNavigationV1.postMessage(
-                    settings.open && !confirmDevice.open ? {token, page, sections} : null);
-            }
-            show('remote');
-            settings.addEventListener('toggle', () => show(settings.open ? settings.dataset.nativeSettingsPage : 'overview'));
-            confirmDevice.addEventListener('toggle', () => show(settings.dataset.nativeSettingsPage));
-            window.consoleSettingsNavigationV1 = {perform(owner, id) {
-                if (token !== owner || !settings.open || confirmDevice.open) return false;
-                if (id === 'close') settings.close();
-                else show(id === 'back' ? 'overview' : id);
-                return true;
-            }};
-            </script>
-            """, at: try XCTUnwrap(controller.accountWeb.url))
-        await waitUntil { !composer.isHidden }
-        let center = CGPoint(x: editor.bounds.midX, y: editor.bounds.midY)
-        XCTAssertTrue(shell.hitTest(editor.convert(center, to: shell), with: nil)?.isDescendant(of: editor) == true)
-        XCTAssertTrue(editor.becomeFirstResponder())
-        editor.insertText("草稿 🌓")
-        editor.insertText("\nSecond line\nThird line")
-        editor.selectedRange = NSRange(location: 0, length: 2)
-        let add = try XCTUnwrap(composer.buttons["attach"])
-        add.sendActions(for: .primaryActionTriggered)
-        await waitUntil { controller.presentedViewController is UIDocumentPickerViewController }
-        let documents = try XCTUnwrap(controller.presentedViewController as? UIDocumentPickerViewController)
-        documents.delegate?.documentPickerWasCancelled?(documents)
-        await waitUntil { controller.presentedViewController == nil }
-        XCTAssertEqual(editor.selectedRange, NSRange(location: 0, length: 2))
-        let send = try XCTUnwrap(composer.buttons["send"])
-        send.sendActions(for: .primaryActionTriggered)
-        let sent = try await web.evaluateJavaScript("window.sent")
-        XCTAssertEqual(sent as? String, "草稿 🌓\nSecond line\nThird line")
-        func settings() -> UIHostingController<ConsoleSettingsScreen>? {
-            controller.children.compactMap { $0 as? UIHostingController<ConsoleSettingsScreen> }.first
+        await waitUntil { cover.isHidden }
+        try await performDrawerAction(.newCloud, in: controller)
+        await waitUntil { !composer.isHidden && composer.editor.isEditable }
+        let draft = "你好 🌙"
+        XCTAssertTrue(composer.editor.becomeFirstResponder())
+        composer.editor.insertText(draft)
+        await waitUntil { composer.state?.text == draft }
+        composer.editor.resignFirstResponder()
+        try await performDrawerAction(.importCloud, in: controller)
+        try await waitForPageCondition("document.querySelector('#session-import-dialog:modal')", in: web)
+        await waitUntil { composer.isHidden }
+        if !partial && !UIAccessibility.isReduceTransparencyEnabled && web.traitCollection.accessibilityContrast != .high {
+            try await waitForPageCondition("document.documentElement.dataset.iosTransferGlass === 'shown'", in: web)
         }
-        _ = try await web.evaluateJavaScript("document.querySelector('#settings-dialog').showModal()")
-        await waitUntil { settings() != nil && composer.isHidden }
-        XCTAssertFalse(editor.isFirstResponder)
-        let screen = try XCTUnwrap(settings()?.rootView)
-        // A hosted device form stays usable beneath the native navigation bar.
-        XCTAssertTrue(screen.page.showsWebContent)
-        _ = try await web.evaluateJavaScript("document.querySelector('#settings-panel-remote .form-row button').click()")
-        await waitUntil { settings() == nil }
-        let confirming = try await web.evaluateJavaScript("confirmDevice.open")
-        XCTAssertEqual(confirming as? Bool, true)
-        _ = try await web.evaluateJavaScript("confirmDevice.querySelector('button').click()")
-        await waitUntil { settings() != nil }
-        try XCTUnwrap(settings()?.rootView).navigate("engine")
-        await waitUntil { settings()?.rootView.page.section == "engine" && !shell.accessibilityElementsHidden }
-        let settingsView = try XCTUnwrap(settings()?.view)
-        XCTAssertEqual(settingsView.bounds.height, controller.view.bounds.height, accuracy: 1)
-        let editorPoint = CGPoint(x: web.bounds.midX, y: web.bounds.midY)
-        XCTAssertTrue(controller.view.hitTest(web.convert(editorPoint, to: controller.view), with: nil)?.isDescendant(of: web) == true)
-        XCTAssertNil(settings()?.rootView.mcp)
-        let value = try await web.evaluateJavaScript("document.querySelector('#settings-panel-engine input').value")
-        XCTAssertEqual(value as? String, "local-test-value")
-        try XCTUnwrap(settings()?.rootView).navigate("back")
-        await waitUntil { settings()?.rootView.page.overview == true && shell.accessibilityElementsHidden }
-        let home = try XCTUnwrap(settings()?.rootView)
-        home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "general" }).id)
-        await waitUntil { settings()?.rootView.page.section == "general" &&
-            settings()?.rootView.page.showsWebContent == true && !shell.accessibilityElementsHidden }
-        let profile = try await web.evaluateJavaScript("document.querySelector('#settings-panel-general').innerText")
-        XCTAssertTrue((profile as? String)?.contains("Test user") == true)
-        try XCTUnwrap(settings()?.rootView).navigate("close")
-        await waitUntil { settings() == nil && !composer.isHidden }
-        let draft = try await web.evaluateJavaScript("window.fixtureDraft.text")
-        XCTAssertEqual(draft as? String, "草稿 🌓\nSecond line\nThird line")
-        XCTAssertEqual(editor.text, draft as? String)
-
-        let menu = try XCTUnwrap(shell.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        menu.sendActions(for: .primaryActionTriggered)
-        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
-        let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-        sidebar.rootView.perform(.tool("settings"))
-        await waitUntil { settings()?.rootView.page.overview == true && drawer.parent == nil }
-        let reopened = try XCTUnwrap(settings()?.rootView)
-        reopened.navigate("close")
-        await waitUntil { settings() == nil && !menu.isHidden }
+        _ = try await web.evaluateJavaScript("""
+            const link = document.querySelector('dialog:modal input:not([type=file]), dialog:modal textarea');
+            link.focus();
+            link.value = 'https://moonbit365.com/share/test';
+            link.dispatchEvent(new Event('input', {bubbles: true}));
+            """)
+        try await waitForPageCondition("document.activeElement === link && link.value.endsWith('/share/test')", in: web)
+        _ = try await web.evaluateJavaScript("document.querySelector('dialog:modal button[aria-label=Close]').click()")
+        await waitUntil { !composer.isHidden && composer.editor.text == draft }
+        XCTAssertTrue(composer.editor.becomeFirstResponder())
+        composer.editor.insertText("!")
+        await waitUntil { composer.state?.text == draft + "!" }
     }
 
     func testCameraAndPhotoLibraryProduceSupportedImageAttachments() async throws {
@@ -578,8 +476,8 @@ let sidebarFixtureHTML = """
             ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
         }
         let captured = try await ComposerPickedFile.camera(image).payload(for: policy)
-        XCTAssertEqual(captured["type"], "image/jpeg")
-        XCTAssertNotNil(UIImage(data: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(captured["base64"])))))
+        XCTAssertEqual(captured.type, "image/jpeg")
+        XCTAssertNotNil(UIImage(data: try XCTUnwrap(Data(base64Encoded: captured.base64))))
 
         let png = try XCTUnwrap(image.pngData())
         for type in [UTType.png, .tiff] {
@@ -599,13 +497,13 @@ let sidebarFixtureHTML = """
                 return nil
             }
             let picked = try await ComposerPickedFile.photo(provider).payload(for: policy)
-            let bytes = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(picked["base64"])))
+            let bytes = try XCTUnwrap(Data(base64Encoded: picked.base64))
             if type == .png {
-                XCTAssertEqual(picked["name"], "Library.png")
+                XCTAssertEqual(picked.name, "Library.png")
                 XCTAssertEqual(bytes, png)
             } else {
-                XCTAssertEqual(picked["type"], "image/jpeg")
-                XCTAssertEqual(picked["name"], "Library.jpg")
+                XCTAssertEqual(picked.type, "image/jpeg")
+                XCTAssertEqual(picked.name, "Library.jpg")
                 XCTAssertNotNil(UIImage(data: bytes))
             }
         }
@@ -614,7 +512,6 @@ let sidebarFixtureHTML = """
     func testPackagedComposerEditsMarkedTextAndOpensTheAttachmentPicker() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
-        SettingsCloudFixture.removeLegacyScripts(from: web)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
@@ -723,10 +620,9 @@ let sidebarFixtureHTML = """
         await waitUntil { !editor.isFirstResponder }
     }
 
-    func testPackagedAppearanceUpdatesNativeKeyboardWithoutLegacyNavigation() async throws {
+    func testPackagedAppearanceUpdatesNativeKeyboard() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
-        SettingsCloudFixture.removeLegacyScripts(from: web)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let previous = scene.keyWindow
@@ -828,13 +724,13 @@ let sidebarFixtureHTML = """
         let sidebar = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first?.children
             .compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
         sidebar.rootView.perform(.tool("settings"))
-        await waitUntil { settings()?.page.overview == true }
+        await waitUntil { settings()?.navigation.page == "overview" }
         let home = try XCTUnwrap(settings())
         XCTAssertEqual(home.identity?.login, "Lin")
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "connectors" }).id)
         await waitUntil { settings()?.mcp?.form.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
-        XCTAssertFalse(mcp.page.showsWebContent)
+        XCTAssertFalse(mcp.showsWebContent)
         mcp.performControl(try XCTUnwrap(mcp.mcp?.form.rows.first?.controls.first).id)
         await waitUntil { settings()?.mcp?.form.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
         let active = try XCTUnwrap(settings())
@@ -849,11 +745,11 @@ let sidebarFixtureHTML = """
         await waitUntil { settings()?.mcp?.form.refresh.enabled == true }
 
         try XCTUnwrap(settings()).navigate("back")
-        await waitUntil { settings()?.page.overview == true }
+        await waitUntil { settings()?.navigation.page == "overview" }
         let overview = try XCTUnwrap(settings())
         overview.navigate(try XCTUnwrap(overview.navigation.sections.first { $0.id == "data" }).id)
-        await waitUntil { settings()?.page.section == "data" &&
-            settings()?.page.showsWebContent == true && !chat.accessibilityElementsHidden }
+        await waitUntil { settings()?.navigation.page == "data" &&
+            settings()?.showsWebContent == true && !chat.accessibilityElementsHidden }
 
         func expectWeb<T: Equatable>(_ expression: String, _ expected: T, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(8)
@@ -959,6 +855,22 @@ let sidebarFixtureHTML = """
     }
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
+        try await checkPackagedSignOut(nativePage: true)
+    }
+
+    func testPackagedSignOutWithoutNativePageClearsSavedAccountAndHistory() async throws {
+        try await checkPackagedSignOut(nativePage: false)
+    }
+
+    func testPackagedSignOutSurvivesLostAccountEvents() async throws {
+        try await checkPackagedSignOut(nativePage: true, dropSignOut: true)
+    }
+
+    func testPackagedSignOutSurvivesLostAccountEventsWithoutNativePage() async throws {
+        try await checkPackagedSignOut(nativePage: false, dropSignOut: true)
+    }
+
+    private func checkPackagedSignOut(nativePage: Bool, dropSignOut: Bool = false) async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let controller = testConsole(store)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -970,6 +882,12 @@ let sidebarFixtureHTML = """
         let url = try await waitForWelcome(controller)
         let session = #"{"token":"ts_test","user":{"user_id":"123","login":"Lin","avatar_url":""}}"#
         web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
+        if !nativePage {
+            web.configuration.userContentController.addUserScript(WKUserScript(source: """
+                const host = window.seekMoonMobileShellHost;
+                host.capabilities = host.capabilities.filter(name => name !== 'page');
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const fetchFixture = window.fetch;
             window.fetch = async (input, options) => {
@@ -1014,12 +932,37 @@ let sidebarFixtureHTML = """
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         let retained = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(retained as? String, session)
+        if dropSignOut {
+            _ = try await web.evaluateJavaScript("""
+                const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                const post = handler.postMessage;
+                handler.postMessage = function(message) {
+                    if (message?.domain === 'account' && message.data?.event === 'signedOut') {
+                        window.droppedSignOut = true;
+                        throw new Error('Sign-out delivery failed');
+                    }
+                    return post.call(this, message);
+                };
+                true
+                """)
+        }
         _ = try await web.evaluateJavaScript("confirmLogout()")
-        let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.children.contains { $0 is UIHostingController<WelcomeScreen> }
-        }, object: nil)
-        await fulfillment(of: [signedOut], timeout: 10)
+        try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: web)
+        if dropSignOut {
+            let dropped = try await web.evaluateJavaScript("window.droppedSignOut")
+            XCTAssertEqual(dropped as? Bool, true)
+        }
         try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: controller.accountWeb)
+        if nativePage {
+            try await waitForWelcome(controller)
+        } else {
+            XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+        }
+        _ = try await web.evaluateJavaScript("window.beforeReload = true")
+        web.reload()
+        try await waitForFrontend(web, at: url)
+        let empty = try await web.evaluateJavaScript("window.accountAtStartup === null")
+        XCTAssertEqual(empty as? Bool, true)
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)
@@ -1030,7 +973,7 @@ let sidebarFixtureHTML = """
         XCTAssertTrue(cleared?["page"] is NSNull)
     }
 
-    func testPackagedAccountCheckRetriesAndOpensNativeDrawerWithoutLegacyNavigation() async throws {
+    func testPackagedAccountCheckRetriesAndOpensNativeDrawer() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let cookie = try XCTUnwrap(HTTPCookie(properties: [
             .domain: try XCTUnwrap(Console.origin.host), .path: "/", .name: "test-session", .value: "fixture", .secure: "TRUE"
@@ -1039,7 +982,6 @@ let sidebarFixtureHTML = """
         let controller = testConsole(store)
         controller.loadViewIfNeeded()
         let web = try XCTUnwrap(controller.composer.web)
-        SettingsCloudFixture.removeLegacyScripts(from: web)
         web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const network = window.fetch;
@@ -1186,10 +1128,9 @@ let sidebarFixtureHTML = """
         try await waitForWelcome(controller)
         controller.loadLocalHTML("""
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <div class="app sidebar-collapsed"><button class="sidebar-toggle" id="native-sidebar-toggle">Menu</button>
-            \(sidebarFixtureHTML)
-            <div class="content"><main><header class="topbar"></header><section id="transcript">Ready</section>
-            <div class="composer" data-native-draft></div></main></div></div>
+            \(pageFixtureHTML)
+            <section id="transcript">Ready</section>
+            <script>addEventListener('load', () => reportPage('chat'))</script>
             """, at: Console.home)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             web.url == Console.home && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
@@ -1432,7 +1373,7 @@ let sidebarFixtureHTML = """
         let east = ConsoleWorkspaces.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
         let west = ConsoleWorkspaces.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
         let offline = ConsoleWorkspaces.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleWorkspaces(account: "123", devices: [east, west, offline], projects: [], loading: false, inWorkspace: false, error: nil)
+        let remote = ConsoleWorkspaces(account: "123", devices: [east, west, offline], projects: [], loading: false, inWorkspace: false, error: nil, actions: [])
         XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
         XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
         XCTAssertEqual(remote.displayName(for: offline), "Office")
@@ -1450,7 +1391,7 @@ let sidebarFixtureHTML = """
         }
         let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
         let catalog = fixture.sidebar.data
-        XCTAssertEqual(catalog.scope, "scope-a")
+        XCTAssertEqual(catalog.scope, "7")
         XCTAssertNotNil(catalog.action("settings"))
         XCTAssertNotNil(catalog.action("skills"))
         let tabs = try XCTUnwrap(fixture.skills.data.list).tabs
@@ -1476,7 +1417,10 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(fixture.appearance.data.mode, .dark)
         XCTAssertEqual(fixture.appearance.data.rgb, [25, 25, 25])
         XCTAssertEqual(fixture.composer.data.text, "你好")
-        XCTAssertEqual(fixture.composer.data.actions.first?.intent, "send")
+        XCTAssertEqual(fixture.composer.data.actions.first { $0.id == "send" }?.intent, "send")
+        let policy = try XCTUnwrap(fixture.composer.data.attachments)
+        XCTAssertTrue(policy.types.contains(.pdf))
+        XCTAssertGreaterThan(policy.maxBytes, 0)
         XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
     }
 
@@ -1486,8 +1430,11 @@ let sidebarFixtureHTML = """
         }
         let remote = try JSONDecoder().decode(Fixture.self, from: shellFixture()).workspaces.data
         let project = try XCTUnwrap(remote.projects.first)
+        XCTAssertEqual(remote.devices.first?.id, project.id.channel)
+        XCTAssertEqual(remote.account, project.id.account)
         XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
-        XCTAssertTrue(try XCTUnwrap(project.chats.first).offersOpen)
+        XCTAssertEqual(Set(project.chats.map(\.session)).count, project.chats.count)
+        XCTAssertTrue(project.chats.allSatisfy(\.offersOpen))
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
@@ -1541,19 +1488,8 @@ let sidebarFixtureHTML = """
     }
 
     func testNativeSidebarOpensEachAdvertisedImport() async throws {
-        final class LegacyNavigation: NSObject, WKScriptMessageHandler {
-            var events: [String] = []
-
-            func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-                if let event = (message.body as? [String: Any])?["event"] as? String { events.append(event) }
-            }
-        }
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
-        let scripts = web.configuration.userContentController
-        let legacy = LegacyNavigation()
-        scripts.removeScriptMessageHandler(forName: "consoleNavigation", contentWorld: .defaultClient)
-        scripts.add(legacy, contentWorld: .defaultClient, name: "consoleNavigation")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
@@ -1561,9 +1497,9 @@ let sidebarFixtureHTML = """
         defer { window.isHidden = true }
         try await waitForFrontend(web, at: Console.home)
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        legacy.events.removeAll()
+        let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         for (action, dialog) in [("importGithub", "github-import-dialog"), ("importCloud", "session-import-dialog")] {
-            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden && edge.isEnabled }, object: nil)
             await fulfillment(of: [available], timeout: 8)
             button.sendActions(for: .primaryActionTriggered)
             let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
@@ -1571,7 +1507,9 @@ let sidebarFixtureHTML = """
             let item = try XCTUnwrap(host.rootView.model.catalog.action(action))
             host.rootView.perform(.init(id: item.id))
             try await waitForPageCondition("document.getElementById('\(dialog)')?.open", in: web)
-            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                drawer.parent == nil && button.isHidden && !edge.isEnabled
+            }, object: nil)
             await fulfillment(of: [closed], timeout: 5)
             if action == "importCloud" {
                 let close = "document.querySelector('dialog:modal button[aria-label=Close]')"
@@ -1589,7 +1527,6 @@ let sidebarFixtureHTML = """
             }
             _ = try await web.evaluateJavaScript("document.getElementById('\(dialog)').close()")
         }
-        XCTAssertEqual(legacy.events, [], "The negotiated shell must be the only presenter during imports")
     }
 
     func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {
@@ -1629,7 +1566,6 @@ let sidebarFixtureHTML = """
                 state('transcript',{...f.jump.data,presentationId});
             }
             addEventListener('load', () => {
-                document.documentElement.dataset.seekmoonMobileShell = names.join(' ');
                 post({type:'hello',href:location.href,capabilities:names});
                 state('page',{state:'chat',href:location.href});
                 showConversation(f.conversation.data.presentationId);
@@ -1669,9 +1605,8 @@ let sidebarFixtureHTML = """
         await fulfillment(of: [loaded.loaded], timeout: 10)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
-        let remote = ConsoleWorkspaces(account: "123", devices: [], projects: [], loading: false, inWorkspace: false, error: nil)
-        let catalog = ConsoleCatalog(tools: [], canCreate: true, canImport: true,
-                                     canRetry: false, notice: nil, account: "123", identity: .init(login: "", avatar: nil))
+        let remote = ConsoleWorkspaces(account: "123", devices: [], projects: [], loading: false, inWorkspace: false, error: nil, actions: [])
+        let catalog = ConsoleCatalog(notice: nil, account: "123", identity: .init(login: "", avatar: nil), actions: [], scope: "7")
         let closed = expectation(description: "Sidebar closed")
         let model = NavigationModel(catalog, cloudChats: [], workspaces: remote, workspaceAction: { _ in }, openCloudChat: { _ in }, refreshDevices: { _ in })
         let drawer = SidebarDrawer(model: model, conversation: web, perform: { _ in }) { closed.fulfill() }
@@ -1742,7 +1677,6 @@ let sidebarFixtureHTML = """
     func testSlowCloudSendShowsOneBubbleAndRestoresDraftOnRejection() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
-        SettingsCloudFixture.removeLegacyScripts(from: web)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const fixtureFetch = window.fetch;
             window.creations = 0;

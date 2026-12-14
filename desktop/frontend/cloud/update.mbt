@@ -408,8 +408,9 @@ pub fn update(
   token? : String,
   navigation~ : Int32,
   client_tools~ : Bool = false,
+  client_id? : String,
 ) -> (State, @cmd.Cmd, String?) {
-  let state = { ..state, client_tools, }
+  let state = { ..state, client_tools, client_id, }
   // A boundary observed while this read was in flight may be missing from it.
   // Settle the read first so its records are not discarded, then read again.
   let follow_up = match msg {
@@ -458,6 +459,7 @@ pub fn update(
         ..State::empty(),
         history_view: state.history_view,
         client_tools,
+        client_id,
         user_id,
         epoch: state.epoch + 1,
         sequence: state.sequence,

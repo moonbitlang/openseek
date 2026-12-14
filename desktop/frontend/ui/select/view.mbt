@@ -323,7 +323,7 @@ fn ViewOption::row_contents(
 extern "js" fn in_native_picker_shell() -> Bool =
   #|() => {
   #|  const ua = globalThis.navigator?.userAgent ?? "";
-  #|  return ua.includes(" SeekMoonIOS/") || ua.includes(" SeekMoonNativeNav/");
+  #|  return ua.includes(" SeekMoonIOS/") || ua.includes(" SeekMoonAndroid/");
   #|}
 
 ///|

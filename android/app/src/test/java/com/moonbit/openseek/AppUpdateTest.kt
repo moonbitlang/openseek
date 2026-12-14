@@ -1,7 +1,6 @@
 package com.moonbit.openseek
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -58,14 +57,12 @@ class AppUpdateTest {
         }
     }
 
-    @Test fun copyingReportsTheSha256OfTheBytes() {
-        val out = ByteArrayOutputStream()
-        val digest = AppUpdate.copyWithSha256(ByteArrayInputStream("abc".toByteArray()), out)
+    @Test fun reportsTheSha256OfTheBytes() {
+        val digest = AppUpdate.sha256(ByteArrayInputStream("abc".toByteArray()))
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", digest)
-        assertEquals("abc", out.toString())
         assertEquals(
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            AppUpdate.copyWithSha256(ByteArrayInputStream(ByteArray(0)), null),
+            AppUpdate.sha256(ByteArrayInputStream(ByteArray(0))),
         )
     }
 }

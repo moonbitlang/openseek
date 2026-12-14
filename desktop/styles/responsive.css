@@ -152,13 +152,12 @@
   .composer-inner {
     --composer-control-size: max(2.25rem, 36px);
   }
-  .composer-input > textarea {
-    font-size: max(var(--font-size-md), 16px);
-  }
-
   .portal-header {
     flex-wrap: wrap;
     gap: var(--space-5);
+  }
+  .composer-input > textarea {
+    font-size: max(var(--font-size-md), 16px);
   }
 }
 

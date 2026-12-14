@@ -860,6 +860,7 @@ fn MentionChip::render(
 /// split into a leading and a trailing group.
 priv struct View {
   editor : EditorControls
+  starting : Bool
   before_inner : Map[String, @html.Html]
   mentions : Array[@html.Html]
   // The position caption shown while a recalled prompt is in the draft.
@@ -937,7 +938,8 @@ fn View::render(
             id=MessageInputId,
             value=self.editor.value,
             placeholder=self.editor.placeholder,
-            disabled=self.editor.disabled,
+            read_only=self.starting,
+            disabled=self.editor.disabled && !self.starting,
             on_input=emit.map(value => TextChanged(value)),
             attrs=input_attrs,
             "",

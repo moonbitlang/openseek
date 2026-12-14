@@ -101,12 +101,7 @@ fn settings_page(
         labelledby=trigger_id,
         class="settings-tab-panel dialog-content",
         style=["font-size:var(--font-size-md)"],
-        [
-          @html.div(
-            class="form-layout",
-            contents.get(section).unwrap_or(@html.nothing),
-          ),
-        ],
+        [contents.get(section).unwrap_or(@html.nothing)],
       ),
     )
   }

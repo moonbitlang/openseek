@@ -254,3 +254,75 @@ test "account changes retire the Cloud blank selection and its composer" {
     )
   }
 }
+
+///|
+test "Cloud composer stays disabled throughout Starting for first and subsequent turns" {
+  // First message: creating session -> Created (outgoing) -> sending -> admitted / failed / disconnected.
+  let (_, blank) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Create),
+    integrated_cloud_model(),
+  )
+  assert_false(blank.composer_input().presentation.disabled)
+  let creating = submit_blank_cloud(blank)
+  assert_true(creating.composer_input().presentation.disabled)
+  let request = creating.cloud.creation.unwrap().request
+  let (_, created) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Created(3, request, "new-cloud")),
+    creating,
+  )
+  assert_true(created.composer_input().presentation.disabled)
+  // Fatal stream disconnect unlocks the composer so the draft is never trapped.
+  let disconnected = {
+    ..created,
+    cloud: created.cloud.replace("new-cloud", {
+      ..created.cloud.conversations["new-cloud"],
+      watch_status: Disconnected,
+    }),
+  }
+  assert_false(disconnected.composer_input().presentation.disabled)
+
+  // Subsequent turn on an existing Cloud session: Starting locks, admission or failure unlocks.
+  let existing = integrated_cloud_model()
+  assert_false(existing.composer_input().presentation.disabled)
+  let (_, starting) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=existing.composer_input().identity, draft={
+        task: "Follow-up Cloud turn",
+        images: [],
+        mentions: [],
+      }),
+    ),
+    existing,
+  )
+  assert_true(starting.cloud_display_status() is Some(Starting))
+  assert_true(starting.composer_input().presentation.disabled)
+  let send_request = starting.cloud.conversations["cloud-a"].send_request
+  let (_, failed) = update(
+    test_dispatch(),
+    CloudAction(@cloud.SendFailed(3, "cloud-a", send_request, Http(503))),
+    starting,
+  )
+  assert_false(failed.composer_input().presentation.disabled)
+  let (_, admitted) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.StreamEvent(
+        3,
+        "cloud-a",
+        starting.cloud.conversations["cloud-a"].request,
+        {
+          session_id: "cloud-a",
+          task_id: "task-2",
+          seq: 1,
+          kind: "task_started",
+          data: {},
+        },
+      ),
+    ),
+    starting,
+  )
+  assert_false(admitted.composer_input().presentation.disabled)
+}

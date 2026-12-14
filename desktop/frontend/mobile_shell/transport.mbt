@@ -33,7 +33,7 @@ extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
   #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
 
 ///|
-/// Both bridge versions use structured WebKit messages and JSON text on Android.
+/// WebKit accepts structured messages. Android's JavaScript interface accepts JSON text.
 fn message_body(data : Json, android~ : Bool) -> @js.Value raise {
   if android {
     @js.Value::cast_from(data.stringify())
@@ -48,29 +48,6 @@ fn Host::send(self : Host, data : Json) -> Bool {
     _ => return false
   }
   self.post(body)
-}
-
-///|
-extern "js" fn legacy_channel(
-  channel : String,
-  android~ : Bool,
-) -> @js.Nullable[(@js.Value) -> Unit] =
-  #|(channel, android) => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
-  #|  if (typeof target?.postMessage !== "function") return null;
-  #|  return body => target.postMessage(body);
-  #|}
-
-///|
-pub fn legacy_publisher(channel : String, android~ : Bool) -> ((Json) -> Unit)? {
-  guard legacy_channel(channel, android~).to_option() is Some(post) else {
-    return None
-  }
-  Some(data => {
-    let body = message_body(data, android~) catch { _ => return }
-    post(body)
-  })
 }
 
 ///|
@@ -101,8 +78,8 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
-    offered.contains(name)
+  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
+    offered.contains(domain.name())
   })
   let capabilities = domains.filter(domain => {
     guard offered.contains(domain.name()) else { return false }
@@ -120,7 +97,7 @@ pub fn start() -> Unit {
   })
   guard !capabilities.is_empty() else { return }
   let current = Session::new(@uuid.mint(), capabilities, value => {
-    ignore(host.send(value))
+    host.send(value)
   })
   session.val = Some(current)
   let uninstall = install(

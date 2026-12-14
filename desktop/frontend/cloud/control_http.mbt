@@ -5,6 +5,7 @@ async fn control(
   session : String,
   task_id : String,
   operation : ControlOperation,
+  client_id? : String,
 ) -> ControlResult {
   let body : QueueRequest = match operation {
     Stop => return send_command(token, session, @wire.Cancel, task_id~)
@@ -29,8 +30,15 @@ async fn control(
         task_id~,
       )
   }
+  let query = match (operation, client_id) {
+    (QueueAdd(..), Some(id)) if !id.is_empty() =>
+      "?client_id=\{@uri.encode_component(id)}"
+    _ => ""
+  }
   let (response, data) = @http.request(
-    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}/queue",
+    cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(session)}/queue" +
+    query,
     Post,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(body).stringify(),

@@ -563,7 +563,13 @@ fn State::begin_control(
           session,
           input.task_id,
           input.key,
-          control(token, session, input.task_id, operation),
+          control(
+            token,
+            session,
+            input.task_id,
+            operation,
+            client_id?=self.client_id,
+          ),
         ) catch {
           @cloud_client.RequestError(failure) =>
             ControlFailed(
