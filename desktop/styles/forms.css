@@ -17,6 +17,13 @@
   min-height: 1.5rem;
 }
 
+.form-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .form-section-header .icon {
   color: var(--color-text-secondary);
 }
