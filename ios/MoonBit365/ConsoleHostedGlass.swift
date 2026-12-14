@@ -91,7 +91,7 @@ import WebKit
                 }
                 let available = backdrop.image != nil
                 if let shell, shell.capabilities.contains("hostedSurfaces"), let web {
-                    shell.send("prepared", in: "hostedSurfaces", data: ["token": token, "available": available], web: web)
+                    shell.send(.prepared(token: token, available: available), web: web)
                 } else {
                     web?.callAsyncJavaScript("return window.consoleGlassPrepared?.(token, available)",
                         arguments: ["token": token, "available": available], in: nil, in: .defaultClient, completionHandler: nil)

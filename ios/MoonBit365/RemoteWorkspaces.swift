@@ -38,6 +38,20 @@ struct ConsoleWorkspaces: Decodable {
         case newConversation(Project.ID)
         case openConversation(Project.ID, session: String)
         case showMore(Project.ID)
+
+        var project: Project.ID {
+            switch self {
+            case let .newConversation(id), let .openConversation(id, _), let .showMore(id): id
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .newConversation: "newConversation"
+            case .openConversation: "openConversation"
+            case .showMore: "showMore"
+            }
+        }
     }
 
     let account: String?

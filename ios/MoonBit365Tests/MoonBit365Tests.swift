@@ -88,6 +88,42 @@ let sidebarFixtureHTML = """
         return try Data(contentsOf: url)
     }
 
+    func testTypedCommandsMatchSharedWireExamples() throws {
+        let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
+        func check(_ key: String, _ command: MobileCommand) throws {
+            let sample = try XCTUnwrap(samples[key])
+            let (domain, action, data) = command.wire
+            XCTAssertEqual(domain, sample["domain"] as? String, key)
+            XCTAssertEqual(action, sample["action"] as? String, key)
+            XCTAssertEqual(data as NSDictionary, sample["data"] as? NSDictionary, key)
+        }
+        let id = ConsoleWorkspaces.Project.ID(account: "account-a", channel: "remote.mac", root: "/lab")
+        try check("openWorkspace", .workspace(.openConversation(id, session: "s1"), scope: "scope-a"))
+        try check("newWorkspace", .workspace(.newConversation(id), scope: "scope-a"))
+        try check("moreWorkspace", .workspace(.showMore(id), scope: "scope-a"))
+        try check("refreshWorkspace", .refreshDevices(account: id.account, scope: "scope-a"))
+        try check("openSettings", .sidebar(.tool("settings"), account: id.account, scope: "scope-a"))
+        try check("selectTab", .control(.skills, token: "skills-1", id: "installed"))
+        try check("openDevices", .control(.settingsNavigation, token: "nav-1", id: "remote"))
+        try check("removeDevice", .control(.settingsDevices, token: "devices-1", id: "remove:device-a"))
+        try check("authorize", .control(.settingsMCP, token: "mcp-1", id: "authorize"))
+        try check("export", .control(.chatHeader, token: "menu", id: "export"))
+        try check("jumpToLatest", .jumpToLatest(token: "transcript"))
+        try check("prepared", .prepared(token: "transfer-1", available: true))
+        try check("keyboard", .keyboard(token: "transfer-1", moving: false, visible: true))
+        let draft = ComposerInput.Draft(text: "你好", revision: 3)
+        let file = ComposerAttachment(name: "note.txt", type: "text/plain", base64: "SGk=")
+        try check("edit", .composer(.edit(draft), token: "editor-1"))
+        try check("key", .composer(.key(.enter, draft), token: "editor-1"))
+        for (id, intent) in [("send", "send"), ("goal", "setGoal"), ("stop", "stop")] {
+            let action = ConsoleComposer.Action(id: id, intent: intent, label: id, enabled: true)
+            try check(id, .composer(.activate(action, draft), token: "editor-1"))
+        }
+        try check("paste", .composer(.paste(file), token: "editor-1"))
+        try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: "editor-1"))
+        try check("discardFiles", .composer(.discardFiles(batch: "b"), token: "editor-1"))
+    }
+
     func testOnlyTheMatchingTerminalResultSettlesAShellRequest() async throws {
         let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         let hello = try XCTUnwrap(messages["hello"])
@@ -115,9 +151,9 @@ let sidebarFixtureHTML = """
         receive(try XCTUnwrap(messages["sidebar"]))
         receive(try XCTUnwrap(messages["openSidebar"]))
         let open = try XCTUnwrap(messages["open"])
-        let data = try XCTUnwrap(open["data"] as? ConsoleMobileShell.Message)
+        let chat = try JSONDecoder().decode(ConsoleCloudChat.ID.self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(open["data"])))
         var outcomes: [Bool] = []
-        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        shell.send(.open(chat), web: web) { outcomes.append($0) }
         try await waitForPageCondition("commands.length === 1", in: web)
         let raw = try await web.evaluateJavaScript("commands[0]")
         let sent = try XCTUnwrap(raw as? ConsoleMobileShell.Message)
@@ -137,7 +173,7 @@ let sidebarFixtureHTML = """
         try reply("completed")
         XCTAssertEqual(outcomes, [false])
 
-        shell.send("open", in: "cloudHistory", data: data, web: web) { outcomes.append($0) }
+        shell.send(.open(chat), web: web) { outcomes.append($0) }
         shell.reset()
         XCTAssertEqual(outcomes, [false, false])
     }
@@ -578,8 +614,8 @@ let sidebarFixtureHTML = """
             ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
         }
         let captured = try await ComposerPickedFile.camera(image).payload(for: policy)
-        XCTAssertEqual(captured["type"], "image/jpeg")
-        XCTAssertNotNil(UIImage(data: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(captured["base64"])))))
+        XCTAssertEqual(captured.type, "image/jpeg")
+        XCTAssertNotNil(UIImage(data: try XCTUnwrap(Data(base64Encoded: captured.base64))))
 
         let png = try XCTUnwrap(image.pngData())
         for type in [UTType.png, .tiff] {
@@ -599,13 +635,13 @@ let sidebarFixtureHTML = """
                 return nil
             }
             let picked = try await ComposerPickedFile.photo(provider).payload(for: policy)
-            let bytes = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(picked["base64"])))
+            let bytes = try XCTUnwrap(Data(base64Encoded: picked.base64))
             if type == .png {
-                XCTAssertEqual(picked["name"], "Library.png")
+                XCTAssertEqual(picked.name, "Library.png")
                 XCTAssertEqual(bytes, png)
             } else {
-                XCTAssertEqual(picked["type"], "image/jpeg")
-                XCTAssertEqual(picked["name"], "Library.jpg")
+                XCTAssertEqual(picked.type, "image/jpeg")
+                XCTAssertEqual(picked.name, "Library.jpg")
                 XCTAssertNotNil(UIImage(data: bytes))
             }
         }

@@ -1,5 +1,49 @@
 import WebKit
 
+enum MobileCommand {
+    enum Control: String {
+        case chatHeader, skills, settingsNavigation, settingsDevices, settingsMCP
+    }
+
+    case open(ConsoleCloudChat.ID)
+    case sidebar(ConsoleCatalog.Action, account: String, scope: String)
+    case workspace(ConsoleWorkspaces.Action, scope: String)
+    case refreshDevices(account: String, scope: String)
+    case control(Control, token: String, id: String)
+    case jumpToLatest(token: String)
+    case composer(ComposerInput, token: String)
+    case prepared(token: String, available: Bool)
+    case keyboard(token: String, moving: Bool, visible: Bool)
+
+    var wire: (domain: String, action: String, data: [String: Any]) {
+        switch self {
+        case let .open(id):
+            return ("cloudHistory", "open", ["account": id.account, "session": id.session])
+        case let .sidebar(action, account, scope):
+            return ("sidebar", action.id, ["account": account, "scope": scope])
+        case let .workspace(action, scope):
+            let id = action.project
+            var data = ["account": id.account, "scope": scope, "channel": id.channel, "root": id.root]
+            if case let .openConversation(_, session) = action { data["session"] = session }
+            return ("workspaces", action.name, data)
+        case let .refreshDevices(account, scope):
+            return ("workspaces", "refreshDevices", ["account": account, "scope": scope])
+        case let .control(domain, token, id):
+            return (domain.rawValue, id, ["token": token])
+        case let .jumpToLatest(token):
+            return ("transcript", "jumpToLatest", ["token": token])
+        case let .composer(input, token):
+            var (action, data) = input.wire
+            data["token"] = token
+            return ("composer", action, data)
+        case let .prepared(token, available):
+            return ("hostedSurfaces", "prepared", ["token": token, "available": available])
+        case let .keyboard(token, moving, visible):
+            return ("hostedSurfaces", "keyboard", ["token": token, "moving": moving, "visible": visible])
+        }
+    }
+}
+
 /// The host offers its capabilities before the shared frontend chooses its root.
 /// Each committed main document negotiates independently.
 @MainActor final class ConsoleMobileShell {
@@ -77,15 +121,16 @@ import WebKit
         }
     }
 
-    func dispatch(_ action: String, in domain: String, data: Message, web: WKWebView) async -> Bool {
+    func dispatch(_ input: MobileCommand, web: WKWebView) async -> Bool {
         await withCheckedContinuation { continuation in
-            send(action, in: domain, data: data, web: web) { continuation.resume(returning: $0) }
+            send(input, web: web) { continuation.resume(returning: $0) }
         }
     }
 
     // Submit on the calling main-actor turn so edits, Return and picker items
     // enter WebKit in their UIKit event order.
-    func send(_ action: String, in domain: String, data: Message, web: WKWebView, completion: @escaping (Bool) -> Void = { _ in }) {
+    func send(_ input: MobileCommand, web: WKWebView, completion: @escaping (Bool) -> Void = { _ in }) {
+        let (domain, action, data) = input.wire
         guard capabilities.contains(domain), let documentID else { completion(false); return }
         let id = UUID().uuidString
         let command: Message = ["type": "command", "version": 2, "documentId": documentID, "domain": domain,
