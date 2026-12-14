@@ -54,6 +54,7 @@ pub fn setting(
         @rui.select_content(
           scope~,
           class="menu-surface",
+          attrs=@html.Attrs::build().aria_label(aria_label),
           options.map(option => {
             @rui.select_item(
               scope~,
