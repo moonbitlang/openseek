@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
             .build()
 
         val downloads = BlobDownloads(this, webView)
+        val deviceLocation = DeviceLocationBridge(this, webView)
         bridge = ConsoleBridge(webView) { event ->
             runOnUiThread { handleBridgeEvent(event) }
         }
@@ -225,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
+                deviceLocation.documentReplaced()
                 bridge.shell.navigationStarted()
                 welcomeVisible = false
                 themeOverride = ""
@@ -288,6 +290,7 @@ class MainActivity : ComponentActivity() {
         }
 
         downloads.install()
+        deviceLocation.install()
         bridgeInstalled = bridge.install()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

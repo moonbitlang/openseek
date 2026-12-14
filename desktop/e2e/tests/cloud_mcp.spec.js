@@ -134,3 +134,68 @@ test('a failed answer keeps the draft until a closed-question response settles t
   await app.publishControl(sessionA, { questions: pending });
   await expect(card).toContainText('Which name?');
 });
+
+test('mobile shell location bridge connects client MCP, binds originating client_id, and answers location_get_current', async ({ page, context }) => {
+  await context.addCookies([{ name: 'session', value: 'fixture-account', url: authOrigin }]);
+  await page.addInitScript(() => {
+    window.__mobileLocationCalls = [];
+    window.__mobileLocationReply = {
+      status: 'ok',
+      latitude: 31.230416,
+      longitude: 121.473701,
+      coordinate_system: 'WGS84',
+      accuracy_meters: 22,
+      place: { city: '上海市', district: '黄浦区', formatted_address: '上海市黄浦区人民广场附近' },
+    };
+    window.__openseekMobileLocation = {
+      getCurrent(requestJson) {
+        window.__mobileLocationCalls.push(JSON.parse(requestJson));
+        return Promise.resolve(JSON.stringify(window.__mobileLocationReply));
+      },
+    };
+  });
+  const app = new CloudHarness(page, { desktop: false });
+  let allowMcpReady;
+  app.pauseMcpReady = new Promise(resolve => { allowMcpReady = resolve; });
+  await app.install();
+  await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
+  await connected(app, sessionA);
+
+  await page.locator('#task').fill('附近有什么好吃的？');
+  await page.locator('#send').click();
+  expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+  allowMcpReady();
+  await expect.poll(() => app.requests.filter(r => r.path.endsWith('/commands')).length).toBe(1);
+
+  const authClientId = app.mcpFrames.find(f => f.session === sessionA && f.frame.type === 'auth').frame.client_id;
+  const sentCommand = app.requests.find(r => r.path.endsWith('/commands'));
+  expect(new URL(sentCommand.url).searchParams.get('client_id')).toBe(authClientId);
+
+  request(app, sessionA, 'list-1', 'tools/list');
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'list-1')).toBe(true);
+  expect(app.mcpFrames.find(f => f.frame.id === 'list-1').frame.result.tools.map(t => t.name)).toEqual(['location_get_current']);
+
+  request(app, sessionA, 'call-ok', 'tools/call', {
+    name: 'location_get_current',
+    arguments: { desired_accuracy: 'precise' },
+  });
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'call-ok')).toBe(true);
+  const okFrame = app.mcpFrames.find(f => f.frame.id === 'call-ok').frame;
+  expect(okFrame.result.isError).toBe(false);
+  expect(JSON.parse(okFrame.result.content[0].text)).toMatchObject({
+    status: 'ok',
+    place: { formatted_address: '上海市黄浦区人民广场附近' },
+  });
+  expect(await page.evaluate(() => window.__mobileLocationCalls)).toEqual([
+    { session: sessionA, desired_accuracy: 'precise' },
+  ]);
+
+  await page.evaluate(() => {
+    window.__mobileLocationReply = { status: 'denied', can_open_settings: true, message: 'User declined location permission.' };
+  });
+  request(app, sessionA, 'call-denied', 'tools/call', { name: 'location_get_current', arguments: {} });
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'call-denied')).toBe(true);
+  const deniedFrame = app.mcpFrames.find(f => f.frame.id === 'call-denied').frame;
+  expect(deniedFrame.result.isError).toBe(true);
+  expect(deniedFrame.result.content[0].text).toContain('status=denied');
+});
