@@ -129,7 +129,7 @@
 }
 
 .setting-select {
-  width: 100%;
+  width: var(--setting-select-width, 100%) !important;
 }
 
 /* Setting triggers use the same geometry even when RUI supplies inline defaults. */

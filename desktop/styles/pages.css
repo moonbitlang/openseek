@@ -238,9 +238,12 @@ h2 {
 
 @media (width > 760px) {
   @container settings-content (width > 38rem) {
+    .form-row:not(.stack) .setting-select {
+      --setting-select-width: 15.5rem;
+    }
+
     .form-row:not(.stack) .setting-select-button {
       --setting-select-font-size: var(--font-size-sm);
-      width: 15.5rem;
     }
 
     .form-row:not(.stack) input.setting-input {
@@ -534,7 +537,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skills-toolbar>.setting-select {
-  width: min(100%, 11em);
+  --setting-select-width: min(100%, 11em);
 }
 
 .skills-results-region {

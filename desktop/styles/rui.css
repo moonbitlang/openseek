@@ -163,7 +163,8 @@
   color: var(--color-accent);
 }
 
-.source-selector [data-slot="select-item"] {
+.source-selector [data-slot="select-item"],
+.setting-select [data-slot="select-item"] {
   padding-block: var(--space-2) !important;
 }
 

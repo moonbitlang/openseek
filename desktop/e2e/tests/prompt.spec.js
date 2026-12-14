@@ -14,7 +14,7 @@ async function settings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  return page.getByRole('button', { name: 'Additional prompt', exact: true });
+  return page.getByRole('combobox', { name: 'Additional prompt', exact: true });
 }
 
 async function choose(page, name) {
@@ -71,7 +71,7 @@ test('custom prompt persists, reaches native /goal, and can be cleared in Settin
   await choose(page, 'MoonBit guide');
   await page.reload();
   await settings(page);
-  await expect(page.getByRole('button', { name: 'Additional prompt', exact: true })).toContainText('MoonBit guide');
+  await expect(page.getByRole('combobox', { name: 'Additional prompt', exact: true })).toContainText('MoonBit guide');
   await newChat(page);
   expect((await send(page, app, 'Use the builtin again')).system_prompt).toBe(builtin);
   await choose(page, 'Custom prompt');

@@ -9,36 +9,6 @@ fn token_label(locale~ : @i18n.Locale = English, tokens : Int32) -> String {
 }
 
 ///|
-/// Build one full-width settings select from the shared custom control. Menu
-/// identity and open state stay in the root model, while the component owns
-/// the DOM, keyboard behavior, and focus restoration used everywhere.
-fn SelectMenu::setting_control(
-  self : SelectMenu,
-  dispatch : @cmd.Emit[Msg],
-  menu : SelectMenu?,
-  id~ : String,
-  options~ : Array[@select.ViewOption],
-  selected~ : String,
-  aria_label~ : String,
-  change~ : @cmd.Emit[String],
-  disabled~ : Bool = false,
-) -> @html.Html {
-  @select.Control(
-    id~,
-    groups=[{ label: aria_label, options, }],
-    selected~,
-    disabled~,
-    open=menu == Some(self),
-    toggle=dispatch(ToggleSelectMenu(self)),
-    dismiss=dispatch(CloseSelectMenu),
-    change~,
-    title=aria_label,
-    aria_label~,
-    presentation=Setting,
-  ).render()
-}
-
-///|
 /// Temporary label shared by the sidebar and header before the host lists
 /// this conversation. Listed records always use the host's resolved title.
 fn unlisted_conversation_label(
@@ -1249,7 +1219,7 @@ fn byok_setup_guide(
 fn api_settings_rows(
   dispatch : @cmd.Emit[Msg],
   model : ApiSettingsInput,
-  id_prefix~ : String,
+  provider_select : @html.Html,
   secondary_variant~ : @rui.ButtonVariant = Secondary,
 ) -> Array[@html.Html] {
   if @interop.is_native_ssh(model.focused) {
@@ -1273,34 +1243,7 @@ fn api_settings_rows(
     // input as the password input.
     @ui.form_row(
       @settings.text(model.locale, ApiEndpoint),
-      [
-        ApiProviderMenu.setting_control(
-          dispatch,
-          model.select_menu,
-          id=id_prefix + "-provider-select",
-          options=[
-            @select.ViewOption(
-              value="deepseek",
-              label=@settings.text(model.locale, DeepseekOfficial),
-            ),
-            @select.ViewOption(value="moonbit365", label="MoonBit 365"),
-            @select.ViewOption(value="openai_oauth", label="OpenAI (ChatGPT)"),
-            @select.ViewOption(
-              value="glm",
-              label=@settings.text(model.locale, GlmOfficial),
-            ),
-            @select.ViewOption(value="openrouter", label="OpenRouter"),
-            @select.ViewOption(
-              value="custom",
-              label=@settings.text(model.locale, CustomUrl),
-            ),
-          ],
-          selected=model.provider.wire(),
-          aria_label=@settings.text(model.locale, ApiEndpoint),
-          change=dispatch.map(value => ProviderChanged(value)),
-          disabled=!settings_loaded,
-        ),
-      ],
+      [provider_select],
       desc=provider_hint(model, model.provider),
     ),
     byok_setup_guide(dispatch, model),
@@ -1626,9 +1569,8 @@ fn engine_preferences_section(
   dispatch : @cmd.Emit[Msg],
   locale : @i18n.Locale,
   host : HostSettingsMirror?,
-  default_prompt : @prompt.Model,
+  prompt_rows : @html.Html,
   max_steps : String,
-  menu : SelectMenu?,
 ) -> @html.Html {
   let settings = host.bind(h => h.current)
   let settings_loaded = settings is Some(_)
@@ -1651,15 +1593,7 @@ fn engine_preferences_section(
         ),
       ]
     },
-    ..default_prompt.view(
-      locale,
-      dispatch.map(msg => Prompt(msg)),
-      ready=settings_loaded,
-      saving=host is Some(h) && !h.pending.is_empty(),
-      open=menu is Some(PromptMenu),
-      toggle=dispatch(ToggleSelectMenu(PromptMenu)),
-      dismiss=dispatch(CloseSelectMenu),
-    ),
+    prompt_rows,
     @ui.form_row(
       @settings.text(locale, MaxSteps),
       [
@@ -1738,37 +1672,14 @@ fn settings_segmented(
 ///|
 fn settings_language_rows(
   dispatch : @cmd.Emit[Msg],
-  language : @i18n.Preference,
+  language_select : @html.Html,
   locale : @i18n.Locale,
-  menu : SelectMenu?,
   cloud_followup : FollowupBehavior?,
 ) -> @html.Html {
   let rows : Array[@html.Html] = [
     @ui.form_row(
       @settings.text(locale, Language),
-      [
-        LanguageMenu.setting_control(
-          dispatch,
-          menu,
-          id="language-select",
-          options=[
-            @select.ViewOption(
-              value="system",
-              label=@settings.text(locale, System),
-            ),
-            @select.ViewOption(value="en", label="English"),
-            @select.ViewOption(value="zh-Hans", label="简体中文"),
-            @select.ViewOption(value="zh-Hant", label="繁體中文"),
-            @select.ViewOption(value="ja", label="日本語"),
-            @select.ViewOption(value="es", label="Español"),
-          ],
-          selected=language.wire(),
-          aria_label=@settings.text(locale, Language),
-          change=@cmd.Emit(value => {
-            dispatch(LanguageChanged(value, browser_languages()))
-          }),
-        ),
-      ],
+      [language_select],
       desc=@settings.text(locale, LanguageDescription),
     ),
     // Without a host the Engine section is absent, so the Cloud preference is
@@ -1785,7 +1696,7 @@ fn settings_appearance_groups(
   dispatch : @cmd.Emit[Msg],
   model : DisplayPreferences,
   locale : @i18n.Locale,
-  menu : SelectMenu?,
+  font_size_select : @html.Html,
   show_sidebar_layout~ : Bool,
 ) -> @html.Html {
   let theme = @ui.form_section(@settings.text(locale, ThemeTypography), [
@@ -1802,23 +1713,7 @@ fn settings_appearance_groups(
     ),
     @ui.form_row(
       @settings.text(locale, FontSize),
-      [
-        FontSizeMenu.setting_control(
-          dispatch,
-          menu,
-          id="font-size-select",
-          options=[
-            for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
-              @select.ViewOption(value=size.to_string(), label="\{size}px")
-            }
-          ],
-          selected=model.app_font_size
-            .unwrap_or_else(AppFontSize::current)
-            .wire(),
-          aria_label=@settings.text(locale, FontSize),
-          change=dispatch.map(value => FontSizeChanged(value)),
-        ),
-      ],
+      [font_size_select],
       desc=@settings.text(locale, FontSizeDescription),
     ),
   ])
@@ -1895,42 +1790,14 @@ fn settings_appearance_groups(
 ///|
 fn settings_notifications_rows(
   dispatch : @cmd.Emit[Msg],
-  corner : NotificationCorner,
+  notifications_select : @html.Html,
   locale : @i18n.Locale,
-  menu : SelectMenu?,
   push : @web_push.State?,
 ) -> @html.Html {
   let rows = [
     @ui.form_row(
       @settings.text(locale, NotificationCorner),
-      [
-        NotificationCornerMenu.setting_control(
-          dispatch,
-          menu,
-          id="notification-corner-select",
-          options=[
-            @select.ViewOption(
-              value="bottom-right",
-              label=@settings.text(locale, BottomRight),
-            ),
-            @select.ViewOption(
-              value="bottom-left",
-              label=@settings.text(locale, BottomLeft),
-            ),
-            @select.ViewOption(
-              value="top-right",
-              label=@settings.text(locale, TopRight),
-            ),
-            @select.ViewOption(
-              value="top-left",
-              label=@settings.text(locale, TopLeft),
-            ),
-          ],
-          selected=corner.wire(),
-          aria_label=@settings.text(locale, NotificationCorner),
-          change=dispatch.map(value => NotificationCornerChanged(value)),
-        ),
-      ],
+      [notifications_select],
       desc=@settings.text(locale, NotificationDescription),
     ),
   ]
@@ -2790,6 +2657,7 @@ fn bridge_lost_overlay(
 fn api_setup_modal(
   dispatch : @cmd.Emit[Msg],
   input : ApiSettingsInput?,
+  provider_select : @html.Html,
 ) -> @html.Html {
   @rui.dialog(
     id="api-setup-dialog",
@@ -2817,7 +2685,7 @@ fn api_setup_modal(
           api_settings_rows(
             dispatch,
             model,
-            id_prefix="setup-api",
+            provider_select,
             secondary_variant=Outline,
           ),
         ),

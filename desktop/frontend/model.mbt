@@ -1296,17 +1296,12 @@ type ComposerActionIdentity = @composer.Identity
 ///|
 /// The one custom select menu currently open in the desktop. Explicit
 /// variants keep mutually exclusive menus deterministic across composer and
-/// app-settings views.
+/// project-picker views.
 #derive(Eq)
 priv enum SelectMenu {
   OpenSeekModelMenu
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
-  ApiProviderMenu
-  PromptMenu
-  FontSizeMenu
-  LanguageMenu
-  NotificationCornerMenu
   ProjectMenu(query~ : String)
 }
 
@@ -3854,14 +3849,6 @@ fn Model::settle_api_setup(self : Model) -> Model {
   // a flush with nothing applied (a failed save before any snapshot) must
   // not announce them.
   guard self.host_settings_loaded() else { return self }
-  // A menu rendered inside the modal cannot outlive that modal. Preserve a
-  // Settings-page menu when no modal is being retired; both surfaces reuse
-  // the same select component and global menu identity.
-  let select_menu = if self.api_setup.is_open() {
-    None
-  } else {
-    self.select_menu
-  }
   if self.api_ready() {
     // Custom setup spans URL, optional API key, and custom models, so once
     // the modal is open on Custom it stays open until the user explicitly
@@ -3873,12 +3860,12 @@ fn Model::settle_api_setup(self : Model) -> Model {
       !self.cloud_selected() {
       self
     } else {
-      { ..self, api_setup: Armed, select_menu, }
+      { ..self, api_setup: Armed, }
     }
   } else if self.api_setup is Dismissed ||
     self.settings_dialog_open() ||
     self.cloud_selected() {
-    { ..self, api_setup: self.api_setup.close(), select_menu, }
+    { ..self, api_setup: self.api_setup.close(), }
   } else {
     { ..self, api_setup: Open, }
   }

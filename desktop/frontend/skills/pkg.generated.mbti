@@ -101,7 +101,6 @@ pub(all) enum Msg {
   PreviewFailed(library~ : Library, request~ : Int32, target~ : PreviewTarget, message~ : String)
   BackToList
   Browse(BrowseSection)
-  SetFilterOpen(Bool)
   FilterBy(StatusFilter)
   ClearFilters
   SelectLibrary(Library)

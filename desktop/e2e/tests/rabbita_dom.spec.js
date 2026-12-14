@@ -722,7 +722,7 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await page.getByRole('button', { name: 'Provider', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'Custom URL' }).click();
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
@@ -743,7 +743,7 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   await expect(keyInput).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Save API key', exact: true })).toBeDisabled();
   for (const provider of ['DeepSeek', 'Z.AI GLM', 'OpenRouter', 'Custom URL']) {
-    await page.getByRole('button', { name: 'Provider', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
     await page.getByRole('option', { name: provider, exact: true }).click();
     await expect(keyInput).toHaveValue('');
     if (provider === 'Custom URL') {
@@ -765,7 +765,7 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
   await app.goto();
 
   await expect(page.getByText('Set up your DeepSeek API key')).toBeVisible();
-  await page.getByRole('button', { name: 'Provider', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenRouter' }).click();
   await page.locator('.setup-modal').getByLabel('API key').fill('sk-openrouter-test');
   await page.getByRole('button', { name: 'Save API key' }).click();

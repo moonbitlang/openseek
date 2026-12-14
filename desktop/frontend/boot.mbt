@@ -1439,14 +1439,20 @@ fn main {
       .switch_by(
         open => {
           if open {
-            api.map(input => Some(input))
+            let provider_select = api_provider_select(
+              api,
+              emit,
+              id="setup-api-provider-select",
+            )
+            api.view2(provider_select, (input, provider_select) => {
+              api_setup_modal(emit, Some(input), provider_select)
+            })
           } else {
-            @rabbita.Val::constant(None)
+            @rabbita.Val::constant(api_setup_modal(emit, None, @html.nothing))
           }
         },
         by=open => open.to_string(),
       )
-      .view(input => api_setup_modal(emit, input))
     shell.view7(
       context_menu,
       subagents,

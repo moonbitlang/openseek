@@ -65,7 +65,7 @@
 
 .skills-toolbar > .setting-select {
   flex: 0 1 auto;
-  width: auto;
+  --setting-select-width: auto;
 }
 
 .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),

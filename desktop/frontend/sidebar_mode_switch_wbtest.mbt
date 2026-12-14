@@ -65,7 +65,7 @@ test "Work layout selection is a display preference, not navigation" {
   let (_, changed) = update(
     test_dispatch(),
     WorkSidebarLayoutChanged("recent"),
-    { ..work, select_menu: Some(LanguageMenu), },
+    { ..work, select_menu: Some(OpenSeekModelMenu), },
   )
   assert_true(changed.display.work_sidebar_layout is RecentConversations)
   assert_true(changed.select_menu is None)
