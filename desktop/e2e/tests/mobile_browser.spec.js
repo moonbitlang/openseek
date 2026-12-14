@@ -434,7 +434,7 @@ test('iPhone device settings use roster IDs and yield to the active dialog', { t
   const section = name => navigateSettings(page, name);
   await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
   expect(await section('remote')).toBe(true);
-  await expect.poll(snapshot).toMatchObject({refresh: {enabled: true}, devices: [{id: 'device-a'}]});
+  await expect.poll(snapshot).toMatchObject({refresh: {enabled: true}, devices: [{id: 'device-a', status: 'Connected'}]});
   const first = await snapshot();
   devices.push({id: 'standby', name: 'Office Mac', online: false});
   expect(await perform(first.token, first.refresh.id)).toBe(true);
@@ -674,6 +674,7 @@ test('the native Skills toolbar can act only on the selected library', { tag: '@
     id: 'local-notes', name: 'local-notes', description: 'Device notes.', source: '', builtin: false, enabled: true,
   }];
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', 'session-1');
   await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
   const {account, scope} = await shellState(page, 'sidebar');
   expect(await command(page, 'sidebar', 'skills', {account, scope})).toBe(true);
