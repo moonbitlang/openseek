@@ -40,12 +40,7 @@ fn is_moon_config_path(path_or_name : String) -> Bool {
 
 ///|
 fn contains_null(value : String) -> Bool {
-  for unit in value.code_units() {
-    if unit == 0 {
-      return true
-    }
-  }
-  false
+  value.contains_code_unit(0)
 }
 
 ///|

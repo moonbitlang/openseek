@@ -2037,7 +2037,42 @@ pre.tool-panel,
   --minimal-row-gap: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+}
+.minimal-rows {
   gap: var(--minimal-row-gap);
+}
+
+/* Space call-list entries with item margins rather than grid gap so newly
+   inserted entries animate both spacing and height from 0 without a jump. */
+.minimal-call-list > * + * {
+  margin-block-start: var(--minimal-row-gap);
+}
+
+@keyframes minimal-entry-in {
+  from {
+    opacity: 0;
+    block-size: 0;
+    margin-block-start: 0;
+    overflow: clip;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    block-size: auto;
+    overflow: clip;
+    transform: none;
+  }
+}
+
+.minimal-call-list > :where(.minimal-call, .minimal-runtime-note) {
+  animation: riseIn 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .minimal-call-list > :where(.minimal-call, .minimal-runtime-note) {
+    interpolate-size: allow-keywords;
+    animation: minimal-entry-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
 }
 
 .minimal-activity-summary,
@@ -2124,10 +2159,6 @@ pre.tool-panel,
   height: var(--icon-size, var(--icon-md));
 }
 
-:is(.minimal-tools, .minimal-image-call)>.minimal-activity-summary {
-  --icon-size: var(--icon-lg);
-}
-
 .minimal-call,
 .minimal-note {
   white-space: pre-wrap;
@@ -2172,7 +2203,7 @@ pre.tool-panel,
    status below an edit preview. */
 .minimal-call {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-columns: var(--icon-md) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
   row-gap: var(--minimal-row-gap);
@@ -2276,6 +2307,10 @@ pre.tool-panel,
   .minimal-chevron,
   .citation-sources-chevron {
     transition: none;
+  }
+
+  .minimal-call-list > :where(.minimal-call, .minimal-runtime-note) {
+    animation: none;
   }
 }
 

@@ -31,6 +31,7 @@ pub async fn Registry::register_task_directory(Self, @pathx.Absolute, on_committ
 pub async fn Registry::registered(Self) -> Array[@pathx.Absolute]
 pub async fn Registry::registered_dir(Self, @pathx.Absolute) -> @pathx.Absolute?
 pub async fn Registry::remove(Self, String, (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
+pub async fn Registry::reorder(Self, Array[String], (Array[@pathx.Absolute]) -> Unit raise) -> Array[@pathx.Absolute]
 pub async fn Registry::settings(Self, String) -> @protocol.WorkspaceSettingsPayload
 pub async fn Registry::update_settings(Self, String, (@protocol.WorkspaceSettingsPayload) -> Unit, worktree_mode? : Bool, checkout_submodules? : Bool, submodule_checkout_timeout_seconds? : Int32) -> @protocol.WorkspaceSettingsPayload
 

@@ -111,7 +111,7 @@ async fn forward(
     }
     reply.add(
       key,
-      if key.to_lower() == "location" {
+      if key.equal_ignore_ascii_case("location") {
         local_location(value, relay~)
       } else {
         value

@@ -5,6 +5,9 @@ fn scroll_results_to_start() -> @cmd.Cmd {
       if @dom.document().get_element_by_id("skills-results").to_option()
         is Some(results) {
         results.set_scroll_top(0.0)
+        if results.closest(".skills-page") is Some(page) {
+          page.set_scroll_top(0.0)
+        }
       }
     },
     kind=@cmd.after_render,
@@ -367,9 +370,7 @@ fn list_page(
   @rui.tabs_root(
     class="skills-page",
     value=tab,
-    style=[
-      "display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:var(--space-4)",
-    ],
+    style=["display:grid;gap:var(--space-4)"],
     [
       @html.div(class="skills-context", [
         selector,

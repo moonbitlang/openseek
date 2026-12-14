@@ -160,7 +160,7 @@ pub struct Client {
 ///
 /// Transient failures — transport errors, HTTP 429, and 5xx — are retried up
 /// to `retry_attempts` total tries with exponential backoff starting at
-/// `retry_backoff_ms` (doubling per retry, capped at 60s). Client errors
+/// `retry_backoff_ms` (doubling per retry, capped at 5s). Client errors
 /// other than 429 never retry, and a streaming call never retries once the
 /// stream has produced any event — text, tool-call, or usage alike.
 ///
@@ -185,7 +185,7 @@ pub fn Client::Client(
   api_url? : String,
   thinking~ : @deepseek.ThinkingMode = No,
   reasoning_effort? : String,
-  retry_attempts~ : Int32 = 5,
+  retry_attempts~ : Int32 = 16,
   retry_backoff_ms~ : Int32 = 500,
   idle_timeout_ms~ : Int32 = 120_000,
   telemetry_headers~ : Map[@http.CaseInsensitiveString, String] = Map([]),
@@ -290,12 +290,9 @@ fn is_stream_interruption(error : Error) -> Bool {
 }
 
 ///|
-/// Ceiling on a single backoff sleep. The doubling sequence from
-/// `retry_backoff_ms` stops growing here — but this bounds each sleep, not
-/// their sum, which stays a geometric series: raising `retry_attempts` buys
-/// tries at superlinear wall-clock cost (from 500ms, 5 tries sleep 7.5s and
-/// 10 sleep 183.5s).
-let max_backoff_ms : Int32 = 60_000
+/// With 16 attempts, the default waits of 0.5s, 1s, 2s, 4s and eleven
+/// 5s intervals total 62.5s, enough to span a server restart.
+let max_backoff_ms : Int32 = 5_000
 
 ///|
 /// Run `attempt` up to `retry_attempts` total tries via `@async.retry`
@@ -323,7 +320,7 @@ async fn[T] Client::with_retries(
   let mut attempts = 0
   @async.retry(
     ExponentialDelay(
-      initial=self.retry_backoff_ms,
+      initial=self.retry_backoff_ms.min(max_backoff_ms),
       factor=2.0,
       maximum=max_backoff_ms,
     ),

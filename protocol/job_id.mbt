@@ -3,8 +3,7 @@
 /// Historical job IDs retain their original filenames.
 pub fn job_storage_name(id : String) -> String {
   guard id.length() == 22 else { return id }
-  let encoded = id.replace_all(old="-", new="+").replace_all(old="_", new="/")
-  let bytes = @base64.decode("\{encoded}==") catch { _ => return id }
+  let bytes = @base64.decode(id, url_safe=true) catch { _ => return id }
   guard bytes.length() == 16 else { return id }
   "uuid-\{@hex.encode(bytes)}"
 }
@@ -16,7 +15,5 @@ pub fn job_id_from_storage(name : String) -> String {
     return name
   }
   let bytes = @hex.decode(hex) catch { _ => return name }
-  @base64.encode(bytes, padding=false)
-  .replace_all(old="+", new="-")
-  .replace_all(old="/", new="_")
+  @base64.encode(bytes, padding=false, url_safe=true)
 }

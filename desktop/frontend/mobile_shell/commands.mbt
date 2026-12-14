@@ -1,0 +1,162 @@
+///|
+/// Only command-bearing domains have endpoints. Decode after checking the
+/// envelope so an invalid payload gets a rejection for the original request.
+pub struct Endpoint[A] {
+  domain : Domain
+  priv decode : (String, Json) -> A?
+}
+
+///|
+#derive(Eq)
+pub(all) struct CloudChatId {
+  account : String
+  session : String
+}
+
+///|
+pub impl ToJson for CloudChatId with fn to_json(self) {
+  { "account": self.account, "session": self.session }
+}
+
+///|
+#derive(Eq)
+pub(all) struct WorkspaceProjectId {
+  account : String
+  channel : String
+  root : String
+}
+
+///|
+pub impl ToJson for WorkspaceProjectId with fn to_json(self) {
+  { "account": self.account, "channel": self.channel, "root": self.root }
+}
+
+///|
+pub let cloud_history : Endpoint[CloudChatId] = {
+  domain: CloudHistory,
+  decode: (action, data) => {
+    guard action == "open" &&
+      data is { "account": String(account), "session": String(session), .. } &&
+      !account.is_blank() &&
+      !session.is_blank() else {
+      return None
+    }
+    Some({ account, session, })
+  },
+}
+
+///|
+pub struct SidebarCommand {
+  account : String
+  scope : String
+  id : String
+}
+
+///|
+pub let sidebar : Endpoint[SidebarCommand] = {
+  domain: Sidebar,
+  decode: (id, data) => {
+    guard data is { "account": String(account), "scope": String(scope), .. } &&
+      !account.is_blank() &&
+      !scope.is_blank() else {
+      return None
+    }
+    Some({ account, scope, id, })
+  },
+}
+
+///|
+pub(all) enum ProjectAction {
+  NewConversation
+  OpenConversation(session~ : String)
+  ShowMore
+}
+
+///|
+pub(all) enum WorkspaceAction {
+  RefreshDevices(account~ : String)
+  Project(WorkspaceProjectId, ProjectAction)
+}
+
+///|
+pub struct WorkspaceCommand {
+  scope : String
+  action : WorkspaceAction
+}
+
+///|
+pub let workspaces : Endpoint[WorkspaceCommand] = {
+  domain: Workspaces,
+  decode: (name, data) => {
+    guard data is { "account": String(account), "scope": String(scope), .. } &&
+      !account.is_blank() &&
+      !scope.is_blank() else {
+      return None
+    }
+    if name == "refreshDevices" {
+      return Some({ scope, action: RefreshDevices(account~), })
+    }
+    guard data is { "channel": String(channel), "root": String(root), .. } &&
+      !channel.is_blank() &&
+      !root.is_empty() else {
+      return None
+    }
+    let action : ProjectAction = match name {
+      "newConversation" => NewConversation
+      "showMore" => ShowMore
+      "openConversation" if data is { "session": String(session), .. } &&
+        !session.is_blank() => OpenConversation(session~)
+      _ => return None
+    }
+    Some({ scope, action: Project({ account, channel, root, }, action), })
+  },
+}
+
+///|
+/// Control IDs come from the live menu or form. Only its owner can resolve
+/// them to an enabled action for the given token.
+pub(all) struct Control {
+  token : String
+  id : String
+}
+
+///|
+fn controls(domain : Domain) -> Endpoint[Control] {
+  {
+    domain,
+    decode: (id, data) => {
+      guard data is { "token": String(token), .. } && !token.is_blank() else {
+        return None
+      }
+      Some({ token, id, })
+    },
+  }
+}
+
+///|
+pub let skills : Endpoint[Control] = controls(Skills)
+
+///|
+pub let settings_navigation : Endpoint[Control] = controls(SettingsNavigation)
+
+///|
+pub let settings_devices : Endpoint[Control] = controls(SettingsDevices)
+
+///|
+pub let settings_mcp : Endpoint[Control] = controls(SettingsMCP)
+
+///|
+pub let chat_header : Endpoint[Control] = controls(ChatHeader)
+
+///|
+pub let transcript : Endpoint[String] = {
+  domain: Transcript,
+  decode: (action, data) => {
+    guard action == "jumpToLatest" &&
+      data is { "token": String(token), .. } &&
+      !token.is_blank() else {
+      return None
+    }
+    Some(token)
+  },
+}

@@ -32,6 +32,7 @@ fn Input::fixture(task : String) -> Input {
       status: [],
       placeholder: "Prompt",
       disabled: false,
+      starting: false,
       primary_action: Send(available=true),
     },
   }
@@ -1439,4 +1440,56 @@ test "MoonBit 365 privacy notice renders across locales and scopes its actions t
     MoonBit365PrivacyDismissed(identity=input.identity).identity(),
     input.identity,
   )
+}
+
+///|
+test "disabled composer ignores typing, history recall, and completion acceptance" {
+  let base = {
+    ..Input::fixture("keep me"),
+    history: ["earlier prompt"],
+    file_candidates: [@pathx.Relative("src/main.mbt")],
+  }
+  let (with_menu, _) = Model(base).update(
+    base,
+    TextChanged("keep @main"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(with_menu.active(base).completion is Some(_))
+  let disabled = {
+    ..base,
+    presentation: { ..base.presentation, disabled: true, },
+  }
+  for
+    msg in [
+      TextChanged("overwrite"),
+      HistoryMoved(-1),
+      CompletionAccept,
+      CompletionPick(0),
+    ] {
+    let (next, _) = with_menu.update(
+      disabled,
+      msg,
+      Msg::test_emit(),
+      Action::test_emit(),
+    )
+    assert_eq(next.active(disabled).draft.task, "keep @main")
+    let (again, _) = next.update(
+      disabled,
+      msg,
+      Msg::test_emit(),
+      Action::test_emit(),
+    )
+    assert_true(next == again)
+  }
+  let goal_disabled = {
+    ..disabled,
+    goal: { standing: None, pending: None, draft: Some("Keep goal"), },
+  }
+  let goal_actions = Model(goal_disabled)
+    .active(goal_disabled)
+    .action_buttons(goal_disabled)
+  assert_eq(goal_actions.length(), 1)
+  assert_true(goal_actions[0].intent is SetGoal)
+  assert_true(goal_actions[0].disabled)
 }

@@ -328,7 +328,7 @@ pub fn AgentFeedbackInputWidget::value(
 pub fn AgentFeedbackInputWidget::has_text(
   self : AgentFeedbackInputWidget,
 ) -> Bool {
-  !is_blank(self.value())
+  !self.value().is_blank()
 }
 
 ///|
@@ -389,16 +389,6 @@ fn AgentFeedbackInputWidget::auto_size(self : AgentFeedbackInputWidget) -> Unit 
 }
 
 // --- helpers / FFI ---------------------------------------------------------------
-
-///|
-fn is_blank(text : String) -> Bool {
-  for ch in text {
-    if ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r' {
-      return false
-    }
-  }
-  true
-}
 
 ///|
 /// FFI gap-fills, following the comment widget's extern pattern.

@@ -50,6 +50,5 @@ fn speedup(model : Model) -> Double {
 fn hundredths(value : Double) -> String {
   let rounded = (value * 100.0 + 0.5).to_int()
   let fraction = rounded % 100
-  let padding = if fraction < 10 { "0" } else { "" }
-  "\{rounded / 100}.\{padding}\{fraction}"
+  "\{rounded / 100}.\{fraction.to_string().pad_start(2, '0')}"
 }

@@ -1,0 +1,84 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/keyboard_shortcuts"
+
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+  "openseek_desktop/frontend/i18n",
+}
+
+// Values
+pub const DialogId : String = "keyboard-shortcuts-dialog"
+
+pub fn chord_view(Array[String], compact? : Bool) -> @html.Html
+
+pub fn dialog_view(locale~ : @i18n.Locale, is_apple~ : Bool, is_desktop~ : Bool, open~ : Bool, on_close~ : @cmd.Cmd) -> @html.Html
+
+pub fn sections(locale~ : @i18n.Locale, is_apple~ : Bool, is_desktop~ : Bool) -> Array[Section]
+
+pub fn text(@i18n.Locale, Message) -> String
+
+pub fn trigger_keys(is_apple~ : Bool) -> Array[String]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Entry {
+  label : String
+  chords : Array[Array[String]]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Key {
+  Mod
+  Ctrl
+  Shift
+  Literal(String)
+}
+pub fn Key::label(Self, is_apple~ : Bool) -> String
+
+pub(all) enum Message {
+  Title
+  CloseLabel
+  SettingsDescription
+  ViewShortcuts
+  FooterTogglePrefix
+  FooterToggleSuffix
+  FooterClose
+  SectionGeneral
+  SectionNavigation
+  SectionComposer
+  NewConversation
+  AddProject
+  OpenSettings
+  KeyboardShortcuts
+  IncreaseFontSize
+  DecreaseFontSize
+  QuickOpenFiles
+  QuickOpenSymbols
+  SearchWorkspace
+  ToggleSidebar
+  ToggleRightPanel
+  ToggleTerminal
+  CloseTabOrTerminal
+  SendMessage
+  InsertNewline
+  AcceptPrediction
+  PromptHistory
+  MentionFileOrSymbol
+  SlashCommands
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Section {
+  id : String
+  title : String
+  wide : Bool
+  entries : Array[Entry]
+}
+
+// Type aliases
+
+// Traits

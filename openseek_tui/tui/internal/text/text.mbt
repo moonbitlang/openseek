@@ -5,13 +5,7 @@ pub const TabWidth : Int32 = 8
 ///|
 /// Whether a display-safe text unit is a C0 control character or DEL.
 pub fn is_control_unit(unit : StringView) -> Bool {
-  match unit {
-    [c, ..] => {
-      let code = c.to_int()
-      code < 0x20 || code == 0x7f
-    }
-    [] => false
-  }
+  unit is [c, ..] && c.is_ascii_control()
 }
 
 ///|

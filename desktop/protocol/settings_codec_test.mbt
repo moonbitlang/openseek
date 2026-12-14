@@ -14,10 +14,15 @@ test "settings patches preserve optional GLM fields and omit absence" {
     "prompt_source": "custom",
   })
   let text : @protocol.SettingsSetPayload = @json.from_json({
+    "expected_revision": 4,
     "custom_prompt": "",
   })
+  assert_eq(text.expected_revision, Some(4))
   assert_eq(text.custom_prompt, Some(""))
-  @debug.assert_eq(text.to_json(), { "custom_prompt": "" })
+  @debug.assert_eq(text.to_json(), {
+    "expected_revision": 4,
+    "custom_prompt": "",
+  })
 }
 
 ///|

@@ -300,8 +300,5 @@ fn terminal_safe_text(text : StringView) -> String {
 
 ///|
 fn is_terminal_control(ch : Char) -> Bool {
-  let code = ch.to_int()
-  (code < 0x20 && ch != '\n' && ch != '\t') ||
-  code == 0x7F ||
-  (code >= 0x80 && code <= 0x9F)
+  ch.is_control() && !(ch is ('\n' | '\t'))
 }

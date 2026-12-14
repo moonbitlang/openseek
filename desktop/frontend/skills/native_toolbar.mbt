@@ -71,13 +71,6 @@ extern "js" fn new_toolbar_token() -> String =
   #|() => crypto.randomUUID()
 
 ///|
-extern "js" fn listen_toolbar(perform : (String, String) -> Bool) -> () -> Unit =
-  #|perform => {
-  #|  window.consoleSkillsV1 = {perform};
-  #|  return () => { delete window.consoleSkillsV1; };
-  #|}
-
-///|
 priv suberror NativeSkillsToolbar {
   NativeSkillsToolbar(ToolbarPage)
 }
@@ -131,7 +124,7 @@ pub fn ToolbarPage::same_presentation(
 pub fn ToolbarPage::subscription(
   self : ToolbarPage,
   perform : (ToolbarPage, String, (@mobile_shell.Outcome) -> Unit) -> @cmd.Cmd,
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash("native-skills-toolbar", NativeSkillsToolbar(self), (
     payload,
@@ -139,12 +132,12 @@ pub fn ToolbarPage::subscription(
   ) => {
     guard payload is NativeSkillsToolbar(initial) else { return None }
     let mut current = initial
-    let mut token = Some(new_toolbar_token())
+    let mut token : String? = None
     fn invoke(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
@@ -154,27 +147,22 @@ pub fn ToolbarPage::subscription(
     fn send() {
       if token is Some(value) {
         let snapshot : ToolbarSnapshot = { token: value, page: current, }
-        publish(ToJson::to_json(snapshot).stringify())
+        publish(ToJson::to_json(snapshot))
       }
     }
-    let stop = if @mobile_shell.owns(Skills) {
-      @mobile_shell.bind_controls(Skills, invoke, on_visibility=visible => {
-        token = if visible { Some(new_toolbar_token()) } else { None }
-        if visible {
-          send()
-        } else {
-          publish("null")
-        }
-      })
-    } else {
-      send()
-      listen_toolbar((token, action) => invoke(token, action, _ => ()))
-    }
+    let stop = @mobile_shell.skills.bind(invoke, on_visibility=visible => {
+      token = if visible { Some(new_toolbar_token()) } else { None }
+      if visible {
+        send()
+      } else {
+        publish(Json::null())
+      }
+    })
     Some({
       unload: _ => {
         token = None
         stop()
-        publish("null")
+        publish(Json::null())
       },
       update_tagger: payload => {
         if payload is NativeSkillsToolbar(next) && next != current {

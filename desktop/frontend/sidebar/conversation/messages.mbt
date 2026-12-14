@@ -2,6 +2,11 @@
 
 ///|
 priv enum UiMessage {
+  PinLabel
+  PinConversation
+  UnpinLabel
+  UnpinConversation
+  PinnedLabel
   RenameLabel
   RenameConversation
   ArchiveLabel
@@ -31,6 +36,31 @@ priv enum UiMessage {
 ///|
 fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
   match (locale, message) {
+    (English, PinLabel) => "Pin"
+    (Spanish, PinLabel) => "Fijar"
+    (SimplifiedChinese, PinLabel) => "置顶"
+    (TraditionalChinese, PinLabel) => "釘選"
+    (Japanese, PinLabel) => "ピン留め"
+    (English, PinConversation) => "Pin conversation to top"
+    (Spanish, PinConversation) => "Fijar conversación arriba"
+    (SimplifiedChinese, PinConversation) => "置顶对话"
+    (TraditionalChinese, PinConversation) => "釘選對話"
+    (Japanese, PinConversation) => "チャットを上にピン留め"
+    (English, UnpinLabel) => "Unpin"
+    (Spanish, UnpinLabel) => "Desfijar"
+    (SimplifiedChinese, UnpinLabel) => "取消置顶"
+    (TraditionalChinese, UnpinLabel) => "取消釘選"
+    (Japanese, UnpinLabel) => "ピン留めを解除"
+    (English, UnpinConversation) => "Unpin conversation"
+    (Spanish, UnpinConversation) => "Desfijar conversación"
+    (SimplifiedChinese, UnpinConversation) => "取消置顶对话"
+    (TraditionalChinese, UnpinConversation) => "取消釘選對話"
+    (Japanese, UnpinConversation) => "チャットのピン留めを解除"
+    (English, PinnedLabel) => "Pinned"
+    (Spanish, PinnedLabel) => "Fijada"
+    (SimplifiedChinese, PinnedLabel) => "已置顶"
+    (TraditionalChinese, PinnedLabel) => "已釘選"
+    (Japanese, PinnedLabel) => "ピン留め済み"
     (English, RenameLabel) => "Rename…"
     (Spanish, RenameLabel) => "Cambiar nombre…"
     (SimplifiedChinese, RenameLabel) => "重命名…"

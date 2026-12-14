@@ -239,7 +239,7 @@ fn github_pull_request_summary_environment(
   let tokens : Array[String] = []
   for name, value in env {
     match name.to_upper() {
-      "GH_HOST" => intended = value.to_lower() == host.to_lower()
+      "GH_HOST" => intended = value.equal_ignore_ascii_case(host)
       "GH_ENTERPRISE_TOKEN" | "GITHUB_ENTERPRISE_TOKEN" => tokens.push(name)
       _ => ()
     }

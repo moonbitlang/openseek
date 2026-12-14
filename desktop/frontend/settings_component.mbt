@@ -86,7 +86,7 @@ fn settings_section_component(
   section : SettingsSection,
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  match section {
+  let content = match section {
     General => {
       let account = state
         .map(m => m.account_controls)
@@ -147,13 +147,27 @@ fn settings_section_component(
             }
           },
         )
-      let preferences = language.view3(notifications, locale, (
+      let shortcuts = state
+        .map(m => (!m.native_sidebar && !m.is_android_app, m.is_apple))
+        .view2(locale, (platform, locale) => {
+          if platform.0 {
+            settings_keyboard_shortcuts_row(
+              dispatch,
+              locale,
+              is_apple=platform.1,
+            )
+          } else {
+            @html.nothing
+          }
+        })
+      let preferences = language.view4(notifications, shortcuts, locale, (
         language,
         notifications,
+        shortcuts,
         locale,
       ) => {
         @ui.form_section(@settings.text(locale, Preferences), [
-          language, notifications,
+          language, notifications, shortcuts,
         ])
       })
       account.view3(preferences, updates, (account, preferences, updates) => {
@@ -308,4 +322,5 @@ fn settings_section_component(
       })
     }
   }
+  content.map(body => @html.div(class="settings-content form-layout", [body]))
 }

@@ -312,6 +312,7 @@ pub impl ToJson for ProviderPatch with fn to_json(self) {
 /// Selecting a provider is independent of editing provider configuration.
 #derive(Debug, Eq)
 pub(all) struct SettingsSetPayload {
+  expected_revision : Int32?
   provider : String?
   providers : Map[String, ProviderPatch]?
   followup_behavior : String?
@@ -325,6 +326,7 @@ pub(all) struct SettingsSetPayload {
 pub impl FromJson for SettingsSetPayload with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "settings patch payload")
   {
+    expected_revision: object.optional_int("expected_revision"),
     provider: object.optional_string("provider"),
     providers: object
     .optional_json("providers")
@@ -341,6 +343,9 @@ pub impl FromJson for SettingsSetPayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for SettingsSetPayload with fn to_json(self) {
   let fields : Map[String, Json] = Map([])
+  if self.expected_revision is Some(value) {
+    fields["expected_revision"] = Json(value)
+  }
   if self.provider is Some(value) {
     fields["provider"] = Json(value)
   }
@@ -366,6 +371,16 @@ pub impl ToJson for SettingsSetPayload with fn to_json(self) {
 #derive(Debug, Eq)
 pub(all) struct WorkspacePayload {
   path : String
+}
+
+///|
+/// `workspace.reorder` sets the preferred display order for already-registered
+/// workspaces. Unregistered paths are ignored and omitted registered paths
+/// stay at the end in their existing relative order so a stale reorder never
+/// resurrects a detached workspace or erases a concurrently attached one.
+#derive(Debug, Eq)
+pub(all) struct WorkspaceReorderPayload {
+  paths : Array[String]
 }
 
 ///|
@@ -1524,7 +1539,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 25
+pub const HostProtocolRevision : Int32 = 27
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -2128,6 +2143,26 @@ pub impl FromJson for WorkspacePayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for WorkspacePayload with fn to_json(self) {
   { "path": Json(self.path) }
+}
+
+///|
+pub impl FromJson for WorkspaceReorderPayload with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "WorkspaceReorderPayload")
+  let paths_json = object.required_json("paths")
+  let paths_path = path.add_key("paths")
+  guard paths_json is Array(items) else {
+    raise JsonDecodeError((paths_path, "expected array of workspace paths"))
+  }
+  let paths : Array[String] = []
+  for i, item in items {
+    paths.push(@json.from_json(item, path=paths_path.add_index(i)))
+  }
+  { paths, }
+}
+
+///|
+pub impl ToJson for WorkspaceReorderPayload with fn to_json(self) {
+  { "paths": Json(self.paths) }
 }
 
 ///|

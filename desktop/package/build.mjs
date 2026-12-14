@@ -378,9 +378,6 @@ class Build {
         const index = await readFile(join(output, "index.html"), "utf8");
         await writeFile(join(output, "cloud.html"), cloudPage(index, release));
       }
-      // The oldest Android shell this frontend works with; the APK adopts a
-      // downloaded Browser release only when it is at least that release.
-      await cp(join(this.repo, "android/frontend.json"), join(output, "android.json"));
       return;
     }
   }

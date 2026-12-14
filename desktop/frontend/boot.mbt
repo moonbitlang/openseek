@@ -19,6 +19,51 @@ fn focused_device_value(
 // the Local Console marks its document. `main` reads these before rendering.
 
 ///|
+priv suberror ViewportSubscription {
+  ViewportSubscription((Int32) -> @cmd.Cmd?)
+}
+
+///|
+fn viewport_subscription(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
+  let resize = ViewportSubscription(width => {
+    if (width <= NarrowBreakpoint) != model.narrow ||
+      model.viewer_needs_resize() ||
+      desired_browser_view(model) is Some(_) {
+      Some(emit(ViewportResized(width~)))
+    } else {
+      None
+    }
+  })
+  @sub.custom_sub("viewport-resize", Local, resize, (payload, scheduler) => {
+    guard payload is ViewportSubscription(on_resize) else { return None }
+    let mut on_resize = on_resize
+    let window = @dom.window()
+    // Even scheduling @cmd.none requests a render frame. Keep height-only
+    // changes (e.g. an animating IME) out of Rabbita unless a pane needs them.
+    let listener : @dom.Listener = _ => {
+      let width = window.inner_width().to_int()
+      if width > 0 &&
+        window.inner_height() > 0 &&
+        !document_hidden() &&
+        on_resize(width) is Some(cmd) {
+        scheduler.add(cmd)
+      }
+    }
+    window.as_event_target().add_event_listener("resize", listener)
+    Some({
+      unload: _ => {
+        window.as_event_target().remove_event_listener("resize", listener)
+      },
+      update_tagger: payload => {
+        if payload is ViewportSubscription(next) {
+          on_resize = next
+        }
+      },
+    })
+  })
+}
+
+///|
 priv suberror AppShortcutSubscription {
   AppShortcutSubscription(@cmd.Emit[Msg], files~ : Bool, symbols~ : Bool)
 }
@@ -42,6 +87,19 @@ fn app_shortcut_sub_loader(
         }
         if (message is QuickOpenOpen(@quick_open.Files) && !files) ||
           (message is QuickOpenOpen(@quick_open.Symbols) && !symbols) {
+          return
+        }
+        // Keep Cmd/Ctrl+/ available for toggling line comments inside Monaco,
+        // and Ctrl+/ available for readline undo inside xterm on non-Apple
+        // platforms; Cmd/Ctrl+? still opens the shortcuts cheat sheet anywhere.
+        if message is ToggleKeyboardShortcuts &&
+          keyboard.key() == "/" &&
+          @dom.document()
+          .get_active_element()
+          .map_or(false, element => {
+            element.closest(".monaco-editor") is Some(_) ||
+            (!is_apple && element.closest(".terminal-panel") is Some(_))
+          }) {
           return
         }
         // In a real browser these chords overlap print/new-tab, new-window,
@@ -92,7 +150,7 @@ fn app_shortcut_sub_loader(
 /// browser console. Apple platforms use Cmd; other platforms use Ctrl. P/T
 /// open Quick Open, N starts a chat, O adds a project, B toggles the left
 /// sidebar, Shift+B toggles the right panel, and Shift+F opens Search.
-/// Period opens Settings.
+/// Period opens Settings and Slash/Question toggles Keyboard Shortcuts.
 /// Plus/equal and minus adjust the app font size, including held-key repeats.
 /// Quick Open chords the palette cannot answer keep their browser meaning.
 fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
@@ -242,6 +300,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     "+" | "=" => return Some(FontSizeAdjusted(1))
     "-" if !keyboard.shift_key() => return Some(FontSizeAdjusted(-1))
     "." if !keyboard.repeat() => return Some(OpenSetup)
+    "/" | "?" if !keyboard.repeat() => return Some(ToggleKeyboardShortcuts)
     _ => ()
   }
   guard !keyboard.repeat() else { return None }
@@ -458,6 +517,25 @@ fn SidebarDispatcher::project_detach(
 }
 
 ///|
+fn SidebarDispatcher::project_reorder(
+  self : SidebarDispatcher,
+  dragged : @project.Id,
+  target : @project.Id,
+  placement : @project.DropPlacement,
+) -> @cmd.Cmd {
+  guard dragged.channel() == target.channel() else { return @cmd.none }
+  guard @interop.ChannelId::from_uri_authority(dragged.channel())
+    is Some(channel) else {
+    return self.unroutable("reorder", "channel \{dragged.channel()}")
+  }
+  guard @resource.of_path(channel, dragged.root()) is Some(dragged_uri) &&
+    @resource.of_path(channel, target.root()) is Some(target_uri) else {
+    return @cmd.none
+  }
+  self.emit(ReorderProject(channel, dragged_uri, target_uri, placement))
+}
+
+///|
 fn SidebarDispatcher::section_action(
   self : SidebarDispatcher,
   intent : @section.Intent,
@@ -480,6 +558,7 @@ fn SidebarDispatcher::section_action(
 fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
   let conversation : @conversation.Actions = {
     open: id => self.conversation_open(id),
+    pin: (id, pinned) => self.emit(ConversationPinToggled(id.key(), pinned)),
     archive: id => self.conversation_archive(id),
     restore: id => self.conversation_restore(id),
     delete: id => self.conversation_delete(id),
@@ -499,6 +578,10 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
         _ => @cmd.none
       }
     },
+    reorder: (dragged, target, placement) => {
+      self.project_reorder(dragged, target, placement)
+    },
+    set_folded: (id, folded) => self.emit(ProjectFoldToggled(id.key(), folded)),
     conversation,
   }
   let section : @section.Actions = {
@@ -520,24 +603,6 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     section,
   }
 }
-
-///|
-extern "js" fn android_navigation_available() -> Bool =
-  #|() => typeof window.openseekAndroidNav?.postMessage === "function"
-
-///|
-/// Older iOS archives use WebKit object messages. The only V1 component
-/// shipped in Android is Cloud History, which receives JSON text.
-extern "js" fn legacy_component_publisher(
-  channel : String,
-  android~ : Bool,
-) -> @js.Nullable[(String) -> Unit] =
-  #|(channel, android) => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
-  #|  if (typeof target?.postMessage !== "function") return null;
-  #|  return json => target.postMessage(android ? json : JSON.parse(json));
-  #|}
 
 ///|
 #warnings("-alert_unstable")
@@ -566,53 +631,24 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  let ios = user_agent.contains(" SeekMoonIOS/")
-  let android_nav = android && android_navigation_available()
-  fn mobile_publisher(
-    domain : @mobile_shell.Domain,
-    ios_channel : String,
-  ) -> ((String) -> Unit)? {
-    match @mobile_shell.publisher(domain) {
-      Some(send) => Some(send)
-      None if ios =>
-        legacy_component_publisher(ios_channel, android=false).to_option()
-      None => None
-    }
-  }
-  let native_page = mobile_publisher(Page, "consolePageV1").map(
-    NativePageLifecycle::new,
-  )
-  let native_history = if @mobile_shell.owns(CloudHistory) || (!ios && !android) {
-    None
-  } else {
-    let channel = if android {
-      "openseekAndroidCloudHistoryV1"
+  fn mobile_publisher(domain : @mobile_shell.Domain) -> ((Json) -> Unit)? {
+    if @mobile_shell.owns(domain) {
+      Some(data => @mobile_shell.state(domain, data))
     } else {
-      "consoleCloudHistoryV1"
+      None
     }
-    legacy_component_publisher(channel, android~).to_option()
   }
-  let sidebar_publisher = mobile_publisher(Sidebar, "consoleSidebarV1")
-  let native_workspaces = mobile_publisher(Workspaces, "consoleWorkspacesV1")
-  let native_skills = mobile_publisher(Skills, "consoleSkillsV1")
-  let native_header = mobile_publisher(ChatHeader, "consoleChatHeaderV1")
-  let native_jump = mobile_publisher(Transcript, "consoleTranscriptV1")
-  let native_settings_devices = mobile_publisher(
-    SettingsDevices,
-    "consoleSettingsDevicesV1",
-  )
-  let native_settings_mcp = mobile_publisher(
-    SettingsMCP,
-    "consoleSettingsMCPV1",
-  )
-  let native_settings_navigation = mobile_publisher(
-    SettingsNavigation,
-    "consoleSettingsNavigationV1",
-  )
+  let native_page = mobile_publisher(Page).map(NativePageLifecycle::new)
+  let native_workspaces = mobile_publisher(Workspaces)
+  let native_skills = mobile_publisher(Skills)
+  let native_header = mobile_publisher(ChatHeader)
+  let native_jump = mobile_publisher(Transcript)
+  let native_settings_devices = mobile_publisher(SettingsDevices)
+  let native_settings_mcp = mobile_publisher(SettingsMCP)
+  let native_settings_navigation = mobile_publisher(SettingsNavigation)
   let pending_settings_action : Ref[String?] = Ref(None)
-  let native_composer = @mobile_shell.owns(Composer) ||
-    (ios && native_composer_available())
-  let native_sidebar = @mobile_shell.owns(Sidebar) || ios || android_nav
+  let native_composer = @mobile_shell.owns(Composer)
+  let native_sidebar = @mobile_shell.owns(Sidebar)
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -653,7 +689,13 @@ fn main {
       // `with_init(dispatch(Init))` did before the 0.13 migration.
       init=emit => {
         (
-          initial_model(desktop~, local_console~, android~, native_sidebar~),
+          initial_model(
+            desktop~,
+            local_console~,
+            android~,
+            native_sidebar~,
+            is_apple=app_shortcut_platform_is_apple(),
+          ),
           emit(Init),
         )
       },
@@ -661,13 +703,16 @@ fn main {
         // A native action can already be queued when recovery retires its owner.
         guard !@crash_page.is_showing() else { return (model, @cmd.none) }
         let (cmd, next) = match msg {
-          ToggleSidebar if sidebar_publisher is Some(publish) &&
+          ToggleSidebar if native_sidebar &&
             model.native_sidebar_opener() is Some(account) =>
             (
               @cmd.custom_cmd(_ => {
-                NativeSidebarEvent::Open(account, model.account_epoch).send(
-                  publish,
-                )
+                @mobile_shell.event(Sidebar, {
+                  "event": "open",
+                  "account": account,
+                  "scope": model.account_epoch.to_string(),
+                })
+                |> ignore
               }),
               model,
             )
@@ -731,21 +776,9 @@ fn main {
         }
         (next, cmd)
       },
-      // The narrow-layout flag must track the window: rotating a phone or
-      // resizing a desktop window across the breakpoint re-lays the app out.
-      // Application command chords use one capture subscription because they
-      // must beat embedded editors, xterm, and browser defaults.
       subscriptions=(model, emit) => {
         let subs : Array[@sub.Sub] = [
-          @sub.on_resize(
-            @cmd.Emit(viewport => {
-              if document_hidden() || viewport.height <= 0 {
-                @cmd.none
-              } else {
-                emit(ViewportResized(width=viewport.width.to_int()))
-              }
-            }),
-          ),
+          viewport_subscription(model, emit),
           @sub.on_visibility_change(
             @cmd.Emit(hidden => {
               let polling = if model.is_desktop {
@@ -760,6 +793,8 @@ fn main {
               }
             }),
           ),
+          // Application command chords use one capture subscription because they
+          // must beat embedded editors, xterm, and browser defaults.
           app_shortcut_subscription(emit, model),
           language_subscription(emit),
           // Host event sources follow the device roster. Removing a device
@@ -889,15 +924,11 @@ fn main {
         if @mobile_shell.owns(Presentation) {
           subs.push(model.mobile_presentation_subscription())
         }
-        if native_history is Some(_) ||
-          @mobile_shell.owns(CloudHistory) ||
-          @mobile_shell.owns(Account) {
-          subs.push(
-            native_cloud_history_subscription(model, emit, native_history),
-          )
+        if @mobile_shell.owns(CloudHistory) || @mobile_shell.owns(Account) {
+          subs.push(native_cloud_history_subscription(model, emit))
         }
-        if sidebar_publisher is Some(publish) {
-          subs.push(native_sidebar_subscription(model, emit, publish))
+        if native_sidebar {
+          subs.push(native_sidebar_subscription(model, emit))
         }
         if native_header is Some(publish) &&
           model.native_chat_header() is Some(header) {
@@ -1070,9 +1101,7 @@ fn main {
           match slot {
             None => @rabbita.Val::constant(@html.nothing)
             Some(slot) => {
-              // Only the legacy Android navigation script inserts its own bubble.
-              let show_submissions = native_composer ||
-                (mobile && (!android_nav || @mobile_shell.owns(Transcript)))
+              let show_submissions = native_composer || mobile
               let input = state.map(model => {
                 model.transcript_input(show_submissions~)
               })
@@ -1116,7 +1145,7 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let sidebar_html = if @mobile_shell.owns(Sidebar) {
+    let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)
     } else {
       @sidebar.component(
@@ -1369,10 +1398,6 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          legacy_android_workspaces=android_nav && native_workspaces is None,
-          native_sidebar_toggle=sidebar_publisher is Some(_) &&
-            model.native_sidebar_opener() is Some(_),
-          native_chat_header=native_header is Some(_),
           native_page?,
           native_editor=native_composer,
         )
@@ -1397,16 +1422,7 @@ fn main {
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
-    let settings = settings_dialog_view(
-      state,
-      device,
-      api,
-      locale,
-      emit,
-      native_devices=native_settings_devices is Some(_),
-      native_mcp=native_settings_mcp is Some(_),
-      native_navigation=native_settings_navigation is Some(_),
-    )
+    let settings = settings_dialog_view(state, device, api, locale, emit)
     let skills = skills_dialog_views(
       state,
       locale,

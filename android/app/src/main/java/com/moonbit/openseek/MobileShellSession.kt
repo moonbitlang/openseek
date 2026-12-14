@@ -27,8 +27,15 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
                 JSONObject.NULL -> null
                 else -> (value as String).also { require(it.isNotEmpty()) }
             }
-            val rows = ConsoleBridgeParser.cloudChats(obj.getJSONArray("chats"))
-            require(rows.all { (it.id as RecentChatId.Cloud).account == account })
+            val chats = obj.getJSONArray("chats")
+            val rows = List(chats.length()) { index ->
+                val row = chats.getJSONObject(index)
+                val id = row.getJSONObject("id")
+                val owner = id.get("account") as String
+                val session = id.get("session") as String
+                require(owner == account && session.isNotEmpty())
+                RecentChat(RecentChatId(owner, session), row.get("title") as String, row.get("current") as Boolean)
+            }
             require(rows.map { it.id }.distinct().size == rows.size)
             AccountHistory(account, rows)
         }.getOrNull()
@@ -69,9 +76,15 @@ internal class MobileShellSession(
     private val verifyDocument: (String, (Boolean) -> Unit) -> Unit,
     private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
     private val update: (ConsoleBridgeEvent) -> Unit,
+    private val scheduleTimeout: (Runnable) -> Runnable,
 ) {
     private data class Candidate(val domains: Set<String>, val queued: MutableList<JSONObject> = mutableListOf())
-    private data class Request(val domain: String, val done: (Boolean) -> Unit)
+    private class Request(val domain: String, val cancelTimeout: Runnable, val done: (Boolean) -> Unit) {
+        fun finish(success: Boolean) {
+            cancelTimeout.run()
+            done(success)
+        }
+    }
     private val candidates = mutableMapOf<String, Candidate>()
     private val requests = mutableMapOf<String, Request>()
     private var committed = false
@@ -115,7 +128,7 @@ internal class MobileShellSession(
     private fun cancelRequests() {
         val retired = requests.values.toList()
         requests.clear()
-        retired.forEach { it.done(false) }
+        retired.forEach { it.finish(false) }
     }
 
     fun receive(raw: String) {
@@ -164,26 +177,29 @@ internal class MobileShellSession(
                 val id = message.opt("requestId") as? String ?: return
                 if (requests[id]?.domain != domain) return
                 when (message.opt("status")) {
-                    "completed" -> requests.remove(id)?.done(true)
-                    "failed", "rejected" -> requests.remove(id)?.done(false)
+                    "completed" -> requests.remove(id)?.finish(true)
+                    "failed", "rejected" -> requests.remove(id)?.finish(false)
                     "accepted" -> Unit
                 }
             }
         }
     }
 
-    fun command(domain: String, action: String, data: JSONObject, done: (Boolean) -> Unit = {}) {
+    fun command(input: MobileCommand, done: ((Boolean) -> Unit)? = null) {
+        val domain = input.domain
         val current = document
         if (current == null || crashed || !owns(domain)) {
-            done(false)
+            done?.invoke(false)
             return
         }
         val id = UUID.randomUUID().toString()
-        requests[id] = Request(domain, done)
-        val message = JSONObject().put("version", 2).put("documentId", current).put("type", "command")
-            .put("domain", domain).put("action", action).put("data", data).put("requestId", id)
-        send(message) { admitted ->
-            if (!admitted) requests.remove(id)?.done(false)
+        // Missing results leave the outcome unknown. Expire the waiter without replaying the command.
+        if (done != null) {
+            val cancel = scheduleTimeout(Runnable { requests.remove(id)?.finish(false) })
+            requests[id] = Request(domain, cancel, done)
+        }
+        send(input.encode(current, id)) { admitted ->
+            if (!admitted) requests.remove(id)?.finish(false)
         }
     }
 

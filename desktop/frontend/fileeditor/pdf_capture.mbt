@@ -134,7 +134,7 @@ fn PdfCapturePreview::materialized_selection(
       "reason": "Visual region; inspect the attached screenshot or render these PDF page coordinates.",
     },
   }
-  if !comment.trim().is_empty() {
+  if !comment.is_blank() {
     payload.set("comment", Json::string(comment.trim().to_owned()))
   }
   Json::object(payload).stringify()

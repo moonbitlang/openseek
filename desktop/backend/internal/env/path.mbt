@@ -51,7 +51,7 @@ pub fn prepend_path_entry(
   bin_dir : String,
 ) -> String {
   let spellings = [
-    for name in env.keys() if name.to_upper() == "PATH" => name
+    for name in env.keys() if name.equal_ignore_ascii_case("PATH") => name
   ]
   for index, name in spellings {
     if index > 0 {

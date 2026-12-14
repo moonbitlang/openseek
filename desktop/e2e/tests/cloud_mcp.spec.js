@@ -25,7 +25,11 @@ function request(app, session, id, method, params = {}) {
 
 async function connected(app, session = sessionA) {
   await expect.poll(() => app.mcpFrames.filter(f => f.session === session && f.frame.type === 'auth').length).toBe(1);
-  expect(app.mcpFrames.find(f => f.session === session).frame).toEqual({ type: 'auth', token: `ts_fixture-${app.userId}` });
+  expect(app.mcpFrames.find(f => f.session === session).frame).toEqual({
+    type: 'auth',
+    token: `ts_fixture-${app.userId}`,
+    client_id: expect.stringMatching(/^\S{1,128}$/),
+  });
 }
 
 test('client MCP authenticates before discovery, opens a visible Cloud pane, and retains connections across sessions', async ({ page }) => {
@@ -95,6 +99,9 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
   expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
   allow();
   await expect.poll(() => app.requests.filter(r => r.path.endsWith('/commands')).length).toBe(1);
+  const authClientId = app.mcpFrames.find(f => f.session === sessionA && f.frame.type === 'auth').frame.client_id;
+  const promptUrl = new URL(app.requests.find(r => r.path.endsWith('/commands')).url);
+  expect(promptUrl.searchParams.get('client_id')).toBe(authClientId);
   await app.open(sessionB);
   await connected(app, sessionB);
   const account = await openAccountSettings(page);

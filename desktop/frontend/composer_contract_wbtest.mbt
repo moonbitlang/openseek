@@ -365,5 +365,93 @@ test "MoonBit 365 provider enables images for DeepSeek Flash but not Pro" {
     provider=OpenRouter,
     openrouter_key_saved=true,
   )
+  assert_false(openrouter_flash.composer_input().presentation.disabled)
   assert_false(openrouter_flash.composer_input().presentation.images_enabled)
+}
+
+///|
+test "Host composer is disabled while a turn is Starting and unlocks when Open or rejected" {
+  let base = test_model()
+  assert_false(base.composer_input().presentation.disabled)
+  let (_, starting) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=base.composer_input().identity, draft={
+        task: "First host turn",
+        images: [],
+        mentions: [],
+      }),
+    ),
+    base,
+  )
+  guard starting.active().run is Starting(submission_id~) else {
+    fail("expected host conversation to be Starting")
+  }
+  assert_true(starting.composer_input().presentation.disabled)
+  let with_goal = starting.replace_conversation({
+    ..starting.active(),
+    controls: starting.active().controls.restore_goal(
+      Some({ text: "Ship it", blocked: None, }),
+      [],
+    ),
+  })
+  let (_, edit_ignored) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.GoalEditStarted(identity=with_goal.composer_input().identity),
+    ),
+    with_goal,
+  )
+  assert_true(edit_ignored.active().controls.edit is None)
+  let (_, clear_ignored) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.GoalCleared(identity=with_goal.composer_input().identity),
+    ),
+    with_goal,
+  )
+  assert_true(clear_ignored.active().controls.pending is None)
+  let (_, opened) = update_dev(
+    test_dispatch(),
+    Started(
+      session=starting.active().session_id,
+      run_id="run-1",
+      model=starting.active().engine_model,
+      max_steps=10,
+      session_root=None,
+      submission_id=Some(submission_id),
+    ),
+    starting,
+  )
+  assert_false(opened.composer_input().presentation.disabled)
+  let (_, rejected) = update_dev(
+    test_dispatch(),
+    StartRejected(
+      session=starting.active().session_id,
+      submission_id~,
+      message="refused",
+    ),
+    starting,
+  )
+  assert_false(rejected.composer_input().presentation.disabled)
+  // Subsequent turns lock the composer while Starting as well.
+  let (_, finished) = update_dev(
+    test_dispatch(),
+    Finished(run_id="run-1", status="ok", answer=None),
+    opened,
+  )
+  assert_false(finished.composer_input().presentation.disabled)
+  let (_, second_starting) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=finished.composer_input().identity, draft={
+        task: "Second host turn",
+        images: [],
+        mentions: [],
+      }),
+    ),
+    finished,
+  )
+  assert_true(second_starting.active().run is Starting(..))
+  assert_true(second_starting.composer_input().presentation.disabled)
 }

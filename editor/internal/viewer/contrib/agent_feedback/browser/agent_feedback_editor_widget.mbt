@@ -490,7 +490,7 @@ fn AgentFeedbackEditorWidget::start_editing(
             if !keyboard.shift_key() {
               event.prevent_default()
               let new_text = input_textarea_value(textarea)
-              if !is_blank(new_text) {
+              if !new_text.is_blank() {
                 (self.host.on_edit)(comment, new_text.trim().to_owned())
                 // The change event rebuilds the widget.
               }
@@ -578,7 +578,7 @@ fn AgentFeedbackEditorWidget::open_reply_composer(
             if !keyboard.shift_key() {
               event.prevent_default()
               let reply = input_textarea_value(textarea)
-              if is_blank(reply) {
+              if reply.is_blank() {
                 cleanup()
               } else {
                 // Clear the draft before the change event so the rebuilt
@@ -601,7 +601,7 @@ fn AgentFeedbackEditorWidget::open_reply_composer(
   // teardown blur of a rebuild must not wipe the draft being restored).
   textarea.add_event_listener("blur", _ => {
     if !self.disposed {
-      if is_blank(input_textarea_value(textarea)) {
+      if input_textarea_value(textarea).is_blank() {
         cleanup()
       }
     }

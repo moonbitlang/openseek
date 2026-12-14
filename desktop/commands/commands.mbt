@@ -205,6 +205,12 @@ pub let workspace_remove : Command[
 ] = Command("workspace.remove")
 
 ///|
+pub let workspace_reorder : Command[
+  @protocol.WorkspaceReorderPayload,
+  @protocol.WorkspacesReply,
+] = Command("workspace.reorder")
+
+///|
 pub let workspace_settings_get : Command[
   @protocol.WorkspaceSettingsGetPayload,
   @protocol.WorkspaceSettingsPayload,

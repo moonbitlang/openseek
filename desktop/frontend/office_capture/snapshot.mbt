@@ -69,7 +69,7 @@ fn describe(
         continue
       }
       let value : String = text.get_with_string("textContent")
-      if !value.trim().is_empty() {
+      if !value.is_blank() {
         texts.push(value)
       }
       if attribute(text, "data-cell") is Some(cell) {

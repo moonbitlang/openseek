@@ -322,7 +322,7 @@ async fn resolve_gh(env? : Map[String, String]) -> @path.Path? {
       if @async.platform is Windows {
         env
         .iter()
-        .find_first(entry => entry.0.to_upper() == "PATH")
+        .find_first(entry => entry.0.equal_ignore_ascii_case("PATH"))
         .map(entry => entry.1)
       } else {
         env.get("PATH")

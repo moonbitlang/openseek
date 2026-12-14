@@ -1,7 +1,7 @@
 ///|
-test "Workspaces V1 encodes project identity, actions and nullable fields" {
+test "Workspaces encodes project identity, actions and nullable fields" {
   let unavailable : NativeWorkspacesSnapshot = Unavailable
-  assert_eq(unavailable.encode(V1), Json::null())
+  assert_eq(unavailable.encode(scope="scope-a"), Json::null())
   let snapshot : NativeWorkspacesSnapshot = Catalog(
     account="123",
     devices=[
@@ -60,37 +60,22 @@ test "Workspaces V1 encodes project identity, actions and nullable fields" {
         "id": { "account": "123", "channel": "remote.mac", "root": "/lab" },
         "title": "Lab",
         "current": true,
-        "canCreate": false,
-        "hasMore": true,
+        "actions": ["showMore"],
         "chats": [
           {
             "session": "s1",
             "title": "Notes",
             "current": true,
-            "canOpen": true,
+            "actions": ["openConversation"],
           },
         ],
       },
     ],
     "loading": false,
-    "canRefresh": true,
+    "scope": "scope-a",
+    "actions": ["refreshDevices"],
     "error": Json::null(),
     "inWorkspace": true,
   }
-  assert_eq(snapshot.encode(V1), expected)
-  assert_true(
-    snapshot.encode(V2(scope="scope-a"))
-    is {
-      "scope": String("scope-a"),
-      "actions": [String("refreshDevices")],
-      "projects": [
-        {
-          "actions": [String("showMore")],
-          "chats": [{ "actions": [String("openConversation")], .. }],
-          ..
-        },
-      ],
-      ..
-    },
-  )
+  assert_eq(snapshot.encode(scope="scope-a"), expected)
 }

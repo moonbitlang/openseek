@@ -38,33 +38,100 @@ extern "js" fn HostedLayout::stop(self : HostedLayout) -> Unit =
   #|layout => layout.stop()
 
 ///|
-extern "js" fn HostedLayout::command(
+extern "js" fn HostedLayout::prepared(
   self : HostedLayout,
-  action : String,
-  payload : String,
+  token : String,
+  available : Bool,
 ) -> Bool =
-  #|(layout, action, raw) => layout.command(action, JSON.parse(raw))
+  #|(layout, token, available) => layout.prepared(token, available)
+
+///|
+extern "js" fn HostedLayout::keyboard(
+  self : HostedLayout,
+  token : String,
+  moving : Bool,
+  visible : Bool,
+) -> Bool =
+  #|(layout, token, moving, visible) => layout.keyboard(token, moving, visible)
+
+///|
+priv enum SurfaceAction {
+  Prepared(token~ : String, available~ : Bool)
+  Keyboard(token~ : String, moving~ : Bool, visible~ : Bool)
+}
+
+///|
+let hosted_surfaces : Endpoint[SurfaceAction] = {
+  domain: HostedSurfaces,
+  decode: (action, data) => {
+    guard data is { "token": String(token), .. } && !token.is_blank() else {
+      return None
+    }
+    match (action, data) {
+      ("prepared", { "available": available, .. }) =>
+        Some(Prepared(token~, available=@json.from_json(available))) catch {
+          _ => None
+        }
+      ("keyboard", { "moving": moving, "visible": visible, .. }) =>
+        Some(
+          Keyboard(
+            token~,
+            moving=@json.from_json(moving),
+            visible=@json.from_json(visible),
+          ),
+        ) catch {
+          _ => None
+        }
+      _ => None
+    }
+  },
+}
+
+///|
+fn bounds_data(rect : @dom.DOMRect) -> Json {
+  {
+    "x": rect.get_x(),
+    "y": rect.get_y(),
+    "width": rect.get_width(),
+    "height": rect.get_height(),
+  }
+}
 
 ///|
 fn start_hosted_surfaces() -> Unit {
   let layout = install_hosted_layout(
-    raw => state(HostedSurfaces, @json.parse(raw) catch { _ => Json::null() }),
+    (theme, file, token, rect) => {
+      let transfer : Json = if token.to_option() is Some(token) &&
+        rect.to_option() is Some(rect) {
+        { "token": token, "rect": bounds_data(rect) }
+      } else {
+        Json::null()
+      }
+      state(HostedSurfaces, {
+        "theme": theme,
+        "file": file.to_option().map_or(Json::null(), bounds_data),
+        "transfer": transfer,
+      })
+    },
     token => {
       event(HostedSurfaces, {
         "event": "backdrop",
         "token": token.to_option().map_or(Json::null(), Json::string),
       })
+      |> ignore
     },
     conversation_exposed,
   )
   hosted_layout.val = Some(layout)
   ignore(
-    bind(
-      HostedSurfaces,
-      (cmd, finish) => {
-        guard layout.command(cmd.action, cmd.data.stringify()) else {
-          return false
+    hosted_surfaces.bind(
+      (action, finish) => {
+        let handled = match action {
+          Prepared(token~, available~) => layout.prepared(token, available)
+          Keyboard(token~, moving~, visible~) =>
+            layout.keyboard(token, moving, visible)
         }
+        guard handled else { return false }
         finish(Completed)
         true
       },
@@ -83,7 +150,12 @@ fn stop_hosted_surfaces() -> Unit {
 
 ///|
 extern "js" fn install_hosted_layout(
-  publish : (String) -> Unit,
+  publish : (
+    String,
+    @js.Nullable[@dom.DOMRect],
+    @js.Nullable[String],
+    @js.Nullable[@dom.DOMRect],
+  ) -> Unit,
   capture : (@js.Nullable[String]) -> Unit,
   exposed : () -> Bool,
 ) -> HostedLayout =
@@ -108,9 +180,10 @@ extern "js" fn install_hosted_layout(
   #|  }
   #|  function bounds(node) {
   #|    if (!node?.isConnected || getComputedStyle(node).visibility !== 'visible') return null;
-  #|    const {x, y, width, height} = node.getBoundingClientRect();
+  #|    const rect = node.getBoundingClientRect();
+  #|    const {x, y, width, height} = rect;
   #|    return width > 0 && height > 0 && x < innerWidth && y < innerHeight && x + width > 0 && y + height > 0
-  #|      ? {x, y, width, height} : null;
+  #|      ? rect : null;
   #|  }
   #|  function mask(next, rect) {
   #|    for (const pane of panes) if (!next.has(pane)) {
@@ -167,8 +240,8 @@ extern "js" fn install_hosted_layout(
   #|    const file = usable && !layers.length && toolbar?.hasAttribute('active') && exposed() ? bounds(toolbar) : null;
   #|    root.toggleAttribute('data-ios-file-glass', !!file);
   #|    if (file) root.style.setProperty('--ios-file-bar-height', file.height + 'px');
-  #|    const transfer = rect && root.dataset.iosTransferGlass !== 'web' ? {token:opening.token, rect} : null;
-  #|    publish(JSON.stringify({theme:theme(), file, transfer}));
+  #|    const transfer = root.dataset.iosTransferGlass !== 'web' ? rect : null;
+  #|    publish(theme(), file, transfer ? opening.token : null, transfer);
   #|  }
   #|  customElements.define('seekmoon-file-toolbar', class extends HTMLElement {
   #|    static get observedAttributes() { return ['active']; }
@@ -184,13 +257,17 @@ extern "js" fn install_hosted_layout(
   #|  for (const [target, event] of [[window,'resize'],[window.visualViewport,'resize'],[window.visualViewport,'scroll'],
   #|      [contrast,'change'],[reduced,'change']]) target?.addEventListener(event, schedule, options);
   #|  schedule();
-  #|  return {open, schedule, command(action, args) {
-  #|    if (!opening || args.token !== opening.token || !opening.node.matches(':modal')) return false;
-  #|    if (action === 'prepared' && typeof args.available === 'boolean' && root.dataset.iosTransferGlass === 'pending') {
-  #|      root.dataset.iosTransferGlass = args.available ? 'shown' : 'web';
-  #|    } else if (action === 'keyboard' && typeof args.moving === 'boolean' && typeof args.visible === 'boolean') {
-  #|      moving = args.moving; keyboardVisible = args.visible;
-  #|    } else return false;
+  #|  function active(token) {
+  #|    return opening && token === opening.token && opening.node.matches(':modal');
+  #|  }
+  #|  return {open, schedule, prepared(token, available) {
+  #|    if (!active(token) || root.dataset.iosTransferGlass !== 'pending') return false;
+  #|    root.dataset.iosTransferGlass = available ? 'shown' : 'web';
+  #|    schedule();
+  #|    return true;
+  #|  }, keyboard(token, isMoving, visible) {
+  #|    if (!active(token)) return false;
+  #|    moving = isMoving; keyboardVisible = visible;
   #|    schedule();
   #|    return true;
   #|  }, stop() {

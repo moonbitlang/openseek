@@ -209,7 +209,7 @@ async fn memory_prompt_section(workspace_root : String) -> String? {
   )
   guard @fs.exists(path) && @fs.kind(path) is Regular else { return None }
   let content = @utf8.decode(@fs.read_binary(path), ignore_bom=true)
-  guard !content.trim().is_empty() else { return None }
+  guard !content.is_blank() else { return None }
   let slice = truncate_memory(
     content,
     max_lines=MemoryMaxLines,

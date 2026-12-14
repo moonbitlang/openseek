@@ -87,8 +87,7 @@ fn State::schedule(
   let generation = self.generation + 1
   let has_query = match page.mode {
     Text => !page.text.query.is_empty()
-    Semantic =>
-      page.semantic.patterns.any(pattern => !pattern.trim().is_empty())
+    Semantic => page.semantic.patterns.any(pattern => !pattern.is_blank())
   }
   let page = if !has_query || input.root is None {
     {
@@ -205,7 +204,7 @@ pub fn State::handle(self : State, msg : Msg, input : Input) -> State {
         self
       } else if page.mode is Semantic &&
         page.semantic.patterns.length() > 0 &&
-        !page.semantic.patterns[0].trim().is_empty() {
+        !page.semantic.patterns[0].is_blank() {
         {
           ..self,
           page: {
@@ -241,8 +240,7 @@ pub fn State::handle(self : State, msg : Msg, input : Input) -> State {
         Some(reply) =>
           match reply.validation_status {
             Passed if reply.candidate_pattern is Some(candidate) => {
-              guard page.semantic.patterns.length() > 0 &&
-                !candidate.trim().is_empty() else {
+              guard page.semantic.patterns.length() > 0 && !candidate.is_blank() else {
                 return self
               }
               let patterns = page.semantic.patterns.copy()
@@ -270,8 +268,7 @@ pub fn State::handle(self : State, msg : Msg, input : Input) -> State {
             TimedOut => (PatternRepairTimedOut, None, None, reply.trace)
             Passed | Failed => {
               let candidate = match reply.candidate_pattern {
-                Some(candidate) if !candidate.trim().is_empty() =>
-                  Some(candidate)
+                Some(candidate) if !candidate.is_blank() => Some(candidate)
                 _ => None
               }
               (
@@ -682,9 +679,7 @@ fn Page::semantic_request_payload(
 ) -> @protocol.SearchSemanticPayload? {
   guard self.mode is Semantic else { return None }
   guard input.root is Some(root) else { return None }
-  let patterns = self.semantic.patterns.filter(pattern => {
-    !pattern.trim().is_empty()
-  })
+  let patterns = self.semantic.patterns.filter(pattern => !pattern.is_blank())
   guard !patterns.is_empty() else { return None }
   Some({
     root: root.path,

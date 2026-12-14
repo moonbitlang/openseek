@@ -56,7 +56,7 @@ fn confirm_office_selection(
     preview.owner is @interop.Host(_) else {
     return (@cmd.none, model)
   }
-  let materialized = if comment is Some(text) && !text.trim().is_empty() {
+  let materialized = if comment is Some(text) && !text.is_blank() {
     let value = @json.parse(preview.materialized) catch {
       _ => return (@cmd.none, model)
     }
@@ -149,7 +149,7 @@ fn try_update_office_or_pdf(
       guard model.file_panel.pending_office_selection(file_ctx(model)) ==
         Some(preview) &&
         owns_office_selection(model, preview.owner) &&
-        !text.trim().is_empty() else {
+        !text.is_blank() else {
         return Some((@cmd.none, model))
       }
       let (command, model) = confirm_office_selection(

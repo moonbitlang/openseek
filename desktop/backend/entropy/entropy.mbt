@@ -15,9 +15,5 @@ pub fn random_bytes(byte_count : Int32) -> Bytes? {
 /// `2 * byte_count`), or `None` when no OS entropy is available.
 pub fn random_hex(byte_count : Int32) -> String? {
   guard random_bytes(byte_count) is Some(bytes) else { return None }
-  let builder = StringBuilder()
-  for byte in bytes {
-    builder <+ "\{byte.to_int().to_string(radix=16).pad_start(2, '0')}"
-  }
-  Some(builder.to_string())
+  Some(@hex.encode(bytes))
 }

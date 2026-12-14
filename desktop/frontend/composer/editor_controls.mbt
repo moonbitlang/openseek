@@ -42,11 +42,15 @@ priv struct EditorControls {
 }
 
 ///|
-fn Entry::visible_completion(self : Entry, goal_mode : Bool) -> Completion? {
+fn Entry::visible_completion(
+  self : Entry,
+  goal_mode : Bool,
+  disabled~ : Bool = false,
+) -> Completion? {
   // An unmatched slash query can gain options as controls become available.
   // It owns neither the overlay nor Enter until it actually has a row.
   match self.completion {
-    Some(_) if goal_mode => None
+    Some(_) if goal_mode || disabled => None
     Some({ kind: SlashCommands(_), menu, }) if menu.items.is_empty() => None
     other => other
   }
@@ -60,6 +64,7 @@ fn EditorControls::key_message(
   submit~ : Bool,
   at_edge~ : () -> Bool = () => true,
 ) -> Msg? {
+  guard !self.disabled else { return None }
   if self.menu_open {
     return match key {
       "ArrowDown" => Some(CompletionMove(1))
@@ -101,7 +106,10 @@ fn Entry::editor_controls(
   input : Input,
 ) -> EditorControls {
   let goal_mode = input.goal.draft is Some(_)
-  let completion = self.visible_completion(goal_mode)
+  let completion = self.visible_completion(
+    goal_mode,
+    disabled=input.presentation.disabled,
+  )
   let prediction = self.prediction_text(input)
   let shell_command = input.shell_command(self.draft)
   let can_attach = (
@@ -134,7 +142,9 @@ fn Entry::editor_controls(
     disabled: input.presentation.disabled,
     menu_open: completion is Some(_),
     prediction: prediction is Some(_),
-    history: !goal_mode && self.can_recall_history(input),
+    history: !input.presentation.disabled &&
+    !goal_mode &&
+    self.can_recall_history(input),
     tab_text: if completion is Some({ kind: SlashCommands(_), menu, }) &&
       menu.current() is Some(item) &&
       !(item.choice is PrepareCommand(_)) {
@@ -157,7 +167,13 @@ fn Entry::action_buttons(
   let goal_mode = input.goal.draft is Some(_)
   if goal_mode {
     guard !self.goal_draft.unwrap_or("").is_blank() else { return [] }
-    return [{ intent: SetGoal, title: ui(locale, SetGoal), disabled: false, }]
+    return [
+      {
+        intent: SetGoal,
+        title: ui(locale, SetGoal),
+        disabled: input.presentation.disabled,
+      },
+    ]
   }
   let feedback_button : ActionButton? = self
     .feedback_submission(input)

@@ -258,7 +258,7 @@ fn new_folder_row(
   picker : State,
   name : String,
 ) -> @html.Html {
-  let valid = !name.trim().is_empty()
+  let valid = !name.is_blank()
   @html.div(class="picker-create-row", [
     @html.span(class="picker-create-icon", @icons.icon(@icons.icon_folder)),
     @rui.input(

@@ -44,6 +44,15 @@ fn load_saved_settings(
       is Some(mode) {
       scheduler.add(dispatch(SidebarModeLoaded(mode)))
     }
+    if load_setting(PinnedConversationsStorageKey) is Some(stored) {
+      scheduler.add(
+        dispatch(
+          PinnedConversationsLoaded(
+            parse_string_list(stored, limit=PinnedConversationsLimit),
+          ),
+        ),
+      )
+    }
     scheduler.add(
       dispatch(
         CloudFollowupLoaded(load_setting(CloudFollowupBehaviorStorageKey)),
@@ -51,6 +60,15 @@ fn load_saved_settings(
     )
     if load_setting(OverviewStorageKey) is Some(stored) {
       scheduler.add(dispatch(OverviewLoaded(stored == "true")))
+    }
+    if load_setting(FoldedProjectsStorageKey) is Some(stored) {
+      scheduler.add(
+        dispatch(
+          FoldedProjectsLoaded(
+            parse_string_list(stored, limit=FoldedProjectsLimit),
+          ),
+        ),
+      )
     }
     scheduler.add(
       dispatch(
@@ -203,6 +221,24 @@ fn parse_conversation_approvals(
 }
 
 ///|
+/// Persist one conversation's pin state, merging into the stored list so a
+/// second relay tab does not overwrite pins toggled elsewhere.
+fn save_conversation_pin(key : String, pinned : Bool) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let stored = load_setting(PinnedConversationsStorageKey)
+      .map(text => parse_string_list(text, limit=PinnedConversationsLimit))
+      .unwrap_or([])
+    let keys = string_list_with(
+      stored,
+      key,
+      present=pinned,
+      limit=PinnedConversationsLimit,
+    )
+    save_setting(PinnedConversationsStorageKey, Json(keys).stringify())
+  })
+}
+
+///|
 /// Persist the Settings selection. An absent key still parses as the initial
 /// System state, while an explicit System choice survives subsequent reloads.
 fn Theme::save(self : Theme) -> @cmd.Cmd {
@@ -251,5 +287,61 @@ fn save_moonbit365_privacy_notice_dismissed() -> @cmd.Cmd {
 fn save_minimal_transcript(enabled : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     save_setting(MinimalTranscriptStorageKey, enabled.to_string())
+  })
+}
+
+///|
+fn parse_string_list(text : String, limit~ : Int32) -> Array[String] {
+  let items : Array[String] = []
+  guard (@json.parse(text) catch { _ => return [] }) is Array(rows) else {
+    return []
+  }
+  for row in rows {
+    guard items.length() < limit else { break }
+    guard row is String(key) && !key.is_empty() && !items.contains(key) else {
+      continue
+    }
+    items.push(key)
+  }
+  items
+}
+
+///|
+fn string_list_with(
+  items : Array[String],
+  key : String,
+  present~ : Bool,
+  limit~ : Int32,
+) -> Array[String] {
+  guard !key.is_empty() else { return items }
+  guard limit > 0 else { return [] }
+  let next : Array[String] = []
+  if present {
+    next.push(key)
+  }
+  for item in items {
+    guard next.length() < limit else { break }
+    if item != key && !next.contains(item) {
+      next.push(item)
+    }
+  }
+  next
+}
+
+///|
+/// Persist one project's fold state, merging into the current stored list so
+/// concurrent tabs sharing one browser origin do not overwrite unrelated rows.
+fn save_project_fold(key : String, folded : Bool) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let stored = load_setting(FoldedProjectsStorageKey)
+      .map(text => parse_string_list(text, limit=FoldedProjectsLimit))
+      .unwrap_or([])
+    let rows = string_list_with(
+      stored,
+      key,
+      present=folded,
+      limit=FoldedProjectsLimit,
+    )
+    save_setting(FoldedProjectsStorageKey, Json(rows).stringify())
   })
 }

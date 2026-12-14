@@ -9,13 +9,17 @@ import {
 // Values
 pub fn allows(Domain) -> Bool
 
-pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+pub let chat_header : Endpoint[Control]
 
-pub fn bind_controls(Domain, (String, String, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+pub let cloud_history : Endpoint[CloudChatId]
+
+pub let composer : Endpoint[ComposerCommand]
 
 pub fn conversation_exposed() -> Bool
 
-pub fn event(Domain, @json.Json) -> Unit
+pub fn event(Domain, @json.Json) -> EventDelivery
+
+pub fn notify_signed_out() -> Unit
 
 pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 
@@ -25,27 +29,61 @@ pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
 
 pub fn presentation_id() -> String?
 
-pub fn publisher(Domain) -> ((String) -> Unit)?
-
 pub fn retire() -> Unit
 
+pub let settings_devices : Endpoint[Control]
+
+pub let settings_mcp : Endpoint[Control]
+
+pub let settings_navigation : Endpoint[Control]
+
 pub fn show_transfer(String) -> @cmd.Cmd
+
+pub let sidebar : Endpoint[SidebarCommand]
+
+pub let skills : Endpoint[Control]
 
 pub fn start() -> Unit
 
 pub fn state(Domain, @json.Json) -> Unit
 
+pub let transcript : Endpoint[String]
+
+pub let workspaces : Endpoint[WorkspaceCommand]
+
 // Errors
 
 // Types and methods
-pub struct Command {
-  document_id : String
-  request_id : String
-  domain : Domain
-  action : String
-  data : @json.Json
+pub struct Attachment {
+  name : String
+  mime : String
+  base64 : String
 }
-pub impl @json.FromJson for Command
+
+#derive(Eq)
+pub(all) struct CloudChatId {
+  account : String
+  session : String
+}
+pub impl @json.ToJson for CloudChatId
+
+pub(all) enum ComposerAction {
+  Draft(DraftRevision, DraftAction)
+  Paste(Attachment)
+  PickFile(batch~ : String, file~ : Attachment, last~ : Bool)
+  DiscardFiles(batch~ : String)
+  InvalidPick(batch~ : String)
+}
+
+pub struct ComposerCommand {
+  token : String
+  action : ComposerAction
+}
+
+pub(all) struct Control {
+  token : String
+  id : String
+}
 
 #derive(Eq, Hash)
 pub(all) enum Domain {
@@ -66,11 +104,64 @@ pub(all) enum Domain {
   HostedSurfaces
 }
 
+pub(all) enum DraftAction {
+  Edit
+  Key(String)
+  Activate(button~ : String, intent~ : String)
+}
+
+pub struct DraftRevision {
+  text : String
+  revision : Int32
+}
+
+pub struct Endpoint[A] {
+  domain : Domain
+  // private fields
+}
+pub fn[A] Endpoint::bind(Self[A], (A, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+
+pub(all) enum EventDelivery {
+  Posted
+  Unavailable
+  Failed
+}
+
 pub(all) enum Outcome {
   Completed
   Rejected
   Failed(String)
 }
+
+pub(all) enum ProjectAction {
+  NewConversation
+  OpenConversation(session~ : String)
+  ShowMore
+}
+
+pub struct SidebarCommand {
+  account : String
+  scope : String
+  id : String
+}
+
+pub(all) enum WorkspaceAction {
+  RefreshDevices(account~ : String)
+  Project(WorkspaceProjectId, ProjectAction)
+}
+
+pub struct WorkspaceCommand {
+  scope : String
+  action : WorkspaceAction
+}
+
+#derive(Eq)
+pub(all) struct WorkspaceProjectId {
+  account : String
+  channel : String
+  root : String
+}
+pub impl @json.ToJson for WorkspaceProjectId
 
 // Type aliases
 

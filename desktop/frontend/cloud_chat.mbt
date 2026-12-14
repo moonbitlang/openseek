@@ -139,6 +139,7 @@ fn update_cloud(
     token?=model.account.map(account => account.token),
     navigation=model.chat_navigation_generation,
     client_tools=model.is_desktop,
+    client_id=model.cloud_client_id,
   )
   let completion = if model.account.map(account => account.user.user_id) ==
     before.user_id {
@@ -518,6 +519,22 @@ fn update_cloud(
 }
 
 ///|
+fn Model::cloud_composer_starting(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+  conversation : @cloud.Conversation,
+) -> Bool {
+  (self.cloud.draft_identity() == Some(owner) && self.cloud.creating_session()) ||
+  (
+    conversation.watch_status != Disconnected &&
+    (
+      conversation.outgoing is Some(_) ||
+      (conversation.sending && conversation.pending is Some(_))
+    )
+  )
+}
+
+///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)
@@ -527,8 +544,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {
     return None
   }
-  let pending = self.cloud.draft_identity() == Some(owner) &&
-    self.cloud.creating_session()
+  let starting = self.cloud_composer_starting(owner, conversation)
   let native_users = Map([])
   for event in conversation.document.events.unwrap_or([]) {
     if event.item is @protocol.User(user) {
@@ -649,7 +665,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       },
       status: [],
       placeholder: shell_text(self.locale, AskPlaceholder),
-      disabled: pending || !self.cloud.can_compose(owner.session()),
+      starting,
+      disabled: starting || !self.cloud.can_compose(owner.session()),
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -675,10 +692,16 @@ fn Model::cloud_chat_rows(
   self : Model,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
+  let pinned_keys = Set::from_array(self.pinned_conversations)
   self.cloud
   .sidebar_sessions()
   .filter(item => !item.archived)
   .map(item => {
+    let row_id = @conversation.Id(
+      source=@conversation.CloudLive,
+      channel=account,
+      conversation=item.id,
+    )
     cloud_chat_row(
       item,
       account,
@@ -690,6 +713,7 @@ fn Model::cloud_chat_rows(
       self.cloud.deletions.contains(item.id) ||
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
+      pinned=pinned_keys.contains(row_id.key()),
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -725,6 +749,7 @@ fn cloud_chat_row(
   conversation : @cloud.Conversation?,
   pending : Bool,
   rename : ConversationRename?,
+  pinned~ : Bool = false,
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
@@ -747,6 +772,7 @@ fn cloud_chat_row(
       label: cloud_chat_title(item, locale),
       nested: false,
       active,
+      pinned: !archived && pinned,
       loading: active && conversation is Some({ loading: true, .. }),
       load_failed: conversation.map_or(false, conversation => {
         conversation.history_required && conversation.notice is Some(_)

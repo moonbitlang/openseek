@@ -127,32 +127,6 @@ impl ToJson for NativeSettingsSnapshot with fn to_json(snapshot) {
 }
 
 ///|
-extern "js" fn listen_settings_actions(
-  channel : String,
-  marker : String,
-  on_visibility : (Bool) -> Unit,
-  perform : (String, String) -> Bool,
-) -> () -> Unit =
-  #|(channel, marker, onVisibility, perform) => {
-  #|  // WebKit owns dialog presentation, including the Add a device dialog.
-  #|  const dialogs = document.getElementsByTagName('dialog');
-  #|  function exposed() {
-  #|    const open = Array.from(dialogs).filter(dialog => dialog.open);
-  #|    return open.length === 1 && open[0].hasAttribute(marker);
-  #|  }
-  #|  let visible = false;
-  #|  function sync() {
-  #|    const next = exposed();
-  #|    if (next !== visible) { visible = next; onVisibility(next); }
-  #|  }
-  #|  const observer = new MutationObserver(sync);
-  #|  observer.observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['open', marker]});
-  #|  window[channel] = {perform: (token, id) => exposed() && perform(token, id)};
-  #|  sync();
-  #|  return () => { observer.disconnect(); delete window[channel]; };
-  #|}
-
-///|
 priv suberror NativeSettingsUpdate {
   NativeSettingsUpdate(NativeSettingsComponent)
 }
@@ -161,29 +135,17 @@ priv suberror NativeSettingsUpdate {
 fn NativeSettingsComponent::subscription(
   self : NativeSettingsComponent,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
   pending : Ref[String?],
 ) -> @sub.Sub {
-  let (channel, marker, domain) : (String, String, @mobile_shell.Domain) = match
-    self {
-    Devices(_) =>
-      (
-        "consoleSettingsDevicesV1",
-        "data-native-settings-devices",
-        SettingsDevices,
-      )
-    MCP(_) => ("consoleSettingsMCPV1", "data-native-settings-mcp", SettingsMCP)
+  let (key, endpoint) = match self {
+    Devices(_) => ("native-settings-devices", @mobile_shell.settings_devices)
+    MCP(_) => ("native-settings-mcp", @mobile_shell.settings_mcp)
     Navigation(_) =>
-      (
-        "consoleSettingsNavigationV1",
-        "data-native-settings-page",
-        SettingsNavigation,
-      )
+      ("native-settings-navigation", @mobile_shell.settings_navigation)
   }
-  @crash_page.until_crash(channel, NativeSettingsUpdate(self), (
-    payload,
-    scheduler,
-  ) => {
+  let domain = endpoint.domain
+  @crash_page.until_crash(key, NativeSettingsUpdate(self), (payload, scheduler) => {
     guard payload is NativeSettingsUpdate(initial) else { return None }
     let mut current = initial
     let mut token : String? = None
@@ -196,7 +158,7 @@ fn NativeSettingsComponent::subscription(
     fn hide() {
       if token is Some(_) {
         replace_token(None)
-        publish("null")
+        publish(Json::null())
       }
     }
     fn show() {
@@ -206,13 +168,13 @@ fn NativeSettingsComponent::subscription(
         token: value,
         component: current,
       }
-      publish(ToJson::to_json(snapshot).stringify())
+      publish(ToJson::to_json(snapshot))
     }
     fn perform(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, } = control
       guard pending.val is None &&
         token == Some(received) &&
         current.action(id) is Some(action) else {
@@ -260,24 +222,17 @@ fn NativeSettingsComponent::subscription(
             "token": received,
             "url": url,
           }
-          if @mobile_shell.owns(domain) {
-            @mobile_shell.event(domain, link)
-          } else {
-            publish(link.stringify())
+          match @mobile_shell.event(domain, link) {
+            Posted => finish(Completed)
+            Unavailable => return false
+            Failed => finish(Failed("delivery"))
           }
-          finish(Completed)
         }
       }
       true
     }
     let visible = visible => if visible { show() } else { hide() }
-    let stop = if @mobile_shell.owns(domain) {
-      @mobile_shell.bind_controls(domain, perform, on_visibility=visible)
-    } else {
-      listen_settings_actions(channel, marker, visible, (token, id) => {
-        perform(token, id, _ => ())
-      })
-    }
+    let stop = endpoint.bind(perform, on_visibility=visible)
     Some({
       unload: _ => {
         stop()

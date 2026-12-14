@@ -12,7 +12,6 @@ fn Model::mobile_presentation(self : Model) -> MobilePresentation {
   let (kind, page) = if !self.native_toolbar_uncovered() ||
     self.schedules_dialog_open ||
     self.github_import is Some(_) ||
-    self.select_menu is Some(_) ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)
@@ -24,7 +23,7 @@ fn Model::mobile_presentation(self : Model) -> MobilePresentation {
   } else if self.settings_navigation_page() is Some(page) &&
     @mobile_shell.owns(SettingsNavigation) {
     ("settings", Some(page))
-  } else if self.sidebar_tool_dialog_open() {
+  } else if self.sidebar_tool_dialog_open() || self.select_menu is Some(_) {
     ("web", None)
   } else {
     ("none", None)

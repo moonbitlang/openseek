@@ -237,6 +237,26 @@ const ConversationApprovalsStorageKey : String = "openseek.conversation_asks"
 const ConversationApprovalsLimit : Int32 = 200
 
 ///|
+/// Sidebar projects explicitly folded by the user, newest first, keyed by
+/// `@project.Id::key()`. Capped so detached or remote projects never grow
+/// browser storage without bound.
+const FoldedProjectsStorageKey : String = "openseek.folded_projects"
+
+///|
+const FoldedProjectsLimit : Int32 = 256
+
+///|
+/// Sidebar conversations pinned to the top of their list, newest pin first.
+/// Stored as `@conversation.Id::key()` strings so local, remote SSH, and Cloud
+/// conversations stay cleanly separated in one page-local preference.
+const PinnedConversationsStorageKey : String = "openseek.pinned_conversations"
+
+///|
+/// Cap persisted pinned conversation keys so one localStorage value stays
+/// bounded over time, matching `ConversationApprovalsLimit`.
+const PinnedConversationsLimit : Int32 = 200
+
+///|
 /// The app's appearance choice. System preference is tracked separately on
 /// the model so this enum always describes exactly what Settings displays.
 #derive(Eq)
@@ -1098,15 +1118,6 @@ fn Workspace::Workspace(
 }
 
 ///|
-/// Worktree rows received on the current connection before `project_catalog`
-/// settles to `Some(Ok(()))`, promoted into `Workspace` by `adopt_projects`.
-#derive(Eq)
-priv struct PendingWorktrees {
-  uri : @common.Uri
-  worktrees : WorkspaceWorktrees
-}
-
-///|
 /// Everything that exists once per connected device channel. The app holds
 /// one entry per channel in `Model::devices` — exactly one today (the page's
 /// own host); the multi-device console renders one sidebar group per entry.
@@ -1171,10 +1182,6 @@ priv struct DeviceState {
   // worktree registry and settings mirrors. The sidebar shows one section per
   // entry.
   workspaces : Array[Workspace]
-  // Pre-catalog worktree evidence received before `project_catalog` settles on
-  // the current connection. Cleared on `BridgeReady` and drained into
-  // `workspaces` by `adopt_projects`.
-  pending_worktrees : Array[PendingWorktrees]
   project_catalog : Result[Unit, String]?
   chat_root : Result[@common.Uri, String]?
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
@@ -1271,7 +1278,6 @@ fn empty_device_state(
     archive_overrides: [],
     session_pull_requests: {},
     workspaces: [],
-    pending_worktrees: [],
     project_catalog: None,
     chat_root: None,
     host_settings: HostSettingsMirror::loading(),
@@ -1289,8 +1295,8 @@ type ComposerActionIdentity = @composer.Identity
 
 ///|
 /// The one custom select menu currently open in the desktop. Explicit
-/// variants keep mutually exclusive menus deterministic across composer,
-/// app-settings, and workspace-settings views.
+/// variants keep mutually exclusive menus deterministic across composer and
+/// app-settings views.
 #derive(Eq)
 priv enum SelectMenu {
   OpenSeekModelMenu
@@ -1323,18 +1329,20 @@ fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
 priv enum ApiSetupState {
   Armed
   Open
+  // Waiting for Done's final API-key save to succeed before closing.
+  Closing
   Dismissed
 }
 
 ///|
 fn ApiSetupState::is_open(self : ApiSetupState) -> Bool {
-  self is Open
+  self is (Open | Closing)
 }
 
 ///|
 fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
   match self {
-    Open => Armed
+    Open | Closing => Armed
     Armed | Dismissed => self
   }
 }
@@ -1481,6 +1489,8 @@ priv struct Model {
   default_agent : AgentChoice
   // Absent conversations use auto-review.
   conversation_approval_modes : Array[(String, @protocol.OpenSeekApproval)]
+  // `@conversation.Id::key()` strings pinned to the top of their sidebar list.
+  pinned_conversations : Array[String]
   // The DeepSeek (and non-GLM custom-model) reasoning choice new chats start
   // from, and the fallback for a stored session that recorded none. GLM
   // keeps a separate preference below because its forced-thinking low mode
@@ -1497,6 +1507,9 @@ priv struct Model {
   // saved through `settings.set`. The host settings themselves live on each
   // `DeviceState`.
   setup_api_key : String
+  // Monotonic counter incremented on every edit/clear of `setup_api_key` so a
+  // failed older write never overwrites a newer staged or submitted key.
+  setup_api_key_generation : Int32
   // Manual redirect URL or authorization code input while signing in via OpenAI OAuth.
   openai_oauth_callback_input : String
   api_connection_probe : ApiConnectionProbe?
@@ -1520,6 +1533,9 @@ priv struct Model {
   file_share_dialog : @export_dialog.Model
   downloads : @downloads.Model
   workspace_settings_dialog : WorkspaceSettingsDialog?
+  // Whether this page runs on an Apple platform (macOS/iOS) so keyboard
+  // shortcut labels match the global shortcut listener's Cmd vs Ctrl mapping.
+  is_apple : Bool
   // Whether this page is the desktop window (the proton webview) rather than
   // a browser reached through a relay. Probed once at startup. Gates the
   // self-update flow: applying an update swaps the
@@ -1546,6 +1562,8 @@ priv struct Model {
   page_hidden : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
+  // Stable per-page identifier tying `/mcp` sockets to originating Cloud prompts.
+  cloud_client_id : String
   // From the same op: a development build's console entry URL, the loopback
   // origin the host serves this frontend on for the system browser. None in
   // a release build and in a browser page.
@@ -1594,6 +1612,9 @@ priv struct Model {
   // the detailed transcript: it stays across conversation switches and
   // launches. The stylesheet decides whether it is a rail or a panel.
   overview_open : Bool
+  // Sidebar project keys explicitly folded by the user (`@project.Id::key()`),
+  // persisted in localStorage so project disclosure survives reloads.
+  folded_projects : Array[String]
   // Whether the one-time MoonBit 365 provider privacy notice above the Work
   // composer is pending load, visible, or acknowledged.
   moonbit365_privacy_notice : MoonBit365PrivacyNoticeState
@@ -1672,6 +1693,7 @@ priv struct Model {
   archived_chats_query : String
   skills_dialog_open : Bool
   schedules_dialog_open : Bool
+  keyboard_shortcuts_open : Bool
   artifact_followup : ArtifactFollowup?
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
@@ -1855,6 +1877,14 @@ priv struct HostSettings {
 }
 
 ///|
+#derive(Eq)
+priv struct QueuedSettingsWrite {
+  patch : @protocol.SettingsSetPayload
+  key_generation : Int32?
+  submitted_draft : CustomModelDraft?
+}
+
+///|
 /// One device's host-settings mirror for its current bridge connection.
 #derive(Eq)
 priv struct HostSettingsMirror {
@@ -1862,11 +1892,9 @@ priv struct HostSettingsMirror {
   // edits made since. `None` until this connection accepts one; every
   // control that edits the settings stays disabled until then.
   current : HostSettings?
-  // Writes still in flight. While any are, incoming broadcasts and `get`
-  // replies may predate an optimistic edit, so the newest status waits in
-  // `deferred` until the last write settles instead of clobbering the form
-  // mid-edit.
-  saves : Int32
+  // Only the head is in flight. Its reply supplies the next write's revision.
+  // Broadcasts and reads wait in deferred until the queue drains.
+  pending : @vector.Vector[QueuedSettingsWrite]
   deferred : HostSettings?
   // Why the last `settings.get` failed, shown with a retry until a status
   // lands.
@@ -2020,16 +2048,24 @@ priv enum Msg {
   InvokeSettingsDevice(NativeSettingsDevices, SettingsDeviceAction)
   InvokeSettingsMCP(NativeSettingsMCP, @connectors.Msg)
   CloseSettings
+  OpenKeyboardShortcuts
+  CloseKeyboardShortcuts
+  ToggleKeyboardShortcuts
   ArchivedChatsQueryChanged(String)
   OpenLocalApiSettings
   Navigation(NavigationMsg)
   // The API-setup modal's "Not now" button and its backdrop click.
   DismissApiSetup
+  // The API-setup modal's explicit "Done" button once Custom setup is usable.
+  FinishApiSetup
   ToggleSidebar
   // The sidebar header's Chat/Work switch, and the stored pick read back at
   // startup.
   SidebarModeSelected(@sidebar.Mode)
   SidebarModeLoaded(@sidebar.Mode)
+  // Sidebar conversation pins restored at startup or toggled from a row menu.
+  PinnedConversationsLoaded(Array[String])
+  ConversationPinToggled(String, Bool)
   // A Settings selection fixes the page to Light or Dark and persists it.
   ThemeChanged(String)
   LanguageLoaded(@i18n.Preference?, Array[String])
@@ -2180,6 +2216,13 @@ priv enum Msg {
   // away — the directory and the sessions inside it stay, so re-adding
   // restores them.
   RemoveProject(@interop.ChannelId, @common.Uri)
+  // Drag-reorder a project relative to a sibling on the same device.
+  ReorderProject(
+    @interop.ChannelId,
+    @common.Uri,
+    @common.Uri,
+    @project.DropPlacement,
+  )
   // Open settings without replacing the current conversation or page.
   OpenWorkspaceSettings(@interop.ChannelId, @common.Uri)
   CloseWorkspaceSettings
@@ -2246,6 +2289,8 @@ priv enum Msg {
   ToggleOverview
   InvokeChatHeader(NativeChatHeader, ChatHeaderAction)
   OverviewLoaded(Bool)
+  FoldedProjectsLoaded(Array[String])
+  ProjectFoldToggled(String, Bool)
   MoonBit365PrivacyNoticeLoaded(Bool)
   Overview(@conversation_overview.Msg)
   // Clicks away from a transient menu, one per menu, and Back on a narrow
@@ -2390,7 +2435,7 @@ priv enum DeviceMsg {
   FilePanel(@fileeditor.Msg)
   // The host's settings, from a `settings.get` reply or a peer client's
   // edit broadcast as `settings.changed`. Applied only while no local write
-  // is in flight — see `HostSettingsMirror::saves`.
+  // is in flight — see `HostSettingsMirror::pending`.
   HostSettingsLoaded(HostSettings, connection_generation~ : Int32?)
   HostSettingsLoadFailed(String, connection_generation~ : Int32)
   // A `settings.set` this client sent came back with the post-write state.
@@ -2571,6 +2616,11 @@ priv enum DeviceMsg {
   // list means the reply could not be read as resources.
   ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
   ProjectFailed(String)
+  ProjectReorderFailed(
+    message~ : String,
+    connection_generation~ : Int32,
+    request_generation~ : Int32,
+  )
   // One workspace's desktop-owned settings — the reply to
   // `workspace.settings_get`, fenced per workspace like `WorktreesLoaded`.
   // A failed read dispatches nothing and keeps the Local default everywhere.
@@ -2878,6 +2928,7 @@ fn initial_model(
   local_console~ : Bool = false,
   android~ : Bool = false,
   native_sidebar~ : Bool = false,
+  is_apple~ : Bool = false,
   domestic_site~ : Bool = @cloud_client.domestic_site,
 ) -> Model {
   // Read once here (main runs before the first render); afterwards the
@@ -2953,6 +3004,7 @@ fn initial_model(
     default_prompt: @prompt.Model::new(),
     default_agent: OpenSeekAgent,
     conversation_approval_modes: [],
+    pinned_conversations: [],
     openseek_reasoning: ThinkingHigh,
     glm_reasoning: ThinkingOff,
     openai_oauth_reasoning: None,
@@ -2961,8 +3013,10 @@ fn initial_model(
     api_connection_probe: None,
     api_balance: ApiBalanceState::empty(),
     setup_api_key: "",
+    setup_api_key_generation: 0,
     openai_oauth_callback_input: "",
     custom_model: None,
+    is_apple,
     is_desktop: desktop,
     domestic_site,
     is_android_app: android,
@@ -2970,6 +3024,7 @@ fn initial_model(
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
     app_version: "development",
+    cloud_client_id: page_cloud_client_id,
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
     // and verifies its selected device, if any, before that channel opens;
@@ -3008,6 +3063,7 @@ fn initial_model(
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
     overview_open: false,
+    folded_projects: [],
     moonbit365_privacy_notice: Pending,
     show_icp_filing,
     overview: @conversation_overview.State::initial(),
@@ -3038,6 +3094,7 @@ fn initial_model(
     archived_chats_query: "",
     skills_dialog_open: false,
     schedules_dialog_open: false,
+    keyboard_shortcuts_open: false,
     artifact_followup: None,
     navigation: AppNavigation::empty(),
     navigation_initial: if desktop {
@@ -3092,6 +3149,21 @@ fn Model::sidebar_open(self : Model) -> Bool {
   } else {
     self.sidebar.desktop_open
   }
+}
+
+///|
+/// Whether the shortcuts cheat sheet may open over the current surface.
+/// Settings stays eligible because the dialog opens above it and returns
+/// cleanly on close; blocking confirmation/picker/connection-lost surfaces
+/// keep exclusive ownership of keyboard input.
+fn Model::can_open_keyboard_shortcuts(self : Model) -> Bool {
+  !(self.is_desktop && self.bridge_state() is BridgeLost(_)) &&
+  self.project_picker is None &&
+  self.workspace_settings_dialog is None &&
+  self.archive_confirm is None &&
+  !(self.delete_confirm is Open(_)) &&
+  !self.api_setup.is_open() &&
+  !self.self_update.confirming_restart()
 }
 
 ///|
@@ -3271,33 +3343,6 @@ fn DeviceState::map_workspace(
 }
 
 ///|
-fn DeviceState::accepts_worktrees(
-  self : DeviceState,
-  uri : @common.Uri,
-) -> Bool {
-  self.has_workspace(uri) || !(self.project_catalog is Some(Ok(_)))
-}
-
-///|
-fn DeviceState::worktrees_for(
-  self : DeviceState,
-  uri : @common.Uri,
-) -> WorkspaceWorktrees? {
-  match self.workspace(uri) {
-    Some(ws) => ws.worktrees
-    None =>
-      if self.project_catalog is Some(Ok(_)) {
-        None
-      } else {
-        self.pending_worktrees
-        .iter()
-        .find_first(entry => entry.uri == uri)
-        .map(entry => entry.worktrees)
-      }
-  }
-}
-
-///|
 fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
@@ -3305,15 +3350,10 @@ fn DeviceState::with_workspaces(
   let workspaces = uris.map(uri => {
     match self.workspace(uri) {
       Some(ws) => ws
-      None =>
-        match
-          self.pending_worktrees.iter().find_first(entry => entry.uri == uri) {
-          Some(pending) => Workspace(uri, worktrees=pending.worktrees)
-          None => Workspace(uri)
-        }
+      None => Workspace(uri)
     }
   })
-  { ..self, workspaces, pending_worktrees: [], }
+  { ..self, workspaces, }
 }
 
 ///|
@@ -3435,15 +3475,23 @@ fn Model::map_host_settings(
 }
 
 ///|
+fn Model::with_setup_api_key(self : Model, value : String) -> Model {
+  {
+    ..self,
+    setup_api_key: value,
+    setup_api_key_generation: self.setup_api_key_generation + 1,
+  }
+}
+
+///|
 /// Drop the focused host's form state before the UI acts on another host
 /// or connection: the staged key and any unsaved prompt text were typed for
 /// the old one, and the setup modal closes with the snapshot it was
 /// rendering. The next authoritative snapshot reopens it if still warranted.
 fn Model::reset_api_setup(self : Model) -> Model {
   {
-    ..self,
+    ..self.with_setup_api_key(""),
     api_setup: self.api_setup.close(),
-    setup_api_key: "",
     openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
@@ -3471,9 +3519,18 @@ fn Model::host_settings_error(self : Model) -> String? {
 }
 
 ///|
+fn Model::reopen_closing_setup(self : Model) -> Model {
+  if self.api_setup is Closing {
+    { ..self, api_setup: Open, }
+  } else {
+    self
+  }
+}
+
+///|
 /// Whether the focused host has settings writes in flight.
 fn Model::host_settings_saving(self : Model) -> Bool {
-  self.focused_device() is Some(dev) && dev.host_settings.saves > 0
+  self.focused_device() is Some(dev) && !dev.host_settings.pending.is_empty()
 }
 
 ///|
@@ -3487,7 +3544,40 @@ fn Model::apply_host_settings(
   channel : @interop.ChannelId,
   settings : HostSettings,
 ) -> Model {
+  let previous_endpoint = self
+    .device_state(channel)
+    .bind(dev => dev.host_settings.current)
+    .map(current => current.endpoint)
   let next = self.map_host_settings(channel, mirror => mirror.apply(settings))
+  let endpoint_changed = channel == next.focused &&
+    (match previous_endpoint {
+      None => true
+      Some(previous) =>
+        previous.provider != settings.endpoint.provider ||
+        (
+          settings.endpoint.provider is Custom &&
+          previous.config(Custom).api_url !=
+          settings.endpoint.config(Custom).api_url
+        )
+    })
+  // Drop an orphaned custom-model edit draft if its target entry disappeared
+  // or the host switched away from Custom.
+  let custom_model = if channel == next.focused {
+    match next.custom_model {
+      Some(_) if !(settings.endpoint.provider is Custom) => None
+      Some({ original: Some(original), .. }) if !settings.models.any(entry => {
+          entry.id == original
+        }) => None
+      other => other
+    }
+  } else {
+    next.custom_model
+  }
+  let next = if endpoint_changed {
+    { ..next.with_setup_api_key(""), custom_model, }
+  } else {
+    { ..next, custom_model, }
+  }
   let next = if channel == next.focused {
     next.receive_default_prompt()
   } else {
@@ -3529,14 +3619,6 @@ fn Model::override_followup_behavior(
       endpoint: { ..current.endpoint, followup_behavior: behavior, },
     }),
   })
-}
-
-///|
-/// Record an optimistic edit of the focused host's endpoint; the caller
-/// pushes the matching `settings.set` patch. Nothing changes before the
-/// first snapshot — the edit handlers check that first.
-fn Model::edit_host_endpoint(self : Model, endpoint : HostEndpoint) -> Model {
-  self.map_host_settings(self.focused, mirror => mirror.edit(endpoint))
 }
 
 ///|
@@ -3781,7 +3863,18 @@ fn Model::settle_api_setup(self : Model) -> Model {
     self.select_menu
   }
   if self.api_ready() {
-    { ..self, api_setup: Armed, select_menu, }
+    // Custom setup spans URL, optional API key, and custom models, so once
+    // the modal is open on Custom it stays open until the user explicitly
+    // finishes (`Closing` retires once its final save settles) or switches to
+    // another ready provider/surface.
+    if self.api_setup is Open &&
+      self.api_provider() is Custom &&
+      !self.settings_dialog_open() &&
+      !self.cloud_selected() {
+      self
+    } else {
+      { ..self, api_setup: Armed, select_menu, }
+    }
   } else if self.api_setup is Dismissed ||
     self.settings_dialog_open() ||
     self.cloud_selected() {

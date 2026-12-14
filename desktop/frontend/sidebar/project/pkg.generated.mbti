@@ -16,7 +16,7 @@ pub const PreviewLimit : Int32 = 5
 
 pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], focus? : Focus) -> @rabbita.Val[(String, @html.Html)]
 
-pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool) -> @html.Html
+pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool, project_id? : Id, reorderable? : Bool) -> @html.Html
 
 pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String) -> @html.Html
 
@@ -24,7 +24,7 @@ pub fn new_conversation_button(String, @cmd.Cmd, disabled? : Bool) -> @html.Html
 
 pub fn next_preview_limit(Int32, Array[@conversation.Input]) -> Int32
 
-pub fn stays_visible(@conversation.Input) -> Bool
+pub fn preview_visibility(Int32, Array[@conversation.Input]) -> (Int32) -> Bool
 
 // Errors
 
@@ -35,7 +35,15 @@ pub(all) struct Actions {
   open_settings : (Id) -> @cmd.Cmd
   detach : (Id) -> @cmd.Cmd
   host_details : (Id) -> @cmd.Cmd
+  reorder : (Id, Id, DropPlacement) -> @cmd.Cmd
+  set_folded : (Id, Bool) -> @cmd.Cmd
   conversation : @conversation.Actions
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DropPlacement {
+  Before
+  After
 }
 
 pub(all) struct Focus {
@@ -72,6 +80,8 @@ pub(all) struct Input {
   activation : String?
   can_start : Bool
   managed : Bool
+  reorderable : Bool
+  initial_folded : Bool
   conversations : Array[@conversation.Input]
 }
 pub fn Input::id(Self) -> Id

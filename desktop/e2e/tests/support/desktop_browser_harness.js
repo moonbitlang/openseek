@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 25;
+    this.hostProtocol = 27;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -835,6 +835,28 @@ export class DesktopBrowserHarness {
         }
         return { workspaces: [...this.workspaces] };
       }
+      case 'workspace.reorder': {
+        const requested = Array.isArray(request.params?.paths)
+          ? request.params.paths
+          : [];
+        const reordered = [];
+        for (const path of requested) {
+          if (this.workspaces.includes(path) && !reordered.includes(path)) {
+            reordered.push(path);
+          }
+        }
+        for (const path of this.workspaces) {
+          if (!reordered.includes(path)) {
+            reordered.push(path);
+          }
+        }
+        this.workspaces = reordered;
+        this.notify('workspace.changed', {
+          workspaces: [...this.workspaces],
+          chat_root: this.chatRoot,
+        });
+        return { workspaces: [...this.workspaces] };
+      }
       case 'jobs.list': {
         const jobs = request.params.scope.session === 'session-1' ? this.jobs : [];
         const { offset } = request.params;
@@ -853,7 +875,10 @@ export class DesktopBrowserHarness {
         return this.hostSettings;
       case 'settings.set': {
         const patch = request.params || {};
-        for (const key of ['provider', 'followup_behavior', 'prompt_source', 'custom_prompt']) {
+        if (patch.expected_revision != null && patch.expected_revision !== this.hostSettings.revision) {
+          throw new Error('Settings changed elsewhere. Review the latest settings and try again.');
+        }
+        for (const key of ['provider', 'followup_behavior', 'prompt_source', 'custom_prompt', 'models']) {
           if (patch[key] != null) this.hostSettings[key] = patch[key];
         }
         for (const [name, edit] of Object.entries(patch.providers || {})) {

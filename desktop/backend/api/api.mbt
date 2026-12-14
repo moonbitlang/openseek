@@ -448,6 +448,7 @@ pub fn endpoints(
         let status = @engine.update_settings(
           state.manager,
           payload.to_patch(),
+          expected_revision?=payload.expected_revision,
           followup_behavior?=payload.followup_behavior,
           prompt_source?=payload.prompt_source,
           custom_prompt?=payload.custom_prompt,
@@ -490,6 +491,17 @@ pub fn endpoints(
     Endpoint(@commands.workspace_remove, payload => {
       let chat_root = Some(@host.chat_workspace_root())
       @engine.detach_workspace(state.manager, payload.path, workspaces => {
+        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+      }) catch {
+        @engine.EngineError(message) => WorkspaceError(message)
+        @workspaces.WorkspaceError(message) => WorkspaceError(message)
+        @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
+        error => raise error
+      }
+    }),
+    Endpoint(@commands.workspace_reorder, payload => {
+      let chat_root = Some(@host.chat_workspace_root())
+      @engine.reorder_workspaces(state.manager, payload.paths, workspaces => {
         state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)

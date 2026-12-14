@@ -1,7 +1,6 @@
 package com.moonbit.openseek
 
 import java.io.InputStream
-import java.io.OutputStream
 import java.security.MessageDigest
 import org.json.JSONException
 import org.json.JSONObject
@@ -26,7 +25,7 @@ internal object AppUpdate {
     private val sha256Pattern = Regex("[0-9a-fA-F]{64}")
 
     /** `major.minor.patch`, the only shape the release workflow stamps. */
-    fun parseVersion(version: String): List<Int>? =
+    private fun parseVersion(version: String): List<Int>? =
         versionPattern.matchEntire(version)?.groupValues?.drop(1)?.map { it.toIntOrNull() ?: return null }
 
     /** True exactly when [candidate] is a strictly newer release than [current]. */
@@ -62,15 +61,13 @@ internal object AppUpdate {
         return Release(version, url, sha256.lowercase())
     }
 
-    /** Copies [input] to [output] and returns the lowercase hex SHA-256 of the bytes. */
-    fun copyWithSha256(input: InputStream, output: OutputStream?): String {
+    fun sha256(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(64 * 1024)
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
             digest.update(buffer, 0, read)
-            output?.write(buffer, 0, read)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }

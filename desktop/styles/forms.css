@@ -17,6 +17,13 @@
   min-height: 1.5rem;
 }
 
+.form-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .form-section-header .icon {
   color: var(--color-text-secondary);
 }
@@ -159,13 +166,6 @@
     width: 100%;
     flex-wrap: wrap;
     justify-content: flex-start;
-  }
-}
-
-@media (pointer: coarse) {
-  .switch-control {
-    width: 44px;
-    height: 44px;
   }
 }
 

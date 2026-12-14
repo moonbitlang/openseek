@@ -43,7 +43,7 @@ pub fn parse_frontmatter(
   }
   guard documents is [Map(fields)] else { return fallback }
   let name = match fields.get("name") {
-    Some(String(name)) if !name.trim().is_empty() => name
+    Some(String(name)) if !name.is_blank() => name
     _ => fallback_name
   }
   let description = match fields.get("description") {

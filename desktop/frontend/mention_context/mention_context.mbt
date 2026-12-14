@@ -200,7 +200,7 @@ pub fn MentionMessage::display_text(self : MentionMessage) -> String {
 /// User feedback carried by a citation, separate from its selected source text.
 pub fn MentionRef::comment(self : MentionRef) -> String? {
   match self {
-    Annotation(comment~, ..) if !comment.trim().is_empty() => Some(comment)
+    Annotation(comment~, ..) if !comment.is_blank() => Some(comment)
     OfficeSelection(materialized~) => office_selection_comment(materialized)
     _ => None
   }

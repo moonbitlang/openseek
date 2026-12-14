@@ -127,13 +127,7 @@ fn FakeHost::simplify_child(
       assert_true(
         name.length() <= 40 &&
         name.has_prefix("simp-") &&
-        name
-        .iter()
-        .all(char => {
-          (char >= 'a' && char <= 'z') ||
-          (char >= '0' && char <= '9') ||
-          char == '-'
-        }),
+        name.iter().all(char => char is ('a'..<='z' | '0'..<='9' | '-')),
         msg=name,
       )
       assert_true(context.contains("# Simplifying MoonBit safely"))

@@ -71,6 +71,7 @@ priv enum ShellMessage {
   SetupOpenAIOAuth
   SetupEndpoint
   NotNow
+  DoneLabel
   DismissLabel
   CancelLabel
   SendLabel
@@ -541,6 +542,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, NotNow) => "暂不设置"
     (TraditionalChinese, NotNow) => "暫不設定"
     (Japanese, NotNow) => "後で設定"
+    (English, DoneLabel) => "Done"
+    (Spanish, DoneLabel) => "Listo"
+    (SimplifiedChinese, DoneLabel) => "完成"
+    (TraditionalChinese, DoneLabel) => "完成"
+    (Japanese, DoneLabel) => "完了"
     (English, DismissLabel) => "Dismiss"
     (Spanish, DismissLabel) => "Descartar"
     (SimplifiedChinese, DismissLabel) => "关闭"
@@ -769,15 +775,10 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "引導正在執行的任務，訊息將在下一步加入。"
     (Japanese, SteerPlaceholder) =>
       "実行中のタスクに指示します。メッセージは次のステップで追加されます。"
-    (English, AskPlaceholder) =>
-      "Ask MoonBit 365 to inspect, edit, or explain this workspace."
-    (Spanish, AskPlaceholder) =>
-      "Pide a MoonBit 365 que examine, edite o explique este espacio de trabajo."
-    (SimplifiedChinese, AskPlaceholder) =>
-      "让 MoonBit 365 检查、编辑或解释此工作区。"
-    (TraditionalChinese, AskPlaceholder) =>
-      "讓 MoonBit 365 檢查、編輯或解釋此工作區。"
-    (Japanese, AskPlaceholder) =>
-      "このワークスペースの調査・編集・説明を MoonBit 365 に依頼。"
+    (English, AskPlaceholder) => "Ask MoonBit 365"
+    (Spanish, AskPlaceholder) => "Pregúntale a MoonBit 365"
+    (SimplifiedChinese, AskPlaceholder) => "问问 MoonBit 365"
+    (TraditionalChinese, AskPlaceholder) => "問問 MoonBit 365"
+    (Japanese, AskPlaceholder) => "MoonBit 365 に聞く"
   }
 }

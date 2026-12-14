@@ -66,7 +66,7 @@ test('minimal Fork uses the terminal boundary and opens an idle copy', async ({ 
   await expect(page.getByRole('button', { name: 'Fork from here', exact: true })).toHaveCount(1);
   await expect(page.locator('#transcript')).not.toContainText('Second answer.');
   await expect(page.locator('#transcript')).not.toContainText('Still working.');
-  await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365 to inspect, edit, or explain this workspace.', exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365', exact: true })).toBeFocused();
   expect(app.requests.filter(r => r.method === 'session.fork').map(r => r.params.through)).toEqual([3]);
   expect(app.requests.find(r => r.method === 'session.fork').params.source_title).toBe('Rabbita browser fixture');
   await expect(page.getByRole('button', { name: 'Rabbita browser fixture', exact: true })).toHaveCount(2);

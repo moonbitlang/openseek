@@ -59,7 +59,7 @@ let domains : Array[Domain] = [
 ]
 
 ///|
-pub struct Command {
+priv struct Command {
   document_id : String
   request_id : String
   domain : Domain
@@ -68,7 +68,7 @@ pub struct Command {
 }
 
 ///|
-pub impl FromJson for Command with fn from_json(value, path) {
+impl FromJson for Command with fn from_json(value, path) {
   guard value
     is {
       "version": version,
@@ -83,7 +83,7 @@ pub impl FromJson for Command with fn from_json(value, path) {
     version == Json::number(2) &&
     !document_id.is_empty() &&
     !request_id.is_empty() &&
-    !action.is_empty() &&
+    !action.is_blank() &&
     domains.iter().find_first(domain => domain.name() == name) is Some(domain) else {
     raise @json.JsonDecodeError((path, "expected a mobile shell v2 command"))
   }

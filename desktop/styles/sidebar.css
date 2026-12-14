@@ -368,6 +368,18 @@
   color: var(--color-danger);
 }
 
+/* Subtle pin indicator inside `.row-status` so it stays in flow at rest
+   without overlapping titles and cleanly yields to `.row-actions` on hover. */
+.row-pin-icon {
+  --icon-size: var(--icon-md);
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-text-muted);
+}
+
 /* Compact PR status indicator placed inside `.row-status` so it stays in flow
    at rest without overlapping titles and cleanly yields to the hover-overlaid
    `.row-actions` menu. */
@@ -433,6 +445,44 @@
 
 .sidebar-disclosure {
   transition: row-gap var(--disclosure-duration) ease;
+}
+
+.sidebar-project {
+  position: relative;
+}
+
+.sidebar-project[data-project-dragging="true"] {
+  opacity: 0.45;
+}
+
+.sidebar-project[data-drop-position="before"]::before,
+.sidebar-project[data-drop-position="after"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-3);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.sidebar-project[data-drop-position="before"]::before {
+  top: -1px;
+}
+
+.sidebar-project[data-drop-position="after"]::after {
+  bottom: -1px;
+}
+
+html[data-project-reordering] {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
+  pointer-events: none !important;
 }
 
 .sidebar-disclosure.is-collapsed {
@@ -1289,4 +1339,12 @@
 
 .workspace-row:is(:focus-within, :has(.workspace-menu-button[aria-expanded="true"])) .row-archive {
   visibility: visible;
+}
+
+html[data-project-reordering] .workspace-row:hover .workspace-host {
+  visibility: visible;
+}
+
+html[data-project-reordering] .workspace-row:hover .row-archive {
+  visibility: hidden;
 }

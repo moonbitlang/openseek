@@ -485,7 +485,7 @@ async fn preview_replace_all(
     // 32-bit Int negative and would sail PAST the guard it exists for.
     let growth = (input.new_string.length() - input.old_string.length()).to_int64()
     let expanded = line.length().to_int64() +
-      match_count.to_int64() * (if growth > 0 { growth } else { 0 })
+      match_count.to_int64() * growth.max(0L)
     if line.length() > PreviewEntryCharsCap ||
       expanded > PreviewEntryCharsCap.to_int64() {
       notes.push(

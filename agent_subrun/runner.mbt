@@ -310,7 +310,7 @@ pub async fn ChildSession::claim(self : ChildSession) -> ClaimedChild {
           .unwrap_or(ordinal)
         // Past every existing child, and past this ordinal even if the
         // listing raced its creation.
-        floor = (if highest > ordinal { highest } else { ordinal }) + 1
+        floor = highest.max(ordinal) + 1
       }
     }
   }

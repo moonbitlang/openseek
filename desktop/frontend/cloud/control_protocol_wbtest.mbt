@@ -398,6 +398,60 @@ async fn check_native_command_requests() -> Unit {
       "task_id": "task",
     })
   }
+  let scoped = []
+  let restore = mock_control_http(202, "{\"accepted\":true}", (
+    url,
+    method_,
+    auth,
+    body,
+  ) => scoped.push((url, method_, auth, body)))
+  defer restore()
+  assert_true(
+    send_command(
+      "token",
+      "session/?",
+      @wire.Prompt(content~, submission_id=None),
+      client_id="client/1",
+    )
+    is Accepted,
+  )
+  assert_true(
+    send_command(
+      "token",
+      "session/?",
+      @wire.Cancel,
+      task_id="task",
+      client_id="client/1",
+    )
+    is Accepted,
+  )
+  assert_eq(
+    scoped[0].0,
+    cloud_origin +
+    "/v1/sessions/session%2F%3F/commands?session_questions=true&client_id=client%2F1",
+  )
+  assert_eq(scoped[1].0, cloud_origin + "/v1/sessions/session%2F%3F/commands")
+  let queued = []
+  let restore_queue = mock_control_http(
+    200,
+    "{\"accepted\":true,\"task_id\":\"task\",\"action\":\"add\",\"id\":\"q\"}",
+    (url, method_, auth, body) => queued.push((url, method_, auth, body)),
+  )
+  defer restore_queue()
+  assert_true(
+    control(
+      "fixture",
+      "session/?",
+      "task",
+      QueueAdd(id="q", content~),
+      client_id="client/1",
+    )
+    is Accepted,
+  )
+  assert_eq(
+    queued[0].0,
+    cloud_origin + "/v1/sessions/session%2F%3F/queue?client_id=client%2F1",
+  )
 }
 
 ///|

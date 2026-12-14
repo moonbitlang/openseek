@@ -309,7 +309,7 @@ pub async fn session_command(
       guard !auto else {
         raise EngineError("autonomous goal continuation is not supported yet")
       }
-      guard !text.trim().is_empty() else {
+      guard !text.is_blank() else {
         raise EngineError("goal text must not be empty")
       }
       submit_session_command(
@@ -902,6 +902,22 @@ pub async fn detach_workspace(
     on_committed(paths.map(path => path.resource_path()))
   })
   Workspaces(paths.map(path => path.resource_path()), chat_root=None)
+}
+
+///|
+pub async fn reorder_workspaces(
+  manager : EngineManager,
+  paths : Array[String],
+  on_committed : (Array[String]) -> Unit,
+) -> @protocol.WorkspacesReply {
+  let raw_paths : Array[String] = []
+  for path in paths {
+    raw_paths.push(@pathx.Absolute::parse_resource_path(path).0)
+  }
+  let updated = manager.workspaces.reorder(raw_paths, ordered => {
+    on_committed(ordered.map(path => path.resource_path()))
+  })
+  Workspaces(updated.map(path => path.resource_path()), chat_root=None)
 }
 
 ///|

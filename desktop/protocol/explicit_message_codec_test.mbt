@@ -94,3 +94,34 @@ test "browser bounds codec keeps numeric geometry and rejects wrong types" {
     )
   }
 }
+
+///|
+test "workspace reorder codec requires string array paths and ignores unknown fields" {
+  let raw : Json = { "paths": ["/work/b", "/work/a"], "future": true }
+  let value : @protocol.WorkspaceReorderPayload = @json.from_json(raw)
+  assert_eq(value.paths, ["/work/b", "/work/a"])
+  @debug.assert_eq(@json.ToJson::to_json(value), {
+    "paths": ["/work/b", "/work/a"],
+  })
+  let empty : @protocol.WorkspaceReorderPayload = @json.from_json({
+    "paths": [],
+  })
+  assert_eq(empty.paths, [])
+  @debug.assert_eq(@json.ToJson::to_json(empty), { "paths": [] })
+  for
+    bad in (
+      [
+        null,
+        [],
+        {},
+        { "paths": null },
+        { "paths": "/work/a" },
+        { "paths": ["/work/a", 42] },
+      ] : Array[Json]) {
+    assert_true(
+      refused(() => {
+        let _ : @protocol.WorkspaceReorderPayload = @json.from_json(bad)
+      }),
+    )
+  }
+}

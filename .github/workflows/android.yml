@@ -50,6 +50,10 @@ jobs:
       - name: Build debug APK, lint and test native code
         run: node android/build.mjs
 
+      # Catch release-only missing classes and rule errors before signing.
+      - name: Run the release shrinker without signing
+        run: ./android/gradlew -p android :app:minifyReleaseWithR8
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

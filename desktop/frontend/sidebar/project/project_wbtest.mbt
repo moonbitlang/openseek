@@ -2,6 +2,7 @@
 fn test_conversations(
   count : Int32,
   active_index? : Int32,
+  pinned_index? : Int32,
 ) -> Array[@conversation.Input] {
   let conversations : Array[@conversation.Input] = []
   for index = 0; index < count; index = index + 1 {
@@ -16,6 +17,7 @@ fn test_conversations(
       label: "Chat \{id}",
       nested: true,
       active: active_index == Some(index),
+      pinned: pinned_index == Some(index),
       loading: false,
       load_failed: false,
       running: false,
@@ -48,6 +50,36 @@ test "show more skips an active chat that was already visible" {
 }
 
 ///|
+test "show more keeps the limit when only the active chat follows the pinned preview" {
+  let rows = test_conversations(7, pinned_index=0, active_index=6)
+  assert_eq(next_preview_limit(PreviewLimit, rows), PreviewLimit)
+}
+
+///|
+test "a pinned conversation stays in the compact preview and show more skips it" {
+  let row = test_conversations(1)[0]
+  assert_false(stays_visible(row))
+  assert_true(stays_visible({ ..row, pinned: true, }))
+  let rows = test_conversations(20, pinned_index=6)
+  let next = next_preview_limit(PreviewLimit, rows)
+  assert_eq(next, 12)
+  assert_eq(preview_cutoff(next, rows), 13)
+}
+
+///|
+test "five or more pinned conversations still preserve unpinned preview slots" {
+  let rows = test_conversations(20).mapi((index, row) => {
+    ..row,
+    pinned: index < 6,
+  })
+  // Six pinned rows plus PreviewLimit (5) unpinned rows are shown initially.
+  assert_eq(preview_cutoff(PreviewLimit, rows), 11)
+  // Clicking Show more reveals seven additional unpinned rows beyond those 11.
+  let next = next_preview_limit(PreviewLimit, rows)
+  assert_eq(preview_cutoff(next, rows), 18)
+}
+
+///|
 /// The regression behind this state shape: folding the project you are
 /// inside must take effect immediately, not silently arm a fold that fires
 /// when the activation later moves away.
@@ -72,4 +104,19 @@ test "toggling a revealed branch folds what the user sees" {
   let active = Some("desktop-a")
   assert_false(folded.is_folded(active))
   assert_true(folded.toggle(active).is_folded(active))
+}
+
+///|
+test "inherited persisted fold starts folded when inactive and reveals on activation" {
+  let active = Some("desktop-a")
+  assert_false(Fold::Inherit.is_folded(None, initial_folded=false))
+  assert_true(Fold::Inherit.is_folded(None, initial_folded=true))
+  assert_false(Fold::Inherit.is_folded(active, initial_folded=true))
+  // Unfolding a persisted folded branch opens it explicitly.
+  let opened = Fold::Inherit.toggle(None, initial_folded=true)
+  assert_false(opened.is_folded(None, initial_folded=true))
+  // Folding an active branch that was auto-revealed stamps the current activation.
+  let refolded = Fold::Inherit.toggle(active, initial_folded=true)
+  assert_true(refolded.is_folded(active, initial_folded=true))
+  assert_false(refolded.is_folded(Some("desktop-b"), initial_folded=true))
 }

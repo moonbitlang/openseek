@@ -3,66 +3,323 @@ extern "js" fn protocol_fixture() -> String =
   #|() => process.getBuiltinModule('node:fs').readFileSync('mobile_shell/fixtures/protocol.json', 'utf8')
 
 ///|
+fn shell_fixtures() -> Map[String, Json] raise {
+  @json.from_json(@json.parse(protocol_fixture()))
+}
+
+///|
 test "the production command and result codecs use the shared host fixture" {
-  let raw = protocol_fixture()
-  let fixtures : Map[String, Json] = @json.from_json(@json.parse(raw))
+  let fixtures = shell_fixtures()
   let open = fixtures["open"]
   let command : Command = @json.from_json(open)
   assert_eq(command.document_id, "doc-a")
   assert_true(command.domain is CloudHistory)
+  assert_eq(command.action, "open")
+  assert_eq(command.data, {
+    "account": "account-a",
+    "session": "22222222-2222-4222-8222-222222222222",
+  })
   assert_eq(command.result(None), fixtures["accepted"])
   assert_eq(command.result(Some(Completed)), fixtures["completed"])
   assert_eq(command.result(Some(Rejected)), fixtures["rejected"])
+  assert_eq(command.result(Some(Failed("offline"))), fixtures["failed"])
   assert_eq(
     hello("doc-a", "https://moonbit365.com/cloud", [Page, Account, CloudHistory]),
     fixtures["hello"],
   )
-  for
-    (name, domain) in [
-      ("appearance", Appearance),
-      ("composer", Composer),
-      ("hostedSurfaces", HostedSurfaces),
-      ("account", Account),
-      ("signedOut", Account),
-      ("history", CloudHistory),
-      ("emptyHistory", CloudHistory),
-      ("workspaces", Workspaces),
-      ("conversation", Presentation),
-      ("settingsOverview", Presentation),
-      ("chatHeader", ChatHeader),
-      ("jump", Transcript),
-      ("page", Page),
-      ("crashed", Page),
-    ] {
-    guard fixtures[name] is { "data": data, .. } else {
-      fail("missing snapshot")
+}
+
+///|
+test "the shared examples cover every negotiated state domain" {
+  let fixtures = shell_fixtures()
+  let covered : Set[String] = Set([])
+  for key, sample in fixtures {
+    guard sample is { "type": String("state"), .. } else { continue }
+    guard sample
+      is {
+        "domain": String(name),
+        "version": version,
+        "documentId": String("doc-a"),
+        "data": _,
+        ..
+      } &&
+      version == Json::number(2) else {
+      fail("invalid state example " + key)
     }
-    assert_eq(message("doc-a", "state", domain, data), fixtures[name])
+    covered.insert(name)
   }
-  let replies : Array[Json] = []
-  let current = Session::new("doc-a", [CloudHistory], reply => {
-    replies.push(reply)
+  for domain in domains {
+    assert_true(covered.contains(domain.name()), msg=domain.name())
+  }
+  assert_eq(covered.length(), domains.length())
+}
+
+///|
+fn with_shell(
+  capabilities : Array[Domain],
+  run : (Session, Array[Json]) -> Unit raise,
+  post~ : (Json) -> Bool = _ => true,
+) -> Unit raise {
+  let previous = session.val
+  defer {
+    session.val = previous
+  }
+  let messages : Array[Json] = []
+  let current = Session::new("doc-a", capabilities, msg => {
+    guard post(msg) else { return false }
+    messages.push(msg)
+    true
   })
-  let mut complete : ((Outcome) -> Unit)? = None
-  current.bindings[CloudHistory] = {
-    on_visibility: None,
-    perform: (_, done) => {
-      complete = Some(done)
-      true
-    },
-  }
-  assert_false(
-    current.dispatch(open.stringify().replace(old="doc-a", new="doc-b")),
-  )
-  assert_true(replies.is_empty())
-  assert_true(current.dispatch(open.stringify()))
-  assert_false(current.dispatch(open.stringify()))
-  assert_eq(replies, [fixtures["accepted"]])
-  if complete is Some(done) {
+  session.val = Some(current)
+  run(current, messages)
+}
+
+///|
+test "malformed and foreign commands never reach a bound action or produce a reply" {
+  let fixtures = shell_fixtures()
+  guard fixtures["open"] is Object(fields) else { fail("missing open") }
+  let invalid : Array[(String, Json)] = [
+    ("version", 1),
+    ("type", "state"),
+    ("documentId", "doc-b"),
+    ("requestId", ""),
+    ("domain", "unknown"),
+    ("action", ""),
+    ("data", null),
+  ]
+  with_shell([CloudHistory], (current, replies) => {
+    let mut invoked = false
+    ignore(
+      cloud_history.bind((_, _) => {
+        invoked = true
+        false
+      }),
+    )
+    assert_false(current.dispatch("{"))
+    for (key, value) in invalid {
+      let command = fields.copy()
+      command[key] = value
+      assert_false(current.dispatch(Json::object(command).stringify()), msg=key)
+    }
+    assert_false(invoked)
+    assert_true(replies.is_empty())
+  })
+}
+
+///|
+test "an in-flight duplicate cannot settle the original request" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  with_shell([CloudHistory], (current, replies) => {
+    let mut complete : ((Outcome) -> Unit)? = None
+    ignore(
+      cloud_history.bind((_, done) => {
+        complete = Some(done)
+        true
+      }),
+    )
+    assert_true(current.dispatch(open))
+    assert_false(current.dispatch(open))
+    assert_eq(replies, [fixtures["accepted"]])
+    guard complete is Some(done) else { fail("command was not dispatched") }
     done(Completed)
     done(Rejected)
+    assert_eq(replies, [fixtures["accepted"], fixtures["completed"]])
+  })
+}
+
+///|
+test "only admitted commands report acceptance before synchronous completion" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  with_shell([CloudHistory], (current, replies) => {
+    let stop = cloud_history.bind((_, done) => {
+      done(Failed("offline"))
+      done(Completed)
+      true
+    })
+    assert_true(current.dispatch(open))
+    assert_eq(replies, [fixtures["accepted"], fixtures["failed"]])
+    stop()
+    replies.clear()
+    ignore(
+      cloud_history.bind((_, done) => {
+        done(Completed)
+        false
+      }),
+    )
+    assert_false(current.dispatch(open))
+    assert_eq(replies, [fixtures["rejected"]])
+  })
+}
+
+///|
+test "only negotiated domains publish, and only state snapshots coalesce" {
+  let fixtures = shell_fixtures()
+  guard fixtures["sidebar"] is { "data": catalog, .. } else {
+    fail("missing sidebar")
   }
-  assert_eq(replies, [fixtures["accepted"], fixtures["completed"]])
+  let opened : Json = { "event": "open", "account": "account-a", "scope": "7" }
+  assert_true(event(Sidebar, opened) is Unavailable)
+  with_shell([Sidebar], (_, messages) => {
+    state(Sidebar, catalog)
+    state(Sidebar, catalog)
+    assert_true(event(Sidebar, opened) is Posted)
+    assert_true(event(Sidebar, opened) is Posted)
+    state(Appearance, Json::null())
+    assert_true(event(Appearance, opened) is Unavailable)
+    assert_eq(messages, [
+      fixtures["sidebar"],
+      fixtures["openSidebar"],
+      fixtures["openSidebar"],
+    ])
+  })
+}
+
+///|
+test "a failed sign-out notification retries once on the active account channel" {
+  let mut attempts = 0
+  with_shell(
+    [Account],
+    (_, messages) => {
+      notify_signed_out()
+      assert_eq(messages, [
+        message("doc-a", "event", Account, { "event": "signedOut" }),
+      ])
+      retire()
+      notify_signed_out()
+      assert_eq(attempts, 2)
+    },
+    post=_ => {
+      attempts += 1
+      attempts == 2
+    },
+  )
+}
+
+///|
+test "only delivered snapshots coalesce and one-shot events never retry" {
+  let mut online = true
+  let mut first = true
+  let mut events = 0
+  with_shell(
+    [Sidebar],
+    (_, messages) => {
+      state(Sidebar, { "scope": "first" })
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+      ])
+      online = false
+      assert_true(event(Sidebar, { "event": "open" }) is Failed)
+      assert_eq(events, 1)
+      state(Sidebar, Json::null())
+      online = true
+      state(Sidebar, Json::null())
+      state(Sidebar, Json::null())
+      assert_eq(messages, [
+        message("doc-a", "state", Sidebar, { "scope": "first" }),
+        message("doc-a", "state", Sidebar, Json::null()),
+      ])
+    },
+    post=body => {
+      if first {
+        first = false
+        return false
+      }
+      if body is { "type": "event", .. } {
+        events += 1
+      }
+      online
+    },
+  )
+}
+
+///|
+test "lost acceptance and first terminal post do not replay the action" {
+  let fixtures = shell_fixtures()
+  let mut attempts = 0
+  let mut actions = 0
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      ignore(
+        cloud_history.bind((_, done) => {
+          actions += 1
+          done(Completed)
+          true
+        }),
+      )
+      assert_true(current.dispatch(fixtures["open"].stringify()))
+      assert_eq(actions, 1)
+      assert_eq(messages, [fixtures["completed"]])
+    },
+    post=body => {
+      if body == fixtures["accepted"] {
+        return false
+      }
+      attempts += 1
+      attempts > 1
+    },
+  )
+}
+
+///|
+test "a broken return channel releases synchronous and asynchronous requests" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  let mut online = false
+  with_shell(
+    [CloudHistory],
+    (current, messages) => {
+      let stop = cloud_history.bind((_, done) => {
+        done(Completed)
+        true
+      })
+      assert_false(current.dispatch(open))
+      stop()
+      let completions : Array[(Outcome) -> Unit] = []
+      ignore(
+        cloud_history.bind((_, done) => {
+          completions.push(done)
+          true
+        }),
+      )
+      assert_true(current.dispatch(open))
+      completions[0](Completed)
+      assert_true(messages.is_empty())
+      // A late callback cannot settle a new request reusing the released ID.
+      online = true
+      assert_true(current.dispatch(open))
+      completions[0](Rejected)
+      completions[1](Completed)
+      assert_eq(messages, [fixtures["accepted"], fixtures["completed"]])
+    },
+    post=_ => online,
+  )
+}
+
+///|
+test "retirement rejects pending work once and silences late callbacks" {
+  let fixtures = shell_fixtures()
+  let open = fixtures["open"].stringify()
+  with_shell([CloudHistory], (current, messages) => {
+    let mut finish : ((Outcome) -> Unit)? = None
+    ignore(
+      cloud_history.bind((_, done) => {
+        finish = Some(done)
+        true
+      }),
+    )
+    assert_true(current.dispatch(open))
+    retire()
+    retire()
+    guard finish is Some(done) else { fail("command was not dispatched") }
+    done(Completed)
+    assert_false(current.dispatch(open))
+    state(CloudHistory, Json::null())
+    assert_true(event(CloudHistory, {}) is Unavailable)
+    assert_eq(messages, [fixtures["accepted"], fixtures["rejected"]])
+  })
 }
 
 ///|
@@ -73,10 +330,10 @@ test "changing account replaces the controls even on the same conversation surfa
     session.val = previous
     foreground.val = previous_layer
   }
-  let current = Session::new("doc", [Presentation, ChatHeader], _ => ())
+  let current = Session::new("doc", [Presentation, ChatHeader], _ => true)
   session.val = Some(current)
   foreground.val = None
-  let stop = bind_controls(ChatHeader, (_, _, _) => false, on_visibility=visible => {
+  let stop = chat_header.bind((_, _) => false, on_visibility=visible => {
     if visible {
       state(ChatHeader, { "token": "export" })
     }

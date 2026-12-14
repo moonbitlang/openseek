@@ -207,7 +207,7 @@ fn parse_config(
   // (see `default_engine`). Presence of a non-blank value, not a magic default
   // string, decides. A blank `--engine ""` counts as unset rather than an
   // empty command.
-  let explicit_engine : String? = if engine_input.trim().is_empty() {
+  let explicit_engine : String? = if engine_input.is_blank() {
     None
   } else {
     Some(engine_input)
@@ -256,7 +256,7 @@ fn parse_config(
       let use_supplied_model = match matches.sources.get("model") {
         Some(Argv) => true
         Some(Env) =>
-          !model_input.trim().is_empty() &&
+          !model_input.is_blank() &&
           !@cli.is_builtin_non_openai_model(model_input)
         _ => false
       }
@@ -340,7 +340,7 @@ fn parse_config(
 /// version this module imports in `moon.mod` (`engine_version_wbtest.mbt` keeps
 /// them in step), so the spawned engine speaks exactly the `serve` protocol and
 /// session format the UI was compiled against.
-const EngineModuleVersion : String = "0.9.1"
+const EngineModuleVersion : String = "0.9.2"
 
 ///|
 /// This `moonbitlang/openseek_tui` module's own version. It moves in lockstep
@@ -705,13 +705,13 @@ async fn preflight_recorded_model(
 ) -> @store.SessionModel? {
   let want_continue = continue_requested(matches)
   let explicit_session : @agent_session.SessionId? = match matches {
-    { values: { "session"? : Some([s, ..]), .. }, .. } if !s.trim().is_empty() =>
+    { values: { "session"? : Some([s, ..]), .. }, .. } if !s.is_blank() =>
       Some(SessionId("\{s.trim()}"))
     _ => None
   }
   guard want_continue || explicit_session is Some(_) else { return None }
   let raw_root = match matches {
-    { values: { "session-root": [r, ..], .. }, .. } if !r.trim().is_empty() =>
+    { values: { "session-root": [r, ..], .. }, .. } if !r.is_blank() =>
       r.trim().to_owned()
     _ => ".openseek"
   }
@@ -804,7 +804,7 @@ test "cli accepts no initial task" {
   assert_true(config.max_steps is None)
   // With no --engine, the pinned openseek release runs through moonx.
   assert_eq(config.engine, "moonx")
-  @debug.assert_eq(config.engine_args_prefix, ["moonbitlang/openseek@0.9.1"])
+  @debug.assert_eq(config.engine_args_prefix, ["moonbitlang/openseek@0.9.2"])
   assert_eq(config.engine_version, Some(EngineModuleVersion))
   // No --session still converses in a session: a generated per-launch id, so
   // consecutive prompts share context instead of running amnesiac one-shots.

@@ -89,7 +89,7 @@ pub async fn Resources::directory(self : Resources) -> String? {
 ///|
 fn env_key_matches(name : String, target : String) -> Bool {
   if @async.platform is Windows {
-    name.to_upper() == target.to_upper()
+    name.equal_ignore_ascii_case(target)
   } else {
     name == target
   }

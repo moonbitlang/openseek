@@ -45,6 +45,13 @@ pub(all) struct Host {
 
 ///|
 #derive(Debug, Eq)
+pub(all) enum DropPlacement {
+  Before
+  After
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
   title : String
@@ -56,6 +63,8 @@ pub(all) struct Input {
   activation : String?
   can_start : Bool
   managed : Bool
+  reorderable : Bool
+  initial_folded : Bool
   conversations : Array[@conversation.Input]
 }
 
@@ -71,6 +80,8 @@ pub(all) struct Actions {
   open_settings : (Id) -> @cmd.Cmd
   detach : (Id) -> @cmd.Cmd
   host_details : (Id) -> @cmd.Cmd
+  reorder : (Id, Id, DropPlacement) -> @cmd.Cmd
+  set_folded : (Id, Bool) -> @cmd.Cmd
   conversation : @conversation.Actions
 }
 
@@ -86,22 +97,41 @@ pub(all) struct Focus {
 ///|
 /// A fold is stamped with the activation it was made under, so revealing is
 /// edge-triggered without watching input transitions: only an activation
-/// different from the stamped one forces the branch open.
+/// different from the stamped one forces the branch open. `Inherit` follows
+/// `initial_folded` until the user explicitly toggles this project in the
+/// current session.
 #derive(Eq)
 priv enum Fold {
+  Inherit
   Open
   Folded(String?)
 }
 
 ///|
-fn Fold::is_folded(self : Fold, activation : String?) -> Bool {
-  guard self is Folded(during) else { return false }
+fn Fold::effective(self : Fold, initial_folded : Bool) -> Fold {
+  match self {
+    Inherit => if initial_folded { Folded(None) } else { Open }
+    _ => self
+  }
+}
+
+///|
+fn Fold::is_folded(
+  self : Fold,
+  activation : String?,
+  initial_folded~ : Bool = false,
+) -> Bool {
+  guard self.effective(initial_folded) is Folded(during) else { return false }
   activation is None || activation == during
 }
 
 ///|
-fn Fold::toggle(self : Fold, activation : String?) -> Fold {
-  if self.is_folded(activation) {
+fn Fold::toggle(
+  self : Fold,
+  activation : String?,
+  initial_folded~ : Bool = false,
+) -> Fold {
+  if self.is_folded(activation, initial_folded~) {
     Open
   } else {
     Folded(activation)
@@ -111,16 +141,27 @@ fn Fold::toggle(self : Fold, activation : String?) -> Fold {
 ///|
 fn overview_disclosure(
   input : @rabbita.Val[Input],
+  actions : Actions,
 ) -> (@rabbita.Val[Bool], @cmd.Cmd) {
-  let activation = input.map(input => input.activation)
+  let state_input = input.map(input => {
+    (input.id, input.activation, input.initial_folded)
+  })
   let (fold, toggle) = @rabbita.create_state_with_input(
-    input=activation,
-    init=(_, _) => (Open, @cmd.none),
-    update=(fold, activation, _ : Unit, _) => {
-      (fold.toggle(activation), @cmd.none)
+    input=state_input,
+    init=(_, _) => (Inherit, @cmd.none),
+    update=(fold, state_input, _ : Unit, _) => {
+      let (id, activation, initial_folded) = state_input
+      let next = fold.toggle(activation, initial_folded~)
+      let folded_now = next.is_folded(activation, initial_folded~)
+      (next, (actions.set_folded)(id, folded_now))
     },
   )
-  (fold.map2(activation, Fold::is_folded), toggle(()))
+  (
+    fold.map2(state_input, (fold, state_input) => {
+      fold.is_folded(state_input.1, initial_folded=state_input.2)
+    }),
+    toggle(()),
+  )
 }
 
 ///|
@@ -130,30 +171,63 @@ pub const PreviewLimit : Int32 = 5
 const PreviewStep : Int32 = 7
 
 ///|
-/// A row the compact preview must not hide: the conversation on screen, and
-/// one whose title is being edited — a refresh can reorder the list under
-/// the field.
-pub fn stays_visible(row : @conversation.Input) -> Bool {
-  row.active || row.rename is Some(_)
+/// A row the compact preview must not hide: the conversation on screen,
+/// pinned conversations, and one whose title is being edited — a refresh can
+/// reorder the list under the field.
+fn stays_visible(row : @conversation.Input) -> Bool {
+  row.active || row.pinned || row.rename is Some(_)
+}
+
+///|
+/// Number of leading rows shown before `Show more`, preserving `limit`
+/// unpinned slots even when five or more conversations are pinned at the top.
+fn preview_cutoff(limit : Int32, rows : Array[@conversation.Input]) -> Int32 {
+  let mut unpinned = 0
+  let mut index = 0
+  while index < rows.length() && unpinned < limit {
+    if !rows[index].pinned {
+      unpinned += 1
+    }
+    index += 1
+  }
+  index
+}
+
+///|
+pub fn preview_visibility(
+  limit : Int32,
+  rows : Array[@conversation.Input],
+) -> (Int32) -> Bool {
+  let cutoff = preview_cutoff(limit, rows)
+  index => index < cutoff || stays_visible(rows[index])
 }
 
 ///|
 /// Advance past seven conversations that are actually hidden. A row may
 /// already be visible beyond the compact prefix (`stays_visible`); skipping
 /// it here means one click still reveals seven new rows rather than six.
+/// Keep the current limit if there is nothing to reveal.
 pub fn next_preview_limit(
   current : Int32,
   rows : Array[@conversation.Input],
 ) -> Int32 {
-  let mut limit = current
+  let mut budget = current
+  let mut index = preview_cutoff(current, rows)
   let mut revealed = 0
-  while limit < rows.length() && revealed < PreviewStep {
-    if !stays_visible(rows[limit]) {
+  while index < rows.length() && revealed < PreviewStep {
+    if !rows[index].pinned {
+      budget += 1
+    }
+    if !stays_visible(rows[index]) {
       revealed += 1
     }
-    limit += 1
+    index += 1
   }
-  limit
+  if revealed == 0 {
+    current
+  } else {
+    budget
+  }
 }
 
 ///|
@@ -284,8 +358,22 @@ pub fn disclosure_branch(
   rows : Map[String, @html.Html],
   collapsed~ : Bool,
   active~ : Bool = false,
+  project_id? : Id,
+  reorderable~ : Bool = false,
 ) -> @html.Html {
   let row_class = if active { "workspace-row active" } else { "workspace-row" }
+  let branch_attrs = @html.Attrs::build()
+  if project_id is Some(id) {
+    ignore(
+      branch_attrs
+      .data_set("project-source", id.source)
+      .data_set("project-channel", id.channel)
+      .data_set("project-root", id.root),
+    )
+    if reorderable {
+      ignore(branch_attrs.data_set("project-reorderable", "true"))
+    }
+  }
   // The shipped iPhone shell uses `sidebar-project` to identify project rows.
   @html.div(
     class=if collapsed {
@@ -293,6 +381,7 @@ pub fn disclosure_branch(
     } else {
       "sidebar-project sidebar-disclosure"
     },
+    attrs=branch_attrs,
     [
       @html.div(class=row_class, title~, [
         label,
@@ -339,7 +428,7 @@ pub fn component(
   })
   let (folded, toggle) = match focus {
     Some(focus) => (focus.folded, focus.toggle)
-    None => overview_disclosure(input)
+    None => overview_disclosure(input, actions)
   }
   let (preview_limit, show_more) = @rabbita.create_state_with_input(
     input=input.map(input => input.conversations),
@@ -449,7 +538,11 @@ pub fn component(
         input.label,
         input.title,
         collapsed~,
-        toggle,
+        if searching {
+          @cmd.none
+        } else {
+          toggle
+        },
         channel=input.id.channel(),
       ),
       definition: if input.managed {
@@ -462,9 +555,10 @@ pub fn component(
       },
     }
     let rows : Map[String, @html.Html] = Map([])
+    let visible = preview_visibility(limit, input.conversations)
     let mut hidden = false
     for index in 0..<conversation_rows.length() {
-      if searching || index < limit || stays_visible(input.conversations[index]) {
+      if searching || visible(index) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
       } else {
@@ -482,6 +576,8 @@ pub fn component(
     }
     (
       key,
+      input.id,
+      focus is None && !searching && input.managed && input.reorderable,
       input.activation is Some(_),
       input.title,
       context,
@@ -490,12 +586,32 @@ pub fn component(
       collapsed,
     )
   })
-  let context = @action_menu.row_context(rendered.map(row => row.3))
+  let context = @action_menu.row_context(rendered.map(row => row.5))
   rendered.map2(context, (row, context) => {
-    let (id, active, title, _, trailing, rows, collapsed) = row
+    let (
+      id,
+      project_id,
+      reorderable,
+      active,
+      title,
+      _,
+      trailing,
+      rows,
+      collapsed,
+    ) = row
     (
       id,
-      disclosure_branch(id, title, context, trailing, rows, collapsed~, active~),
+      disclosure_branch(
+        id,
+        title,
+        context,
+        trailing,
+        rows,
+        collapsed~,
+        active~,
+        project_id~,
+        reorderable~,
+      ),
     )
   })
 }

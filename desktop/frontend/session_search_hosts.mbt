@@ -259,7 +259,7 @@ fn Model::search_host_label(
 
 ///|
 fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
-  if self.session_search.query().trim().is_empty() {
+  if self.session_search.query().is_blank() {
     return @sidebar.SearchState::empty()
   }
   if self.sidebar_mode is ChatMode {
