@@ -1,13 +1,19 @@
 ///|
-/// Always mount the native HTML dialog at a stable position. showModal gives
-/// it keyboard focus containment, Escape dismissal, and focus restoration
-/// without adding DOM bindings or letting background controls receive clicks.
+/// A dismissed file share can still own an upload. Only the visible form
+/// needs a browser dialog in a native presentation.
 pub fn Model::view(
   locale~ : @i18n.Locale = English,
   self : Model,
   emit : @cmd.Emit[Msg],
   allow_share~ : Bool = true,
 ) -> @html.Html {
+  let hosted = @mobile_shell.owns(Presentation)
+  if hosted && !self.is_open() {
+    return @html.nothing
+  }
+  let id = "\{self.id_prefix}-dialog"
+  // Let the browser restore focus before on_close retires the hosted form.
+  let close = if hosted { @dialog.close(id) } else { emit(Close) }
   let children = if self.content is Some(content) {
     let file = content.source is File(_)
     let busy = content.operation.busy()
@@ -58,11 +64,7 @@ pub fn Model::view(
       SigningIn =>
         @html.div(class="account-sign-in", [
           @html.span(ui(locale, CompleteBrowserSignIn)),
-          @rui.button(
-            variant=Outline,
-            on_click=emit(Close),
-            ui(locale, CancelSignIn),
-          ),
+          @rui.button(variant=Outline, on_click=close, ui(locale, CancelSignIn)),
         ])
       SignInRequired =>
         @html.div([
@@ -212,7 +214,7 @@ pub fn Model::view(
     []
   }
   @rui.dialog(
-    id="\{self.id_prefix}-dialog",
+    id~,
     class="dialog-size-medium",
     close_label=ui(
       locale,
@@ -223,7 +225,7 @@ pub fn Model::view(
       },
     ),
     on_close=_ => emit(Close),
-    on_cancel=emit(Close),
+    on_cancel=close,
     attrs=@html.Attrs::build()
       .aria_labelledby("\{self.id_prefix}-title")
       .aria_describedby("\{self.id_prefix}-description"),
