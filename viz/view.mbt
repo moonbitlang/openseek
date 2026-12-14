@@ -550,6 +550,11 @@ fn runtime_card(seq : Int32, time : String, content : String) -> @html.Html {
       boilerplate="You attempted to finish.",
     )
   }
+  if content.has_prefix(@agent_session.ContextContinuePrefix) {
+    return card("runtime", "Context continued", seq, time~, [
+      text_block(content),
+    ])
+  }
   card("runtime", "Runtime notice", seq, time~, [text_block(content)])
 }
 

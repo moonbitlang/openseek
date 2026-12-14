@@ -1,8 +1,8 @@
 ///|
-/// Default step bound: effectively unbounded (Int max). Turns are bounded
-/// by the context window instead — a response at the ceiling yields the
-/// turn with a checkpoint summary — so a step count only binds when a
-/// caller passes one explicitly.
+/// Default step bound: effectively unbounded (Int max). Turns checkpoint and
+/// continue across up to `default_max_context_continuations` context-window
+/// cycles before yielding, so a step count only binds when a caller passes one
+/// explicitly.
 pub let unbounded_max_steps : Int32 = @int.MAX_VALUE
 
 ///|
@@ -96,6 +96,19 @@ fn PlanCadence::record_plan_success(
 }
 
 ///|
+/// Refresh plan-reminder state after a full-range checkpoint summary folded
+/// away earlier history: an active checklist is re-surfaced on the very next
+/// `prepare_step`, while an unrecorded plan starts the new context cycle fresh.
+fn PlanCadence::reset_after_checkpoint(self : Self) -> Unit {
+  if self.checklist is Some(_) {
+    self.silent_steps = plan_reminder_after_steps
+  } else {
+    self.silent_steps = 0
+    self.nagged_without_plan = false
+  }
+}
+
+///|
 /// Runs one user turn and calls `append_item` for every session event as soon as
 /// it is committed. This lets a filesystem-backed caller preserve progress even
 /// if the engine process exits later in the turn.
@@ -131,6 +144,7 @@ pub async fn run_turn_with_append(
   task~ : String,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
+  max_context_continuations~ : Int32 = default_max_context_continuations,
   thinking~ : @deepseek.ThinkingMode = Max,
   reasoning_effort? : String,
   api_url? : String,
@@ -151,6 +165,7 @@ pub async fn run_turn_with_append(
       content=Content([Text(task)]),
       append_item~,
       max_steps~,
+      max_context_continuations~,
       thinking~,
       reasoning_effort?,
       api_url?,
@@ -221,15 +236,17 @@ async test "run_turn_with_append closes failed persisted turns" {
 /// re-surfaces the recorded plan (rate-limited by the same threshold). It
 /// sends the current DeepSeek chat projection with the active tool schemas,
 /// records assistant responses, executes tool calls in order, and records
-/// tool results. When a response reports token usage at or past 80% of the
-/// model's context window, the loop appends a checkpoint summary before
-/// continuing — prior turns first so the active task stays verbatim, then at
-/// most one full-range checkpoint per turn — and rebuilds its request buffer
-/// from the compacted projection (`auto_compaction_*` events; fail-open on
-/// summary errors). The turn ends when the model answers with no tool calls, the
-/// `finish` tool returns `Control(Finish)`, a tool returns `Control(Abort)`,
-/// `max_steps` is exhausted, the task is cancelled, or an unexpected error
-/// escapes.
+/// tool results. When a response reaches the two-tier context ceiling (or
+/// trips the running batch budget), the loop appends a full-range checkpoint
+/// summary and, while `max_context_continuations` budget and `max_steps`
+/// remain, rebuilds its request buffer from the compacted projection and
+/// continues the active turn (`auto_compaction_*` events). If summary
+/// generation fails, `max_steps` ends on the pressured step, or
+/// `max_context_continuations` is exhausted, the turn seals with
+/// `Terminal(ContextYield(...))`. The turn otherwise ends when the model
+/// answers with no tool calls, the `finish` tool returns `Control(Finish)`, a
+/// tool returns `Control(Abort)`, `max_steps` is exhausted, the task is
+/// cancelled, or an unexpected error escapes.
 /// A model final answer is sealed by `Terminal(Finished(...))`; when the model
 /// returned reasoning, a full Assistant payload precedes it so the reasoning
 /// survives, and session replay suppresses the terminal's duplicate answer.
@@ -263,6 +280,7 @@ pub async fn run_turn_in_scope(
   submission_id? : String,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
+  max_context_continuations~ : Int32 = default_max_context_continuations,
   thinking~ : @deepseek.ThinkingMode = Max,
   reasoning_effort? : String,
   api_url? : String,
@@ -326,6 +344,7 @@ pub async fn run_turn_in_scope(
     tools~,
     append_item~,
     session~,
+    max_context_continuations~,
     on_goal_met?,
   ).run(session, max_steps, question_inputs?)
 }

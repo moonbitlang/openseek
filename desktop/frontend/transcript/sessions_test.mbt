@@ -479,8 +479,9 @@ test "abnormal terminals settle only unfinished calls and preserve recorded resu
 test "transcript mapping keeps summaries and background notices" {
   let events =
     #|{"sequence":1,"item":{"kind":"summary","payload":{"content":"earlier turns compacted","from_sequence":1,"to_sequence":8}}},
-    #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"background job bg-1 finished (exit=0)"}}},
-    #|{"sequence":3,"item":{"kind":"runtime_notice","payload":{"content":""}}}
+    #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"[context checkpoint]\nContinue from the checkpoint summary."}}},
+    #|{"sequence":3,"item":{"kind":"runtime_notice","payload":{"content":"background job bg-1 finished (exit=0)"}}},
+    #|{"sequence":4,"item":{"kind":"runtime_notice","payload":{"content":""}}}
   let items = transcript_from_session(session_reply(events))
   inspect(items.length(), content="2")
   guard items[0].kind is @transcript.Summary(_) else {

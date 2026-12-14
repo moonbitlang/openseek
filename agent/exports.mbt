@@ -17,6 +17,13 @@
 pub let plan_reminder_after_steps : Int32 = 50
 
 ///|
+/// Maximum context-window checkpoint continuations one turn performs on its own
+/// before sealing with `Terminal(ContextYield(...))`. Matches the standing-goal
+/// auto-continue budget (`20`), bounding runaway loops while letting long tasks
+/// span multiple context windows seamlessly within a single turn.
+pub let default_max_context_continuations : Int32 = 20
+
+///|
 /// Run a one-shot OpenSeek task and discard the returned session.
 ///
 /// This is the highest-level convenience entry point. It creates a fresh
