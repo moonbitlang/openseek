@@ -115,8 +115,10 @@ GLM 5.3 always reasons, so `thinking=No` maps to `reasoning_effort=low`.
 
 The client retries transport errors, HTTP 429 and HTTP 5xx. Other HTTP 4xx
 responses fail immediately. `retry_attempts` counts total tries (default 16).
-The delay doubles from `retry_backoff_ms` (default 500 ms) up to 5 seconds.
-The default schedule allows 62.5 seconds of waiting plus request time.
+The base delay doubles from `retry_backoff_ms` (default 500 ms) up to 5 seconds.
+Each retry samples a delay within 10% of that base, bounded by 5 seconds.
+The first default wait is 450–550 ms. At the cap, waits range from 4.5 to 5
+seconds so clients reconnect at different times after a server restart.
 
 ```moonbit check
 ///|

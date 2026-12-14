@@ -10,6 +10,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/debug",
+  "moonbitlang/core/random",
 }
 
 import {

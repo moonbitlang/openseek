@@ -159,10 +159,9 @@ pub struct Client {
 /// `No`; pass `High` or `Max` to enable DeepSeek V4 thinking mode explicitly.
 ///
 /// Transient failures — transport errors, HTTP 429, and 5xx — are retried up
-/// to `retry_attempts` total tries with exponential backoff starting at
-/// `retry_backoff_ms` (doubling per retry, capped at 5s). Client errors
-/// other than 429 never retry, and a streaming call never retries once the
-/// stream has produced any event — text, tool-call, or usage alike.
+/// to `retry_attempts` total tries. The base delay doubles from
+/// `retry_backoff_ms`. Each wait varies by up to 10% and never exceeds 5s.
+/// See `StreamHandler` for retry rules once output has started.
 ///
 /// `idle_timeout_ms` bounds how long a streaming request may sit with no
 /// progress: it caps both the wait for response headers and the wait between
@@ -290,14 +289,20 @@ fn is_stream_interruption(error : Error) -> Bool {
 }
 
 ///|
-/// With 16 attempts, the default waits of 0.5s, 1s, 2s, 4s and eleven
-/// 5s intervals total 62.5s, enough to span a server restart.
 let max_backoff_ms : Int32 = 5_000
 
 ///|
-/// Run `attempt` up to `retry_attempts` total tries via `@async.retry`
-/// (exponential backoff doubling from `retry_backoff_ms`, capped at
-/// `max_backoff_ms`; `max_retry` counts restarts, hence the -1).
+/// Bound the range before sampling so clients stay spread out at the cap.
+fn jittered_backoff_ms(base : Int32) -> Int32 {
+  let spread = base / 10
+  let low = base - spread
+  let high = (base + spread).min(max_backoff_ms)
+  low + @random.int32(limit=high - low + 1)
+}
+
+///|
+/// Run `attempt` up to `retry_attempts` total tries via `@async.retry`.
+/// `max_retry` counts restarts, hence the -1.
 ///
 /// Cancellations, non-retryable HTTP statuses, malformed responses, plain
 /// failures, and malformed-api_url parse errors propagate immediately;
@@ -318,12 +323,9 @@ async fn[T] Client::with_retries(
   on_retry~ : (Int32, Error) -> Unit = (_, _) => (),
 ) -> T {
   let mut attempts = 0
+  let mut backoff_ms = self.retry_backoff_ms.clamp(min=0, max=max_backoff_ms)
   @async.retry(
-    ExponentialDelay(
-      initial=self.retry_backoff_ms.min(max_backoff_ms),
-      factor=2.0,
-      maximum=max_backoff_ms,
-    ),
+    Immediate,
     max_retry=self.retry_attempts - 1,
     fatal_error=error => {
       let stopped = bail(error)
@@ -352,6 +354,10 @@ async fn[T] Client::with_retries(
       fatal
     },
     () => {
+      if attempts > 0 {
+        @async.sleep(jittered_backoff_ms(backoff_ms))
+        backoff_ms = (backoff_ms * 2).min(max_backoff_ms)
+      }
       attempts += 1
       attempt()
     },
