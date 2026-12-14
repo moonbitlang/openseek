@@ -98,7 +98,7 @@ internal object MobileShellPanels {
         Form(obj.id("token"), rows, listOf(button(form.getJSONObject("refresh"))), heading = form.text("heading"))
     }.getOrNull()
 
-    fun settings(nav: Navigation, form: Form?, domain: String?, identity: AccountIdentity, title: String): ConsolePanel.Settings {
+    fun settings(nav: Navigation, form: Form?, domain: ControlDomain?, identity: AccountIdentity, title: String): ConsolePanel.Settings {
         val page = ConsoleSettings(
             title = nav.sections.firstOrNull { it.id == nav.page }?.label ?: title,
             section = nav.page, close = "close", theme = "system", overview = nav.page == "overview",

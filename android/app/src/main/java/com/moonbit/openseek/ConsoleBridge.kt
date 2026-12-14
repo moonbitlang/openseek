@@ -73,7 +73,7 @@ internal class ConsoleBridge(
         when (id) {
             is RecentChatId.Legacy -> performNavAction("chat", id.elementId, onResult)
             is RecentChatId.Cloud -> if (shell.owns("cloudHistory")) {
-                shell.command("cloudHistory", "open", JSONObject().put("account", id.account).put("session", id.session), onResult)
+                shell.command(MobileCommand.open(id), onResult)
             } else evaluateAction(
                 "window.consoleCloudHistoryV1?.open(${JSONObject.quote(id.account)}, ${JSONObject.quote(id.session)})",
                 onResult,

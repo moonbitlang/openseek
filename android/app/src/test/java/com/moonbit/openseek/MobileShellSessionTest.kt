@@ -11,6 +11,31 @@ class MobileShellSessionTest {
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
     private fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
 
+    private val openChat = MobileCommand.open(RecentChatId.Cloud("account-a", "22222222-2222-4222-8222-222222222222"))
+
+    @Test fun commandsMatchTheSharedWireExamples() {
+        fun check(key: String, command: MobileCommand?) {
+            val sample = fixture.getJSONObject(key)
+            val encoded = requireNotNull(command).encode(sample.id("documentId"), sample.id("requestId"))
+            assertTrue(key, sample.similar(encoded))
+        }
+        val catalog = requireNotNull(MobileShellViews.workspaces(data("workspaces")))
+        val project = catalog.remote.projects.single()
+        check("open", openChat)
+        check("openWorkspace", MobileCommand.workspace(project, WorkspaceAction.OpenConversation(project.chats.single().id)))
+        assertNull(MobileCommand.workspace(project.copy(owner = null), WorkspaceAction.NewConversation))
+        check("newWorkspace", MobileCommand.workspace(project, WorkspaceAction.NewConversation))
+        check("moreWorkspace", MobileCommand.workspace(project, WorkspaceAction.ShowMore))
+        check("refreshWorkspace", MobileCommand.refreshDevices(catalog.owner))
+        check("openSettings", MobileCommand.sidebar(catalog.owner, "settings"))
+        check("selectTab", MobileCommand.control(ControlDomain.SKILLS, "skills-1", "installed"))
+        check("openDevices", MobileCommand.control(ControlDomain.SETTINGS_NAVIGATION, "nav-1", "remote"))
+        check("removeDevice", MobileCommand.control(ControlDomain.SETTINGS_DEVICES, "devices-1", "remove:device-a"))
+        check("authorize", MobileCommand.control(ControlDomain.SETTINGS_MCP, "mcp-1", "authorize"))
+        check("export", MobileCommand.control(ControlDomain.CHAT_HEADER, "menu", "export"))
+        check("jumpToLatest", MobileCommand.jumpToLatest("transcript"))
+    }
+
     @Test fun appearanceDecodesTheSharedCanvasAndRejectsInvalidChannels() {
         val data = data("appearance")
         assertEquals(MobileShellViews.Appearance("dark", listOf(25, 25, 25)), MobileShellViews.appearance(data))
@@ -61,7 +86,7 @@ class MobileShellSessionTest {
         }, {})
         shell.documentCommitted()
         shell.receive(sample("hello"))
-        fun open() = shell.command("cloudHistory", "open", data("open"), outcomes::add)
+        fun open() = shell.command(openChat, outcomes::add)
         fun reply(name: String) = JSONObject(sample(name)).put("requestId", sent.last().getString("requestId"))
         open()
         shell.receive(reply("accepted").toString())
@@ -98,9 +123,8 @@ class MobileShellSessionTest {
         checks.single()(true)
         assertTrue(events.none { it is ConsoleBridgeEvent.ShellEvent })
         assertEquals(listOf("account", "cloudHistory"), events.filterIsInstance<ConsoleBridgeEvent.ShellState>().map { it.domain })
-        val open = fixture.getJSONObject("open")
         val outcomes = mutableListOf<Boolean>()
-        shell.command(open.getString("domain"), open.getString("action"), open.getJSONObject("data"), outcomes::add)
+        shell.command(openChat, outcomes::add)
         val request = sent.single()
         assertTrue(request.similar(JSONObject(sample("open")).put("requestId", request.getString("requestId"))))
         fun reply(name: String) = JSONObject(sample(name)).put("requestId", request.getString("requestId"))
@@ -111,7 +135,7 @@ class MobileShellSessionTest {
         shell.receive(reply("rejected").toString())
         assertEquals(listOf(true), outcomes)
 
-        shell.command("cloudHistory", "open", open.getJSONObject("data"), outcomes::add)
+        shell.command(openChat, outcomes::add)
         shell.receive(sample("crashed"))
         assertTrue(shell.crashed)
         val last = events.size
