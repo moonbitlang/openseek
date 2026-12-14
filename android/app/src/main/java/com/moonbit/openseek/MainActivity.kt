@@ -238,7 +238,8 @@ class MainActivity : ComponentActivity() {
                 catalog = null
                 workspacesRefreshing = false
                 resetTransientOverlays()
-                if (bridgeInstalled && ConsoleOrigin.contains(url)) {
+                // System Back can leave a failed page without going through Retry or Open Cloud.
+                if ((bridgeInstalled || loadErrorMessage != null) && ConsoleOrigin.contains(url)) {
                     showLoading(url)
                 }
             }
