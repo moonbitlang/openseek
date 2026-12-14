@@ -53,22 +53,19 @@ fn Host::send(self : Host, data : Json) -> Bool {
 ///|
 extern "js" fn legacy_channel(
   channel : String,
-  android~ : Bool,
 ) -> @js.Nullable[(@js.Value) -> Unit] =
-  #|(channel, android) => {
+  #|channel => {
   #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
+  #|  const target = window.webkit?.messageHandlers?.[channel];
   #|  if (typeof target?.postMessage !== "function") return null;
   #|  return body => target.postMessage(body);
   #|}
 
 ///|
-pub fn legacy_publisher(channel : String, android~ : Bool) -> ((Json) -> Unit)? {
-  guard legacy_channel(channel, android~).to_option() is Some(post) else {
-    return None
-  }
+pub fn legacy_publisher(channel : String) -> ((Json) -> Unit)? {
+  guard legacy_channel(channel).to_option() is Some(post) else { return None }
   Some(data => {
-    let body = message_body(data, android~) catch { _ => return }
+    let body = @js.Value::from_json(data) catch { _ => return }
     post(body)
   })
 }

@@ -1601,6 +1601,13 @@ fn close_dock_tabs(
 }
 
 ///|
+// The embedded viewer learns its host's size only through layout(), even
+// when rotation leaves the viewport on the same side of the breakpoint.
+fn Model::viewer_needs_resize(self : Model) -> Bool {
+  self.right_panel_open && @dock.active_file(self.dock_state()) is Some(_)
+}
+
+///|
 fn update_msg(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
@@ -2577,7 +2584,15 @@ fn update_msg(
       )
     }
     CloseSettings =>
-      (@cmd.none, { ..model, settings_open: false, settings_overview: false, })
+      (
+        @cmd.none,
+        {
+          ..model,
+          settings_open: false,
+          settings_overview: false,
+          select_menu: None,
+        },
+      )
     OpenKeyboardShortcuts =>
       if model.can_open_keyboard_shortcuts() {
         (@cmd.none, { ..model, keyboard_shortcuts_open: true, })
@@ -2726,12 +2741,7 @@ fn update_msg(
       // A minimized native window can report an empty client area.
       guard width > 0 else { return (@cmd.none, model) }
       let narrow = width <= NarrowBreakpoint
-      // The embedded viewer only learns its host's size through layout(),
-      // so any resize while a document is up remeasures it — same-side
-      // resizes included (a rotation changes the host without crossing the
-      // breakpoint).
-      let cmds = if model.right_panel_open &&
-        @dock.active_file(model.dock_state()) is Some(_) {
+      let cmds = if model.viewer_needs_resize() {
         [@fileeditor.request_viewer_remeasure()]
       } else {
         []

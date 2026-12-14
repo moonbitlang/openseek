@@ -169,13 +169,6 @@
   }
 }
 
-@media (pointer: coarse) {
-  .switch-control {
-    width: 44px;
-    height: 44px;
-  }
-}
-
 .form-section-actions {
   display: flex;
   align-items: center;

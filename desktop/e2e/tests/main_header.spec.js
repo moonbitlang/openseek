@@ -25,7 +25,7 @@ test('loading and failure retain the selected conversation title', async ({ page
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
   await expect(page.locator('main > .topbar h1')).not.toHaveText('MoonBit 365');
   const title = await page.locator('main > .topbar h1').textContent();
-  const composer = page.getByRole('textbox', { name: 'Ask MoonBit 365 to inspect, edit, or explain this workspace.' });
+  const composer = page.getByRole('textbox', { name: 'Ask MoonBit 365' });
   await composer.fill('Keep my unfinished draft');
   for (const entry of ['Settings', 'Skills', 'Scheduled']) {
     await selectAccountMenuItem(page, entry);

@@ -86,7 +86,7 @@ fn settings_section_component(
   section : SettingsSection,
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  match section {
+  let content = match section {
     General => {
       let account = state
         .map(m => m.account_controls)
@@ -322,4 +322,5 @@ fn settings_section_component(
       })
     }
   }
+  content.map(body => @html.div(class="settings-content form-layout", [body]))
 }

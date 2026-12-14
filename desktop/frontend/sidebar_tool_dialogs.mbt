@@ -120,10 +120,7 @@ fn settings_dialog_view(
       let (open, page, form_marker) = native
       if @mobile_shell.owns(SettingsNavigation) && !incompatible {
         return if open {
-          hosted_tool_body(
-            @settings.text(locale, Settings),
-            @html.div(class="form-layout", [content]),
-          )
+          hosted_tool_body(@settings.text(locale, Settings), content)
         } else {
           @html.nothing
         }

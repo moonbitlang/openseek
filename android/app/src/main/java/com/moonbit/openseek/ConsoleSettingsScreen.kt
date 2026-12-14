@@ -31,13 +31,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -47,8 +42,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,11 +108,7 @@ internal fun ConsoleSettingsOverlay(
         return
     }
 
-    val topTitle = when {
-        page.overview -> stringResource(R.string.settings)
-        page.picker != null -> page.picker.title
-        else -> page.title
-    }
+    val topTitle = if (page.overview) stringResource(R.string.settings) else page.title
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -146,10 +135,7 @@ internal fun ConsoleSettingsOverlay(
                                 )
                             }
                         } else {
-                            IconButton(onClick = {
-                                val picker = page.picker
-                                if (picker != null) onAction(picker.close) else onOverview()
-                            }) {
+                            IconButton(onClick = onOverview) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_arrow_back),
                                     contentDescription = stringResource(R.string.back),
@@ -186,11 +172,8 @@ internal fun ConsoleSettingsOverlay(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            when {
-                page.overview -> SettingsHomeContent(page = page, onAction = onAction)
-                page.picker != null -> SettingsPickerContent(picker = page.picker, onAction = onAction)
-                else -> SettingsFormContent(page = page, darkTheme = darkTheme, onAction = onAction)
-            }
+            if (page.overview) SettingsHomeContent(page, onAction)
+            else SettingsFormContent(page, darkTheme, onAction)
         }
     }
 }
@@ -200,9 +183,7 @@ private fun SettingsHomeContent(
     page: ConsoleSettings,
     onAction: (String) -> Unit,
 ) {
-    // Match iOS: General carries the primary account card on current builds, falling back to legacy Account.
-    val accountSection = page.sections.firstOrNull { it.sourceId.removePrefix("settings-tab-") == "general" }
-        ?: page.sections.firstOrNull { it.sourceId.removePrefix("settings-tab-") == "account" }
+    val accountSection = page.sections.firstOrNull { it.id == "general" }
     val otherSections = page.sections.filter { it.id != accountSection?.id }
 
     if (accountSection != null) {
@@ -234,52 +215,6 @@ private fun SettingsHomeContent(
             }
         }
     }
-
-    val prefs = page.accountPreferences
-    if (prefs.isNotEmpty()) {
-        SettingsCard {
-            prefs.forEachIndexed { index, row ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = row.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SettingsControlsRow(controls = row.controls, onAction = onAction)
-                    }
-                    if (row.detail.isNotEmpty()) {
-                        Text(
-                            text = row.detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    row.values.forEach { value ->
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (index < prefs.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -304,7 +239,7 @@ private fun SettingsSectionRow(
         } else {
             Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                 Icon(
-                    painter = painterResource(sectionIconRes(section.sourceId)),
+                    painter = painterResource(sectionIconRes(section.id)),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp),
@@ -336,47 +271,6 @@ private fun SettingsSectionRow(
     }
 }
 
-@Composable
-private fun SettingsPickerContent(
-    picker: SettingsChoices,
-    onAction: (String) -> Unit,
-) {
-    SettingsCard {
-        picker.options.forEachIndexed { index, option ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .semantics { selected = option.selected }
-                    .clickable(enabled = !option.disabled, role = Role.Button) { onAction(option.id) }
-                    .alpha(if (option.disabled) 0.45f else 1f)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = option.label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                if (option.selected) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_check),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            if (index < picker.options.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsFormContent(
@@ -405,10 +299,7 @@ private fun SettingsFormContent(
         SettingsControlsRow(controls = page.actions, onAction = onAction)
     }
 
-    val accountPrefIds = page.accountPreferences.map { it.id }.toSet()
-    val visibleRows = page.rows.filter { it.id !in accountPrefIds }
-
-    visibleRows.forEach { row ->
+    page.rows.forEach { row ->
         SettingsCard {
             Column(
                 modifier = Modifier
@@ -428,19 +319,6 @@ private fun SettingsFormContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (row.values.isNotEmpty() || row.avatar != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (row.avatar != null) {
-                            AccountAvatar(name = row.values.firstOrNull() ?: "", url = row.avatar, size = 34.dp)
-                        }
-                        row.values.forEach { value ->
-                            Text(text = value, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
                 }
                 row.statuses.forEach { status ->
                     when (status.kind) {
@@ -491,27 +369,7 @@ private fun SettingsFormContent(
                         }
                     }
                 }
-                if (row.controls.isNotEmpty() && row.controls.all { it.kind == "segment" }) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        row.controls.forEachIndexed { idx, control ->
-                            SegmentedButton(
-                                selected = control.selected,
-                                enabled = !control.disabled,
-                                onClick = { onAction(control.id) },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = row.controls.size),
-                                icon = {},
-                                label = {
-                                    Text(
-                                        text = control.label,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                } else if (row.controls.isNotEmpty()) {
+                if (row.controls.isNotEmpty()) {
                     SettingsControlsRow(controls = row.controls, onAction = onAction)
                 }
             }
@@ -539,64 +397,30 @@ private fun SettingsControlsRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         controls.forEach { control ->
-            if (control.kind == "toggle") {
-                Switch(
-                    checked = control.selected,
-                    enabled = !control.disabled,
-                    onCheckedChange = { onAction(control.id) },
+            FilledTonalButton(
+                onClick = { onAction(control.id) },
+                enabled = !control.disabled,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 44.dp),
+            ) {
+                Text(
+                    text = control.label,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else if (control.danger) {
-                OutlinedButton(
-                    onClick = { onAction(control.id) },
-                    enabled = !control.disabled,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(
-                        text = control.label,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (control.kind == "link") {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_open_in_new),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = { onAction(control.id) },
-                    enabled = !control.disabled,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(
-                        text = control.label,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (control.kind == "picker") {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            painter = painterResource(R.drawable.ic_unfold_more),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    } else if (control.kind == "link") {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
                 }
             }
         }
@@ -618,7 +442,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
     }
 }
 
-private fun sectionIconRes(sourceId: String): Int = when (sourceId.removePrefix("settings-tab-")) {
+private fun sectionIconRes(id: String): Int = when (id) {
     "account" -> R.drawable.ic_person
     "general" -> R.drawable.ic_settings
     "appearance" -> R.drawable.ic_tune

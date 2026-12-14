@@ -25,7 +25,7 @@ internal class MobileCommand private constructor(
     companion object {
         private fun MobileAccount.commandData() = JSONObject().put("account", id).put("scope", scope)
 
-        fun open(id: RecentChatId.Cloud) = MobileCommand("cloudHistory", "open",
+        fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open",
             JSONObject().put("account", id.account).put("session", id.session))
 
         fun sidebar(owner: MobileAccount, id: String) = MobileCommand("sidebar", id, owner.commandData())
