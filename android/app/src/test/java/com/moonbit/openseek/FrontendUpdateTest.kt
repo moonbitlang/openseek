@@ -70,13 +70,18 @@ class FrontendUpdateTest {
 
     @Test fun extractionKeepsLongPathsAndDropsCompressedCopies() {
         val deep = "assets/vendor/pdfjs/web/" + "nested-directory/".repeat(6) + "a-file-with-a-long-name.js"
+        val script = "const text = '" + "large asset ".repeat(12000) + "';"
+        val bytes = archive(mapOf(
+            "index.html" to "doc",
+            deep to script,
+            "$deep.br" to script.reversed(),
+            "assets/app.css.gz" to "copy",
+        ))
         val target = temp.newFolder()
-        BundleArchive.extract(
-            ByteArrayInputStream(archive(mapOf("index.html" to "doc", deep to "deep", "assets/app.css.gz" to "copy"))),
-            target,
-        )
+        BundleArchive.extract(ByteArrayInputStream(bytes), target)
         assertEquals("doc", File(target, "index.html").readText())
-        assertEquals("deep", File(target, deep).readText())
+        assertEquals(script, File(target, deep).readText())
+        assertFalse(File(target, "$deep.br").exists())
         assertFalse(File(target, "assets/app.css.gz").exists())
     }
 

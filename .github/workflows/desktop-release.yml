@@ -302,6 +302,14 @@ jobs:
             exit 1
           fi
 
+      # A rerun may rebuild the same version after its original APK was published.
+      - name: Archive Android stack trace mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoonBit365-android-v${{ needs.release-needed.outputs.version }}-mapping-${{ github.run_attempt }}
+          path: android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
       - name: Hand Android APK to the publish job
         uses: actions/upload-artifact@v4
         with:

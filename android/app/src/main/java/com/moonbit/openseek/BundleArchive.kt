@@ -1,6 +1,5 @@
 package com.moonbit.openseek
 
-import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -17,6 +16,7 @@ internal object BundleArchive {
     class Malformed(message: String) : IOException(message)
 
     private const val BLOCK = 512
+    private const val BUFFER_SIZE = 64 * 1024
 
     /** openseek-api's precompressed copies; the WebView reads the originals. */
     private val skipped = Regex(""".*\.(br|gz)$""")
@@ -27,8 +27,31 @@ internal object BundleArchive {
      * download.
      */
     fun extract(gzip: InputStream, target: File) {
-        val input = DataInputStream(GZIPInputStream(BufferedInputStream(gzip)))
+        val input = DataInputStream(GZIPInputStream(gzip, BUFFER_SIZE))
         val header = ByteArray(BLOCK)
+        val buffer = ByteArray(BUFFER_SIZE)
+
+        // File data, padding and skipped encodings share one buffer per extraction.
+        fun copy(size: Long, output: OutputStream? = null) {
+            var left = size
+            while (left > 0) {
+                val read = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                if (read < 0) throw Malformed("archive ends inside an entry")
+                output?.write(buffer, 0, read)
+                left -= read
+            }
+        }
+
+        fun skipEntry(size: Long) = copy(size + padding(size))
+
+        fun data(size: Long): ByteArray {
+            if (size > 1 shl 20) throw Malformed("header record too large")
+            val bytes = ByteArray(size.toInt())
+            input.readFully(bytes)
+            copy(padding(size))
+            return bytes
+        }
+
         var longPath: String? = null
         while (true) {
             input.readFully(header)
@@ -36,15 +59,15 @@ internal object BundleArchive {
             val size = size(header)
             when (header[156].toInt().toChar()) {
                 'L' -> {
-                    longPath = String(data(input, size), Charsets.UTF_8).trimEnd('\u0000')
+                    longPath = String(data(size), Charsets.UTF_8).trimEnd('\u0000')
                     continue
                 }
                 'x' -> {
-                    longPath = paxPath(data(input, size)) ?: longPath
+                    longPath = paxPath(data(size)) ?: longPath
                     continue
                 }
                 'g' -> {
-                    skipEntry(input, size)
+                    skipEntry(size)
                     continue
                 }
             }
@@ -55,20 +78,19 @@ internal object BundleArchive {
             when {
                 type == '5' -> {
                     relative?.let { File(target, it).mkdirs() }
-                    skipEntry(input, size)
+                    skipEntry(size)
                 }
                 type != '0' && type != '\u0000' && type != '7' -> throw Malformed("unsupported entry $path")
-                relative == null || skipped.matches(relative) -> skipEntry(input, size)
+                relative == null || skipped.matches(relative) -> skipEntry(size)
                 else -> {
                     val file = File(target, relative)
                     file.parentFile?.mkdirs()
-                    file.outputStream().use { copy(input, it, size) }
-                    copy(input, null, padding(size))
+                    file.outputStream().use { copy(size, it) }
+                    copy(padding(size))
                 }
             }
         }
-        val rest = ByteArray(8 * 1024)
-        while (input.read(rest) >= 0) Unit
+        while (input.read(buffer) >= 0) Unit
     }
 
     /** The path below the top-level directory, or null for that directory itself. */
@@ -104,26 +126,4 @@ internal object BundleArchive {
     }
 
     private fun padding(size: Long): Long = (BLOCK - size % BLOCK) % BLOCK
-
-    private fun data(input: DataInputStream, size: Long): ByteArray {
-        if (size > 1 shl 20) throw Malformed("header record too large")
-        val bytes = ByteArray(size.toInt())
-        input.readFully(bytes)
-        copy(input, null, padding(size))
-        return bytes
-    }
-
-    /** Skips an entry's data and the padding that fills its last block. */
-    private fun skipEntry(input: DataInputStream, size: Long) = copy(input, null, size + padding(size))
-
-    private fun copy(input: DataInputStream, output: OutputStream?, size: Long) {
-        val buffer = ByteArray(64 * 1024)
-        var left = size
-        while (left > 0) {
-            val read = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
-            if (read < 0) throw Malformed("archive ends inside an entry")
-            output?.write(buffer, 0, read)
-            left -= read
-        }
-    }
 }
