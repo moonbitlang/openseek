@@ -151,21 +151,17 @@ h2 {
 }
 
 .settings-tab-panels,
-.mobile-hosted-tool>.settings-content {
+.mobile-hosted-tool:has(>.settings-content) {
   container: settings-content / inline-size;
 }
 
-.settings-tab-panel {
+.settings-tab-panel,
+.mobile-hosted-tool>.settings-content {
   padding: 1.25rem 1.75rem 1.75rem;
 }
 
 .settings-content {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.mobile-hosted-tool>.settings-content {
-  gap: var(--space-5);
-  padding: var(--space-5);
 }
 
 .settings-profile {
@@ -259,7 +255,16 @@ h2 {
 }
 
 @container settings-content (max-width: 38rem) {
-  .settings-tab-panel {
+  .form-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .archived-chat-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-tab-panel,
+  .mobile-hosted-tool>.settings-content {
     padding: var(--space-5);
   }
 
@@ -753,51 +758,6 @@ button.archived-chat-open:hover .archived-chat-title {
 .skill-update-badge>.icon {
   width: 12px;
   height: 12px;
-}
-
-@media (pointer: coarse) {
-  .settings-content .form-row :is(input:not([type=checkbox]), textarea),
-  #skills-search, #archived-chats-filter {
-    --rui-control-font-size: max(16px, 1em);
-    font-size: max(16px, 1em);
-  }
-
-  .settings-content .form-row-controls {
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .settings-segmented .segmented-option {
-    min-height: 40px;
-  }
-
-  .archived-chat-row {
-    flex-wrap: wrap;
-    row-gap: var(--space-4);
-  }
-
-  .archived-chats-page [data-slot="input-group"], .skills-toolbar .search-field {
-    --rui-input-group-height: 44px;
-  }
-
-  :is(.settings-content, .skills-page, .skill-detail-page) :is(button[data-slot="button"], a.button, .setting-select-button),
-  .skills-page .skill-summary,
-  :is(.skills-page, .skill-detail-page) .menu-surface button {
-    min-height: 44px;
-  }
-
-  .settings-tab, .skills-tab {
-    min-height: 44px !important;
-  }
-
-  .skill-installed-actions {
-    grid-template-columns: 44px 44px;
-  }
-
-  .skill-menu-trigger {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 
 .skill-preview {

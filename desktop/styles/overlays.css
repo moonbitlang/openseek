@@ -596,12 +596,6 @@
   align-items: stretch;
   margin-top: var(--space-7);
 }
-@media (pointer: coarse) {
-  .session-import-actions :is(button, input) {
-    min-height: 44px;
-    --rui-control-font-size: max(16px, 1em);
-  }
-}
 .session-import-actions > button:first-child {
   grid-column: 1 / -1;
   justify-self: start;

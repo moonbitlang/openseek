@@ -1,3 +1,10 @@
+/* Prevent WebKit from zooming the page when an editor takes focus. */
+.settings-content .form-row :is(input:not([type=checkbox]), textarea),
+.session-import-actions input, #skills-search, #archived-chats-filter {
+  --rui-control-font-size: max(16px, 1em);
+  font-size: max(16px, 1em);
+}
+
 .cloud-home-downloads, #sidebar-menu-download {
   display: none !important;
 }

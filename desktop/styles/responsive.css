@@ -156,9 +156,6 @@
     flex-wrap: wrap;
     gap: var(--space-5);
   }
-}
-
-@media (max-width: 760px), (pointer: coarse) {
   .composer-input > textarea {
     font-size: max(var(--font-size-md), 16px);
   }

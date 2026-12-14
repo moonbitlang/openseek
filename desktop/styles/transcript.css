@@ -259,14 +259,6 @@
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
-  .jump-latest {
-    width: 44px;
-    height: 44px;
-    transform: translateY(-52px);
-  }
-}
-
 .jump-latest:hover {
   background-image: var(--hover-layer);
   color: var(--color-accent);
