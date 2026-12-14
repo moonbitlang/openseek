@@ -132,6 +132,12 @@ uses `WebViewAssetLoader` for `/console/android/` and `/assets/` on
 `https://moonbit365.com`. Browser releases and rollbacks do not change the
 installed frontend. To update it, install a new APK.
 
+After an upgrade from an APK with independent Browser updates, Android
+cancels any pending Browser download and removes the `frontend_update`
+preferences and both app-specific `files/frontend/` directories. Cleanup
+runs in the background and retries on a later launch if storage is
+unavailable. It preserves WebView data, the last visited route and APK updates.
+
 Connect HTTP/WebSocket routes use that origin and the shared v2 account token;
 WebSocket connections use single-use Connect tickets. Browser login uses the
 existing `/v2/auth/account/start` and account exchange with S256 PKCE. Instead
@@ -213,3 +219,20 @@ light and dark appearance. Set `SHELL_WEB_SHA256` to the digest
 of the expected `desktop/dist/browser/assets/frontend.js` to verify the served bundle.
 These fixture checks do not establish an end-to-end run on your real computer;
 that requires signing into GitHub and choosing your online device.
+
+### In-place upgrade from the Browser updater
+
+Install a `v0.2.79` debug APK built with `-PfrontendUpdates -PreleaseVersion=0.2.79`
+on a test emulator. Before launch, use `adb shell run-as com.moonbit.openseek.connect.debug`
+to stage a compatible Browser bundle under `files/frontend/0.2.79/releases/test/`
+and write `test` without a newline to `files/frontend/0.2.79/next`. Open a
+test chat and verify the WebView serves the staged `assets/frontend.js`
+by checking its distinct SHA-256 digest. To check download isolation,
+queue a Browser archive and an APK and record their download IDs.
+
+Build the current debug APK with the same key and a higher `-PreleaseVersion`.
+Install it with `adb install -r` and launch it offline. Before running the
+drawer smoke, check the restored route, WebView account storage and cookies.
+Verify that the old files and Browser download are gone while the pending APK
+update survives. Repeat after a cold start and run the drawer smoke with
+`SHELL_WEB_SHA256` set to the new APK's script digest.
