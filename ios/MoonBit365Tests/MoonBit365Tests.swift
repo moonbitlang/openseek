@@ -124,6 +124,26 @@ let sidebarFixtureHTML = """
         try check("discardFiles", .composer(.discardFiles(batch: "b"), token: "editor-1"))
     }
 
+    func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
+        let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
+        let hello = try XCTUnwrap(messages["hello"])
+        let document = try XCTUnwrap(hello["documentId"] as? String)
+        let web = WKWebView()
+        web.loadHTMLString("<script>window.consoleMobileShellV2 = {documentId: '\(document)'}</script>", baseURL: Console.home)
+        try await waitForPageCondition("window.consoleMobileShellV2", in: web)
+
+        for (name, invalid) in try XCTUnwrap(messages["invalidHelloCapabilities"]) {
+            let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory", "sidebar"])
+            let ready = expectation(description: name)
+            var malformed = hello
+            malformed["capabilities"] = invalid
+            shell.receive(malformed, in: web, didNegotiate: { XCTFail(name); ready.fulfill() }, deliver: { _, _, _ in })
+            shell.receive(hello, in: web, didNegotiate: { ready.fulfill() }, deliver: { _, _, _ in })
+            await fulfillment(of: [ready], timeout: 5)
+            XCTAssertEqual(shell.capabilities, ["page", "account", "cloudHistory"], name)
+        }
+    }
+
     func testOnlyTheMatchingTerminalResultSettlesAShellRequest() async throws {
         let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         let hello = try XCTUnwrap(messages["hello"])
