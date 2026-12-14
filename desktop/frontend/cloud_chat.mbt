@@ -139,6 +139,7 @@ fn update_cloud(
     token?=model.account.map(account => account.token),
     navigation=model.chat_navigation_generation,
     client_tools=model.is_desktop,
+    client_id=model.cloud_client_id,
   )
   let completion = if model.account.map(account => account.user.user_id) ==
     before.user_id {

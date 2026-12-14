@@ -250,7 +250,15 @@ fn State::send_pending(
             (@wire.Prompt(content~, submission_id=None), None)
           }
         }
-        Ok(send_command(token, session, command, task_id?))
+        Ok(
+          send_command(
+            token,
+            session,
+            command,
+            task_id?,
+            client_id?=self.client_id,
+          ),
+        )
       } catch {
         @cloud_client.RequestError(failure) => Err(failure)
         _ => Err(Unreachable)

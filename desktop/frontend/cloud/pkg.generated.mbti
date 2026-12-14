@@ -44,7 +44,7 @@ pub async fn submit_feedback(String, String, @protocol.FeedbackMetadata) -> @pro
 
 pub fn subscriptions(State, String?, String?, @cmd.Emit[Msg]) -> @sub.Sub
 
-pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool) -> (State, @cmd.Cmd, String?)
+pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool, client_id? : String) -> (State, @cmd.Cmd, String?)
 
 // Errors
 
@@ -408,6 +408,7 @@ pub enum SessionListStatus {
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
   client_tools : Bool
+  client_id : String?
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
