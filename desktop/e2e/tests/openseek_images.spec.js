@@ -63,7 +63,7 @@ test('image-only OpenSeek input is sent and renders from durable history after r
 test('an unsupported image warning expires after the most recent paste', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
+  await page.getByRole('option', { name: 'DeepSeek Pro' }).click();
   await page.locator('#task').fill('Keep this draft');
   await page.clock.install();
   const warning = page.locator('.composer').getByRole('alert');
