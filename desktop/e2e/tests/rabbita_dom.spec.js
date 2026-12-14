@@ -793,16 +793,19 @@ test('workspace settings dialog opens and persists per-workspace choices', async
   await expect(workspaceSettings).toBeVisible();
 
   // The dialog reads the host's authoritative snapshot before enabling the
-  // selects.
+  // controls.
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_get')).toMatchObject({
     params: { workspace: '/workspace' },
   });
 
-  const launchMode = page.getByRole('button', { name: 'New chats' });
-  await expect(launchMode).toBeEnabled();
-  await launchMode.click();
-  await page.getByRole('option', { name: 'Worktree' }).click();
+  const launchMode = workspaceSettings.getByRole('group', { name: 'New chats', exact: true });
+  const localOption = launchMode.getByRole('button', { name: 'Local', exact: true });
+  const worktreeOption = launchMode.getByRole('button', { name: 'Worktree', exact: true });
+  await expect(worktreeOption).toBeEnabled();
+  await expect(localOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'false');
+  await worktreeOption.click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.worktree_mode === true)).toBeTruthy();
@@ -814,11 +817,24 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
-  await expect(launchMode).toHaveText('Worktree');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(localOption).toHaveAttribute('aria-pressed', 'false');
 
-  const submodules = page.getByRole('button', { name: 'Submodules in worktrees' });
+  // Re-clicking the already-selected option does not send a redundant write.
+  const writesBeforeNoop = app.requests.filter(
+    request => request.method === 'workspace.settings_set',
+  ).length;
+  await worktreeOption.click();
+  expect(
+    app.requests.filter(request => request.method === 'workspace.settings_set').length,
+  ).toBe(writesBeforeNoop);
+
+  const submodules = workspaceSettings.getByRole('switch', {
+    name: 'Submodules in worktrees',
+    exact: true,
+  });
+  await expect(submodules).not.toBeChecked();
   await submodules.click();
-  await page.getByRole('option', { name: 'Initialize', exact: true }).click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.checkout_submodules === true)).toBeTruthy();
@@ -827,10 +843,17 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
+  await expect(submodules).toBeChecked();
 
-  const timeout = page.getByRole('button', { name: 'Submodule checkout timeout' });
-  await timeout.click();
-  await page.getByRole('option', { name: '60 seconds' }).click();
+  const timeout = workspaceSettings.getByRole('group', {
+    name: 'Submodule checkout timeout',
+    exact: true,
+  });
+  await expect(timeout.getByRole('button', { name: '30s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await timeout.getByRole('button', { name: '60s', exact: true }).click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.submodule_checkout_timeout_seconds === 60)).toBeTruthy();
@@ -841,33 +864,35 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
+  await expect(timeout.getByRole('button', { name: '60s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
   // Close and re-enter: the dialog keeps the committed values.
   await page.getByRole('button', { name: 'Close workspace settings' }).click();
   await page.locator('.workspace-row', { hasText: 'workspace' }).hover();
   await page.getByRole('button', { name: 'Workspace actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
-  await expect(page.getByRole('button', { name: 'New chats' })).toHaveText('Worktree');
-  await expect(page.getByRole('button', { name: 'Submodules in worktrees' })).toHaveText('Initialize');
-  await expect(page.getByRole('button', { name: 'Submodule checkout timeout' })).toHaveText('60 seconds');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(submodules).toBeChecked();
+  await expect(timeout.getByRole('button', { name: '60s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // Settings are stored per workspace: committing this workspace's values
   // never writes to a sibling project.
   expect(app.requests.filter(request => request.method === 'workspace.settings_set' && request.params?.workspace === '/other')).toEqual([]);
 
-  // Detaching the workspace closes the dialog and its select menu. Reopening
-  // starts with closed selects, so the first trigger click opens the menu.
-  const reentered = page.getByRole('button', { name: 'New chats' });
-  await reentered.click();
-  await expect(reentered).toHaveAttribute('aria-expanded', 'true');
+  // Detaching the workspace closes the dialog; reattaching and reopening
+  // restores the inline controls.
   app.notify('workspace.changed', { workspaces: [] });
-  await expect(page.getByRole('button', { name: 'New chats' })).toHaveCount(0);
+  await expect(workspaceSettings).toBeHidden();
   app.notify('workspace.changed', { workspaces: ['/workspace'] });
   await page.locator('.workspace-row', { hasText: 'workspace' }).hover();
   await page.getByRole('button', { name: 'Workspace actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
-  const reopened = page.getByRole('button', { name: 'New chats' });
-  await expect(reopened).toHaveAttribute('aria-expanded', 'false');
-  await reopened.click();
-  await expect(reopened).toHaveAttribute('aria-expanded', 'true');
+  await expect(workspaceSettings).toBeVisible();
+  await expect(worktreeOption).toBeEnabled();
 
 });

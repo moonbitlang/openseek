@@ -81,18 +81,17 @@ pub fn[C : @html.IsChildren] form_section(
     class="form-section",
     attrs=@html.Attrs::build().aria_label(title),
     [
-      @html.div(
-        class="form-section-header",
-        [
-          ..icon.map_or([], image => [@icons.icon(image)]),
-          @html.h2(title),
-          if actions.is_empty() {
-            @html.nothing
-          } else {
-            @html.div(class="form-section-actions", actions)
-          },
-        ],
-      ),
+      @html.div(class="form-section-header", [
+        @html.div(
+          class="form-section-title",
+          [..icon.map_or([], image => [@icons.icon(image)]), @html.h2(title)],
+        ),
+        if actions.is_empty() {
+          @html.nothing
+        } else {
+          @html.div(class="form-section-actions", actions)
+        },
+      ]),
       @html.div(
         class=if card {
           "form-section-body form-section-card card-surface"

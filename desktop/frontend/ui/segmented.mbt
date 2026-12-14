@@ -57,3 +57,36 @@ pub fn[C : @html.IsChildren] segmented_option(
     content,
   )
 }
+
+///|
+/// One mutually exclusive choice inside `@ui.settings_segmented`.
+pub(all) struct SegmentedChoice {
+  label : String
+  active : Bool
+  on_click : @cmd.Cmd
+}
+
+///|
+/// A mutually exclusive segmented control for settings rows, styled with
+/// `.settings-segmented` and announcing group/pressed semantics.
+pub fn settings_segmented(
+  label~ : String,
+  choices : Array[SegmentedChoice],
+  disabled~ : Bool = false,
+  id? : String,
+) -> @html.Html {
+  segmented_control(
+    class="settings-segmented",
+    id?,
+    attrs=@html.Attrs::build().role("group").aria_label(label),
+    choices.map(choice => {
+      segmented_option(
+        active=choice.active,
+        disabled~,
+        on_click=choice.on_click,
+        attrs=@html.Attrs::build().aria_pressed(choice.active.to_string()),
+        choice.label,
+      )
+    }),
+  )
+}
