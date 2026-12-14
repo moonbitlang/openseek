@@ -1,8 +1,30 @@
 import { test, expect } from './support/test.js';
 import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
-import { drawerDomains, installShell, perform, snapshot } from './support/mobile_shell.js';
+import { drawerDomains, expectShellSnapshot, installShell, perform, performSample, shellFixtures, snapshot } from './support/mobile_shell.js';
 
 test.use({viewport: {width: 393, height: 851}, isMobile: true, hasTouch: true});
+
+test('the shared Cloud command switches between same-title chats by ID', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page, {cached: false});
+  cloud.accountSignedIn = true;
+  cloud.userId = 'account-a';
+  cloud.titles = new Map([[sessionA, 'Review'], [sessionB, 'Review']]);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'presentation', 'appearance']);
+  await page.addInitScript(() => localStorage.setItem('openseek.theme', 'dark'));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expectShellSnapshot(page, shellFixtures.appearance);
+  const account = await expectShellSnapshot(page, shellFixtures.account);
+  const conversation = await expectShellSnapshot(page, shellFixtures.conversation);
+  expect(conversation.accountScope).toBe(account.scope);
+  const history = () => snapshot(page, 'cloudHistory');
+  await expect.poll(history).toEqual(shellFixtures.history.data);
+  await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({account: account.id, scope: account.scope});
+  expect(await performSample(page, shellFixtures.open)).toBe(true);
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect.poll(async () => (await history()).chats.filter(row => row.current).map(row => row.id))
+    .toEqual([shellFixtures.open.data]);
+});
 
 test('the native drawer opens a Web form and system Back dismisses it once', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
@@ -69,12 +91,44 @@ test('the drawer retries Cloud history once and retires a signed-out account', {
   const account = page.getByRole('region', {name: 'MoonBit 365 account', exact: true});
   await account.getByRole('button', {name: 'Sign out', exact: true}).click();
   await expect.poll(catalog).toBeNull();
+  await expect.poll(() => snapshot(page, 'account')).toEqual(shellFixtures.signedOut.data);
+  await expect.poll(() => snapshot(page, 'cloudHistory')).toEqual(shellFixtures.emptyHistory.data);
+  expect(await performSample(page, shellFixtures.open, {account: first.account})).toBe(false);
   expect(await act(first, 'settings')).toBe(false);
   cloud.userId = '789';
   await account.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.waitForFunction(id => window.snapshots?.sidebar?.account === id, cloud.userId);
   expect(await act(first, 'newCloud')).toBe(false);
   expect(await act(await catalog(), 'newCloud')).toBe(true);
+});
+
+test('showMore makes the next workspace chat openable only in the current scope', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  cloud.device.liveSessions = Array.from({length: 6}, (_, index) => ({
+    id: 's' + (index + 1), title: 'Notes', updated_at_ms: 6 - index,
+  }));
+  await cloud.install();
+  await installShell(page, drawerDomains);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const catalog = () => snapshot(page, 'workspaces');
+  const sample = shellFixtures.workspaces.data;
+  await expect.poll(async () => (await catalog())?.projects[0]?.chats).toMatchObject(sample.projects[0].chats);
+  const {scope, projects: [project], devices, actions} = await catalog();
+  expect(project.actions).toEqual(expect.arrayContaining(sample.projects[0].actions));
+  expect(actions).toEqual(expect.arrayContaining(sample.actions));
+  expect(devices.some(device => device.online && device.id === project.id.channel)).toBe(true);
+  const owner = {...project.id, scope};
+  const open = () => performSample(page, shellFixtures.openWorkspace, {...owner, session: 's6'});
+  expect(await open()).toBe(false);
+  expect(await performSample(page, shellFixtures.moreWorkspace, {...owner, scope: 'expired'})).toBe(false);
+  expect(await performSample(page, shellFixtures.moreWorkspace, owner)).toBe(true);
+  await expect.poll(async () => (await catalog()).projects[0].chats.at(-1)).toMatchObject({
+    session: 's6', actions: [shellFixtures.openWorkspace.action],
+  });
+  expect((await catalog()).projects[0].actions).not.toContain(shellFixtures.moreWorkspace.action);
+  expect(await performSample(page, shellFixtures.moreWorkspace, owner)).toBe(false);
+  expect(await open()).toBe(true);
+  await expect(page).toHaveURL(authOrigin + '/device/device-a/chat/session/s6');
 });
 
 test('the native drawer opens the last unpinned workspace chat when a pin precedes it', {tag: '@webkit-layout'}, async ({page}) => {

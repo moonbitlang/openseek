@@ -1,6 +1,6 @@
 import { test, expect } from './support/test.js';
 import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
-import { drawerDomains, installShell, perform, snapshot } from './support/mobile_shell.js';
+import { drawerDomains, expectShellSnapshot, installShell, perform, performSample, shellFixtures, snapshot } from './support/mobile_shell.js';
 
 test.use({viewport: {width: 393, height: 851}, isMobile: true, hasTouch: true});
 
@@ -44,7 +44,7 @@ test('Page alone owns sign-in from the first render on Cloud and device links', 
     const href = authOrigin + path;
     try {
       await page.goto(href);
-      await expect.poll(() => snapshot(page, 'page')).toEqual({href, state: 'loading', inline: false});
+      await expect.poll(() => snapshot(page, 'page')).toEqual({...shellFixtures.page.data, href});
     } finally { checking.resolve(); }
     await expect.poll(() => snapshot(page, 'page')).toEqual({href, state: 'signIn'});
     expect(await page.evaluate(() => window.webLoginMounted)).toBe(false);
@@ -133,9 +133,10 @@ test('a failed shell post can recover the result without sending the chat twice'
   const cloud = await openChat(page, new CloudHarness(page), ['composer']);
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, disabled: false});
   const {token} = await snapshot(page, 'composer');
-  const draft = {token, revision: 1, text: 'Send once'};
-  expect(await perform(page, 'composer', 'edit', draft)).toBe(true);
-  await expect.poll(() => snapshot(page, 'composer')).toMatchObject(draft);
+  expect(await performSample(page, shellFixtures.edit, {token})).toBe(true);
+  const editor = await expectShellSnapshot(page, shellFixtures.composer);
+  expect(editor.text).toBe(shellFixtures.send.data.text);
+  expect(editor.token).toBe(token);
 
   await page.evaluate(() => {
     const host = window.webkit?.messageHandlers?.consoleMobileShellV2 ?? window.openseekAndroidMobileShellV2;
@@ -153,7 +154,7 @@ test('a failed shell post can recover the result without sending the chat twice'
       post(raw);
     };
   });
-  expect(await perform(page, 'composer', 'send', {...draft, intent: 'send'})).toBe(true);
+  expect(await performSample(page, shellFixtures.send, {token})).toBe(true);
   await expect.poll(() => page.evaluate(() => window.recoveredResult)).toBe(true);
   await expect(page.locator('#transcript')).toContainText('calculation complete.');
   expect(cloud.postCount).toBe(1);
@@ -187,14 +188,13 @@ test('an editor and transfer acknowledgements expire when their presentation clo
   expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
   const form = page.getByRole('dialog', {name: 'Import conversation', exact: true});
   await expect(form).toBeVisible();
-  await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: expect.any(String)}});
-  const {transfer} = await snapshot(page, 'hostedSurfaces');
+  const {transfer} = await expectShellSnapshot(page, shellFixtures.hostedSurfaces);
   expect(await page.evaluate(() => window.shellEvents.hostedSurfaces?.token)).toBe(transfer.token);
   expect(await perform(page, 'hostedSurfaces', 'keyboard', {token: transfer.token, moving: true})).toBe(false);
   const keyboard = {token: transfer.token, moving: true, visible: true};
   expect(await perform(page, 'hostedSurfaces', 'keyboard', keyboard)).toBe(true);
   await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: null});
-  expect(await perform(page, 'hostedSurfaces', 'keyboard', {...keyboard, moving: false})).toBe(true);
+  expect(await performSample(page, shellFixtures.keyboard, {token: transfer.token})).toBe(true);
   await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: transfer.token}});
   await form.getByRole('button', {name: 'Close', exact: true}).first().tap();
   await expect(form).toBeHidden();
@@ -221,8 +221,8 @@ for (const [surface, action, dismiss] of [
     await expect.poll(gap).toBeLessThanOrEqual(4);
     await transcript.evaluate(el => { el.scrollTop = 0; });
     await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
-    const jump = await snapshot(page, 'transcript');
-    const header = await snapshot(page, 'chatHeader');
+    const jump = await expectShellSnapshot(page, shellFixtures.jump);
+    const header = await expectShellSnapshot(page, shellFixtures.chatHeader);
     expect(await perform(page, 'chatHeader', action, {token: header.token})).toBe(true);
     const close = dismiss(page);
     await expect(close).toBeVisible();
@@ -236,7 +236,7 @@ for (const [surface, action, dismiss] of [
     const restored = await snapshot(page, 'transcript');
     expect(restored.token).not.toBe(jump.token);
     expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
-    expect(await perform(page, 'transcript', 'jumpToLatest', {token: restored.token})).toBe(true);
+    expect(await performSample(page, shellFixtures.jumpToLatest, {token: restored.token})).toBe(true);
     await expect.poll(gap).toBeLessThanOrEqual(4);
   });
 }

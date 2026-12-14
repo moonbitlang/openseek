@@ -16,7 +16,7 @@ fn[A] sample_action(
 test "workspace actions carry only the identity needed by the operation" {
   let fixtures = shell_fixtures()
   let open = sample_action(fixtures, "openWorkspace", workspaces)
-  assert_eq(open.scope, "scope-a")
+  assert_eq(open.scope, "7")
   guard open.action is Project(id, OpenConversation(session~)) else {
     fail("missing open action")
   }
@@ -98,9 +98,7 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
   assert_eq(chat.account, "account-a")
   assert_eq(chat.session, "22222222-2222-4222-8222-222222222222")
   let shortcut = sample_action(fixtures, "openSettings", sidebar)
-  assert_true(
-    shortcut is { account: "account-a", scope: "scope-a", id: "settings", },
-  )
+  assert_true(shortcut is { account: "account-a", scope: "7", id: "settings", })
   for
     (key, endpoint, token, id) in [
       ("selectTab", skills, "skills-1", "installed"),

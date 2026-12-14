@@ -1,5 +1,8 @@
 import { test, expect } from './support/test.js';
-import { drawerDomains, installMobileStyles, installShell, perform as command, snapshot as shellState } from './support/mobile_shell.js';
+import {
+  drawerDomains, expectShellSnapshot, installMobileStyles, installShell, perform as command,
+  performSample, shellFixtures, snapshot as shellState,
+} from './support/mobile_shell.js';
 import { readFile } from 'node:fs/promises';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC, settledResponse } from './support/cloud_harness.js';
@@ -661,44 +664,15 @@ test('Android can reconnect an MCP server through its current Settings channel',
     .toContainEqual({kind: 'code', text: 'NOTES-42'});
 });
 
-const shellFixtures = JSON.parse(await readFile(
-  new URL('../../frontend/mobile_shell/fixtures/protocol.json', import.meta.url), 'utf8',
-));
-
-// Match the examples decoded by both native hosts against live renderer output.
-// Allow extra controls and translations while keeping action IDs and wire types.
-function shellSample(value, key) {
-  if (Array.isArray(value)) {
-    return value.length ? expect.arrayContaining(value.map(item => shellSample(item))) : expect.any(Array);
-  }
-  if (value && typeof value === 'object') {
-    return expect.objectContaining(Object.fromEntries(
-      Object.entries(value).map(([name, child]) => [name, shellSample(child, name)]),
-    ));
-  }
-  if (typeof value === 'string' && !['id', 'kind', 'page', 'event'].includes(key)) return expect.any(String);
-  return value;
-}
-
-async function expectShellSnapshot(page, {domain, data}) {
-  let state;
-  await expect.poll(async () => {
-    state = await shellState(page, domain);
-    return state;
-  }, {message: 'Shared mobile shell contract for ' + domain}).toEqual(shellSample(data));
-  if (data.presentationId) {
-    expect(state.presentationId).toBe((await shellState(page, 'presentation')).presentationId);
-  }
-  return state;
-}
-
 async function openShellSettings(page, section, domain) {
   await installShell(page, [...drawerDomains, 'presentation', 'settingsNavigation', domain]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   const {account, scope} = await expectShellSnapshot(page, shellFixtures.sidebar);
   expect(account).toBe('123');
   expect(await shellState(page, 'account')).toMatchObject({id: account, scope});
-  expect(await command(page, 'sidebar', 'settings', {account, scope})).toBe(true);
+  expect(await performSample(page, shellFixtures.openSettings, {account, scope})).toBe(true);
+  const overview = await expectShellSnapshot(page, shellFixtures.settingsOverview);
+  expect(overview.accountScope).toBe(scope);
   const {token} = await expectShellSnapshot(page, shellFixtures.settingsNavigation);
   expect(await command(page, 'settingsNavigation', section, {token})).toBe(true);
   await expect.poll(() => shellState(page, 'settingsNavigation')).toMatchObject({page: section});
@@ -709,7 +683,8 @@ test('native device removal opens a Web confirmation and retires the covered for
   await openShellSettings(page, 'remote', 'settingsDevices');
   const {token, devices} = await expectShellSnapshot(page, shellFixtures.settingsDevices);
   expect(devices[0].name).toBe('Test Mac');
-  expect(await command(page, 'settingsDevices', devices[0].remove.id, {token})).toBe(true);
+  expect(devices[0].remove.id).toBe(shellFixtures.removeDevice.action);
+  expect(await performSample(page, shellFixtures.removeDevice, {token})).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Remove', exact: true})).toContainText('Test Mac');
   await expect.poll(() => shellState(page, 'settingsDevices')).toBeNull();
   expect(await command(page, 'settingsDevices', devices[0].remove.id, {token})).toBe(false);
@@ -732,7 +707,8 @@ test('shared MCP actions use the displayed server and authorization attempt', { 
   expect(await perform(initial, connect)).toBe(false);
   expect(await perform(waiting, waiting.form.refresh.id)).toBe(false);
   await expect.poll(() => requests.find(r => r.op === 'poll')).toEqual({op: 'poll', id: 'second:notes', attempt: 'grant-1'});
-  expect(await perform(waiting, link.id)).toBe(true);
+  expect(link.id).toBe(shellFixtures.authorize.action);
+  expect(await performSample(page, shellFixtures.authorize, {token: waiting.token})).toBe(true);
   await expect.poll(() => page.evaluate(() => window.shellEvents.settingsMCP)).toEqual({
     event: 'openAuthorization', token: waiting.token, url: 'https://provider.invalid/activate',
   });
@@ -896,7 +872,7 @@ test('the native Skills toolbar can act only on the selected library', { tag: '@
   const snapshot = () => shellState(page, 'skills');
   const device = (await expectShellSnapshot(page, shellFixtures.skills)).token;
   const act = (token, id) => command(page, 'skills', id, {token});
-  expect(await act(device, 'installed')).toBe(true);
+  expect(await performSample(page, shellFixtures.selectTab, {token: device})).toBe(true);
   await expect(page.getByRole('tabpanel').getByRole('button', {name: 'local-notes'})).toBeVisible();
   await page.getByRole('combobox', {name: 'Library', exact: true}).click();
   await page.getByRole('option', {name: 'Cloud', exact: true}).click();

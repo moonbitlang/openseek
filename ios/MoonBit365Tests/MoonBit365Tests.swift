@@ -97,31 +97,53 @@ let sidebarFixtureHTML = """
             XCTAssertEqual(action, sample["action"] as? String, key)
             XCTAssertEqual(data as NSDictionary, sample["data"] as? NSDictionary, key)
         }
-        let id = ConsoleWorkspaces.Project.ID(account: "account-a", channel: "remote.mac", root: "/lab")
-        try check("openWorkspace", .workspace(.openConversation(id, session: "s1"), scope: "scope-a"))
-        try check("newWorkspace", .workspace(.newConversation(id), scope: "scope-a"))
-        try check("moreWorkspace", .workspace(.showMore(id), scope: "scope-a"))
-        try check("refreshWorkspace", .refreshDevices(account: id.account, scope: "scope-a"))
-        try check("openSettings", .sidebar(.tool("settings"), account: id.account, scope: "scope-a"))
-        try check("selectTab", .control(.skills, token: "skills-1", id: "installed"))
-        try check("openDevices", .control(.settingsNavigation, token: "nav-1", id: "remote"))
-        try check("removeDevice", .control(.settingsDevices, token: "devices-1", id: "remove:device-a"))
-        try check("authorize", .control(.settingsMCP, token: "mcp-1", id: "authorize"))
+        func state<T: Decodable>(_ key: String, _ type: T.Type) throws -> T {
+            let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(samples[key]?["data"]))
+            return try JSONDecoder().decode(type, from: data)
+        }
+        let workspaces = try state("workspaces", ConsoleWorkspaces.self)
+        let scope = try XCTUnwrap(workspaces.scope)
+        let project = try XCTUnwrap(workspaces.projects.first)
+        let chat = try XCTUnwrap(project.chats.first(where: \.offersOpen))
+        try check("openWorkspace", .workspace(.openConversation(project.id, session: chat.session), scope: scope))
+        try check("newWorkspace", .workspace(.newConversation(project.id), scope: scope))
+        try check("moreWorkspace", .workspace(.showMore(project.id), scope: scope))
+        try check("refreshWorkspace", .refreshDevices(account: XCTUnwrap(workspaces.account), scope: scope))
+        let sidebar = try state("sidebar", ConsoleCatalog.self)
+        let settings = try XCTUnwrap(sidebar.action("settings"))
+        try check("openSettings", .sidebar(.init(id: settings.id), account: sidebar.account, scope: XCTUnwrap(sidebar.scope)))
+        let skills = try state("skills", ConsoleSkillsBar.Page.self)
+        let tab = try XCTUnwrap(skills.list?.tabs.first { !$0.selected })
+        try check("selectTab", .control(.skills, token: skills.token, id: tab.id))
+        let nav = try state("settingsNavigation", ConsoleSettingsNavigation.self)
+        let remote = try XCTUnwrap(nav.sections.first { $0.id == "remote" })
+        try check("openDevices", .control(.settingsNavigation, token: nav.token, id: remote.id))
+        let devices = try state("settingsDevices", ConsoleSettingsDevices.self)
+        let remove = try XCTUnwrap(devices.devices.first?.remove)
+        try check("removeDevice", .control(.settingsDevices, token: devices.token, id: remove.id))
+        let mcp = try state("settingsMCP", ConsoleSettingsMCP.self)
+        let link = try XCTUnwrap(mcp.form.rows.first?.controls.first { $0.kind == .link })
+        try check("authorize", .control(.settingsMCP, token: mcp.token, id: link.id))
         try check("export", .control(.chatHeader, token: "menu", id: "export"))
         try check("jumpToLatest", .jumpToLatest(token: "transcript"))
-        try check("prepared", .prepared(token: "transfer-1", available: true))
-        try check("keyboard", .keyboard(token: "transfer-1", moving: false, visible: true))
-        let draft = ComposerInput.Draft(text: "你好", revision: 3)
+        let glass = try state("hostedSurfaces", ConsoleHostedGlass.Placement.self)
+        let transfer = try XCTUnwrap(glass.transfer)
+        try check("prepared", .prepared(token: transfer.token, available: true))
+        try check("keyboard", .keyboard(token: transfer.token, moving: false, visible: true))
+        let editor = try state("composer", ConsoleComposer.State.self)
+        let draft = ComposerInput.Draft(text: editor.text, revision: editor.revision)
         let file = ComposerAttachment(name: "note.txt", type: "text/plain", base64: "SGk=")
-        try check("edit", .composer(.edit(draft), token: "editor-1"))
-        try check("key", .composer(.key(.enter, draft), token: "editor-1"))
-        for (id, intent) in [("send", "send"), ("goal", "setGoal"), ("stop", "stop")] {
+        try check("edit", .composer(.edit(draft), token: editor.token))
+        try check("key", .composer(.key(.enter, draft), token: editor.token))
+        let send = try XCTUnwrap(editor.actions.first { $0.enabled && $0.id == "send" })
+        try check("send", .composer(.activate(send, draft), token: editor.token))
+        for (id, intent) in [("goal", "setGoal"), ("stop", "stop")] {
             let action = ConsoleComposer.Action(id: id, intent: intent, label: id, enabled: true)
-            try check(id, .composer(.activate(action, draft), token: "editor-1"))
+            try check(id, .composer(.activate(action, draft), token: editor.token))
         }
-        try check("paste", .composer(.paste(file), token: "editor-1"))
-        try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: "editor-1"))
-        try check("discardFiles", .composer(.discardFiles(batch: "b"), token: "editor-1"))
+        try check("paste", .composer(.paste(file), token: editor.token))
+        try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: editor.token))
+        try check("discardFiles", .composer(.discardFiles(batch: "b"), token: editor.token))
     }
 
     func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
@@ -1520,7 +1542,7 @@ let sidebarFixtureHTML = """
         }
         let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
         let catalog = fixture.sidebar.data
-        XCTAssertEqual(catalog.scope, "scope-a")
+        XCTAssertEqual(catalog.scope, "7")
         XCTAssertNotNil(catalog.action("settings"))
         XCTAssertNotNil(catalog.action("skills"))
         let tabs = try XCTUnwrap(fixture.skills.data.list).tabs
@@ -1546,7 +1568,10 @@ let sidebarFixtureHTML = """
         XCTAssertEqual(fixture.appearance.data.mode, .dark)
         XCTAssertEqual(fixture.appearance.data.rgb, [25, 25, 25])
         XCTAssertEqual(fixture.composer.data.text, "你好")
-        XCTAssertEqual(fixture.composer.data.actions.first?.intent, "send")
+        XCTAssertEqual(fixture.composer.data.actions.first { $0.id == "send" }?.intent, "send")
+        let policy = try XCTUnwrap(fixture.composer.data.attachments)
+        XCTAssertTrue(policy.types.contains(.pdf))
+        XCTAssertGreaterThan(policy.maxBytes, 0)
         XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
     }
 
@@ -1556,8 +1581,11 @@ let sidebarFixtureHTML = """
         }
         let remote = try JSONDecoder().decode(Fixture.self, from: shellFixture()).workspaces.data
         let project = try XCTUnwrap(remote.projects.first)
+        XCTAssertEqual(remote.devices.first?.id, project.id.channel)
+        XCTAssertEqual(remote.account, project.id.account)
         XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
-        XCTAssertTrue(try XCTUnwrap(project.chats.first).offersOpen)
+        XCTAssertEqual(Set(project.chats.map(\.session)).count, project.chats.count)
+        XCTAssertTrue(project.chats.allSatisfy(\.offersOpen))
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
