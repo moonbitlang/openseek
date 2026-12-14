@@ -40,6 +40,31 @@ priv struct NativeCloudHistoryInput {
 }
 
 ///|
+fn Model::native_cloud_history_input(self : Model) -> NativeCloudHistoryInput {
+  let signed_in = self.console.auth is AuthSignedIn(..)
+  {
+    account_epoch: self.account_epoch,
+    identity: if signed_in {
+      self.account.map(account => account.user.user_id)
+    } else {
+      None
+    },
+    account: if signed_in {
+      self.cloud_account()
+    } else {
+      None
+    },
+    sessions: self.cloud.sidebar_sessions(),
+    current: if self.screen is Chat {
+      self.cloud_identity()
+    } else {
+      None
+    },
+    locale: self.locale,
+  }
+}
+
+///|
 fn NativeCloudHistoryInput::same_source(
   self : NativeCloudHistoryInput,
   other : NativeCloudHistoryInput,
@@ -94,26 +119,7 @@ fn native_cloud_history_subscription(
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-cloud-history",
-    NativeCloudHistory({
-      account_epoch: model.account_epoch,
-      identity: if model.console.auth is AuthSignedIn(..) {
-        model.account.map(account => account.user.user_id)
-      } else {
-        None
-      },
-      account: if model.console.auth is AuthSignedIn(..) {
-        model.cloud_account()
-      } else {
-        None
-      },
-      sessions: model.cloud.sidebar_sessions(),
-      current: if model.screen is Chat {
-        model.cloud_identity()
-      } else {
-        None
-      },
-      locale: model.locale,
-    }),
+    NativeCloudHistory(model.native_cloud_history_input()),
     (payload, scheduler) => {
       guard payload is NativeCloudHistory(initial) else { return None }
       let mut input = initial
