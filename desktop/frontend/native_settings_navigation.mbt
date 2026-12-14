@@ -260,14 +260,15 @@ fn NativeSettingsComponent::subscription(
             "url": url,
           }
           if @mobile_shell.owns(domain) {
-            guard @mobile_shell.event(domain, link) else {
-              finish(Failed("delivery"))
-              return true
+            match @mobile_shell.event(domain, link) {
+              Posted => finish(Completed)
+              Unavailable => return false
+              Failed => finish(Failed("delivery"))
             }
           } else {
             publish(link)
+            finish(Completed)
           }
-          finish(Completed)
         }
       }
       true

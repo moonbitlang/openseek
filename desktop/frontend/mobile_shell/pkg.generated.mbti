@@ -17,7 +17,7 @@ pub let composer : Endpoint[ComposerCommand]
 
 pub fn conversation_exposed() -> Bool
 
-pub fn event(Domain, @json.Json) -> Bool
+pub fn event(Domain, @json.Json) -> EventDelivery
 
 pub fn legacy_publisher(String, android~ : Bool) -> ((@json.Json) -> Unit)?
 
@@ -120,6 +120,12 @@ pub struct Endpoint[A] {
   // private fields
 }
 pub fn[A] Endpoint::bind(Self[A], (A, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+
+pub(all) enum EventDelivery {
+  Posted
+  Unavailable
+  Failed
+}
 
 pub(all) enum Outcome {
   Completed

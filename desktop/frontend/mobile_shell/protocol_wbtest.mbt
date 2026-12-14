@@ -174,13 +174,14 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
     "account": "account-a",
     "scope": "scope-a",
   }
+  assert_true(event(Sidebar, opened) is Unavailable)
   with_shell([Sidebar], (_, messages) => {
     state(Sidebar, catalog)
     state(Sidebar, catalog)
-    assert_true(event(Sidebar, opened))
-    assert_true(event(Sidebar, opened))
+    assert_true(event(Sidebar, opened) is Posted)
+    assert_true(event(Sidebar, opened) is Posted)
     state(Appearance, Json::null())
-    assert_false(event(Appearance, opened))
+    assert_true(event(Appearance, opened) is Unavailable)
     assert_eq(messages, [
       fixtures["sidebar"],
       fixtures["openSidebar"],
@@ -202,7 +203,7 @@ test "only delivered snapshots coalesce and one-shot events never retry" {
         message("doc-a", "state", Sidebar, { "scope": "first" }),
       ])
       online = false
-      assert_false(event(Sidebar, { "event": "open" }))
+      assert_true(event(Sidebar, { "event": "open" }) is Failed)
       assert_eq(events, 1)
       state(Sidebar, Json::null())
       online = true
@@ -309,7 +310,7 @@ test "retirement rejects pending work once and silences late callbacks" {
     done(Completed)
     assert_false(current.dispatch(open))
     state(CloudHistory, Json::null())
-    assert_false(event(CloudHistory, {}))
+    assert_true(event(CloudHistory, {}) is Unavailable)
     assert_eq(messages, [fixtures["accepted"], fixtures["rejected"]])
   })
 }

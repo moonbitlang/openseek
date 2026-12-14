@@ -41,6 +41,16 @@ pub fn owns(domain : Domain) -> Bool {
 }
 
 ///|
+fn active_session(domain : Domain) -> Session? {
+  guard session.val is Some(current) &&
+    !current.retired &&
+    current.capabilities.contains(domain) else {
+    return None
+  }
+  Some(current)
+}
+
+///|
 /// Only snapshots and request-scoped results are safe to repeat. Retry once
 /// in order, before a newer presentation or its controls can overtake them.
 fn Session::deliver(self : Session, body : Json) -> Bool {
@@ -50,9 +60,7 @@ fn Session::deliver(self : Session, body : Json) -> Bool {
 ///|
 pub fn state(domain : Domain, data : Json) -> Unit {
   let data = presentation_data(domain, data)
-  if session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) &&
+  if active_session(domain) is Some(current) &&
     current.snapshots.get(domain) != Some(data) &&
     current.deliver(message(current.id, "state", domain, data)) {
     current.snapshots[domain] = data
@@ -60,13 +68,22 @@ pub fn state(domain : Domain, data : Json) -> Unit {
 }
 
 ///|
-/// Events can trigger external actions such as opening an authorization URL.
-/// The caller decides how to handle a failed post. Never replay the event.
-pub fn event(domain : Domain, data : Json) -> Bool {
-  session.val is Some(current) &&
-  !current.retired &&
-  current.capabilities.contains(domain) &&
-  (current.post)(message(current.id, "event", domain, data))
+pub(all) enum EventDelivery {
+  Posted
+  Unavailable
+  Failed
+}
+
+///|
+/// Returns Unavailable without posting if the domain has no active session.
+/// Never replay a failed event, which may already have opened an external URL.
+pub fn event(domain : Domain, data : Json) -> EventDelivery {
+  guard active_session(domain) is Some(current) else { return Unavailable }
+  if (current.post)(message(current.id, "event", domain, data)) {
+    Posted
+  } else {
+    Failed
+  }
 }
 
 ///|
@@ -130,11 +147,7 @@ pub fn[A] Endpoint::bind(
   on_visibility? : (Bool) -> Unit,
 ) -> () -> Unit {
   let domain = self.domain
-  guard session.val is Some(current) &&
-    !current.retired &&
-    current.capabilities.contains(domain) else {
-    return () => ()
-  }
+  guard active_session(domain) is Some(current) else { return () => () }
   let binding : Binding = {
     on_visibility,
     perform: (command, done) => {
