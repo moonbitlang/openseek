@@ -19,6 +19,51 @@ fn focused_device_value(
 // the Local Console marks its document. `main` reads these before rendering.
 
 ///|
+priv suberror ViewportSubscription {
+  ViewportSubscription((Int32) -> @cmd.Cmd?)
+}
+
+///|
+fn viewport_subscription(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
+  let resize = ViewportSubscription(width => {
+    if (width <= NarrowBreakpoint) != model.narrow ||
+      model.viewer_needs_resize() ||
+      desired_browser_view(model) is Some(_) {
+      Some(emit(ViewportResized(width~)))
+    } else {
+      None
+    }
+  })
+  @sub.custom_sub("viewport-resize", Local, resize, (payload, scheduler) => {
+    guard payload is ViewportSubscription(on_resize) else { return None }
+    let mut on_resize = on_resize
+    let window = @dom.window()
+    // Even scheduling @cmd.none requests a render frame. Keep height-only
+    // changes (e.g. an animating IME) out of Rabbita unless a pane needs them.
+    let listener : @dom.Listener = _ => {
+      let width = window.inner_width().to_int()
+      if width > 0 &&
+        window.inner_height() > 0 &&
+        !document_hidden() &&
+        on_resize(width) is Some(cmd) {
+        scheduler.add(cmd)
+      }
+    }
+    window.as_event_target().add_event_listener("resize", listener)
+    Some({
+      unload: _ => {
+        window.as_event_target().remove_event_listener("resize", listener)
+      },
+      update_tagger: payload => {
+        if payload is ViewportSubscription(next) {
+          on_resize = next
+        }
+      },
+    })
+  })
+}
+
+///|
 priv suberror AppShortcutSubscription {
   AppShortcutSubscription(@cmd.Emit[Msg], files~ : Bool, symbols~ : Bool)
 }
@@ -752,21 +797,9 @@ fn main {
         }
         (next, cmd)
       },
-      // The narrow-layout flag must track the window: rotating a phone or
-      // resizing a desktop window across the breakpoint re-lays the app out.
-      // Application command chords use one capture subscription because they
-      // must beat embedded editors, xterm, and browser defaults.
       subscriptions=(model, emit) => {
         let subs : Array[@sub.Sub] = [
-          @sub.on_resize(
-            @cmd.Emit(viewport => {
-              if document_hidden() || viewport.height <= 0 {
-                @cmd.none
-              } else {
-                emit(ViewportResized(width=viewport.width.to_int()))
-              }
-            }),
-          ),
+          viewport_subscription(model, emit),
           @sub.on_visibility_change(
             @cmd.Emit(hidden => {
               let polling = if model.is_desktop {
@@ -781,6 +814,8 @@ fn main {
               }
             }),
           ),
+          // Application command chords use one capture subscription because they
+          // must beat embedded editors, xterm, and browser defaults.
           app_shortcut_subscription(emit, model),
           language_subscription(emit),
           // Host event sources follow the device roster. Removing a device
