@@ -242,13 +242,13 @@ async fn run_general(
         ),
         system_prompt=system_prompt_text,
       )
-      turn.started_after = session.last_sequence()
       // Ephemeral parent: children keep their transcripts in-memory too —
       // a sibling session of a parent that never persisted would dangle.
       run_task_turn(
         matches,
         session,
-        append_item=(session, item) => turn.record(session.append(item)),
+        turn~,
+        append_item=(session, item) => session.append(item),
         session_scratch_dir~,
         api_key~,
         auth?,
@@ -314,11 +314,11 @@ async fn run_general(
         resources~,
       )
       turn.session = Some(id.value())
-      turn.started_after = session.last_sequence()
       run_task_turn(
         matches,
         session,
-        append_item=(session, item) => turn.record(writer.append(session, item)),
+        turn~,
+        append_item=(session, item) => writer.append(session, item),
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
         api_key~,
