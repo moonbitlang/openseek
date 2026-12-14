@@ -25,7 +25,7 @@ fn prepare_command(release_url : String, protocols : String) -> String {
     #|if [ ! -f "$root/.prepared" ] || [ ! -x "$root/bin/openseek" ] || [ ! -x "$root/bin/openseek-app-server" ]; then
     #|  printf '%s\n' '{"stage":"downloading"}'
     #|  stage=$(mktemp -d "$base/.prepare.XXXXXX")
-    #|  archive="openseek-$platform.tar.gz"
+    #|  archive="moonbit365-server-$platform.tar.gz"
     #|  fetch() { curl --fail --location --silent --show-error --proto "$protocols" --proto-redir "$protocols" --connect-timeout 15 --max-time 600 --retry 2 "$url/$1" --output "$stage/$1"; }
     #|  fetch SHA256SUMS
     #|  fetch "$archive"
@@ -36,12 +36,12 @@ fn prepare_command(release_url : String, protocols : String) -> String {
     #|    actual=$(shasum -a 256 "$stage/$archive" | awk '{print $1}')
     #|  fi
     #|  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-    #|    echo 'OpenSeek CLI archive checksum mismatch.' >&2; exit 1
+    #|    echo 'MoonBit 365 server archive checksum mismatch.' >&2; exit 1
     #|  fi
     #|  tar -xzf "$stage/$archive" -C "$stage"
-    #|  distribution="$stage/openseek-$platform"
+    #|  distribution="$stage/moonbit365-server-$platform"
     #|  if [ ! -x "$distribution/bin/openseek" ] || [ ! -x "$distribution/bin/openseek-app-server" ]; then
-    #|    echo 'This CLI release does not contain the matching app-server. Publish the matching native CLI release.' >&2; exit 1
+    #|    echo 'MoonBit 365 server archive is missing the engine or app-server.' >&2; exit 1
     #|  fi
     #|  printf '%s\n' '{"stage":"installing"}'
     #|  "$distribution/bin/openseek" setup >&2
@@ -78,7 +78,7 @@ fn prepare_command(release_url : String, protocols : String) -> String {
   let prelude =
     $|url=\{shell_quote(release_url)}
     $|protocols=\{shell_quote(protocols)}
-    $|root="$HOME/.openseek/ssh/v\{CliRelease}"
+    $|root="$HOME/.openseek/ssh/moonbit365-server-v\{ServerRelease}"
     $|
   "exec sh -c \{shell_quote(prelude + script)}"
 }

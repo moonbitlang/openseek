@@ -14,7 +14,7 @@ fn arguments(command : String) -> Array[String] raise {
 ///|
 fn remote_command(model_environment~ : Bool = false) -> String {
   let command = prepare_command(
-    "https://cli.moonbitlang.com/openseek/cli/releases/v\{CliRelease}",
+    "https://moonbit365.com/desktop/releases/v\{ServerRelease}",
     "=https",
   )
   if model_environment {

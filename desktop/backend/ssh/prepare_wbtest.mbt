@@ -1,9 +1,9 @@
 ///|
-test "default remote bootstrap selects this build's CLI release" {
+test "default remote bootstrap selects this build's server release" {
   let command = remote_command()
   assert_true(
     command.contains(
-      "https://cli.moonbitlang.com/openseek/cli/releases/v\{CliRelease}",
+      "https://moonbit365.com/desktop/releases/v\{ServerRelease}",
     ),
   )
 }
@@ -14,7 +14,7 @@ async fn preparation_fixture(
   fail_setup~ : Bool = false,
 ) -> String {
   let release = "\{home}/release"
-  let distribution = "\{release}/openseek-macos-arm64"
+  let distribution = "\{release}/moonbit365-server-macos-arm64"
   @fs.mkdir("\{distribution}/bin", recursive=true)
   @fs.write_text(
     "\{distribution}/bin/openseek",
@@ -39,8 +39,8 @@ async fn preparation_fixture(
     "-c",
     "cd " +
     shell_quote(release) +
-    " && tar -czf openseek-macos-arm64.tar.gz openseek-macos-arm64 && " +
-    "if command -v sha256sum >/dev/null 2>&1; then sha256sum openseek-macos-arm64.tar.gz; else shasum -a 256 openseek-macos-arm64.tar.gz; fi > SHA256SUMS",
+    " && tar -czf moonbit365-server-macos-arm64.tar.gz moonbit365-server-macos-arm64 && " +
+    "if command -v sha256sum >/dev/null 2>&1; then sha256sum moonbit365-server-macos-arm64.tar.gz; else shasum -a 256 moonbit365-server-macos-arm64.tar.gz; fi > SHA256SUMS",
   ])
   assert_eq(result.exit_code, 0)
   release
@@ -76,7 +76,11 @@ async test "remote preparation downloads verifies installs and reuses the cached
     out.contains("\"port\":1234"),
   )
   assert_eq(@fs.read_text("\{home}/actions"), "setup\nserver\n")
-  assert_true(@fs.exists("\{home}/.openseek/ssh/v\{CliRelease}/.prepared"))
+  assert_true(
+    @fs.exists(
+      "\{home}/.openseek/ssh/moonbit365-server-v\{ServerRelease}/.prepared",
+    ),
+  )
   @fs.remove(release, recursive=true)
   let (again, output, error) = run_preparation(home, release)
   assert_eq(again, 0, msg=error)
@@ -95,7 +99,7 @@ async test "archive checksum failure never executes setup and a fresh download c
   let sums = @fs.read_binary("\{release}/SHA256SUMS")
   @fs.write_text(
     "\{release}/SHA256SUMS",
-    "invalid  openseek-macos-arm64.tar.gz\n",
+    "invalid  moonbit365-server-macos-arm64.tar.gz\n",
   )
   let (code, _, err) = run_preparation(home, release)
   assert_true(code != 0 && err.contains("checksum mismatch"))
