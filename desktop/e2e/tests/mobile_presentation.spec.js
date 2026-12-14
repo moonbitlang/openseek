@@ -76,6 +76,42 @@ test('presentation alone cannot take over settings forms or the transfer dialog'
   await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'none'});
 });
 
+test('a failed chat keeps Web retry without exposing desktop conversation actions', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'presentation', 'chatHeader']);
+  const history = '**/v1/sessions/' + sessionA + '/messages*';
+  const fail = route => route.abort('failed');
+  await page.route(history, fail);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const main = page.getByRole('main');
+  const retry = main.getByRole('button', {name: 'Retry', exact: true});
+  await expect(retry).toBeVisible();
+  await expect.poll(() => snapshot(page, 'page')).toMatchObject({state: 'ready'});
+  await expect(main.getByRole('button', {name: 'Export', exact: true})).toHaveCount(0);
+  await page.unroute(history, fail);
+  await retry.tap();
+  await expect.poll(() => snapshot(page, 'page')).toMatchObject({state: 'chat'});
+  await expectShellSnapshot(page, shellFixtures.chatHeader);
+  await expect(page.locator('#task')).toBeEditable();
+});
+
+test('Back closes export and restores the focused Web draft', {tag: '@webkit-layout'}, async ({page}) => {
+  await openChat(page);
+  const editor = page.locator('#task');
+  await editor.fill('Keep this draft');
+  const {token} = await expectShellSnapshot(page, shellFixtures.chatHeader);
+  expect(await performSample(page, shellFixtures.export, {token})).toBe(true);
+  const dialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
+  await expect(dialog.getByRole('button', {name: 'Share', exact: true})).toBeEnabled();
+  await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'web'});
+  expect(await page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', {cancelable: true})))).toBe(true);
+  await expect(dialog).toBeHidden();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Keep this draft');
+  await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'none'});
+});
+
 test('a phone can answer a question and tap the editor with a hosted header', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   const control = cloud.controlState(sessionA);

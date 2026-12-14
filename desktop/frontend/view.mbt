@@ -2402,8 +2402,9 @@ fn view(
   }
   let file_panel_visible = model.file_panel_visible()
   let terminal_panel_visible = model.terminal_panel_visible()
-  let hosted_header = @mobile_shell.owns(ChatHeader) &&
-    column is (Transcript(..) | CloudTranscript(..))
+  // Loading and recovery have no native menu. Keep their Web actions in the
+  // page body without bringing back the desktop conversation controls.
+  let hosted_header = @mobile_shell.owns(ChatHeader)
   let (content, page) = if hosted_access is Some(page) {
     ([], page)
   } else if notice is Some(notice) {
@@ -2740,7 +2741,7 @@ fn view(
   // keeping it mounted lets the closing transition finish before it becomes
   // inert. Appended after the stable shell children so toggling never re-keys
   // them.
-  if model.narrow {
+  if web_sidebar && model.narrow {
     children.push(
       @html.div(
         class=if model.sidebar.drawer_open {
