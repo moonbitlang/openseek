@@ -272,6 +272,48 @@ fn retryable_status(code : Int32) -> Bool {
 }
 
 ///|
+/// An explicit DeepSeek generation outcome is final, even when the provider
+/// ran out of capacity. Replaying the request can repeat billable work.
+priv suberror DeepSeekFinishError {
+  LengthLimit
+  ContentFiltered
+  InsufficientSystemResource
+  GenerationAborted
+}
+
+///|
+impl Show for DeepSeekFinishError with fn output(self, logger) {
+  let (reason, detail) = match self {
+    LengthLimit => ("length", "reached the context or output token limit")
+    ContentFiltered => ("content_filter", "filtered the output")
+    InsufficientSystemResource =>
+      ("insufficient_system_resource", "ran out of inference resources")
+    GenerationAborted => ("aborted", "interrupted generation")
+  }
+  logger.write_string("DeepSeek \{detail} (finish_reason=\{reason})")
+}
+
+///|
+/// Check the same first choice that the message and delta decoders consume.
+/// A final SSE chunk can carry a reason without a delta.
+fn deepseek_finish_error(
+  model : @deepseek.Model,
+  json : Json,
+) -> DeepSeekFinishError? {
+  guard model is Deepseek(_) &&
+    json is { "choices": [{ "finish_reason": String(reason), .. }, ..], .. } else {
+    return None
+  }
+  match reason {
+    "length" => Some(LengthLimit)
+    "content_filter" => Some(ContentFiltered)
+    "insufficient_system_resource" => Some(InsufficientSystemResource)
+    "aborted" => Some(GenerationAborted)
+    _ => None
+  }
+}
+
+///|
 /// Internal chat failure variants tracked across retries. Retryability of
 /// `HttpStatusError` is decided in `with_retries` via `retryable_status`.
 priv suberror RetryableApiError {
@@ -332,7 +374,7 @@ async fn[T] Client::with_retries(
           HttpStatusError(code, _) => !retryable_status(code)
           @openai_oauth.OAuthError(_) => true
           @openai_oauth.OAuthTransientError(_) => false
-          Failure::_ | @http.URIParseError::_ => true
+          DeepSeekFinishError::_ | Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
       if progress is Some(progress) {
@@ -367,6 +409,8 @@ async fn[T] Client::with_retries(
 /// the request in SSE streaming mode while still receiving the accumulated
 /// response as the return value. `max_tokens` optionally caps generated tokens
 /// for auxiliary requests; omitted requests retain the provider default.
+/// A DeepSeek completion interrupted by a length limit, content filter,
+/// resource shortage or abort fails without replaying the request.
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
@@ -511,6 +555,9 @@ async fn Client::chat_attempt(
   let json = @json.parse(text) catch {
     error => fail("DeepSeek response is not JSON: \{error}; body: \{text}")
   }
+  if deepseek_finish_error(self.model, json) is Some(error) {
+    raise error
+  }
   @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
   }
@@ -554,6 +601,7 @@ async fn Client::chat_stream_attempt(
   read_chat_stream(
     client,
     progress,
+    model=self.model,
     idle_timeout_ms=self.idle_timeout_ms,
     on_content_delta=stream.on_content_delta,
     on_reasoning_delta=stream.on_reasoning_delta,

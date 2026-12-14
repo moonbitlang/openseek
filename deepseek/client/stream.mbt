@@ -21,19 +21,25 @@ fn StreamToolCall::to_json(self : StreamToolCall) -> Json {
 
 ///|
 priv struct StreamAccumulator {
+  model : @deepseek.Model
   content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[StreamToolCall]
   mut usage : Json?
+  mut finish_error : DeepSeekFinishError?
 }
 
 ///|
-fn StreamAccumulator::StreamAccumulator() -> StreamAccumulator {
+fn StreamAccumulator::StreamAccumulator(
+  model : @deepseek.Model,
+) -> StreamAccumulator {
   {
+    model,
     content: StringBuilder(),
     reasoning_content: StringBuilder(),
     tool_calls: [],
     usage: None,
+    finish_error: None,
   }
 }
 
@@ -146,6 +152,10 @@ async fn apply_stream_json(
   if json is { "usage": usage_json, .. } && !(usage_json is Null) {
     acc.usage = Some(usage_json)
   }
+  if deepseek_finish_error(acc.model, json) is Some(error) {
+    acc.finish_error = Some(error)
+    return
+  }
   if json is { "choices": [{ "delta": Object(delta), .. }, ..], .. } {
     apply_stream_delta(acc, delta, on_content_delta~, on_reasoning_delta~)
   }
@@ -184,6 +194,11 @@ async fn flush_sse_event(
   on_stream_event()
   if data == "[DONE]" {
     return true
+  }
+  // Drain any trailer (including usage) through [DONE]. Once generation
+  // failed, later payloads cannot change its outcome or emit more deltas.
+  if acc.finish_error is Some(_) {
+    return false
   }
   apply_stream_json(
     acc,
@@ -252,6 +267,7 @@ async fn read_stream_line(
 async fn read_chat_stream(
   reader : @http.Client,
   progress : RequestProgress,
+  model~ : @deepseek.Model,
   idle_timeout_ms~ : Int32,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
@@ -266,7 +282,7 @@ async fn read_chat_stream(
     sse.event_count += 1
     sse.last_event_at = Some(@async.now())
   }
-  let acc = StreamAccumulator::StreamAccumulator()
+  let acc = StreamAccumulator::StreamAccumulator(model)
   let data_lines : Array[String] = []
   async fn flush() -> Bool {
     sse.buffered_data = false
@@ -279,13 +295,13 @@ async fn read_chat_stream(
     )
   }
   for ;; {
-    // An interrupted read — EOF or idle timeout — must flush any buffered event
-    // before raising: a `data:` line received without its blank-line terminator
-    // is model output already produced (and billed), so flushing fires
-    // on_stream_event and keeps the retry loop from replaying a half-consumed
-    // completion. EOF and timeout differ only in the retry reason.
-    let error : RetryableApiError = match
-      read_stream_line(reader, idle_timeout_ms) {
+    // A lost trailer must not turn an explicit generation failure into a
+    // retryable transport interruption.
+    let line = read_stream_line(reader, idle_timeout_ms) catch {
+      _ if acc.finish_error is Some(_) => break
+      error => raise error
+    }
+    let error : RetryableApiError = match line {
       Some(Some(raw)) => {
         let trimmed = raw.trim()
         if trimmed.is_empty() {
@@ -303,7 +319,9 @@ async fn read_chat_stream(
       Some(None) => StreamEnded
       None => IdleTimeout("DeepSeek stream", idle_timeout_ms)
     }
-    if flush() {
+    // On EOF or idle timeout, a buffered data line may contain either a
+    // terminal reason or output that the retry policy needs to know about.
+    if flush() || acc.finish_error is Some(_) {
       break
     }
     raise error
@@ -312,6 +330,9 @@ async fn read_chat_stream(
     event_count=sse.event_count,
     last_event_at=sse.last_event_at,
   )
+  if acc.finish_error is Some(error) {
+    raise error
+  }
   acc.response() catch {
     error => fail("DeepSeek stream response decode error: \{error}")
   }

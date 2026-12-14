@@ -302,6 +302,17 @@ test "Client::chat streaming request body shape" {
 
 ## Errors
 
+For DeepSeek models, `Client::chat` checks the first choice's `finish_reason`
+in both JSON and SSE responses. `length`, `content_filter`,
+`insufficient_system_resource` and `aborted` fail the request without an
+automatic retry. The error names the reason. A streamed preview may already
+be visible, but the client never returns partial text or tool calls as a
+completed response. A later usage chunk or `[DONE]` cannot clear the failure.
+
+`stop` and `tool_calls` follow normal decoding. Streams still require `[DONE]`
+on success. Missing, null or unrecognized reasons preserve the existing
+decoding behavior.
+
 HTTP statuses outside `200..<300` fail with
 `DeepSeek API error <status>: <body>`. A successful HTTP response that is not
 valid JSON fails with `DeepSeek response is not JSON`; a valid JSON response
