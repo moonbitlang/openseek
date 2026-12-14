@@ -48,7 +48,7 @@ Cold start, Reload and recovery load the same `Console.webarchive` bundled with 
 | Negotiated capabilities | Behavior |
 | --- | --- |
 | `page` | UIKit waits for the current document’s page state. Without it, a verified V2 handshake releases the launch cover. |
-| `account` | After removing a credential, the frontend sends `signedOut` so iOS can clear the saved account and its history even without `page`. An empty account snapshot during startup does not trigger cleanup. |
+| `account` | After removing a credential, the frontend sends `signedOut` and retries once if posting fails. The `signIn` page also triggers a credential check. Without `page`, a transition from a known account to an empty account triggers that check. An empty startup snapshot does not. |
 | `account`, `cloudHistory`, `sidebar`, `workspaces` and `presentation` | The native drawer requires all five capabilities so it can disable the menu and edge gesture while a Web dialog is open. An incomplete set keeps Web navigation. |
 | `presentation` and individual controls | The composer, chat menu, transcript jump, Skills and Settings navigation each require presentation state. Native Devices and MCP forms also require Settings navigation. Unclaimed controls stay on the Web. |
 | `hostedSurfaces` with `presentation` and `transcript` | On iOS 26 and later, UIKit can back the file toolbar and transfer forms with glass. Without this capability, the Web controls remain interactive and native editing still works. |

@@ -451,7 +451,7 @@ fn clear_browser_account() -> Unit {
   // The account snapshot can also be null while checking a saved session.
   // Only a completed removal should retire a host's durable copy.
   if @base_browser.local_storage_remove("seekmoon.account.v1") is Ok(_) {
-    @mobile_shell.event(Account, { "event": "signedOut" }) |> ignore
+    @mobile_shell.notify_signed_out()
   }
 }
 

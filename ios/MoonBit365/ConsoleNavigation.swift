@@ -186,6 +186,11 @@ import WebKit
             updateWebBacking()
         case "page": receivePage(payload, at: page)
         case "account":
+            // Without Page, a transition out of a known account can recover a
+            // lost signedOut event. The initial null during startup cannot.
+            if !shell.capabilities.contains("page"), accountID != nil, payload is NSNull {
+                parent?.retireAccountIfSignedOut()
+            }
             let id = (payload as? [String: Any])?["id"] as? String
             setAccount(id.flatMap { $0.isEmpty ? nil : $0 }, scope: (payload as? [String: Any])?["scope"] as? String)
         case "cloudHistory":
@@ -304,7 +309,7 @@ import WebKit
             if welcome != nil { showWelcome(false) }
             parent?.showLoading(for: page, inline: body?["inline"] as? Bool == true)
         case .ready, .chat, .signIn, .unavailable:
-            if state == .signIn && !shell.capabilities.contains("account") { parent?.retireAccountIfSignedOut() }
+            if state == .signIn { parent?.retireAccountIfSignedOut() }
             if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
             updateTransparency()
             parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? body?["reason"] as? String : nil,
