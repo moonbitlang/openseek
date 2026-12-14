@@ -8,19 +8,17 @@ struct ConsoleWorkspaces: Decodable {
         struct Chat: Decodable, Identifiable {
             let session, title: String
             let current: Bool
-            let canOpen: Bool?
             var id: String { session }
-            var actions: [String]? = nil
-            var offersOpen: Bool { actions?.contains("openConversation") ?? (canOpen == true) }
+            let actions: [String]
+            var offersOpen: Bool { actions.contains("openConversation") }
         }
         let id: ID
         let title: String
         let current: Bool
-        let canCreate, hasMore: Bool?
         let chats: [Chat]
-        var actions: [String]? = nil
-        var offersNewChat: Bool { actions?.contains("newConversation") ?? (canCreate == true) }
-        var offersMore: Bool { actions?.contains("showMore") ?? (hasMore == true) }
+        let actions: [String]
+        var offersNewChat: Bool { actions.contains("newConversation") }
+        var offersMore: Bool { actions.contains("showMore") }
     }
     struct Device: Decodable, Identifiable {
         struct ProjectNotice: Decodable {
@@ -59,13 +57,12 @@ struct ConsoleWorkspaces: Decodable {
     let projects: [Project]
     let loading, inWorkspace: Bool
     let error: String?
-    var canRefresh: Bool? = nil
     var scope: String? = nil
-    var actions: [String]? = nil
-    var offersRefresh: Bool { actions?.contains("refreshDevices") ?? canRefresh ?? (account != nil) }
+    let actions: [String]
+    var offersRefresh: Bool { actions.contains("refreshDevices") }
 
     static let waiting = ConsoleWorkspaces(account: nil, devices: [], projects: [], loading: true,
-                                           inWorkspace: false, error: nil)
+                                           inWorkspace: false, error: nil, actions: [])
 
     func displayName(for device: Device) -> String {
         let peers = devices.filter { $0.id != device.id && $0.name == device.name }

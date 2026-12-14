@@ -98,15 +98,6 @@ fn NativeCloudHistoryInput::chats(
 }
 
 ///|
-extern "js" fn native_cloud_history_listen(
-  open_chat : (String, String) -> Bool,
-) -> () -> Unit =
-  #|openChat => {
-  #|  window.consoleCloudHistoryV1 = { open: openChat };
-  #|  return () => { delete window.consoleCloudHistoryV1; };
-  #|}
-
-///|
 priv suberror NativeCloudHistory {
   NativeCloudHistory(NativeCloudHistoryInput)
 }
@@ -115,7 +106,6 @@ priv suberror NativeCloudHistory {
 fn native_cloud_history_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  legacy : ((Json) -> Unit)?,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-cloud-history",
@@ -130,8 +120,6 @@ fn native_cloud_history_subscription(
             "account": account.map_or(Json::null(), Json::string),
             "chats": ToJson::to_json(rows),
           })
-        } else if legacy is Some(publish) {
-          publish(ToJson::to_json(rows))
         }
       }
       fn present() {
@@ -144,37 +132,23 @@ fn native_cloud_history_subscription(
         )
         publish_history(input.account)
       }
-      let close = if @mobile_shell.owns(CloudHistory) {
-        @mobile_shell.cloud_history.bind((id, finish) => {
-          guard rows.any(row => row.id == id) else { return false }
-          let { account, session, } = id
-          scheduler.add(
-            emit(
-              MobileAction(
-                model => {
-                  @mobile_shell.allows(CloudHistory) &&
-                  model.can_open_native_history(account, session)
-                },
-                OpenCloudConversation(account~, session~),
-                finish,
-              ),
+      let close = @mobile_shell.cloud_history.bind((id, finish) => {
+        guard rows.any(row => row.id == id) else { return false }
+        let { account, session, } = id
+        scheduler.add(
+          emit(
+            MobileAction(
+              model => {
+                @mobile_shell.allows(CloudHistory) &&
+                model.can_open_native_history(account, session)
+              },
+              OpenCloudConversation(account~, session~),
+              finish,
             ),
-          )
-          true
-        })
-      } else if legacy is Some(_) {
-        native_cloud_history_listen((account, session) => {
-          for row in rows {
-            if row.id.account == account && row.id.session == session {
-              scheduler.add(emit(OpenCloudConversation(account~, session~)))
-              return true
-            }
-          }
-          false
-        })
-      } else {
-        () => ()
-      }
+          ),
+        )
+        true
+      })
       present()
       Some({
         unload: _ => {

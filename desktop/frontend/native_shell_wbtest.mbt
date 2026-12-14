@@ -102,7 +102,7 @@ test "mobile workspaces project the connected device and its openable preview" {
     fail("missing workspaces example")
   }
   assert_eq(
-    input.snapshot({}).encode(V2(scope=input.account_epoch.to_string())),
+    input.snapshot({}).encode(scope=input.account_epoch.to_string()),
     expected,
   )
 }

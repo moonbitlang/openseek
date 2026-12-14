@@ -2372,8 +2372,6 @@ fn view(
   sidebar_html : @html.Html,
   shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
-  native_sidebar_toggle~ : Bool = false,
-  native_chat_header~ : Bool = false,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
@@ -2583,7 +2581,7 @@ fn view(
       content_class += " terminal-maximized"
     }
   }
-  let (chat, page_layout) = native_page.map_or((false, None), lifecycle => {
+  let page_layout = native_page.bind(lifecycle => {
     lifecycle.present(
       page,
       chat_visible=!file_panel_visible &&
@@ -2604,11 +2602,6 @@ fn view(
     @sidebar_messages.text(model.locale, ShowSidebar)
   }
   let sidebar_attrs = @html.Attrs::build().aria_label(sidebar_toggle_label)
-  let sidebar_attrs = if native_sidebar_toggle {
-    sidebar_attrs.id("native-sidebar-toggle")
-  } else {
-    sidebar_attrs
-  }
   let web_sidebar = !@mobile_shell.owns(Sidebar) && hosted_access is None
   let children : Array[@html.Html] = [
     // Keep reading order aligned with the control's top-left position,
@@ -2639,19 +2632,7 @@ fn view(
             @mobile_shell.owns(SettingsNavigation) &&
             model.settings_navigation_page() is Some(_)
           )
-        let attrs = @html.Attrs::build().inert(
-          hosted_tool || hosted_access is Some(_),
-        )
-        if native_chat_header {
-          let attrs = attrs.data_set("native-chat-header", "")
-          if chat && native_sidebar_toggle {
-            attrs.data_set("native-chat-layout", "")
-          } else {
-            attrs
-          }
-        } else {
-          attrs
-        }
+        @html.Attrs::build().inert(hosted_tool || hosted_access is Some(_))
       },
       [
         if hosted_access is Some(_) || (hosted_header && !file_panel_visible) {

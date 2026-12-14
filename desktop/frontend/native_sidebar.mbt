@@ -132,84 +132,17 @@ impl ToJson for NativeSidebarTool with fn to_json(self) {
 }
 
 ///|
-fn NativeSidebarCatalog::encode(
-  self : NativeSidebarCatalog,
-  negotiated~ : Bool,
-) -> Json {
+impl ToJson for NativeSidebarCatalog with fn to_json(self) {
   let identity : NativeSidebarIdentity = {
     login: self.identity.login,
     avatar: native_sidebar_avatar(self.identity.avatar).to_option(),
   }
-  let fields : Map[String, Json] = {
+  {
     "account": self.account_id,
+    "scope": self.account_epoch.to_string(),
     "identity": ToJson::to_json(identity),
     "notice": self.notice.map_or(Json::null(), Json::string),
-  }
-  if negotiated {
-    fields["scope"] = Json::string(self.account_epoch.to_string())
-    fields["actions"] = ToJson::to_json(
-      self.actions().map(action => action.row(self.locale)),
-    )
-  } else {
-    fields["canCreate"] = Json::boolean(self.can_create)
-    fields["canImport"] = Json::boolean(self.can_import)
-    fields["canRetry"] = Json::boolean(self.can_retry)
-    fields["tools"] = ToJson::to_json(
-      self.tools.map(tool => {
-        let entry : NativeSidebarTool = {
-          id: tool.id(),
-          title: tool.title(self.locale),
-        }
-        entry
-      }),
-    )
-  }
-  Json::object(fields)
-}
-
-///|
-priv enum NativeSidebarEvent {
-  State(NativeSidebarCatalog?)
-  Open(String, Int32)
-}
-
-///|
-fn NativeSidebarEvent::send(
-  self : NativeSidebarEvent,
-  publish : (Json) -> Unit,
-) -> Unit {
-  if @mobile_shell.owns(Sidebar) {
-    match self {
-      State(catalog) =>
-        publish(
-          catalog.map_or(Json::null(), catalog => {
-            catalog.encode(negotiated=true)
-          }),
-        )
-      Open(account, epoch) =>
-        @mobile_shell.event(Sidebar, {
-          "event": "open",
-          "account": account,
-          "scope": epoch.to_string(),
-        })
-        |> ignore
-    }
-  } else {
-    publish(ToJson::to_json(self))
-  }
-}
-
-///|
-impl ToJson for NativeSidebarEvent with fn to_json(self) {
-  match self {
-    State(catalog) =>
-      {
-        "event": "state",
-        "data": catalog.map_or(Json::null(), catalog => {
-          catalog.encode(negotiated=false)
-        }),
-      }
-    Open(account, _) => { "event": "open", "account": account }
+    "actions": self.actions().map(action => action.row(self.locale)),
   }
 }
 
@@ -232,21 +165,6 @@ fn NativeSidebarCatalog::command(
 }
 
 ///|
-extern "js" fn native_sidebar_listen(
-  perform : (String, String) -> Bool,
-) -> () -> Unit =
-  #|perform => {
-  #|  window.consoleSidebarV1 = {perform};
-  #|  return () => { delete window.consoleSidebarV1; };
-  #|}
-
-///|
-/// A modal restores focus to its opener. Keep that focus with the drawer
-/// trigger so closing Skills or Import does not summon the editor keyboard.
-extern "js" fn focus_native_sidebar_toggle() -> Unit =
-  #|() => document.getElementById("native-sidebar-toggle")?.focus({preventScroll: true})
-
-///|
 priv suberror NativeSidebar {
   NativeSidebar(NativeSidebarCatalog?)
 }
@@ -255,7 +173,6 @@ priv suberror NativeSidebar {
 fn native_sidebar_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-sidebar",
@@ -263,12 +180,11 @@ fn native_sidebar_subscription(
     (payload, scheduler) => {
       guard payload is NativeSidebar(initial) else { return None }
       let mut current = initial
-      fn perform(
-        account : String,
-        id : String,
-        finish : (@mobile_shell.Outcome) -> Unit,
-      ) -> Bool {
-        guard current is Some(catalog) && catalog.account_id == account else {
+      let close = @mobile_shell.sidebar.bind((cmd, finish) => {
+        let { account, id, scope, } = cmd
+        guard current is Some(catalog) &&
+          catalog.account_id == account &&
+          scope == catalog.account_epoch.to_string() else {
           return false
         }
         let scoped = @cmd.Emit(msg => {
@@ -294,33 +210,26 @@ fn native_sidebar_subscription(
         guard catalog.command(id, actions) is Some(command) else {
           return false
         }
-        if !@mobile_shell.owns(Sidebar) &&
-          (id == "skills" || id == "importCloud") {
-          focus_native_sidebar_toggle()
-        }
         scheduler.add(command)
         true
+      })
+      fn publish() {
+        @mobile_shell.state(
+          Sidebar,
+          current.map_or(Json::null(), ToJson::to_json),
+        )
       }
-      let close = if @mobile_shell.owns(Sidebar) {
-        @mobile_shell.sidebar.bind((cmd, finish) => {
-          current is Some(catalog) &&
-          cmd.scope == catalog.account_epoch.to_string() &&
-          perform(cmd.account, cmd.id, finish)
-        })
-      } else {
-        native_sidebar_listen((account, id) => perform(account, id, _ => ()))
-      }
-      NativeSidebarEvent::State(initial).send(publish)
+      publish()
       Some({
         unload: _ => {
           current = None
           close()
-          NativeSidebarEvent::State(None).send(publish)
+          publish()
         },
         update_tagger: payload => {
           if payload is NativeSidebar(next) && next != current {
             current = next
-            NativeSidebarEvent::State(next).send(publish)
+            publish()
           }
         },
       })

@@ -95,37 +95,6 @@ fn NativeWorkspacesInput::snapshot(
 }
 
 ///|
-extern "js" fn native_workspaces_listen(
-  create : (String, String, String) -> Bool,
-  open_chat : (String, String, String, String) -> Bool,
-  more : (String, String, String) -> Bool,
-  refresh : (String, (Bool) -> Unit) -> Unit,
-  cancel_refresh : () -> Unit,
-) -> () -> Unit =
-  #|(create, openChat, more, refresh, cancelRefresh) => {
-  #|  let pending;
-  #|  function valid(id) {
-  #|    return typeof id?.account === "string" && typeof id.channel === "string" && typeof id.root === "string";
-  #|  }
-  #|  window.consoleWorkspacesV1 = {
-  #|    newConversation: id => valid(id) && create(id.account, id.channel, id.root),
-  #|    openConversation: (id, session) => valid(id) && typeof session === "string" && openChat(id.account, id.channel, id.root, session),
-  #|    showMore: id => valid(id) && more(id.account, id.channel, id.root),
-  #|    refreshDevices(account) {
-  #|      if (typeof account !== "string") return Promise.resolve(false);
-  #|      if (pending) return pending.account === account ? pending.promise : Promise.resolve(false);
-  #|      let resolve;
-  #|      const promise = new Promise(done => { resolve = done; });
-  #|      pending = {account, promise};
-  #|      refresh(account, result => { pending = undefined; resolve(result); });
-  #|      return promise;
-  #|    },
-  #|  };
-  #|  window.addEventListener("pagehide", cancelRefresh);
-  #|  return () => { window.removeEventListener("pagehide", cancelRefresh); delete window.consoleWorkspacesV1; };
-  #|}
-
-///|
 priv suberror NativeWorkspacesBinding {
   NativeWorkspacesBinding(NativeWorkspacesInput)
 }
@@ -149,12 +118,7 @@ fn native_workspaces_subscription(
         let state = current.snapshot(limits)
         if last != Some((current.account_epoch, state)) {
           last = Some((current.account_epoch, state))
-          let wire : WorkspaceWire = if @mobile_shell.owns(Workspaces) {
-            V2(scope=current.account_epoch.to_string())
-          } else {
-            V1
-          }
-          publish(state.encode(wire))
+          publish(state.encode(scope=current.account_epoch.to_string()))
         }
       }
       // Wait for the actual roster request even if its reply contains identical devices.
@@ -244,76 +208,48 @@ fn native_workspaces_subscription(
         }
         true
       }
-      fn refresh(account : String, resolve : (Bool) -> Unit) -> Unit {
-        guard current.account == Some(account) &&
-          !current.busy &&
-          pending is None else {
-          return resolve(false)
+      let close = @mobile_shell.workspaces.bind((cmd, done) => {
+        guard cmd.scope == current.account_epoch.to_string() else {
+          return false
         }
-        let generation = if current.loading {
-          current.generation
-        } else {
-          current.generation + 1
-        }
-        pending = Some((generation, resolve))
-        if !current.loading {
-          let epoch = current.account_epoch
-          scheduler.add(
-            emit(
-              MobileAction(
-                model => {
-                  @mobile_shell.allows(Workspaces) &&
-                  model.console.auth is AuthSignedIn(..) &&
-                  model.account_epoch == epoch &&
-                  model.account is Some(owner) &&
-                  owner.user.user_id == account &&
-                  !model.console.busy
-                },
-                Console(RefreshClicked),
-                result => if !(result is Completed) { finish(false) },
-              ),
-            ),
-          )
-        }
-      }
-      let close = if @mobile_shell.owns(Workspaces) {
-        @mobile_shell.workspaces.bind((cmd, done) => {
-          guard cmd.scope == current.account_epoch.to_string() else {
-            return false
-          }
-          match cmd.action {
-            RefreshDevices(account~) => {
-              guard current.account == Some(account) &&
-                !current.busy &&
-                !current.loading &&
-                pending is None else {
-                return false
-              }
-              refresh(account, ok => {
-                done(if ok { Completed } else { Failed("refreshDevices") })
-              })
-              true
+        match cmd.action {
+          Project(target, action) => perform(target, action, done)
+          RefreshDevices(account~) => {
+            guard current.account == Some(account) &&
+              !current.busy &&
+              !current.loading &&
+              pending is None else {
+              return false
             }
-            Project(target, action) => perform(target, action, done)
+            pending = Some(
+              (
+                current.generation + 1,
+                ok => {
+                  done(if ok { Completed } else { Failed("refreshDevices") })
+                },
+              ),
+            )
+            let epoch = current.account_epoch
+            scheduler.add(
+              emit(
+                MobileAction(
+                  model => {
+                    @mobile_shell.allows(Workspaces) &&
+                    model.console.auth is AuthSignedIn(..) &&
+                    model.account_epoch == epoch &&
+                    model.account is Some(owner) &&
+                    owner.user.user_id == account &&
+                    !model.console.busy
+                  },
+                  Console(RefreshClicked),
+                  result => if !(result is Completed) { finish(false) },
+                ),
+              ),
+            )
+            true
           }
-        })
-      } else {
-        native_workspaces_listen(
-          (account, channel, root) => {
-            perform({ account, channel, root, }, NewConversation, _ => ())
-          },
-          (account, channel, root, session) => {
-            perform({ account, channel, root, }, OpenConversation(session~), _ => {
-              ()
-            })
-          },
-          (account, channel, root) => {
-            perform({ account, channel, root, }, ShowMore, _ => ())
-          },
-          refresh,
-          () => finish(false),
-        )
-      }
+        }
+      })
       present()
       Some({
         unload: _ => {

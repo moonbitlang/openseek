@@ -342,16 +342,8 @@ enum ComposerInput {
 
     private func call(_ token: String, _ input: ComposerInput,
                       completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
-        guard state?.token == token, let web, Console.isPage(web.url) else { completion?(false); return }
-        if let shell, shell.capabilities.contains("composer") {
-            shell.send(.composer(input, token: token), web: web, completion: completion)
-        } else {
-            let (action, payload) = input.wire
-            web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
-                arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page) { result in
-                completion?((try? result.get()) as? Bool == true)
-            }
-        }
+        guard state?.token == token, let web, Console.isPage(web.url), let shell else { completion?(false); return }
+        shell.send(.composer(input, token: token), web: web, completion: completion)
     }
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {

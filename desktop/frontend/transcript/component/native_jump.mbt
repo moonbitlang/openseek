@@ -21,27 +21,15 @@ priv struct NativeJump {
 }
 
 ///|
-fn NativeJump::present(self : NativeJump, label : String?) -> String? {
-  guard self.mounted else { return None }
+fn NativeJump::present(self : NativeJump, label : String?) -> Unit {
+  guard self.mounted else { return }
   self.label = label
   let label = if self.exposed { label } else { None }
   if self.action.map(action => action.label) != label {
     self.action = label.map(label => { token: @uuid.mint(), label, })
     (self.publish)(self.action.map_or(Json::null(), ToJson::to_json))
   }
-  self.action.map(action => action.token)
 }
-
-///|
-extern "js" fn listen_native_jump(jump : (String) -> Bool) -> () -> Unit =
-  #|jump => {
-  #|  const api = {jumpToLatest(token) {
-  #|    if (document.querySelector('dialog[open], [popover]:popover-open')) return false;
-  #|    return jump(token);
-  #|  }};
-  #|  window.consoleTranscriptV1 = api;
-  #|  return () => { if (window.consoleTranscriptV1 === api) delete window.consoleTranscriptV1; };
-  #|}
 
 ///|
 priv suberror NativeTranscriptJump {
@@ -71,21 +59,17 @@ fn NativeJump::subscription(
       scheduler.add(emit(NativeJumpToLatest(self, token, finish)))
       true
     }
-    let stop = if @mobile_shell.owns(Transcript) {
-      @mobile_shell.transcript.bind(invoke, on_visibility=visible => {
-        self.exposed = visible
-        ignore(self.present(self.label))
-      })
-    } else {
-      listen_native_jump(token => invoke(token, _ => ()))
-    }
+    let stop = @mobile_shell.transcript.bind(invoke, on_visibility=visible => {
+      self.exposed = visible
+      self.present(self.label)
+    })
     if self.action is None {
       (self.publish)(Json::null())
     }
     Some({
       unload: _ => {
         stop()
-        ignore(self.present(None))
+        self.present(None)
         self.mounted = false
       },
       update_tagger: _ => (),

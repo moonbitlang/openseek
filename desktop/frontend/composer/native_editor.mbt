@@ -70,22 +70,6 @@ impl ToJson for NativeEditor with fn to_json(self) {
 }
 
 ///|
-extern "js" fn native_editor_publisher(
-  edit : (String, () -> Unit) -> Unit,
-  key : (String) -> Bool,
-  activate : (String) -> Bool,
-  attach : (FixedArray[@image_input.BrowserFile], (Bool) -> Unit) -> Unit,
-) -> (String, String) -> Unit =
-  #| (edit, key, activate, attach) => {
-  #|   const commands = {edit, key, activate, attach};
-  #|   return (owner, json) => window.consoleComposerV1.present(owner, json, commands);
-  #| }
-
-///|
-extern "js" fn hide_native_editor() -> Unit =
-  #| () => window.consoleComposerV1.hide()
-
-///|
 priv suberror NativeEditorBinding {
   NativeEditorBinding(NativeEditor)
 }
