@@ -245,8 +245,9 @@ private let pageFixtureHTML = """
                 return true;
             }};
             addEventListener('load', () => {
-                post({...f.hello, capabilities:[...f.hello.capabilities, 'sidebar', 'workspaces']});
+                post({...f.hello, capabilities:[...f.hello.capabilities, 'sidebar', 'workspaces', 'presentation']});
                 post(f.page);
+                post(f.conversation);
                 post(f.history);
                 catalog(f.account.data.id);
                 post(f.account);
@@ -854,6 +855,14 @@ private let pageFixtureHTML = """
     }
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
+        try await checkPackagedSignOut(nativePage: true)
+    }
+
+    func testPackagedSignOutWithoutNativePageClearsSavedAccountAndHistory() async throws {
+        try await checkPackagedSignOut(nativePage: false)
+    }
+
+    private func checkPackagedSignOut(nativePage: Bool) async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let controller = testConsole(store)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -865,6 +874,12 @@ private let pageFixtureHTML = """
         let url = try await waitForWelcome(controller)
         let session = #"{"token":"ts_test","user":{"user_id":"123","login":"Lin","avatar_url":""}}"#
         web.configuration.userContentController.addUserScript(SettingsCloudFixture.network())
+        if !nativePage {
+            web.configuration.userContentController.addUserScript(WKUserScript(source: """
+                const host = window.seekMoonMobileShellHost;
+                host.capabilities = host.capabilities.filter(name => name !== 'page');
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             const fetchFixture = window.fetch;
             window.fetch = async (input, options) => {
@@ -910,11 +925,18 @@ private let pageFixtureHTML = """
         let retained = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(retained as? String, session)
         _ = try await web.evaluateJavaScript("confirmLogout()")
-        let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            controller.children.contains { $0 is UIHostingController<WelcomeScreen> }
-        }, object: nil)
-        await fulfillment(of: [signedOut], timeout: 10)
+        try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: web)
         try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: controller.accountWeb)
+        if nativePage {
+            try await waitForWelcome(controller)
+        } else {
+            XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
+            _ = try await web.evaluateJavaScript("window.beforeReload = true")
+            web.reload()
+            try await waitForFrontend(web, at: url)
+            let empty = try await web.evaluateJavaScript("window.accountAtStartup === null")
+            XCTAssertEqual(empty as? Bool, true)
+        }
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)
@@ -1449,8 +1471,9 @@ private let pageFixtureHTML = """
         defer { window.isHidden = true }
         try await waitForFrontend(web, at: Console.home)
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         for (action, dialog) in [("importGithub", "github-import-dialog"), ("importCloud", "session-import-dialog")] {
-            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden && edge.isEnabled }, object: nil)
             await fulfillment(of: [available], timeout: 8)
             button.sendActions(for: .primaryActionTriggered)
             let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
@@ -1458,7 +1481,9 @@ private let pageFixtureHTML = """
             let item = try XCTUnwrap(host.rootView.model.catalog.action(action))
             host.rootView.perform(.init(id: item.id))
             try await waitForPageCondition("document.getElementById('\(dialog)')?.open", in: web)
-            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                drawer.parent == nil && button.isHidden && !edge.isEnabled
+            }, object: nil)
             await fulfillment(of: [closed], timeout: 5)
             if action == "importCloud" {
                 let close = "document.querySelector('dialog:modal button[aria-label=Close]')"

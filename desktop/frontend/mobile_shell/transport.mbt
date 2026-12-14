@@ -78,8 +78,8 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
-    offered.contains(name)
+  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
+    offered.contains(domain.name())
   })
   let capabilities = domains.filter(domain => {
     guard offered.contains(domain.name()) else { return false }

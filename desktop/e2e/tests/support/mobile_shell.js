@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 
-export const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces'];
+export const drawerDomains = ['page', 'account', 'cloudHistory', 'sidebar', 'workspaces', 'presentation'];
 
 export const shellFixtures = JSON.parse(await readFile(
   new URL('../../../frontend/mobile_shell/fixtures/protocol.json', import.meta.url), 'utf8',

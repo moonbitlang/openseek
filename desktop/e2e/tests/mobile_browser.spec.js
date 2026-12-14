@@ -20,7 +20,7 @@ test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true
 async function installIPhoneConsole(page, { settingsNavigation = true, cached = true } = {}) {
   const cloud = new CloudHarness(page, { cached });
   await cloud.install();
-  const capabilities = [...drawerDomains, 'presentation', 'appearance', 'composer', 'transcript', 'chatHeader', 'skills'];
+  const capabilities = [...drawerDomains, 'appearance', 'composer', 'transcript', 'chatHeader', 'skills'];
   if (settingsNavigation) capabilities.push('settingsNavigation', 'settingsDevices', 'settingsMCP');
   await installShell(page, capabilities, {ios: true});
   await page.addInitScript(() => {
@@ -501,7 +501,7 @@ async function installMCPFixture(page) {
 }
 
 async function openShellSettings(page, section, domain) {
-  await installShell(page, [...drawerDomains, 'presentation', 'settingsNavigation', domain]);
+  await installShell(page, [...drawerDomains, 'settingsNavigation', domain]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   const {account, scope} = await expectShellSnapshot(page, shellFixtures.sidebar);
   expect(account).toBe('123');
@@ -669,7 +669,7 @@ test('iPhone Skills toolbar yields to the checkout confirmation and resumes afte
 test('the native Skills toolbar can act only on the selected library', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
-  await installShell(page, [...drawerDomains, 'presentation', 'skills']);
+  await installShell(page, [...drawerDomains, 'skills']);
   cloud.device.installedSkills = [{
     id: 'local-notes', name: 'local-notes', description: 'Device notes.', source: '', builtin: false, enabled: true,
   }];

@@ -44,7 +44,7 @@ import WebKit
     private var skills: ConsoleSkillsBar.Page?
     private var jump: ConsoleTranscriptButton?
     private var conversationExposed: Bool {
-        !shell.capabilities.contains("presentation") || presentation?.kind == Presentation.Kind.none
+        presentation?.kind == Presentation.Kind.none
     }
     private var menuButton: UIButton?
     private var chatHeader: ChatHeaderMenu?
@@ -158,6 +158,9 @@ import WebKit
         guard let page = web?.url else { return }
         if type == "event" {
             let event = payload as? [String: Any]
+            if domain == "account", event?["event"] as? String == "signedOut" {
+                parent?.retireAccountIfSignedOut()
+            }
             if domain == "composer", event?["event"] as? String == "focus", let token = event?["token"] as? String {
                 parent?.composer.revealEnd(token: token)
             }
@@ -301,7 +304,7 @@ import WebKit
             if welcome != nil { showWelcome(false) }
             parent?.showLoading(for: page, inline: body?["inline"] as? Bool == true)
         case .ready, .chat, .signIn, .unavailable:
-            if state == .signIn { parent?.retireAccountIfSignedOut() }
+            if state == .signIn && !shell.capabilities.contains("account") { parent?.retireAccountIfSignedOut() }
             if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
             updateTransparency()
             parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? body?["reason"] as? String : nil,
