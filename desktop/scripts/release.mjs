@@ -56,7 +56,13 @@ const Windows = Artifacts.find(artifact => artifact.platform === "windows-x64");
 // These assets belong to GitHub. The legacy download API still receives
 // precisely the platform list above.
 const WindowsMetadata = [{ file: windowsManifest }, { file: windowsSignature }];
-const GithubArtifacts = [...Artifacts, ...WindowsMetadata];
+const ServerArtifacts = [
+  { file: "moonbit365-server-linux-x64.tar.gz" },
+  { file: "moonbit365-server-linux-arm64.tar.gz" },
+  { file: "moonbit365-server-macos-arm64.tar.gz" },
+  { file: "SHA256SUMS" },
+];
+const GithubArtifacts = [...Artifacts, ...WindowsMetadata, ...ServerArtifacts];
 
 // The Desktop modules released under one version, relative to `desktop/`,
 // each with the sibling modules its manifest pins.
@@ -203,17 +209,13 @@ export class Release {
     if (!/^\d+\.\d+\.\d+$/.test(version)) {
       throw new Error(`release version must be three dot-separated numbers: ${version}`);
     }
-    // SSH downloads the CLI release, which has its own version in the root manifest.
-    const manifest = await readFile(join(this.desktop, "..", "moon.mod"), "utf8");
-    const cliVersion = manifest.match(/^version = "([^"]+)"$/m)?.[1];
-    if (!cliVersion) throw new Error("could not read CLI version from root moon.mod");
     const path = join(this.desktop, "backend/ssh/version.mbt");
     const source = await readFile(path, "utf8");
-    const declaration = /^const CliRelease = "[^"\r\n]*"$/gm;
+    const declaration = /^const ServerRelease = "[^"\r\n]*"$/gm;
     if ([...source.matchAll(declaration)].length !== 1) {
-      throw new Error("expected one CliRelease constant in backend/ssh/version.mbt");
+      throw new Error("expected one ServerRelease constant in backend/ssh/version.mbt");
     }
-    await writeFile(path, source.replace(declaration, () => `const CliRelease = ${JSON.stringify(cliVersion)}`));
+    await writeFile(path, source.replace(declaration, () => `const ServerRelease = ${JSON.stringify(version)}`));
     // The Desktop modules are released together. Keep their versions and the
     // workspace dependency pins between them on the same value.
     for (const { path, pins } of StampedModules) {
@@ -519,8 +521,8 @@ export class Release {
       };
     }
     if (fromCheckout) {
-      for (const metadata of WindowsMetadata) {
-        this.githubAsset(release, metadata, await this.localArtifact(metadata));
+      for (const artifact of [...WindowsMetadata, ...ServerArtifacts]) {
+        this.githubAsset(release, artifact, await this.localArtifact(artifact));
       }
       await this.verifyLocalWindowsUpdate(version);
     } else if (WindowsMetadata.some(({ file }) => release.assets.some(asset => asset.name === file))) {

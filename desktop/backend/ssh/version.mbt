@@ -1,4 +1,3 @@
 ///|
-/// Default CLI release for local builds. Release CI stamps this from the root
-/// moon.mod; the desktop application version is managed separately.
-const CliRelease = "0.7.3"
+/// Desktop release CI stamps this with the same version as the application.
+const ServerRelease = "0.1.5"
