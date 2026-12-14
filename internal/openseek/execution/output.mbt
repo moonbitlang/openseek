@@ -17,12 +17,15 @@ pub async fn with_jsonl_stdout(body : async () -> Unit) -> Unit {
 /// the run's progress to stderr, each event rendered by one `TextRenderer`.
 /// One drain task writes both streams, so on a terminal that shows both,
 /// their lines keep the events' order.
-pub async fn with_text_output(body : async () -> Unit) -> Unit {
+pub async fn with_text_output(
+  auto_continue~ : Bool,
+  body : async () -> Unit,
+) -> Unit {
   let renderer = TextRenderer()
   with_stdout_drain(
     () => {
       @emit.drain(event => {
-        let text = renderer.render(event)
+        let text = renderer.render(event, auto_continue~)
         if text.progress != "" {
           @stdio.stderr.text.write(text.progress)
         }
@@ -82,6 +85,7 @@ fn TextRenderer::TextRenderer() -> TextRenderer {
 fn TextRenderer::render(
   self : TextRenderer,
   event : @protocol.Event,
+  auto_continue~ : Bool,
 ) -> Rendered {
   let answer = StringBuilder()
   let progress = StringBuilder()
@@ -173,14 +177,19 @@ fn TextRenderer::render(
     }
     MaxStepsExhausted => {
       self.flush(progress)
-      line(progress, "stopped: max steps exhausted\{self.continue_hint()}")
+      line(progress, "stopped: max steps exhausted", session?=self.session)
     }
     ContextYield(..) => {
       self.flush(progress)
-      line(
-        progress,
-        "stopped at the model's context window\{self.continue_hint()}",
-      )
+      if auto_continue {
+        line(progress, "reached the model's context window")
+      } else {
+        line(
+          progress,
+          "stopped at the model's context window",
+          session?=self.session,
+        )
+      }
     }
     AgentAborted(reason~) => {
       self.flush(progress)
@@ -216,18 +225,23 @@ fn TextRenderer::flush(self : TextRenderer, progress : StringBuilder) -> Unit {
 }
 
 ///|
-/// How to pick a stopped run back up, when it recorded a session.
-fn TextRenderer::continue_hint(self : TextRenderer) -> String {
-  match self.session {
-    Some(session) => " · continue with --session \{session}"
-    None => ""
+/// Bound the diagnostic separately so a long reason cannot hide the
+/// session needed to pick the run back up.
+pub fn diagnostic_line(reason : String, session? : String) -> String {
+  let reason = @cli.terminal_safe_line(reason, limit=200)
+  match session {
+    Some(id) => {
+      let id = @cli.terminal_safe_line(id, limit=id.length())
+      "\{reason} · continue with --session \{id}"
+    }
+    None => reason
   }
 }
 
 ///|
 /// A one-line status: untrusted text collapsed to a terminal-safe line.
-fn line(out : StringBuilder, text : String) -> Unit {
-  out.write_string(@cli.terminal_safe_line(text, limit=200))
+fn line(out : StringBuilder, text : String, session? : String) -> Unit {
+  out.write_string(diagnostic_line(text, session?))
   out.write_char('\n')
 }
 

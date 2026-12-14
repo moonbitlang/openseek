@@ -1,4 +1,8 @@
 ///|
+/// Maximum extra turns after context yields in one invocation of `run`.
+pub const RunAutoContinueMaxTurns : Int32 = 20
+
+///|
 fn dir_option() -> @argparse.OptionArg {
   OptionArg(
     "dir",
@@ -133,6 +137,11 @@ pub fn root_command() -> @argparse.Command {
             "inspect",
             long="inspect",
             about="Watch this run live in the browser: start (or reuse) the session viewer, `moonx moonbitlang/inspect --ensure --watch`, print its link and open it in your default browser before the agent starts. Needs a recorded session.",
+          ),
+          FlagArg(
+            "auto-continue",
+            long="auto-continue",
+            about="Continue in the same session only when a turn reaches the context limit, for up to \{RunAutoContinueMaxTurns} extra turns. General runs only.",
           ),
           review_gate_flag(),
           FlagArg(

@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const RunAutoContinueMaxTurns : Int32 = 20
+
 pub fn agent_settings(@argparse.Matches) -> (@deepseek.Model, @deepseek.ThinkingMode, String?) raise
 
 pub fn context_window() -> Int32?

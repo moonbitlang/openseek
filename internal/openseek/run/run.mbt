@@ -17,9 +17,15 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
       error => raise error
     }
   }
-  // The single run's turn, as it is recorded. Read after the output scope
+  // All turns in this run, as recorded. Read after the output scope
   // (success or failure) to say how the run ended.
-  let turn = TurnRecord::{ session: None, started_after: 0, latest: None, }
+  let turn = TurnRecord::{
+    session: None,
+    run_started_after: 0,
+    turn_started_after: 0,
+    latest: None,
+    auto_continue_exhausted: false,
+  }
   // Everything below is set inside the output scope but acted on only after
   // it: an error escaping the body would cancel the drain before the run's
   // last events reached stdout and stderr.
@@ -33,7 +39,8 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
   let mut echoed : Json? = None
   // Whether the launching parent closed stdin before the run finished.
   let mut cancelled = false
-  @execution.with_text_output(() => {
+  let auto_continue = matches.flags.get("auto-continue") is Some(true)
+  @execution.with_text_output(auto_continue~, () => {
     try {
       let mode = input_mode(matches)
       // A run launched by a parent takes only what the launch grants.
@@ -68,6 +75,9 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
         request_id = Some(id)
       })
       invocation = Some(request)
+      if auto_continue && request.profile is Preset(_) {
+        fail("--auto-continue applies to general runs, not presets")
+      }
       // A run launched by a parent does not delegate further.
       let delegated = mode == Managed
       if @options.review_gate_enabled(matches) {
@@ -98,6 +108,7 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
               matches,
               turn,
               task~,
+              auto_continue~,
               max_steps=resolved_max_steps(matches, request.requested_max_steps),
               workspace_root~,
               review_deadline_ms~,
@@ -191,7 +202,13 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
     raise error
   }
   if incomplete_reason(status) is Some(reason) {
-    fail("run did not complete: \{reason}")
+    // Automatic yields omit the manual resume hint until the budget runs out.
+    let diagnostic = if turn.auto_continue_exhausted {
+      @execution.diagnostic_line(reason, session?=turn.session)
+    } else {
+      reason
+    }
+    fail("run did not complete: \{diagnostic}")
   }
 }
 
@@ -202,6 +219,7 @@ async fn run_general(
   matches : @argparse.Matches,
   turn : TurnRecord,
   task~ : String,
+  auto_continue~ : Bool,
   max_steps~ : Int32?,
   workspace_root~ : String,
   review_deadline_ms~ : Int32?,
@@ -244,7 +262,7 @@ async fn run_general(
       )
       // Ephemeral parent: children keep their transcripts in-memory too —
       // a sibling session of a parent that never persisted would dangle.
-      run_task_turn(
+      run_task_turns(
         matches,
         session,
         turn~,
@@ -254,6 +272,7 @@ async fn run_general(
         auth?,
         model~,
         task~,
+        auto_continue~,
         max_steps?,
         thinking~,
         reasoning_effort?,
@@ -314,7 +333,7 @@ async fn run_general(
         resources~,
       )
       turn.session = Some(id.value())
-      run_task_turn(
+      run_task_turns(
         matches,
         session,
         turn~,
@@ -325,6 +344,7 @@ async fn run_general(
         auth?,
         model~,
         task~,
+        auto_continue~,
         max_steps?,
         thinking~,
         reasoning_effort?,

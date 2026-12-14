@@ -19,9 +19,8 @@ struct ApprovalReviewer(
 /// The user's words a reviewer holds a request to: the standing goal, when
 /// one stands, then the most recent user messages, oldest first. Whole, never
 /// truncated: a restriction at the end of a long message is exactly what a
-/// clipped prefix would lose. The prompt `serve` submits to auto-continue a
-/// goal is recorded as a `User` message but no person wrote it, so it is not
-/// authorization and does not take a slot.
+/// clipped prefix would lose. Automatic prompts from `run` and `serve` carry
+/// no user authorization and must not take a slot.
 pub fn approval_intent(session : @agent_session.Session) -> Array[String] {
   let recent : Array[String] = []
   let events = session.events()
@@ -30,7 +29,7 @@ pub fn approval_intent(session : @agent_session.Session) -> Array[String] {
       i = i - 1 {
     if events.get(i) is Some(event) && event.item() is User(message) {
       let text = message.content().text()
-      if !text.is_blank() && text != @agent_session.GoalContinuePrompt {
+      if !text.is_blank() && !@agent_session.is_auto_continue_prompt(text) {
         recent.push(text)
       }
     }

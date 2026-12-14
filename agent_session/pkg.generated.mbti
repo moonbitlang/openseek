@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const ContextContinuePrompt : String = "Continue the current task from where you left off. Use the checkpoint\nsummary if available and avoid repeating completed work."
+
 pub const ContextYieldAnswerPrefix : String = "[context ceiling]"
 
 pub const GoalBlockedPrefix : String = "[goal blocked]"
@@ -33,6 +35,8 @@ pub const PlanReminderPrefix : String = "[plan reminder]"
 pub fn goal_baseline_notice(sha~ : String, dirty~ : Bool) -> String
 
 pub fn goal_marker(String) -> GoalMarker?
+
+pub fn is_auto_continue_prompt(String) -> Bool
 
 pub fn parse_goal_baseline(String) -> GoalBaseline?
 

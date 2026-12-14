@@ -203,6 +203,13 @@ call, and how the run ended. The full record (reasoning, every tool call and
 its output, token usage) is the session log. A run that stops early exits
 non-zero and names the session to continue with `--session <id>`.
 
+For a task that may outgrow the model's context window, use
+`openseek run --auto-continue "Fix the parser and verify the examples"`.
+If the context limit interrupts a turn, the agent resumes in the same session
+for up to [20 extra turns](docs/run-result.md#automatic-continuation).
+A normal answer goes to stdout and ends the run. The flag leaves session
+goals alone. Without it, `run` stops after one turn.
+
 To watch a run live in the browser, add `--inspect`. Before the agent starts,
 the run starts (or reuses) the session viewer for its session root
 (`moonx moonbitlang/inspect --ensure --watch`, see `inspect/README.md`) and
@@ -248,7 +255,8 @@ moon run . -- --model glm-5.3 run "inspect this project"
 `OPENSEEK_MODEL` is optional and defaults to `deepseek-flash`.
 `OPENSEEK_MAX_STEPS` is optional; when omitted, turns are bounded by the
 model's context window (a checkpoint summary carries each turn into the
-next) rather than a step count. Pass `--max-steps` to cap steps for one run.
+next) rather than a step count. Pass `--max-steps` to cap steps per turn.
+Exhausting this limit stops the run even with `--auto-continue`.
 `--thinking no|high|max` controls thinking mode and effort (default: high); GLM
 maps `no` to its lowest supported effort because GLM 5.3 always reasons.
 Pass `--dir <workspace>` to run one-shot commands against another workspace

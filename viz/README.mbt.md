@@ -31,13 +31,12 @@ lending them the raised card:
 | Message | Caption |
 |---|---|
 | A prompt or steer someone typed | **You** (raised card) |
-| `@agent_session.GoalContinuePrompt`, which serve submits to relaunch a turn on a standing goal | **Auto-continue** |
+| `@agent_session.ContextContinuePrompt` after a context yield in `run`, or `@agent_session.GoalContinuePrompt` for a standing goal in `serve` | **Auto-continue** |
 | The opening task of a sub-run child session (`<parent>-sr-N`), written by the agent that spawned it | **Task from parent** |
 | A runtime notice or compaction summary, which `chat_messages` replays as a user-role message | **Runtime notice** / **Summary**, as in the raw log |
 
-The auto-continue text is matched against the constant the engine submits, so
-rewording that prompt stops the match instead of quietly captioning engine
-text as the user's.
+The viewer recognizes the exact continuation prompts shared with the engine
+through `@agent_session.is_auto_continue_prompt`.
 
 A Codex-style prompt navigator rides the log's left gutter in both views: one
 tick mark per typed prompt, in a column that stays put while the log scrolls.

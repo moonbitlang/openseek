@@ -5,7 +5,7 @@ fn render_all(events : Array[@protocol.Event]) -> (String, String) {
   let answer = StringBuilder()
   let progress = StringBuilder()
   for event in events {
-    let text = renderer.render(event)
+    let text = renderer.render(event, auto_continue=false)
     answer.write_string(text.answer)
     progress.write_string(text.progress)
   }

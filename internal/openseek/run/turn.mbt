@@ -1,11 +1,7 @@
 ///|
-/// One headless turn with its own runtime, task group, and tool registry —
-/// including any configured MCP servers, which connect when a script reaches
-/// them, exactly as `serve` wires them.
-/// The MCP connections live on the turn's task group and are torn down when the
-/// turn's `with_task_group` ends. The turn record tracks each successful
-/// append, including the terminal sealed before a failure or cancellation.
-async fn run_task_turn(
+/// A general run shares its runtime, task group, and tools across turns so
+/// background jobs, child sessions and MCP connections survive continuation.
+async fn run_task_turns(
   matches : @argparse.Matches,
   session : @agent_session.Session,
   turn~ : TurnRecord,
@@ -14,6 +10,7 @@ async fn run_task_turn(
   auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   task~ : String,
+  auto_continue~ : Bool,
   max_steps? : Int32,
   thinking~ : @deepseek.ThinkingMode,
   reasoning_effort? : String,
@@ -28,7 +25,7 @@ async fn run_task_turn(
   session_scratch_dir~ : String,
   delegate~ : Bool,
 ) -> Unit {
-  turn.started_after = session.last_sequence()
+  turn.run_started_after = session.last_sequence()
   @async.with_task_group() <| group => {
     let exe = @setup.self_executable()
     // Mirror the latest appended session so a review a snippet delegates
@@ -121,41 +118,57 @@ async fn run_task_turn(
     } else {
       None
     }
-    @agent.run_turn_in_scope(
-      runtime~,
-      scope~,
-      api_key~,
-      auth?,
-      model~,
-      session~,
-      content=Content([Text(task)]),
-      append_item=(current, item) => {
-        latest_session = turn.record(append_item(current, item))
-        latest_session
-      },
-      max_steps?,
-      thinking~,
-      reasoning_effort?,
-      api_url?,
-      retry_attempts?,
-      retry_backoff_ms?,
-      tools~,
-      on_goal_met?,
-    )
-    |> ignore
+    for prompt = task, remaining = @options.RunAutoContinueMaxTurns {
+      turn.turn_started_after = latest_session.last_sequence()
+      let next = @agent.run_turn_in_scope(
+        runtime~,
+        scope~,
+        api_key~,
+        auth?,
+        model~,
+        session=latest_session,
+        content=Content([Text(prompt)]),
+        append_item=(current, item) => {
+          latest_session = turn.record(append_item(current, item))
+          latest_session
+        },
+        max_steps?,
+        thinking~,
+        reasoning_effort?,
+        api_url?,
+        retry_attempts?,
+        retry_backoff_ms?,
+        tools~,
+        on_goal_met?,
+      )
+      // A normal finish can also write a checkpoint. Only the terminal
+      // tells us whether the context limit interrupted this turn.
+      guard auto_continue && next.last_terminal() is Some(ContextYield(_)) else {
+        break
+      }
+      if remaining == 0 {
+        turn.auto_continue_exhausted = true
+        break
+      }
+      continue @agent_session.ContextContinuePrompt, remaining - 1
+    }
   }
 }
 
 ///|
-/// A single run's turn as it is recorded, so that how the run ended can be
-/// read back even when the turn raised.
+/// One run's recording, including any automatic turns. The latest terminal
+/// determines the result even when the last turn raised.
 priv struct TurnRecord {
   /// The durable session the turn records to; `None` for `--no-session`.
   mut session : String?
-  /// The session's last sequence before the turn: later events are the turn's.
-  mut started_after : Int32
+  /// The session's last sequence before the first turn of this run.
+  mut run_started_after : Int32
+  /// Exclude the previous terminal even if the next user append fails.
+  mut turn_started_after : Int32
   /// The session after the latest append; `None` until the turn has started.
   mut latest : @agent_session.Session?
+  /// The last allowed extra turn also ended at the context limit.
+  mut auto_continue_exhausted : Bool
 }
 
 ///|
@@ -180,7 +193,10 @@ fn TurnRecord::status(
   cancelled~ : Bool,
   output~ : (String) -> Json?,
 ) -> @openseek_protocol.RunStatus {
-  match (self.latest.bind(session => session.last_terminal()), failure) {
+  let terminal = self.latest
+    .filter(session => session.last_sequence() > self.turn_started_after)
+    .bind(session => session.last_terminal())
+  match (terminal, failure) {
     (Some(Finished(answer)), None) =>
       match output(answer) {
         Some(output) => Completed(output~)
@@ -188,6 +204,10 @@ fn TurnRecord::status(
       }
     (Some(Finished(_)) | None, Some(error)) =>
       Failed(reason=@cli.failure_message("\{error}").to_owned())
+    (Some(ContextYield(_)), None) if self.auto_continue_exhausted =>
+      Failed(
+        reason="auto-continue budget exhausted after \{@options.RunAutoContinueMaxTurns} extra turns",
+      )
     (Some(ContextYield(reason)), _) => ContextYield(reason~)
     (Some(MaxStepsExhausted), _) => MaxStepsExhausted
     (Some(Aborted(reason)), _) => Aborted(reason~)
@@ -200,8 +220,8 @@ fn TurnRecord::status(
 }
 
 ///|
-/// Token usage summed over the model responses the turn recorded, and how many
-/// responses it recorded; `None` when the turn never started.
+/// Token usage and response count across this run's turns, excluding history
+/// from a resumed session.
 fn TurnRecord::accounting(
   self : TurnRecord,
 ) -> (@openseek_protocol.Usage, Int32)? {
@@ -215,7 +235,7 @@ fn TurnRecord::accounting(
   }
   let mut steps = 0
   for event in session.events() {
-    guard event.sequence() > self.started_after && event.is_agent_step() else {
+    guard event.sequence() > self.run_started_after && event.is_agent_step() else {
       continue
     }
     steps += 1

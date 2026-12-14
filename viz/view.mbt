@@ -301,14 +301,12 @@ fn format_span_total_seconds(span_ms : Int64) -> String {
 }
 
 ///|
-/// The turn header's one-line preview: what opened the turn. A turn the
-/// engine relaunched on a standing goal always opens with the same boilerplate
-/// prompt, so it is named for what it is instead of spending the header on 80
-/// characters every such turn repeats.
+/// The turn header names automatic continuations so the preview doesn't
+/// repeat the engine's prompt on every turn.
 fn turn_preview(turn : Array[@agent_session.SessionEvent]) -> String {
   for event in turn {
     if event.item() is User(message) {
-      return if message.content().text() == @agent_session.GoalContinuePrompt {
+      return if @agent_session.is_auto_continue_prompt(message.content().text()) {
         "↻ auto-continue"
       } else {
         truncate(one_line(message.content().text()), 80)
@@ -372,15 +370,12 @@ fn count_turn_steers(turn : Array[@agent_session.SessionEvent]) -> Int32 {
 /// Who actually wrote a user-role message.
 ///
 /// Everything the engine replays to the model as a user turn lands in the log
-/// as a `User` event, but only some of it is a person's own words: a standing
-/// goal relaunches turns with `GoalContinuePrompt`, and a sub-run child's
-/// opening task is written by the agent that spawned it. Captioning all three
-/// "You" would put words in the reader's mouth — in a goal-driven session most
-/// `User` events are auto-continuations.
+/// as a `User` event. The engine writes automatic continuation prompts, and
+/// the parent agent writes a sub-run child's opening task.
 priv enum UserInput {
   /// A prompt or mid-turn steer a person typed.
   Typed
-  /// The exact prompt serve submits to open an auto-continuation turn.
+  /// A prompt submitted automatically by `run` or `serve`.
   AutoContinue
   /// The task a parent agent handed a sub-run child.
   Delegated
@@ -392,7 +387,7 @@ priv enum UserInput {
 fn user_input(content : String, delegated~ : Bool) -> UserInput {
   if delegated {
     Delegated
-  } else if content == @agent_session.GoalContinuePrompt {
+  } else if @agent_session.is_auto_continue_prompt(content) {
     AutoContinue
   } else {
     Typed

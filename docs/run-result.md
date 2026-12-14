@@ -57,7 +57,7 @@ one request from stdin instead:
 | `request_id` | string, optional | The caller's name for the request, echoed in the result. |
 | `kind` | string, optional | A preset (`explore`, `review`, `approval`, `worker`, `pattern-repair`, `echo`) or `general`. Absent means `general`. |
 | `input` | any JSON | `{"task": string}` for a general run; the preset's own input otherwise (the `moonbitlang/workflow` child contract lists each preset's input and report). |
-| `limits.max_steps` | integer ≥ 1, optional | The step ceiling for this request. |
+| `limits.max_steps` | integer ≥ 1, optional | Maximum agent steps per turn. |
 
 Unknown fields are ignored. A request is refused, before any workspace,
 session or model call exists, when it has another `version`, a malformed
@@ -76,6 +76,27 @@ general run has none).
 A preset always starts a new session: `--session` must name one that does not
 exist yet. Its report is the result's `output`; a preset that finishes without
 one ends `no_report`.
+
+### Automatic continuation
+
+`--auto-continue` works with general tasks on the command line or in batch
+JSON input, including with `--no-session`. Presets and managed runs reject it.
+The flag applies to this invocation only and leaves any standing goal alone.
+
+Only a `context_yield` starts another turn in the same session. The agent
+uses the checkpoint summary if available. If summary generation failed, the
+next turn resumes from the uncompressed history. A normal answer ends the
+run even when the engine wrote a checkpoint just before answering. Step
+exhaustion, aborts, interruptions and failures also stop the run.
+
+The limit is 20 extra turns. If the last allowed turn also yields, `run`
+exits 1 and writes a v1 `failed` result. A yield has no final answer, so
+stdout stays empty. Without the flag, the first yield ends the run with
+status `context_yield`.
+
+```json
+{"version":1,"status":"failed","reason":"auto-continue budget exhausted after 20 extra turns"}
+```
 
 ### Batch and managed input
 
@@ -149,7 +170,7 @@ One JSON object on one line, UTF-8, ending in a newline:
 | `reason` | string | When `status` is `context_yield`, `aborted`, `interrupted` or `failed`: why. For humans; do not match on it. |
 | `session` | string, optional | The durable session the run recorded to. Absent with `--no-session`, and when the run failed before its session was opened. |
 | `usage` | object, optional | Token usage the run recorded; see below. Absent when the run never reached its turn. |
-| `steps` | integer, optional | How many model responses this run's turn recorded. Present exactly when `usage` is. |
+| `steps` | integer, optional | How many model responses this run recorded across all its turns. Present exactly when `usage` is. |
 
 A writer includes `output` and `reason` only for the statuses listed; a reader
 ignores them elsewhere.
@@ -160,11 +181,11 @@ ignores them elsewhere.
 | --- | --- | --- |
 | `completed` | `finished` | The model finished. The only success. |
 | `no_report` | `finished` | A preset finished its turn without submitting its report. Not a failure of the engine, but no result either. A general run never ends this way. |
-| `context_yield` | `context_yield` | The turn filled the model's context window and was checkpointed. The work is not necessarily done; continue it with `--session`. |
+| `context_yield` | `context_yield` | The context window filled before the task finished. Resume a recorded session with `--session`. |
 | `max_steps_exhausted` | `max_steps_exhausted` | `--max-steps` ran out before the model finished. |
 | `aborted` | `aborted` | The agent stopped on purpose, e.g. a tool asked it to abort. |
 | `interrupted` | `interrupted` | The run was cancelled: its parent closed stdin in managed mode, or a failure elsewhere in its task group cancelled the turn. |
-| `failed` | `failed`, or none | An error ended the run: the provider failed, the turn recorded no terminal, or the run failed before its turn started. |
+| `failed` | `failed`, `finished`, `context_yield`, or none | An error ended the run or the automatic continuation budget ran out. |
 
 A run whose turn finished but which then failed anyway (for example, writing
 its output) is `failed`, never `completed`: the status and the exit code
@@ -178,7 +199,7 @@ outcome was good: a completed review can report blocking findings.
 `usage` has the same five non-negative integer counters as the `usage` event
 (`prompt_tokens`, `completion_tokens`, `total_tokens`,
 `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`). It is the sum over the
-model responses recorded in this run's turn of the session log, so for a
+model responses recorded across this run's turns in the session log, so for a
 resumed session (`--session ID`) it counts only this run. It is a total, not
 an increment to add to usage a parent already observed.
 

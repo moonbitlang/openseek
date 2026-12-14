@@ -6,6 +6,20 @@
 pub const ContextYieldAnswerPrefix : String = "[context ceiling]"
 
 ///|
+/// The user-role prompt `run` submits after a context yield. The checkpoint
+/// may be missing if summary generation failed.
+pub const ContextContinuePrompt : String =
+  #|Continue the current task from where you left off. Use the checkpoint
+  #|summary if available and avoid repeating completed work.
+
+///|
+/// Automatic prompts are recorded as user messages for the model. Reviewers
+/// and session viewers need to distinguish them from the user's own words.
+pub fn is_auto_continue_prompt(text : String) -> Bool {
+  text == ContextContinuePrompt || text == GoalContinuePrompt
+}
+
+///|
 /// The status text for a `TurnTerminal::MaxStepsExhausted`, wherever a
 /// terminal is shown as a status and message. Older logs saved step
 /// exhaustion as a `failed` terminal with exactly this message, and the
