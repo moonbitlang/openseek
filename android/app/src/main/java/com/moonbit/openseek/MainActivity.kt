@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
                 bridge.shell.navigationStarted()
+                welcomeVisible = false
                 themeOverride = ""
                 canvasRgb = null
                 accountHistory.identify(null)
@@ -249,9 +250,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 CookieManager.getInstance().flush()
                 rememberPage(url)
-                if (!bridgeInstalled) {
-                    finishLoading()
-                }
+                if (!bridgeInstalled) revealWebContent()
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -552,6 +551,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is ConsoleBridgeEvent.ShellConnected -> {
+                // Only a verified hello can tell us that no page state will follow.
+                if ("page" !in event.domains) revealWebContent()
                 if ("appearance" in event.domains) {
                     themeOverride = ""
                     canvasRgb = null
@@ -789,6 +790,11 @@ class MainActivity : ComponentActivity() {
         loadingCoverVisible = true
         mainHandler.removeCallbacks(slowLoadRunnable)
         mainHandler.postDelayed(slowLoadRunnable, SLOW_LOAD_TIMEOUT_MS)
+    }
+
+    private fun revealWebContent() {
+        // Neither a partial handshake nor onPageFinished supersedes a main-frame error.
+        if (loadErrorMessage == null) finishLoading()
     }
 
     private fun finishLoading() {
