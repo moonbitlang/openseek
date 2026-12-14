@@ -174,17 +174,14 @@ const PreviewStep : Int32 = 7
 /// A row the compact preview must not hide: the conversation on screen,
 /// pinned conversations, and one whose title is being edited — a refresh can
 /// reorder the list under the field.
-pub fn stays_visible(row : @conversation.Input) -> Bool {
+fn stays_visible(row : @conversation.Input) -> Bool {
   row.active || row.pinned || row.rename is Some(_)
 }
 
 ///|
 /// Number of leading rows shown before `Show more`, preserving `limit`
 /// unpinned slots even when five or more conversations are pinned at the top.
-pub fn preview_cutoff(
-  limit : Int32,
-  rows : Array[@conversation.Input],
-) -> Int32 {
+fn preview_cutoff(limit : Int32, rows : Array[@conversation.Input]) -> Int32 {
   let mut unpinned = 0
   let mut index = 0
   while index < rows.length() && unpinned < limit {
@@ -197,9 +194,19 @@ pub fn preview_cutoff(
 }
 
 ///|
+pub fn preview_visibility(
+  limit : Int32,
+  rows : Array[@conversation.Input],
+) -> (Int32) -> Bool {
+  let cutoff = preview_cutoff(limit, rows)
+  index => index < cutoff || stays_visible(rows[index])
+}
+
+///|
 /// Advance past seven conversations that are actually hidden. A row may
 /// already be visible beyond the compact prefix (`stays_visible`); skipping
 /// it here means one click still reveals seven new rows rather than six.
+/// Keep the current limit if there is nothing to reveal.
 pub fn next_preview_limit(
   current : Int32,
   rows : Array[@conversation.Input],
@@ -216,7 +223,11 @@ pub fn next_preview_limit(
     }
     index += 1
   }
-  budget
+  if revealed == 0 {
+    current
+  } else {
+    budget
+  }
 }
 
 ///|
@@ -544,12 +555,10 @@ pub fn component(
       },
     }
     let rows : Map[String, @html.Html] = Map([])
-    let cutoff = preview_cutoff(limit, input.conversations)
+    let visible = preview_visibility(limit, input.conversations)
     let mut hidden = false
     for index in 0..<conversation_rows.length() {
-      if searching ||
-        index < cutoff ||
-        stays_visible(input.conversations[index]) {
+      if searching || visible(index) {
         let (key, row) = conversation_rows[index]
         rows[key] = row
       } else {

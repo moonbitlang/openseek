@@ -59,11 +59,11 @@ fn NativeWorkspacesInput::snapshot(
   let projects : Array[NativeWorkspaceProject] = []
   for project in self.projects {
     let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
-    let cutoff = @project.preview_cutoff(limit, project.conversations)
+    let visible = @project.preview_visibility(limit, project.conversations)
     let chats : Array[NativeWorkspaceChat] = []
     let mut more = false
     for i, row in project.conversations {
-      if i < cutoff || @project.stays_visible(row) {
+      if visible(i) {
         chats.push({
           session: row.id.conversation,
           title: row.label,
@@ -220,10 +220,12 @@ fn native_workspaces_subscription(
           "newConversation" if project.can_start =>
             scheduler.add(dispatcher.project_new(project.id))
           "openConversation" => {
+            let visible = @project.preview_visibility(
+              limit,
+              project.conversations,
+            )
             for i, row in project.conversations {
-              if row.id.conversation == session &&
-                row.openable &&
-                (i < limit || @project.stays_visible(row)) {
+              if row.id.conversation == session && row.openable && visible(i) {
                 scheduler.add(dispatcher.conversation_open(row.id))
                 return true
               }
@@ -232,12 +234,7 @@ fn native_workspaces_subscription(
           }
           "showMore" => {
             let next = @project.next_preview_limit(limit, project.conversations)
-            guard next > limit &&
-              project.conversations[limit:]
-              .iter()
-              .any(row => !@project.stays_visible(row)) else {
-              return false
-            }
+            guard next > limit else { return false }
             limits[project.id] = next
             present()
             done(Completed)

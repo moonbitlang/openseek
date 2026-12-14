@@ -50,6 +50,12 @@ test "show more skips an active chat that was already visible" {
 }
 
 ///|
+test "show more keeps the limit when only the active chat follows the pinned preview" {
+  let rows = test_conversations(7, pinned_index=0, active_index=6)
+  assert_eq(next_preview_limit(PreviewLimit, rows), PreviewLimit)
+}
+
+///|
 test "a pinned conversation stays in the compact preview and show more skips it" {
   let row = test_conversations(1)[0]
   assert_false(stays_visible(row))

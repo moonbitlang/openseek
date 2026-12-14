@@ -77,6 +77,29 @@ test('the drawer retries Cloud history once and retires a signed-out account', {
   expect(await act(await catalog(), 'newCloud')).toBe(true);
 });
 
+test('the native drawer opens the last unpinned workspace chat when a pin precedes it', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  cloud.device.liveSessions = Array.from({length: 6}, (_, index) => ({
+    id: 'session-' + (index + 1), title: 'Workspace chat', updated_at_ms: 6 - index,
+  }));
+  await cloud.install();
+  await installShell(page, drawerDomains);
+  await page.addInitScript(() => localStorage.setItem('openseek.pinned_conversations', JSON.stringify([
+    'conversation:openseek.live:remote.device-a:session-1:/workspace',
+  ])));
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+
+  const catalog = () => snapshot(page, 'workspaces');
+  await expect.poll(async () => (await catalog())?.projects[0]?.chats.length).toBe(6);
+  const {scope, projects: [project]} = await catalog();
+  const last = project.chats.at(-1);
+  expect(last.session).toBe('session-6');
+  expect(last.actions).toContain('openConversation');
+  expect(project.actions).not.toContain('showMore');
+  expect(await perform(page, 'workspaces', 'openConversation', {...project.id, scope, session: last.session})).toBe(true);
+  await expect(page).toHaveURL(authOrigin + '/device/device-a/chat/session/session-6');
+});
+
 for (const offer of ['detached host', 'missing workspaces']) {
   test(`the Web drawer can open conversations with a ${offer}`, {tag: '@webkit-layout'}, async ({page}) => {
     const cloud = new CloudHarness(page);
