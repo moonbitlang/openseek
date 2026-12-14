@@ -202,6 +202,7 @@ fn native_editor_sink(
       return
     }
     @mobile_shell.event(Composer, { "event": "focus", "token": token })
+    |> ignore
   })
   {
     present: (next_owner, next) => {

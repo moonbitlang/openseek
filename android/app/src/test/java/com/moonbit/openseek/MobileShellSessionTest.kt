@@ -12,6 +12,12 @@ class MobileShellSessionTest {
     private fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
 
     private val openChat = MobileCommand.open(RecentChatId.Cloud("account-a", "22222222-2222-4222-8222-222222222222"))
+    private val timeouts = mutableSetOf<Runnable>()
+
+    private fun scheduleTimeout(expire: Runnable): Runnable {
+        timeouts.add(expire)
+        return Runnable { timeouts.remove(expire) }
+    }
 
     @Test fun commandsMatchTheSharedWireExamples() {
         fun check(key: String, command: MobileCommand?) {
@@ -83,7 +89,7 @@ class MobileShellSessionTest {
         val shell = MobileShellSession({ _, reply -> reply(true) }, { message, admit ->
             sent.add(message)
             admissions.add(admit)
-        }, {})
+        }, {}, ::scheduleTimeout)
         shell.documentCommitted()
         shell.receive(sample("hello"))
         fun open() = shell.command(openChat, outcomes::add)
@@ -97,19 +103,29 @@ class MobileShellSessionTest {
         shell.receive(reply("completed").toString())
         admissions.single()(false)
         assertEquals(listOf(false), outcomes)
+        assertTrue(timeouts.isEmpty())
+
+        open()
+        admissions.last()(true)
+        shell.receive(reply("accepted").toString())
+        timeouts.single().run()
+        shell.receive(reply("completed").toString())
+        assertEquals(listOf(false, false), outcomes)
+        assertEquals(2, sent.size)
 
         open()
         shell.navigationStarted()
         shell.receive(reply("completed").toString())
         admissions.last()(true)
-        assertEquals(listOf(false, false), outcomes)
+        assertEquals(listOf(false, false, false), outcomes)
+        assertTrue(timeouts.isEmpty())
     }
 
     @Test fun invalidCapabilitiesCannotClaimTheShellDocument() {
         val invalid = fixture.getJSONObject("invalidHelloCapabilities")
         for (name in invalid.keys()) {
             val events = mutableListOf<ConsoleBridgeEvent>()
-            val shell = MobileShellSession({ _, reply -> reply(true) }, { _, _ -> }, events::add)
+            val shell = MobileShellSession({ _, reply -> reply(true) }, { _, _ -> }, events::add, ::scheduleTimeout)
             shell.documentCommitted()
             shell.receive(JSONObject(sample("hello")).put("capabilities", invalid.get(name)).toString())
             assertTrue(name, events.isEmpty())
@@ -125,7 +141,7 @@ class MobileShellSessionTest {
         val shell = MobileShellSession({ _, check -> checks.add(check) }, { msg, reply ->
             sent.add(msg)
             reply(true)
-        }, events::add)
+        }, events::add, ::scheduleTimeout)
         shell.documentCommitted()
         shell.receive(sample("hello"))
         shell.receive(sample("account"))
@@ -175,7 +191,7 @@ class MobileShellSessionTest {
     @Test fun sameUrlReloadWaitsForTheCommittedDocumentAndKeepsItsEarlyState() {
         val events = mutableListOf<ConsoleBridgeEvent>()
         var liveDocument = fixture.getJSONObject("hello").getString("documentId")
-        val shell = MobileShellSession({ id, reply -> reply(id == liveDocument) }, { _, _ -> }, events::add)
+        val shell = MobileShellSession({ id, reply -> reply(id == liveDocument) }, { _, _ -> }, events::add, ::scheduleTimeout)
 
         shell.documentCommitted()
         shell.receive(sample("hello"))

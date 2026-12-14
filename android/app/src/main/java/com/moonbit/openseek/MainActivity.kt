@@ -1003,6 +1003,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        bridge.shell.navigationStarted()
         bridge.clearPendingRefreshes()
         fileResult?.onReceiveValue(null)
         webView.destroy()

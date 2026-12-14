@@ -60,12 +60,17 @@ enum MobileCommand {
     }
     private struct Request {
         let domain: String
+        let timeout: Task<Void, Never>
         let completion: (Bool) -> Void
     }
     private var candidates: [String: Hello] = [:]
     private var requests: [String: Request] = [:]
+    private let resultTimeout: Duration
 
-    init(offering capabilities: Set<String>) { offered = capabilities }
+    init(offering capabilities: Set<String>, resultTimeout: Duration = .seconds(60)) {
+        offered = capabilities
+        self.resultTimeout = resultTimeout
+    }
 
     func install(in scripts: WKUserContentController, handler: WKScriptMessageHandler) {
         let descriptor = ["version": 2, "capabilities": offered.sorted()] as Message
@@ -132,13 +137,21 @@ enum MobileCommand {
 
     // Submit on the calling main-actor turn so edits, Return and picker items
     // enter WebKit in their UIKit event order.
-    func send(_ input: MobileCommand, web: WKWebView, completion: @escaping (Bool) -> Void = { _ in }) {
+    func send(_ input: MobileCommand, web: WKWebView, completion: ((Bool) -> Void)? = nil) {
         let (domain, action, data) = input.wire
-        guard capabilities.contains(domain), let documentID else { completion(false); return }
+        guard capabilities.contains(domain), let documentID else { completion?(false); return }
         let id = UUID().uuidString
         let command: Message = ["type": "command", "version": 2, "documentId": documentID, "domain": domain,
                                 "requestId": id, "action": action, "data": data]
-        requests[id] = Request(domain: domain, completion: completion)
+        // A lost result doesn't tell us whether the action ran. Release the
+        // waiter without resubmitting it, and skip timers for one-way edits.
+        if let completion {
+            let timeout = Task { [weak self, resultTimeout] in
+                do { try await Task.sleep(for: resultTimeout) } catch { return }
+                self?.finish(id, success: false)
+            }
+            requests[id] = Request(domain: domain, timeout: timeout, completion: completion)
+        }
         web.callAsyncJavaScript("return window.consoleMobileShellV2?.dispatch(command) === true",
                                 arguments: ["command": command], in: nil, in: .page) { [weak self] result in
             if (try? result.get()) as? Bool != true { self?.finish(id, success: false) }
@@ -146,7 +159,9 @@ enum MobileCommand {
     }
 
     private func finish(_ id: String, success: Bool) {
-        requests.removeValue(forKey: id)?.completion(success)
+        guard let request = requests.removeValue(forKey: id) else { return }
+        request.timeout.cancel()
+        request.completion(success)
     }
 
     func cancelRequests(in domains: Set<String>) {

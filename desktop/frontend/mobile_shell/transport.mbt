@@ -120,7 +120,7 @@ pub fn start() -> Unit {
   })
   guard !capabilities.is_empty() else { return }
   let current = Session::new(@uuid.mint(), capabilities, value => {
-    ignore(host.send(value))
+    host.send(value)
   })
   session.val = Some(current)
   let uninstall = install(
