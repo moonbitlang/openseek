@@ -113,10 +113,10 @@ thinking fields when the request body is encoded.
 Z.AI GLM models default to `https://api.z.ai/api/paas/v4/chat/completions`;
 GLM 5.3 always reasons, so `thinking=No` maps to `reasoning_effort=low`.
 
-Retries cover transient failures: transport errors, HTTP 429, and HTTP 5xx.
-Other HTTP 4xx responses fail immediately. `retry_attempts` counts total tries;
-`retry_backoff_ms` is the first exponential-backoff delay, capped internally at
-60 seconds.
+The client retries transport errors, HTTP 429 and HTTP 5xx. Other HTTP 4xx
+responses fail immediately. `retry_attempts` counts total tries (default 16).
+The delay doubles from `retry_backoff_ms` (default 500 ms) up to 5 seconds.
+The default schedule allows 62.5 seconds of waiting plus request time.
 
 ```moonbit check
 ///|
