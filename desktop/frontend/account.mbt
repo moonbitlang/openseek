@@ -422,6 +422,9 @@ fn sign_out_account(
         account_controls: {
           ..model.account_controls,
           error: None,
+          background_access: AccountPreferences::empty(
+            request=model.account_controls.background_access.request + 1,
+          ),
           preferences: AccountPreferences::empty(
             request=model.account_controls.preferences.request + 1,
           ),

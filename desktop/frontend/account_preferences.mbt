@@ -1,4 +1,33 @@
 ///|
+priv enum PrivacySetting {
+  Improvement
+  BackgroundAccess
+}
+
+///|
+fn AccountControls::setting(
+  self : AccountControls,
+  setting : PrivacySetting,
+) -> AccountPreferences {
+  match setting {
+    Improvement => self.preferences
+    BackgroundAccess => self.background_access
+  }
+}
+
+///|
+fn AccountControls::with_setting(
+  self : AccountControls,
+  setting : PrivacySetting,
+  value : AccountPreferences,
+) -> AccountControls {
+  match setting {
+    Improvement => { ..self, preferences: value, }
+    BackgroundAccess => { ..self, background_access: value, }
+  }
+}
+
+///|
 #derive(Eq)
 priv struct AccountPreferences {
   request : Int32
@@ -26,6 +55,7 @@ fn decode_account_preferences(
 
 ///|
 fn request_account_preferences(
+  setting : PrivacySetting,
   dispatch : @cmd.Emit[Msg],
   token : String,
   request : Int32,
@@ -34,29 +64,43 @@ fn request_account_preferences(
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let result : Result[Bool, @cloud_client.Failure] = try {
-        let body : Json? = enabled.map(enabled => {
-          "allow_content_improvement": enabled,
+        let path = match setting {
+          Improvement => "/v1/me/preferences"
+          BackgroundAccess => "/v1/me/background-grant"
+        }
+        let body : Json? = enabled.map(value => {
+          match setting {
+            Improvement => { "allow_content_improvement": value }
+            BackgroundAccess => { "enabled": value }
+          }
         })
-        Ok(
-          decode_account_preferences(
-            @cloud_client.request(
-              @cloud_client.cloud_origin,
-              "/v1/me/preferences",
-              if enabled is Some(_) {
-                Patch
-              } else {
-                Get
-              },
-              token~,
-              body?,
-            ),
-          ),
+        let reply = @cloud_client.request(
+          @cloud_client.cloud_origin,
+          path,
+          if enabled is Some(_) {
+            Patch
+          } else {
+            Get
+          },
+          token~,
+          body?,
         )
+        match setting {
+          Improvement => Ok(decode_account_preferences(reply))
+          BackgroundAccess =>
+            match reply {
+              { "enabled": True, .. } => Ok(true)
+              { "enabled": False, .. } => Ok(false)
+              _ => Err(Malformed)
+            }
+        }
       } catch {
         @cloud_client.RequestError(error) => Err(error)
         _ => Err(Unreachable)
       }
-      scheduler.add(dispatch(AccountPreferencesLoaded(request, result)))
+      scheduler.add(
+        dispatch(AccountPreferencesLoaded(setting, request, result)),
+      )
     })
     |> ignore
   })
@@ -73,52 +117,59 @@ fn sync_account_preferences(
   let changed = previous.account_epoch != model.account_epoch ||
     previous.account.map(a => (a.user.user_id, a.token)) !=
     model.account.map(a => (a.user.user_id, a.token))
-  let model = if changed {
-    {
-      ..model,
-      account_controls: {
-        ..model.account_controls,
-        preferences: AccountPreferences::empty(
-          request=model.account_controls.preferences.request + 1,
-        ),
-      },
+  let mut controls = model.account_controls
+  let commands = []
+  for setting in [Improvement, BackgroundAccess] {
+    let previous_value = controls.setting(setting)
+    let state = if changed {
+      AccountPreferences::empty(request=previous_value.request + 1)
+    } else {
+      previous_value
     }
-  } else {
-    model
+    if model.settings_dialog_open() &&
+      !controls.connecting &&
+      !model.console.busy &&
+      !state.pending &&
+      (
+        changed ||
+        !previous.settings_dialog_open() ||
+        (state.value is None && state.error is None)
+      ) &&
+      model.account is Some(account) {
+      let request = state.request + 1
+      commands.push(
+        request_account_preferences(
+          setting,
+          dispatch,
+          account.token,
+          request,
+          None,
+        ),
+      )
+      controls = controls.with_setting(setting, {
+        request,
+        value: None,
+        pending: true,
+        error: None,
+      })
+    } else if changed {
+      controls = controls.with_setting(setting, state)
+    }
   }
-  let preferences = model.account_controls.preferences
-  guard model.settings_dialog_open() &&
-    !model.account_controls.connecting &&
-    !model.console.busy &&
-    !preferences.pending &&
-    (
-      changed ||
-      !previous.settings_dialog_open() ||
-      (preferences.value is None && preferences.error is None)
-    ) &&
-    model.account is Some(account) else {
+  if !changed && commands.is_empty() {
     return (@cmd.none, model)
   }
-  let request = preferences.request + 1
-  (
-    request_account_preferences(dispatch, account.token, request, None),
-    {
-      ..model,
-      account_controls: {
-        ..model.account_controls,
-        preferences: { request, value: None, pending: true, error: None, },
-      },
-    },
-  )
+  (@cmd.batch(commands), { ..model, account_controls: controls, })
 }
 
 ///|
 fn change_account_preferences(
+  setting : PrivacySetting,
   dispatch : @cmd.Emit[Msg],
   model : Model,
   enabled : Bool,
 ) -> (@cmd.Cmd, Model) {
-  let preferences = model.account_controls.preferences
+  let preferences = model.account_controls.setting(setting)
   guard model.account is Some(account) &&
     !model.account_controls.connecting &&
     !model.console.busy &&
@@ -129,25 +180,34 @@ fn change_account_preferences(
   }
   let request = preferences.request + 1
   (
-    request_account_preferences(dispatch, account.token, request, Some(enabled)),
+    request_account_preferences(
+      setting,
+      dispatch,
+      account.token,
+      request,
+      Some(enabled),
+    ),
     {
       ..model,
-      account_controls: {
-        ..model.account_controls,
-        preferences: { ..preferences, request, pending: true, error: None, },
-      },
+      account_controls: model.account_controls.with_setting(setting, {
+        ..preferences,
+        request,
+        pending: true,
+        error: None,
+      }),
     },
   )
 }
 
 ///|
 fn account_preferences_loaded(
+  setting : PrivacySetting,
   dispatch : @cmd.Emit[Msg],
   model : Model,
   request : Int32,
   result : Result[Bool, @cloud_client.Failure],
 ) -> (@cmd.Cmd, Model) {
-  let preferences = model.account_controls.preferences
+  let preferences = model.account_controls.setting(setting)
   guard model.account is Some(_) &&
     preferences.pending &&
     preferences.request == request else {
@@ -173,6 +233,11 @@ fn account_preferences_loaded(
   }
   (
     @cmd.none,
-    { ..model, account_controls: { ..model.account_controls, preferences, }, },
+    {
+      ..model,
+      account_controls: model.account_controls.with_setting(
+        setting, preferences,
+      ),
+    },
   )
 }
