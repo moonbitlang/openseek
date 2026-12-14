@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/ui/flow"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
+}
+
+// Values
+pub fn[C : Eq] keyed(by~ : @rabbita.Val[String], children~ : () -> @rabbita.Val[C]) -> @rabbita.Val[C]
+
+pub fn memo_html(@rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+
+pub let nothing : @rabbita.Val[@html.Html]
+
+pub fn show(when~ : @rabbita.Val[Bool], fallback? : () -> @rabbita.Val[@html.Html], children~ : () -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+
+pub fn[T : Eq] show_some(value~ : @rabbita.Val[T?], by? : (T) -> String, fallback? : () -> @rabbita.Val[@html.Html], children~ : (@rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+
+pub fn sub(@sub.Sub) -> Sub
+
+pub let sub_none : Sub
+
+pub fn[E : Eq, C : Eq] switch(value~ : @rabbita.Val[E], by~ : (E) -> String, children~ : (E, @rabbita.Val[E]) -> @rabbita.Val[C]) -> @rabbita.Val[C]
+
+pub fn[V : Eq] with_sub(@rabbita.Val[Sub], @rabbita.Val[V]) -> @rabbita.Val[V]
+
+pub fn[V : Eq] with_subs(Array[@rabbita.Val[Sub]], @rabbita.Val[V]) -> @rabbita.Val[V]
+
+// Errors
+
+// Types and methods
+type Sub
+pub impl Eq for Sub
+
+// Type aliases
+
+// Traits

@@ -316,9 +316,13 @@ fn Open::key(self : Open) -> String {
 }
 
 ///|
-fn surface_attrs(open : Open, close : @cmd.Cmd) -> @html.Attrs {
+fn menu_surface_attrs(
+  target : String,
+  restore_focus_id : String?,
+  close : @cmd.Cmd,
+) -> @html.Attrs {
   let attrs = @html.Attrs::build()
-    .data_set("action-menu-surface", open.target)
+    .data_set("action-menu-surface", target)
     .on_keydown(event => {
       guard event.key() == "Escape" &&
         !event.repeat() &&
@@ -333,7 +337,7 @@ fn surface_attrs(open : Open, close : @cmd.Cmd) -> @html.Attrs {
       event.stop_propagation()
       @cmd.batch([
         close,
-        open.restore_focus_id.map_or(@cmd.none, id => focus_element(id, true)),
+        restore_focus_id.map_or(@cmd.none, id => focus_element(id, true)),
       ])
     })
     .on_click(event => {
@@ -345,55 +349,118 @@ fn surface_attrs(open : Open, close : @cmd.Cmd) -> @html.Attrs {
       event.stop_propagation()
       @cmd.none
     })
-  if open.restore_focus_id is Some(id) {
+  if restore_focus_id is Some(id) {
     ignore(attrs.data_set("final-focus-id", id))
   }
   attrs
 }
 
 ///|
-/// A row's button and menu share one scope; context menus remain owned by
-/// the sidebar overlay so right-click keeps its pointer anchor and focus.
+fn surface_attrs(open : Open, close : @cmd.Cmd) -> @html.Attrs {
+  menu_surface_attrs(open.target, open.restore_focus_id, close)
+}
+
+///|
+fn render_dropdown_entries(
+  scope : @rui.DropdownMenuScope,
+  entries : Array[Entry],
+) -> Array[@html.Html] {
+  entries.map(entry => {
+    match entry {
+      Separator => @rui.dropdown_menu_separator()
+      Action(item) =>
+        @rui.dropdown_menu_item(
+          scope,
+          disabled=!item.enabled,
+          destructive=item.destructive,
+          on_select=item.command,
+          class="action-menu-item",
+          title=item.title,
+          item_children(item),
+        )
+    }
+  })
+}
+
+///|
+/// A row's action button stays lightweight while closed and mounts its RUI
+/// dropdown menu and dismiss subscription only while open.
 pub fn dropdown(
   target : String,
   definition : Definition,
   class~ : String,
   icon : @html.Html,
 ) -> @rabbita.Val[@html.Html] {
-  @rui.dropdown_menu(id=target + ":actions", scope => {
-    @html.fragment([
-      @rui.dropdown_menu_trigger(
-        scope,
+  let content_id = menu_id(target)
+  let button_id = trigger_id(target)
+  let (open, set_open) = @rabbita.create_state(false, update=(_, next : Bool, _) => {
+    (next, @cmd.none)
+  })
+  let menu = @flow.show(when=open, children=() => {
+    @flow.with_sub(
+      @rabbita.Val::constant(
+        @flow.sub(
+          @dismiss.on_back(target + ":actions-back", level=TopLayer, _ => {
+            @rui.popover_close(content_id)
+          }),
+        ),
+      ),
+      @rui.dropdown_menu(
+        id=target + ":actions",
+        default_open=true,
+        on_open_change=visible => {
+          if visible {
+            @cmd.none
+          } else {
+            set_open(false)
+          }
+        },
+        scope => {
+          @rui.dropdown_menu_content(
+            scope,
+            align=End,
+            aria_label=definition.label,
+            class="action-menu",
+            attrs=@html.Attrs::build().data_set("action-menu-surface", target),
+            render_dropdown_entries(scope, definition.entries),
+          )
+        },
+      ),
+    )
+  })
+  open.map2(menu, (open, menu) => {
+    let trigger = if open {
+      @rui.popover_trigger(
+        target_id=content_id,
+        id=button_id,
+        open=true,
         variant=Ghost,
         size=IconXs,
         class~,
         title=definition.label,
-        aria_label=definition.label,
+        attrs=@html.Attrs::build().aria_label(definition.label),
+        on_click=set_open(false),
         icon,
-      ),
-      @rui.dropdown_menu_content(
-        scope,
-        align=End,
-        aria_label=definition.label,
-        class="action-menu",
-        attrs=@html.Attrs::build().data_set("action-menu-surface", target),
-        definition.entries.map(entry => {
-          match entry {
-            Separator => @rui.dropdown_menu_separator()
-            Action(item) =>
-              @rui.dropdown_menu_item(
-                scope,
-                disabled=!item.enabled,
-                destructive=item.destructive,
-                on_select=item.command,
-                class="action-menu-item",
-                title=item.title,
-                item_children(item),
-              )
-          }
-        }),
-      ),
-    ])
+      )
+    } else {
+      @rui.button(
+        id=button_id,
+        variant=Ghost,
+        size=IconXs,
+        slot="dropdown-menu-trigger",
+        class~,
+        title=definition.label,
+        attrs=@html.Attrs::build()
+          .data_set("state", "closed")
+          .aria_haspopup("menu")
+          .aria_expanded("false")
+          .aria_controls(content_id)
+          .aria_label(definition.label),
+        on_click=set_open(true),
+        icon,
+      )
+    }
+    @html.fragment([trigger, menu])
   })
 }
 
@@ -464,21 +531,7 @@ fn[Input : Eq] menu_component(
                     aria_label=definition.label,
                     class="action-menu",
                     attrs=surface_attrs(open, close),
-                    definition.entries.map(entry => {
-                      match entry {
-                        Separator => @rui.dropdown_menu_separator()
-                        Action(item) =>
-                          @rui.dropdown_menu_item(
-                            scope,
-                            disabled=!item.enabled,
-                            destructive=item.destructive,
-                            on_select=item.command,
-                            class="action-menu-item",
-                            title=item.title,
-                            item_children(item),
-                          )
-                      }
-                    }),
+                    render_dropdown_entries(scope, definition.entries),
                   )
                 },
               )
@@ -516,21 +569,7 @@ fn[Input : Eq] menu_component(
                       aria_label=definition.label,
                       class="action-menu",
                       attrs=surface_attrs(open, close),
-                      definition.entries.map(entry => {
-                        match entry {
-                          Separator => @rui.dropdown_menu_separator()
-                          Action(item) =>
-                            @rui.dropdown_menu_item(
-                              scope,
-                              disabled=!item.enabled,
-                              destructive=item.destructive,
-                              on_select=item.command,
-                              class="action-menu-item",
-                              title=item.title,
-                              item_children(item),
-                            )
-                        }
-                      }),
+                      render_dropdown_entries(scope, definition.entries),
                     ),
                   ])
                 },

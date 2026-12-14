@@ -15,6 +15,7 @@ import {
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/ui",
+  "openseek_desktop/frontend/ui/flow",
 }
 
 supported_targets = "js"

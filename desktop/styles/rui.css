@@ -199,7 +199,7 @@
   }
 }
 
-[data-slot="dropdown-menu-trigger"][data-variant="ghost"] {
+:is([data-slot="dropdown-menu-trigger"], [data-slot="popover-trigger"])[data-variant="ghost"] {
   --rui-muted: var(--color-hover-subtle);
 }
 
