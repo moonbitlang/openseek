@@ -862,7 +862,15 @@ private let pageFixtureHTML = """
         try await checkPackagedSignOut(nativePage: false)
     }
 
-    private func checkPackagedSignOut(nativePage: Bool) async throws {
+    func testPackagedSignOutSurvivesLostAccountEvents() async throws {
+        try await checkPackagedSignOut(nativePage: true, dropSignOut: true)
+    }
+
+    func testPackagedSignOutSurvivesLostAccountEventsWithoutNativePage() async throws {
+        try await checkPackagedSignOut(nativePage: false, dropSignOut: true)
+    }
+
+    private func checkPackagedSignOut(nativePage: Bool, dropSignOut: Bool = false) async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let controller = testConsole(store)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -924,19 +932,37 @@ private let pageFixtureHTML = """
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         let retained = try await controller.accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(retained as? String, session)
+        if dropSignOut {
+            _ = try await web.evaluateJavaScript("""
+                const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                const post = handler.postMessage;
+                handler.postMessage = function(message) {
+                    if (message?.domain === 'account' && message.data?.event === 'signedOut') {
+                        window.droppedSignOut = true;
+                        throw new Error('Sign-out delivery failed');
+                    }
+                    return post.call(this, message);
+                };
+                true
+                """)
+        }
         _ = try await web.evaluateJavaScript("confirmLogout()")
         try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: web)
+        if dropSignOut {
+            let dropped = try await web.evaluateJavaScript("window.droppedSignOut")
+            XCTAssertEqual(dropped as? Bool, true)
+        }
         try await waitForPageCondition("localStorage.getItem('seekmoon.account.v1') === null", in: controller.accountWeb)
         if nativePage {
             try await waitForWelcome(controller)
         } else {
             XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
-            _ = try await web.evaluateJavaScript("window.beforeReload = true")
-            web.reload()
-            try await waitForFrontend(web, at: url)
-            let empty = try await web.evaluateJavaScript("window.accountAtStartup === null")
-            XCTAssertEqual(empty as? Bool, true)
         }
+        _ = try await web.evaluateJavaScript("window.beforeReload = true")
+        web.reload()
+        try await waitForFrontend(web, at: url)
+        let empty = try await web.evaluateJavaScript("window.accountAtStartup === null")
+        XCTAssertEqual(empty as? Bool, true)
         let reopened = testConsole(store)
         reopened.loadViewIfNeeded()
         try await waitForWelcome(reopened)

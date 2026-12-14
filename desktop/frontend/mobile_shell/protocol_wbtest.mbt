@@ -177,6 +177,27 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
 }
 
 ///|
+test "a failed sign-out notification retries once on the active account channel" {
+  let mut attempts = 0
+  with_shell(
+    [Account],
+    (_, messages) => {
+      notify_signed_out()
+      assert_eq(messages, [
+        message("doc-a", "event", Account, { "event": "signedOut" }),
+      ])
+      retire()
+      notify_signed_out()
+      assert_eq(attempts, 2)
+    },
+    post=_ => {
+      attempts += 1
+      attempts == 2
+    },
+  )
+}
+
+///|
 test "only delivered snapshots coalesce and one-shot events never retry" {
   let mut online = true
   let mut first = true

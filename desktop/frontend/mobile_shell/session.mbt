@@ -51,8 +51,8 @@ fn active_session(domain : Domain) -> Session? {
 }
 
 ///|
-/// Only snapshots and request-scoped results are safe to repeat. Retry once
-/// in order, before a newer presentation or its controls can overtake them.
+/// Retry idempotent messages once, in order, before a newer presentation
+/// or its controls can overtake them.
 fn Session::deliver(self : Session, body : Json) -> Bool {
   (self.post)(body) || (self.post)(body)
 }
@@ -68,6 +68,15 @@ pub fn state(domain : Domain, data : Json) -> Unit {
 }
 
 ///|
+/// iOS checks its current credential before clearing it, so a duplicate
+/// sign-out is safe even if the first post reached the host before failing.
+pub fn notify_signed_out() -> Unit {
+  guard active_session(Account) is Some(current) else { return }
+  let body = message(current.id, "event", Account, { "event": "signedOut" })
+  ignore(current.deliver(body))
+}
+
+///|
 pub(all) enum EventDelivery {
   Posted
   Unavailable
@@ -76,7 +85,7 @@ pub(all) enum EventDelivery {
 
 ///|
 /// Returns Unavailable without posting if the domain has no active session.
-/// Never replay a failed event, which may already have opened an external URL.
+/// Never replay a one-shot event, which may already have opened an external URL.
 pub fn event(domain : Domain, data : Json) -> EventDelivery {
   guard active_session(domain) is Some(current) else { return Unavailable }
   if (current.post)(message(current.id, "event", domain, data)) {
