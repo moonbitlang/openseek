@@ -159,6 +159,12 @@ capabilities before the frontend mounts. The `appearance` domain supplies the
 theme preference and canvas RGB channels to Compose. Android does not inject
 CSS; the bundled frontend owns all Web styling.
 
+With the bridge installed, Android keeps the launch screen until it verifies
+the document's handshake. If the document negotiates `page`, Android waits for
+page state before revealing the UI. Otherwise the Web UI handles loading,
+sign-in and recovery. A stalled handshake or main-frame load error still
+offers Retry and Open Cloud.
+
 The shared frontend owns the Web editor, streaming, approvals, stop,
 conversation history and WebSocket reconnection. Android owns keyboard and
 system-bar insets, theme-synced system bars, file selection, downloads, Back
