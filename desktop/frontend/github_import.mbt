@@ -139,6 +139,34 @@ fn GithubPicker::list_reply(
 }
 
 ///|
+fn GithubPicker::blocked(self : GithubPicker) -> Bool {
+  match self.busy {
+    None => false
+    Some(Repositories(page)) => page == 1
+    _ => true
+  }
+}
+
+///|
+fn GithubPicker::filtering(self : GithubPicker) -> Bool {
+  !self.query.is_empty() || !self.owner.is_empty()
+}
+
+///|
+fn GithubPicker::filtered_repos(
+  self : GithubPicker,
+) -> Array[@github_types.Repository] {
+  let query = self.query.to_lower()
+  self.repos.filter(r => {
+    (self.owner.is_empty() || self.owner == r.owner) &&
+    r.full_name.to_lower().contains(query)
+  })
+}
+
+///|
+const GITHUB_VISIBLE_ROWS = 12
+
+///|
 fn update_github_picker(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -182,6 +210,18 @@ fn update_github_picker(
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     (@cmd.none, { ..model, github_import: Some(p), })
   }
+  fn show_repos(p : GithubPicker) -> (@cmd.Cmd, Model) {
+    // A short list may not scroll. Bound automatic searches on large accounts.
+    if p.busy is None &&
+      p.next_page is Some(page) &&
+      page <= 3 &&
+      p.filtering() &&
+      p.filtered_repos().length() < GITHUB_VISIBLE_ROWS {
+      p.load(Repositories(page), dispatch, model)
+    } else {
+      save(p)
+    }
+  }
   match msg {
     Show => (@cmd.none, model)
     Close if p.busy is Some(Create(_, _, _)) => (@cmd.none, model)
@@ -210,7 +250,7 @@ fn update_github_picker(
       }
       try {
         match request {
-          Repositories(page) => save(p.list_reply(page, json))
+          Repositories(page) => show_repos(p.list_reply(page, json))
           Branches(repo, page) => {
             let result : @github_types.BranchPage = @json.from_json(json)
             let rows = result.branches.filter(b => b != repo.default_branch)
@@ -258,17 +298,17 @@ fn update_github_picker(
         None | Some(Repositories(_)) => p.load(Repositories(1), dispatch, model)
         _ => (@cmd.none, model)
       }
-    _ if p.busy is Some(_) => (@cmd.none, model)
+    _ if p.blocked() => (@cmd.none, model)
     More =>
-      if p.next_page is Some(page) {
+      if p.busy is None && p.next_page is Some(page) {
         p.load(Repositories(page), dispatch, model)
       } else {
         (@cmd.none, model)
       }
     Search(query) =>
-      save({ ..p, query, selected: None, branch: "", creation_id: None, })
+      show_repos({ ..p, query, selected: None, branch: "", creation_id: None, })
     Owner(owner) =>
-      save({ ..p, owner, selected: None, branch: "", creation_id: None, })
+      show_repos({ ..p, owner, selected: None, branch: "", creation_id: None, })
     Select(repo) =>
       {
         ..p,
@@ -365,7 +405,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   guard model.github_import is Some(p) else { return @html.nothing }
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
-  let busy = p.busy is Some(_)
+  let busy = p.blocked()
   fn text(
     en : String,
     zh : String,
@@ -389,9 +429,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       options.map(o => @rui.native_select_option(value=o.0, o.1)),
     )
   }
-  let more = text(
-    "Load more", "加载更多", "載入更多", "さらに読み込む", "Cargar más",
-  )
   let repo_label = text(
     "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
   )
@@ -450,10 +487,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         refresh_button,
       ]),
     )
-    let repos = p.repos.filter(r => {
-      (p.owner.is_empty() || p.owner == r.owner) &&
-      r.full_name.to_lower().contains(p.query.to_lower())
-    })
+    let repos = p.filtered_repos()
     if p.selected is Some(repo) &&
       !repos.any(r => r.full_name == repo.full_name) {
       repos.push(repo)
@@ -469,7 +503,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         attrs=@html.Attrs::build().aria_pressed(selected.to_string()),
       )
     })
-    if rows.is_empty() {
+    if rows.is_empty() && p.next_page is None && p.busy is None {
       rows.push(
         @html.div(
           class="picker-empty",
@@ -484,9 +518,18 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         ),
       )
     }
-    if p.next_page is Some(_) {
+    if p.next_page is Some(_) &&
+      p.busy is None &&
+      (p.filtering() || p.error is Some(_)) {
       rows.push(
-        @rui.button(variant=Ghost, on_click=emit(More), disabled=busy, more),
+        @rui.button(
+          variant=Ghost,
+          on_click=emit(More),
+          text(
+            "Load more repositories", "加载更多仓库", "載入更多儲存庫",
+            "リポジトリをさらに読み込む", "Cargar más repositorios",
+          ),
+        ),
       )
     }
     body.push(
@@ -494,10 +537,26 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         repo_label,
         if p.busy is Some(Repositories(_)) {
           loading
+        } else if p.next_page is Some(_) && !p.filtering() {
+          repos.length().to_string() + "+"
         } else {
           repos.length().to_string()
         },
-        attrs=@html.Attrs::build().aria_label(repo_label),
+        attrs=@html.Attrs::build()
+          .aria_label(repo_label)
+          .on_scroll(event => {
+            guard p.next_page is Some(_) &&
+              p.busy is None &&
+              p.error is None &&
+              event.target().to_element() is Some(el) &&
+              el.get_scroll_height() -
+              el.get_scroll_top() -
+              el.get_client_height() <=
+              120.0 else {
+              return @cmd.none
+            }
+            emit(More)
+          }),
         rows,
       ),
     )
@@ -537,7 +596,10 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           variant=Ghost,
           on_click=emit(MoreBranches),
           disabled=busy,
-          more,
+          text(
+            "Load more branches", "加载更多分支", "載入更多分支", "ブランチをさらに読み込む",
+            "Cargar más ramas",
+          ),
         ),
       )
     }

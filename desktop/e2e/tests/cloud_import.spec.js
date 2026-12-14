@@ -44,15 +44,20 @@ test('share links and JSON files import into Cloud chats and open the new chat',
   expect(JSON.parse(imports(cloud)[1].body)).toEqual({ source: { kind: 'json', text: exportJson } });
 });
 
-test('Desktop GitHub import filters repositories, retries the selected branch and opens a chat', async ({ page }) => {
-  const cloud = new CloudHarness(page, { desktop: true });
+async function githubPicker(page, desktop, lastPage = 2) {
+  const cloud = new CloudHarness(page, { desktop });
   await cloud.install();
   const repository = { full_name: 'octo/demo', owner: 'octo', owner_type: 'User', default_branch: 'main' };
-  await page.route('**/v1/me/github/repos?*', route => {
-    const first = new URL(route.request().url()).searchParams.get('page') === '1';
+  const pages = [];
+  const next = Promise.withResolvers();
+  await page.route('**/v1/me/github/repos?*', async route => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    pages.push(number);
+    if (number === 2) await next.promise;
+    const repos = number === lastPage ? [repository] : Array.from({ length: 100 }, (_, i) =>
+      ({ ...repository, full_name: 'octo/repo-' + ((number - 1) * 100 + i) }));
     return route.fulfill({ json: {
-      repos: first ? [{ ...repository, full_name: 'octo/first' }] : [repository],
-      connected: true, login: 'octo', has_more: first,
+      repos, connected: true, login: 'octo', has_more: number < lastPage,
       authorize_url: 'https://github.com/settings/connections/applications/example',
     } });
   });
@@ -61,14 +66,53 @@ test('Desktop GitHub import filters repositories, retries the selected branch an
   await cloud.goto();
   await page.getByRole('button', { name: 'Import from GitHub repository' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import from GitHub repository' });
+  await expect(dialog.getByRole('button', { name: 'octo/repo-0' })).toBeVisible();
+  return { cloud, dialog, repository, pages, resume: next.resolve };
+}
+
+test('GitHub import appends repositories as the list scrolls without locking existing rows', async ({ page }) => {
+  const { dialog, pages, resume } = await githubPicker(page, false);
+  expect(pages).toEqual([1]);
+  const list = dialog.locator('.picker-list');
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  try {
+    await expect.poll(() => pages).toEqual([1, 2]);
+    await expect(dialog.getByRole('button', { name: 'octo/repo-99' })).toBeEnabled();
+  } finally {
+    resume();
+  }
+  await expect(dialog.getByRole('button', { name: 'octo/demo' })).toBeVisible();
+  expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  expect(pages).toEqual([1, 2]);
+});
+
+test('GitHub import bounds automatic filtering and lets the user continue searching', async ({ page }) => {
+  const { dialog, pages, resume } = await githubPicker(page, false, 4);
+  resume();
+  await dialog.getByRole('textbox', { name: 'Filter repositories' }).fill('demo');
+  const more = dialog.getByRole('button', { name: 'Load more repositories' });
+  await expect(more).toBeVisible();
+  expect(pages).toEqual([1, 2, 3]);
+  await more.click();
+  await expect(dialog.getByRole('button', { name: 'octo/demo' })).toBeVisible();
+  expect(pages).toEqual([1, 2, 3, 4]);
+});
+
+test('Desktop GitHub import filters repositories, retries the selected branch and opens a chat', async ({ page }) => {
+  const { cloud, dialog, repository, pages, resume } = await githubPicker(page, true);
   const filter = dialog.getByRole('textbox', { name: 'Filter repositories' });
   await filter.click();
-  await page.keyboard.type(repository.full_name);
-  await expect(filter).toHaveValue(repository.full_name);
-  await expect(dialog.getByRole('button', { name: 'octo/first' })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: repository.full_name })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Load more' }).click();
+  await page.keyboard.type('octo/d');
+  try {
+    await expect.poll(() => pages).toEqual([1, 2]);
+    await page.keyboard.type('emo');
+    await expect(filter).toHaveValue(repository.full_name);
+    await expect(dialog.getByRole('button', { name: 'octo/repo-0' })).toHaveCount(0);
+    await expect(dialog.getByText('No repositories found')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  } finally {
+    resume();
+  }
   await dialog.getByRole('button', { name: repository.full_name }).click();
   await expect(dialog.getByRole('button', { name: repository.full_name })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
