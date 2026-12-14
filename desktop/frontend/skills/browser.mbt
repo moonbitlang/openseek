@@ -108,11 +108,20 @@ fn filter_select(
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   state
-  .map(state => state.filter)
+  .map(state => {
+    if state.section is InstalledSkills {
+      Some(state.filter)
+    } else {
+      None
+    }
+  })
   .map2(locale, (filter, locale) => (filter, locale))
   .switch_by(
     pair => {
       let (filter, locale) = pair
+      guard filter is Some(filter) else {
+        return @rabbita.Val::constant(@html.nothing)
+      }
       let choices : Array[(StatusFilter, String, UiMessage)] = [
         (AllSkills, "all", AllStatuses),
         (EnabledSkills, "enabled", Enabled),
@@ -140,7 +149,10 @@ fn filter_select(
     },
     by=pair => {
       let (filter, locale) = pair
-      "\{locale.tag()}:\{filter.wire()}"
+      match filter {
+        None => ""
+        Some(filter) => "\{locale.tag()}:\{filter.wire()}"
+      }
     },
   )
 }

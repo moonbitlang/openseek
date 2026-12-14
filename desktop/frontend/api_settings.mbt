@@ -96,10 +96,18 @@ fn api_provider_select(
   id~ : String,
 ) -> @rabbita.Val[@html.Html] {
   api
-  .map(api => (api.locale, api.provider, api.loaded))
+  .map(api => {
+    if @interop.is_native_ssh(api.focused) {
+      None
+    } else {
+      Some((api.locale, api.provider, api.loaded))
+    }
+  })
   .switch_by(
     input => {
-      let (locale, provider, loaded) = input
+      guard input is Some((locale, provider, loaded)) else {
+        return @rabbita.Val::constant(@html.nothing)
+      }
       @select.setting(
         id~,
         options=[
@@ -120,8 +128,11 @@ fn api_provider_select(
       )
     },
     by=input => {
-      let (locale, provider, loaded) = input
-      "\{locale.tag()}:\{provider.wire()}:\{loaded}"
+      match input {
+        None => ""
+        Some((locale, provider, loaded)) =>
+          "\{locale.tag()}:\{provider.wire()}:\{loaded}"
+      }
     },
   )
 }
