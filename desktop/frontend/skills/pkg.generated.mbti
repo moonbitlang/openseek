@@ -7,6 +7,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
@@ -156,7 +157,7 @@ pub(all) enum ToolbarAction {
 type ToolbarPage
 pub fn ToolbarPage::action(Self, String) -> ToolbarAction?
 pub fn ToolbarPage::same_presentation(Self, Self) -> Bool
-pub fn ToolbarPage::subscription(Self, (Self, String, (@mobile_shell.Outcome) -> Unit) -> @cmd.Cmd, (String) -> Unit) -> @sub.Sub
+pub fn ToolbarPage::subscription(Self, (Self, String, (@mobile_shell.Outcome) -> Unit) -> @cmd.Cmd, (@json.Json) -> Unit) -> @sub.Sub
 
 // Type aliases
 

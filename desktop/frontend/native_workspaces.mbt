@@ -134,7 +134,7 @@ fn native_workspaces_subscription(
   model : Model,
   overview : Array[@project.Input],
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-workspaces",
@@ -148,14 +148,12 @@ fn native_workspaces_subscription(
         let state = current.snapshot(limits)
         if last != Some((current.account_epoch, state)) {
           last = Some((current.account_epoch, state))
-          if @mobile_shell.owns(Workspaces) {
-            @mobile_shell.state(
-              Workspaces,
-              state.encode(V2(scope=current.account_epoch.to_string())),
-            )
+          let wire : WorkspaceWire = if @mobile_shell.owns(Workspaces) {
+            V2(scope=current.account_epoch.to_string())
           } else {
-            publish(state.encode(V1).stringify())
+            V1
           }
+          publish(state.encode(wire))
         }
       }
       // Wait for the actual roster request even if its reply contains identical devices.
@@ -322,7 +320,7 @@ fn native_workspaces_subscription(
           current = { ..current, account: None, }
           finish(false)
           close()
-          publish("null")
+          publish(Json::null())
         },
         update_tagger: payload => {
           guard payload is NativeWorkspacesBinding(next) && next != current else {

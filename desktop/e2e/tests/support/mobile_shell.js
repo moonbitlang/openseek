@@ -18,18 +18,23 @@ export async function installMobileStyles(page, platform) {
 }
 
 export async function installShell(page, capabilities) {
-  await installMobileStyles(page, 'android');
-  await page.addInitScript(capabilities => {
+  const ios = page.context().browser()?.browserType().name() === 'webkit';
+  await installMobileStyles(page, ios ? 'ios' : 'android');
+  await page.addInitScript(({capabilities, ios}) => {
     window.seekMoonMobileShellHost = {version: 2, capabilities};
     window.snapshots = {};
     window.shellEvents = {};
-    window.openseekAndroidMobileShellV2 = {postMessage(raw) {
-      const message = JSON.parse(raw);
+    function receive(message) {
       if (message.type === 'hello') window.shellHello = message;
       if (message.type === 'state') window.snapshots[message.domain] = message.data;
       if (message.type === 'event') window.shellEvents[message.domain] = message.data;
-    }};
-  }, capabilities);
+    }
+    if (ios) {
+      window.webkit = {messageHandlers: {consoleMobileShellV2: {postMessage: receive}}};
+    } else {
+      window.openseekAndroidMobileShellV2 = {postMessage: raw => receive(JSON.parse(raw))};
+    }
+  }, {capabilities, ios});
 }
 
 export function snapshot(page, domain) {

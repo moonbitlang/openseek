@@ -17,6 +17,8 @@ pub fn conversation_exposed() -> Bool
 
 pub fn event(Domain, @json.Json) -> Unit
 
+pub fn legacy_publisher(String, android~ : Bool) -> ((@json.Json) -> Unit)?
+
 pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 
 pub fn owns(Domain) -> Bool
@@ -24,8 +26,6 @@ pub fn owns(Domain) -> Bool
 pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
 
 pub fn presentation_id() -> String?
-
-pub fn publisher(Domain) -> ((String) -> Unit)?
 
 pub fn retire() -> Unit
 

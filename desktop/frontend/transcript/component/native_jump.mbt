@@ -13,7 +13,7 @@ impl ToJson for JumpAction with fn to_json(action) {
 /// One binding per mounted transcript. Pinning or leaving the conversation
 /// retires the action that was displayed to the reader.
 priv struct NativeJump {
-  publish : (String) -> Unit
+  publish : (Json) -> Unit
   mut action : JumpAction?
   mut label : String?
   mut exposed : Bool
@@ -27,9 +27,7 @@ fn NativeJump::present(self : NativeJump, label : String?) -> String? {
   let label = if self.exposed { label } else { None }
   if self.action.map(action => action.label) != label {
     self.action = label.map(label => { token: @uuid.mint(), label, })
-    (self.publish)(
-      self.action.map_or(Json::null(), ToJson::to_json).stringify(),
-    )
+    (self.publish)(self.action.map_or(Json::null(), ToJson::to_json))
   }
   self.action.map(action => action.token)
 }
@@ -86,7 +84,7 @@ fn NativeJump::subscription(
       listen_native_jump(token => invoke(token, _ => ()))
     }
     if self.action is None {
-      (self.publish)("null")
+      (self.publish)(Json::null())
     }
     Some({
       unload: _ => {

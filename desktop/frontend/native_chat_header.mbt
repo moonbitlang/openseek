@@ -76,7 +76,7 @@ priv suberror NativeChatHeaderSub {
 fn NativeChatHeader::subscription(
   self : NativeChatHeader,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash("native-chat-header", NativeChatHeaderSub(self), (
     payload,
@@ -115,7 +115,7 @@ fn NativeChatHeader::subscription(
     fn send() {
       if token is Some(value) {
         let menu : ChatHeaderMenu = { token: value, header: current, }
-        publish(ToJson::to_json(menu).stringify())
+        publish(ToJson::to_json(menu))
       }
     }
     let stop = if @mobile_shell.owns(ChatHeader) {
@@ -124,7 +124,7 @@ fn NativeChatHeader::subscription(
         if visible {
           send()
         } else {
-          publish("null")
+          publish(Json::null())
         }
       })
     } else {
@@ -135,7 +135,7 @@ fn NativeChatHeader::subscription(
       unload: _ => {
         token = None
         stop()
-        publish("null")
+        publish(Json::null())
       },
       update_tagger: payload => {
         if payload is NativeChatHeaderSub(next) && next != current {

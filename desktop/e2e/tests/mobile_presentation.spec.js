@@ -143,6 +143,7 @@ test('an editor and transfer acknowledgements expire when their presentation clo
   await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: expect.any(String)}});
   const {transfer} = await snapshot(page, 'hostedSurfaces');
   expect(await page.evaluate(() => window.shellEvents.hostedSurfaces?.token)).toBe(transfer.token);
+  expect(await perform(page, 'hostedSurfaces', 'keyboard', {token: transfer.token, moving: true})).toBe(false);
   const keyboard = {token: transfer.token, moving: true, visible: true};
   expect(await perform(page, 'hostedSurfaces', 'keyboard', keyboard)).toBe(true);
   await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: null});
