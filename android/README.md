@@ -16,9 +16,12 @@ adb shell am start -n com.moonbit.openseek.connect.debug/com.moonbit.openseek.Ma
 ```
 
 This builds the shared frontend from the checkout and packages it in a
-debug-signed Android 8+ APK. CI runs the same build, lint and native tests on
-pull requests and uploads the debug APK as an Actions artifact. The debug app
-has a separate application ID and can coexist with the release.
+debug-signed Android 8+ APK. The debug app has a separate application ID and
+can coexist with the release.
+
+On pull requests, Android CI runs the same build, lint and native tests and
+uploads the debug APK. It also runs R8 without signing to catch missing
+classes and invalid rules before release.
 
 ## Release and homepage downloads
 
@@ -59,6 +62,14 @@ build. Versions follow the release workflow's `major.minor.patch` range
 (major <= 9999, minor/patch <= 99), with a monotonic Android `versionCode` of
 `major * 10000 + minor * 100 + patch + 1`.
 Older releases predating Android remain valid rollback targets.
+
+Release builds use R8 to optimize and obfuscate code and shrink Android
+resources. The Desktop release workflow keeps each build's
+`android/app/build/outputs/mapping/release/mapping.txt` as a separate
+`MoonBit365-android-v<version>-mapping-<attempt>` Actions artifact. Save the
+mapping for the published APK before the artifact expires. To decode a crash
+with the Android SDK command-line tools, run `retrace mapping.txt trace.txt`
+with that build's mapping.
 
 ## Self-update
 
