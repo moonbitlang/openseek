@@ -266,6 +266,7 @@ pub async fn Client::run(self : Client) -> Unit {
   }
   @async.with_task_group(io => {
     let transport = io.spawn(no_wait=true, allow_failure=true, () => {
+      errdefer self.close()
       self.transport.run_forever()
     })
     let reader = io.spawn(allow_failure=true, () => self.run_message_pump())

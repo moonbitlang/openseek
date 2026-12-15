@@ -489,3 +489,46 @@ async test "the close handler runs once when the peer ends the stream" {
   client.close()
   assert_eq(closes, 1)
 }
+
+///|
+struct RunFailTransport {
+  inbound : @async.Queue[Json]
+  outbound : @async.Queue[Json]
+}
+
+///|
+impl Transport for RunFailTransport with fn send(self, message) {
+  self.outbound.put(message)
+}
+
+///|
+impl Transport for RunFailTransport with fn recv(self) {
+  Some(self.inbound.get()) catch {
+    _ => None
+  }
+}
+
+///|
+impl Transport for RunFailTransport with fn run_forever(_self) {
+  @async.pause()
+  fail("background loop failed")
+}
+
+///|
+/// A failing `Transport::run_forever` must close the client and fail in-flight
+/// requests immediately rather than leaving them waiting until an outer timeout.
+async test "a failing transport run_forever closes the client and settles requests" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let client = Client::Client(RunFailTransport::{
+        inbound: Queue(kind=Unbounded),
+        outbound: Queue(kind=Unbounded),
+      })
+      let runner = group.spawn(() => client.run())
+      let outcome = request_outcome(client, "ping")
+      assert_eq(outcome, "closed")
+      assert_true(client.is_closed())
+      runner.wait()
+    })
+  })
+}
