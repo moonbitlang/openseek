@@ -12,60 +12,49 @@ pub impl Eq for RowContext with fn equal(a, b) {
 }
 
 ///|
-/// The visible content is the native trigger. A changed content revision
-/// replaces the menu instance; unrelated trailing status and child rows do not.
+/// The visible content is the native context-menu trigger. Menu items resolve
+/// reactively from the latest `RowContext` without tearing down the menu root
+/// when unrelated row state updates.
 pub fn row_context(
   input : @rabbita.Val[RowContext],
 ) -> @rabbita.Val[@html.Html] {
   input.switch_by(
-    input => {
-      guard input.definition is Some(definition) else {
-        return @rabbita.Val::constant(input.content)
-      }
-      let (_, emit) = @rabbita.create_state_with_init(
-        init=_ => (false, @cmd.none),
-        update=(_, visible : Bool, _) => (visible, @cmd.none),
-        subscriptions=(visible, _) => {
-          if visible {
-            @dismiss.on_back("row-context-back", level=TopLayer, _ => {
-              @rui.popover_close(input.target + ":context-content")
-            })
-          } else {
-            @sub.none
-          }
+    init => {
+      let base_id = init.target + ":context"
+      let trig_id = base_id + "-trigger"
+      @menu.root(
+        id=base_id,
+        on_open_sub=close => {
+          @dismiss.on_back("row-context-back", level=TopLayer, _ => close)
+        },
+        children=(m : @menu.Menu[Unit]) => {
+          let trigger = input.view2(m.is_open(), (ctx, open) => {
+            match ctx.definition {
+              None => ctx.content
+              Some(_) =>
+                @html.div(
+                  id=trig_id,
+                  class="sidebar-context-trigger",
+                  attrs=m.context_attrs(target=(), element_id=trig_id, open~),
+                  ctx.content,
+                )
+            }
+          })
+          let surface = @menu.content(
+            menu=m,
+            aria_label=input.map(ctx => {
+              ctx.definition.map_or("Menu", def => def.label)
+            }),
+            class="action-menu",
+            attrs=surface_attrs(init.target),
+            children=target => {
+              reactive_menu_body(m, input, target, (ctx, _) => ctx.definition)
+            },
+          )
+          trigger.view2(surface, (t, s) => @html.fragment([t, s]))
         },
       )
-      @rui.context_menu(id=input.target + ":context", on_open_change=emit, scope => {
-        @html.fragment([
-          @rui.context_menu_trigger(
-            scope,
-            tabindex=-1,
-            class="sidebar-context-trigger",
-            input.content,
-          ),
-          @rui.context_menu_content(
-            scope,
-            aria_label=definition.label,
-            class="action-menu",
-            definition.entries.map(entry => {
-              match entry {
-                Separator => @rui.context_menu_separator()
-                Action(item) =>
-                  @rui.context_menu_item(
-                    scope,
-                    disabled=!item.enabled,
-                    destructive=item.destructive,
-                    on_select=item.command,
-                    class="action-menu-item",
-                    title=item.title,
-                    item_children(item),
-                  )
-              }
-            }),
-          ),
-        ])
-      })
     },
-    by=input => input.revision,
+    by=ctx => ctx.target,
   )
 }
