@@ -848,3 +848,90 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
     QuickOpen(@quick_open.Move(1)).opens_file_before_panel_reconciliation(cloud),
   )
 }
+
+///|
+test "Cloud chat list refreshes on foreground return with cooldown" {
+  let dispatch = test_dispatch()
+  let model = { ..integrated_cloud_model(), window_focused: true, }
+  let initial_request = model.cloud.list_request
+  // Staying focused (e.g. clicks or focusin inside the window) never refreshes.
+  let (_, still_focused) = update(dispatch, WindowFocusChanged(true), model)
+  assert_eq(still_focused.cloud.list_request, initial_request)
+  assert_true(still_focused.cloud.list_status is Idle)
+  // Returning from blur triggers one foreground refresh without showing the
+  // error placeholder.
+  let (_, blurred) = update(dispatch, WindowFocusChanged(false), model)
+  let (_, returned) = update(dispatch, WindowFocusChanged(true), blurred)
+  assert_true(returned.cloud.list_request > initial_request)
+  assert_true(returned.cloud.list_status is Refreshing)
+  let chats = returned.sidebar_component_input().chat_sections[0]
+  assert_false(
+    chats.entries.any(entry => {
+      entry is @section.Placeholder({ id: "cloud-list-status", .. })
+    }),
+  )
+  // Once settled, cooldown suppresses immediate blur->focus bounce until it
+  // expires.
+  let settled_request = returned.cloud.list_request
+  let (_, settled) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Listed(
+        returned.cloud.epoch,
+        settled_request,
+        returned.cloud.sessions,
+        allow_shell=false,
+      ),
+    ),
+    returned,
+  )
+  assert_true(settled.cloud.list_status is Idle)
+  let (_, blurred_again) = update(dispatch, WindowFocusChanged(false), settled)
+  let (_, bounced) = update(dispatch, WindowFocusChanged(true), blurred_again)
+  assert_eq(bounced.cloud.list_request, settled_request)
+  let (_, cooled) = update(
+    dispatch,
+    CloudAction(@cloud.ListCooldownEnded(settled.cloud.epoch, settled_request)),
+    blurred_again,
+  )
+  let (_, refreshed_after_cooldown) = update(
+    dispatch,
+    WindowFocusChanged(true),
+    cooled,
+  )
+  assert_true(refreshed_after_cooldown.cloud.list_request > settled_request)
+  // Browser page visibility return triggers the same foreground refresh once.
+  let browser_model = {
+    ..settled,
+    is_desktop: false,
+    cloud: { ..settled.cloud, list_cooldown: None, },
+  }
+  let (_, hidden) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true),
+    browser_model,
+  )
+  let (_, visible) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    hidden,
+  )
+  assert_true(visible.cloud.list_request > settled_request)
+  let (_, visible_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false),
+    visible,
+  )
+  assert_true(visible_again == visible)
+  // Signed-out windows never trigger a Cloud refresh on focus return.
+  let signed_out = { ..blurred, account: None, }
+  let (_, signed_out_focused) = update(
+    dispatch,
+    WindowFocusChanged(true),
+    signed_out,
+  )
+  assert_eq(
+    signed_out_focused.cloud.list_request,
+    signed_out.cloud.list_request,
+  )
+}

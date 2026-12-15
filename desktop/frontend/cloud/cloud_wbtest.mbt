@@ -456,3 +456,127 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
   )
   assert_true(stale == state)
 }
+
+///|
+test "Cloud list refresh tracks in-flight state and throttles foreground refreshes" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let initial = {
+    ..State::empty(),
+    user_id: Some("user"),
+    epoch: 2,
+    sessions: [live_test_session()],
+  }
+  assert_false(initial.is_refreshing())
+  // Manual refresh enters Refreshing (not Retrying) and deduplicates repeats.
+  let (refreshing, _, _) = update(
+    initial,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(refreshing.list_status is Refreshing)
+  assert_true(refreshing.is_refreshing())
+  let (duplicate, _, _) = update(
+    refreshing,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(duplicate == refreshing)
+  let (skipped_fg, _, _) = update(
+    refreshing,
+    ForegroundRefresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_fg == refreshing)
+  // ForceRefresh fences an in-flight list request (e.g. after import).
+  let (forced, _, _) = update(
+    refreshing,
+    ForceRefresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(forced.list_request > refreshing.list_request)
+  assert_true(forced.list_status is Refreshing)
+  // Settling a list sets a cooldown that skips automatic foreground refreshes
+  // while still allowing explicit manual refreshes.
+  let (listed, _, _) = update(
+    forced,
+    Listed(2, forced.list_request, initial.sessions, allow_shell=false),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(listed.list_status is Idle)
+  assert_false(listed.is_refreshing())
+  assert_eq(listed.list_cooldown, Some(forced.list_request))
+  let (throttled, _, _) = update(
+    listed,
+    ForegroundRefresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(throttled == listed)
+  // Stale cooldown completions are ignored; the matching one re-enables
+  // foreground refreshes.
+  let (stale_cooldown, _, _) = update(
+    listed,
+    ListCooldownEnded(1, forced.list_request),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(stale_cooldown == listed)
+  let (cooled, _, _) = update(
+    listed,
+    ListCooldownEnded(2, forced.list_request),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(cooled.list_cooldown is None)
+  let (auto_refreshed, _, _) = update(
+    cooled,
+    ForegroundRefresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(auto_refreshed.list_status is Refreshing)
+  assert_true(auto_refreshed.list_request > listed.list_request)
+  // Manual refresh ignores an active cooldown.
+  let (manual, _, _) = update(
+    listed,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(manual.list_status is Refreshing)
+  assert_true(manual.list_request > listed.list_request)
+  // Failure clears cooldown and marks list_status Failed; retrying enters Retrying.
+  let (failed, _, _) = update(
+    manual,
+    ListFailed(2, manual.list_request, Unreachable),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(failed.list_status is Failed)
+  assert_true(failed.list_cooldown is None)
+  let (retrying, _, _) = update(
+    failed,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(retrying.list_status is Retrying)
+  assert_true(retrying.is_refreshing())
+}

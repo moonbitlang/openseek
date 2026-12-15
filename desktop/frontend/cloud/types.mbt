@@ -301,6 +301,7 @@ pub struct MetadataSave {
 #derive(Eq)
 pub enum SessionListStatus {
   Idle
+  Refreshing
   Retrying
   Failed
 }
@@ -320,6 +321,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  list_cooldown : Int32?
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]
@@ -344,6 +346,7 @@ pub fn State::empty() -> State {
     conversations: Map([]),
     sequence: 0,
     list_request: 0,
+    list_cooldown: None,
     allow_shell: false,
     list_status: Idle,
     deletions: {},
@@ -362,6 +365,9 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
+  ForceRefresh
+  ForegroundRefresh
+  ListCooldownEnded(Int32, Int32)
   Create
   Open(String)
   Delete(String)

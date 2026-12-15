@@ -27,6 +27,29 @@ pub fn State::mark_read(self : State, id : String) -> State {
 }
 
 ///|
+const ListCooldownMs : Int32 = 5000
+
+///|
+fn State::is_refreshing(self : State) -> Bool {
+  self.list_status is (Refreshing | Retrying)
+}
+
+///|
+fn list_cooldown(
+  epoch : Int32,
+  request : Int32,
+  emit : @cmd.Emit[Msg],
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    @base_browser.schedule_timeout(
+      () => scheduler.add(emit(ListCooldownEnded(epoch, request))),
+      ListCooldownMs,
+    )
+    |> ignore
+  })
+}
+
+///|
 fn State::list(
   self : State,
   token : String?,
@@ -39,10 +62,9 @@ fn State::list(
       ..self,
       sequence: request,
       list_request: request,
-      list_status: if self.list_status is Idle {
-        Idle
-      } else {
-        Retrying
+      list_status: match self.list_status {
+        Idle | Refreshing => Refreshing
+        Failed | Retrying => Retrying
       },
     },
     run(emit, () => {
@@ -484,11 +506,26 @@ pub fn update(
       )
     }
     Refresh => {
-      guard !(state.list_status is Retrying) else {
+      guard !state.is_refreshing() else { return (state, @cmd.none, None) }
+      let (next, command) = state.list(token, emit)
+      (next, command, None)
+    }
+    ForceRefresh => {
+      let (next, command) = state.list(token, emit)
+      (next, command, None)
+    }
+    ForegroundRefresh => {
+      guard !state.is_refreshing() && state.list_cooldown is None else {
         return (state, @cmd.none, None)
       }
       let (next, command) = state.list(token, emit)
       (next, command, None)
+    }
+    ListCooldownEnded(epoch, request) => {
+      guard epoch == state.epoch && state.list_cooldown == Some(request) else {
+        return (state, @cmd.none, None)
+      }
+      ({ ..state, list_cooldown: None, }, @cmd.none, None)
     }
     Listed(epoch, request, sessions, allow_shell~) => {
       guard epoch == state.epoch &&
@@ -509,7 +546,10 @@ pub fn update(
           metadata_saves.remove(id)
         }
       }
-      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
+      let history : Array[@cmd.Cmd] = [
+        next.cache_titles(token, sessions),
+        list_cooldown(epoch, request, emit),
+      ]
       for session in sessions {
         if session.archived && !state.is_archived(session.id) {
           let (archived, command) = next.fence_archived_history(
@@ -531,6 +571,7 @@ pub fn update(
           cached_sessions: [],
           cached_catalog_pending: false,
           list_status: Idle,
+          list_cooldown: Some(request),
         },
         @cmd.batch(history),
         None,
@@ -541,10 +582,18 @@ pub fn update(
         return (state, @cmd.none, None)
       }
       if error is Unauthorized {
-        let (next, command) = state.failed(error)
+        let (next, command) = {
+          ..state,
+          list_status: Idle,
+          list_cooldown: None,
+        }.failed(error)
         (next, command, None)
       } else {
-        ({ ..state, list_status: Failed, }, @cmd.none, None)
+        (
+          { ..state, list_status: Failed, list_cooldown: None, },
+          @cmd.none,
+          None,
+        )
       }
     }
     CachedCatalog(epoch, entries) => {

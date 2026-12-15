@@ -2720,12 +2720,19 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      (@cmd.batch([cmd, reload]), model.mark_visible_conversation_read())
+      let model = model.mark_visible_conversation_read()
+      let (refresh, model) = if regained_focus {
+        refresh_cloud_on_foreground(dispatch, model)
+      } else {
+        (@cmd.none, model)
+      }
+      (@cmd.batch([cmd, reload, refresh]), model)
     }
     PageVisibilityChanged(hidden~) =>
       if hidden {
         (@cmd.none, { ..model, page_hidden: true, })
       } else {
+        let returned = model.page_hidden
         let devices = model.devices.map(device => {
           guard device.state is Some(dev) && dev.reconnect_paused else {
             return device
@@ -2742,13 +2749,19 @@ fn update_msg(
           }
           { ..device, state: Some(next_dev), }
         })
-        let reload = if model.page_hidden &&
+        let reload = if returned &&
           model.github_import is Some({ busy: None, .. }) {
           dispatch(GithubImport(Refresh))
         } else {
           @cmd.none
         }
-        (reload, { ..model, page_hidden: false, devices, })
+        let model = { ..model, page_hidden: false, devices, }
+        let (refresh, model) = if returned {
+          refresh_cloud_on_foreground(dispatch, model)
+        } else {
+          (@cmd.none, model)
+        }
+        (@cmd.batch([reload, refresh]), model)
       }
     ViewportResized(width~) => {
       // A minimized native window can report an empty client area.
@@ -4607,7 +4620,11 @@ fn update_msg(
           guard model.cloud_account() == Some(account) else {
             return (cmd, model)
           }
-          let (refresh, model) = update_cloud(dispatch, @cloud.Refresh, model)
+          let (refresh, model) = update_cloud(
+            dispatch,
+            @cloud.ForceRefresh,
+            model,
+          )
           let (open, model) = update_msg(
             dispatch,
             OpenCloudConversation(account~, session~),

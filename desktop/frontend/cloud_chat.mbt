@@ -535,6 +535,15 @@ fn Model::cloud_composer_starting(
 }
 
 ///|
+fn refresh_cloud_on_foreground(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
+  update_cloud(dispatch, @cloud.ForegroundRefresh, model)
+}
+
+///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)

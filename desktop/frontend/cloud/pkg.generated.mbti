@@ -286,6 +286,9 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
+  ForceRefresh
+  ForegroundRefresh
+  ListCooldownEnded(Int32, Int32)
   Create
   Open(String)
   Delete(String)
@@ -400,6 +403,7 @@ pub(all) enum SessionEdit {
 #derive(Eq)
 pub enum SessionListStatus {
   Idle
+  Refreshing
   Retrying
   Failed
 }
@@ -418,6 +422,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  list_cooldown : Int32?
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]
