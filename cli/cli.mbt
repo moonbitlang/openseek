@@ -23,6 +23,19 @@ pub fn parse_positive_int(input : String, label : String) -> Int32 raise {
 }
 
 ///|
+/// Parse `input` as a non-negative integer (`>= 0`); `label` names the
+/// offending option in the failure message.
+pub fn parse_non_negative_int(input : String, label : String) -> Int32 raise {
+  let parsed = @string.parse_int(input) catch {
+    _ => fail("\{label} must be a non-negative integer, got: \{input}")
+  }
+  guard parsed >= 0 else {
+    fail("\{label} must be a non-negative integer, got: \{input}")
+  }
+  parsed
+}
+
+///|
 /// Collapse untrusted text to one terminal-safe line: leading and trailing
 /// whitespace goes, interior whitespace runs become a single space, C0/C1
 /// controls and DEL are dropped — ESC, CSI, OSC and friends render as terminal

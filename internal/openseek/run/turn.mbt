@@ -15,6 +15,7 @@ async fn run_task_turn(
   model~ : @deepseek.Model,
   task~ : String,
   max_steps? : Int32,
+  max_context_continuations? : Int32,
   thinking~ : @deepseek.ThinkingMode,
   reasoning_effort? : String,
   api_url? : String,
@@ -134,6 +135,7 @@ async fn run_task_turn(
         latest_session
       },
       max_steps?,
+      max_context_continuations?,
       thinking~,
       reasoning_effort?,
       api_url?,
