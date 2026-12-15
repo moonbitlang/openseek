@@ -35,14 +35,14 @@ pub(open) trait Transport {
   async fn send(Self, Json) -> Unit
   /// Receive the next whole JSON-RPC message, or `None` once the stream ends.
   async fn recv(Self) -> Json?
-  /// Optional synchronous hook run when the client closes. Defaults to a
-  /// no-op; transports driven by `Client::run` rely on task cancellation to
-  /// unblock `recv`/`send` and do not need to implement this.
-  fn close(Self) -> Unit = _
+  /// Optional background loop for transports that supervise their own tasks
+  /// (e.g. HTTP POST exchanges). Defaults to a no-op; driven and cancelled
+  /// together with the reader and writer inside `Client::run`.
+  async fn run_forever(Self) -> Unit = _
 }
 
 ///|
-impl Transport with fn close(_self) {
+impl Transport with fn run_forever(_self) {
   ()
 }
 
@@ -80,6 +80,7 @@ priv enum Outgoing {
 priv struct IoTasks {
   reader : @async.Task[Unit]
   writer : @async.Task[Unit]
+  transport : @async.Task[Unit]
 }
 
 ///|
@@ -264,12 +265,17 @@ pub async fn Client::run(self : Client) -> Unit {
     self.close()
   }
   @async.with_task_group(io => {
+    let transport = io.spawn(no_wait=true, allow_failure=true, () => {
+      errdefer self.close()
+      self.transport.run_forever()
+    })
     let reader = io.spawn(allow_failure=true, () => self.run_message_pump())
     let writer = io.spawn(allow_failure=true, () => self.run_writer())
-    self.io = Some({ reader, writer, })
+    self.io = Some({ reader, writer, transport, })
     if self.closed {
       reader.cancel()
       writer.cancel()
+      transport.cancel()
     }
   })
 }
@@ -404,8 +410,8 @@ pub fn Client::close(self : Client) -> Unit {
   if self.io is Some(io) {
     io.reader.cancel()
     io.writer.cancel()
+    io.transport.cancel()
   }
-  self.transport.close()
   self.outbox.close()
   self.cancellations.clear()
   for _, inbox in self.pending {

@@ -49,16 +49,16 @@ pub async fn connect(
   client_version~ : String,
   handshake_timeout_ms~ : Int32 = DefaultHandshakeTimeoutMs,
 ) -> HttpConnection {
-  // Each POST exchange runs as its own cancellable task on the connection's
-  // group, so the jsonrpc writer is never blocked by a long or stalled response
-  // stream — and closing the transport cancels an in-flight exchange.
-  let transport = HttpTransport::HttpTransport(
-    url,
-    spawn=exchange => group.spawn(exchange, no_wait=true, allow_failure=true),
-    extra_headers=headers,
-  )
+  let transport = HttpTransport::HttpTransport(url, extra_headers=headers)
   let client = @jsonrpc.Client(transport)
-  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
+  // `client.run()` drives `transport.run_forever()` alongside its reader and
+  // writer tasks and cancels all three together on `close()`. Once `run()`
+  // exits normally (eager `close()` or server-side close), release any legacy
+  // session via DELETE; skip when the outer `group` itself is cancelled.
+  group.spawn_bg(no_wait=true, allow_failure=true, () => {
+    client.run()
+    transport.close_session()
+  })
   let mcp_client = @mcp.McpClient(client, list_before_call=true)
   errdefer mcp_client.close()
   let init = @async.with_timeout(handshake_timeout_ms, () => {
