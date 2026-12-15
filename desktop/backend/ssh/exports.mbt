@@ -434,15 +434,13 @@ pub async fn Connection::run(
         },
       )
       let stopped : @async.Queue[Unit] = Queue(kind=Blocking(1))
-      let rpc = @jsonrpc.Client(TcpTransport::{
-        socket: ws,
-        teardown: () => {
-          bootstrap.cancel()
-          tunnel.cancel()
-          ignore(stopped.try_put(())) catch {
-            _ => ()
-          }
-        },
+      let rpc = @jsonrpc.Client(TcpTransport::{ socket: ws, })
+      rpc.set_close_handler(() => {
+        bootstrap.cancel()
+        tunnel.cancel()
+        ignore(stopped.try_put(())) catch {
+          _ => ()
+        }
       })
       defer rpc.close()
       let readiness : @async.Queue[Json] = Queue(kind=Blocking(1))
@@ -457,8 +455,10 @@ pub async fn Connection::run(
           }
         }
       })
-      group.spawn_bg(() => rpc.run_message_pump())
-      group.spawn_bg(() => rpc.run_writer())
+      group.spawn_bg(() => {
+        defer ws.close()
+        rpc.run()
+      })
       let reply = @async.with_timeout(10_000, () => {
         rpc.request(method_="initialize", params={
           "protocol": 1,

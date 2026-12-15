@@ -277,8 +277,8 @@ pub async fn Client::run(self : Client) -> Unit {
 ///|
 /// The writer task: the sole caller of `transport.send`, draining the outbox
 /// until the client closes. A failed send closes the client (so a request never
-/// waits on a reply to a message that could not be sent). Prefer `Client::run`.
-pub async fn Client::run_writer(self : Client) -> Unit {
+/// waits on a reply to a message that could not be sent).
+async fn Client::run_writer(self : Client) -> Unit {
   defer self.close()
   while !self.closed {
     // Snapshot before suspending: another request can cancel during send.
@@ -322,8 +322,8 @@ pub async fn Client::run_writer(self : Client) -> Unit {
 /// The reader task: owns `transport.recv` and routes each inbound message until
 /// the stream ends or the client closes. Closes the client on every exit — end
 /// of stream, a transport error, or cancellation — so `is_closed` is always
-/// truthful and no request is left hanging. Prefer `Client::run`.
-pub async fn Client::run_message_pump(self : Client) -> Unit {
+/// truthful and no request is left hanging.
+async fn Client::run_message_pump(self : Client) -> Unit {
   defer self.close()
   while !self.closed {
     if self.route_next() {
