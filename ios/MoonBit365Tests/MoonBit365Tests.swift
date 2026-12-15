@@ -561,6 +561,41 @@ private let pageFixtureHTML = """
         controller.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }.first
     }
 
+    func testPackagedShellRetriesHelloAndRevealsWebOnlyAfterNegotiationFails() async throws {
+        for failures in [1, 2] {
+            let controller = testConsole()
+            let web = try SettingsCloudFixture.install(in: controller)
+            web.configuration.userContentController.addUserScript(WKUserScript(source: """
+                (() => {
+                    const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                    const post = handler.postMessage;
+                    window.hellos = [];
+                    handler.postMessage = function(message) {
+                        if (message?.type === 'hello' && hellos.push(message.documentId) <= \(failures)) {
+                            throw Error('lost hello');
+                        }
+                        return post.call(this, message);
+                    };
+                })()
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = controller
+            window.isHidden = false
+            defer { window.isHidden = true }
+            let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+            try await waitForFrontend(web, at: Console.home)
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                cover.isHidden
+            }, object: nil)], timeout: 16)
+            let ids = try await web.evaluateJavaScript("hellos") as? [String]
+            XCTAssertEqual(ids?.count, 2)
+            XCTAssertEqual(ids?.first, ids?.last)
+            let active = try await web.evaluateJavaScript("!!window.consoleMobileShellV2") as? Bool
+            XCTAssertEqual(active, failures == 1)
+        }
+    }
+
     func testPackagedComposerAndNativeImport() async throws {
         try await checkPackagedEditing(partial: false)
     }
@@ -1205,11 +1240,25 @@ private let pageFixtureHTML = """
     }
 
     func testRetryLoadsSlowConversationSelectedInPage() async throws {
-        try await assertNativeRetryLoadsConversation { controller, web, destination in
+        // A pending JavaScript dialog stalls the renderer without blocking UIKit.
+        final class PausedScript: NSObject, WKUIDelegate {
+            var resume: (() -> Void)?
+            func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                         initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+                resume = completionHandler
+            }
+        }
+        let script = PausedScript()
+        try await assertNativeRetryLoadsConversation(afterRetry: {
+            XCTAssertNotNil(script.resume)
+            script.resume?()
+        }) { controller, web, destination in
+            web.uiDelegate = script
             _ = try await web.callAsyncJavaScript("""
                 history.pushState(null, '', url);
                 reportPage('loading', {inline: true});
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                setTimeout(() => alert('pause'), 0);
                 """, arguments: ["url": destination.absoluteString], in: nil, contentWorld: .page)
             let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
             XCTAssertTrue(cover.isHidden)
@@ -1301,6 +1350,7 @@ private let pageFixtureHTML = """
     }
 
     private func assertNativeRetryLoadsConversation(
+        afterRetry: () -> Void = {},
         _ begin: (ConsoleController, WKWebView, URL) async throws -> Void
     ) async throws {
         pageDefaults.set(Console.home, forKey: "console.lastPage")
@@ -1336,6 +1386,7 @@ private let pageFixtureHTML = """
         let buttons = recovery.arrangedSubviews.compactMap { $0 as? UIButton }
         let retry = try XCTUnwrap(buttons.first { $0.title(for: .normal) == String(localized: "Retry") })
         retry.sendActions(for: .touchUpInside)
+        afterRetry()
         try await waitForFrontend(web, at: destination)
     }
 

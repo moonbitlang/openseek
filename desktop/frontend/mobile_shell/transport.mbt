@@ -69,6 +69,13 @@ extern "js" fn install(
   #|    delete window.consoleMobileShellV2;
   #|    delete document.documentElement.dataset.seekmoonMobileShell;
   #|    delete document.documentElement.dataset.seekmoonMobilePlatform;
+  #|    // Boot mounts the Web UI synchronously after negotiation. Only a failed
+  #|    // hello may release the host's cover without a negotiated page state.
+  #|    requestAnimationFrame(() => requestAnimationFrame(() => {
+  #|      if (!window.consoleMobileShellV2 && document.getElementById('app')?.childElementCount) {
+  #|        window.seekMoonMobileShellHost.webFallbackReady = true;
+  #|      }
+  #|    }));
   #|  };
   #|}
 
@@ -130,7 +137,7 @@ pub fn start() -> Unit {
     raw => current.dispatch(raw),
     retire,
   )
-  if !host.send(hello(current.id, host.href(), capabilities)) {
+  if !current.deliver(hello(current.id, host.href(), capabilities)) {
     uninstall()
     session.val = None
     return
