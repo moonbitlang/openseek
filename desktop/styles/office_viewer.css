@@ -882,6 +882,10 @@
 }
 
 .word-page svg text[font-family="Noto Sans SC"] {
+  font-family: "Noto Sans SC Variable", sans-serif;
+}
+
+.word-page.pptx-slide svg text[font-family="Noto Sans SC"] {
   font-family: "Noto Sans SC", "Noto Sans SC Variable", sans-serif;
 }
 

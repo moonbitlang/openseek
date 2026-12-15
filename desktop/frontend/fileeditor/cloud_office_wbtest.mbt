@@ -45,57 +45,83 @@ test "Cloud Office selections keep their URI identity and project workspace-rela
 }
 
 ///|
-test "Cloud OfficeWidthFitted uses cloud_surface_epoch across request_epoch refreshes" {
-  let (base, _, old_path) = office_selection_fixture()
-  let ctx = cloud_ctx("account", "session", 1)
-  let path = ctx.resource(Relative("docs/report.docx")).unwrap()
-  let ctx = { ..ctx, active_file: Some(path), open_files: [path], }
+test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owner switches" {
+  let (base, host_ctx, old_path) = office_selection_fixture()
+  let cloud_a = cloud_ctx("account", "session-a", 1)
+  let path = cloud_a.resource(Relative("docs/report.docx")).unwrap()
+  let cloud_a = { ..cloud_a, active_file: Some(path), open_files: [path], }
   let old = base.docs[old_path]
-  let state = {
-    ..base,
-    owner: Some(ctx.owner),
-    cloud_epoch: Some(1),
-    request_epoch: 5,
-    cloud_surface_epoch: 2,
-    docs: Map([(path, old)]),
-  }
-  // A Cloud file refresh bumps request_epoch while keeping cloud_surface_epoch
-  // intact when the mounted surface did not remount.
-  let refreshed = { ..state, request_epoch: 6, }
+  let (synced_a, _) = sync(test_emit(), State::empty(), cloud_a)
+  let visit1_epoch = synced_a.surface_epoch(cloud_a.owner)
+  let state = { ..synced_a, docs: Map([(path, old)]), }
+  // Real Cloud refresh bumps request_epoch while keeping cloud_surface_epoch
+  // intact so fit-width callbacks on the unchanged mounted surface still apply.
+  let (_, refreshed) = refresh_cloud_files(test_emit(), state, cloud_a)
+  assert_true(refreshed.request_epoch > state.request_epoch)
+  assert_eq(refreshed.surface_epoch(cloud_a.owner), visit1_epoch)
   let (_, accepted) = update(
     test_emit(),
-    OfficeWidthFitted(ctx.owner, 2, path, 134),
+    OfficeWidthFitted(cloud_a.owner, visit1_epoch, path, 134),
     refreshed,
-    ctx,
+    cloud_a,
   )
   assert_true(
     accepted.office_zoom_preferences.get(path) ==
     Some({ fit_width: true, fit_page: false, zoom: 134, }),
   )
-  // Stale cloud_surface_epoch must be ignored.
-  let (_, ignored_stale) = update(
+  // Switching Cloud A -> Host via prepare_owner -> Cloud A must strictly
+  // advance cloud_surface_epoch so Visit 1's stale callback cannot collide.
+  let switched_host = accepted.prepare_owner(host_ctx.owner, [])
+  assert_true(switched_host.cloud_surface_epoch > visit1_epoch)
+  let (returned_a, _) = sync(test_emit(), switched_host, cloud_a)
+  let visit2_epoch = returned_a.surface_epoch(cloud_a.owner)
+  assert_true(visit2_epoch > visit1_epoch)
+  let returned_a = { ..returned_a, docs: Map([(path, old)]), }
+  let (_, ignored_visit1) = update(
     test_emit(),
-    OfficeWidthFitted(ctx.owner, 1, path, 90),
-    accepted,
-    ctx,
+    OfficeWidthFitted(cloud_a.owner, visit1_epoch, path, 72),
+    returned_a,
+    cloud_a,
   )
   assert_true(
-    ignored_stale.office_zoom_preferences.get(path) ==
+    ignored_visit1.office_zoom_preferences.get(path) ==
     Some({ fit_width: true, fit_page: false, zoom: 134, }),
   )
   // Stale cloud_epoch must also be ignored.
   let newer_ctx = {
-    ..ctx,
-    cloud_files: Some({ ..ctx.cloud_files.unwrap(), epoch: 2, }),
+    ..cloud_a,
+    cloud_files: Some({ ..cloud_a.cloud_files.unwrap(), epoch: 2, }),
   }
   let (_, ignored_cloud) = update(
     test_emit(),
-    OfficeWidthFitted(ctx.owner, 2, path, 80),
-    accepted,
+    OfficeWidthFitted(cloud_a.owner, visit2_epoch, path, 80),
+    returned_a,
     newer_ctx,
   )
   assert_true(
     ignored_cloud.office_zoom_preferences.get(path) ==
     Some({ fit_width: true, fit_page: false, zoom: 134, }),
+  )
+  // Host OfficeWidthFitted continues to fence against request_epoch.
+  let host_epoch = base.surface_epoch(host_ctx.owner)
+  let (_, host_accepted) = update(
+    test_emit(),
+    OfficeWidthFitted(host_ctx.owner, host_epoch, old_path, 118),
+    base,
+    host_ctx,
+  )
+  assert_true(
+    host_accepted.office_zoom_preferences.get(old_path) ==
+    Some({ fit_width: true, fit_page: false, zoom: 118, }),
+  )
+  let (_, host_ignored) = update(
+    test_emit(),
+    OfficeWidthFitted(host_ctx.owner, host_epoch - 1, old_path, 60),
+    host_accepted,
+    host_ctx,
+  )
+  assert_true(
+    host_ignored.office_zoom_preferences.get(old_path) ==
+    Some({ fit_width: true, fit_page: false, zoom: 118, }),
   )
 }

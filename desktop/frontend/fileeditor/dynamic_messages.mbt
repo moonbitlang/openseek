@@ -52,7 +52,7 @@ fn is_sentence_terminator(ch : Char) -> Bool {
 
 ///|
 fn with_sentence_end(text : String, mark : String) -> String {
-  let trimmed = text.trim_end()
+  let trimmed = text.trim()
   if trimmed.is_empty() {
     return ""
   }
@@ -65,6 +65,21 @@ fn with_sentence_end(text : String, mark : String) -> String {
     trimmed.to_owned()
   } else {
     "\{trimmed}\{mark}"
+  }
+}
+
+///|
+fn with_failure_detail(
+  prefix : String,
+  colon : String,
+  mark : String,
+  detail : String,
+) -> String {
+  let ended = with_sentence_end(detail, mark)
+  if ended.is_empty() {
+    "\{prefix}\{mark}"
+  } else {
+    "\{prefix}\{colon}\{ended}"
   }
 }
 
@@ -171,25 +186,50 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DLargeBaseline(p0)) =>
       "\{p0} のレビュー基準は大きすぎるためプレビューできません。"
     (English, DBaselineFailed(p0, p1)) =>
-      "Could not load the review baseline for \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail(
+        "Could not load the review baseline for \{p0}",
+        ": ",
+        ".",
+        p1,
+      )
     (Spanish, DBaselineFailed(p0, p1)) =>
-      "No se pudo cargar la base de revisión de \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail(
+        "No se pudo cargar la base de revisión de \{p0}",
+        ": ",
+        ".",
+        p1,
+      )
     (SimplifiedChinese, DBaselineFailed(p0, p1)) =>
-      "无法加载 \{p0} 的审阅基准：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "无法加载 \{p0} 的审阅基准",
+        "：",
+        "。",
+        p1,
+      )
     (TraditionalChinese, DBaselineFailed(p0, p1)) =>
-      "無法載入 \{p0} 的審閱基準：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "無法載入 \{p0} 的審閱基準",
+        "：",
+        "。",
+        p1,
+      )
     (Japanese, DBaselineFailed(p0, p1)) =>
-      "\{p0} のレビュー基準を読み込めません：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "\{p0} のレビュー基準を読み込めません",
+        "：",
+        "。",
+        p1,
+      )
     (English, DReadFailed(p0, p1)) =>
-      "Could not read \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail("Could not read \{p0}", ": ", ".", p1)
     (Spanish, DReadFailed(p0, p1)) =>
-      "No se pudo leer \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail("No se pudo leer \{p0}", ": ", ".", p1)
     (SimplifiedChinese, DReadFailed(p0, p1)) =>
-      "无法读取 \{p0}：\{with_sentence_end(p1, "。")}"
+      with_failure_detail("无法读取 \{p0}", "：", "。", p1)
     (TraditionalChinese, DReadFailed(p0, p1)) =>
-      "無法讀取 \{p0}：\{with_sentence_end(p1, "。")}"
+      with_failure_detail("無法讀取 \{p0}", "：", "。", p1)
     (Japanese, DReadFailed(p0, p1)) =>
-      "\{p0} を読み取れません：\{with_sentence_end(p1, "。")}"
+      with_failure_detail("\{p0} を読み取れません", "：", "。", p1)
     (English, DLoadingHistoryDiff(p0)) => "Loading historical diff for \{p0}…"
     (Spanish, DLoadingHistoryDiff(p0)) =>
       "Cargando diferencias históricas de \{p0}…"
@@ -200,25 +240,54 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DLoadingHistoryDiff(p0)) =>
       "\{p0} の履歴差分を読み込み中…"
     (English, DHistoryDiffFailed(p0, p1)) =>
-      "Could not load historical diff for \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail(
+        "Could not load historical diff for \{p0}",
+        ": ",
+        ".",
+        p1,
+      )
     (Spanish, DHistoryDiffFailed(p0, p1)) =>
-      "No se pudieron cargar las diferencias históricas de \{p0}: \{with_sentence_end(p1, ".")}"
+      with_failure_detail(
+        "No se pudieron cargar las diferencias históricas de \{p0}",
+        ": ",
+        ".",
+        p1,
+      )
     (SimplifiedChinese, DHistoryDiffFailed(p0, p1)) =>
-      "无法加载 \{p0} 的历史差异：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "无法加载 \{p0} 的历史差异",
+        "：",
+        "。",
+        p1,
+      )
     (TraditionalChinese, DHistoryDiffFailed(p0, p1)) =>
-      "無法載入 \{p0} 的歷史差異：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "無法載入 \{p0} 的歷史差異",
+        "：",
+        "。",
+        p1,
+      )
     (Japanese, DHistoryDiffFailed(p0, p1)) =>
-      "\{p0} の履歴差分を読み込めません：\{with_sentence_end(p1, "。")}"
+      with_failure_detail(
+        "\{p0} の履歴差分を読み込めません",
+        "：",
+        "。",
+        p1,
+      )
     (English, DHistoryFailed(p0)) =>
-      "Could not load Git history: \{with_sentence_end(p0, ".")}"
+      with_failure_detail("Could not load Git history", ": ", ".", p0)
     (Spanish, DHistoryFailed(p0)) =>
-      "No se pudo cargar el historial de Git: \{with_sentence_end(p0, ".")}"
+      with_failure_detail(
+        "No se pudo cargar el historial de Git", ": ", ".", p0,
+      )
     (SimplifiedChinese, DHistoryFailed(p0)) =>
-      "无法加载 Git 历史：\{with_sentence_end(p0, "。")}"
+      with_failure_detail("无法加载 Git 历史", "：", "。", p0)
     (TraditionalChinese, DHistoryFailed(p0)) =>
-      "無法載入 Git 歷史：\{with_sentence_end(p0, "。")}"
+      with_failure_detail("無法載入 Git 歷史", "：", "。", p0)
     (Japanese, DHistoryFailed(p0)) =>
-      "Git 履歴を読み込めません：\{with_sentence_end(p0, "。")}"
+      with_failure_detail(
+        "Git 履歴を読み込めません", "：", "。", p0,
+      )
     (English, DLoadMoreFailed(p0)) => "Could not load more: \{p0}"
     (Spanish, DLoadMoreFailed(p0)) => "No se pudo cargar más: \{p0}"
     (SimplifiedChinese, DLoadMoreFailed(p0)) => "无法加载更多：\{p0}"
@@ -226,30 +295,32 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DLoadMoreFailed(p0)) =>
       "追加の項目を読み込めません：\{p0}"
     (English, DCommitFailed(p0)) =>
-      "Could not load this commit: \{with_sentence_end(p0, ".")}"
+      with_failure_detail("Could not load this commit", ": ", ".", p0)
     (Spanish, DCommitFailed(p0)) =>
-      "No se pudo cargar este commit: \{with_sentence_end(p0, ".")}"
+      with_failure_detail("No se pudo cargar este commit", ": ", ".", p0)
     (SimplifiedChinese, DCommitFailed(p0)) =>
-      "无法加载此提交：\{with_sentence_end(p0, "。")}"
+      with_failure_detail("无法加载此提交", "：", "。", p0)
     (TraditionalChinese, DCommitFailed(p0)) =>
-      "無法載入此提交：\{with_sentence_end(p0, "。")}"
+      with_failure_detail("無法載入此提交", "：", "。", p0)
     (Japanese, DCommitFailed(p0)) =>
-      "このコミットを読み込めません：\{with_sentence_end(p0, "。")}"
+      with_failure_detail(
+        "このコミットを読み込めません", "：", "。", p0,
+      )
     (English, DOpenHistoryDiff(p0)) => "Open historical diff for \{p0}"
     (Spanish, DOpenHistoryDiff(p0)) => "Abrir diferencias históricas de \{p0}"
     (SimplifiedChinese, DOpenHistoryDiff(p0)) => "打开 \{p0} 的历史差异"
     (TraditionalChinese, DOpenHistoryDiff(p0)) => "開啟 \{p0} 的歷史差異"
     (Japanese, DOpenHistoryDiff(p0)) => "\{p0} の履歴差分を開く"
     (English, DChangesFailed(p0)) =>
-      "Could not load changed files: \{with_sentence_end(p0, ".")} Click Changes to retry."
+      "\{with_failure_detail("Could not load changed files", ": ", ".", p0)} Click Changes to retry."
     (Spanish, DChangesFailed(p0)) =>
-      "No se pudieron cargar los archivos modificados: \{with_sentence_end(p0, ".")} Haz clic en Cambios para reintentar."
+      "\{with_failure_detail("No se pudieron cargar los archivos modificados", ": ", ".", p0)} Haz clic en Cambios para reintentar."
     (SimplifiedChinese, DChangesFailed(p0)) =>
-      "无法加载更改的文件：\{with_sentence_end(p0, "。")}点击“更改”重试。"
+      "\{with_failure_detail("无法加载更改的文件", "：", "。", p0)}点击“更改”重试。"
     (TraditionalChinese, DChangesFailed(p0)) =>
-      "無法載入更改的檔案：\{with_sentence_end(p0, "。")}點選“更改”重試。"
+      "\{with_failure_detail("無法載入更改的檔案", "：", "。", p0)}點選“更改”重試。"
     (Japanese, DChangesFailed(p0)) =>
-      "変更したファイルを読み込めません：\{with_sentence_end(p0, "。")}「変更」をクリックして再試行してください。"
+      "\{with_failure_detail("変更したファイルを読み込めません", "：", "。", p0)}「変更」をクリックして再試行してください。"
     (English, DShowFiles(p0)) => "Show files in \{p0}"
     (Spanish, DShowFiles(p0)) => "Mostrar archivos de \{p0}"
     (SimplifiedChinese, DShowFiles(p0)) => "显示 \{p0} 中的文件"
