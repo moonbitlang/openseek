@@ -114,6 +114,12 @@ private let pageFixtureHTML = """
         let mcp = try state("settingsMCP", ConsoleSettingsMCP.self)
         let link = try XCTUnwrap(mcp.form.rows.first?.controls.first { $0.kind == .link })
         try check("authorize", .control(.settingsMCP, token: mcp.token, id: link.id))
+        let questions = try state("questions", ConsoleQuestions.self)
+        try check("answer", .edit(.questions, token: questions.token, id: "answer", value: "Hello"))
+        let notifications = try state("notifications", ConsoleNotifications.Panel.self)
+        try check("dismissToast", .control(.notifications, token: notifications.token, id: XCTUnwrap(notifications.items.first?.dismiss?.id)))
+        let menu = try state("contextMenu", ConsoleContextMenu.self)
+        try check("openLink", .control(.contextMenu, token: menu.token, id: XCTUnwrap(menu.items.first?.id)))
         try check("export", .control(.chatHeader, token: "menu", id: "export"))
         try check("jumpToLatest", .jumpToLatest(token: "transcript"))
         let glass = try state("hostedSurfaces", ConsoleHostedGlass.Placement.self)
@@ -138,6 +144,31 @@ private let pageFixtureHTML = """
         try check("paste", .composer(.paste(file), token: editor.token))
         try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: editor.token))
         try check("discardFiles", .composer(.discardFiles(batch: "b"), token: editor.token))
+    }
+
+    func testQuestionCoalescesEditsBeforeOneSubmitAndStopsOnRejection() {
+        let queue = ConsoleFormQueue()
+        var sent: [String] = []
+        var complete: ((Bool) -> Void)?
+        queue.submit = { id, value, done in
+            sent.append(value ?? id)
+            complete = done
+        }
+        queue.enqueue("answer", value: "A")
+        queue.enqueue("answer", value: "AB")
+        queue.enqueue("answer", value: "ABC")
+        queue.enqueue("primary")
+        queue.enqueue("primary")
+        XCTAssertEqual(sent, ["A"])
+        complete?(true)
+        XCTAssertEqual(sent, ["A", "ABC"])
+        complete?(true)
+        XCTAssertEqual(sent, ["A", "ABC", "primary"])
+        complete?(true)
+        queue.enqueue("answer", value: "D")
+        queue.enqueue("primary")
+        complete?(false)
+        XCTAssertEqual(sent, ["A", "ABC", "primary", "D"])
     }
 
     func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {

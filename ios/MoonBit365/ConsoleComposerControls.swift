@@ -23,7 +23,13 @@ struct ComposerControls: Decodable {
         let label, url: String
     }
 
+    struct Approval: Decodable {
+        let message, sending: Bool
+        let summary: String
+    }
+
     struct Item: Decodable, Identifiable {
+        let approval: Approval?
         enum Kind: String, Decodable { case notice, completion, picker, button, git, chip }
         let kind: Kind
         let id, title: String
@@ -87,6 +93,8 @@ struct ComposerControlsView: View {
                         ForEach(rows) { item in
                             if item.kind == .completion {
                                 suggestions(item)
+                            } else if let approval = item.approval {
+                                ApprovalCard(item: item, approval: approval, buttons: actions(item))
                             } else {
                                 notice(item)
                             }
@@ -144,16 +152,15 @@ struct ComposerControlsView: View {
         }
 
         private func notice(_ item: Item) -> some View {
-            let approval = item.id.hasPrefix("request:")
-            return VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 if !item.title.isEmpty {
                     Text(item.title).fontWeight(.medium)
                         .foregroundStyle(item.id == "imageError" ? Color.red : .primary)
                 }
                 if let detail = item.detail, !detail.isEmpty {
                     Text(detail)
-                        .font(approval ? .system(.footnote, design: .monospaced) : .footnote)
-                        .foregroundStyle(approval ? Color.primary : .secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
                 if item.actions?.isEmpty == false { actions(item) }
@@ -350,5 +357,67 @@ private struct ComposerThumbnail: View {
             kCGImageSourceShouldCacheImmediately: true
         ]
         return CGImageSourceCreateThumbnailAtIndex(image, 0, options as CFDictionary)
+    }
+}
+
+private struct ApprovalCard<Actions: View>: View {
+    let item: ComposerControls.Item
+    let approval: ComposerControls.Approval
+    let buttons: Actions
+    @State private var reviewing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { reviewing = true } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: approval.message ? "paperplane.fill" : "checkmark.shield.fill")
+                        .font(.title3).foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.title).fontWeight(.semibold).lineLimit(2)
+                        detail.lineLimit(3).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("approval.review")
+            if approval.sending { ProgressView() } else { buttons }
+        }
+        .padding(14)
+        .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 12)
+        .accessibilityHidden(reviewing)
+        .sheet(isPresented: $reviewing) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(item.title).font(.headline)
+                        if approval.message && !approval.summary.isEmpty {
+                            Text(approval.summary).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        detail
+                    }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+                .safeAreaInset(edge: .bottom) {
+                    HStack {
+                        if approval.sending { ProgressView() } else { buttons }
+                    }
+                    .padding().frame(maxWidth: .infinity).background(.bar)
+                }
+                .navigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { reviewing = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let body = item.detail, !body.isEmpty {
+            Text(verbatim: body).font(approval.message ? .body : .footnote.monospaced())
+        }
     }
 }

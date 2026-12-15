@@ -26,7 +26,7 @@ import WebKit
         var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
             "chatHeader", "transcript", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
             "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
-            "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker"]
+            "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker", "questions", "notifications", "contextMenu"]
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
         if web != nil && parent?.composer.web === web { domains.formUnion(["composer", "composerControls"]) }
         return ConsoleMobileShell(offering: domains)
@@ -61,9 +61,10 @@ import WebKit
     private var toolScreen: UIHostingController<ConsoleToolScreen>?
     private var recovery: UIHostingController<ConsoleRecovery>?
     private var tool: (domain: MobileCommand.Control, form: ConsoleToolForm)?
-    private var edits: [(id: String, value: String?)] = []
-    private enum ToolSubmission { case idle, editing, acting }
-    private var submission = ToolSubmission.idle
+    private var toolQueue = ConsoleFormQueue()
+    private var question: QuestionSession?
+    private var notifications: UIHostingController<ConsoleNotifications>?
+    private var contextMenu: UIAlertController?
     private var toolCoversPage: Bool {
         settings?.rootView.showsWebContent == false || skillsBar?.rootView.content != nil || toolScreen != nil
     }
@@ -152,6 +153,9 @@ import WebKit
         let style: UIUserInterfaceStyle = mode == "dark" ? .dark : mode == "light" ? .light : .unspecified
         web?.overrideUserInterfaceStyle = style
         parent?.composer.setAppearance(style)
+        parent?.questionBar.overrideUserInterfaceStyle = style
+        notifications?.overrideUserInterfaceStyle = style
+        contextMenu?.overrideUserInterfaceStyle = style
         menuButton?.overrideUserInterfaceStyle = style
         skillsBar?.overrideUserInterfaceStyle = style
         toolScreen?.overrideUserInterfaceStyle = style
@@ -251,14 +255,22 @@ import WebKit
         setChatHeader(nil)
         skills = nil
         tool = nil
-        edits.removeAll()
-        submission = .idle
+        toolQueue = ConsoleFormQueue()
+        setQuestion(nil)
+        showNotifications(nil)
+        showContextMenu(nil)
         settingsNavigation = nil
         settingsForm = nil
     }
 
     private func receivePresentationState(_ domain: String, _ payload: Any?) {
         switch domain {
+        case "questions" where conversationExposed:
+            setQuestion(Self.decode(ConsoleQuestions.self, payload))
+        case "notifications":
+            showNotifications(Self.decode(ConsoleNotifications.Panel.self, payload))
+        case "contextMenu" where conversationExposed:
+            showContextMenu(Self.decode(ConsoleContextMenu.self, payload))
         case "recovery" where conversationExposed:
             setTool(.recovery, payload)
             showRecovery()
@@ -451,7 +463,7 @@ import WebKit
                       self.conversationExposed,
                       self.menuButton?.isHidden == false, self.parent?.awaitingDocumentCommit == false,
                       let web = self.web, Console.isPage(web.url) else { return }
-                self.perform(item.id, in: .chatHeader, token: menu.token)
+                self.sendControl(.chatHeader, token: menu.token, id: item.id)
             }
         }
         menuButton.menu = UIMenu(children: actions)
@@ -461,44 +473,125 @@ import WebKit
     private func setTool(_ domain: MobileCommand.Control, _ payload: Any?) {
         guard let page = Self.decode(ConsoleToolPage.self, payload), let scope = presentation?.presentationId else {
             tool = nil
-            edits.removeAll()
+            toolQueue = ConsoleFormQueue()
             return
+        }
+        toolQueue.submit = { [weak self] id, value, done in
+            guard let self, let tool = self.tool, self.presentation?.presentationId == scope,
+                  tool.domain == domain else { done(false); return }
+            sendControl(domain, token: tool.form.page.token, id: id, value: value, completion: done)
         }
         let form = ConsoleToolForm(page: page, perform: { [weak self] id in
             guard let self, self.tool?.form.page.token == page.token else { return }
-            enqueueToolAction(id, value: nil)
+            toolQueue.enqueue(id)
         }, edit: { [weak self] id, value in
             guard let self, self.presentation?.presentationId == scope, self.tool?.domain == domain else { return }
-            enqueueToolAction(id, value: value)
+            toolQueue.enqueue(id, value: value)
         })
         tool = (domain, form)
     }
 
-    // A field edit can replace the form token. Keep the latest keystrokes and
-    // submit them before a subsequent Save, within this presentation only.
-    private func enqueueToolAction(_ id: String, value: String?) {
-        // Only field edits can precede a click. Never replay a second tap
-        // against fresh actions published by the first tap.
-        if value == nil, submission == .acting || edits.contains(where: { $0.value == nil }) { return }
-        if value != nil, edits.last?.id == id, edits.last?.value != nil { edits.removeLast() }
-        edits.append((id, value))
-        sendNextEdit()
+    private func sendControl(_ domain: MobileCommand.Control, token: String, id: String, value: String? = nil,
+                             completion: ((Bool) -> Void)? = nil) {
+        guard let web, documentActive, Console.isPage(web.url), parent?.awaitingDocumentCommit == false else {
+            completion?(false)
+            return
+        }
+        let command: MobileCommand = value.map { .edit(domain, token: token, id: id, value: $0) }
+            ?? .control(domain, token: token, id: id)
+        shell.send(command, web: web, completion: completion)
     }
 
-    private func sendNextEdit() {
-        guard submission == .idle, !edits.isEmpty, let tool, let web, documentActive, Console.isPage(web.url),
-              parent?.awaitingDocumentCommit == false, let scope = presentation?.presentationId else { return }
-        let (id, value) = edits.removeFirst()
-        let token = tool.form.page.token
-        let command: MobileCommand = value.map { .edit(tool.domain, token: token, id: id, value: $0) }
-            ?? .control(tool.domain, token: token, id: id)
-        submission = value == nil ? .acting : .editing
-        shell.send(command, web: web) { [weak self] success in
-            guard let self, self.presentation?.presentationId == scope else { return }
-            self.submission = .idle
-            if !success { self.edits.removeAll() }
-            self.sendNextEdit()
+    private func setQuestion(_ panel: ConsoleQuestions?) {
+        guard let panel, let step = panel.items.first else {
+            question = nil
+            parent?.questionBar.rootView = ConsoleQuestionBar()
+            return
         }
+        if let question, question.request == panel.request {
+            question.update(panel, step: step)
+            return
+        }
+        let session = QuestionSession(panel, step: step)
+        session.queue.submit = { [weak self, weak session] id, value, done in
+            guard let self, let session, question === session else { done(false); return }
+            sendControl(.questions, token: session.token, id: id, value: value, completion: done)
+        }
+        question = session
+        parent?.questionBar.rootView = ConsoleQuestionBar(session: session)
+    }
+
+    private func showNotifications(_ panel: ConsoleNotifications.Panel?) {
+        guard let parent, let panel, !panel.items.isEmpty else {
+            notifications?.willMove(toParent: nil)
+            notifications?.view.removeFromSuperview()
+            notifications?.removeFromParent()
+            notifications = nil
+            return
+        }
+        let content = ConsoleNotifications(panel: panel) { [weak self] id in
+            self?.sendControl(.notifications, token: panel.token, id: id)
+        }
+        if let notifications, notifications.rootView.panel.corner == panel.corner {
+            notifications.rootView = content
+            return
+        }
+        if notifications != nil { showNotifications(nil) }
+        let host = UIHostingController(rootView: content)
+        host.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        host.safeAreaRegions = []
+        host.sizingOptions = .intrinsicContentSize
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        parent.addChild(host)
+        parent.view.addSubview(host.view)
+        let area = parent.view.safeAreaLayoutGuide
+        let width = host.view.widthAnchor.constraint(equalTo: area.widthAnchor, constant: -24)
+        width.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            width, host.view.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
+            panel.corner.hasSuffix("left")
+                ? host.view.leftAnchor.constraint(equalTo: area.leftAnchor, constant: 12)
+                : host.view.rightAnchor.constraint(equalTo: area.rightAnchor, constant: -12),
+            panel.corner.hasPrefix("top")
+                ? host.view.topAnchor.constraint(equalTo: area.topAnchor, constant: 60)
+                : host.view.bottomAnchor.constraint(equalTo: parent.questionBar.view.topAnchor, constant: -8)
+        ])
+        host.didMove(toParent: parent)
+        notifications = host
+    }
+
+    private func showContextMenu(_ panel: ConsoleContextMenu?) {
+        contextMenu?.dismiss(animated: false)
+        contextMenu = nil
+        guard let panel, let parent else { return }
+        let perform: (String) -> Void = { [weak self] id in
+            self?.sendControl(.contextMenu, token: panel.token, id: id)
+        }
+        guard parent.presentedViewController == nil, drawer == nil, welcome == nil else {
+            perform("cancel")
+            return
+        }
+        let menu = UIAlertController(title: panel.title, message: nil, preferredStyle: .actionSheet)
+        menu.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        for item in panel.items {
+            let action = UIAlertAction(title: item.label, style: .default) { _ in perform(item.id) }
+            action.isEnabled = item.enabled
+            menu.addAction(action)
+        }
+        menu.addAction(UIAlertAction(title: panel.copy.label, style: .default) { [weak self] _ in
+            self?.sendControl(.contextMenu, token: panel.token, id: panel.copy.id) { accepted in
+                if accepted { UIPasteboard.general.string = panel.title }
+            }
+        })
+        menu.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in perform("cancel") })
+        if let popover = menu.popoverPresentationController {
+            popover.sourceView = parent.view
+            popover.sourceRect = CGRect(origin: parent.view.center, size: .zero)
+            popover.permittedArrowDirections = []
+        }
+        contextMenu = menu
+        parent.present(menu, animated: true)
     }
 
     private func hideRecovery() {
@@ -570,7 +663,7 @@ import WebKit
         let content = tool?.domain == .skillsContent ? tool?.form : nil
         let bar = ConsoleSkillsBar(page: page, content: content) { [weak self] id in
             guard let self, skillsBar?.rootView.page.token == page.token else { return }
-            perform(id, in: .skills, token: page.token)
+            sendControl(.skills, token: page.token, id: id)
         }
         if let skillsBar {
             skillsBar.rootView = bar
@@ -606,12 +699,12 @@ import WebKit
                                           nativeForm: settingsForm, navigate: { [weak self] id in
             guard let self, self.settings?.rootView.navigation.token == navigation.token,
                   self.settingsNavigation?.token == navigation.token else { return }
-            perform(id, in: .settingsNavigation, token: navigation.token)
+            sendControl(.settingsNavigation, token: navigation.token, id: id)
         }) { [weak self] id in
             guard let self, let target, let visible = self.settings?.rootView.nativeForm?.target,
                   visible == target else { return }
             if let tool, tool.domain == target.domain { tool.form.perform(id) }
-            else { perform(id, in: target.domain, token: target.token) }
+            else { sendControl(target.domain, token: target.token, id: id) }
         }
         if let settings {
             settings.rootView = screen
@@ -630,11 +723,6 @@ import WebKit
         settings?.view.accessibilityViewIsModal = !screen.showsWebContent
         parent.conversationView.accessibilityElementsHidden = !screen.showsWebContent || drawer != nil || welcome != nil
         settings?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
-    }
-
-    private func perform(_ action: String, in control: MobileCommand.Control, token: String) {
-        guard let web, documentActive, parent?.awaitingDocumentCommit == false, Console.isPage(web.url) else { return }
-        shell.send(.control(control, token: token, id: action), web: web)
     }
 
     func documentDidCommit() {
