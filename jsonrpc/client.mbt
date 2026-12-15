@@ -77,6 +77,12 @@ priv enum Outgoing {
 }
 
 ///|
+priv struct IoTasks {
+  reader : @async.Task[Unit]
+  writer : @async.Task[Unit]
+}
+
+///|
 /// A JSON-RPC client. Build it with `Client::Client`, run `client.run()` in a
 /// background task, then issue `request`/`notify`. Requests may be concurrent;
 /// replies are matched by id.
@@ -100,9 +106,9 @@ struct Client {
   // Set once the client is closing (EOF, a failed send, or a cancelled task);
   // later requests fail fast with `Closed`, and both tasks return.
   mut closed : Bool
-  // Cancels the reader and writer tasks owned by `run()`. Installed while
-  // `run()` is active so `close()` immediately unblocks any parked `recv`/`send`.
-  mut cancel_io : (() -> Unit)?
+  // Reader and writer tasks owned by `run()`. Installed while `run()` is
+  // active so `close()` immediately unblocks any parked `recv`/`send`.
+  mut io : IoTasks?
   // Called for each peer-initiated notification, on the reader task. The default
   // drops them; a caller that cares installs its own via
   // `set_notification_handler`. It must not block (it runs on the reader, so
@@ -135,7 +141,7 @@ pub fn[T : Transport] Client::Client(transport : T) -> Client {
     cancellations: Map([]),
     next_id: 1,
     closed: false,
-    cancel_io: None,
+    io: None,
     on_notification: (_, _) => (),
     on_request: _ => false,
     accepts_requests: false,
@@ -254,16 +260,13 @@ pub async fn Client::run(self : Client) -> Unit {
     return
   }
   defer {
-    self.cancel_io = None
+    self.io = None
     self.close()
   }
   @async.with_task_group(io => {
     let reader = io.spawn(allow_failure=true, () => self.run_message_pump())
     let writer = io.spawn(allow_failure=true, () => self.run_writer())
-    self.cancel_io = Some(() => {
-      reader.cancel()
-      writer.cancel()
-    })
+    self.io = Some({ reader, writer, })
     if self.closed {
       reader.cancel()
       writer.cancel()
@@ -398,8 +401,9 @@ pub fn Client::close(self : Client) -> Unit {
     return
   }
   self.closed = true
-  if self.cancel_io is Some(cancel) {
-    cancel()
+  if self.io is Some(io) {
+    io.reader.cancel()
+    io.writer.cancel()
   }
   self.transport.close()
   self.outbox.close()
