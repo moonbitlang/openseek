@@ -8,10 +8,6 @@ import {
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
 
-pub fn decode_envelope(@json.Json, label~ : String) -> Envelope raise TransportError
-
-pub fn decode_handoff(String?, invalid~ : String) -> Handoff? raise TransportError
-
 pub async fn post(String, String, @json.Json, label~ : String, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise TransportError
 
 // Errors
@@ -24,14 +20,15 @@ pub struct Envelope {
   content : String
   is_error : Bool
   data : @json.Json?
-  raw : @json.Json
 }
+pub impl @json.FromJson for Envelope
 
 pub struct Handoff {
   url : String
   token : String
-  raw : @json.Json
+  approval_tools : Array[String]
 }
+pub fn Handoff::try_from_json(@json.Json) -> Self? raise @json.JsonDecodeError
 
 // Type aliases
 

@@ -22,34 +22,25 @@ priv struct Reply {
 }
 
 ///|
-/// The run-scoped capability decoded from `OPENSEEK_MCP`.
-priv struct Capability {
-  url : String
-  token : String
-}
-
-///|
-const NO_HOST = "No MCP host: this run has no MCP servers configured."
-
-///|
 /// Reads the run-scoped `OPENSEEK_MCP` capability and sends one request.
 /// Never retries. A missing or invalid capability fails before sending;
 /// cancellation propagates to the caller.
 async fn send(request : Request) -> Reply raise TransportError {
-  let capability = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
-  post(capability.url, capability.token, encode(request))
+  let handoff = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
+  post(handoff.url, handoff.token, encode(request))
 }
 
 ///|
-fn decode_handoff(raw : String?) -> Capability raise TransportError {
-  let handoff = @transport.decode_handoff(
-    raw,
-    invalid="Invalid MCP host handoff",
-  ) catch {
-    @transport.TransportError(message) => raise TransportError(message)
+fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
+  let handoff = raw.bind(text => {
+    @transport.Handoff::try_from_json(@json.parse(text))
+  }) catch {
+    _ => raise TransportError("Invalid MCP host handoff")
   }
-  guard handoff is Some(handoff) else { raise TransportError(NO_HOST) }
-  { url: handoff.url, token: handoff.token, }
+  guard handoff is Some(handoff) else {
+    raise TransportError("No MCP host: this run has no MCP servers configured.")
+  }
+  handoff
 }
 
 ///|
@@ -99,21 +90,19 @@ async fn post(
 
 ///|
 fn decode_reply(result : Json) -> Reply raise TransportError {
-  let envelope = @transport.decode_envelope(result, label="MCP host") catch {
-    @transport.TransportError(message) => raise TransportError(message)
+  let envelope : @transport.Envelope = @json.from_json(result) catch {
+    @json.JsonDecodeError((path, _)) if path.to_string() == "/is_error" =>
+      raise TransportError("Invalid MCP host error flag")
+    _ =>
+      raise TransportError(
+        "Invalid MCP host response; execution outcome may be unknown",
+      )
   }
-  let images = match envelope.raw {
-    { "images": Array(paths), .. } => {
-      let images = []
-      for path in paths {
-        guard path is String(path) else {
-          raise TransportError("Invalid MCP host image list")
-        }
-        images.push(path)
+  let images : Array[String] = match result {
+    { "images": paths, .. } =>
+      @json.from_json(paths) catch {
+        _ => raise TransportError("Invalid MCP host image list")
       }
-      images
-    }
-    { "images": _, .. } => raise TransportError("Invalid MCP host image list")
     _ => []
   }
   {

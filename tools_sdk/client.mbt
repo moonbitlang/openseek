@@ -6,39 +6,27 @@
 /// OPENSEEK_PTC capability. Never retries. Missing/invalid capabilities fail
 /// before sending a request; cancellation propagates to the caller.
 pub async fn call(name : String, arguments : Json) -> CallResult {
-  let (url, token, approval_tools) = decode_handoff(
-    @env.get_env_var("OPENSEEK_PTC"),
-  )
+  let handoff = decode_handoff(@env.get_env_var("OPENSEEK_PTC"))
   request(
-    url,
-    token,
+    handoff.url,
+    handoff.token,
     name,
     arguments,
-    wait_for_approval=approval_tools.contains(name),
+    wait_for_approval=handoff.approval_tools.contains(name),
   )
 }
 
 ///|
-fn decode_handoff(
-  raw : String?,
-) -> (String, String, Array[String]) raise TransportError {
-  let handoff = @transport.decode_handoff(
-    raw,
-    invalid="Invalid PTC host handoff",
-  ) catch {
-    @transport.TransportError(message) => raise TransportError(message)
+fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
+  let handoff = raw.bind(text => {
+    @transport.Handoff::try_from_json(@json.parse(text))
+  }) catch {
+    _ => raise TransportError("Invalid PTC host handoff")
   }
   guard handoff is Some(handoff) else {
     raise TransportError("No PTC host. Run with mbtx(ptc=true).")
   }
-  let approval_tools : Array[String] = match handoff.raw {
-    { "approval_tools": Array(names), .. } =>
-      [
-        for name in names if name is String(name) => name
-      ]
-    _ => []
-  }
-  (handoff.url, handoff.token, approval_tools)
+  handoff
 }
 
 ///|
@@ -66,8 +54,13 @@ async fn request(
 
 ///|
 fn decode_result(result : Json) -> CallResult raise TransportError {
-  let envelope = @transport.decode_envelope(result, label="PTC") catch {
-    @transport.TransportError(message) => raise TransportError(message)
+  let envelope : @transport.Envelope = @json.from_json(result) catch {
+    @json.JsonDecodeError((path, _)) if path.to_string() == "/is_error" =>
+      raise TransportError("Invalid PTC error flag")
+    _ =>
+      raise TransportError(
+        "Invalid PTC response; execution outcome may be unknown",
+      )
   }
   {
     content: envelope.content,

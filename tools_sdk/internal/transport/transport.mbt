@@ -7,7 +7,7 @@ pub const DefaultTimeoutMs : Int32 = 125000
 pub struct Handoff {
   url : String
   token : String
-  raw : Json
+  approval_tools : Array[String]
 }
 
 ///|
@@ -16,7 +16,6 @@ pub struct Envelope {
   content : String
   is_error : Bool
   data : Json?
-  raw : Json
 }
 
 ///|
@@ -26,22 +25,31 @@ pub suberror TransportError {
 }
 
 ///|
-/// Decode a v1 host handoff from an environment variable. Returns `None` for
-/// expected absence (an unset variable or `{"version":1,"available":false}`)
-/// and raises `TransportError(invalid)` when the payload is malformed.
-pub fn decode_handoff(
-  raw : String?,
-  invalid~ : String,
-) -> Handoff? raise TransportError {
-  guard raw is Some(raw) else { return None }
-  let json = @json.parse(raw) catch { _ => raise TransportError(invalid) }
+/// A v1 host can explicitly mark the handoff unavailable. All other
+/// payloads must describe a usable host.
+pub fn Handoff::try_from_json(
+  json : Json,
+) -> Handoff? raise @json.JsonDecodeError {
   if json is { "version": 1, "available": false, .. } {
-    return None
+    None
+  } else {
+    Some(@json.from_json(json))
   }
+}
+
+///|
+impl FromJson for Handoff with fn from_json(json, path) {
   guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
-    raise TransportError(invalid)
+    raise path.error("expected a v1 host handoff with a URL and token")
   }
-  Some({ url, token, raw: json, })
+  let approval_tools = match json {
+    { "approval_tools": Array(names), .. } =>
+      [
+        for name in names if name is String(name) => name
+      ]
+    _ => []
+  }
+  { url, token, approval_tools, }
 }
 
 ///|
@@ -88,30 +96,21 @@ pub async fn post(
 }
 
 ///|
-/// Decode a v1 host reply envelope.
-pub fn decode_envelope(
-  result : Json,
-  label~ : String,
-) -> Envelope raise TransportError {
-  guard result
+/// Decode the common v1 fields. An explicit null is still a data value.
+pub impl FromJson for Envelope with fn from_json(json, path) {
+  guard json
     is {
       "version": 1,
       "content": String(content),
       "is_error": is_error_json,
       ..
     } else {
-    raise TransportError(
-      "Invalid \{label} response; execution outcome may be unknown",
-    )
+    raise path.error("expected a v1 host response with content and is_error")
   }
-  let is_error = match is_error_json {
-    True => true
-    False => false
-    _ => raise TransportError("Invalid \{label} error flag")
-  }
-  let data = match result {
+  let is_error = @json.from_json(is_error_json, path=path.add_key("is_error"))
+  let data = match json {
     { "data": data, .. } => Some(data)
     _ => None
   }
-  { content, is_error, data, raw: result, }
+  { content, is_error, data, }
 }

@@ -182,14 +182,14 @@ async test "approval calls wait beyond the ordinary client deadline" {
 
 ///|
 test "old capabilities remain bounded and approval metadata names exact tools" {
-  let (_, _, old) = decode_handoff(
+  let old = decode_handoff(
     Some("{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\"}"),
   )
-  assert_true(old.is_empty())
-  let (_, _, names) = decode_handoff(
+  assert_true(old.approval_tools.is_empty())
+  let handoff = decode_handoff(
     Some(
       "{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\",\"approval_tools\":[\"write\",\"remove\"]}",
     ),
   )
-  assert_eq(names, ["write", "remove"])
+  assert_eq(handoff.approval_tools, ["write", "remove"])
 }
