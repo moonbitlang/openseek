@@ -35,6 +35,21 @@ fn State::is_refreshing(self : State) -> Bool {
 }
 
 ///|
+fn State::resume_deferred_refresh(
+  self : State,
+  token : String?,
+  emit : @cmd.Emit[Msg],
+) -> (State, @cmd.Cmd) {
+  guard self.deletions.is_empty() &&
+    self.foreground_refresh_pending &&
+    !self.is_refreshing() &&
+    !self.needs_sign_in else {
+    return (self, @cmd.none)
+  }
+  self.list(token, emit)
+}
+
+///|
 fn State::list(
   self : State,
   token : String?,
@@ -47,6 +62,7 @@ fn State::list(
       ..self,
       sequence: request,
       list_request: request,
+      foreground_refresh_pending: false,
       list_status: match self.list_status {
         Idle | Refreshing => Refreshing
         Failed | Retrying => Retrying
@@ -514,6 +530,9 @@ pub fn update(
       guard !state.is_refreshing() && !cooling else {
         return (state, @cmd.none, None)
       }
+      if !state.deletions.is_empty() {
+        return ({ ..state, foreground_refresh_pending: true, }, @cmd.none, None)
+      }
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
@@ -524,14 +543,9 @@ pub fn update(
         return (state, @cmd.none, None)
       }
       let mut next = state
-      let pending_deletions : Array[Session] = []
       for item in state.sessions {
         if !sessions.any(session => session.id == item.id) {
-          if next.deletions.contains(item.id) {
-            pending_deletions.push(item)
-          } else {
-            next = next.forget(item.id)
-          }
+          next = next.forget(item.id)
         }
       }
       let sessions = sessions.filter(item => !next.retired.contains(item.id))
@@ -541,13 +555,9 @@ pub fn update(
           metadata_saves.remove(id)
         }
       }
-      // Cache titles only for server-present sessions, before preserving
-      // pending deletions locally until their DELETE response settles.
       let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       for session in sessions {
-        if session.archived &&
-          !state.is_archived(session.id) &&
-          !next.deletions.contains(session.id) {
+        if session.archived && !state.is_archived(session.id) {
           let (archived, command) = next.fence_archived_history(
             session.id,
             request,
@@ -558,7 +568,6 @@ pub fn update(
           history.push(command)
         }
       }
-      sessions.append(pending_deletions)
       (
         {
           ..next,
@@ -874,8 +883,29 @@ pub fn update(
       let request = state.sequence + 1
       let deletions = state.deletions.copy()
       deletions[id] = request
+      // Fence any in-flight list read so it cannot observe the server-side
+      // removal ahead of the DELETE reply, and resume it once deletions drain.
+      let fencing = state.is_refreshing()
+      let list_status : SessionListStatus = match state.list_status {
+        Refreshing => Idle
+        Retrying => Failed
+        other => other
+      }
       (
-        { ..state, sequence: request, deletions, notice: None, },
+        {
+          ..state,
+          sequence: request,
+          list_request: if fencing {
+            request
+          } else {
+            state.list_request
+          },
+          list_status,
+          foreground_refresh_pending: state.foreground_refresh_pending ||
+          fencing,
+          deletions,
+          notice: None,
+        },
         run(emit, () => {
           try {
             delete_session(token, id)
@@ -893,16 +923,26 @@ pub fn update(
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
       }
-      (state.forget(id), state.cache_mutation(token, Remove(session=id)), None)
+      let (next, refresh) = state
+        .forget(id)
+        .resume_deferred_refresh(token, emit)
+      (
+        next,
+        @cmd.batch([state.cache_mutation(token, Remove(session=id)), refresh]),
+        None,
+      )
     }
     DeleteFailed(epoch, id, request, error) => {
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
       }
       if error is Http(404) {
+        let (next, refresh) = state
+          .forget(id)
+          .resume_deferred_refresh(token, emit)
         return (
-          state.forget(id),
-          state.cache_mutation(token, Remove(session=id)),
+          next,
+          @cmd.batch([state.cache_mutation(token, Remove(session=id)), refresh]),
           None,
         )
       }
@@ -914,15 +954,8 @@ pub fn update(
       } else {
         next
       }
-      // Reconcile the catalog after a failed delete so a committed server-side
-      // removal whose response was lost (or an external deletion) does not stay
-      // pinned by `pending_deletions` until the next foreground cooldown.
-      let (next, reconcile) = if error is Unauthorized {
-        (next, @cmd.none)
-      } else {
-        next.list(token, emit)
-      }
-      (next, @cmd.batch([command, reconcile]), None)
+      let (next, refresh) = next.resume_deferred_refresh(token, emit)
+      (next, @cmd.batch([command, refresh]), None)
     }
     WatchOpened(epoch, id, stream) => {
       guard epoch == state.epoch &&

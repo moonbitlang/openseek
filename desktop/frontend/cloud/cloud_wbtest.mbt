@@ -579,102 +579,108 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   )
   assert_true(fenced_retry.list_request > retrying.list_request)
   assert_true(fenced_retry.list_status is Retrying)
-  // Foreground refreshes still run while a deletion is pending (so other
-  // sessions stay fresh), while Listed preserves the pending deletion, skips
-  // external archive fencing for it, and non-404 DeleteFailed triggers a
-  // follow-up catalog read to reconcile any server-side removal.
-  let (deleting, _, _) = update(
-    listed,
-    Delete("session"),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  let delete_request = deleting.deletions["session"]
-  let (fg_during_delete, _, _) = update(
-    deleting,
-    ForegroundRefresh(now_ms=20_000.0),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(fg_during_delete.list_request > deleting.list_request)
-  let (list_without_session, _, _) = update(
-    fg_during_delete,
-    Listed(
-      2,
-      fg_during_delete.list_request,
-      [],
-      allow_shell=false,
-      at_ms=20_000.0,
-    ),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_eq(list_without_session.deletions.get("session"), Some(delete_request))
-  assert_false(list_without_session.retired.contains("session"))
-  assert_true(list_without_session.sessions.any(s => s.id == "session"))
-  let (deleted, _, _) = update(
-    list_without_session,
-    Deleted(2, "session", delete_request),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(deleted.retired.contains("session"))
-  assert_true(deleted.sessions.is_empty())
-  let (delete_failed, _, _) = update(
-    list_without_session,
-    DeleteFailed(2, "session", delete_request, Unreachable),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(delete_failed.list_request > list_without_session.list_request)
-  let (reconciled, _, _) = update(
-    delete_failed,
-    Listed(2, delete_failed.list_request, [], allow_shell=false, at_ms=20_500.0),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(reconciled.sessions.is_empty())
-  assert_true(reconciled.retired.contains("session"))
-  // External archive in Listed must not start a history read for a session
-  // with a pending deletion.
-  let opened = {
+  // Foreground refreshes arriving during a pending deletion are deferred and
+  // run once the last deletion settles, without interleaving Listed with Delete.
+  let two_sessions = {
     ..listed,
-    conversations: Map([
-      ("session", { ..Conversation::empty(), loading: false, }),
-    ]),
+    sessions: [live_test_session(), { ..live_test_session(), id: "session-b", }],
   }
-  let (deleting_opened, _, _) = update(
-    opened,
+  let (deleting_a, _, _) = update(
+    two_sessions,
     Delete("session"),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  let (fg_archive, _, _) = update(
-    deleting_opened,
+  let (deleting_both, _, _) = update(
+    deleting_a,
+    Delete("session-b"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let req_a = deleting_both.deletions["session"]
+  let req_b = deleting_both.deletions["session-b"]
+  let (deferred_fg, _, _) = update(
+    deleting_both,
     ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  let (archived_listed, _, _) = update(
-    fg_archive,
-    Listed(
-      2,
-      fg_archive.list_request,
-      [{ ..live_test_session(), archived: true, }],
-      allow_shell=false,
-      at_ms=20_100.0,
-    ),
+  assert_eq(deferred_fg.list_request, deleting_both.list_request)
+  assert_true(deferred_fg.foreground_refresh_pending)
+  // Settling the first deletion while another is still pending keeps it deferred.
+  let (one_left, _, _) = update(
+    deferred_fg,
+    Deleted(2, "session", req_a),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_false(archived_listed.conversations["session"].history_reading)
+  assert_eq(one_left.list_request, deferred_fg.list_request)
+  assert_true(one_left.foreground_refresh_pending)
+  // Settling the last deletion resumes the deferred refresh on Deleted, 404,
+  // or transport failure, but never on Unauthorized.
+  let (resumed_deleted, _, _) = update(
+    one_left,
+    Deleted(2, "session-b", req_b),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(resumed_deleted.list_request > one_left.list_request)
+  assert_true(resumed_deleted.list_status is Refreshing)
+  assert_false(resumed_deleted.foreground_refresh_pending)
+  let (resumed_failed, _, _) = update(
+    one_left,
+    DeleteFailed(2, "session-b", req_b, Unreachable),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(resumed_failed.list_request > one_left.list_request)
+  assert_true(resumed_failed.list_status is Refreshing)
+  assert_false(resumed_failed.foreground_refresh_pending)
+  let (unauth_failed, _, _) = update(
+    one_left,
+    DeleteFailed(2, "session-b", req_b, Unauthorized),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(unauth_failed.list_request, one_left.list_request)
+  assert_true(unauth_failed.needs_sign_in)
+  // Starting a Delete while a foreground refresh is already in flight fences
+  // the pre-delete list request and resumes it once the deletion completes.
+  let pre_delete_list_req = elapsed.list_request
+  let (fenced_delete, _, _) = update(
+    elapsed,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fenced_delete.list_request > pre_delete_list_req)
+  assert_true(fenced_delete.list_status is Idle)
+  assert_true(fenced_delete.foreground_refresh_pending)
+  let (ignored_stale, _, _) = update(
+    fenced_delete,
+    Listed(2, pre_delete_list_req, [], allow_shell=false, at_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(ignored_stale == fenced_delete)
+  let (done_fenced, _, _) = update(
+    fenced_delete,
+    Deleted(2, "session", fenced_delete.deletions["session"]),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(done_fenced.retired.contains("session"))
+  assert_true(done_fenced.list_request > fenced_delete.list_request)
+  assert_true(done_fenced.list_status is Refreshing)
+  assert_false(done_fenced.foreground_refresh_pending)
 }
