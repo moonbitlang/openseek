@@ -549,9 +549,7 @@ pub fn update(
           }
         }
         for session in sessions {
-          guard next.conversations.get(session.id) is Some(conversation) else {
-            continue
-          }
+          guard next.conversations.contains(session.id) else { continue }
           if session.archived && !previously_archived.contains(session.id) {
             let (archived, command) = next.fence_archived_history(
               session.id,
@@ -560,20 +558,6 @@ pub fn update(
               emit,
             )
             next = archived
-            history.push(command)
-          } else if !session.archived &&
-            previously_archived.contains(session.id) &&
-            !conversation.sending &&
-            conversation.history_cache_request != Some(conversation.request) {
-            let (reloaded, command) = next
-              .replace(session.id, {
-                ..conversation.fence_history(next.sequence),
-                history_required: true,
-                last_seq: None,
-                stream: None,
-              })
-              .load(session.id, token, emit)
-            next = reloaded
             history.push(command)
           }
         }
@@ -676,7 +660,6 @@ pub fn update(
         state.can_compose(id) &&
         !state.retired.contains(id) &&
         state.conversations.get(id) is Some(conversation) &&
-        !conversation.history_required &&
         conversation.outgoing is None else {
         return (state, @cmd.none, None)
       }

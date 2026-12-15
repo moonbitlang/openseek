@@ -79,7 +79,6 @@ fn State::update_command(
         self.is_draft(session) ||
         (
           !conversation.loading &&
-          !conversation.history_required &&
           conversation.watch_status == Watching &&
           conversation.stream is Some({ active: true, .. }) &&
           conversation.last_seq is Some(_)
