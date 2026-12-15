@@ -1135,11 +1135,25 @@ private let pageFixtureHTML = """
     }
 
     func testRetryLoadsSlowConversationSelectedInPage() async throws {
-        try await assertNativeRetryLoadsConversation { controller, web, destination in
+        // A pending JavaScript dialog stalls the renderer without blocking UIKit.
+        final class PausedScript: NSObject, WKUIDelegate {
+            var resume: (() -> Void)?
+            func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                         initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+                resume = completionHandler
+            }
+        }
+        let script = PausedScript()
+        try await assertNativeRetryLoadsConversation(afterRetry: {
+            XCTAssertNotNil(script.resume)
+            script.resume?()
+        }) { controller, web, destination in
+            web.uiDelegate = script
             _ = try await web.callAsyncJavaScript("""
                 history.pushState(null, '', url);
                 reportPage('loading', {inline: true});
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                setTimeout(() => alert('pause'), 0);
                 """, arguments: ["url": destination.absoluteString], in: nil, contentWorld: .page)
             let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
             XCTAssertTrue(cover.isHidden)
@@ -1231,6 +1245,7 @@ private let pageFixtureHTML = """
     }
 
     private func assertNativeRetryLoadsConversation(
+        afterRetry: () -> Void = {},
         _ begin: (ConsoleController, WKWebView, URL) async throws -> Void
     ) async throws {
         pageDefaults.set(Console.home, forKey: "console.lastPage")
@@ -1266,6 +1281,7 @@ private let pageFixtureHTML = """
         let buttons = recovery.arrangedSubviews.compactMap { $0 as? UIButton }
         let retry = try XCTUnwrap(buttons.first { $0.title(for: .normal) == String(localized: "Retry") })
         retry.sendActions(for: .touchUpInside)
+        afterRetry()
         try await waitForFrontend(web, at: destination)
     }
 

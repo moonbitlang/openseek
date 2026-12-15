@@ -368,24 +368,25 @@ import WebKit
                 self?.indicator.startAnimating()
             }
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
-            guard let self else { return }
-            if !awaitingDocumentCommit, Console.isPage(web.url) {
-                let fallback = try? await web.evaluateJavaScript(
-                    "window.seekMoonMobileShellHost?.webFallbackReady === true && !window.consoleMobileShellV2"
-                )
-                // A navigation, a main-frame error or a page state cancels this load.
-                guard !Task.isCancelled else { return }
-                if fallback as? Bool == true {
-                    consoleDidRender()
-                    return
-                }
-            }
-            removePreviousScreen()
-            presentStatusCover()
-            statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
-            statusText.isHidden = false
-            recovery.isHidden = false
+            guard !Task.isCancelled, let web = self?.web else { return }
+            // The renderer may be unresponsive. Make native recovery available before probing it.
+            self?.presentSlowLoadRecovery()
+            guard self?.awaitingDocumentCommit == false, Console.isPage(web.url) else { return }
+            let fallback = try? await web.evaluateJavaScript(
+                "window.seekMoonMobileShellHost?.webFallbackReady === true && !window.consoleMobileShellV2"
+            )
+            // A navigation, a main-frame error or a page state cancels this load.
+            guard !Task.isCancelled, fallback as? Bool == true else { return }
+            self?.consoleDidRender()
         }
+    }
+
+    private func presentSlowLoadRecovery() {
+        removePreviousScreen()
+        presentStatusCover()
+        statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
+        statusText.isHidden = false
+        recovery.isHidden = false
     }
 
     private func removePreviousScreen() {
