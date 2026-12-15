@@ -310,6 +310,7 @@ class MainActivity : ComponentActivity() {
             isLaunching = false
         }
         updater.restoreState(savedInstanceState)
+        LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
     @Composable
