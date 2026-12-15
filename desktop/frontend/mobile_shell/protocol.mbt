@@ -34,74 +34,152 @@ pub(all) enum Domain {
 }
 
 ///|
+priv enum Feature {
+  Document
+  Navigation
+  Conversation
+  Editor
+  Overlay
+  Preferences
+  Tool
+  RecoveryPanel
+  Effects
+}
+
+///|
+priv struct Capability {
+  domain : Domain
+  wire : String
+  feature : Feature
+  requires : Array[Domain]
+}
+
+///|
+fn capability(
+  domain : Domain,
+  wire : String,
+  feature : Feature,
+  requires : Array[Domain],
+) -> Capability {
+  { domain, wire, feature, requires, }
+}
+
+///|
+/// The offer is a set, but V2 replies in this stable order. Requirements
+/// refer to the original offer (including both halves of the drawer).
+let registry : Array[Capability] = [
+  capability(Page, "page", Document, []),
+  capability(Recovery, "recovery", RecoveryPanel, [Presentation, Page]),
+  capability(Account, "account", Document, []),
+  capability(CloudHistory, "cloudHistory", Navigation, []),
+  capability(Sidebar, "sidebar", Navigation, [
+    Account,
+    CloudHistory,
+    Workspaces,
+    Presentation,
+  ]),
+  capability(Workspaces, "workspaces", Navigation, [
+    Account,
+    CloudHistory,
+    Sidebar,
+    Presentation,
+  ]),
+  capability(Presentation, "presentation", Document, []),
+  capability(Skills, "skills", Tool, [Presentation]),
+  capability(SkillsContent, "skillsContent", Tool, [Presentation, Skills]),
+  capability(Schedules, "schedules", Tool, [Presentation]),
+  capability(Transfers, "transfers", Tool, [Presentation]),
+  capability(ApiSetup, "apiSetup", Tool, [Presentation]),
+  capability(DeviceDialogs, "deviceDialogs", Preferences, [
+    Presentation,
+    SettingsNavigation,
+    SettingsDevices,
+  ]),
+  capability(ProjectPicker, "projectPicker", Tool, [Presentation]),
+  capability(SettingsNavigation, "settingsNavigation", Preferences, [
+    Presentation,
+  ]),
+  capability(SettingsGeneral, "settingsGeneral", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(SettingsData, "settingsData", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(SettingsEngine, "settingsEngine", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(SettingsAppearance, "settingsAppearance", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(SettingsDevices, "settingsDevices", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(SettingsMCP, "settingsMCP", Preferences, [
+    Presentation,
+    SettingsNavigation,
+  ]),
+  capability(ChatHeader, "chatHeader", Conversation, [Presentation]),
+  capability(Transcript, "transcript", Conversation, [Presentation]),
+  capability(Appearance, "appearance", Document, []),
+  capability(Composer, "composer", Editor, [Presentation]),
+  capability(ComposerControls, "composerControls", Editor, [
+    Presentation,
+    Composer,
+  ]),
+  capability(Questions, "questions", Overlay, [Presentation]),
+  capability(Notifications, "notifications", Overlay, [Presentation]),
+  capability(ContextMenu, "contextMenu", Overlay, [Presentation]),
+  capability(HostedSurfaces, "hostedSurfaces", Effects, [
+    Presentation,
+    Transcript,
+  ]),
+]
+
+///|
+let domains : Array[Domain] = registry.map(spec => spec.domain)
+
+///|
+let capabilities_by_domain : Map[Domain, Capability] = Map::from_array(
+  registry.map(spec => (spec.domain, spec)),
+)
+
+///|
 fn Domain::name(self : Domain) -> String {
-  match self {
-    Page => "page"
-    Recovery => "recovery"
-    Account => "account"
-    CloudHistory => "cloudHistory"
-    Sidebar => "sidebar"
-    Workspaces => "workspaces"
-    Presentation => "presentation"
-    Skills => "skills"
-    SkillsContent => "skillsContent"
-    Schedules => "schedules"
-    Transfers => "transfers"
-    ApiSetup => "apiSetup"
-    DeviceDialogs => "deviceDialogs"
-    ProjectPicker => "projectPicker"
-    SettingsNavigation => "settingsNavigation"
-    SettingsGeneral => "settingsGeneral"
-    SettingsData => "settingsData"
-    SettingsEngine => "settingsEngine"
-    SettingsAppearance => "settingsAppearance"
-    SettingsDevices => "settingsDevices"
-    SettingsMCP => "settingsMCP"
-    ChatHeader => "chatHeader"
-    Transcript => "transcript"
-    Appearance => "appearance"
-    Composer => "composer"
-    ComposerControls => "composerControls"
-    Questions => "questions"
-    Notifications => "notifications"
-    ContextMenu => "contextMenu"
-    HostedSurfaces => "hostedSurfaces"
+  capabilities_by_domain[self].wire
+}
+
+///|
+fn Domain::initially_empty(self : Domain) -> Bool {
+  match capabilities_by_domain[self].feature {
+    Document | Navigation => false
+    _ => true
   }
 }
 
 ///|
-let domains : Array[Domain] = [
-  Page,
-  Recovery,
-  Account,
-  CloudHistory,
-  Sidebar,
-  Workspaces,
-  Presentation,
-  Skills,
-  SkillsContent,
-  Schedules,
-  Transfers,
-  ApiSetup,
-  DeviceDialogs,
-  ProjectPicker,
-  SettingsNavigation,
-  SettingsGeneral,
-  SettingsData,
-  SettingsEngine,
-  SettingsAppearance,
-  SettingsDevices,
-  SettingsMCP,
-  ChatHeader,
-  Transcript,
-  Appearance,
-  Composer,
-  ComposerControls,
-  Questions,
-  Notifications,
-  ContextMenu,
-  HostedSurfaces,
-]
+fn Domain::presentation_scoped(self : Domain) -> Bool {
+  match capabilities_by_domain[self].feature {
+    Conversation | Overlay | Preferences | Tool | RecoveryPanel => true
+    Document | Navigation | Editor | Effects => false
+  }
+}
+
+///|
+fn negotiate(offered : FixedArray[String]) -> Array[Domain] {
+  registry.filter_map(spec => {
+    if offered.contains(spec.wire) &&
+      spec.requires.all(d => offered.contains(d.name())) {
+      Some(spec.domain)
+    } else {
+      None
+    }
+  })
+}
 
 ///|
 priv struct Command {

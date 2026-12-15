@@ -17,37 +17,14 @@ pub fn presentation_id() -> String? {
 
 ///|
 fn presentation_data(domain : Domain, data : Json) -> Json {
-  match (domain, data, foreground.val) {
-    (
-      Skills
-      | Recovery
-      | SkillsContent
-      | Schedules
-      | Transfers
-      | ApiSetup
-      | DeviceDialogs
-      | ProjectPicker
-      | SettingsGeneral
-      | SettingsData
-      | SettingsEngine
-      | SettingsNavigation
-      | SettingsAppearance
-      | SettingsDevices
-      | SettingsMCP
-      | ChatHeader
-      | Questions
-      | Notifications
-      | ContextMenu
-      | Transcript,
-      Object(fields),
-      Some(layer),
-    ) => {
-      let scoped = fields.copy()
-      scoped["presentationId"] = Json::string(layer.id)
-      Json::object(scoped)
-    }
-    _ => data
+  guard domain.presentation_scoped() &&
+    data is Object(fields) &&
+    foreground.val is Some(layer) else {
+    return data
   }
+  let scoped = fields.copy()
+  scoped["presentationId"] = Json::string(layer.id)
+  Json::object(scoped)
 }
 
 ///|
