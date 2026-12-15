@@ -495,6 +495,9 @@ pub async fn Connection::run(
         error=SshError("Remote app-server did not announce its host protocol"),
         () => readiness.get(),
       )
+      guard !rpc.is_closed() else {
+        raise SshError("Remote app-server closed during startup")
+      }
       self.rpc = Some(rpc)
       emit({ "method": "agent.connected", "params": connected })
       rpc.wait_closed()
