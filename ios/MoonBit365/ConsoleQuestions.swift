@@ -21,6 +21,12 @@ struct ConsoleQuestions: Decodable {
     @Published private(set) var step: ConsoleQuestions.Step
     @Published private(set) var text: String
     @Published private(set) var editFailed = false
+    @Published var isSheetPresented = false {
+        didSet {
+            // The draft belongs to the request, but queued taps belong to the open sheet.
+            if !isSheetPresented { queue.cancelPendingActions() }
+        }
+    }
     let queue = ConsoleFormQueue()
 
     init(_ panel: ConsoleQuestions, step: ConsoleQuestions.Step) {
@@ -72,11 +78,10 @@ struct ConsoleQuestionBar: View {
 
     private struct Prompt: View {
         @ObservedObject var session: QuestionSession
-        @State private var showing = false
 
         var body: some View {
             let step = session.step
-            Button { showing = true } label: {
+            Button { session.isSheetPresented = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "questionmark.bubble.fill").font(.title2).foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 2) {
@@ -94,7 +99,7 @@ struct ConsoleQuestionBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .accessibilityIdentifier("questions.open")
-            .sheet(isPresented: $showing, onDismiss: session.resetEdits) {
+            .sheet(isPresented: $session.isSheetPresented) {
                 QuestionSheet(session: session)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -105,7 +110,6 @@ struct ConsoleQuestionBar: View {
 
 private struct QuestionSheet: View {
     @ObservedObject var session: QuestionSession
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let step = session.step
@@ -170,7 +174,7 @@ private struct QuestionSheet: View {
             }
             .navigationTitle(step.heading).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button("Done") { dismiss() }
+                Button("Done") { session.isSheetPresented = false }
             }
         }
     }

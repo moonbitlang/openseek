@@ -11,6 +11,10 @@
     var editing: Bool { state == .editing }
     var acting: Bool { state == .acting || pending.contains { $0.value == nil } }
 
+    func cancelPendingActions() {
+        pending.removeAll { $0.value == nil }
+    }
+
     func reset() {
         generation += 1
         pending.removeAll()
