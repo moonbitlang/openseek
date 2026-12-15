@@ -295,6 +295,7 @@ fn office_fit_command(
   path : @common.Uri,
   document : @office_viewer.RenderedDocument,
 ) -> @cmd.Cmd {
+  let epoch = state.surface_epoch(owner)
   @office_viewer.fit_width_command(
     OfficeSurfaceId,
     match document.kind {
@@ -303,7 +304,7 @@ fn office_fit_command(
       PowerPoint => Some(@office_viewer.PowerPoint)
       Pdf => None
     },
-    zoom => dispatch(OfficeWidthFitted(owner, state.request_epoch, path, zoom)),
+    zoom => dispatch(OfficeWidthFitted(owner, epoch, path, zoom)),
     enabled=office_zoom_preference(state, path, document.kind).fit_width,
   )
 }
