@@ -26,13 +26,12 @@ priv struct Reply {
 /// Never retries. A missing or invalid capability fails before sending;
 /// cancellation propagates to the caller.
 async fn send(request : Request) -> Reply {
-  let handoff = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
+  let raw = @env.get_env_var("OPENSEEK_MCP")
+  let handoff = raw.bind(text => {
+    @transport.Handoff::try_from_json(@json.parse(text))
+  })
+  guard handoff is Some(handoff) else { raise TransportError::NoHost(Mcp) }
   post(handoff.url, handoff.token, encode(request))
-}
-
-///|
-fn decode_handoff(raw : String?) -> @transport.Handoff raise {
-  @transport.decode_handoff(raw, host=Mcp)
 }
 
 ///|

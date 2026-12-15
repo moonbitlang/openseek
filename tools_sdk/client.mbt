@@ -6,7 +6,11 @@
 /// capabilities fail before sending. JSON and I/O errors propagate directly.
 /// Never retries. Caller cancellation propagates.
 pub async fn call(name : String, arguments : Json) -> CallResult {
-  let handoff = decode_handoff(@env.get_env_var("OPENSEEK_PTC"))
+  let raw = @env.get_env_var("OPENSEEK_PTC")
+  let handoff = raw.bind(text => {
+    @transport.Handoff::try_from_json(@json.parse(text))
+  })
+  guard handoff is Some(handoff) else { raise TransportError::NoHost(Ptc) }
   request(
     handoff.url,
     handoff.token,
@@ -14,11 +18,6 @@ pub async fn call(name : String, arguments : Json) -> CallResult {
     arguments,
     wait_for_approval=handoff.approval_tools.contains(name),
   )
-}
-
-///|
-fn decode_handoff(raw : String?) -> @transport.Handoff raise {
-  @transport.decode_handoff(raw, host=Ptc)
 }
 
 ///|

@@ -19,17 +19,11 @@ pub struct Envelope {
 }
 
 ///|
-/// Missing and explicitly unavailable handoffs both mean the host is absent.
-pub fn decode_handoff(raw : String?, host~ : @error.Host) -> Handoff raise {
-  let handoff = raw.bind(text => Handoff::try_from_json(@json.parse(text)))
-  guard handoff is Some(handoff) else { raise @error.NoHost(host) }
-  handoff
-}
-
-///|
 /// A v1 host can explicitly mark the handoff unavailable. All other
 /// payloads must describe a usable host.
-fn Handoff::try_from_json(json : Json) -> Handoff? raise @json.JsonDecodeError {
+pub fn Handoff::try_from_json(
+  json : Json,
+) -> Handoff? raise @json.JsonDecodeError {
   if json is { "version": 1, "available": false, .. } {
     None
   } else {

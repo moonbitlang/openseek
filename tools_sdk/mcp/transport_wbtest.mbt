@@ -1,7 +1,18 @@
 ///|
-test "missing malformed and incompatible capabilities fail before I/O" {
-  fn handoff_error(raw : String?) -> Error raise {
-    try decode_handoff(raw) catch {
+async test "missing malformed and incompatible capabilities fail before I/O" {
+  environment.acquire()
+  defer environment.release()
+  let previous = @env.get_env_var("OPENSEEK_MCP")
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPENSEEK_MCP", value)
+    None => @env.unset_env_var("OPENSEEK_MCP")
+  })
+  async fn handoff_error(raw : String?) -> Error {
+    match raw {
+      Some(value) => @env.set_env_var("OPENSEEK_MCP", value)
+      None => @env.unset_env_var("OPENSEEK_MCP")
+    }
+    try call("github", "search_issues", {}) catch {
       error => error
     } noraise {
       _ => fail("expected a handoff error")

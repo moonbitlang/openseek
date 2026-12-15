@@ -1,7 +1,16 @@
 ///|
-test "missing malformed and incompatible capabilities fail before I/O" {
-  fn handoff_error(raw : String?) -> Error raise {
-    try decode_handoff(raw) catch {
+async test "missing malformed and incompatible capabilities fail before I/O" {
+  let previous = @env.get_env_var("OPENSEEK_PTC")
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPENSEEK_PTC", value)
+    None => @env.unset_env_var("OPENSEEK_PTC")
+  })
+  async fn handoff_error(raw : String?) -> Error {
+    match raw {
+      Some(value) => @env.set_env_var("OPENSEEK_PTC", value)
+      None => @env.unset_env_var("OPENSEEK_PTC")
+    }
+    try call("web_search", {}) catch {
       error => error
     } noraise {
       _ => fail("expected a handoff error")
@@ -173,14 +182,21 @@ async test "approval calls wait beyond the ordinary client deadline" {
 
 ///|
 test "old capabilities remain bounded and approval metadata names exact tools" {
-  let old = decode_handoff(
-    Some("{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\"}"),
-  )
+  let old = @transport.Handoff::try_from_json({
+    "version": 1,
+    "url": "http://localhost/call",
+    "token": "t",
+  })
+  guard old is Some(old) else { fail("expected a legacy handoff") }
   assert_true(old.approval_tools.is_empty())
-  let handoff = decode_handoff(
-    Some(
-      "{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\",\"approval_tools\":[\"write\",\"remove\"]}",
-    ),
-  )
+  let handoff = @transport.Handoff::try_from_json({
+    "version": 1,
+    "url": "http://localhost/call",
+    "token": "t",
+    "approval_tools": ["write", "remove"],
+  })
+  guard handoff is Some(handoff) else {
+    fail("expected a handoff with approval tools")
+  }
   assert_eq(handoff.approval_tools, ["write", "remove"])
 }

@@ -3,13 +3,10 @@ package "moonbitlang/openseek_tools/internal/transport"
 
 import {
   "moonbitlang/core/json",
-  "moonbitlang/openseek_tools/error",
 }
 
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
-
-pub fn decode_handoff(String?, host~ : @error.Host) -> Handoff raise
 
 pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json
 
@@ -28,6 +25,7 @@ pub struct Handoff {
   token : String
   approval_tools : Array[String]
 }
+pub fn Handoff::try_from_json(@json.Json) -> Self? raise @json.JsonDecodeError
 
 // Type aliases
 
