@@ -2,13 +2,10 @@
 /// The canonical SDK entry point for every host-enabled tool. The host owns
 /// tool names, argument validation, defaults, and callable-tool permissions;
 /// enabling another tool needs no SDK release. Arguments are forwarded unchanged.
-/// Reads the run-scoped
-/// OPENSEEK_PTC capability. Never retries. Missing/invalid capabilities fail
-/// before sending a request; cancellation propagates to the caller.
-pub async fn call(
-  name : String,
-  arguments : Json,
-) -> CallResult raise TransportError {
+/// Reads the run-scoped `OPENSEEK_PTC` capability. Missing or invalid
+/// capabilities fail before sending. JSON and I/O errors propagate directly.
+/// Never retries. Caller cancellation propagates.
+pub async fn call(name : String, arguments : Json) -> CallResult {
   let handoff = decode_handoff(@env.get_env_var("OPENSEEK_PTC"))
   request(
     handoff.url,
@@ -20,7 +17,7 @@ pub async fn call(
 }
 
 ///|
-fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
+fn decode_handoff(raw : String?) -> @transport.Handoff raise {
   @transport.decode_handoff(raw, host=Ptc)
 }
 
@@ -32,7 +29,7 @@ async fn request(
   arguments : Json,
   wait_for_approval~ : Bool = false,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
-) -> CallResult raise TransportError {
+) -> CallResult {
   let body : Json = { "version": 1, "name": name, "arguments": arguments }
   let result = @transport.post(
     url,
@@ -45,8 +42,8 @@ async fn request(
 }
 
 ///|
-fn decode_result(result : Json) -> CallResult raise TransportError {
-  let envelope = @transport.Envelope::decode(result)
+fn decode_result(result : Json) -> CallResult raise @json.JsonDecodeError {
+  let envelope : @transport.Envelope = @json.from_json(result)
   {
     content: envelope.content,
     is_error: envelope.is_error,

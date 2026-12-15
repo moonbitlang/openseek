@@ -1,6 +1,6 @@
 ///|
 test "missing malformed and incompatible capabilities fail before I/O" {
-  fn handoff_error(raw : String?) -> TransportError raise {
+  fn handoff_error(raw : String?) -> Error raise {
     try decode_handoff(raw) catch {
       error => error
     } noraise {
@@ -8,13 +8,13 @@ test "missing malformed and incompatible capabilities fail before I/O" {
     }
   }
 
-  assert_true(handoff_error(None) is NoHost(Ptc))
-  assert_true(handoff_error(Some("not JSON")) is InvalidHandoffJson(_))
-  assert_true(handoff_error(Some("{}")) is InvalidHandoff(_))
+  assert_true(handoff_error(None) is TransportError::NoHost(Ptc))
+  assert_true(handoff_error(Some("not JSON")) is @json.ParseError::_)
+  assert_true(handoff_error(Some("{}")) is @json.JsonDecodeError(_))
   let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
-  assert_true(handoff_error(Some(incompatible)) is InvalidHandoff(_))
+  assert_true(handoff_error(Some(incompatible)) is @json.JsonDecodeError(_))
   let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
-  assert_true(unavailable is NoHost(Ptc))
+  assert_true(unavailable is TransportError::NoHost(Ptc))
   assert_eq(
     "\{unavailable}",
     "TransportError: No PTC host. Run with mbtx(ptc=true).",
@@ -48,7 +48,7 @@ test "tool errors remain values and absent data stays absent" {
 }
 
 ///|
-test "invalid response envelopes are transport errors" {
+test "invalid response envelopes raise JSON decoding errors" {
   for
     json in [
       ({ "version": 2, "content": "ok", "is_error": false } : Json),
@@ -56,8 +56,7 @@ test "invalid response envelopes are transport errors" {
       { "version": 1, "is_error": false },
     ] {
     try decode_result(json) catch {
-      InvalidResponse(_) => ()
-      error => raise error
+      @json.JsonDecodeError(_) => ()
     } noraise {
       _ => fail("expected an invalid response for \{json.stringify()}")
     }
@@ -91,7 +90,7 @@ async test "HTTP failures are not retried" {
         {},
       )
     catch {
-      HttpStatus(503) => ()
+      TransportError::HttpStatus(503) => ()
       error => raise error
     } noraise {
       _ => fail("expected HTTP 503")

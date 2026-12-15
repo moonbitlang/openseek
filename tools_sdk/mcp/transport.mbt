@@ -25,13 +25,13 @@ priv struct Reply {
 /// Reads the run-scoped `OPENSEEK_MCP` capability and sends one request.
 /// Never retries. A missing or invalid capability fails before sending;
 /// cancellation propagates to the caller.
-async fn send(request : Request) -> Reply raise TransportError {
+async fn send(request : Request) -> Reply {
   let handoff = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
   post(handoff.url, handoff.token, encode(request))
 }
 
 ///|
-fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
+fn decode_handoff(raw : String?) -> @transport.Handoff raise {
   @transport.decode_handoff(raw, host=Mcp)
 }
 
@@ -67,19 +67,17 @@ async fn post(
   token : String,
   request : Json,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
-) -> Reply raise TransportError {
+) -> Reply {
   let result = @transport.post(url, token, request, timeout_ms~)
-  decode_reply(result)
+  @json.from_json(result)
 }
 
 ///|
-fn decode_reply(result : Json) -> Reply raise TransportError {
-  let envelope = @transport.Envelope::decode(result)
+impl FromJson for Reply with fn from_json(result, path) {
+  let envelope : @transport.Envelope = @json.from_json(result, path~)
   let images : Array[String] = match result {
     { "images": paths, .. } =>
-      @json.from_json(paths) catch {
-        error => raise InvalidImageList(error)
-      }
+      @json.from_json(paths, path=path.add_key("images"))
     _ => []
   }
   {

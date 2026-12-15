@@ -50,8 +50,8 @@ Version 0.2.0 removes the tool-specific wrappers from 0.1.0. Replace
 and `web_search`). The wire protocol and JSON arguments are unchanged.
 
 `CallResult` contains `content : String`, `is_error : Bool`, and `data : Json?`.
-A host tool error is a result. Connection/protocol failures raise
-`TransportError`; a mutation may already have executed, so the SDK never retries.
+A host tool error is a result. Connection and protocol failures raise errors.
+A mutation may already have executed, so the SDK never retries.
 Caller cancellation propagates. The complete request and response body have a
 125-second deadline for ordinary calls, covering the host's 120-second tool
 deadline. Approval-capable calls use the wait behavior described below.
@@ -146,8 +146,8 @@ catalog that could not be downloaded (no MCP host, a transport failure) raise
 run it again.
 
 `call` returns the `mcp` package's own `CallResult`: `content`, `is_error`,
-`data`, and `images`. A tool failure is a result with `is_error`, and a
-connection/protocol failure raises `@mcp.TransportError`.
+`data`, and `images`. A tool failure is a result with `is_error`. Connection
+and protocol failures raise errors.
 The SDK never retries it. MCP calls never wait for approval, so each keeps the
 ordinary 125-second deadline. If `OPENSEEK_MCP` is missing or its v1 handoff
 sets `available` to `false`, `call` raises `TransportError` and `search` raises
@@ -175,24 +175,19 @@ its connection meanwhile.
 ## Migrating transport errors (unreleased)
 
 In the development SDK, `@tools.TransportError` and `@mcp.TransportError` name
-the same type. Both packages also re-export `Host`. A function that calls
-both clients can declare `raise @tools.TransportError` and handle either
-failure in one place.
+the same type. When upgrading from 0.4.2, replace `@mcp.TransportError(message)`
+with a pattern such as `@mcp.TransportError::HttpStatus(503)`.
 
-When upgrading from 0.4.2, replace `@mcp.TransportError(message)` with a
-case such as `HttpStatus(503)` in a typed catch, or use the fully qualified
-pattern `@mcp.TransportError::HttpStatus(503)`. To display any failure,
-catch `error` and print it directly.
+- `NoHost(Ptc)` and `NoHost(Mcp)` identify a missing or explicitly unavailable
+  host. The SDK sends no request in either case.
+- `HttpStatus(code)` reports an HTTP response other than 200.
+- `TimedOut(timeout_ms~)` reports the SDK deadline. Caller cancellation
+  still propagates.
 
-- Before sending, `NoHost(Ptc)` or `NoHost(Mcp)` identifies the missing
-  or explicitly unavailable host. `InvalidHandoffJson(cause)` and
-  `InvalidHandoff(cause)` distinguish JSON syntax errors from invalid v1 fields.
-- During the exchange, `HttpStatus(code)`, `TimedOut(timeout_ms~)` and
-  `Io(cause)` preserve the HTTP status, SDK deadline and underlying I/O
-  error respectively. Caller cancellation still propagates.
-- While reading a reply, `InvalidResponseJson(cause)` carries the parse error
-  and `InvalidResponse(cause)` carries the envelope decoding error. MCP also
-  reports `InvalidImageList(cause)` for malformed image paths.
+Both `call` functions propagate I/O errors, `@json.ParseError` and
+`@json.JsonDecodeError` directly. Include a fallback such as
+`error => raise error` when catching specific SDK errors. A JSON error can
+occur while reading the handoff or while decoding the host's reply.
 
 Once a request has been sent, the host may already have executed the tool.
 Avoid retrying calls automatically. `@mcp.search` still raises `SearchError`.

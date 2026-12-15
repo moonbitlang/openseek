@@ -157,7 +157,7 @@ async test "MCP tool failures are results, transport failures raise" {
       ignore(call("github", "create_issue", { "title": "t" }))
       false
     } catch {
-      HttpStatus(503) => true
+      TransportError::HttpStatus(503) => true
       error => raise error
     }
   })
@@ -422,7 +422,7 @@ async test "without an MCP host, a call raises and a search is a SearchError" {
     ignore(call("github", "search_issues", {}))
     None
   } catch {
-    NoHost(Mcp) as error => Some("\{error}")
+    TransportError::NoHost(Mcp) as error => Some("\{error}")
     error => raise error
   }
   assert_eq(raised, Some("TransportError: \{missing}"))

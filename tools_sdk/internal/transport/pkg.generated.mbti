@@ -9,9 +9,9 @@ import {
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
 
-pub fn decode_handoff(String?, host~ : @error.Host) -> Handoff raise @error.TransportError
+pub fn decode_handoff(String?, host~ : @error.Host) -> Handoff raise
 
-pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise @error.TransportError
+pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json
 
 // Errors
 
@@ -21,7 +21,7 @@ pub struct Envelope {
   is_error : Bool
   data : @json.Json?
 }
-pub fn Envelope::decode(@json.Json) -> Self raise @error.TransportError
+pub impl @json.FromJson for Envelope
 
 pub struct Handoff {
   url : String

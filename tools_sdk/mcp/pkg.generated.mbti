@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub async fn call(String, String, @json.Json) -> CallResult raise @error.TransportError
+pub async fn call(String, String, @json.Json) -> CallResult
 
 pub async fn search(query? : String, server? : String, limit? : Int32, offset? : Int32) -> SearchPage raise SearchError
 

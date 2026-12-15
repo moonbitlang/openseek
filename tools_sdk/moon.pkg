@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/openseek_tools/error",
   "moonbitlang/openseek_tools/internal/transport",
 }

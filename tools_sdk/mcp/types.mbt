@@ -1,6 +1,5 @@
 ///|
-/// An MCP tool's result. A tool failure is a value with `is_error`; a
-/// transport failure raises `TransportError`.
+/// An MCP tool's result. Tool failures set `is_error`. Transport failures raise.
 pub struct CallResult {
   /// The tool's text, which names each saved image's file.
   content : String
