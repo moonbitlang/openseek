@@ -302,14 +302,12 @@ impl Show for DeepSeekFinishError with fn output(self, logger) {
 }
 
 ///|
-/// Check the same first choice that the message and delta decoders consume.
-/// A final SSE chunk can carry a reason without a delta.
+/// Only DeepSeek models use this failure and retry policy.
 fn deepseek_finish_error(
   model : @deepseek.Model,
-  json : Json,
+  finish_reason : String?,
 ) -> DeepSeekFinishError? {
-  guard model is Deepseek(_) &&
-    json is { "choices": [{ "finish_reason": String(reason), .. }, ..], .. } else {
+  guard model is Deepseek(_) && finish_reason is Some(reason) else {
     return None
   }
   match reason {
@@ -567,12 +565,13 @@ async fn Client::chat_attempt(
   let json = @json.parse(text) catch {
     error => fail("DeepSeek response is not JSON: \{error}; body: \{text}")
   }
-  if deepseek_finish_error(self.model, json) is Some(error) {
-    raise error
-  }
-  @json.from_json(json) catch {
+  let response : @deepseek.ChatResponse = @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
   }
+  if deepseek_finish_error(self.model, response.finish_reason) is Some(error) {
+    raise error
+  }
+  response
 }
 
 ///|

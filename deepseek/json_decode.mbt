@@ -120,12 +120,19 @@ pub impl FromJson for ChatResponse with fn from_json(
   path : @json.JsonPath,
 ) -> ChatResponse {
   let message_path = path.add_key("choices").add_index(0).add_key("message")
-  let (message_fields, usage_json) : (Map[String, Json], Json?) = match json {
+  let (message_fields, reason_json, usage_json) = match json {
     {
-      "choices": [{ "message": Object(message_fields), .. }, ..],
+      "choices": [
+        {
+          "message": Object(message_fields),
+          "finish_reason"? : reason_json,
+          ..
+        },
+        ..,
+      ],
       "usage"? : usage_json,
       ..
-    } => (message_fields, usage_json)
+    } => (message_fields, reason_json, usage_json)
     { "choices": [], .. } =>
       json_decode_error(
         path.add_key("choices"),
@@ -182,9 +189,13 @@ pub impl FromJson for ChatResponse with fn from_json(
     message_fields,
     path=message_path,
   )
+  let finish_reason = match reason_json {
+    Some(String(reason)) => Some(reason)
+    _ => None
+  }
   let usage = match usage_json {
     Some(usage) => FromJson::from_json(usage, path.add_key("usage"))
     None => Usage::empty()
   }
-  { content, reasoning_content, tool_calls, usage, }
+  { content, reasoning_content, tool_calls, finish_reason, usage, }
 }

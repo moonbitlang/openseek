@@ -313,9 +313,10 @@ The error names the reason. A streamed preview may already be visible, but
 the client never returns partial text or tool calls as a completed response.
 A later usage chunk or `[DONE]` cannot clear the failure.
 
-`stop` and `tool_calls` follow normal decoding. Streams still require `[DONE]`
-on success. Missing, null or unrecognized reasons preserve the existing
-decoding behavior.
+Successful Chat Completions return the first choice's raw reason in
+`ChatResponse.finish_reason`, including `stop`, `tool_calls` and unrecognized
+strings. Missing or null reasons yield `None`. Streams retain the reason
+across usage-only chunks and still require `[DONE]` on success.
 
 HTTP statuses outside `200..<300` fail with
 `DeepSeek API error <status>: <body>`. A successful HTTP response that is not

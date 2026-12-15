@@ -26,7 +26,7 @@ priv struct StreamAccumulator {
   reasoning_content : StringBuilder
   tool_calls : Array[StreamToolCall]
   mut usage : Json?
-  mut finish_error : DeepSeekFinishError?
+  mut finish_reason : String?
 }
 
 ///|
@@ -39,8 +39,15 @@ fn StreamAccumulator::StreamAccumulator(
     reasoning_content: StringBuilder(),
     tool_calls: [],
     usage: None,
-    finish_error: None,
+    finish_reason: None,
   }
+}
+
+///|
+fn StreamAccumulator::finish_error(
+  self : StreamAccumulator,
+) -> DeepSeekFinishError? {
+  deepseek_finish_error(self.model, self.finish_reason)
 }
 
 ///|
@@ -77,10 +84,14 @@ fn StreamAccumulator::response(
       ],
     ),
   )
+  let choice : Json = {
+    "message": message,
+    "finish_reason": self.finish_reason.map(Json::string).unwrap_or(null),
+  }
   let envelope = Json(
     Map(
       [
-        ("choices", ([({ "message": message } : Json)] : Json)),
+        ("choices", ([choice] : Json)),
         ..if self.usage is Some(usage) {
           [("usage", usage)]
         },
@@ -152,11 +163,15 @@ async fn apply_stream_json(
   if json is { "usage": usage_json, .. } && !(usage_json is Null) {
     acc.usage = Some(usage_json)
   }
-  if deepseek_finish_error(acc.model, json) is Some(error) {
-    acc.finish_error = Some(error)
-    return
+  guard json is { "choices": [Object(choice), ..], .. } else { return }
+  // A final chunk can carry a reason without a delta.
+  if choice.get("finish_reason") is Some(String(reason)) {
+    acc.finish_reason = Some(reason)
+    if acc.finish_error() is Some(_) {
+      return
+    }
   }
-  if json is { "choices": [{ "delta": Object(delta), .. }, ..], .. } {
+  if choice.get("delta") is Some(Object(delta)) {
     apply_stream_delta(acc, delta, on_content_delta~, on_reasoning_delta~)
   }
 }
@@ -197,7 +212,7 @@ async fn flush_sse_event(
   }
   // Drain any trailer (including usage) through [DONE]. Once generation
   // failed, later payloads cannot change its outcome or emit more deltas.
-  if acc.finish_error is Some(_) {
+  if acc.finish_error() is Some(_) {
     return false
   }
   apply_stream_json(
@@ -298,7 +313,7 @@ async fn read_chat_stream(
     // A lost trailer must not turn an explicit generation failure into a
     // retryable transport interruption.
     let line = read_stream_line(reader, idle_timeout_ms) catch {
-      _ if acc.finish_error is Some(_) => break
+      _ if acc.finish_error() is Some(_) => break
       error => raise error
     }
     let error : RetryableApiError = match line {
@@ -321,7 +336,7 @@ async fn read_chat_stream(
     }
     // On EOF or idle timeout, a buffered data line may contain either a
     // terminal reason or output that the retry policy needs to know about.
-    if flush() || acc.finish_error is Some(_) {
+    if flush() || acc.finish_error() is Some(_) {
       break
     }
     raise error
@@ -330,7 +345,7 @@ async fn read_chat_stream(
     event_count=sse.event_count,
     last_event_at=sse.last_event_at,
   )
-  if acc.finish_error is Some(error) {
+  if acc.finish_error() is Some(error) {
     raise error
   }
   acc.response() catch {
