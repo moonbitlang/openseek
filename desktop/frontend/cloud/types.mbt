@@ -365,6 +365,7 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
+  RetryList
   ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)

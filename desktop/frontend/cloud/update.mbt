@@ -497,6 +497,10 @@ pub fn update(
       )
     }
     Refresh => {
+      let (next, command) = state.list(token, emit)
+      (next, command, None)
+    }
+    RetryList => {
       guard !(state.list_status is Retrying) else {
         return (state, @cmd.none, None)
       }
@@ -507,7 +511,7 @@ pub fn update(
       let cooling = state.list_listed_at_ms.map_or(false, listed_at => {
         now_ms >= listed_at && now_ms - listed_at < ListCooldownMs
       })
-      guard !state.is_refreshing() && state.deletions.is_empty() && !cooling else {
+      guard !state.is_refreshing() && !cooling else {
         return (state, @cmd.none, None)
       }
       let (next, command) = state.list(token, emit)
@@ -531,16 +535,19 @@ pub fn update(
         }
       }
       let sessions = sessions.filter(item => !next.retired.contains(item.id))
-      sessions.append(pending_deletions)
       let metadata_saves = next.metadata_saves.copy()
       for id, save in next.metadata_saves {
         if save.confirming && request > save.request {
           metadata_saves.remove(id)
         }
       }
+      // Cache titles only for server-present sessions, before preserving
+      // pending deletions locally until their DELETE response settles.
       let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       for session in sessions {
-        if session.archived && !state.is_archived(session.id) {
+        if session.archived &&
+          !state.is_archived(session.id) &&
+          !next.deletions.contains(session.id) {
           let (archived, command) = next.fence_archived_history(
             session.id,
             request,
@@ -551,6 +558,7 @@ pub fn update(
           history.push(command)
         }
       }
+      sessions.append(pending_deletions)
       (
         {
           ..next,
@@ -901,15 +909,20 @@ pub fn update(
       let deletions = state.deletions.copy()
       deletions.remove(id)
       let (next, command) = { ..state, deletions, }.failed(error)
-      (
-        if error is Busy {
-          { ..next, notice: Some(DeleteWhileGenerating), }
-        } else {
-          next
-        },
-        command,
-        None,
-      )
+      let next = if error is Busy {
+        { ..next, notice: Some(DeleteWhileGenerating), }
+      } else {
+        next
+      }
+      // Reconcile the catalog after a failed delete so a committed server-side
+      // removal whose response was lost (or an external deletion) does not stay
+      // pinned by `pending_deletions` until the next foreground cooldown.
+      let (next, reconcile) = if error is Unauthorized {
+        (next, @cmd.none)
+      } else {
+        next.list(token, emit)
+      }
+      (next, @cmd.batch([command, reconcile]), None)
     }
     WatchOpened(epoch, id, stream) => {
       guard epoch == state.epoch &&

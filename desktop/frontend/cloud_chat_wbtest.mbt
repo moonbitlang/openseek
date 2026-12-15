@@ -917,12 +917,13 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     blurred_again,
   )
   assert_true(refreshed_after_cooldown.cloud.list_request > settled_request)
-  // Returning to the window while deleting the selected chat preserves the
-  // deletion so the eventual Deleted response opens a replacement draft.
+  // Returning to the window while deleting the selected chat still refreshes
+  // other sessions, while preserving the pending deletion so the eventual
+  // Deleted response opens a replacement draft.
   let (_, deleting) = update(
     dispatch,
     CloudAction(@cloud.Delete("cloud-a")),
-    refreshed_after_cooldown,
+    settled,
   )
   let delete_req = deleting.cloud.deletions["cloud-a"]
   let (_, blurred_delete) = update(
@@ -935,16 +936,13 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     WindowFocusChanged(true, at_ms=26_000.0),
     blurred_delete,
   )
-  assert_eq(
-    returned_delete.cloud.list_request,
-    refreshed_after_cooldown.cloud.list_request,
-  )
+  assert_true(returned_delete.cloud.list_request > deleting.cloud.list_request)
   let (_, inflight_listed) = update(
     dispatch,
     CloudAction(
       @cloud.Listed(
         returned_delete.cloud.epoch,
-        refreshed_after_cooldown.cloud.list_request,
+        returned_delete.cloud.list_request,
         [],
         allow_shell=false,
         at_ms=26_100.0,

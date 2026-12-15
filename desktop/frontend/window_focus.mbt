@@ -3,8 +3,14 @@
 // letting browser state leak into the pure update path.
 
 ///|
+priv struct WindowFocusEvent {
+  focused : Bool
+  at_ms : Double
+}
+
+///|
 priv suberror WindowFocusSubscription {
-  WindowFocusSubscription(@cmd.Emit[(Bool, Double)])
+  WindowFocusSubscription(@cmd.Emit[WindowFocusEvent])
 }
 
 ///|
@@ -18,13 +24,15 @@ fn window_focus_sub_loader(
       let window = @dom.window().as_event_target()
       let document = @dom.document().as_event_target()
       let focus_listener : @dom.Listener = _ => {
-        scheduler.add(emit((true, @interop.now_ms())))
+        scheduler.add(emit({ focused: true, at_ms: @interop.now_ms(), }))
       }
       let blur_listener : @dom.Listener = _ => {
-        scheduler.add(emit((false, @interop.now_ms())))
+        scheduler.add(emit({ focused: false, at_ms: @interop.now_ms(), }))
       }
       let visibility_listener : @dom.Listener = _ => {
-        scheduler.add(emit((@interop.page_has_focus(), @interop.now_ms())))
+        scheduler.add(
+          emit({ focused: @interop.page_has_focus(), at_ms: @interop.now_ms(), }),
+        )
       }
       window.add_event_listener("focus", focus_listener)
       window.add_event_listener("blur", blur_listener)
@@ -65,7 +73,7 @@ fn window_focus_sub_loader(
 }
 
 ///|
-fn window_focus_subscription(emit : @cmd.Emit[(Bool, Double)]) -> @sub.Sub {
+fn window_focus_subscription(emit : @cmd.Emit[WindowFocusEvent]) -> @sub.Sub {
   @sub.custom_sub(
     "window-focus",
     Global,

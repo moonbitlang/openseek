@@ -541,8 +541,9 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   )
   assert_true(rewound.list_status is Refreshing)
   assert_true(rewound.list_request > listed.list_request)
-  // Failure clears the cooldown timestamp and enters Failed; retrying enters
-  // Retrying and deduplicates repeated Refresh clicks.
+  // Failure clears the cooldown timestamp and enters Failed; RetryList enters
+  // Retrying and deduplicates repeated Retry clicks, while authoritative
+  // Refresh (e.g. post-import) still fences an in-flight Retrying read.
   let (failed, _, _) = update(
     elapsed,
     ListFailed(2, elapsed.list_request, Unreachable),
@@ -554,7 +555,7 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   assert_true(failed.list_listed_at_ms is None)
   let (retrying, _, _) = update(
     failed,
-    Refresh,
+    RetryList,
     emit,
     token="ts_fixture",
     navigation=0,
@@ -563,14 +564,25 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   assert_true(retrying.is_refreshing())
   let (dup_retry, _, _) = update(
     retrying,
-    Refresh,
+    RetryList,
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(dup_retry == retrying)
-  // Pending deletions defer foreground refreshes and survive an already
-  // in-flight list response that already omits the session on the server.
+  let (fenced_retry, _, _) = update(
+    retrying,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fenced_retry.list_request > retrying.list_request)
+  assert_true(fenced_retry.list_status is Retrying)
+  // Foreground refreshes still run while a deletion is pending (so other
+  // sessions stay fresh), while Listed preserves the pending deletion, skips
+  // external archive fencing for it, and non-404 DeleteFailed triggers a
+  // follow-up catalog read to reconcile any server-side removal.
   let (deleting, _, _) = update(
     listed,
     Delete("session"),
@@ -579,43 +591,90 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     navigation=0,
   )
   let delete_request = deleting.deletions["session"]
-  let (deferred_fg, _, _) = update(
+  let (fg_during_delete, _, _) = update(
     deleting,
     ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(deferred_fg == deleting)
-  let (deleting_during_list, _, _) = update(
-    elapsed,
-    Delete("session"),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  let inflight_delete_req = deleting_during_list.deletions["session"]
+  assert_true(fg_during_delete.list_request > deleting.list_request)
   let (list_without_session, _, _) = update(
-    deleting_during_list,
-    Listed(2, elapsed.list_request, [], allow_shell=false, at_ms=20_000.0),
+    fg_during_delete,
+    Listed(
+      2,
+      fg_during_delete.list_request,
+      [],
+      allow_shell=false,
+      at_ms=20_000.0,
+    ),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_eq(
-    list_without_session.deletions.get("session"),
-    Some(inflight_delete_req),
-  )
+  assert_eq(list_without_session.deletions.get("session"), Some(delete_request))
   assert_false(list_without_session.retired.contains("session"))
   assert_true(list_without_session.sessions.any(s => s.id == "session"))
   let (deleted, _, _) = update(
     list_without_session,
-    Deleted(2, "session", inflight_delete_req),
+    Deleted(2, "session", delete_request),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(deleted.retired.contains("session"))
   assert_true(deleted.sessions.is_empty())
-  ignore(delete_request)
+  let (delete_failed, _, _) = update(
+    list_without_session,
+    DeleteFailed(2, "session", delete_request, Unreachable),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(delete_failed.list_request > list_without_session.list_request)
+  let (reconciled, _, _) = update(
+    delete_failed,
+    Listed(2, delete_failed.list_request, [], allow_shell=false, at_ms=20_500.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(reconciled.sessions.is_empty())
+  assert_true(reconciled.retired.contains("session"))
+  // External archive in Listed must not start a history read for a session
+  // with a pending deletion.
+  let opened = {
+    ..listed,
+    conversations: Map([
+      ("session", { ..Conversation::empty(), loading: false, }),
+    ]),
+  }
+  let (deleting_opened, _, _) = update(
+    opened,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let (fg_archive, _, _) = update(
+    deleting_opened,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let (archived_listed, _, _) = update(
+    fg_archive,
+    Listed(
+      2,
+      fg_archive.list_request,
+      [{ ..live_test_session(), archived: true, }],
+      allow_shell=false,
+      at_ms=20_100.0,
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_false(archived_listed.conversations["session"].history_reading)
 }

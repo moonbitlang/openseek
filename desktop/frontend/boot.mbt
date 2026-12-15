@@ -568,7 +568,7 @@ fn SidebarDispatcher::section_action(
       ImportCloudConversation => OpenCloudImport
       CloudSignIn => RemoteConnectClicked
       CancelCloudSignIn => RemoteCancelClicked
-      RefreshCloudConversations => CloudAction(@cloud.Refresh)
+      RefreshCloudConversations => CloudAction(@cloud.RetryList)
     },
   )
 }
@@ -885,7 +885,9 @@ fn main {
           }
           subs.push(
             window_focus_subscription(
-              emit.map(event => WindowFocusChanged(event.0, at_ms=event.1)),
+              emit.map(event => {
+                WindowFocusChanged(event.focused, at_ms=event.at_ms)
+              }),
             ),
           )
           subs.push(

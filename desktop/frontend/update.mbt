@@ -2714,19 +2714,13 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      let reload = if regained_focus &&
-        model.github_import is Some({ busy: None, .. }) {
-        dispatch(GithubImport(Refresh))
-      } else {
-        @cmd.none
-      }
       let model = model.mark_visible_conversation_read()
       let (refresh, model) = if regained_focus {
-        refresh_cloud_on_foreground(dispatch, model, now_ms=at_ms)
+        refresh_on_foreground(dispatch, model, now_ms=at_ms)
       } else {
         (@cmd.none, model)
       }
-      (@cmd.batch([cmd, reload, refresh]), model)
+      (@cmd.batch([cmd, refresh]), model)
     }
     PageVisibilityChanged(hidden~, at_ms~) =>
       if hidden {
@@ -2749,19 +2743,12 @@ fn update_msg(
           }
           { ..device, state: Some(next_dev), }
         })
-        let reload = if returned &&
-          model.github_import is Some({ busy: None, .. }) {
-          dispatch(GithubImport(Refresh))
-        } else {
-          @cmd.none
-        }
         let model = { ..model, page_hidden: false, devices, }
-        let (refresh, model) = if returned {
-          refresh_cloud_on_foreground(dispatch, model, now_ms=at_ms)
+        if returned {
+          refresh_on_foreground(dispatch, model, now_ms=at_ms)
         } else {
           (@cmd.none, model)
         }
-        (@cmd.batch([reload, refresh]), model)
       }
     ViewportResized(width~) => {
       // A minimized native window can report an empty client area.
