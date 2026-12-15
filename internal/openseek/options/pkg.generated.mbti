@@ -17,6 +17,8 @@ pub fn explicitly_provided(@argparse.Matches, String) -> Bool
 
 pub fn export_retry_overrides(@argparse.Matches) -> Unit raise
 
+pub fn max_context_continuations(@argparse.Matches) -> Int32? raise
+
 pub fn max_steps(@argparse.Matches) -> Int32? raise
 
 pub fn mcp_config_paths(@argparse.Matches) -> Array[String]

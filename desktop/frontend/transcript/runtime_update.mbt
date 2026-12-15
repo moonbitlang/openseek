@@ -12,7 +12,9 @@
 /// Local prefix check: this js-only package cannot depend on
 /// `agent_session`'s constants.
 fn is_model_directed_notice(content : String) -> Bool {
-  content.has_prefix("[goal") || content.has_prefix("[plan reminder]")
+  content.has_prefix("[goal") ||
+  content.has_prefix("[plan reminder]") ||
+  content.has_prefix("[context checkpoint]")
 }
 
 ///|

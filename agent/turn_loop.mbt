@@ -25,6 +25,9 @@ priv struct AgentLoop {
   /// handler uses it to persist a terminal failure/interruption even when the
   /// local loop state is behind the last durable session.
   mut last_session : @agent_session.Session
+  /// Remaining automatic context-ceiling checkpoint continuations allowed
+  /// inside this turn before sealing with `Terminal(ContextYield(...))`.
+  mut context_continuations_remaining : Int32
   /// The latest provider response's usage, until `append` records it on the
   /// first non-replay `Assistant` item — so every `usage` event lands in the
   /// log exactly once, whichever path records the response.
@@ -39,6 +42,7 @@ fn AgentLoop::AgentLoop(
   tools~ : @agent_tool.Tools,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   session~ : @agent_session.Session,
+  max_context_continuations~ : Int32,
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
 ) -> AgentLoop {
   {
@@ -64,6 +68,11 @@ fn AgentLoop::AgentLoop(
         definition.is_control(),
     ),
     last_session: session,
+    context_continuations_remaining: if max_context_continuations > 0 {
+      max_context_continuations
+    } else {
+      0
+    },
     unrecorded_usage: None,
   }
 }
@@ -233,10 +242,15 @@ async fn AgentLoop::run(
         // The would-be answer stays as an ordinary assistant message and the turn
         // continues with the new input folded in.
         let session = self.record_assistant(session, response)
+        let last_step = step + 1 >= max_steps
         if self.at_soft_context_ceiling(response.usage) {
-          // Yield now rather than answering the steer in a starved context;
-          // the steers survive the checkpoint verbatim.
-          return self.yield_at_context_ceiling(session, steer_inputs)
+          // Checkpoint now rather than answering the steer in a starved
+          // context; the steers survive the checkpoint verbatim.
+          match
+            self.yield_at_context_ceiling(session, steer_inputs, last_step~) {
+            Sealed(next) => return next
+            ContinueTurn(next) => continue next
+          }
         }
         let session = self.apply_steer_inputs(session, steer_inputs)
         continue session
@@ -244,28 +258,30 @@ async fn AgentLoop::run(
         // Past the hard ceiling the batch never executes: its results
         // could fill the remaining headroom, overflowing the checkpoint
         // request itself. Close every call with a skip note — API-valid, a
-        // few bytes — and yield; the checkpoint summary carries the state
-        // and the model re-issues the calls next turn if needed.
+        // few bytes — and checkpoint; the summary carries the state and
+        // continuation re-issues the calls if needed.
+        let last_step = step + 1 >= max_steps
         let session = self.record_assistant(
           session,
           response,
           tool_calls=response.tool_calls,
         )
         match
-          self.salvage_control_calls_at_ceiling(
-            session,
-            response,
-            last_step=step + 1 >= max_steps,
-          ) {
+          self.salvage_control_calls_at_ceiling(session, response, last_step~) {
           Some(StepDone(next)) => return next
           // A steer arrived during the salvaged finish's checkpoint: the
           // turn continues from the compacted projection.
           Some(StepContinue(next)) => continue next
           Some(StepYield(next)) =>
-            return self.yield_at_context_ceiling(
-              next,
-              self.runtime.pending_steers(),
-            )
+            match
+              self.yield_at_context_ceiling(
+                next,
+                self.runtime.pending_steers(),
+                last_step~,
+              ) {
+              Sealed(done) => return done
+              ContinueTurn(resumed) => continue resumed
+            }
           None => ()
         }
         let session = self.close_skipped_tool_calls(
@@ -273,17 +289,18 @@ async fn AgentLoop::run(
           response.tool_calls,
           note=ceiling_skip_note,
         )
-        return self.yield_at_context_ceiling(
-          session,
-          self.runtime.pending_steers(),
-        )
-      } else {
         match
-          self.handle_tool_calls(
+          self.yield_at_context_ceiling(
             session,
-            response,
-            last_step=step + 1 >= max_steps,
+            self.runtime.pending_steers(),
+            last_step~,
           ) {
+          Sealed(done) => return done
+          ContinueTurn(resumed) => continue resumed
+        }
+      } else {
+        let last_step = step + 1 >= max_steps
+        match self.handle_tool_calls(session, response, last_step~) {
           // Plain continuation — including after a checkpoint whose late
           // steer converted a finish into a continue: the soft decision
           // lives in handle_tool_calls, which knows the batch's real
@@ -295,10 +312,15 @@ async fn AgentLoop::run(
           // response with several large results could otherwise push the
           // next request past the window before any ceiling check runs.
           StepYield(next) =>
-            return self.yield_at_context_ceiling(
-              next,
-              self.runtime.pending_steers(),
-            )
+            match
+              self.yield_at_context_ceiling(
+                next,
+                self.runtime.pending_steers(),
+                last_step~,
+              ) {
+              Sealed(done) => return done
+              ContinueTurn(resumed) => continue resumed
+            }
         }
       }
     } nobreak {
@@ -907,14 +929,14 @@ async fn AgentLoop::execute_tool_call(
         )
       }
       // User input wins over the finish tool as well — but never answered in
-      // a starved context: at the ceiling the turn yields and the steers
-      // survive the checkpoint verbatim.
+      // a starved context: at the ceiling the turn checkpoints first and the
+      // steers survive verbatim.
       if self.at_soft_context_ceiling(
           response.usage,
           extra_result_chars=spent_result_chars,
         ) {
-        return FinishAgentLoop(
-          self.yield_at_context_ceiling(session, steer_inputs),
+        return ToolCallOutcome::of_finish(
+          self.yield_at_context_ceiling(session, steer_inputs, last_step~),
         )
       }
       let session = self.apply_steer_inputs(session, steer_inputs)
@@ -1124,13 +1146,9 @@ async fn AgentLoop::salvage_control_calls_at_ceiling(
     session
   }
   // Controls ran but none sealed or continued the turn: every call is
-  // closed (executed or skip-noted), so yield at the ceiling with the
-  // recorded results carried into the checkpoint.
-  Some(
-    StepDone(
-      self.yield_at_context_ceiling(session, self.runtime.pending_steers()),
-    ),
-  )
+  // closed (executed or skip-noted), so checkpoint at the ceiling with the
+  // recorded results carried into the summary.
+  Some(StepYield(session))
 }
 
 ///|

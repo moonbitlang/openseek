@@ -128,6 +128,38 @@ test "cli rejects invalid max steps" {
 }
 
 ///|
+test "cli parses and exports max context continuations including zero" {
+  let zero = @testkit.run_matches(
+    argv=["--max-context-continuations", "0", "write", "MoonBit"],
+    env={ "DEEPSEEK": "test-key", "OPENSEEK_MAX_CONTEXT_CONTINUATIONS": "9" },
+  )
+  assert_eq(@options.max_context_continuations(zero), Some(0))
+  @options.export_retry_overrides(zero)
+  assert_eq(@env.get_env_var("OPENSEEK_MAX_CONTEXT_CONTINUATIONS"), Some("0"))
+  @env.unset_env_var("OPENSEEK_MAX_CONTEXT_CONTINUATIONS")
+  let unset = @testkit.run_matches(argv=["write"], env={
+    "DEEPSEEK": "test-key",
+  })
+  assert_eq(@options.max_context_continuations(unset), None)
+  for bad in ["-1", "many"] {
+    let rejected = @testkit.run_matches(argv=["write"], env={
+      "DEEPSEEK": "test-key",
+      "OPENSEEK_MAX_CONTEXT_CONTINUATIONS": bad,
+    })
+    try ignore(@options.max_context_continuations(rejected)) catch {
+      err =>
+        assert_true(
+          "\{err}".contains(
+            "--max-context-continuations must be a non-negative integer",
+          ),
+        )
+    } noraise {
+      _ => fail("expected --max-context-continuations \{bad} to be rejected")
+    }
+  }
+}
+
+///|
 test "cli parses review deadline option" {
   let parsed = @testkit.run_matches(
     argv=["--review-deadline", "60000", "write", "MoonBit"],

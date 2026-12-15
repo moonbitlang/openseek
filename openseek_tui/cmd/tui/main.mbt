@@ -304,6 +304,11 @@ fn parse_config(
         Some(@cli.parse_positive_int(input, "--max-steps"))
       _ => None
     },
+    max_context_continuations: match matches {
+      { values: { "max-context-continuations": [input, ..], .. }, .. } =>
+        Some(@cli.parse_non_negative_int(input, "--max-context-continuations"))
+      _ => None
+    },
     retry_attempts: match matches {
       { values: { "retry-attempts": [input, ..], .. }, .. } =>
         Some(@cli.parse_positive_int(input, "--retry-attempts"))
@@ -887,11 +892,19 @@ test "cli parses and validates thinking controls" {
 ///|
 test "cli accepts an initial prompt and max steps" {
   let parsed = cli_command().parse(
-    argv=["--max-steps", "5", "--prompt", "inspect project"],
+    argv=[
+      "--max-steps", "5", "--max-context-continuations", "0", "--prompt", "inspect project",
+    ],
     env={ "DEEPSEEK": "test-key" },
   )
   assert_true(initial_task(parsed) == Some("inspect project"))
-  assert_true(parse_config(parsed).max_steps is Some(5))
+  let config = parse_config(parsed)
+  assert_true(config.max_steps is Some(5))
+  assert_true(config.max_context_continuations is Some(0))
+  assert_eq(
+    engine_extra_env(config).get("OPENSEEK_MAX_CONTEXT_CONTINUATIONS"),
+    Some("0"),
+  )
 }
 
 ///|

@@ -74,6 +74,7 @@ async fn run_serve(
   let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
+  let max_context_continuations = @options.max_context_continuations(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
@@ -591,6 +592,7 @@ async fn run_serve(
           question_inputs?=mcp_service.map(service => service.begin_turn()),
           append_item=(_, item) => append_session_item(item),
           max_steps?,
+          max_context_continuations?,
           thinking~,
           reasoning_effort?,
           api_url?,

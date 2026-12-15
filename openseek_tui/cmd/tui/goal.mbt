@@ -64,6 +64,7 @@ fn goal_test_state() -> State {
     model: Deepseek(V4Pro),
     cwd: ".",
     max_steps: Some(10),
+    max_context_continuations: None,
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,

@@ -194,10 +194,11 @@ sequenceDiagram
 
 Two pressure valves shape long turns:
 
-- **Steps**: with `--max-steps` unset, a turn is bounded by the model's
-  context window instead of a step count — when the window fills, the loop
-  checkpoints (auto-compaction) and yields a `[context ceiling]` answer that
-  the next turn continues from.
+- **Steps**: with `--max-steps` unset, a turn is bounded by context-window
+  checkpoints rather than a raw step count — when the window fills, the loop
+  checkpoints (auto-compaction) and automatically continues from the compacted
+  projection for up to 20 context cycles before yielding a `[context ceiling]`
+  terminal that a new turn can continue from.
 - **Steering**: `steer` commands and background-job completion notices are
   queued losslessly in `AgentRuntime` and surfaced to the model at the next
   step boundary, so a running turn can absorb new instructions without
