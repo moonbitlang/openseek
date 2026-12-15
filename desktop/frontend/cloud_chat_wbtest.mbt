@@ -979,3 +979,69 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     signed_out.cloud.list_request,
   )
 }
+
+///|
+test "Cloud Listed bounds PR summary lookups to new PRs, active chat, and non-archived rows" {
+  let pr1 = "https://github.com/example/repo/pull/1"
+  let pr2 = "https://github.com/example/repo/pull/2"
+  let pr3 = "https://github.com/example/repo/pull/3"
+  let pr4 = "https://github.com/example/repo/pull/4"
+  fn session(
+    id : String,
+    prs : Array[String],
+    archived : Bool,
+  ) -> @cloud.Session {
+    {
+      id,
+      title: Some(id),
+      updated_at: Some(100),
+      pull_requests: prs,
+      generating: false,
+      archived,
+      approval: "ask",
+      model: @deepseek.V4Flash,
+      thinking: @protocol.ThinkingHigh,
+      github_resource: None,
+    }
+  }
+
+  let before = [
+    session("selected", [pr1], false),
+    session("unchanged", [pr2], false),
+    session("archived-before", [pr3], true),
+    session("gained-pr", [pr2], false),
+  ]
+  let after = [
+    session("selected", [pr1], false),
+    session("unchanged", [pr2], false),
+    session("archived-before", [pr3], false),
+    session("still-archived", [pr4], true),
+    session("gained-pr", [pr2, pr4], false),
+    session("brand-new", [pr1], false),
+  ]
+  // Initial catalog load fetches all non-archived PR-bearing sessions.
+  assert_eq(cloud_listed_pr_lookups([], after, account="u1", selected=None), [
+    ("selected", [pr1]),
+    ("unchanged", [pr2]),
+    ("archived-before", [pr3]),
+    ("gained-pr", [pr2, pr4]),
+    ("brand-new", [pr1]),
+  ])
+  // Subsequent refresh skips archived and unchanged unselected sessions,
+  // refreshes the selected session and newly visible/unarchived sessions, and
+  // looks up only newly attached PR URLs on existing unselected sessions.
+  assert_eq(
+    cloud_listed_pr_lookups(
+      before,
+      after,
+      account="u1",
+      selected=Some(@interop.Cloud(account="u1", session="selected")),
+    ),
+    [
+      ("selected", [pr1]),
+      ("archived-before", [pr3]),
+      ("gained-pr", [pr4]),
+      ("brand-new", [pr1]),
+    ],
+  )
+}

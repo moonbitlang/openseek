@@ -520,6 +520,9 @@ pub fn update(
       guard !(state.list_status is Retrying) else {
         return (state, @cmd.none, None)
       }
+      if !state.deletions.is_empty() {
+        return ({ ..state, foreground_refresh_pending: true, }, @cmd.none, None)
+      }
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
@@ -851,7 +854,10 @@ pub fn update(
         return (state, @cmd.none, None)
       }
       if error is Http(404) {
-        return (state.forget(id), @cmd.none, None)
+        let (next, refresh) = state
+          .forget(id)
+          .resume_deferred_refresh(token, emit)
+        return (next, refresh, None)
       }
       let uncertain = match error {
         Unreachable => true
@@ -1104,7 +1110,10 @@ pub fn update(
       }
       stream.close()
       if error is Some(Http(404)) {
-        return (state.forget(id), @cmd.none, None)
+        let (next, refresh) = state
+          .forget(id)
+          .resume_deferred_refresh(token, emit)
+        return (next, refresh, None)
       }
       let retry = retry_observation(error)
       let request = state.sequence + 1
@@ -1473,7 +1482,10 @@ pub fn update(
     LoadFailed(epoch, id, request, error) => {
       let conversation = state.conversations[id]
       if error is Http(404) {
-        return (state.forget(id), @cmd.none, None)
+        let (next, refresh) = state
+          .forget(id)
+          .resume_deferred_refresh(token, emit)
+        return (next, refresh, None)
       }
       let recovering = conversation.watch_status == Reconnecting
       let retry = retry_observation(Some(error))

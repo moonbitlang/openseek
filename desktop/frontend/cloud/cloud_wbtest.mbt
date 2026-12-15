@@ -683,4 +683,45 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   assert_true(done_fenced.list_request > fenced_delete.list_request)
   assert_true(done_fenced.list_status is Refreshing)
   assert_false(done_fenced.foreground_refresh_pending)
+  // RetryList during a pending deletion stays deferred instead of preempting
+  // the DELETE, and a 404 history failure that forgets the deleting session
+  // still resumes the deferred refresh.
+  let (fenced_retry_delete, _, _) = update(
+    retrying,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fenced_retry_delete.list_status is Failed)
+  assert_true(fenced_retry_delete.foreground_refresh_pending)
+  let (deferred_retry, _, _) = update(
+    fenced_retry_delete,
+    RetryList,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(deferred_retry.list_request, fenced_retry_delete.list_request)
+  assert_true(deferred_retry.foreground_refresh_pending)
+  let with_history = {
+    ..fenced_delete,
+    conversations: Map([
+      (
+        "session",
+        { ..Conversation::empty(), request: 99, history_reading: true, },
+      ),
+    ]),
+  }
+  let (resumed_by_404, _, _) = update(
+    with_history,
+    LoadFailed(2, "session", 99, Http(404)),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(resumed_by_404.retired.contains("session"))
+  assert_true(resumed_by_404.list_request > with_history.list_request)
+  assert_true(resumed_by_404.list_status is Refreshing)
+  assert_false(resumed_by_404.foreground_refresh_pending)
 }
