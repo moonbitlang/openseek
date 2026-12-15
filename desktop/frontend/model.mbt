@@ -2079,9 +2079,9 @@ priv enum Msg {
   ViewportResized(width~ : Int32)
   // The native window gained or lost OS focus. This is deliberately distinct
   // from the selected device channel stored in `Model.focused`.
-  WindowFocusChanged(Bool)
+  WindowFocusChanged(Bool, at_ms~ : Double)
   // The browser document moved between foreground and background visibility.
-  PageVisibilityChanged(hidden~ : Bool)
+  PageVisibilityChanged(hidden~ : Bool, at_ms~ : Double)
   TestApiConnection(String?)
   ApiConnectionProbed(Int32, @protocol.ApiConnectionProbeReply)
   SaveApiKey

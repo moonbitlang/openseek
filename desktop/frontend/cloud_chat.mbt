@@ -99,6 +99,25 @@ fn Model::accepts_composer_action(
 }
 
 ///|
+fn cloud_listed_pr_urls(
+  previous : @cloud.Session?,
+  session : @cloud.Session,
+  foreground~ : Bool,
+) -> Array[String] {
+  guard !session.archived && !session.pull_requests.is_empty() else {
+    return []
+  }
+  if !foreground {
+    return session.pull_requests
+  }
+  match previous {
+    Some(prev) if !prev.archived =>
+      session.pull_requests.filter(url => !prev.pull_requests.contains(url))
+    _ => session.pull_requests
+  }
+}
+
+///|
 fn update_cloud(
   dispatch : @cmd.Emit[Msg],
   message : @cloud.Msg,
@@ -284,8 +303,26 @@ fn update_cloud(
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
+    let foreground = before.list_status is @cloud.ForegroundRefreshing
+    let previous_sessions : Map[String, @cloud.Session] = if foreground {
+      let map : Map[String, @cloud.Session] = Map(
+        [],
+        capacity=before.sessions.length(),
+      )
+      for item in before.sessions {
+        map[item.id] = item
+      }
+      map
+    } else {
+      {}
+    }
     for session in cloud.sessions {
-      guard !session.pull_requests.is_empty() else { continue }
+      let urls = cloud_listed_pr_urls(
+        previous_sessions.get(session.id),
+        session,
+        foreground~,
+      )
+      guard !urls.is_empty() else { continue }
       let host = @github.Cloud(
         account=auth.user.user_id,
         session=session.id,
@@ -293,7 +330,7 @@ fn update_cloud(
       )
       let (cmd, next_changes) = @session_changes.update(
         dispatch.map(msg => Changes(msg)),
-        BatchLookup(host~, urls=session.pull_requests, force=false),
+        BatchLookup(host~, urls~, force=false),
         changes,
       )
       file_commands.push(cmd)
@@ -532,6 +569,26 @@ fn Model::cloud_composer_starting(
       (conversation.sending && conversation.pending is Some(_))
     )
   )
+}
+
+///|
+fn refresh_on_foreground(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  now_ms~ : Double,
+) -> (@cmd.Cmd, Model) {
+  let reload = if model.github_import is Some({ busy: None, .. }) {
+    dispatch(GithubImport(Refresh))
+  } else {
+    @cmd.none
+  }
+  guard model.cloud_account() is Some(_) else { return (reload, model) }
+  let (refresh, model) = update_cloud(
+    dispatch,
+    @cloud.ForegroundRefresh(now_ms~),
+    model,
+  )
+  (@cmd.batch([reload, refresh]), model)
 }
 
 ///|

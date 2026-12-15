@@ -27,10 +27,14 @@ pub fn State::mark_read(self : State, id : String) -> State {
 }
 
 ///|
+const ListCooldownMs : Double = 5000.0
+
+///|
 fn State::list(
   self : State,
   token : String?,
   emit : @cmd.Emit[Msg],
+  foreground~ : Bool = false,
 ) -> (State, @cmd.Cmd) {
   guard token is Some(token) else { return (self, @cmd.none) }
   let request = self.sequence + 1
@@ -39,16 +43,26 @@ fn State::list(
       ..self,
       sequence: request,
       list_request: request,
-      list_status: if self.list_status is Idle {
-        Idle
-      } else {
-        Retrying
+      list_status: match self.list_status {
+        Idle | Refreshing | ForegroundRefreshing =>
+          if foreground {
+            ForegroundRefreshing
+          } else {
+            Refreshing
+          }
+        Failed | Retrying => Retrying
       },
     },
     run(emit, () => {
       try {
         let (sessions, allow_shell) = list_sessions(token)
-        Listed(self.epoch, request, sessions, allow_shell~)
+        Listed(
+          self.epoch,
+          request,
+          sessions,
+          allow_shell~,
+          at_ms=@interop.now_ms(),
+        )
       } catch {
         @cloud_client.RequestError(error) =>
           ListFailed(self.epoch, request, error)
@@ -490,7 +504,24 @@ pub fn update(
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
-    Listed(epoch, request, sessions, allow_shell~) => {
+    ForegroundRefresh(now_ms~) => {
+      // Best-effort refresh on foreground return: skip whenever a list or
+      // session mutation is active, a failure banner already offers Retry, or
+      // the catalog was just refreshed.
+      let cooling = state.list_listed_at_ms.map_or(false, listed_at => {
+        now_ms >= listed_at && now_ms - listed_at < ListCooldownMs
+      })
+      guard state.list_status is Idle &&
+        state.deletions.is_empty() &&
+        state.metadata_saves.is_empty() &&
+        !state.creating_session() &&
+        !cooling else {
+        return (state, @cmd.none, None)
+      }
+      let (next, command) = state.list(token, emit, foreground=true)
+      (next, command, None)
+    }
+    Listed(epoch, request, sessions, allow_shell~, at_ms~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
@@ -510,16 +541,25 @@ pub fn update(
         }
       }
       let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
-      for session in sessions {
-        if session.archived && !state.is_archived(session.id) {
-          let (archived, command) = next.fence_archived_history(
-            session.id,
-            request,
-            token,
-            emit,
-          )
-          next = archived
-          history.push(command)
+      if !next.conversations.is_empty() {
+        let previously_archived : Set[String] = Set([])
+        for item in state.sessions {
+          if item.archived {
+            previously_archived.insert(item.id)
+          }
+        }
+        for session in sessions {
+          guard next.conversations.contains(session.id) else { continue }
+          if session.archived && !previously_archived.contains(session.id) {
+            let (archived, command) = next.fence_archived_history(
+              session.id,
+              request,
+              token,
+              emit,
+            )
+            next = archived
+            history.push(command)
+          }
         }
       }
       (
@@ -531,6 +571,7 @@ pub fn update(
           cached_sessions: [],
           cached_catalog_pending: false,
           list_status: Idle,
+          list_listed_at_ms: Some(at_ms),
         },
         @cmd.batch(history),
         None,
@@ -541,10 +582,18 @@ pub fn update(
         return (state, @cmd.none, None)
       }
       if error is Unauthorized {
-        let (next, command) = state.failed(error)
+        let (next, command) = {
+          ..state,
+          list_status: Idle,
+          list_listed_at_ms: None,
+        }.failed(error)
         (next, command, None)
       } else {
-        ({ ..state, list_status: Failed, }, @cmd.none, None)
+        (
+          { ..state, list_status: Failed, list_listed_at_ms: None, },
+          @cmd.none,
+          None,
+        )
       }
     }
     CachedCatalog(epoch, entries) => {
@@ -828,8 +877,27 @@ pub fn update(
       let request = state.sequence + 1
       let deletions = state.deletions.copy()
       deletions[id] = request
+      // Fence an in-flight best-effort foreground refresh so it cannot observe
+      // the server-side removal ahead of the DELETE reply, without cancelling
+      // mandatory reads (e.g. confirming metadata saves or imports).
+      let fencing = state.list_status is ForegroundRefreshing
       (
-        { ..state, sequence: request, deletions, notice: None, },
+        {
+          ..state,
+          sequence: request,
+          list_request: if fencing {
+            request
+          } else {
+            state.list_request
+          },
+          list_status: if fencing {
+            Idle
+          } else {
+            state.list_status
+          },
+          deletions,
+          notice: None,
+        },
         run(emit, () => {
           try {
             delete_session(token, id)
