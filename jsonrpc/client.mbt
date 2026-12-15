@@ -195,7 +195,11 @@ pub async fn Client::notify(
 /// `None`.
 pub async fn Client::recv(self : Client) -> Message? {
   match self.inbound {
-    Some(queue) => Some(queue.get()) catch { _ => None }
+    Some(queue) =>
+      Some(queue.get()) catch {
+        Closed => None
+        error => raise error
+      }
     None => {
       self.wait_closed()
       None
@@ -211,7 +215,8 @@ pub async fn Client::wait_closed(self : Client) -> Unit {
     return
   }
   ignore(self.closed_signal.get()) catch {
-    _ => ()
+    Closed => ()
+    error => raise error
   }
 }
 
@@ -419,11 +424,11 @@ pub fn Client::close(self : Client) -> Unit {
   }
   self.outbox.close()
   if self.inbound is Some(queue) {
-    queue.close(clear=true)
+    queue.close(error=Closed)
   }
   self.cancellations.clear()
   for _, inbox in self.pending {
     inbox.close(error=Closed)
   }
-  self.closed_signal.close()
+  self.closed_signal.close(error=Closed)
 }

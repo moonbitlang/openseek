@@ -462,16 +462,26 @@ async test "notify enqueues an id-less message the writer sends" {
 }
 
 ///|
-/// The peer ending the stream wakes `wait_closed()` and makes `recv()` return
+/// The peer ending the stream wakes `wait_closed()`, preserves notifications
+/// buffered before EOF for `recv()` to drain, and then makes `recv()` return
 /// `None`.
-async test "wait_closed wakes and recv ends when the peer ends the stream" {
+async test "wait_closed wakes and recv drains buffered notifications before returning None" {
   @async.with_task_group(group => {
     let transport = new_transport()
     let client = Client::Client(transport, inbound_capacity=4)
     let closed = group.spawn(() => client.wait_closed())
+    transport.inbound.put({
+      "jsonrpc": "2.0",
+      "method": "notifications/final",
+      "params": { "code": 0 },
+    })
     transport.inbound.close()
     client.run_message_pump()
     closed.wait()
+    guard client.recv() is Some(Notification(notification)) else {
+      fail("expected buffered notification before EOF")
+    }
+    assert_eq(notification.method_name(), "notifications/final")
     assert_true(client.recv() is None)
   })
 }
