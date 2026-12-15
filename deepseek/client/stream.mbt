@@ -159,8 +159,8 @@ async fn apply_stream_json(
   guard json is { "choices": [Object(choice), ..], .. } else { return }
   // Check the reason before delivering any delta from the same chunk.
   if choice.get("finish_reason") is Some(String(reason)) {
+    check_finish_reason(acc.model, reason)
     acc.finish_reason = Some(reason)
-    check_finish_error(acc.model, acc.finish_reason)
   }
   if choice.get("delta") is Some(Object(delta)) {
     apply_stream_delta(acc, delta, on_content_delta~, on_reasoning_delta~)

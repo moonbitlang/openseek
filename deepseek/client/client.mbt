@@ -302,12 +302,22 @@ impl Show for DeepSeekFinishError with fn output(self, logger) {
 }
 
 ///|
-/// Only DeepSeek models use this failure and retry policy.
-fn check_finish_error(
+fn @deepseek.ChatResponse::check_finish_error(
+  self : Self,
   model : @deepseek.Model,
-  finish_reason : String?,
 ) -> Unit raise DeepSeekFinishError {
-  guard model is Deepseek(_) && finish_reason is Some(reason) else { return }
+  if self.finish_reason is Some(reason) {
+    check_finish_reason(model, reason)
+  }
+}
+
+///|
+/// SSE can report a failure before a complete ChatResponse exists.
+fn check_finish_reason(
+  model : @deepseek.Model,
+  reason : String,
+) -> Unit raise DeepSeekFinishError {
+  guard model is Deepseek(_) else { return }
   match reason {
     "length" => raise LengthLimit
     "content_filter" => raise ContentFiltered
@@ -566,7 +576,7 @@ async fn Client::chat_attempt(
   let response : @deepseek.ChatResponse = @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
   }
-  check_finish_error(self.model, response.finish_reason)
+  response.check_finish_error(self.model)
   response
 }
 
