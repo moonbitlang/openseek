@@ -1,11 +1,11 @@
 import {
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/http",
   "moonbitlang/core/env",
-  "moonbitlang/core/json",
+  "moonbitlang/openseek_tools/internal/transport",
 }
 
 import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
 } for "wbtest"
 
