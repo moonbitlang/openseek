@@ -24,8 +24,6 @@ pub async fn Client::request(Self, method_~ : String, params~ : @json.Json, canc
 pub async fn Client::respond(Self, PeerRequest, @json.Json) -> Unit
 pub async fn Client::respond_error(Self, PeerRequest, code~ : Int32, message~ : String) -> Unit
 pub async fn Client::run(Self) -> Unit
-pub async fn Client::run_message_pump(Self) -> Unit
-pub async fn Client::run_writer(Self) -> Unit
 pub fn Client::set_close_handler(Self, () -> Unit) -> Unit
 pub fn Client::set_notification_handler(Self, (String, @json.Json) -> Unit) -> Unit
 pub fn Client::set_request_handler(Self, (PeerRequest) -> Bool raise) -> Unit
