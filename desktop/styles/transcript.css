@@ -2020,12 +2020,13 @@ pre.tool-panel,
   margin-top: 0;
 }
 
-.minimal-context-summary {
-  margin: 0;
-  min-width: 0;
-}
-
+.minimal-context-summary,
 .minimal-tools {
+  /* Share one leading slot width across live dots and settled summary icons so
+     the guide line centers under the summary marker and child rows align under
+     the summary text. */
+  --minimal-leading: 1.4rem;
+  --minimal-gap: 8px;
   margin: 0;
   min-width: 0;
 }
@@ -2076,6 +2077,7 @@ pre.tool-panel,
 }
 
 .minimal-activity-summary,
+.minimal-image-summary,
 .minimal-call,
 .minimal-note {
   color: var(--color-text-muted);
@@ -2083,13 +2085,19 @@ pre.tool-panel,
   line-height: 1.6;
 }
 
-.minimal-activity-summary {
+.minimal-activity-summary,
+.minimal-image-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--minimal-gap, 8px);
   list-style: none;
   cursor: pointer;
   min-width: 0;
+}
+
+.minimal-activity-summary > :is(.minimal-tool-icon, .transcript-run-dots) {
+  flex: 0 0 var(--minimal-leading);
+  width: var(--minimal-leading);
 }
 
 /* Keep every summary on one line without shrinking its chevron. The complete
@@ -2136,13 +2144,17 @@ pre.tool-panel,
   overflow-wrap: anywhere;
 }
 
-.minimal-activity-summary:hover {
+.minimal-activity-summary:hover,
+.minimal-image-summary:hover {
   color: var(--color-text-primary);
 }
 
 .minimal-call-list,
 .minimal-process-body {
-  padding-top: var(--minimal-row-gap);
+  margin-top: var(--minimal-row-gap);
+  margin-left: calc(var(--minimal-leading) / 2);
+  padding-left: calc(var(--minimal-leading) / 2 + var(--minimal-gap) - 1px);
+  border-left: 1px solid var(--color-border);
 }
 
 .minimal-tool-icon {
@@ -2246,11 +2258,13 @@ pre.tool-panel,
   color: var(--color-danger);
 }
 
-.minimal-activity-summary::-webkit-details-marker {
+.minimal-activity-summary::-webkit-details-marker,
+.minimal-image-summary::-webkit-details-marker {
   display: none;
 }
 
-.minimal-activity-summary::marker {
+.minimal-activity-summary::marker,
+.minimal-image-summary::marker {
   content: "";
 }
 
@@ -2264,7 +2278,8 @@ pre.tool-panel,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.minimal-tools, .minimal-image-call)>.minimal-activity-summary>.minimal-chevron {
+  .minimal-tools>.minimal-activity-summary>.minimal-chevron,
+  .minimal-image-call>.minimal-image-summary>.minimal-chevron {
     transition: transform var(--disclosure-duration) ease;
   }
 }
@@ -2275,7 +2290,7 @@ pre.tool-panel,
 }
 
 .minimal-tools[open]>.minimal-activity-summary>.minimal-chevron,
-.minimal-image-call[open]>.minimal-activity-summary>.minimal-chevron,
+.minimal-image-call[open]>.minimal-image-summary>.minimal-chevron,
 .minimal-context-summary[open]>.minimal-activity-summary>.minimal-chevron {
   transform: rotate(0deg);
 }
