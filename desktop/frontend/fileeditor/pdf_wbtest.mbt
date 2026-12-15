@@ -366,3 +366,35 @@ test "PDF failures use the current locale without exposing runtime details" {
     is Err(OfficePreviewFailed),
   )
 }
+
+///|
+test "read failure notices do not double-terminate localized failures" {
+  let locales : Array[@i18n.Locale] = [
+    @i18n.English,
+    @i18n.Spanish,
+    @i18n.SimplifiedChinese,
+    @i18n.TraditionalChinese,
+    @i18n.Japanese,
+  ]
+  for locale in locales {
+    let rendered = dynamic_text(
+      locale,
+      DReadFailed(
+        "moonbit-slide.pptx",
+        Failure::OfficePreviewFailed.text(locale),
+      ),
+    )
+    assert_false(rendered.has_suffix(".."))
+    assert_false(rendered.has_suffix("。。"))
+  }
+  assert_eq(
+    dynamic_text(
+      @i18n.English,
+      DReadFailed(
+        "main.mbt",
+        Diagnostic("permission denied").text(@i18n.English),
+      ),
+    ),
+    "Could not read main.mbt: permission denied.",
+  )
+}
