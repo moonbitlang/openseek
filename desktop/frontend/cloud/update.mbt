@@ -551,6 +551,21 @@ pub fn update(
           )
           next = archived
           history.push(command)
+        } else if !session.archived &&
+          state.is_archived(session.id) &&
+          next.conversations.get(session.id) is Some(conversation) &&
+          !conversation.sending &&
+          conversation.history_cache_request != Some(conversation.request) {
+          let (reloaded, command) = next
+            .replace(session.id, {
+              ..conversation,
+              history_required: true,
+              last_seq: None,
+              stream: None,
+            })
+            .load(session.id, token, emit)
+          next = reloaded
+          history.push(command)
         }
       }
       (

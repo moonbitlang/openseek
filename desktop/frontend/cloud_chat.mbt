@@ -99,6 +99,34 @@ fn Model::accepts_composer_action(
 }
 
 ///|
+fn cloud_listed_pr_urls(
+  before : @cloud.State,
+  session : @cloud.Session,
+  changes : @session_changes.State,
+  owner : @interop.ConversationIdentity,
+  foreground~ : Bool,
+) -> Array[String] {
+  guard !session.archived && !session.pull_requests.is_empty() else {
+    return []
+  }
+  if !foreground {
+    return session.pull_requests
+  }
+  let previous = before.sessions
+    .iter()
+    .find_first(item => item.id == session.id)
+  match previous {
+    Some(prev) if !prev.archived =>
+      session.pull_requests.filter(url => {
+        !prev.pull_requests.contains(url) &&
+        changes.summary(url, owner~) is None
+      })
+    _ =>
+      session.pull_requests.filter(url => changes.summary(url, owner~) is None)
+  }
+}
+
+///|
 fn update_cloud(
   dispatch : @cmd.Emit[Msg],
   message : @cloud.Msg,
@@ -286,15 +314,14 @@ fn update_cloud(
     cloud.user_id == Some(auth.user.user_id) {
     let foreground = before.list_status is @cloud.ForegroundRefreshing
     for session in cloud.sessions {
-      guard !session.archived && !session.pull_requests.is_empty() else {
-        continue
-      }
       let owner = @interop.Cloud(account=auth.user.user_id, session=session.id)
-      let urls = if foreground {
-        session.pull_requests.filter(url => changes.summary(url, owner~) is None)
-      } else {
-        session.pull_requests
-      }
+      let urls = cloud_listed_pr_urls(
+        before,
+        session,
+        changes,
+        owner,
+        foreground~,
+      )
       guard !urls.is_empty() else { continue }
       let host = @github.Cloud(
         account=auth.user.user_id,

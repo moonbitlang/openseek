@@ -995,3 +995,108 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     signed_out.cloud.list_request,
   )
 }
+
+///|
+test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
+  let pr_old = "https://github.com/moonbitlang/openseek/pull/101"
+  let pr_new = "https://github.com/moonbitlang/openseek/pull/102"
+  let pr_restored = "https://github.com/moonbitlang/openseek/pull/103"
+  let pr_fresh = "https://github.com/moonbitlang/openseek/pull/104"
+  let existing_before : @cloud.Session = {
+    id: "cloud-a",
+    title: Some("Existing"),
+    updated_at: None,
+    github_resource: None,
+    pull_requests: [pr_old],
+    generating: false,
+    archived: false,
+    approval: "review",
+    model: V4Flash,
+    thinking: ThinkingHigh,
+  }
+  let archived_before : @cloud.Session = {
+    ..existing_before,
+    id: "cloud-archived",
+    pull_requests: [pr_restored],
+    archived: true,
+  }
+  let before : @cloud.State = {
+    ..@cloud.State::empty(),
+    sessions: [existing_before, archived_before],
+  }
+  let changes = @session_changes.State::initial()
+  let owner_a = @interop.Cloud(account="fixture-user", session="cloud-a")
+  // Unchanged unresolved PR on an existing live session is not re-requested on
+  // foreground return, preventing repeated GitHub POSTs for inaccessible PRs.
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      existing_before,
+      changes,
+      owner_a,
+      foreground=true,
+    ),
+    [],
+  )
+  // A newly attached PR on an existing live session is looked up once.
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      { ..existing_before, pull_requests: [pr_old, pr_new], },
+      changes,
+      owner_a,
+      foreground=true,
+    ),
+    [pr_new],
+  )
+  // Restored archived sessions and newly appearing sessions are looked up.
+  let owner_restored = @interop.Cloud(
+    account="fixture-user",
+    session="cloud-archived",
+  )
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      { ..archived_before, archived: false, },
+      changes,
+      owner_restored,
+      foreground=true,
+    ),
+    [pr_restored],
+  )
+  let owner_fresh = @interop.Cloud(
+    account="fixture-user",
+    session="cloud-fresh",
+  )
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      { ..existing_before, id: "cloud-fresh", pull_requests: [pr_fresh], },
+      changes,
+      owner_fresh,
+      foreground=true,
+    ),
+    [pr_fresh],
+  )
+  // Archived sessions are skipped, while mandatory Listed still refreshes live PRs.
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      archived_before,
+      changes,
+      owner_restored,
+      foreground=false,
+    ),
+    [],
+  )
+  assert_eq(
+    cloud_listed_pr_urls(
+      before,
+      existing_before,
+      changes,
+      owner_a,
+      foreground=false,
+    ),
+    [pr_old],
+  )
+}

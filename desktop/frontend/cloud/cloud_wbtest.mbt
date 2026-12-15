@@ -666,3 +666,164 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   assert_eq(delete_keeps_mandatory.list_request, mandatory_refresh.list_request)
   assert_true(delete_keeps_mandatory.list_status is Refreshing)
 }
+
+///|
+test "Cloud Listed revalidates loaded archived conversation when restored remotely" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let opened : Conversation = {
+    ..Conversation::empty(),
+    loading: false,
+    history_required: false,
+    history_cached: true,
+    history_etag: Some("etag-before-restore"),
+    watch_status: Watching,
+    last_seq: Some(5),
+  }
+  let archived_open : Session = { ..live_test_session(), archived: true, }
+  let archived_unopened : Session = {
+    ..live_test_session(),
+    id: "unopened",
+    archived: true,
+  }
+  let initial : State = {
+    ..State::empty(),
+    user_id: Some("fixture"),
+    epoch: 2,
+    sessions: [archived_open, archived_unopened],
+    conversations: Map([("session", opened)]),
+  }
+  let (refreshing, _, _) = update(
+    initial,
+    ForegroundRefresh(now_ms=10_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let (restored, _, _) = update(
+    refreshing,
+    Listed(
+      2,
+      refreshing.list_request,
+      [
+        { ..archived_open, archived: false, },
+        { ..archived_unopened, archived: false, },
+      ],
+      allow_shell=false,
+      at_ms=10_050.0,
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_false(restored.is_archived("session"))
+  assert_true(restored.conversations["session"].history_reading)
+  assert_true(restored.conversations["session"].history_required)
+  assert_eq(restored.conversations["session"].last_seq, None)
+  assert_false(restored.can_send("session"))
+  // Unopened archived sessions are not loaded just because the catalog changed.
+  assert_false(restored.conversations.contains("unopened"))
+  // Settling both the revalidation read and fresh watch baseline restores sending.
+  let stream = StreamLease::new()
+  let (watched, _, _) = update(
+    restored,
+    WatchOpened(2, "session", stream),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let watched = watch_snapshot(watched, stream, None, 6, {
+    active_task_id: None,
+    status: Idle,
+    paused: false,
+    queue: [],
+    steers: [],
+    compact_queued: false,
+    compacting: false,
+    questions: None,
+    approval: None,
+  })
+  assert_false(watched.can_send("session"))
+  let (settled, _, _) = update(
+    watched,
+    HistoryUnchanged(
+      2,
+      "session",
+      watched.conversations["session"].request,
+      "etag-before-restore",
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_false(settled.conversations["session"].history_reading)
+  assert_false(settled.conversations["session"].history_required)
+  assert_true(settled.can_send("session"))
+}
+
+///|
+test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (base, stream) = watch_fixture(controls_fixture())
+  let base = {
+    ..base,
+    sessions: base.sessions.map(item => { ..item, title: Some("Old title"), }),
+  }
+  let watched = watch_snapshot(
+    base,
+    stream,
+    Some("task"),
+    1,
+    base.conversations["session"].control.unwrap(),
+  )
+  let (fg, _, _) = update(
+    watched,
+    ForegroundRefresh(now_ms=10_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fg.list_status is ForegroundRefreshing)
+  let fg_req = fg.list_request
+  let updated = native_event(
+    fg,
+    stream,
+    Some("task"),
+    2,
+    @wire.SessionTitleUpdated(title="Fresh title"),
+  )
+  assert_eq(updated.sessions[0].title, Some("Fresh title"))
+  assert_true(updated.list_request > fg_req)
+  assert_true(updated.list_status is Idle)
+  let (after_stale, _, _) = update(
+    updated,
+    Listed(
+      updated.epoch,
+      fg_req,
+      base.sessions,
+      allow_shell=false,
+      at_ms=10_100.0,
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(after_stale.sessions[0].title, Some("Fresh title"))
+  // Mandatory Refreshing reads are not cancelled by a title update.
+  let (mandatory, _, _) = update(
+    updated,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(mandatory.list_status is Refreshing)
+  let after_second_title = native_event(
+    mandatory,
+    stream,
+    Some("task"),
+    3,
+    @wire.SessionTitleUpdated(title="Newer title"),
+  )
+  assert_eq(after_second_title.list_request, mandatory.list_request)
+  assert_true(after_second_title.list_status is Refreshing)
+}
