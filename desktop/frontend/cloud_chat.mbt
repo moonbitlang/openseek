@@ -100,10 +100,8 @@ fn Model::accepts_composer_action(
 
 ///|
 fn cloud_listed_pr_urls(
-  before : @cloud.State,
+  previous : @cloud.Session?,
   session : @cloud.Session,
-  changes : @session_changes.State,
-  owner : @interop.ConversationIdentity,
   foreground~ : Bool,
 ) -> Array[String] {
   guard !session.archived && !session.pull_requests.is_empty() else {
@@ -112,17 +110,10 @@ fn cloud_listed_pr_urls(
   if !foreground {
     return session.pull_requests
   }
-  let previous = before.sessions
-    .iter()
-    .find_first(item => item.id == session.id)
   match previous {
     Some(prev) if !prev.archived =>
-      session.pull_requests.filter(url => {
-        !prev.pull_requests.contains(url) &&
-        changes.summary(url, owner~) is None
-      })
-    _ =>
-      session.pull_requests.filter(url => changes.summary(url, owner~) is None)
+      session.pull_requests.filter(url => !prev.pull_requests.contains(url))
+    _ => session.pull_requests
   }
 }
 
@@ -313,13 +304,22 @@ fn update_cloud(
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
     let foreground = before.list_status is @cloud.ForegroundRefreshing
+    let previous_sessions : Map[String, @cloud.Session] = if foreground {
+      let map : Map[String, @cloud.Session] = Map(
+        [],
+        capacity=before.sessions.length(),
+      )
+      for item in before.sessions {
+        map[item.id] = item
+      }
+      map
+    } else {
+      {}
+    }
     for session in cloud.sessions {
-      let owner = @interop.Cloud(account=auth.user.user_id, session=session.id)
       let urls = cloud_listed_pr_urls(
-        before,
+        previous_sessions.get(session.id),
         session,
-        changes,
-        owner,
         foreground~,
       )
       guard !urls.is_empty() else { continue }

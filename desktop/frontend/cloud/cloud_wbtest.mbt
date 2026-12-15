@@ -670,9 +670,12 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
 ///|
 test "Cloud Listed revalidates loaded archived conversation when restored remotely" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let pre_restore_request = 7
   let opened : Conversation = {
     ..Conversation::empty(),
+    request: pre_restore_request,
     loading: false,
+    history_reading: true,
     history_required: false,
     history_cached: true,
     history_etag: Some("etag-before-restore"),
@@ -689,6 +692,7 @@ test "Cloud Listed revalidates loaded archived conversation when restored remote
     ..State::empty(),
     user_id: Some("fixture"),
     epoch: 2,
+    sequence: pre_restore_request,
     sessions: [archived_open, archived_unopened],
     conversations: Map([("session", opened)]),
   }
@@ -716,13 +720,15 @@ test "Cloud Listed revalidates loaded archived conversation when restored remote
     navigation=0,
   )
   assert_false(restored.is_archived("session"))
+  assert_true(restored.conversations["session"].request > pre_restore_request)
   assert_true(restored.conversations["session"].history_reading)
   assert_true(restored.conversations["session"].history_required)
   assert_eq(restored.conversations["session"].last_seq, None)
   assert_false(restored.can_send("session"))
   // Unopened archived sessions are not loaded just because the catalog changed.
   assert_false(restored.conversations.contains("unopened"))
-  // Settling both the revalidation read and fresh watch baseline restores sending.
+  // Settling the fresh watch baseline must NOT let a stale pre-restore read
+  // or a native command (/compact) bypass or fence the restore revalidation.
   let stream = StreamLease::new()
   let (watched, _, _) = update(
     restored,
@@ -743,12 +749,36 @@ test "Cloud Listed revalidates loaded archived conversation when restored remote
     approval: None,
   })
   assert_false(watched.can_send("session"))
-  let (settled, _, _) = update(
+  let (after_stale_read, _, _) = update(
     watched,
+    HistoryUnchanged(2, "session", pre_restore_request, "etag-before-restore"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(after_stale_read == watched)
+  assert_true(after_stale_read.conversations["session"].history_required)
+  assert_false(after_stale_read.can_send("session"))
+  let owner = @interop.Cloud(account="fixture", session="session")
+  let (after_compact, _, _) = update(
+    after_stale_read,
+    ControlAction(
+      owner,
+      @composer.SlashCommand(identity=goal_identity(), command="compact"),
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(after_compact == after_stale_read)
+  assert_true(after_compact.conversations["session"].history_reading)
+  assert_true(after_compact.conversations["session"].history_required)
+  let (settled, _, _) = update(
+    after_compact,
     HistoryUnchanged(
       2,
       "session",
-      watched.conversations["session"].request,
+      after_compact.conversations["session"].request,
       "etag-before-restore",
     ),
     emit,

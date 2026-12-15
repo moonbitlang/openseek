@@ -1020,60 +1020,40 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
     pull_requests: [pr_restored],
     archived: true,
   }
-  let before : @cloud.State = {
-    ..@cloud.State::empty(),
-    sessions: [existing_before, archived_before],
-  }
-  let changes = @session_changes.State::initial()
-  let owner_a = @interop.Cloud(account="fixture-user", session="cloud-a")
   // Unchanged unresolved PR on an existing live session is not re-requested on
   // foreground return, preventing repeated GitHub POSTs for inaccessible PRs.
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      Some(existing_before),
       existing_before,
-      changes,
-      owner_a,
       foreground=true,
     ),
     [],
   )
-  // A newly attached PR on an existing live session is looked up once.
+  // A newly attached (or reattached) PR on an existing live session is passed
+  // through to BatchLookup(force=false) so non-merged statuses revalidate.
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      Some(existing_before),
       { ..existing_before, pull_requests: [pr_old, pr_new], },
-      changes,
-      owner_a,
       foreground=true,
     ),
     [pr_new],
   )
-  // Restored archived sessions and newly appearing sessions are looked up.
-  let owner_restored = @interop.Cloud(
-    account="fixture-user",
-    session="cloud-archived",
-  )
+  // Restored archived sessions and newly appearing sessions are passed to
+  // BatchLookup(force=false) even if an older non-merged summary was cached.
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      Some(archived_before),
       { ..archived_before, archived: false, },
-      changes,
-      owner_restored,
       foreground=true,
     ),
     [pr_restored],
   )
-  let owner_fresh = @interop.Cloud(
-    account="fixture-user",
-    session="cloud-fresh",
-  )
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      None,
       { ..existing_before, id: "cloud-fresh", pull_requests: [pr_fresh], },
-      changes,
-      owner_fresh,
       foreground=true,
     ),
     [pr_fresh],
@@ -1081,20 +1061,16 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
   // Archived sessions are skipped, while mandatory Listed still refreshes live PRs.
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      Some(archived_before),
       archived_before,
-      changes,
-      owner_restored,
       foreground=false,
     ),
     [],
   )
   assert_eq(
     cloud_listed_pr_urls(
-      before,
+      Some(existing_before),
       existing_before,
-      changes,
-      owner_a,
       foreground=false,
     ),
     [pr_old],
