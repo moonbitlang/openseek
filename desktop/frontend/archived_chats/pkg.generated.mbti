@@ -11,7 +11,15 @@ import {
 }
 
 // Values
+pub fn actions_enabled(@conversation.Input) -> Bool
+
 pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Array[Group]], @rabbita.Val[String], @cmd.Emit[String], Actions) -> @rabbita.Val[@html.Html]
+
+pub fn count(Array[Group]) -> Int32
+
+pub fn filtered(@i18n.Locale, Array[Group], String) -> Array[Group]
+
+pub fn group_label(@i18n.Locale, GroupKind) -> String
 
 pub fn text(@i18n.Locale, Message) -> String
 

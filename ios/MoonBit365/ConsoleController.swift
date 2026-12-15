@@ -391,7 +391,7 @@ import WebKit
         }
     }
 
-    private func showError(_ description: String, url: URL?) {
+    func showError(_ description: String? = nil, url: URL?) {
         slowLoad?.cancel()
         removePreviousScreen()
         navigation.reset()
@@ -399,7 +399,7 @@ import WebKit
         isLaunching = false
         launchRabbit.isHidden = true
         indicator.stopAnimating()
-        statusText.text = String(localized: "Couldn’t open MoonBit 365.") + "\n" + description
+        statusText.text = [String(localized: "Couldn’t open MoonBit 365."), description].compactMap { $0 }.joined(separator: "\n")
         statusText.isHidden = false
         recovery.isHidden = false
         presentStatusCover()

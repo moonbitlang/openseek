@@ -32,6 +32,36 @@ fn listed(
 }
 
 ///|
+test "native folder selection only offers confirmed paths and loaded children" {
+  let channel = @interop.ChannelId::Local
+  let picker = listed(channel~, location=Directory("/C:/code"), entries=["lib"])
+  let form = picker.native_form(English, None)
+  assert_true(form.resolve("folder:/C:/", None) is Some(Navigate("/C:/")))
+  assert_true(
+    form.resolve("open:/C:/code/lib", None) is Some(Navigate("/C:/code/lib")),
+  )
+  assert_true(form.resolve("open:/missing", None) is None)
+  assert_true(form.resolve("confirm", None) is Some(Confirm))
+  let (_, browsing, _) = picker.handle(emit(), Navigate("/C:/code/lib"))
+  assert_true(
+    browsing.unwrap().native_form(English, None).resolve("confirm", None)
+    is None,
+  )
+  let (_, editing, _) = picker.handle(emit(), EditPath)
+  let path = editing.unwrap().native_form(English, None)
+  assert_true(
+    path.resolve("path", Some("/other")) is Some(PathChanged("/other")),
+  )
+  assert_true(path.resolve("confirm", None) is None)
+  let (_, creating, _) = picker.handle(emit(), BeginCreateFolder)
+  let create = creating.unwrap().native_form(English, None)
+  assert_true(create.resolve("create", None) is None)
+  assert_true(
+    create.resolve("name", Some("new")) is Some(NewFolderNameChanged("new")),
+  )
+}
+
+///|
 test "a picker refuses to confirm before any listing" {
   let (_, opening) = @project_picker.State::open(
     @interop.ChannelId::Local,

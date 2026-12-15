@@ -1684,6 +1684,7 @@ priv struct Model {
   screen : Screen
   settings_open : Bool
   settings_overview : Bool
+  adding_device : Bool
   settings_section : SettingsSection
   archived_chats_query : String
   skills_dialog_open : Bool
@@ -2191,6 +2192,7 @@ priv enum Msg {
   FileShareDialog(@export_dialog.Msg)
   OpenDownloads
   OpenAddDevice
+  CloseAddDevice
   Downloads(@downloads.Msg)
   // A safe external anchor was clicked in the Proton page. The document-level
   // capture listener emits this for both Rabbita transcript links and the
@@ -3085,6 +3087,7 @@ fn initial_model(
     screen: Chat,
     settings_open: false,
     settings_overview: false,
+    adding_device: false,
     settings_section: General,
     archived_chats_query: "",
     skills_dialog_open: false,

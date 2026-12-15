@@ -2590,6 +2590,7 @@ fn update_msg(
           ..model,
           settings_open: false,
           settings_overview: false,
+          adding_device: false,
           select_menu: None,
         },
       )
@@ -2794,8 +2795,16 @@ fn update_msg(
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
       )
-      (cmd, { ..model, downloads, })
+      (
+        cmd,
+        {
+          ..model,
+          downloads,
+          adding_device: @mobile_shell.owns(DeviceDialogs),
+        },
+      )
     }
+    CloseAddDevice => (@cmd.none, { ..model, adding_device: false, })
     Downloads(msg) =>
       (@cmd.none, { ..model, downloads: @downloads.Model::update(msg), })
     OpenSchedules => open_schedules(dispatch, model)

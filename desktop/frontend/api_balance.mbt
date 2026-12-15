@@ -410,16 +410,10 @@ fn Model::balance_notice(self : Model) -> @composer.ContextComponent? {
 }
 
 ///|
-/// The Settings row under the credential field. Kept in the DOM with `hidden`
-/// when inapplicable so sibling inputs never shift index in Rabbita's vdom.
-fn api_balance_row(
-  dispatch : @cmd.Emit[Msg],
-  model : ApiSettingsInput,
-  secondary_variant~ : @rui.ButtonVariant,
-) -> @html.Html {
+fn ApiSettingsInput::balance_text(model : ApiSettingsInput) -> (String, Bool) {
   let locale = model.locale
   let state = model.balance
-  let (text, warning) = match state.reply() {
+  match state.reply() {
     None => (@settings.text(locale, CheckingBalance), false)
     Some(BalanceReported(balance)) =>
       if balance.available {
@@ -445,6 +439,19 @@ fn api_balance_row(
       }
     Some(BalanceFailed(message)) => (message, true)
   }
+}
+
+///|
+/// The Settings row under the credential field. Kept in the DOM with `hidden`
+/// when inapplicable so sibling inputs never shift index in Rabbita's vdom.
+fn api_balance_row(
+  dispatch : @cmd.Emit[Msg],
+  model : ApiSettingsInput,
+  secondary_variant~ : @rui.ButtonVariant,
+) -> @html.Html {
+  let locale = model.locale
+  let state = model.balance
+  let (text, warning) = model.balance_text()
   let label = @settings.text(
     locale,
     if model.provider is MoonBit365 {

@@ -17,11 +17,12 @@ async function installConsole(page) {
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
-async function installIPhoneConsole(page, { settingsNavigation = true, cached = true } = {}) {
+async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false } = {}) {
   const cloud = new CloudHarness(page, { cached });
   await cloud.install();
   const capabilities = [...drawerDomains, 'appearance', 'composer', 'transcript', 'chatHeader', 'skills'];
-  if (settingsNavigation) capabilities.push('settingsNavigation', 'settingsDevices', 'settingsMCP');
+  if (transfers) capabilities.push('transfers');
+  if (settingsNavigation) capabilities.push('settingsNavigation', 'settingsAppearance', 'settingsDevices', 'settingsMCP');
   await installShell(page, capabilities, {ios: true});
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' SeekMoonIOS/0.1.0' });
@@ -397,7 +398,9 @@ test('native Settings can select a section, go back and close', { tag: '@webkit-
   expect(await performSidebar(page, 'settings')).toBe(true);
   await expect.poll(navigation).toMatchObject({page: 'overview'});
   expect(await navigateSettings(page, 'close', data.token)).toBe(false);
-  await expect(dialog).toBeVisible();
+  await expect.poll(navigation).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect.poll(navigation).toBeNull();
 });
 
 test('Settings keeps its web navigation when the host does not request native navigation', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -513,6 +516,98 @@ async function openShellSettings(page, section, domain) {
   expect(await command(page, 'settingsNavigation', section, {token})).toBe(true);
   await expect.poll(() => shellState(page, 'settingsNavigation')).toMatchObject({page: section});
 }
+
+test('an empty device can add a host folder through the native picker', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  cloud.device.workspaces = [];
+  cloud.device.liveSessions = [];
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'recovery', 'projectPicker']);
+  await page.goto(authOrigin + '/device/device-a/chat');
+  const recovery = () => shellState(page, 'recovery');
+  await expect.poll(async () => (await recovery())?.items.map(row => row.id)).toContain('add');
+  expect(await command(page, 'recovery', 'add', {token: (await recovery()).token})).toBe(true);
+  const {token} = await expectShellSnapshot(page, shellFixtures.projectPicker);
+  expect(await command(page, 'projectPicker', 'confirm', {token})).toBe(true);
+  await expect.poll(() => cloud.device.workspaces).toContain('/Users/test');
+  await expect.poll(() => shellState(page, 'projectPicker')).toBeNull();
+});
+
+test('native device settings and scheduled tasks edit the connected host', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  const reply = cloud.device.replyFor.bind(cloud.device);
+  let saved;
+  cloud.device.replyFor = request => {
+    if (request.method === 'schedules.list') return {entries: [], runs: []};
+    if (request.method === 'schedules.save') {
+      saved = request.params;
+      return {status: 'changed', state: {entries: [], runs: []}};
+    }
+    return reply(request);
+  };
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'settingsNavigation', 'settingsEngine', 'schedules']);
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', 'session-1');
+  await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+  expect(await navigateSettings(page, 'engine')).toBe(true);
+  const item = async (domain, id) => (await shellState(page, domain))?.items.find(row => row.id === id);
+  const act = async (domain, id, args = {}) => {
+    const {token} = await shellState(page, domain);
+    return command(page, domain, id, {token, ...args});
+  };
+  await expect.poll(() => item('settingsEngine', 'provider')).toMatchObject({enabled: true});
+  expect(await act('settingsEngine', 'provider:unknown')).toBe(false);
+  expect(await act('settingsEngine', 'maxSteps', {value: '312'})).toBe(true);
+  await expect.poll(() => item('settingsEngine', 'maxSteps')).toMatchObject({value: '312'});
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect.poll(() => shellState(page, 'settingsEngine')).toBeNull();
+  expect(await performSidebar(page, 'scheduled')).toBe(true);
+  const schedules = () => shellState(page, 'schedules');
+  await expect.poll(() => item('schedules', 'new')).toMatchObject({enabled: true});
+  expect(await act('schedules', 'new')).toBe(true);
+  await expect.poll(() => item('schedules', 'name')).toMatchObject({value: ''});
+  const old = await schedules();
+  for (const [id, value] of [['name', 'Daily summary'], ['task', 'Summarize changes.']]) {
+    expect(await act('schedules', id, {value})).toBe(true);
+    await expect.poll(() => item('schedules', id)).toMatchObject({value});
+  }
+  expect(await command(page, 'schedules', 'save', {token: old.token})).toBe(false);
+  expect(await act('schedules', 'save')).toBe(true);
+  await expect.poll(() => saved).toMatchObject({spec: {name: 'Daily summary', task: 'Summarize changes.'}, run_now: false});
+  await expect.poll(() => item('schedules', 'new')).toMatchObject({enabled: true});
+  expect(await act('schedules', 'close')).toBe(true);
+  await expect.poll(schedules).toBeNull();
+});
+
+test('native appearance choices update the console and expire with the form', {tag: '@webkit-layout'}, async ({page}) => {
+  await new CloudHarness(page).install();
+  await openShellSettings(page, 'appearance', 'settingsAppearance');
+  const state = () => shellState(page, 'settingsAppearance');
+  const {token} = await expectShellSnapshot(page, shellFixtures.settingsAppearance);
+  expect(await performSample(page, shellFixtures.chooseDark, {token})).toBe(true);
+  await expect.poll(async () => (await state())?.token).not.toBe(token);
+  expect(await command(page, 'settingsAppearance', 'theme:light', {token})).toBe(false);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const form = await state();
+  const font = form.groups.flatMap(group => group.rows).find(row => row.id === 'fontSize');
+  const size = font.options.find(option => !option.selected);
+  expect(await command(page, 'settingsAppearance', size.id, {token: form.token})).toBe(true);
+  await expect.poll(async () => (await state()).groups.flatMap(group => group.rows)
+    .find(row => row.id === font.id).options.find(option => option.selected).id).toBe(size.id);
+  expect(await navigateSettings(page, 'back')).toBe(true);
+  await expect.poll(state).toBeNull();
+});
+
+test('appearance sync alone keeps the Web settings form usable', {tag: '@webkit-layout'}, async ({page}) => {
+  await new CloudHarness(page).install();
+  await openShellSettings(page, 'appearance', 'appearance');
+  const theme = page.getByRole('group', {name: 'Theme', exact: true});
+  await theme.getByRole('button', {name: 'Dark', exact: true}).click();
+  await expect.poll(() => shellState(page, 'appearance')).toMatchObject({mode: 'dark'});
+});
 
 test('native device removal opens a Web confirmation and retires the covered form', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page).install();
@@ -1084,36 +1179,57 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
   expect(await command(page, 'workspaces', 'newConversation', {...projects[0].id, scope})).toBe(false);
 });
 
-test('iPhone imports a Cloud conversation from JSON and shares a workspace file', { tag: '@webkit-layout' }, async ({ page }) => {
-  const cloud = await installIPhoneConsole(page);
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => page.evaluate(() => window.snapshots.sidebar?.actions.some(a => a.id === 'importCloud'))).toBe(true);
-  expect(await performSidebar(page, 'importCloud')).toBe(true);
-  const dialog = page.locator('#session-import-dialog:modal');
-  const chooser = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', {name: 'Import JSON file'}).click();
-  await (await chooser).setFiles({name:'conversation.json', mimeType:'application/json', buffer:Buffer.from('{"example":"chat"}')});
-  await expect(dialog).toBeHidden();
-  await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
+for (const transfers of [false, true]) {
+  test(`iPhone imports JSON and shares a workspace file with ${transfers ? 'native' : 'Web'} controls`, { tag: '@webkit-layout' }, async ({ page }) => {
+    const cloud = await installIPhoneConsole(page, {transfers});
+    await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    await expect.poll(() => page.evaluate(() => window.snapshots.sidebar?.actions.some(a => a.id === 'importCloud'))).toBe(true);
+    expect(await performSidebar(page, 'importCloud')).toBe(true);
+    const text = '{"example":"chat"}';
+    const form = () => shellState(page, 'transfers');
+    if (transfers) {
+      await expect.poll(async () => (await form())?.items.find(item => item.kind === 'file')).toMatchObject({enabled: true});
+      const {token, items} = await form();
+      const file = items.find(item => item.kind === 'file');
+      expect(await command(page, 'transfers', file.id, {token, value: text})).toBe(true);
+      await expect.poll(form).toBeNull();
+      expect(await command(page, 'transfers', file.id, {token, value: text})).toBe(false);
+    } else {
+      const dialog = page.locator('#session-import-dialog:modal');
+      const chooser = page.waitForEvent('filechooser');
+      await dialog.getByRole('button', {name: 'Import JSON file'}).click();
+      await (await chooser).setFiles({name:'conversation.json', mimeType:'application/json', buffer:Buffer.from(text)});
+      await expect(dialog).toBeHidden();
+    }
+    await expect.poll(() => page.evaluate(id => window.cloudSessionStreams.has(id), importedSession)).toBe(true);
+    const imports = cloud.requests.filter(request => request.path === '/v1/sessions/import');
+    expect(imports.map(request => JSON.parse(request.body).source)).toEqual([{kind: 'json', text}]);
 
-  const shareUrl = authOrigin + '/v1/shares/sh_note';
-  cloud.device.directoryEntries['/workspace'] = [{ name: 'note.txt', is_dir: false }];
-  cloud.device.workingFiles['note.txt'] = 'Shared note';
-  await page.route(authOrigin + '/v2/shares/upload-grants', route => route.fulfill({
-    status: 201, json: { upload_token: 'sug_fixture', expires_in: 600 },
-  }));
-  cloud.device.mockRpc({ 'fs.share_file': { status: 'shared', url: shareUrl } });
-  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
-  await openHeaderPanel(page);
-  await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
-  await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
-  await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();
-  const share = page.getByRole('dialog', {name: 'Share file', exact: true});
-  await expect(share).toBeVisible();
-  const shareLink = share.getByRole('textbox', {name: 'Share link'});
-  await expect(shareLink).toHaveValue(shareUrl);
-  await expect(shareLink).toHaveJSProperty('readOnly', true);
-});
+    const shareUrl = authOrigin + '/v1/shares/sh_note';
+    cloud.device.directoryEntries['/workspace'] = [{ name: 'note.txt', is_dir: false }];
+    cloud.device.workingFiles['note.txt'] = 'Shared note';
+    await page.route(authOrigin + '/v2/shares/upload-grants', route => route.fulfill({
+      status: 201, json: { upload_token: 'sug_fixture', expires_in: 600 },
+    }));
+    cloud.device.mockRpc({ 'fs.share_file': { status: 'shared', url: shareUrl } });
+    await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+    await openHeaderPanel(page);
+    await page.locator('.dock-launcher').getByRole('button', {name:/^Files /}).click();
+    await page.getByRole('treeitem', {name: 'note.txt', exact: true}).click();
+    await page.locator('.viewer-breadcrumb').getByRole('button', {name: 'Share', exact: true}).click();
+    if (transfers) {
+      await expect.poll(async () => (await form())?.items.find(item => item.kind === 'share')?.value).toBe(shareUrl);
+      expect(await command(page, 'transfers', 'close', {token: (await form()).token})).toBe(true);
+      await expect.poll(form).toBeNull();
+      return;
+    }
+    const share = page.getByRole('dialog', {name: 'Share file', exact: true});
+    await expect(share).toBeVisible();
+    const shareLink = share.getByRole('textbox', {name: 'Share link'});
+    await expect(shareLink).toHaveValue(shareUrl);
+    await expect(shareLink).toHaveJSProperty('readOnly', true);
+  });
+}
 
 test('phone conversation sends and stops once without resubmitting after reconnect', async ({ page }) => {
   const app = await installConsole(page);

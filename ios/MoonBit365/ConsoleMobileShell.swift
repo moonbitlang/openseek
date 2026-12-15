@@ -2,7 +2,9 @@ import WebKit
 
 enum MobileCommand {
     enum Control: String {
-        case chatHeader, skills, settingsNavigation, settingsDevices, settingsMCP
+        case chatHeader, skills, settingsNavigation, settingsAppearance, settingsDevices, settingsMCP
+        case settingsGeneral, settingsEngine, settingsData, skillsContent, schedules, recovery
+        case transfers, apiSetup, deviceDialogs, projectPicker
     }
 
     case open(ConsoleCloudChat.ID)
@@ -10,6 +12,7 @@ enum MobileCommand {
     case workspace(ConsoleWorkspaces.Action, scope: String)
     case refreshDevices(account: String, scope: String)
     case control(Control, token: String, id: String)
+    case edit(Control, token: String, id: String, value: String)
     case jumpToLatest(token: String)
     case composer(ComposerInput, token: String)
     case prepared(token: String, available: Bool)
@@ -30,6 +33,8 @@ enum MobileCommand {
             return ("workspaces", "refreshDevices", ["account": account, "scope": scope])
         case let .control(domain, token, id):
             return (domain.rawValue, id, ["token": token])
+        case let .edit(domain, token, id, value):
+            return (domain.rawValue, id, ["token": token, "value": value])
         case let .jumpToLatest(token):
             return ("transcript", "jumpToLatest", ["token": token])
         case let .composer(input, token):

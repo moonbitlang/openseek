@@ -2,6 +2,9 @@
 /// Register the owning component's dialog before opening it so UIKit can
 /// capture the unobscured backdrop. The browser still owns focus and dismissal.
 pub fn show_transfer(id : String) -> @cmd.Cmd {
+  if owns(Transfers) {
+    return @cmd.none
+  }
   guard hosted_layout.val is Some(layout) else { return @dialog.show(id) }
   let register = @cmd.custom_cmd(
     _ => {
@@ -13,6 +16,15 @@ pub fn show_transfer(id : String) -> @cmd.Cmd {
     kind=@cmd.after_render,
   )
   @cmd.batch([register, @dialog.show(id)])
+}
+
+///|
+pub fn close_transfer(id : String) -> @cmd.Cmd {
+  if owns(Transfers) {
+    @cmd.none
+  } else {
+    @dialog.close(id)
+  }
 }
 
 ///|

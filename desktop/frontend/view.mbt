@@ -1124,7 +1124,7 @@ fn byok_setup_guide(
   let provider = model.provider
   // Account setup belongs in the user's system browser, even while this
   // guide is displayed over Chat. Bypass Rabbita's dock URL routing.
-  let provider_link = (url, label) => {
+  let provider_link_button = (url, label) => {
     @ui.button_link(
       variant=Secondary,
       class="setting-link",
@@ -1149,36 +1149,9 @@ fn byok_setup_guide(
       @html.span(class="setup-guide-text", text),
     ])
   }
-  let steps : Array[@html.Html] = match provider {
-    Deepseek =>
-      [
-        step(1, @settings.text(model.locale, DeepseekStepOne)),
-        step(2, @settings.text(model.locale, CreateKey)),
-        step(3, @settings.text(model.locale, DeepseekPasteKey)),
-      ]
-    MoonBit365 =>
-      [
-        step(1, @settings.text(model.locale, MoonBit365StepOne)),
-        step(2, @settings.text(model.locale, MoonBit365StepTwo)),
-      ]
-    OpenAIOAuth => []
-    Glm =>
-      [
-        step(1, @settings.text(model.locale, GlmStepOne)),
-        step(2, @settings.text(model.locale, CreateKey)),
-        step(3, @settings.text(model.locale, GlmPasteKey)),
-      ]
-    OpenRouter =>
-      [
-        step(1, @settings.text(model.locale, OpenRouterStepOne)),
-        step(2, @settings.text(model.locale, OpenRouterPasteKey)),
-      ]
-    Custom =>
-      [
-        step(1, @settings.text(model.locale, StartEndpoint)),
-        step(2, @settings.text(model.locale, EnterEndpoint)),
-        step(3, @settings.text(model.locale, OptionalEndpointKey)),
-      ]
+  let steps : Array[@html.Html] = []
+  for index, message in provider_steps(provider) {
+    steps.push(step(index + 1, @settings.text(model.locale, message)))
   }
   @html.div(
     class="setup-guide",
@@ -1190,21 +1163,8 @@ fn byok_setup_guide(
         @html.p(@settings.text(model.locale, OwnProviderDescription))
       },
       @html.div(class="setup-guide-steps", steps),
-      ..if provider is Deepseek {
-        [
-          provider_link(
-            "https://platform.deepseek.com/api_keys",
-            @settings.text(model.locale, DeepseekKeysLink),
-          ),
-        ]
-      },
-      ..if provider is Glm {
-        [
-          provider_link(
-            "https://z.ai/manage-apikey/apikey-list",
-            @settings.text(model.locale, GlmKeysLink),
-          ),
-        ]
+      ..if provider_link(provider) is Some((url, label)) {
+        [provider_link_button(url, @settings.text(model.locale, label))]
       },
     ],
   )
@@ -1692,102 +1652,6 @@ fn settings_language_rows(
 }
 
 ///|
-fn settings_appearance_groups(
-  dispatch : @cmd.Emit[Msg],
-  model : DisplayPreferences,
-  locale : @i18n.Locale,
-  font_size_select : @html.Html,
-  show_sidebar_layout~ : Bool,
-) -> @html.Html {
-  let theme = @ui.form_section(@settings.text(locale, ThemeTypography), [
-    @ui.form_row(
-      @settings.text(locale, Theme),
-      [
-        settings_segmented(dispatch, locale, Theme, [
-          (model.theme is System, System, ThemeChanged("system")),
-          (model.theme is Light, Light, ThemeChanged("light")),
-          (model.theme is Dark, Dark, ThemeChanged("dark")),
-        ]),
-      ],
-      desc=@settings.text(locale, ThemeDescription),
-    ),
-    @ui.form_row(
-      @settings.text(locale, FontSize),
-      [font_size_select],
-      desc=@settings.text(locale, FontSizeDescription),
-    ),
-  ])
-  let workspace = @ui.form_section(
-    @settings.text(locale, WorkspaceLayout),
-    [
-      ..if show_sidebar_layout {
-        [
-          @ui.form_row(
-            @settings.text(locale, SidebarLayout),
-            [
-              settings_segmented(dispatch, locale, SidebarLayout, [
-                (
-                  model.work_sidebar_layout is BrowseByProject,
-                  ProjectOverview,
-                  WorkSidebarLayoutChanged(
-                    WorkSidebarLayout::BrowseByProject.wire(),
-                  ),
-                ),
-                (
-                  model.work_sidebar_layout is RecentConversations,
-                  ProjectFocus,
-                  WorkSidebarLayoutChanged(
-                    WorkSidebarLayout::RecentConversations.wire(),
-                  ),
-                ),
-              ]),
-            ],
-            desc=@settings.text(locale, SidebarLayoutDescription),
-          ),
-        ]
-      },
-      @ui.form_row(
-        @settings.text(locale, FileTreeLayout),
-        [
-          settings_segmented(dispatch, locale, FileTreeLayout, [
-            (
-              model.tree_layout is RightSidebar,
-              RightSidebar,
-              TreeLayoutChanged("right-sidebar"),
-            ),
-            (
-              model.tree_layout is BottomPanel,
-              BottomPanel,
-              TreeLayoutChanged("bottom-panel"),
-            ),
-          ]),
-        ],
-        desc=@settings.text(locale, FileTreeDescription),
-      ),
-      @ui.form_row(
-        @settings.text(locale, TranscriptView),
-        [
-          settings_segmented(dispatch, locale, TranscriptView, [
-            (
-              model.minimal_transcript,
-              MinimalView,
-              MinimalTranscriptChanged(true),
-            ),
-            (
-              !model.minimal_transcript,
-              DetailView,
-              MinimalTranscriptChanged(false),
-            ),
-          ]),
-        ],
-        desc=@settings.text(locale, TranscriptViewDescription),
-      ),
-    ],
-  )
-  @html.fragment([theme, workspace])
-}
-
-///|
 fn settings_notifications_rows(
   dispatch : @cmd.Emit[Msg],
   notifications_select : @html.Html,
@@ -2253,14 +2117,24 @@ fn view(
   // The host supplies the cover, welcome screen or unavailable-route actions.
   // Ready exposes Web recovery actions. A host with only V1 still needs its DOM.
   let hosted_access = if @mobile_shell.owns(Page) {
-    match (notice, column) {
-      (Some({ page: Unavailable(_) as page, .. }), _) => Some(page)
-      (None, Access(gate)) =>
-        match gate.page() {
-          Checking | SignIn as page => Some(page)
-          _ => None
-        }
-      _ => None
+    if @mobile_shell.owns(Recovery) && model.native_recovery(column) is Some(_) {
+      Some(
+        if column is LoadFailed(..) {
+          ConsolePage::ChatError
+        } else {
+          Ready
+        },
+      )
+    } else {
+      match (notice, column) {
+        (Some({ page: Unavailable(_) as page, .. }), _) => Some(page)
+        (None, Access(gate)) =>
+          match gate.page() {
+            Checking | SignIn as page => Some(page)
+            _ => None
+          }
+        _ => None
+      }
     }
   } else {
     None
@@ -2654,6 +2528,23 @@ fn bridge_lost_overlay(
 /// disappears the moment a usable endpoint arrives. shell_text(model.locale, NotNow) dismisses for
 /// the session; the composer's BYOK notice keeps the reminder — and the way
 /// back here — visible.
+fn ApiSettingsInput::setup_title(model : ApiSettingsInput) -> String {
+  match model.provider {
+    Deepseek => shell_text(model.locale, SetupDeepSeek)
+    MoonBit365 => shell_text(model.locale, SetupMoonBit365)
+    OpenAIOAuth => shell_text(model.locale, SetupOpenAIOAuth)
+    Glm => shell_text(model.locale, SetupGlm)
+    OpenRouter => shell_text(model.locale, SetupOpenRouter)
+    Custom => shell_text(model.locale, SetupEndpoint)
+  }
+}
+
+///|
+fn ApiSettingsInput::custom_ready(model : ApiSettingsInput) -> Bool {
+  model.provider is Custom && model.ready && !model.models.is_empty()
+}
+
+///|
 fn api_setup_modal(
   dispatch : @cmd.Emit[Msg],
   input : ApiSettingsInput?,
@@ -2667,17 +2558,8 @@ fn api_setup_modal(
     attrs=@html.Attrs::build().aria_labelledby("api-setup-title"),
     input
     .map(model => {
-      let title = match model.provider {
-        Deepseek => shell_text(model.locale, SetupDeepSeek)
-        MoonBit365 => shell_text(model.locale, SetupMoonBit365)
-        OpenAIOAuth => shell_text(model.locale, SetupOpenAIOAuth)
-        Glm => shell_text(model.locale, SetupGlm)
-        OpenRouter => shell_text(model.locale, SetupOpenRouter)
-        Custom => shell_text(model.locale, SetupEndpoint)
-      }
-      let custom_ready = model.provider is Custom &&
-        model.ready &&
-        !model.models.is_empty()
+      let title = model.setup_title()
+      let custom_ready = model.custom_ready()
       [
         @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
         @html.div(

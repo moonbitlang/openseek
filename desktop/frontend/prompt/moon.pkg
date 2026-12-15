@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/ui/select",
 }

@@ -50,6 +50,14 @@ pub fn State::channel(self : State) -> @interop.ChannelId {
 }
 
 ///|
+fn State::can_choose_folder(self : State) -> Bool {
+  !self.loading &&
+  self.location is Some(Directory(_)) &&
+  self.new_folder is None &&
+  self.path_draft is None
+}
+
+///|
 /// Where the picker's current listing was taken: the raw protocol path of a
 /// real host directory — the only thing Confirm can register — or the
 /// Windows-only virtual level above the drive roots. Keeping the host path
@@ -149,7 +157,11 @@ pub fn State::open(
   }
   (
     @cmd.batch([
-      @dialog.show("project-picker-dialog"),
+      if @mobile_shell.owns(ProjectPicker) {
+        @cmd.none
+      } else {
+        @dialog.show("project-picker-dialog")
+      },
       browse(emit, channel, "", generation~),
     ]),
     picker,
@@ -329,9 +341,7 @@ pub fn State::handle(
     CancelPathEdit => (@cmd.none, Some(self), None)
     Escape => (@dialog.close("project-picker-dialog"), None, None)
     BeginCreateFolder =>
-      if self.location is Some(Directory(_)) &&
-        !self.loading &&
-        self.path_draft is None {
+      if self.can_choose_folder() {
         (@cmd.none, Some({ ..self, new_folder: Some(""), }), None)
       } else {
         (@cmd.none, Some(self), None)
@@ -374,12 +384,13 @@ pub fn State::handle(
       // is stale, so Enter must wait: confirming then would attach the
       // previous directory, not the destination. The Windows drive list is
       // not a directory and cannot be registered.
-      if self.location is Some(Directory(path)) &&
-        !self.loading &&
-        self.new_folder is None &&
-        self.path_draft is None {
+      if self.location is Some(Directory(path)) && self.can_choose_folder() {
         (
-          @dialog.close("project-picker-dialog"),
+          if @mobile_shell.owns(ProjectPicker) {
+            @cmd.none
+          } else {
+            @dialog.close("project-picker-dialog")
+          },
           None,
           Some(Picked(self.channel, path)),
         )

@@ -98,11 +98,17 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
   assert_eq(chat.account, "account-a")
   assert_eq(chat.session, "22222222-2222-4222-8222-222222222222")
   let shortcut = sample_action(fixtures, "openSettings", sidebar)
+  let search = sample_action(fixtures, "searchSkills", skills_content)
+  assert_eq(search.value, Some("typst"))
+  assert_true(
+    (skills_content.decode)("query", { "token": "t", "value": 12 }) is None,
+  )
   assert_true(shortcut is { account: "account-a", scope: "7", id: "settings", })
   for
     (key, endpoint, token, id) in [
       ("selectTab", skills, "skills-1", "installed"),
       ("openDevices", settings_navigation, "nav-1", "remote"),
+      ("chooseDark", settings_appearance, "appearance-1", "theme:dark"),
       ("removeDevice", settings_devices, "devices-1", "remove:device-a"),
       ("authorize", settings_mcp, "mcp-1", "authorize"),
       ("export", chat_header, "menu", "export"),

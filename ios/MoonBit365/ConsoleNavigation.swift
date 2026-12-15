@@ -14,7 +14,7 @@ import WebKit
     }
 
     private struct Presentation: Decodable {
-        enum Kind: String, Decodable { case none, web, skills, settings }
+        enum Kind: String, Decodable { case none, web, skills, settings, schedules, transfers, apiSetup, deviceDialogs, projectPicker }
         let kind: Kind
         let page: String?
         let presentationId: String
@@ -24,7 +24,9 @@ import WebKit
     private weak var web: WKWebView?
     private lazy var shell: ConsoleMobileShell = {
         var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
-            "chatHeader", "transcript", "skills", "settingsNavigation", "settingsDevices", "settingsMCP", "presentation"]
+            "chatHeader", "transcript", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
+            "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
+            "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker"]
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
         if web != nil && parent?.composer.web === web { domains.insert("composer") }
         return ConsoleMobileShell(offering: domains)
@@ -53,11 +55,18 @@ import WebKit
     private var underPage: UIColor?
     private var settings: UIHostingController<ConsoleSettingsScreen>?
     private var settingsNavigation: ConsoleSettingsNavigation?
-    private var settingsDevices: ConsoleSettingsDevices?
-    private var settingsMCP: ConsoleSettingsMCP?
+    private var settingsForm: ConsoleSettingsForm?
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
-    private var settingsCoversPage: Bool { settings?.rootView.showsWebContent == false }
+    private var toolScreen: UIHostingController<ConsoleToolScreen>?
+    private var recovery: UIHostingController<ConsoleRecovery>?
+    private var tool: (domain: MobileCommand.Control, form: ConsoleToolForm)?
+    private var edits: [(id: String, value: String?)] = []
+    private enum ToolSubmission { case idle, editing, acting }
+    private var submission = ToolSubmission.idle
+    private var toolCoversPage: Bool {
+        settings?.rootView.showsWebContent == false || skillsBar?.rootView.content != nil || toolScreen != nil
+    }
     private var welcome: UIHostingController<WelcomeScreen>?
     private var drawer: SidebarDrawer?
     private weak var edgeDrawer: SidebarDrawer?
@@ -145,6 +154,8 @@ import WebKit
         parent?.composer.setAppearance(style)
         menuButton?.overrideUserInterfaceStyle = style
         skillsBar?.overrideUserInterfaceStyle = style
+        toolScreen?.overrideUserInterfaceStyle = style
+        recovery?.overrideUserInterfaceStyle = style
         settings?.overrideUserInterfaceStyle = style
         welcome?.overrideUserInterfaceStyle = style
         drawer?.overrideUserInterfaceStyle = style
@@ -233,16 +244,22 @@ import WebKit
     }
 
     private func clearPresentationControls() {
+        hideRecovery()
         jump?.action = nil
         setChatHeader(nil)
         skills = nil
+        tool = nil
+        edits.removeAll()
+        submission = .idle
         settingsNavigation = nil
-        settingsDevices = nil
-        settingsMCP = nil
+        settingsForm = nil
     }
 
     private func receivePresentationState(_ domain: String, _ payload: Any?) {
         switch domain {
+        case "recovery" where conversationExposed:
+            setTool(.recovery, payload)
+            showRecovery()
         case "transcript":
             jump?.action = Self.decode(ConsoleTranscriptButton.Action.self, payload)
         case "chatHeader":
@@ -250,22 +267,39 @@ import WebKit
         case "skills":
             skills = Self.decode(ConsoleSkillsBar.Page.self, payload)
             showSkillsBar(currentSkills)
+        case "skillsContent" where presentation?.kind == .skills:
+            setTool(.skillsContent, payload)
+            showSkillsBar(currentSkills)
+        case "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker":
+            guard presentation?.kind.rawValue == domain, let control = MobileCommand.Control(rawValue: domain) else { return }
+            setTool(control, payload)
+            showToolScreen()
         case "settingsNavigation":
             settingsNavigation = Self.decode(ConsoleSettingsNavigation.self, payload)
             showSettings()
-        case "settingsDevices":
-            settingsDevices = Self.decode(ConsoleSettingsDevices.self, payload)
+        case "settingsGeneral" where presentation?.page == "general",
+             "settingsData" where presentation?.page == "data",
+             "settingsEngine" where presentation?.page == "engine":
+            guard let control = MobileCommand.Control(rawValue: domain) else { return }
+            setTool(control, payload)
+            settingsForm = tool.map { .tool($0.domain, $0.form) }
             showSettings()
-        case "settingsMCP":
-            settingsMCP = Self.decode(ConsoleSettingsMCP.self, payload)
+        case "settingsAppearance" where presentation?.page == "appearance":
+            settingsForm = Self.decode(ConsoleSettingsAppearance.self, payload).map(ConsoleSettingsForm.appearance)
+            showSettings()
+        case "settingsDevices" where presentation?.page == "remote":
+            settingsForm = Self.decode(ConsoleSettingsDevices.self, payload).map(ConsoleSettingsForm.devices)
+            showSettings()
+        case "settingsMCP" where presentation?.page == "connectors":
+            settingsForm = Self.decode(ConsoleSettingsMCP.self, payload).map(ConsoleSettingsForm.mcp)
             showSettings()
         default: break
         }
     }
 
     private func openAuthorization(_ event: [String: Any]) {
-        guard let token = event["token"] as? String, token == settingsMCP?.token,
-              settings?.rootView.mcp != nil, settingsNavigation?.page == "connectors",
+        guard let token = event["token"] as? String, token == settings?.rootView.mcp?.token,
+              settingsNavigation?.page == "connectors",
               let href = event["url"] as? String, let url = URL(string: href), url.host != nil,
               ["https", "http"].contains(url.scheme?.lowercased()) else { return }
         parent?.openConsoleLink(url)
@@ -273,6 +307,7 @@ import WebKit
 
     private func updatePresentation() {
         if !conversationExposed && !acting { drawer?.settle(open: false) }
+        showToolScreen()
         showSkillsBar(currentSkills)
         showSettings()
         layoutControls()
@@ -303,8 +338,12 @@ import WebKit
         guard rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
         switch state {
         case .crashed:
-            reset()
-            parent?.consoleDidRender()
+            if shell.capabilities.contains("recovery") {
+                parent?.showError(url: page)
+            } else {
+                reset()
+                parent?.consoleDidRender()
+            }
         case .loading:
             if welcome != nil { showWelcome(false) }
             parent?.showLoading(for: page, inline: body?["inline"] as? Bool == true)
@@ -360,7 +399,8 @@ import WebKit
         jump?.layout()
         if let skillsBar, let parent {
             let frame = parent.view.safeAreaLayoutGuide.layoutFrame
-            skillsBar.view.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: skillsBar.rootView.page.height)
+            skillsBar.view.frame = skillsBar.rootView.content != nil ? parent.view.bounds :
+                CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: skillsBar.rootView.page.height)
         }
         if let host = settings, let view = parent?.view {
             // Only the toolbar intercepts touches over a hosted editor. Keep the
@@ -416,8 +456,107 @@ import WebKit
         menuButton.accessibilityHint = String(localized: "Touch and hold for conversation actions.")
     }
 
+    private func setTool(_ domain: MobileCommand.Control, _ payload: Any?) {
+        guard let page = Self.decode(ConsoleToolPage.self, payload), let scope = presentation?.presentationId else {
+            tool = nil
+            edits.removeAll()
+            return
+        }
+        let form = ConsoleToolForm(page: page, perform: { [weak self] id in
+            guard let self, self.tool?.form.page.token == page.token else { return }
+            enqueueToolAction(id, value: nil)
+        }, edit: { [weak self] id, value in
+            guard let self, self.presentation?.presentationId == scope, self.tool?.domain == domain else { return }
+            enqueueToolAction(id, value: value)
+        })
+        tool = (domain, form)
+    }
+
+    // A field edit can replace the form token. Keep the latest keystrokes and
+    // submit them before a subsequent Save, within this presentation only.
+    private func enqueueToolAction(_ id: String, value: String?) {
+        // Only field edits can precede a click. Never replay a second tap
+        // against fresh actions published by the first tap.
+        if value == nil, submission == .acting || edits.contains(where: { $0.value == nil }) { return }
+        if value != nil, edits.last?.id == id, edits.last?.value != nil { edits.removeLast() }
+        edits.append((id, value))
+        sendNextEdit()
+    }
+
+    private func sendNextEdit() {
+        guard submission == .idle, !edits.isEmpty, let tool, let web, documentActive, Console.isPage(web.url),
+              parent?.awaitingDocumentCommit == false, let scope = presentation?.presentationId else { return }
+        let (id, value) = edits.removeFirst()
+        let token = tool.form.page.token
+        let command: MobileCommand = value.map { .edit(tool.domain, token: token, id: id, value: $0) }
+            ?? .control(tool.domain, token: token, id: id)
+        submission = value == nil ? .acting : .editing
+        shell.send(command, web: web) { [weak self] success in
+            guard let self, self.presentation?.presentationId == scope else { return }
+            self.submission = .idle
+            if !success { self.edits.removeAll() }
+            self.sendNextEdit()
+        }
+    }
+
+    private func hideRecovery() {
+        guard let recovery else { return }
+        recovery.willMove(toParent: nil)
+        recovery.view.removeFromSuperview()
+        recovery.removeFromParent()
+        self.recovery = nil
+        web?.accessibilityElementsHidden = false
+    }
+
+    private func showRecovery() {
+        guard let parent, let web, let container = web.superview, let tool, tool.domain == .recovery else {
+            hideRecovery()
+            return
+        }
+        let screen = ConsoleRecovery(content: tool.form)
+        if let recovery { recovery.rootView = screen; return }
+        let host = UIHostingController(rootView: screen)
+        parent.addChild(host)
+        container.insertSubview(host.view, aboveSubview: web)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: web.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: web.bottomAnchor),
+            host.view.leadingAnchor.constraint(equalTo: web.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: web.trailingAnchor)
+        ])
+        host.overrideUserInterfaceStyle = web.overrideUserInterfaceStyle
+        web.accessibilityElementsHidden = true
+        host.didMove(toParent: parent)
+        recovery = host
+    }
+
+    private func showToolScreen() {
+        guard let parent else { return }
+        defer { parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil }
+        guard let tool, tool.domain.rawValue == presentation?.kind.rawValue else {
+            toolScreen?.willMove(toParent: nil)
+            toolScreen?.view.removeFromSuperview()
+            toolScreen?.removeFromParent()
+            toolScreen = nil
+            return
+        }
+        let screen = ConsoleToolScreen(content: tool.form)
+        if let toolScreen { toolScreen.rootView = screen; return }
+        let host = UIHostingController(rootView: screen)
+        parent.addChild(host)
+        host.view.frame = parent.view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.view.accessibilityViewIsModal = true
+        host.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        parent.view.insertSubview(host.view, aboveSubview: parent.conversationView)
+        host.didMove(toParent: parent)
+        toolScreen = host
+    }
+
     private func showSkillsBar(_ page: ConsoleSkillsBar.Page?) {
         guard let parent else { return }
+        defer { parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil }
         guard let page else {
             guard let skillsBar else { return }
             skillsBar.willMove(toParent: nil)
@@ -426,7 +565,8 @@ import WebKit
             self.skillsBar = nil
             return
         }
-        let bar = ConsoleSkillsBar(page: page) { [weak self] id in
+        let content = tool?.domain == .skillsContent ? tool?.form : nil
+        let bar = ConsoleSkillsBar(page: page, content: content) { [weak self] id in
             guard let self, skillsBar?.rootView.page.token == page.token else { return }
             perform(id, in: .skills, token: page.token)
         }
@@ -434,13 +574,14 @@ import WebKit
             skillsBar.rootView = bar
         } else {
             let host = UIHostingController(rootView: bar)
-            host.safeAreaRegions = []
             host.view.backgroundColor = .clear
             parent.addChild(host)
             parent.view.insertSubview(host.view, aboveSubview: parent.conversationView)
             host.didMove(toParent: parent)
             skillsBar = host
         }
+        skillsBar?.safeAreaRegions = content == nil ? [] : .all
+        skillsBar?.view.accessibilityViewIsModal = content != nil
         skillsBar?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         layoutControls()
     }
@@ -455,21 +596,20 @@ import WebKit
             settings.removeFromParent()
             settingsViewport.removeFromSuperview()
             self.settings = nil
-            parent.conversationView.accessibilityElementsHidden = drawer != nil || welcome != nil
+            parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil
             return
         }
+        let target = settingsForm?.target
         let screen = ConsoleSettingsScreen(navigation: navigation, identity: model?.catalog.identity,
-                                          devices: navigation.page == "remote" ? settingsDevices : nil,
-                                          mcp: navigation.page == "connectors" ? settingsMCP : nil, navigate: { [weak self] id in
+                                          nativeForm: settingsForm, navigate: { [weak self] id in
             guard let self, self.settings?.rootView.navigation.token == navigation.token,
                   self.settingsNavigation?.token == navigation.token else { return }
             perform(id, in: .settingsNavigation, token: navigation.token)
-        }, performDevice: { [weak self] token, id in
-            guard let self, self.settingsDevices?.token == token, self.settings?.rootView.devices != nil else { return }
-            perform(id, in: .settingsDevices, token: token)
-        }) { [weak self] token, id in
-            guard let self, self.settingsMCP?.token == token, self.settings?.rootView.mcp != nil else { return }
-            perform(id, in: .settingsMCP, token: token)
+        }) { [weak self] id in
+            guard let self, let target, let visible = self.settings?.rootView.nativeForm?.target,
+                  visible == target else { return }
+            if let tool, tool.domain == target.domain { tool.form.perform(id) }
+            else { perform(id, in: target.domain, token: target.token) }
         }
         if let settings {
             settings.rootView = screen
@@ -518,6 +658,7 @@ import WebKit
         parent?.setComposer(nil)
         updateWebBacking()
         showSkillsBar(nil)
+        showToolScreen()
         showSettings()
         menuButton?.showsMenuAsPrimaryAction = false
         setCatalog(nil)
@@ -539,7 +680,7 @@ import WebKit
             welcome?.view.removeFromSuperview()
             welcome?.removeFromParent()
             welcome = nil
-            parent.conversationView.accessibilityElementsHidden = drawer != nil || settingsCoversPage
+            parent.conversationView.accessibilityElementsHidden = drawer != nil || toolCoversPage
         } else if welcome == nil {
             drawer?.settle(open: false, animated: false)
             let host = UIHostingController(rootView: WelcomeScreen { [weak parent] method in parent?.beginSignIn(method: method) })
@@ -636,7 +777,7 @@ import WebKit
             drawer.view.removeFromSuperview()
             drawer.removeFromParent()
             self.drawer = nil
-            self.parent?.conversationView.accessibilityElementsHidden = self.welcome != nil || self.settingsCoversPage
+            self.parent?.conversationView.accessibilityElementsHidden = self.welcome != nil || self.toolCoversPage
             let target: UIView? = self.settings?.view ?? self.skillsBar?.view ??
                 (self.menuButton?.isHidden == false ? self.menuButton : web)
             UIAccessibility.post(notification: .screenChanged, argument: target)

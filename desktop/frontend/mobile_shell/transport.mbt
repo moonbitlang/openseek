@@ -85,11 +85,30 @@ pub fn start() -> Unit {
     guard offered.contains(domain.name()) else { return false }
     match domain {
       Sidebar | Workspaces => drawer
+      Recovery => offered.contains("page") && offered.contains("presentation")
       HostedSurfaces =>
         offered.contains("transcript") && offered.contains("presentation")
-      Composer | ChatHeader | Transcript | Skills | SettingsNavigation =>
-        offered.contains("presentation")
-      SettingsDevices | SettingsMCP =>
+      SkillsContent =>
+        offered.contains("presentation") && offered.contains("skills")
+      Composer
+      | ChatHeader
+      | Transcript
+      | Skills
+      | SettingsNavigation
+      | Schedules
+      | Transfers
+      | ProjectPicker
+      | ApiSetup => offered.contains("presentation")
+      DeviceDialogs =>
+        offered.contains("presentation") &&
+        offered.contains("settingsNavigation") &&
+        offered.contains("settingsDevices")
+      SettingsGeneral
+      | SettingsData
+      | SettingsEngine
+      | SettingsAppearance
+      | SettingsDevices
+      | SettingsMCP =>
         offered.contains("presentation") &&
         offered.contains("settingsNavigation")
       _ => true
@@ -115,7 +134,18 @@ pub fn start() -> Unit {
   for domain in capabilities {
     match domain {
       Skills
+      | Recovery
+      | SkillsContent
+      | Schedules
+      | Transfers
+      | ApiSetup
+      | DeviceDialogs
+      | ProjectPicker
+      | SettingsGeneral
+      | SettingsData
+      | SettingsEngine
       | SettingsNavigation
+      | SettingsAppearance
       | SettingsDevices
       | SettingsMCP
       | Transcript

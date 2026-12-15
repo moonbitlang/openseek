@@ -58,12 +58,12 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(export.waitForExistence(timeout: 5))
         keepScreenshot(app, name: "Conversation actions")
         export.tap()
-        let dismiss = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-            ["Close export dialog", "关闭导出对话框", "Close", "关闭"])).firstMatch
+        let dismiss = app.buttons["tool.close"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
-        app.webViews.firstMatch.pinch(withScale: 0.5, velocity: -2)
+        XCTAssertTrue(app.buttons["tool.download"].exists)
         dismiss.tap()
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        app.webViews.firstMatch.pinch(withScale: 0.5, velocity: -2)
         navigation.press(forDuration: 0.8)
         let showPanel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Show panel", "显示面板"])).firstMatch
         XCTAssertTrue(showPanel.waitForExistence(timeout: 5))
@@ -222,8 +222,8 @@ final class LiveSmoke: XCTestCase {
         XCTAssertLessThan(importChat.frame.midY, workspaces.frame.midY)
         XCTAssertGreaterThan(newChat.frame.midY, workspaces.frame.midY)
         importChat.tap()
-        let json = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["Import JSON file", "导入 JSON 文件"])).firstMatch
-        let link = app.webViews.textFields.firstMatch
+        let json = app.buttons["tool.file"]
+        let link = app.textFields["tool.link"]
         XCTAssertTrue(json.waitForExistence(timeout: 6))
         XCTAssertTrue(link.isHittable)
         XCTAssertFalse(navigation.isHittable)
@@ -233,8 +233,7 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(link.isHittable)
         XCTAssertLessThanOrEqual(link.frame.maxY, app.keyboards.firstMatch.frame.minY)
         keepScreenshot(app, name: "Cloud link keyboard")
-        let closeImport = app.webViews.buttons.matching(NSPredicate(format: "label IN %@",
-            ["Close imported history", "关闭导入历史", "Close", "关闭"])).firstMatch
+        let closeImport = app.buttons["tool.close"]
         closeImport.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
@@ -281,13 +280,11 @@ final class LiveSmoke: XCTestCase {
         settings.tap()
         let home = app.buttons["settings.close"]
         let account = app.buttons["settings-tab-general"]
-        let general = app.buttons["settings-tab-appearance"]
+        let appearance = app.buttons["settings-tab-appearance"]
         XCTAssertTrue(home.waitForExistence(timeout: 6))
-        XCTAssertTrue(account.isHittable && general.isHittable)
+        XCTAssertTrue(account.isHittable && appearance.isHittable)
         XCTAssertTrue(account.label.contains(name))
-        XCTAssertLessThan(account.frame.midY, general.frame.midY)
-        let improve = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Help improve MoonBit 365", "帮助改进 MoonBit 365"])).firstMatch
-        XCTAssertTrue(improve.waitForExistence(timeout: 8))
+        XCTAssertLessThan(account.frame.midY, appearance.frame.midY)
         keepScreenshot(app, name: "Unified settings")
 
         func back() {
@@ -300,11 +297,11 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(logout.waitForExistence(timeout: 6))
         keepScreenshot(app, name: "Account")
         back()
-        XCTAssertTrue(general.waitForExistence(timeout: 5))
-        general.tap()
-        let theme = app.webViews.switches.matching(NSPredicate(format: "label IN %@", ["Light", "浅色"])).firstMatch
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        appearance.tap()
+        let theme = app.buttons["settings.appearance.theme"]
         XCTAssertTrue(theme.waitForExistence(timeout: 6))
-        keepScreenshot(app, name: "General")
+        keepScreenshot(app, name: "Appearance")
         back()
         app.buttons["settings-tab-remote"].tap()
         let refresh = app.buttons.matching(NSPredicate(format: "label IN %@", ["Refresh", "刷新"])).firstMatch
@@ -317,7 +314,8 @@ final class LiveSmoke: XCTestCase {
         keepScreenshot(app, name: "MCP")
         back()
         app.buttons["settings-tab-data"].tap()
-        let archive = app.webViews.staticTexts.matching(NSPredicate(format: "label IN %@", ["Archived conversations", "已归档对话"])).firstMatch
+        XCTAssertTrue(app.switches["tool.sharing"].waitForExistence(timeout: 8))
+        let archive = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Archived conversations", "已归档对话"])).firstMatch
         XCTAssertTrue(archive.waitForExistence(timeout: 8))
         keepScreenshot(app, name: "Archive")
         back()
@@ -368,25 +366,21 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(app.buttons["skills.refresh"].exists)
         let tabs = app.segmentedControls.firstMatch
         XCTAssertTrue(tabs.exists)
-        let catalog = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
-            "Discover", "发现")).firstMatch
-        let firstSkill = catalog.buttons.firstMatch
+        let catalog = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tool.preview:"))
+        let firstSkill = catalog.firstMatch
         XCTAssertTrue(firstSkill.waitForExistence(timeout: 60))
         let name = firstSkill.label
         keepScreenshot(app, name: "Skills catalog")
         tabs.buttons.element(boundBy: 1).tap()
-        let installed = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
-            "Installed", "已安装")).firstMatch
+        let installed = app.buttons["tool.status"]
         XCTAssertTrue(installed.waitForExistence(timeout: 8))
         tabs.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(firstSkill.waitForExistence(timeout: 8))
-        let search = app.webViews.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d OR elementType == %d) AND (label CONTAINS[c] %@ OR label CONTAINS %@)",
-            XCUIElement.ElementType.searchField.rawValue, XCUIElement.ElementType.textField.rawValue, "Search", "搜索")).firstMatch
+        let search = app.textFields["tool.query"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText(name)
-        let skill = catalog.buttons.matching(identifier: name).firstMatch
+        let skill = catalog.matching(NSPredicate(format: "label == %@", name)).firstMatch
         XCTAssertTrue(skill.waitForExistence(timeout: 10))
         skill.tap()
         XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))

@@ -69,7 +69,10 @@ test('a partial shell without Page keeps Web sign-in and returns to the requeste
 
 test('presentation alone cannot take over settings forms or the transfer dialog', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page).install();
-  await installShell(page, ['presentation', 'settingsDevices', 'settingsMCP', 'hostedSurfaces']);
+  await installShell(page, [
+    'presentation', 'settingsAppearance', 'settingsDevices', 'settingsMCP', 'settingsGeneral', 'settingsData',
+    'settingsEngine', 'skillsContent', 'deviceDialogs', 'recovery', 'hostedSurfaces',
+  ]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect(page.locator('#task')).toBeEditable();
   expect(await page.evaluate(() => window.shellHello.capabilities)).toEqual(['presentation']);

@@ -20,6 +20,33 @@ pub fn component(
 }
 
 ///|
+fn State::visible_installed(
+  state : State,
+  input : Input,
+  locale : @i18n.Locale,
+) -> Array[InstalledMenuInput] {
+  let visible : Array[InstalledMenuInput] = []
+  if state.section is InstalledSkills && input.available() {
+    for item in input.installed {
+      guard matches(state.query, [item.name, item.description, item.source]) else {
+        continue
+      }
+      let menu = installed_menu_input(locale, state, input, item)
+      let keep = match state.filter {
+        AllSkills => true
+        EnabledSkills => item.enabled
+        DisabledSkills => !item.enabled
+        WithUpdates => menu.update is Some(_)
+      }
+      if keep {
+        visible.push(menu)
+      }
+    }
+  }
+  visible
+}
+
+///|
 fn list_component(
   localized : @rabbita.Val[(State, Input, @i18n.Locale)],
   selector : @rabbita.Val[@html.Html],
@@ -29,25 +56,7 @@ fn list_component(
 ) -> @rabbita.Val[@html.Html] {
   let installed = localized.map(localized => {
     let (state, input, locale) = localized
-    let visible : Array[InstalledMenuInput] = []
-    if state.section is InstalledSkills && input.available() {
-      for item in input.installed {
-        guard matches(state.query, [item.name, item.description, item.source]) else {
-          continue
-        }
-        let menu = installed_menu_input(locale, state, input, item)
-        let keep = match state.filter {
-          AllSkills => true
-          EnabledSkills => item.enabled
-          DisabledSkills => !item.enabled
-          WithUpdates => menu.update is Some(_)
-        }
-        if keep {
-          visible.push(menu)
-        }
-      }
-    }
-    @vector.from_array(visible)
+    @vector.from_array(state.visible_installed(input, locale))
   })
   let list_menus = installed.assoc_by(
     (id, input) => {
