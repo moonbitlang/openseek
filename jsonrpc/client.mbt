@@ -1,43 +1,49 @@
 // A JSON-RPC 2.0 client over an arbitrary message Transport.
 //
-// The client runs two standing tasks, spawned once per connection by the
-// caller: a reader (`run_message_pump`) that owns `transport.recv` and routes
-// each inbound reply to the waiting request's inbox, and a writer (`run_writer`)
-// that owns `transport.send`, draining an outbox queue. Every outgoing
-// message — a `request`, a `notify`, or the pump's answer to a peer request —
-// is enqueued on the outbox, so the reader never blocks on a write (which would
-// otherwise deadlock all routing under a backpressured duplex transport) and the
-// transport only ever sees one sender.
+// `Client::run` drives two internal tasks for the lifetime of the connection:
+// a reader (`run_message_pump`) that owns `transport.recv` and routes each
+// inbound reply to the waiting request's inbox, and a writer (`run_writer`)
+// that owns `transport.send`, draining an outbox queue. Every outgoing message
+// — a `request`, a `notify`, or the pump's answer to a peer request — is
+// enqueued on the outbox, so the reader never blocks on a write (which would
+// otherwise deadlock all routing under a backpressured duplex transport) and
+// the transport only ever sees one sender.
 //
 // A `request` allocates a numeric id, registers a one-shot inbox under it,
 // enqueues the request, and blocks on that inbox until the reader delivers its
 // reply (or the client closes). Because the reader is the only reader, requests
 // are fully concurrent and order-independent with no read lock.
 //
-// Both tasks are REQUIRED: spawn `run_message_pump` and `run_writer` on tasks
-// that outlive the requests (e.g. `group.spawn_bg(no_wait=true, ...)`). Closing
-// the transport — end of stream, a failed send, or either task being
-// cancelled — closes the client, ending both tasks and failing every
-// outstanding and future request with `Closed`. This client advertises no
-// capabilities by default; it answers a peer `ping` with an empty result and
-// any other peer request with "method not found". A caller may install a
-// non-blocking request handler and answer accepted requests later through
-// `respond`/`respond_error`. `request` has no built-in deadline — a caller that
-// needs one wraps the call in `@async.with_timeout`.
+// Spawn `client.run()` once on a task that outlives the requests (e.g.
+// `group.spawn_bg(no_wait=true, () => client.run())`). Closing the client —
+// via `close()`, end of stream, a failed send, or cancelling the `run()` task
+// — cancels both internal tasks and fails every outstanding and future request
+// with `Closed`. This client advertises no capabilities by default; it answers
+// a peer `ping` with an empty result and any other peer request with "method
+// not found". A caller may install a non-blocking request handler and answer
+// accepted requests later through `respond`/`respond_error`. `request` has no
+// built-in deadline — a caller that needs one wraps the call in
+// `@async.with_timeout`.
 
 ///|
 /// The message transport a `Client` speaks over. It owns framing and delivery,
 /// exchanging whole JSON-RPC messages. `recv` yields `None` at end of stream.
-/// `send` is called only by the writer task (a single sender). `close` unblocks
-/// any in-progress `recv`/`send` and is idempotent.
+/// `send` is called only by the writer task (a single sender). Cancellation of
+/// the `Client::run` tasks unblocks any in-progress `recv`/`send`.
 pub(open) trait Transport {
   /// Send one whole JSON-RPC message to the peer.
   async fn send(Self, Json) -> Unit
   /// Receive the next whole JSON-RPC message, or `None` once the stream ends.
   async fn recv(Self) -> Json?
-  /// Close the transport, unblocking any in-progress `recv`/`send` so the
-  /// client's reader and writer tasks return. Must be idempotent.
-  fn close(Self) -> Unit
+  /// Optional synchronous hook run when the client closes. Defaults to a
+  /// no-op; transports driven by `Client::run` rely on task cancellation to
+  /// unblock `recv`/`send` and do not need to implement this.
+  fn close(Self) -> Unit = _
+}
+
+///|
+impl Transport with fn close(_self) {
+  ()
 }
 
 ///|
@@ -71,8 +77,14 @@ priv enum Outgoing {
 }
 
 ///|
-/// A JSON-RPC client. Build it with `Client::new`, spawn `run_message_pump` and
-/// `run_writer`, then issue `request`/`notify`. Requests may be concurrent;
+priv struct IoTasks {
+  reader : @async.Task[Unit]
+  writer : @async.Task[Unit]
+}
+
+///|
+/// A JSON-RPC client. Build it with `Client::Client`, run `client.run()` in a
+/// background task, then issue `request`/`notify`. Requests may be concurrent;
 /// replies are matched by id.
 struct Client {
   transport : &Transport
@@ -94,6 +106,9 @@ struct Client {
   // Set once the client is closing (EOF, a failed send, or a cancelled task);
   // later requests fail fast with `Closed`, and both tasks return.
   mut closed : Bool
+  // Reader and writer tasks owned by `run()`. Installed while `run()` is
+  // active so `close()` immediately unblocks any parked `recv`/`send`.
+  mut io : IoTasks?
   // Called for each peer-initiated notification, on the reader task. The default
   // drops them; a caller that cares installs its own via
   // `set_notification_handler`. It must not block (it runs on the reader, so
@@ -115,9 +130,9 @@ struct Client {
 
 ///|
 /// Build a client over `transport`. Pure setup — no I/O and no background task.
-/// The caller must spawn `run_message_pump` and `run_writer` before issuing
-/// requests (see the module comment). Closing the transport makes in-flight and
-/// later requests fail with `Closed`.
+/// The caller must spawn `run()` before issuing requests (see the module
+/// comment). Closing the client makes in-flight and later requests fail with
+/// `Closed`.
 pub fn[T : Transport] Client::Client(transport : T) -> Client {
   {
     transport: transport as &Transport,
@@ -126,6 +141,7 @@ pub fn[T : Transport] Client::Client(transport : T) -> Client {
     cancellations: Map([]),
     next_id: 1,
     closed: false,
+    io: None,
     on_notification: (_, _) => (),
     on_request: _ => false,
     accepts_requests: false,
@@ -136,8 +152,8 @@ pub fn[T : Transport] Client::Client(transport : T) -> Client {
 ///|
 /// Issue a request and await its result. Concurrency-safe and order-independent:
 /// many requests may be outstanding at once, and each reply is routed to its
-/// request by id by the reader. Requires running `run_message_pump` and
-/// `run_writer`. Raises `ResponseError::Failed` on a JSON-RPC error reply, or
+/// request by id by the reader. Requires a running `client.run()`. Raises
+/// `ResponseError::Failed` on a JSON-RPC error reply, or
 /// `ResponseError::Closed` if the client closes before the reply arrives.
 /// With `cancel_on_exit`, abandoning an outstanding request queues an MCP-style
 /// cancellation notification. Transports may translate it into stream closure.
@@ -231,9 +247,37 @@ fn Client::try_enqueue(self : Client, message : Json) -> Unit {
 }
 
 ///|
+/// Run the client's reader and writer tasks until the transport ends, the
+/// client is closed, or this task is cancelled. Spawn once on a task that
+/// outlives the requests (e.g. `group.spawn_bg(no_wait=true, () => client.run())`).
+///
+/// Closes the client on every exit — end of stream, a failed send, or
+/// cancellation — and waits for both internal tasks to stop before returning,
+/// so a caller's `defer` can safely close underlying pipe or socket handles
+/// once `run()` exits.
+pub async fn Client::run(self : Client) -> Unit {
+  if self.closed {
+    return
+  }
+  defer {
+    self.io = None
+    self.close()
+  }
+  @async.with_task_group(io => {
+    let reader = io.spawn(allow_failure=true, () => self.run_message_pump())
+    let writer = io.spawn(allow_failure=true, () => self.run_writer())
+    self.io = Some({ reader, writer, })
+    if self.closed {
+      reader.cancel()
+      writer.cancel()
+    }
+  })
+}
+
+///|
 /// The writer task: the sole caller of `transport.send`, draining the outbox
 /// until the client closes. A failed send closes the client (so a request never
-/// waits on a reply to a message that could not be sent). Spawn exactly one.
+/// waits on a reply to a message that could not be sent). Prefer `Client::run`.
 pub async fn Client::run_writer(self : Client) -> Unit {
   defer self.close()
   while !self.closed {
@@ -276,21 +320,16 @@ pub async fn Client::run_writer(self : Client) -> Unit {
 
 ///|
 /// The reader task: owns `transport.recv` and routes each inbound message until
-/// the stream ends or the client closes. Spawn exactly one, on a task that
-/// outlives the requests. Closes the client on every exit — end of stream, a
-/// transport error, or cancellation — so `is_closed` is always truthful and no
-/// request is left hanging.
+/// the stream ends or the client closes. Closes the client on every exit — end
+/// of stream, a transport error, or cancellation — so `is_closed` is always
+/// truthful and no request is left hanging. Prefer `Client::run`.
 pub async fn Client::run_message_pump(self : Client) -> Unit {
+  defer self.close()
   while !self.closed {
-    let ended = {
-      errdefer self.close()
-      self.route_next()
-    }
-    if ended {
+    if self.route_next() {
       break
     }
   }
-  self.close()
 }
 
 ///|
@@ -353,15 +392,19 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
 }
 
 ///|
-/// Mark the client closed, close the transport (unblocking a parked reader/
-/// writer) and the outbox, and fail every outstanding request with `Closed`.
-/// Idempotent and synchronous (transport and queue `close` never suspend), so
-/// it is safe to run during cancellation unwind.
+/// Mark the client closed, cancel its active reader/writer tasks (unblocking
+/// any parked `recv`/`send`), close the outbox, and fail every outstanding
+/// request with `Closed`. Idempotent and synchronous, so it is safe to run
+/// during cancellation unwind.
 pub fn Client::close(self : Client) -> Unit {
   if self.closed {
     return
   }
   self.closed = true
+  if self.io is Some(io) {
+    io.reader.cancel()
+    io.writer.cancel()
+  }
   self.transport.close()
   self.outbox.close()
   self.cancellations.clear()

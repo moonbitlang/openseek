@@ -1,12 +1,10 @@
 // Round-trip tests over in-memory transports (queues), so the client is
-// exercised with no framing and no process. Every test that issues a request
-// spawns both standing tasks — `run_message_pump` (reader) and `run_writer`
-// (writer) — the client requires.
+// exercised with no framing and no process.
 
 ///|
 /// A `Transport` backed by two queues: `inbound` carries peer->client messages
 /// the client reads, `outbound` collects client->peer messages the fake peer
-/// reads. `close` closes both, ending the stream and unblocking a parked reader.
+/// reads.
 struct FakeTransport {
   inbound : @async.Queue[Json]
   outbound : @async.Queue[Json]
@@ -25,19 +23,13 @@ impl Transport for FakeTransport with fn recv(self) {
 }
 
 ///|
-impl Transport for FakeTransport with fn close(self) {
-  self.inbound.close()
-  self.outbound.close()
-}
-
-///|
 fn new_transport() -> FakeTransport {
   { inbound: Queue(kind=Unbounded), outbound: Queue(kind=Unbounded), }
 }
 
 ///|
-/// A `Transport` whose `send` always fails and whose `recv` blocks until closed,
-/// to exercise the close-on-send path and reader wake-up.
+/// A `Transport` whose `send` always fails and whose `recv` blocks until
+/// cancelled, to exercise the close-on-send path and reader wake-up.
 struct SendFailTransport {
   inbound : @async.Queue[Json]
 }
@@ -56,17 +48,9 @@ impl Transport for SendFailTransport with fn recv(self) {
 }
 
 ///|
-impl Transport for SendFailTransport with fn close(self) {
-  self.inbound.close()
-}
-
-///|
-/// Spawn the two standing tasks the client needs: reader and writer.
+/// Spawn the client's reader/writer runner task.
 fn spawn_client(group : @async.TaskGroup, client : Client) -> Unit {
-  group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    client.run_message_pump()
-  })
-  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
 }
 
 ///|
@@ -432,35 +416,32 @@ async test "a request fails with Closed when the transport ends without a reply"
 }
 
 ///|
-/// A failed send closes the client and unblocks the parked reader, so both
-/// standing tasks return and the in-flight request fails with `Closed`.
+/// A failed send closes the client and unblocks the parked reader, so `run()`
+/// returns and the in-flight request fails with `Closed`.
 async test "a failed send closes the client and stops both tasks" {
   @async.with_task_group(group => {
     let client = Client::Client(SendFailTransport::{
       inbound: Queue(kind=Unbounded),
     })
-    let pump = group.spawn(() => client.run_message_pump())
-    let writer = group.spawn(() => client.run_writer())
+    let runner = group.spawn(() => client.run())
     let outcome = request_outcome(client, "ping")
     assert_eq(outcome, "closed")
     assert_true(client.is_closed())
-    pump.wait()
-    writer.wait()
+    runner.wait()
   })
 }
 
 ///|
-/// Regression guard: cancelling the reader must close the client (not leave a
+/// Regression guard: cancelling the runner must close the client (not leave a
 /// zombie whose `is_closed` lies) and fail every in-flight request with `Closed`.
 async test "cancelling the reader closes the client and fails in-flight requests" {
   @async.with_task_group(group => {
     let transport = new_transport()
     let client = Client::Client(transport)
     // Reader with nothing to read (peer never answers); writer drains sends.
-    let pump = group.spawn(() => client.run_message_pump())
-    group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+    let runner = group.spawn(() => client.run())
     let request = group.spawn(() => request_outcome(client, "ping"))
-    pump.cancel()
+    runner.cancel()
     assert_eq(request.wait(), "closed")
     assert_true(client.is_closed())
   })
