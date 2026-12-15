@@ -906,7 +906,7 @@ fn HashSessionKey::decode(
   // A literal `+` is a space; an escaped `%2B` is not, so `+` is replaced
   // before escapes are decoded.
   let value = @percent.decode(encoded.replace_all(old="+", new=" ")) catch {
-    Malformed(_) => raise MalformedHashSessionKey
+    _ => raise MalformedHashSessionKey
   }
   HashSessionKey(value)
 }
