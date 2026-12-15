@@ -456,6 +456,41 @@ private let pageFixtureHTML = """
         controller.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }.first
     }
 
+    func testPackagedShellRetriesHelloAndRevealsWebOnlyAfterNegotiationFails() async throws {
+        for failures in [1, 2] {
+            let controller = testConsole()
+            let web = try SettingsCloudFixture.install(in: controller)
+            web.configuration.userContentController.addUserScript(WKUserScript(source: """
+                (() => {
+                    const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                    const post = handler.postMessage;
+                    window.hellos = [];
+                    handler.postMessage = function(message) {
+                        if (message?.type === 'hello' && hellos.push(message.documentId) <= \(failures)) {
+                            throw Error('lost hello');
+                        }
+                        return post.call(this, message);
+                    };
+                })()
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = controller
+            window.isHidden = false
+            defer { window.isHidden = true }
+            let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+            try await waitForFrontend(web, at: Console.home)
+            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                cover.isHidden
+            }, object: nil)], timeout: 16)
+            let ids = try await web.evaluateJavaScript("hellos") as? [String]
+            XCTAssertEqual(ids?.count, 2)
+            XCTAssertEqual(ids?.first, ids?.last)
+            let active = try await web.evaluateJavaScript("!!window.consoleMobileShellV2") as? Bool
+            XCTAssertEqual(active, failures == 1)
+        }
+    }
+
     func testPackagedComposerAndNativeImport() async throws {
         try await checkPackagedEditing(partial: false)
     }

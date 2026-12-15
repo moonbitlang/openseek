@@ -369,6 +369,17 @@ import WebKit
             }
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self else { return }
+            if !awaitingDocumentCommit, Console.isPage(web.url) {
+                let fallback = try? await web.evaluateJavaScript(
+                    "window.seekMoonMobileShellHost?.webFallbackReady === true && !window.consoleMobileShellV2"
+                )
+                // A navigation, a main-frame error or a page state cancels this load.
+                guard !Task.isCancelled else { return }
+                if fallback as? Bool == true {
+                    consoleDidRender()
+                    return
+                }
+            }
             removePreviousScreen()
             presentStatusCover()
             statusText.text = String(localized: "Loading is taking longer than usual. You can wait or retry.")
