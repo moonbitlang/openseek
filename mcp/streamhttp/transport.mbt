@@ -86,7 +86,7 @@ fn HttpTransport::HttpTransport(
 ) -> HttpTransport {
   {
     url,
-    extra_headers,
+    extra_headers: extra_headers.copy(),
     outgoing: Queue(kind=Unbounded),
     in_flight: 0,
     inbound: Queue(kind=Unbounded),
@@ -208,7 +208,7 @@ impl @jsonrpc.Transport for HttpTransport with fn recv(self) {
 /// Drive outgoing POST exchanges inside a dedicated task group until cancelled
 /// or `outgoing` closes. Cancelling `run_forever` cancels every in-flight POST
 /// and waits for all of them to settle before returning.
-async fn HttpTransport::run_forever(self : HttpTransport) -> Unit {
+impl @jsonrpc.Transport for HttpTransport with fn run_forever(self) {
   defer {
     self.outgoing.close()
     self.inbound.close()

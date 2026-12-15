@@ -51,17 +51,12 @@ pub async fn connect(
 ) -> HttpConnection {
   let transport = HttpTransport::HttpTransport(url, extra_headers=headers)
   let client = @jsonrpc.Client(transport)
-  // Run the transport's exchange supervisor beside `client.run()` in one
-  // connection task group: when `client.run()` exits (eager `close()` or
-  // server-side close), `conn` cancels `transport.run_forever()` and all of its
-  // in-flight POST exchanges, then releases any legacy session via DELETE.
+  // `client.run()` drives `transport.run_forever()` alongside its reader and
+  // writer tasks and cancels all three together on `close()`. Once `run()`
+  // exits normally (eager `close()` or server-side close), release any legacy
+  // session via DELETE; skip when the outer `group` itself is cancelled.
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    @async.with_task_group(conn => {
-      conn.spawn_bg(no_wait=true, allow_failure=true, () => {
-        transport.run_forever()
-      })
-      client.run()
-    })
+    client.run()
     transport.close_session()
   })
   let mcp_client = @mcp.McpClient(client, list_before_call=true)

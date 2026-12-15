@@ -131,14 +131,11 @@ async test "http connect handshakes, lists tools over SSE, and echoes session he
     guard mock_mcp_endpoint(group) is Some((url, seen)) else { return }
     // A configured extra must reach both paths, and a forged session id must
     // not displace the transport's own (`reserved_header`).
-    let conn = connect_or_fail(
-      group,
-      url,
-      headers=Map([
-        ("Authorization", "Bearer test-token"),
-        ("mCp-SeSsIoN-iD", "forged"),
-      ]),
-    )
+    let headers = Map([
+      ("Authorization", "Bearer test-token"),
+      ("mCp-SeSsIoN-iD", "forged"),
+    ])
+    let conn = connect_or_fail(group, url, headers~)
     assert_eq(conn.init().server_name, Some("http-mock"))
     assert_eq(conn.init().protocol_version, "2025-11-25")
     let tools = conn.client().list_tools()
@@ -152,6 +149,8 @@ async test "http connect handshakes, lists tools over SSE, and echoes session he
     // did not displace the session id the server assigned.
     assert_eq(seen.post_authorization, Some("Bearer test-token"))
     conn.shutdown()
+    // Mutating the caller's map after shutdown must not affect teardown DELETE.
+    headers.clear()
     // Shutdown releases the server session with a best-effort DELETE.
     for _ in 0..<100 {
       if seen.deleted_session != "" {
