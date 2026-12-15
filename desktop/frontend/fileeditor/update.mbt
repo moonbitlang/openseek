@@ -2826,7 +2826,7 @@ fn update_inner(
     OfficeWidthFitted(owner, epoch, path, zoom) => {
       guard ctx.owner == owner &&
         state.owner == Some(owner) &&
-        state.request_epoch == epoch &&
+        state.accepts_surface_epoch(ctx, owner, epoch) &&
         ctx.active_file == Some(path) &&
         ctx.active_history_diff is None &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&

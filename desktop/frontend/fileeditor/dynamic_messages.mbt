@@ -34,16 +34,37 @@ priv enum DynamicMessage {
 }
 
 ///|
+fn is_closing_delimiter(ch : Char) -> Bool {
+  match ch {
+    '"' | '\'' | ')' | ']' | '”' | '’' | '」' | '』' | '）' | '】' =>
+      true
+    _ => false
+  }
+}
+
+///|
+fn is_sentence_terminator(ch : Char) -> Bool {
+  match ch {
+    '.' | '。' | '!' | '！' | '?' | '？' | '…' => true
+    _ => false
+  }
+}
+
+///|
 fn with_sentence_end(text : String, mark : String) -> String {
-  if text.has_suffix(".") ||
-    text.has_suffix("。") ||
-    text.has_suffix("!") ||
-    text.has_suffix("！") ||
-    text.has_suffix("?") ||
-    text.has_suffix("？") {
-    text
+  let trimmed = text.trim_end()
+  if trimmed.is_empty() {
+    return ""
+  }
+  let chars = trimmed.to_array()
+  let mut idx = chars.length() - 1
+  while idx > 0 && is_closing_delimiter(chars[idx]) {
+    idx -= 1
+  }
+  if is_sentence_terminator(chars[idx]) {
+    trimmed.to_owned()
   } else {
-    "\{text}\{mark}"
+    "\{trimmed}\{mark}"
   }
 }
 
@@ -204,28 +225,31 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (TraditionalChinese, DLoadMoreFailed(p0)) => "無法載入更多：\{p0}"
     (Japanese, DLoadMoreFailed(p0)) =>
       "追加の項目を読み込めません：\{p0}"
-    (English, DCommitFailed(p0)) => "Could not load this commit: \{p0}."
-    (Spanish, DCommitFailed(p0)) => "No se pudo cargar este commit: \{p0}."
-    (SimplifiedChinese, DCommitFailed(p0)) => "无法加载此提交：\{p0}。"
+    (English, DCommitFailed(p0)) =>
+      "Could not load this commit: \{with_sentence_end(p0, ".")}"
+    (Spanish, DCommitFailed(p0)) =>
+      "No se pudo cargar este commit: \{with_sentence_end(p0, ".")}"
+    (SimplifiedChinese, DCommitFailed(p0)) =>
+      "无法加载此提交：\{with_sentence_end(p0, "。")}"
     (TraditionalChinese, DCommitFailed(p0)) =>
-      "無法載入此提交：\{p0}。"
+      "無法載入此提交：\{with_sentence_end(p0, "。")}"
     (Japanese, DCommitFailed(p0)) =>
-      "このコミットを読み込めません：\{p0}。"
+      "このコミットを読み込めません：\{with_sentence_end(p0, "。")}"
     (English, DOpenHistoryDiff(p0)) => "Open historical diff for \{p0}"
     (Spanish, DOpenHistoryDiff(p0)) => "Abrir diferencias históricas de \{p0}"
     (SimplifiedChinese, DOpenHistoryDiff(p0)) => "打开 \{p0} 的历史差异"
     (TraditionalChinese, DOpenHistoryDiff(p0)) => "開啟 \{p0} 的歷史差異"
     (Japanese, DOpenHistoryDiff(p0)) => "\{p0} の履歴差分を開く"
     (English, DChangesFailed(p0)) =>
-      "Could not load changed files: \{p0}. Click Changes to retry."
+      "Could not load changed files: \{with_sentence_end(p0, ".")} Click Changes to retry."
     (Spanish, DChangesFailed(p0)) =>
-      "No se pudieron cargar los archivos modificados: \{p0}. Haz clic en Cambios para reintentar."
+      "No se pudieron cargar los archivos modificados: \{with_sentence_end(p0, ".")} Haz clic en Cambios para reintentar."
     (SimplifiedChinese, DChangesFailed(p0)) =>
-      "无法加载更改的文件：\{p0}。点击“更改”重试。"
+      "无法加载更改的文件：\{with_sentence_end(p0, "。")}点击“更改”重试。"
     (TraditionalChinese, DChangesFailed(p0)) =>
-      "無法載入更改的檔案：\{p0}。點選“更改”重試。"
+      "無法載入更改的檔案：\{with_sentence_end(p0, "。")}點選“更改”重試。"
     (Japanese, DChangesFailed(p0)) =>
-      "変更したファイルを読み込めません：\{p0}。「変更」をクリックして再試行してください。"
+      "変更したファイルを読み込めません：\{with_sentence_end(p0, "。")}「変更」をクリックして再試行してください。"
     (English, DShowFiles(p0)) => "Show files in \{p0}"
     (Spanish, DShowFiles(p0)) => "Mostrar archivos de \{p0}"
     (SimplifiedChinese, DShowFiles(p0)) => "显示 \{p0} 中的文件"

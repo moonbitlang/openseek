@@ -882,11 +882,11 @@
 }
 
 .word-page svg text[font-family="Noto Sans SC"] {
-  font-family: "Noto Sans SC Variable", sans-serif;
+  font-family: "Noto Sans SC", "Noto Sans SC Variable", sans-serif;
 }
 
 .office-viewer-surface.prefer-system-fonts .word-page svg text[font-family="Noto Sans SC"] {
-  font-family: "Microsoft YaHei", "SimSun", "Noto Sans SC Variable", sans-serif !important;
+  font-family: "Microsoft YaHei", "SimSun", "Noto Sans SC", "Noto Sans SC Variable", sans-serif !important;
 }
 
 /* The file panel already owns the document title and context actions. Keep
@@ -1266,6 +1266,13 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  padding: var(--space-6) var(--space-7) 3rem;
+}
+
+@media (max-width: 760px) {
+  .office-presentation-layout>.office-viewer-surface {
+    padding: 18px 8px 34px;
+  }
 }
 
 .office-notes-drawer.hidden {

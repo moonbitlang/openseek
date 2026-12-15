@@ -327,7 +327,7 @@ extern "js" fn log_office_preview_failure(
   detail : String,
 ) -> Unit =
   #|(name, detail) => {
-  #|  if (typeof console === "object" && typeof console.error === "function") {
+  #|  if (typeof window === "object" && typeof console === "object" && console !== null && typeof console.error === "function") {
   #|    console.error("[office-viewer] preview failed:", name, detail);
   #|  }
   #|}

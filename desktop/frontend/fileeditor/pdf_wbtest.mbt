@@ -397,4 +397,36 @@ test "read failure notices do not double-terminate localized failures" {
     ),
     "Could not read main.mbt: permission denied.",
   )
+  // Ellipsis (Cloud 409 Busy), trailing whitespace, closing quotes, and empty strings.
+  assert_eq(
+    dynamic_text(
+      @i18n.English,
+      DReadFailed("deck.pptx", "Session is busy…  "),
+    ),
+    "Could not read deck.pptx: Session is busy…",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DReadFailed("deck.pptx", "See \"notes.\"")),
+    "Could not read deck.pptx: See \"notes.\"",
+  )
+  assert_eq(
+    dynamic_text(
+      @i18n.SimplifiedChinese,
+      DReadFailed("deck.pptx", "见「说明。」"),
+    ),
+    "无法读取 deck.pptx：见「说明。」",
+  )
+  assert_eq(with_sentence_end("   ", "."), "")
+  assert_eq(
+    dynamic_text(@i18n.English, DCommitFailed("Session is busy.")),
+    "Could not load this commit: Session is busy.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DChangesFailed("Request timed out.")),
+    "Could not load changed files: Request timed out. Click Changes to retry.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.SimplifiedChinese, DChangesFailed("请求超时。")),
+    "无法加载更改的文件：请求超时。点击“更改”重试。",
+  )
 }
