@@ -23,6 +23,8 @@ settings sections in the WebView.
 | `schedules` | | Schedule list, editor and run history |
 | `apiSetup` | | First-time engine configuration |
 | `transfers` | | Conversation and GitHub import, conversation export and file sharing |
+| `composer` | | Text editing, file selection, send, stop and goal submission |
+| `composerControls` | `composer` | Menus, completions, attachments, approvals, queue and context above the editor |
 | `recovery` | `page` | Account, device, route and conversation recovery and empty workspaces |
 
 ## Rendering and actions
@@ -52,6 +54,26 @@ current snapshot have no registered handler.
 The shared Transcript stays in the WebView. Hosting a page natively removes
 its Web controls while keeping the shared MoonBit runtime and the current
 conversation alive.
+
+## Composer controls
+
+Offering only `composer` keeps the surrounding controls on the Web. Offer
+`composerControls` together with `presentation` and `composer` once the host
+can render the [toolbar and completions](../composer/native_controls.mbt) and
+[context and attachments](../composer/native_context.mbt).
+
+* Match `editorToken` to the visible editor's `token`. Replace all items on
+  each update. A null panel or editor replacement clears the controls and images.
+  An `images` array replaces the image data URLs for this editor. A null
+  `images` field retains the previous array. Image chips index into it.
+* Present the supplied controls in the host UI. Options carry an `action`,
+  selection and optional group or detail. A session can have no toolbar.
+* Send taps as `composer` commands with action `control`. Include the editor
+  `token`, committed `text` and `revision`, the panel token as `snapshot` and
+  the selected action's opaque `id`. Capture the tokens when presenting a
+  menu. The shared editor rejects disabled, covered or replaced controls.
+  The [shared examples](fixtures/protocol.json) pair `composerControls` with
+  `control`.
 
 ## Android adoption
 

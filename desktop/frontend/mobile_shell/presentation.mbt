@@ -98,8 +98,13 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     | SettingsDevices
     | SettingsMCP => self.kind == "settings"
     Transcript => self.kind == "none" && self.transcript_visible
-    Recovery | Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
-      self.kind == "none"
+    Recovery
+    | Composer
+    | ComposerControls
+    | ChatHeader
+    | Sidebar
+    | CloudHistory
+    | Workspaces => self.kind == "none"
     _ => true
   }
 }

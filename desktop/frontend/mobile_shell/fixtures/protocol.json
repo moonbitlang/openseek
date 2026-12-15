@@ -69,6 +69,8 @@
   "jumpToLatest": {"version":2,"documentId":"doc-a","type":"command","requestId":"jumpToLatest","domain":"transcript","action":"jumpToLatest","data":{"token":"transcript"}},
   "prepared": {"version":2,"documentId":"doc-a","type":"command","requestId":"prepared","domain":"hostedSurfaces","action":"prepared","data":{"token":"transfer-1","available":true}},
   "keyboard": {"version":2,"documentId":"doc-a","type":"command","requestId":"keyboard","domain":"hostedSurfaces","action":"keyboard","data":{"token":"transfer-1","moving":false,"visible":true}},
+  "composerControls": {"version":2,"documentId":"doc-a","type":"state","domain":"composerControls","data":{"editorToken":"editor-1","token":"panel-1","images":[],"items":[{"kind":"picker","id":"approval","title":"Approval mode","enabled":true,"options":[{"action":{"id":"approval:ask","kind":"button","enabled":true,"label":"Ask"},"selected":false}]}]}},
+  "control": {"version":2,"documentId":"doc-a","type":"command","requestId":"control","domain":"composer","action":"control","data":{"token":"editor-1","text":"你好","revision":3,"snapshot":"panel-1","id":"approval:ask"}},
   "edit": {"version":2,"documentId":"doc-a","type":"command","requestId":"edit","domain":"composer","action":"edit","data":{"token":"editor-1","text":"你好","revision":3}},
   "key": {"version":2,"documentId":"doc-a","type":"command","requestId":"key","domain":"composer","action":"key","data":{"token":"editor-1","text":"你好","revision":3,"key":"Enter"}},
   "send": {"version":2,"documentId":"doc-a","type":"command","requestId":"send","domain":"composer","action":"send","data":{"token":"editor-1","text":"你好","revision":3,"intent":"send"}},

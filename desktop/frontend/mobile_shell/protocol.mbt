@@ -26,6 +26,7 @@ pub(all) enum Domain {
   Transcript
   Appearance
   Composer
+  ComposerControls
   HostedSurfaces
 }
 
@@ -57,6 +58,7 @@ fn Domain::name(self : Domain) -> String {
     Transcript => "transcript"
     Appearance => "appearance"
     Composer => "composer"
+    ComposerControls => "composerControls"
     HostedSurfaces => "hostedSurfaces"
   }
 }
@@ -88,6 +90,7 @@ let domains : Array[Domain] = [
   Transcript,
   Appearance,
   Composer,
+  ComposerControls,
   HostedSurfaces,
 ]
 

@@ -17,10 +17,11 @@ async function installConsole(page) {
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
-async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false } = {}) {
+async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false, composerControls = false } = {}) {
   const cloud = new CloudHarness(page, { cached });
   await cloud.install();
   const capabilities = [...drawerDomains, 'appearance', 'composer', 'transcript', 'chatHeader', 'skills'];
+  if (composerControls) capabilities.push('composerControls');
   if (transfers) capabilities.push('transfers');
   if (settingsNavigation) capabilities.push('settingsNavigation', 'settingsAppearance', 'settingsDevices', 'settingsMCP');
   await installShell(page, capabilities, {ios: true});
@@ -835,6 +836,105 @@ test('the native Skills toolbar can act only on the selected library', { tag: '@
   expect(await act(device, 'close')).toBe(false);
   expect(await act((await snapshot()).token, 'close')).toBe(true);
   await expect.poll(() => shellState(page, 'presentation')).toMatchObject({kind: 'none'});
+});
+
+test('iPhone composer picks a permission mode and completes a command only for the active draft', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page, {composerControls: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const editor = () => shellState(page, 'composer');
+  const controls = () => shellState(page, 'composerControls');
+  await expect.poll(editor).toMatchObject({disabled: false, text: ''});
+  const {token} = await editor();
+  const initial = await expectShellSnapshot(page, shellFixtures.composerControls);
+  expect(initial.editorToken).toBe(token);
+  const approval = initial.items.find(item => item.id === 'approval');
+  const ask = approval.options.find(option => option.action.id === 'approval:ask');
+  const press = (panel, id, revision, text) =>
+    editCommand(page, token, 'control', {snapshot: panel.token, id, revision, text});
+  expect(await press(initial, ask.action.id, 1, '你好')).toBe(true);
+  await expect.poll(async () => (await controls()).items.find(item => item.id === 'approval')
+    .options.find(option => option.selected).action.id).toBe(ask.action.id);
+  await expect.poll(editor).toMatchObject({text: '你好', revision: 1});
+  expect(await editCommand(page, token, 'edit', {revision: 2, text: '/fee'})).toBe(true);
+  const menu = await controls();
+  const option = menu.items.find(item => item.kind === 'completion').options[0];
+  expect(option.action.label).toBe('/feedback');
+  expect(await press(menu, option.action.id, 2, '/fee')).toBe(true);
+  await expect.poll(editor).toMatchObject({text: '/feedback ', completion: false});
+  expect(await press(menu, option.action.id, 3, 'stale')).toBe(false);
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(controls).toBeNull();
+  expect(await navigateSettings(page, 'close')).toBe(true);
+  await expect.poll(editor).toMatchObject({covered: false, text: '/feedback ', token: expect.not.stringMatching(token)});
+  expect(await press(initial, ask.action.id, 4, 'stale')).toBe(false);
+});
+
+test('iPhone composer updates image previews and removes only the tapped attachment', { tag: '@webkit-layout' }, async ({ page }) => {
+  await installIPhoneConsole(page, {composerControls: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const editor = () => shellState(page, 'composer');
+  const controls = () => shellState(page, 'composerControls');
+  await expect.poll(editor).toMatchObject({disabled: false, attachments: expect.any(Object)});
+  const {token} = await editor();
+  const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII=';
+  for (const name of ['one.png', 'two.png']) {
+    const file = {name, type: 'image/png', base64};
+    expect(await editCommand(page, token, 'pickFile', {batch: 'images', last: name === 'two.png', file})).toBe(true);
+  }
+  const src = 'data:image/png;base64,' + base64;
+  await expect.poll(controls).toMatchObject({images: [src, src]});
+  const panel = await controls();
+  expect(panel.items.filter(item => item.kind === 'chip')).toMatchObject([{image: 0}, {image: 1}]);
+  const first = panel.items.find(item => item.image === 0);
+  expect(first.title).toBe('one.png');
+  const remove = {id: first.remove.id, snapshot: panel.token, revision: 1, text: 'Keep this draft'};
+  expect(await editCommand(page, token, 'control', remove)).toBe(true);
+  await expect.poll(controls).toMatchObject({images: [src]});
+  expect((await controls()).items.find(item => item.image === 0).title).toBe('two.png');
+  expect(await editCommand(page, token, 'control', remove)).toBe(false);
+  expect((await editor()).text).toBe('Keep this draft');
+});
+
+test('iPhone composer cannot answer a replacement question or edit a different queued message', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = await installIPhoneConsole(page, {composerControls: true});
+  cloud.manualTasks = true;
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const editor = () => shellState(page, 'composer');
+  const controls = () => shellState(page, 'composerControls');
+  await expect.poll(editor).toMatchObject({disabled: false, text: ''});
+  const {token} = await editor();
+  expect(await editCommand(page, token, 'edit', {revision: 1, text: 'Start'})).toBe(true);
+  expect(await editCommand(page, token, 'send', {revision: 1, text: 'Start', intent: 'send'})).toBe(true);
+  await expect.poll(editor).toMatchObject({text: '', actions: expect.arrayContaining([expect.objectContaining({id: 'stop'})])});
+  const publish = async id => {
+    await cloud.publishControl(sessionA, {
+      approval: {id, tool_name: 'shell', detail: 'run make check'},
+      queue: [{id, content: 'Queued draft'}],
+    });
+    await expect.poll(controls).toMatchObject({items: expect.arrayContaining([expect.objectContaining({id: 'request:' + id})])});
+    return controls();
+  };
+  const press = (panel, id) => editCommand(page, token, 'control', {snapshot: panel.token, id, revision: 1, text: ''});
+  const answers = [];
+  await page.route('**/v1/sessions/*/commands', route => {
+    const {command} = route.request().postDataJSON();
+    if (command.command !== 'approval') return route.fallback();
+    answers.push(command);
+    return route.fulfill({status: 202, json: {accepted: true}});
+  });
+  const previous = await publish('one');
+  const current = await publish('two');
+  expect(await press(previous, 'allow')).toBe(false);
+  expect(await press(previous, 'queue:one:edit')).toBe(false);
+  expect(await press(current, 'queue:one:edit')).toBe(false);
+  expect(await press(current, 'queue:two:edit')).toBe(true);
+  await expect.poll(editor).toMatchObject({text: 'Queued draft'});
+  const active = await controls();
+  expect(await editCommand(page, token, 'control', {
+    snapshot: active.token, id: 'deny', revision: 1, text: 'Queued draft',
+  })).toBe(true);
+  await expect.poll(() => answers).toEqual([{command: 'approval', id: 'two', allow: false}]);
+  expect((await editor()).text).toBe('Queued draft');
 });
 
 test('iPhone native edits and actions reach only the mounted Cloud draft', { tag: '@webkit-layout' }, async ({ page }) => {
