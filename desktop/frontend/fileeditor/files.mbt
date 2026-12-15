@@ -322,6 +322,17 @@ fn is_office_media_type(media_type : String) -> Bool {
 }
 
 ///|
+extern "js" fn log_office_preview_failure(
+  name : String,
+  detail : String,
+) -> Unit =
+  #|(name, detail) => {
+  #|  if (typeof window === "object" && typeof console === "object" && console !== null && typeof console.error === "function") {
+  #|    console.error("[office-viewer] preview failed:", name, detail);
+  #|  }
+  #|}
+
+///|
 /// Decode one Host office payload and hand it to the same reader/layout
 /// pipeline used by the standalone viewer. Parsing errors become a normal
 /// tab read failure so a malformed package cannot leave a stale surface up.
@@ -331,7 +342,10 @@ fn render_office_document(
   data_base64 : String,
 ) -> Result[@office_viewer.RenderedDocument, Failure] {
   let bytes = @base64.decode(data_base64) catch {
-    _ => return Err(OfficePreviewFailed)
+    _ => {
+      log_office_preview_failure(name, "invalid base64 payload")
+      return Err(OfficePreviewFailed)
+    }
   }
   let rendered = @office_viewer.render_document(name, path.path, bytes)
   match rendered {
@@ -341,7 +355,10 @@ fn render_office_document(
         surface_html: scope_excel_styles(document.surface_html),
       })
     Ok(document) => Ok(document)
-    Err(_) => Err(OfficePreviewFailed)
+    Err(detail) => {
+      log_office_preview_failure(name, detail)
+      Err(OfficePreviewFailed)
+    }
   }
 }
 

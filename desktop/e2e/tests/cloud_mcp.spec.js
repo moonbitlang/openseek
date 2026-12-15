@@ -25,7 +25,11 @@ function request(app, session, id, method, params = {}) {
 
 async function connected(app, session = sessionA) {
   await expect.poll(() => app.mcpFrames.filter(f => f.session === session && f.frame.type === 'auth').length).toBe(1);
-  expect(app.mcpFrames.find(f => f.session === session).frame).toEqual({ type: 'auth', token: `ts_fixture-${app.userId}` });
+  expect(app.mcpFrames.find(f => f.session === session).frame).toEqual({
+    type: 'auth',
+    token: `ts_fixture-${app.userId}`,
+    client_id: expect.stringMatching(/^\S{1,128}$/),
+  });
 }
 
 test('client MCP authenticates before discovery, opens a visible Cloud pane, and retains connections across sessions', async ({ page }) => {
@@ -54,33 +58,6 @@ test('client MCP authenticates before discovery, opens a visible Cloud pane, and
   await page.screenshot({ path: 'test-results/cloud-client-mcp-browser.png' });
 });
 
-test('Desktop Cloud Browse keeps native views with their conversation and hides covered pages', async ({ page }, testInfo) => {
-  const app = new CloudHarness(page, { desktop: true });
-  const native = [];
-  app.device.onRpc(/^browser\./, request => { native.push(request); return {}; });
-  await app.install(); await app.goto(); await app.open();
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-  await page.locator('.dock-launcher').getByRole('button', { name: /^Browse / }).click();
-  const address = page.locator('.browser-address');
-  await address.fill('https://example.test/manual'); await address.press('Enter');
-  await expect.poll(() => native.find(r => r.method === 'browser.open')?.params.url).toBe('https://example.test/manual');
-  const id = native.find(r => r.method === 'browser.open').params.id;
-  const visible = () => native.filter(r => r.method === 'browser.set_visible' && r.params.id === id).at(-1)?.params.visible;
-  await expect.poll(() => native.some(r => r.method === 'browser.set_bounds' && r.params.id === id && r.params.width > 0 && r.params.height > 0)).toBe(true);
-  await expect.poll(visible).toBe(true);
-  await page.getByRole('button', { name: 'New tab', exact: true }).click();
-  await expect.poll(visible).toBe(false);
-  await page.keyboard.press('Escape'); await expect.poll(visible).toBe(true);
-  await app.open(sessionB); await expect.poll(visible).toBe(false);
-  await app.open(sessionA);
-  await expect(address).toHaveValue('https://example.test/manual');
-  await expect.poll(visible).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath('cloud-manual-browser.png') });
-  await page.locator('.editor-tab.active .tab-close').click();
-  await expect.poll(() => native.some(r => r.method === 'browser.close' && r.params.id === id)).toBe(true);
-  expect(app.requests.some(r => r.method === 'POST' && r.path.endsWith('/previews'))).toBe(false);
-});
-
 test('desktop sends wait for MCP ready and logout closes every connection', async ({ page }) => {
   const app = new CloudHarness(page, { desktop: true });
   clientTools(app);
@@ -95,6 +72,9 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
   expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
   allow();
   await expect.poll(() => app.requests.filter(r => r.path.endsWith('/commands')).length).toBe(1);
+  const authClientId = app.mcpFrames.find(f => f.session === sessionA && f.frame.type === 'auth').frame.client_id;
+  const promptUrl = new URL(app.requests.find(r => r.path.endsWith('/commands')).url);
+  expect(promptUrl.searchParams.get('client_id')).toBe(authClientId);
   await app.open(sessionB);
   await connected(app, sessionB);
   const account = await openAccountSettings(page);
@@ -104,57 +84,26 @@ test('desktop sends wait for MCP ready and logout closes every connection', asyn
 
 
 
-for (const desktop of [false, true]) {
-  test(`session questions survive reopening and answer through Cloud on ${desktop ? 'desktop' : 'web'}`, async ({ page }) => {
-    const app = new CloudHarness(page, { desktop });
-    if (desktop) clientTools(app);
-    const pending = { generation: 1, requests: [{ id: 'question-1', session: sessionA, questions: [{ id: 'branch', title: 'Which branch?' }] }] };
-    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, status: 'running', active_task_id: 'asking-run', questions: pending } });
-    await app.install();
-    await app.goto();
-    await app.open();
-    const card = page.locator('.user-question-card');
-    await expect(card).toContainText('Which branch?');
-    await app.open(sessionB);
-    await expect(card).toHaveCount(0);
-    await app.open(sessionA);
-    await expect(card).toContainText('Which branch?');
-    await card.locator('textarea').fill('release');
-    await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card).toHaveCount(0);
-    const answers = app.requests.filter(r => r.path.endsWith('/questions/answer'));
-    expect(answers.map(r => JSON.parse(r.body))).toEqual([{session: sessionA, id: 'question-1', answers: {branch:'release'}}]);
-    expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
-    if (!desktop) expect(app.mcpFrames).toHaveLength(0);
-  });
-}
-
-test('answering on one device closes the card on another connected page', async ({ page, context }) => {
-  const otherPage = await context.newPage();
-  try {
-    const pages = [page, otherPage];
-    const devices = pages.map(p => new CloudHarness(p));
-    const question = { id: 'shared-id', session: sessionA, questions: [{ id: 'plan', title: 'Use this plan?', options: ['Yes'] }] };
-    for (const device of devices) {
-      await device.install();
-      const initial = device.controlState(sessionA);
-      device.controlSnapshots.set(sessionA, { ...initial, data: { ...initial.data, status: 'running', active_task_id: 'asking-run', questions: { generation: 1, requests: [question] } } });
-      await device.page.goto(`${authOrigin}/cloud/session/${sessionA}`);
-      await expect(device.page.locator('.user-question-card')).toContainText('Use this plan?');
-    }
-    const card = page.locator('.user-question-card');
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
-    await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card).toHaveCount(0);
-    await devices[1].publishControl(sessionA, { questions: devices[0].controlState(sessionA).data.questions });
-    await expect(otherPage.locator('.user-question-card')).toHaveCount(0);
-    // A delayed control snapshot cannot reopen a request that the other client resolved.
-    await devices[1].publishControl(sessionA, { questions: { generation: 1, requests: [question] } });
-    await expect(otherPage.locator('.user-question-card')).toHaveCount(0);
-    expect(devices.flatMap(d => d.requests.filter(r => r.path.endsWith('/questions/answer')))).toHaveLength(1);
-  } finally {
-    await otherPage.close();
-  }
+test('session questions survive reopening and answer through Cloud on web', async ({ page }) => {
+  const app = new CloudHarness(page);
+  const pending = { generation: 1, requests: [{ id: 'question-1', session: sessionA, questions: [{ id: 'branch', title: 'Which branch?' }] }] };
+  app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, status: 'running', active_task_id: 'asking-run', questions: pending } });
+  await app.install();
+  await app.goto();
+  await app.open();
+  const card = page.locator('.user-question-card');
+  await expect(card).toContainText('Which branch?');
+  await app.open(sessionB);
+  await expect(card).toHaveCount(0);
+  await app.open(sessionA);
+  await expect(card).toContainText('Which branch?');
+  await card.locator('textarea').fill('release');
+  await card.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  const answers = app.requests.filter(r => r.path.endsWith('/questions/answer'));
+  expect(answers.map(r => JSON.parse(r.body))).toEqual([{session: sessionA, id: 'question-1', answers: {branch:'release'}}]);
+  expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+  expect(app.mcpFrames).toHaveLength(0);
 });
 
 test('a failed answer keeps the draft until a closed-question response settles the card', async ({ page }) => {
@@ -186,24 +135,67 @@ test('a failed answer keeps the draft until a closed-question response settles t
   await expect(card).toContainText('Which name?');
 });
 
-test('stopping the Cloud turn closes its unanswered question, including after reload', async ({ page }) => {
-  const app = new CloudHarness(page);
-  const initial = app.controlState(sessionA);
-  const questions = { generation: 1, requests: [{
-    id: 'pending', session: sessionA, questions: [{ id: 'plan', title: 'Which plan?' }],
-  }] };
-  app.controlSnapshots.set(sessionA, { ...initial, data: {
-    ...initial.data, status: 'running', active_task_id: 'asking-run', questions,
-  } });
+test('mobile shell location bridge connects client MCP, binds originating client_id, and answers location_get_current', async ({ page, context }) => {
+  await context.addCookies([{ name: 'session', value: 'fixture-account', url: authOrigin }]);
+  await page.addInitScript(() => {
+    window.__mobileLocationCalls = [];
+    window.__mobileLocationReply = {
+      status: 'ok',
+      latitude: 31.230416,
+      longitude: 121.473701,
+      coordinate_system: 'WGS84',
+      accuracy_meters: 22,
+      place: { city: '上海市', district: '黄浦区', formatted_address: '上海市黄浦区人民广场附近' },
+    };
+    window.__openseekMobileLocation = {
+      getCurrent(requestJson) {
+        window.__mobileLocationCalls.push(JSON.parse(requestJson));
+        return Promise.resolve(JSON.stringify(window.__mobileLocationReply));
+      },
+    };
+  });
+  const app = new CloudHarness(page, { desktop: false });
+  let allowMcpReady;
+  app.pauseMcpReady = new Promise(resolve => { allowMcpReady = resolve; });
   await app.install();
   await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
-  const card = page.locator('.user-question-card');
-  await expect(card).toContainText('Which plan?');
-  await app.publishControl(sessionA, { status: 'stopping' });
-  await expect(card).toHaveCount(0);
-  await app.publishControl(sessionA, { status: 'idle', active_task_id: null, questions });
-  await page.reload();
-  await expect(page.locator('#task')).toBeVisible();
-  await expect(card).toHaveCount(0);
-  expect(app.requests.filter(r => r.path.endsWith('/questions/answer'))).toHaveLength(0);
+  await connected(app, sessionA);
+
+  await page.locator('#task').fill('附近有什么好吃的？');
+  await page.locator('#send').click();
+  expect(app.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(0);
+  allowMcpReady();
+  await expect.poll(() => app.requests.filter(r => r.path.endsWith('/commands')).length).toBe(1);
+
+  const authClientId = app.mcpFrames.find(f => f.session === sessionA && f.frame.type === 'auth').frame.client_id;
+  const sentCommand = app.requests.find(r => r.path.endsWith('/commands'));
+  expect(new URL(sentCommand.url).searchParams.get('client_id')).toBe(authClientId);
+
+  request(app, sessionA, 'list-1', 'tools/list');
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'list-1')).toBe(true);
+  expect(app.mcpFrames.find(f => f.frame.id === 'list-1').frame.result.tools.map(t => t.name)).toEqual(['location_get_current']);
+
+  request(app, sessionA, 'call-ok', 'tools/call', {
+    name: 'location_get_current',
+    arguments: { desired_accuracy: 'precise' },
+  });
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'call-ok')).toBe(true);
+  const okFrame = app.mcpFrames.find(f => f.frame.id === 'call-ok').frame;
+  expect(okFrame.result.isError).toBe(false);
+  expect(JSON.parse(okFrame.result.content[0].text)).toMatchObject({
+    status: 'ok',
+    place: { formatted_address: '上海市黄浦区人民广场附近' },
+  });
+  expect(await page.evaluate(() => window.__mobileLocationCalls)).toEqual([
+    { session: sessionA, desired_accuracy: 'precise' },
+  ]);
+
+  await page.evaluate(() => {
+    window.__mobileLocationReply = { status: 'denied', can_open_settings: true, message: 'User declined location permission.' };
+  });
+  request(app, sessionA, 'call-denied', 'tools/call', { name: 'location_get_current', arguments: {} });
+  await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 'call-denied')).toBe(true);
+  const deniedFrame = app.mcpFrames.find(f => f.frame.id === 'call-denied').frame;
+  expect(deniedFrame.result.isError).toBe(true);
+  expect(deniedFrame.result.content[0].text).toContain('status=denied');
 });

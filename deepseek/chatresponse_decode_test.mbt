@@ -17,6 +17,7 @@ test "chat response decode keeps first choice and usage" {
       #|  content: "first",
       #|  reasoning_content: "",
       #|  tool_calls: [],
+      #|  finish_reason: None,
       #|  usage: {
       #|    prompt_tokens: 2,
       #|    completion_tokens: 3,
@@ -43,6 +44,7 @@ test "chat response decode allows tool call without content or usage" {
       #|  content: "",
       #|  reasoning_content: "",
       #|  tool_calls: [{ id: "call_1", name: "read", arguments: "{\"path\":\"moon.mod\"}" }],
+      #|  finish_reason: None,
       #|  usage: {
       #|    prompt_tokens: 0,
       #|    completion_tokens: 0,
@@ -102,6 +104,7 @@ test "chat response decode keeps multiple tool calls in order" {
       #|      arguments: "{\"cmd\":\"moon test deepseek\"}",
       #|    },
       #|  ],
+      #|  finish_reason: None,
       #|  usage: {
       #|    prompt_tokens: 0,
       #|    completion_tokens: 0,

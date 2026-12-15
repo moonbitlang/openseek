@@ -113,10 +113,11 @@ thinking fields when the request body is encoded.
 Z.AI GLM models default to `https://api.z.ai/api/paas/v4/chat/completions`;
 GLM 5.3 always reasons, so `thinking=No` maps to `reasoning_effort=low`.
 
-Retries cover transient failures: transport errors, HTTP 429, and HTTP 5xx.
-Other HTTP 4xx responses fail immediately. `retry_attempts` counts total tries;
-`retry_backoff_ms` is the first exponential-backoff delay, capped internally at
-60 seconds.
+The client retries transport errors, HTTP 429 and HTTP 5xx. Other HTTP 4xx
+responses fail immediately. `retry_attempts` counts total tries (default 8).
+The delay doubles from `retry_backoff_ms` (default 500 ms) up to 60 seconds.
+The seven default delays reach 32 seconds and total 63.5 seconds, excluding
+request time.
 
 ```moonbit check
 ///|
@@ -256,10 +257,10 @@ The stream reader:
 Streaming calls retry only until the first SSE event is produced. After any
 event - text, reasoning, tool-call, or usage - retrying could duplicate or
 change the completion, so later failures surface directly. A handler that
-supplies `on_retry` opts out of that rule for socket, EOF, and idle-timeout
-failures: the callback runs when the retry is decided, before the backoff
-sleep, so the consumer can discard the failed attempt's output and show that
-a retry is pending.
+supplies `on_retry` allows retries for socket errors, EOF, idle timeouts and
+inference resource exhaustion. The callback runs before the backoff sleep so
+the consumer can discard the failed attempt's output and show that a retry
+is pending.
 
 At runtime:
 
@@ -300,6 +301,23 @@ test "Client::chat streaming request body shape" {
 ```
 
 ## Errors
+
+For all Chat Completions providers, `Client::chat` checks the first choice's
+`finish_reason` in JSON and SSE responses. The client reports `length`,
+`content_filter` and `aborted` without retrying. For `insufficient_system_resource`,
+the client uses the same exponential backoff and `retry_attempts` budget as
+for other transient failures. Streaming retries after an event require `on_retry`.
+
+The error names the reason. A recognized failure ends the streaming attempt
+immediately, before the client delivers any delta from that chunk. The client
+closes the stream without waiting for later usage or `[DONE]`. Earlier previews
+may already be visible, but the client never returns partial text or tool
+calls as a completed response.
+
+Successful Chat Completions return the first choice's raw reason in
+`ChatResponse.finish_reason`, including `stop`, `tool_calls` and unrecognized
+strings. Missing or null reasons yield `None`. Streams retain the reason
+across usage-only chunks and still require `[DONE]` on success.
 
 HTTP statuses outside `200..<300` fail with
 `DeepSeek API error <status>: <body>`. A successful HTTP response that is not

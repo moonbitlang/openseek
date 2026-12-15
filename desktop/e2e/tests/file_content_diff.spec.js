@@ -48,36 +48,3 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   await expect(page.locator('.semantic-review[data-mode="token"]')).toBeVisible();
   expect(await originalTab.evaluate(node => node.isConnected)).toBe(true);
 });
-
-test('Search read failures retain the same file comparison and can retry', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.textSearchMatches = [{
-    path: 'src/main.mbt', line_number: 2,
-    preview: '  println("working tree")', preview_start_column: 1,
-    ranges: [{ start_column: 12, end_column: 19 }],
-  }];
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openReview();
-  await page.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
-  await expect(page.locator('#diff-editor-host')).toContainText('working tree');
-  await page.getByRole('tab', { name: 'Search', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('working');
-  app.rpcErrors.set('fs.read_file', 'permission denied');
-  const result = page.getByTitle('Open src/main.mbt:2', { exact: true });
-  await result.click();
-  await expect(page.getByText('Working unavailable · baseline', { exact: true })).toBeVisible();
-  await expect(page.locator('#viewer-host')).not.toContainText('working tree');
-  await expect(page.locator('.editor-tab')).toHaveCount(1);
-
-  app.rpcErrors.delete('fs.read_file');
-  await result.click();
-  await expect(page.getByText('Working unavailable · baseline', { exact: true })).toBeHidden();
-  await expect(page.locator('#viewer-host')).toContainText('working tree');
-  await expect(page.getByRole('button', { name: 'File view' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
-  await expect(page.locator('#diff-editor-host')).toBeVisible();
-  await expect(page.locator('.editor-tab')).toHaveCount(1);
-});

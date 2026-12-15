@@ -852,6 +852,7 @@ pub fn State::prepare_owner(
     changes_generation: self.changes_generation,
     git_graph_generation: self.git_graph_generation,
     request_epoch: self.request_epoch + 1,
+    cloud_surface_epoch: self.cloud_surface_epoch + 1,
     file_link_generation: self.file_link_generation,
     review_generation: self.review_generation,
     package_graph_generation: self.package_graph_generation + 1,

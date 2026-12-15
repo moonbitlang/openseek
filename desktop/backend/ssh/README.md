@@ -20,23 +20,22 @@ rejects browser Origins and binds only `127.0.0.1`; forwarding also binds only
 
 ## Usage
 
-Adding a host downloads the native CLI archive for the configured release
-version from `https://cli.moonbitlang.com/openseek/cli/releases/v<version>/`, verifies it against
-`SHA256SUMS`, and runs `openseek setup` on the remote host. The UI shows download,
-setup and connection progress and supports cancellation. Automatic preparation
-supports Linux x64/arm64 and macOS arm64 with SSH, a POSIX shell, curl, tar, and
-sha256sum or shasum. The matching CLI release must include `openseek-app-server`.
-CLI 0.7.3 or later is required for the WebSocket lifetime handoff; older
-releases stop the server when the bootstrap SSH input closes.
+Adding a host downloads `moonbit365-server-<platform>.tar.gz` and `SHA256SUMS`
+from `https://moonbit365.com/desktop/releases/v<desktop-version>/`. The remote
+host verifies the archive and runs its bundled `openseek setup`. The UI shows
+download, setup and connection progress and supports cancellation. Automatic
+preparation supports Linux x64/arm64 and macOS arm64 with SSH, a POSIX shell,
+curl, tar, and sha256sum or shasum.
 
-Desktop release CI stamps `CliRelease` in `version.mbt` from the root OpenSeek
-`moon.mod`, the same manifest used by the CLI release workflow. Local builds
-keep the checked-in default unless it is explicitly stamped. This version is
-independent of the Desktop application's own version. The matching CLI release must be published
-before a fresh remote host can download it.
+Desktop release CI stamps `ServerRelease` in `version.mbt` with the same version
+as the application. It builds the engine and app-server from the same checkout
+and attaches the three archives and their checksum file to the Desktop GitHub
+release. Local builds use the checked-in version unless explicitly stamped.
+A fresh host requires a published Desktop version with server assets.
 
-The prepared distribution is cached under `~/.openseek/ssh/v<version>`; reconnect
-reuses it without downloading or reinstalling. Setup installs missing MoonBit
+The prepared distribution is cached under
+`~/.openseek/ssh/moonbit365-server-v<desktop-version>`. Reconnecting with the
+same version reuses it without downloading or reinstalling. Setup installs missing MoonBit
 tools and the CLI distribution under `~/.moon` and `~/.openseek`. The SSH host
 runs the versioned executable and its companion together, even if the user's
 normal PATH contains an older working CLI. No shell startup files are changed.

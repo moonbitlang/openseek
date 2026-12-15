@@ -93,10 +93,12 @@ import {
   "openseek_desktop/frontend/workspace_settings",
   "openseek_desktop/frontend/crash_page",
   "openseek_desktop/frontend/mobile_shell",
+  "openseek_desktop/backend/mcp" @client_mcp,
 }
 
 import {
   "moonbit-community/office-viewer/viewer" @office_viewer,
+  "moonbitlang/async",
 } for "wbtest"
 
 supported_targets = "js"

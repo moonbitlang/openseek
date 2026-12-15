@@ -7,8 +7,6 @@ priv enum UiMessage {
   WorktreeLabel
   NewChatsDescription
   SubmodulesLabel
-  InitializeLabel
-  LeaveUninitialized
   WorktreeSubmodules
   SubmodulesDescription
   CheckoutTimeout
@@ -57,16 +55,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, SubmodulesLabel) => "子模块"
     (TraditionalChinese, SubmodulesLabel) => "子模組"
     (Japanese, SubmodulesLabel) => "サブモジュール"
-    (English, InitializeLabel) => "Initialize"
-    (Spanish, InitializeLabel) => "Inicializar"
-    (SimplifiedChinese, InitializeLabel) => "初始化"
-    (TraditionalChinese, InitializeLabel) => "初始化"
-    (Japanese, InitializeLabel) => "初期化する"
-    (English, LeaveUninitialized) => "Leave uninitialized"
-    (Spanish, LeaveUninitialized) => "Dejar sin inicializar"
-    (SimplifiedChinese, LeaveUninitialized) => "不初始化"
-    (TraditionalChinese, LeaveUninitialized) => "不初始化"
-    (Japanese, LeaveUninitialized) => "初期化しない"
     (English, WorktreeSubmodules) => "Submodules in worktrees"
     (Spanish, WorktreeSubmodules) => "Submódulos en worktrees"
     (SimplifiedChinese, WorktreeSubmodules) => "工作树中的子模块"
@@ -88,23 +76,23 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, CheckoutTimeout) => "检出超时"
     (TraditionalChinese, CheckoutTimeout) => "檢出逾時"
     (Japanese, CheckoutTimeout) => "チェックアウトのタイムアウト"
-    (English, FiveSeconds) => "5 seconds"
-    (Spanish, FiveSeconds) => "5 segundos"
+    (English, FiveSeconds) => "5s"
+    (Spanish, FiveSeconds) => "5 s"
     (SimplifiedChinese, FiveSeconds) => "5 秒"
     (TraditionalChinese, FiveSeconds) => "5 秒"
     (Japanese, FiveSeconds) => "5 秒"
-    (English, TenSeconds) => "10 seconds"
-    (Spanish, TenSeconds) => "10 segundos"
+    (English, TenSeconds) => "10s"
+    (Spanish, TenSeconds) => "10 s"
     (SimplifiedChinese, TenSeconds) => "10 秒"
     (TraditionalChinese, TenSeconds) => "10 秒"
     (Japanese, TenSeconds) => "10 秒"
-    (English, ThirtySeconds) => "30 seconds"
-    (Spanish, ThirtySeconds) => "30 segundos"
+    (English, ThirtySeconds) => "30s"
+    (Spanish, ThirtySeconds) => "30 s"
     (SimplifiedChinese, ThirtySeconds) => "30 秒"
     (TraditionalChinese, ThirtySeconds) => "30 秒"
     (Japanese, ThirtySeconds) => "30 秒"
-    (English, SixtySeconds) => "60 seconds"
-    (Spanish, SixtySeconds) => "60 segundos"
+    (English, SixtySeconds) => "60s"
+    (Spanish, SixtySeconds) => "60 s"
     (SimplifiedChinese, SixtySeconds) => "60 秒"
     (TraditionalChinese, SixtySeconds) => "60 秒"
     (Japanese, SixtySeconds) => "60 秒"

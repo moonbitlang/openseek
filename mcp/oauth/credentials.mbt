@@ -151,7 +151,7 @@ fn build_token_record(
   guard json
     is { "access_token": String(token), "token_type": String(kind), .. } &&
     !token.is_empty() &&
-    kind.to_lower() == "bearer" else {
+    kind.equal_ignore_ascii_case("bearer") else {
     fail("OAuth server did not return a bearer token")
   }
   let lifetime_ms = seconds(json, "expires_in", default=0).to_double() * 1000

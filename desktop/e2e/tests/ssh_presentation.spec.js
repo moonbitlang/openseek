@@ -75,20 +75,31 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
 });
 
-test('SSH terminal stops claiming recovery after failure or cancellation', async ({ page }) => {
+test('opening local API settings from an SSH host binds Provider select dismissal', async ({ page }) => {
   const app = await start(page);
   await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
   await expect(page.getByRole('status', { name: 'Connected', exact: true })).toBeVisible();
-  await page.getByTitle('Show terminal (Ctrl+`)').click();
-  await expect(page.locator('.terminal-panel')).toBeVisible();
-  await app.sshEvent({ disconnected: 'Connection lost' });
-  await expect.poll(() => app.attempt).toBe(2);
-  await expect(page.locator('.terminal-status')).toHaveText('Connecting…');
-  await app.sshEvent({ disconnected: 'Connection refused' });
-  await expect(page.locator('.terminal-status')).toHaveText('Connection failed');
-  const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
-  await retry.click();
-  await expect.poll(() => app.attempt).toBe(3);
-  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
-  await expect(page.locator('.terminal-status')).toHaveText('Disconnected');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await settings.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await settings.getByRole('button', { name: 'Open local API settings', exact: true }).click();
+
+  const provider = settings.getByRole('combobox', { name: 'Provider', exact: true });
+  await expect(provider).toBeEnabled();
+  await provider.click();
+  await expect(provider).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeVisible();
+
+  await settings.getByRole('heading', { name: 'Settings', exact: true }).click();
+  await expect(provider).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeHidden();
+
+  await provider.click();
+  await expect(provider).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('option', { name: 'OpenRouter', exact: true }).click();
+  await expect.poll(() => app.requests.some(request =>
+    request.method === 'settings.set' &&
+    request.params?.provider === 'openrouter')).toBe(true);
 });

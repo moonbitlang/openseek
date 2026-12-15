@@ -108,9 +108,14 @@ fn Model::open_dialog(
   id : String,
   fetch : @cmd.Cmd,
 ) -> (@cmd.Cmd, Model) {
+  let show = if id == AddDeviceDialogId && @mobile_shell.owns(DeviceDialogs) {
+    @cmd.none
+  } else {
+    @dialog.show(id)
+  }
   match self {
-    Ready(..) | Loading => (@dialog.show(id), self)
-    Idle | Unavailable => (@cmd.batch([@dialog.show(id), fetch]), Loading)
+    Ready(..) | Loading => (show, self)
+    Idle | Unavailable => (@cmd.batch([show, fetch]), Loading)
   }
 }
 

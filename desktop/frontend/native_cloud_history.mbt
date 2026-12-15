@@ -12,20 +12,8 @@ fn Model::can_open_native_history(
 
 ///|
 #derive(Eq)
-priv struct NativeCloudChatID {
-  account : String
-  session : String
-}
-
-///|
-impl ToJson for NativeCloudChatID with fn to_json(self) {
-  { "account": self.account, "session": self.session }
-}
-
-///|
-#derive(Eq)
 priv struct NativeCloudChat {
-  id : NativeCloudChatID
+  id : @mobile_shell.CloudChatId
   title : String
   current : Bool
 }
@@ -49,6 +37,31 @@ priv struct NativeCloudHistoryInput {
   sessions : Array[@cloud.Session]
   current : @interop.ConversationIdentity?
   locale : @i18n.Locale
+}
+
+///|
+fn Model::native_cloud_history_input(self : Model) -> NativeCloudHistoryInput {
+  let signed_in = self.console.auth is AuthSignedIn(..)
+  {
+    account_epoch: self.account_epoch,
+    identity: if signed_in {
+      self.account.map(account => account.user.user_id)
+    } else {
+      None
+    },
+    account: if signed_in {
+      self.cloud_account()
+    } else {
+      None
+    },
+    sessions: self.cloud.sidebar_sessions(),
+    current: if self.screen is Chat {
+      self.cloud_identity()
+    } else {
+      None
+    },
+    locale: self.locale,
+  }
 }
 
 ///|
@@ -85,15 +98,6 @@ fn NativeCloudHistoryInput::chats(
 }
 
 ///|
-extern "js" fn native_cloud_history_listen(
-  open_chat : (String, String) -> Bool,
-) -> () -> Unit =
-  #|openChat => {
-  #|  window.consoleCloudHistoryV1 = { open: openChat };
-  #|  return () => { delete window.consoleCloudHistoryV1; };
-  #|}
-
-///|
 priv suberror NativeCloudHistory {
   NativeCloudHistory(NativeCloudHistoryInput)
 }
@@ -102,34 +106,22 @@ priv suberror NativeCloudHistory {
 fn native_cloud_history_subscription(
   model : Model,
   emit : @cmd.Emit[Msg],
-  legacy : ((String) -> Unit)?,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-cloud-history",
-    NativeCloudHistory({
-      account_epoch: model.account_epoch,
-      identity: if model.console.auth is AuthSignedIn(..) {
-        model.account.map(account => account.user.user_id)
-      } else {
-        None
-      },
-      account: if model.console.auth is AuthSignedIn(..) {
-        model.cloud_account()
-      } else {
-        None
-      },
-      sessions: model.cloud.sidebar_sessions(),
-      current: if model.screen is Chat {
-        model.cloud_identity()
-      } else {
-        None
-      },
-      locale: model.locale,
-    }),
+    NativeCloudHistory(model.native_cloud_history_input()),
     (payload, scheduler) => {
       guard payload is NativeCloudHistory(initial) else { return None }
       let mut input = initial
       let mut rows = input.chats()
+      fn publish_history(account : String?) {
+        if @mobile_shell.owns(CloudHistory) {
+          @mobile_shell.state(CloudHistory, {
+            "account": account.map_or(Json::null(), Json::string),
+            "chats": ToJson::to_json(rows),
+          })
+        }
+      }
       fn present() {
         @mobile_shell.state(
           Account,
@@ -138,64 +130,32 @@ fn native_cloud_history_subscription(
             "scope": input.account_epoch.to_string(),
           }),
         )
-        @mobile_shell.state(CloudHistory, {
-          "account": input.account.map_or(Json::null(), Json::string),
-          "chats": ToJson::to_json(rows),
-        })
-        if legacy is Some(publish) {
-          publish(ToJson::to_json(rows).stringify())
-        }
+        publish_history(input.account)
       }
-      let close = if @mobile_shell.owns(CloudHistory) {
-        @mobile_shell.bind(CloudHistory, (cmd, finish) => {
-          guard cmd.action == "open" &&
-            cmd.data
-            is { "account": String(account), "session": String(session), .. } &&
-            rows.any(row => {
-              row.id.account == account && row.id.session == session
-            }) else {
-            return false
-          }
-          scheduler.add(
-            emit(
-              MobileAction(
-                model => {
-                  @mobile_shell.allows(CloudHistory) &&
-                  model.can_open_native_history(account, session)
-                },
-                OpenCloudConversation(account~, session~),
-                finish,
-              ),
+      let close = @mobile_shell.cloud_history.bind((id, finish) => {
+        guard rows.any(row => row.id == id) else { return false }
+        let { account, session, } = id
+        scheduler.add(
+          emit(
+            MobileAction(
+              model => {
+                @mobile_shell.allows(CloudHistory) &&
+                model.can_open_native_history(account, session)
+              },
+              OpenCloudConversation(account~, session~),
+              finish,
             ),
-          )
-          true
-        })
-      } else if legacy is Some(_) {
-        native_cloud_history_listen((account, session) => {
-          for row in rows {
-            if row.id.account == account && row.id.session == session {
-              scheduler.add(emit(OpenCloudConversation(account~, session~)))
-              return true
-            }
-          }
-          false
-        })
-      } else {
-        () => ()
-      }
+          ),
+        )
+        true
+      })
       present()
       Some({
         unload: _ => {
           rows = []
           close()
           @mobile_shell.state(Account, Json::null())
-          @mobile_shell.state(CloudHistory, {
-            "account": Json::null(),
-            "chats": [],
-          })
-          if legacy is Some(publish) {
-            publish("[]")
-          }
+          publish_history(None)
         },
         update_tagger: next => {
           if next is NativeCloudHistory(updated) && !updated.same_source(input) {

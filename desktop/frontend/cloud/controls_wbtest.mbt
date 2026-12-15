@@ -524,7 +524,11 @@ fn approval_snapshot(
 }
 
 ///|
-fn approval_answer(state : State, allow : Bool) -> State {
+fn approval_answer(
+  state : State,
+  allow : Bool,
+  id~ : String = "approval-1",
+) -> State {
   let owner : @interop.ConversationIdentity = Cloud(
     account="account",
     session="session",
@@ -534,6 +538,7 @@ fn approval_answer(state : State, allow : Bool) -> State {
     ControlAction(
       owner,
       @composer.ApprovalAnswered(
+        id~,
         identity={ owner, archive_generation: 0, },
         allow~,
       ),
@@ -574,6 +579,7 @@ test "Cloud approval cards come from the control snapshot ahead of other notices
   assert_true(
     approval_card(conversation) ==
     Some({
+      id: "approval-1",
       tool_name: "shell",
       detail: "run rm -rf build",
       target_label: None,
@@ -633,8 +639,9 @@ test "answering a Cloud approval sends one command and keeps the card answered u
     Some({ ..approval_question, id: "approval-2", }),
   )
   assert_true(next.conversations["session"].awaits_approval())
+  assert_true(approval_answer(next, true) == next)
   assert_true(
-    approval_answer(next, true).conversations["session"].control_inputs
+    approval_answer(next, true, id="approval-2").conversations["session"].control_inputs
     is [{ operation: Approve(id="approval-2", allow=true), .. }],
   )
 }

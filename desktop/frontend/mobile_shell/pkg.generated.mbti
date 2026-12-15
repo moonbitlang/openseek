@@ -9,13 +9,27 @@ import {
 // Values
 pub fn allows(Domain) -> Bool
 
-pub fn bind(Domain, (Command, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+pub let api_setup : Endpoint[Control]
 
-pub fn bind_controls(Domain, (String, String, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+pub let chat_header : Endpoint[Control]
+
+pub fn close_transfer(String) -> @cmd.Cmd
+
+pub let cloud_history : Endpoint[CloudChatId]
+
+pub let composer : Endpoint[ComposerCommand]
+
+pub let context_menu : Endpoint[Control]
 
 pub fn conversation_exposed() -> Bool
 
-pub fn event(Domain, @json.Json) -> Unit
+pub let device_dialogs : Endpoint[Control]
+
+pub fn event(Domain, @json.Json) -> EventDelivery
+
+pub let notifications : Endpoint[Control]
+
+pub fn notify_signed_out() -> Unit
 
 pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 
@@ -25,52 +39,193 @@ pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
 
 pub fn presentation_id() -> String?
 
-pub fn publisher(Domain) -> ((String) -> Unit)?
+pub let project_picker : Endpoint[Control]
+
+pub let questions : Endpoint[Control]
+
+pub let recovery : Endpoint[Control]
 
 pub fn retire() -> Unit
 
+pub let schedules : Endpoint[Control]
+
+pub let settings_appearance : Endpoint[Control]
+
+pub let settings_data : Endpoint[Control]
+
+pub let settings_devices : Endpoint[Control]
+
+pub let settings_engine : Endpoint[Control]
+
+pub let settings_general : Endpoint[Control]
+
+pub let settings_mcp : Endpoint[Control]
+
+pub let settings_navigation : Endpoint[Control]
+
 pub fn show_transfer(String) -> @cmd.Cmd
+
+pub let sidebar : Endpoint[SidebarCommand]
+
+pub let skills : Endpoint[Control]
+
+pub let skills_content : Endpoint[Control]
 
 pub fn start() -> Unit
 
 pub fn state(Domain, @json.Json) -> Unit
 
+pub let transcript : Endpoint[String]
+
+pub let transfers : Endpoint[Control]
+
+pub let workspaces : Endpoint[WorkspaceCommand]
+
 // Errors
 
 // Types and methods
-pub struct Command {
-  document_id : String
-  request_id : String
-  domain : Domain
-  action : String
-  data : @json.Json
+pub struct Attachment {
+  name : String
+  mime : String
+  base64 : String
 }
-pub impl @json.FromJson for Command
+
+#derive(Eq)
+pub(all) struct CloudChatId {
+  account : String
+  session : String
+}
+pub impl @json.ToJson for CloudChatId
+
+pub(all) enum ComposerAction {
+  Draft(DraftRevision, DraftAction)
+  Paste(Attachment)
+  PickFile(batch~ : String, file~ : Attachment, last~ : Bool)
+  DiscardFiles(batch~ : String)
+  InvalidPick(batch~ : String)
+}
+
+pub struct ComposerCommand {
+  token : String
+  action : ComposerAction
+}
+
+pub(all) struct Control {
+  token : String
+  id : String
+  value : String?
+}
 
 #derive(Eq, Hash)
 pub(all) enum Domain {
   Page
+  Recovery
   Account
   CloudHistory
   Sidebar
   Workspaces
   Presentation
   Skills
+  SkillsContent
+  Schedules
+  Transfers
+  ApiSetup
+  DeviceDialogs
+  ProjectPicker
   SettingsNavigation
+  SettingsGeneral
+  SettingsData
+  SettingsEngine
+  SettingsAppearance
   SettingsDevices
   SettingsMCP
   ChatHeader
   Transcript
   Appearance
   Composer
+  ComposerControls
+  Questions
+  Notifications
+  ContextMenu
   HostedSurfaces
 }
+
+pub(all) enum DraftAction {
+  Edit
+  Key(String)
+  Control(snapshot~ : String, id~ : String)
+  Activate(button~ : String, intent~ : String)
+}
+
+pub struct DraftRevision {
+  text : String
+  revision : Int32
+}
+
+pub struct Endpoint[A] {
+  domain : Domain
+  // private fields
+}
+pub fn[A] Endpoint::bind(Self[A], (A, (Outcome) -> Unit) -> Bool, on_visibility? : (Bool) -> Unit) -> () -> Unit
+
+pub(all) enum EventDelivery {
+  Posted
+  Unavailable
+  Failed
+}
+
+pub struct Form[A] {
+  items : Array[@json.Json]
+  // private fields
+}
+pub fn[A] Form::button(Self[A], String, String, A, enabled? : Bool, danger? : Bool, detail? : String) -> Unit
+pub fn[A] Form::control(Self[A], String, String, A, enabled? : Bool, danger? : Bool) -> @json.Json
+pub fn[A] Form::field(Self[A], String, String, String, (String) -> A, input? : String, enabled? : Bool, detail? : String) -> Unit
+pub fn[A, B] Form::map(Self[A], (A) -> B) -> Self[B]
+pub fn[A] Form::navigation(Self[A], String, String, A, enabled? : Bool) -> Unit
+pub fn[A] Form::new() -> Self[A]
+pub fn[A] Form::picker(Self[A], String, String, String, Array[(String, String)], (String) -> A, enabled? : Bool, detail? : String) -> Unit
+pub fn[A] Form::register_edit(Self[A], String, (String) -> A) -> Unit
+pub fn[A] Form::resolve(Self[A], String, String?) -> A?
+pub fn[A] Form::section(Self[A], String) -> Unit
+pub fn[A] Form::text(Self[A], String, detail? : String, error? : Bool) -> Unit
+pub fn[A] Form::toggle(Self[A], String, String, Bool, A, enabled? : Bool, detail? : String) -> Unit
 
 pub(all) enum Outcome {
   Completed
   Rejected
   Failed(String)
 }
+
+pub(all) enum ProjectAction {
+  NewConversation
+  OpenConversation(session~ : String)
+  ShowMore
+}
+
+pub struct SidebarCommand {
+  account : String
+  scope : String
+  id : String
+}
+
+pub(all) enum WorkspaceAction {
+  RefreshDevices(account~ : String)
+  Project(WorkspaceProjectId, ProjectAction)
+}
+
+pub struct WorkspaceCommand {
+  scope : String
+  action : WorkspaceAction
+}
+
+#derive(Eq)
+pub(all) struct WorkspaceProjectId {
+  account : String
+  channel : String
+  root : String
+}
+pub impl @json.ToJson for WorkspaceProjectId
 
 // Type aliases
 

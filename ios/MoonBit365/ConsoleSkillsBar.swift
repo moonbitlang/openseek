@@ -19,6 +19,7 @@ struct ConsoleSkillsBar: View {
     }
 
     let page: Page
+    let content: ConsoleToolForm?
     let perform: (String) -> Void
 
     var body: some View {
@@ -51,10 +52,14 @@ struct ConsoleSkillsBar: View {
                 .consoleGlass(in: Capsule())
                 .frame(height: 48)
             }
+            if let content {
+                content.padding(.horizontal, -16)
+            }
         }
         .padding(.horizontal, 16)
         .background {
-            if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
+            if content != nil { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+            else if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
         }
     }
 

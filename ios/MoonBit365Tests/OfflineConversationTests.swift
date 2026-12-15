@@ -3,6 +3,20 @@ import WebKit
 import XCTest
 @testable import MoonBit365
 
+extension XCTestCase {
+    @MainActor
+    func recoveryForm(_ action: String, in controller: ConsoleController, after token: String? = nil) async throws -> ConsoleToolForm {
+        func current() -> ConsoleToolForm? {
+            controller.children.compactMap { ($0 as? UIHostingController<ConsoleRecovery>)?.rootView.content }.first
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            current()?.page.token != token && current()?.page.items.contains { $0.id == action && $0.enabled == true } == true
+        }, object: nil)
+        await fulfillment(of: [ready], timeout: 8)
+        return try XCTUnwrap(current())
+    }
+}
+
 @MainActor final class OfflineConversationTests: XCTestCase {
     private let session = "11111111-1111-4111-8111-111111111111"
     private let account = #"{"token":"ts_offline_fixture","user":{"user_id":"123","login":"Fixture","avatar_url":""}}"#
@@ -36,7 +50,7 @@ import XCTest
         let (controller, web) = try launch(allowSignIn: true)
         try await wait(for: "!!window.network?.disconnect", in: web)
         _ = try await web.evaluateJavaScript("network.disconnect()")
-        try await wait(for: "!!document.querySelector('.conversation-load-state.failed button')", in: web)
+        let recovery = try await recoveryForm("retry", in: controller)
         let menu = try await visibleMenu(in: controller, window: window)
         XCTAssertNil(menu.menu, "A failed conversation should only offer navigation and retry")
         let duplicateActions = try await web.evaluateJavaScript("""
@@ -52,7 +66,8 @@ import XCTest
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         drawer.settle(open: false, animated: false)
 
-        _ = try await web.evaluateJavaScript("network.online = true; document.querySelector('.conversation-load-state.failed button').click()")
+        _ = try await web.evaluateJavaScript("network.online = true")
+        recovery.perform("retry")
         let transcript = "document.querySelector('#transcript')?.innerText"
         try await wait(for: "\(transcript)?.includes('这是一条已保存的消息') === true", in: web)
         let requests = try await web.evaluateJavaScript("network.reads")
@@ -86,7 +101,13 @@ import XCTest
         let (restored, reopened) = try launch(allowSignIn: false)
         try await wait(for: "!!window.network?.disconnect && \(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
         _ = try await reopened.evaluateJavaScript("network.disconnect()")
-        try await wait(for: "network.failed && document.querySelector('main')?.innerText.includes('无法连接') === true", in: reopened)
+        try await wait(for: "network.failed", in: reopened)
+        let reconnecting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !restored.composer.isHidden && restored.composer.controls?.items.contains { item in
+                item.id == "connection" && item.title.contains("无法连接")
+            } == true
+        }, object: nil)
+        await fulfillment(of: [reconnecting], timeout: 8)
         let history = try await reopened.evaluateJavaScript("\(transcript)")
         XCTAssertTrue((history as? String)?.contains("这是一条已保存的消息") == true)
         XCTAssertEqual(reopened.url, route)
@@ -126,7 +147,11 @@ import XCTest
         let action = try XCTUnwrap(exportAction())
         XCTAssertEqual(action.title, "导出")
         offlineMenu.sendAction(action)
-        try await wait(for: "document.getElementById('conversation-export-dialog')?.open === true", in: reopened)
+        let exporting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            restored.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }
+                .first?.page.items.contains { $0.id == "download" && $0.enabled == true } == true
+        }, object: nil)
+        await fulfillment(of: [exporting], timeout: 8)
     }
 
     private func visibleMenu(in controller: ConsoleController, window: UIWindow) async throws -> ConsoleMenuButton {

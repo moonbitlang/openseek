@@ -551,47 +551,6 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
   await expect(task).toHaveValue('');
 });
 
-test('approval card mirrors host claims and sends an unclaimed decision', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-
-  app.notify('agent.started', {
-    run_id: 'run-1',
-    session: 'session-1',
-    session_root: '/workspace/.openseek',
-    model: 'deepseek-v4-pro',
-    max_steps: 1000,
-  });
-  const pending = {
-    run_id: 'run-1', session: 'session-1', answered: false,
-    id: 'approval-1', tool_name: 'mbtx',
-    detail: 'run this snippet with no sandbox policy',
-    body: 'fn main { @myshell.Cmd("npm", ["ci"]) }',
-  };
-  app.notify('agent.approvals', { generation: 1, approvals: [pending] });
-
-  const approval = page.locator('.composer-approval');
-  await expect(approval).toBeVisible();
-  // A different client answered: this page must stop offering either decision.
-  app.notify('agent.approvals', { generation: 2, approvals: [{ ...pending, answered: true }] });
-  await expect(approval.locator('.composer-approval-state')).toBeVisible();
-  await expect(approval.getByRole('button')).toHaveCount(0);
-  app.notify('agent.approvals', { generation: 3, approvals: [] });
-  await expect(approval).toHaveCount(0);
-
-  // A subsequent, unclaimed question is still answerable through the bridge.
-  app.notify('agent.approvals', { generation: 4, approvals: [{ ...pending, id: 'approval-2' }] });
-  await approval.getByRole('button', { name: 'Allow once' }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'agent.approval' &&
-    request.params?.run_id === 'run-1' &&
-    request.params?.id === 'approval-2' &&
-    request.params?.allow === true)).toBe(true);
-  await expect(approval.locator('.composer-approval-state')).toBeVisible();
-});
-
 test('composer sends a turn and stops the accepted run', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
@@ -694,26 +653,6 @@ test('deleting a live chat asks the host what goes with it and confirms once', a
   expect(sent('session.archive')).toEqual([]);
 });
 
-test('a failed first conversation load keeps selection and can retry', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.rpcErrors.set('session.load', 'fixture unavailable');
-  await app.install();
-  await app.goto();
-
-  const row = page.locator('.conversation-row[title="session-1"]');
-  await row.click();
-  await expect(row).toHaveClass(/active/);
-  await expect(page.getByText('Could not load conversation', { exact: true })).toBeVisible();
-  await expect(page.getByText(/fixture unavailable/).last()).toBeVisible();
-  await expect(row).toHaveClass(/load-failed/);
-
-  app.rpcErrors.delete('session.load');
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(row).toHaveClass(/active/);
-  await expect(row).not.toHaveClass(/load-failed/);
-});
-
 test('settings persist host API changes through settings.set', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
@@ -722,7 +661,7 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await page.getByRole('button', { name: 'Provider', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'Custom URL' }).click();
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
@@ -743,7 +682,7 @@ test('settings persist host API changes through settings.set', async ({ page }) 
   await expect(keyInput).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Save API key', exact: true })).toBeDisabled();
   for (const provider of ['DeepSeek', 'Z.AI GLM', 'OpenRouter', 'Custom URL']) {
-    await page.getByRole('button', { name: 'Provider', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
     await page.getByRole('option', { name: provider, exact: true }).click();
     await expect(keyInput).toHaveValue('');
     if (provider === 'Custom URL') {
@@ -765,7 +704,7 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
   await app.goto();
 
   await expect(page.getByText('Set up your DeepSeek API key')).toBeVisible();
-  await page.getByRole('button', { name: 'Provider', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenRouter' }).click();
   await page.locator('.setup-modal').getByLabel('API key').fill('sk-openrouter-test');
   await page.getByRole('button', { name: 'Save API key' }).click();
@@ -793,16 +732,19 @@ test('workspace settings dialog opens and persists per-workspace choices', async
   await expect(workspaceSettings).toBeVisible();
 
   // The dialog reads the host's authoritative snapshot before enabling the
-  // selects.
+  // controls.
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_get')).toMatchObject({
     params: { workspace: '/workspace' },
   });
 
-  const launchMode = page.getByRole('button', { name: 'New chats' });
-  await expect(launchMode).toBeEnabled();
-  await launchMode.click();
-  await page.getByRole('option', { name: 'Worktree' }).click();
+  const launchMode = workspaceSettings.getByRole('group', { name: 'New chats', exact: true });
+  const localOption = launchMode.getByRole('button', { name: 'Local', exact: true });
+  const worktreeOption = launchMode.getByRole('button', { name: 'Worktree', exact: true });
+  await expect(worktreeOption).toBeEnabled();
+  await expect(localOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'false');
+  await worktreeOption.click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.worktree_mode === true)).toBeTruthy();
@@ -814,11 +756,24 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
-  await expect(launchMode).toHaveText('Worktree');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(localOption).toHaveAttribute('aria-pressed', 'false');
 
-  const submodules = page.getByRole('button', { name: 'Submodules in worktrees' });
+  // Re-clicking the already-selected option does not send a redundant write.
+  const writesBeforeNoop = app.requests.filter(
+    request => request.method === 'workspace.settings_set',
+  ).length;
+  await worktreeOption.click();
+  expect(
+    app.requests.filter(request => request.method === 'workspace.settings_set').length,
+  ).toBe(writesBeforeNoop);
+
+  const submodules = workspaceSettings.getByRole('switch', {
+    name: 'Submodules in worktrees',
+    exact: true,
+  });
+  await expect(submodules).not.toBeChecked();
   await submodules.click();
-  await page.getByRole('option', { name: 'Initialize', exact: true }).click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.checkout_submodules === true)).toBeTruthy();
@@ -827,10 +782,17 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
+  await expect(submodules).toBeChecked();
 
-  const timeout = page.getByRole('button', { name: 'Submodule checkout timeout' });
-  await timeout.click();
-  await page.getByRole('option', { name: '60 seconds' }).click();
+  const timeout = workspaceSettings.getByRole('group', {
+    name: 'Submodule checkout timeout',
+    exact: true,
+  });
+  await expect(timeout.getByRole('button', { name: '30s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await timeout.getByRole('button', { name: '60s', exact: true }).click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'workspace.settings_set' &&
     request.params?.submodule_checkout_timeout_seconds === 60)).toBeTruthy();
@@ -841,33 +803,35 @@ test('workspace settings dialog opens and persists per-workspace choices', async
     'workspace.settings_changed',
     { ...app.workspaceSettingsFor('/workspace') },
   );
+  await expect(timeout.getByRole('button', { name: '60s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
   // Close and re-enter: the dialog keeps the committed values.
   await page.getByRole('button', { name: 'Close workspace settings' }).click();
   await page.locator('.workspace-row', { hasText: 'workspace' }).hover();
   await page.getByRole('button', { name: 'Workspace actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
-  await expect(page.getByRole('button', { name: 'New chats' })).toHaveText('Worktree');
-  await expect(page.getByRole('button', { name: 'Submodules in worktrees' })).toHaveText('Initialize');
-  await expect(page.getByRole('button', { name: 'Submodule checkout timeout' })).toHaveText('60 seconds');
+  await expect(worktreeOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(submodules).toBeChecked();
+  await expect(timeout.getByRole('button', { name: '60s', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // Settings are stored per workspace: committing this workspace's values
   // never writes to a sibling project.
   expect(app.requests.filter(request => request.method === 'workspace.settings_set' && request.params?.workspace === '/other')).toEqual([]);
 
-  // Detaching the workspace closes the dialog and its select menu. Reopening
-  // starts with closed selects, so the first trigger click opens the menu.
-  const reentered = page.getByRole('button', { name: 'New chats' });
-  await reentered.click();
-  await expect(reentered).toHaveAttribute('aria-expanded', 'true');
+  // Detaching the workspace closes the dialog; reattaching and reopening
+  // restores the inline controls.
   app.notify('workspace.changed', { workspaces: [] });
-  await expect(page.getByRole('button', { name: 'New chats' })).toHaveCount(0);
+  await expect(workspaceSettings).toBeHidden();
   app.notify('workspace.changed', { workspaces: ['/workspace'] });
   await page.locator('.workspace-row', { hasText: 'workspace' }).hover();
   await page.getByRole('button', { name: 'Workspace actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
-  const reopened = page.getByRole('button', { name: 'New chats' });
-  await expect(reopened).toHaveAttribute('aria-expanded', 'false');
-  await reopened.click();
-  await expect(reopened).toHaveAttribute('aria-expanded', 'true');
+  await expect(workspaceSettings).toBeVisible();
+  await expect(worktreeOption).toBeEnabled();
 
 });

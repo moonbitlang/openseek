@@ -43,3 +43,26 @@ test('account preferences load on opening Settings and save only the confirmed s
   await expect(toggle(page)).not.toBeChecked();
   expect(requests.filter(r => r.method === 'PATCH')).toHaveLength(2);
 });
+
+test('background model access requires explicit consent and can be revoked independently', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const changes = [];
+  await page.route(`${cloudOrigin}/v1/me/background-grant`, async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe('Bearer ts_fixture-123');
+    if (request.method() === 'PATCH') changes.push(request.postDataJSON());
+    await route.fulfill({ json: { enabled: changes.at(-1)?.enabled ?? false } });
+  });
+  await cloud.goto();
+  await openPrivacySettings(page);
+  const access = page.getByRole('switch', { name: 'Background model access', exact: true });
+  await expect(access).toBeEnabled();
+  await expect(access).not.toBeChecked();
+  await access.click();
+  await expect(access).toBeChecked();
+  await expect(toggle(page)).not.toBeChecked();
+  await access.click();
+  await expect(access).not.toBeChecked();
+  expect(changes).toEqual([{ enabled: true }, { enabled: false }]);
+});

@@ -1,6 +1,50 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
+
+enum ComposerInput {
+    enum Key: String {
+        case enter = "Enter", tab = "Tab", escape = "Escape", up = "ArrowUp", down = "ArrowDown"
+    }
+
+    struct Draft {
+        let text: String
+        let revision: Int
+        var payload: [String: Any] { ["text": text, "revision": revision] }
+    }
+
+    case edit(Draft)
+    case key(Key, Draft)
+    case activate(ConsoleComposer.Action, Draft)
+    case control(String, snapshot: String, Draft)
+    case paste(ComposerAttachment)
+    case pickFile(ComposerAttachment, batch: String, last: Bool)
+    case discardFiles(batch: String)
+
+    var wire: (action: String, data: [String: Any]) {
+        switch self {
+        case let .edit(draft): return ("edit", draft.payload)
+        case let .key(key, draft):
+            var data = draft.payload
+            data["key"] = key.rawValue
+            return ("key", data)
+        case let .control(id, snapshot, draft):
+            var data = draft.payload
+            data["snapshot"] = snapshot
+            data["id"] = id
+            return ("control", data)
+        case let .activate(action, draft):
+            var data = draft.payload
+            data["intent"] = action.intent
+            return (action.id, data)
+        case let .paste(file): return ("paste", file.payload)
+        case let .pickFile(file, batch, last):
+            return ("pickFile", ["batch": batch, "file": file.payload, "last": last])
+        case let .discardFiles(batch): return ("discardFiles", ["batch": batch])
+        }
+    }
+}
 
 /// The chat's editing row. Its intrinsic height and the keyboard layout guide
 /// determine the space left for the transcript.
@@ -20,6 +64,8 @@ import WebKit
     weak var shell: ConsoleMobileShell?
     weak var web: WKWebView?
     weak var viewport: UIView?
+    let accessories = UIHostingController(rootView: ComposerControlsView())
+    private(set) var controls: ComposerControls?
     let editor = ComposerTextView()
     let attachmentPicker = ConsoleAttachmentPicker()
     private let placeholder = UILabel()
@@ -35,6 +81,11 @@ import WebKit
         super.init(frame: .zero)
         isHidden = true
         translatesAutoresizingMaskIntoConstraints = false
+        accessories.safeAreaRegions = []
+        accessories.sizingOptions = .intrinsicContentSize
+        accessories.view.backgroundColor = .clear
+        accessories.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(accessories.view)
         let surface: UIVisualEffectView
         if #available(iOS 26.0, *) {
             surface = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
@@ -94,7 +145,10 @@ import WebKit
         surface.contentView.addSubview(placeholder)
         editorHeight = editor.heightAnchor.constraint(equalToConstant: 44)
         NSLayoutConstraint.activate([
-            surface.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            accessories.view.topAnchor.constraint(equalTo: topAnchor),
+            accessories.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            accessories.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.topAnchor.constraint(equalTo: accessories.view.bottomAnchor, constant: 4),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
@@ -139,6 +193,7 @@ import WebKit
         }
         state = next
         isHidden = next == nil || next?.covered == true
+        if changedOwner || isHidden { applyControls(nil) }
         if configureAttachments, let button = buttons["attach"] {
             if let next, next.attachments?.allowsImages == true {
                 let token = next.token
@@ -183,6 +238,29 @@ import WebKit
         updateTextLayout()
     }
 
+    func applyControls(_ next: ComposerControls?) {
+        if var next {
+            guard !isHidden, state?.token == next.editorToken else { return }
+            if next.images == nil { next.images = controls?.images }
+            controls = next
+        } else {
+            controls = nil
+        }
+        accessories.rootView = ComposerControlsView(panel: controls, limit: accessoryLimit) { [weak self] id, snapshot in
+            self?.activateControl(id, snapshot: snapshot)
+        }
+    }
+
+    func activateControl(_ id: String, snapshot: String) {
+        guard !isHidden, let state, controls?.token == snapshot else { return }
+        editor.unmarkText()
+        call(state.token, .control(id, snapshot: snapshot, draft()))
+    }
+
+    private var accessoryLimit: CGFloat {
+        max(44, min(300, floor((viewport?.bounds.height ?? 600) * 0.42)))
+    }
+
     func revealEnd(token: String) {
         guard state?.token == token, !isHidden, editor.isEditable else { return }
         editor.becomeFirstResponder()
@@ -197,6 +275,9 @@ import WebKit
 
     func updateTextLayout() {
         guard let state, let font = editor.font else { return }
+        if accessories.rootView.limit != accessoryLimit {
+            accessories.rootView.limit = accessoryLimit
+        }
         let pending = state.sending && !editor.isFirstResponder
         placeholder.font = font
         placeholder.text = pending ? String(localized: "Sending…") : state.placeholder
@@ -224,19 +305,19 @@ import WebKit
     }
     func textViewDidChange(_ textView: UITextView) {
         guard let state, editor.text != revisionText else { return }
-        call(state.token, "edit", draftPayload())
+        call(state.token, .edit(draft()))
         updateTextLayout()
     }
 
     // IME confirmation may change the text before the delegate delivers its edit.
     // Capture the same revision in the action that uses the final text.
-    private func draftPayload() -> [String: Any] {
+    private func draft() -> ComposerInput.Draft {
         let text = editor.text ?? ""
         if text != revisionText {
             revisionText = text
             revision += 1
         }
-        return ["revision": revision, "text": text]
+        return .init(text: text, revision: revision)
     }
 
     private func activate(_ id: String) {
@@ -247,9 +328,7 @@ import WebKit
             return
         }
         editor.unmarkText()
-        var payload = draftPayload()
-        payload["intent"] = action.intent
-        call(state.token, id, payload)
+        call(state.token, .activate(action, draft()))
     }
 
     private func chooseAttachment(_ source: ConsoleAttachmentPicker.Source, token: String) {
@@ -268,18 +347,18 @@ import WebKit
                         guard self.state?.token == token else { return }
                         let payload = try await file.payload(for: policy)
                         let accepted = await withCheckedContinuation { continuation in
-                            self.call(token, "pickFile", ["batch": batch, "file": payload, "last": index == files.count - 1]) {
+                            self.call(token, .pickFile(payload, batch: batch, last: index == files.count - 1)) {
                                 continuation.resume(returning: $0)
                             }
                         }
                         guard accepted else {
-                            self.call(token, "discardFiles", ["batch": batch])
+                            self.call(token, .discardFiles(batch: batch))
                             return
                         }
                     }
                 } catch {
                     guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
-                    self.call(token, "discardFiles", ["batch": batch])
+                    self.call(token, .discardFiles(batch: batch))
                     let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                     presenter.present(alert, animated: true)
@@ -288,11 +367,9 @@ import WebKit
         }
     }
 
-    private func key(_ key: String) {
-        guard let state, editor.markedTextRange == nil, key != "Enter" || state.completion || readingAttachments == 0 else { return }
-        var payload = draftPayload()
-        payload["key"] = key
-        call(state.token, "key", payload)
+    private func key(_ key: ComposerInput.Key) {
+        guard let state, editor.markedTextRange == nil, key != .enter || state.completion || readingAttachments == 0 else { return }
+        call(state.token, .key(key, draft()))
     }
 
     private func updateEnabledActions() {
@@ -307,19 +384,10 @@ import WebKit
         updateEnabledActions()
     }
 
-    private func call(_ token: String, _ action: String, _ payload: [String: Any],
-                      completion: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
-        guard state?.token == token, let web, Console.isPage(web.url) else { completion(false); return }
-        if let shell, shell.capabilities.contains("composer") {
-            var data = payload
-            data["token"] = token
-            shell.send(action, in: "composer", data: data, web: web, completion: completion)
-        } else {
-            web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
-                arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page) { result in
-                completion((try? result.get()) as? Bool == true)
-            }
-        }
+    private func call(_ token: String, _ input: ComposerInput,
+                      completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        guard state?.token == token, let web, Console.isPage(web.url), let shell else { completion?(false); return }
+        shell.send(.composer(input, token: token), web: web, completion: completion)
     }
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
@@ -346,8 +414,8 @@ import WebKit
                 } else {
                     filename = name
                 }
-                self.call(token, "paste", ["name": filename, "type": type.preferredMIMEType ?? "",
-                                           "base64": data.base64EncodedString()]) { _ in self.finishedReading(token) }
+                let attachment = ComposerAttachment(name: filename, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
+                self.call(token, .paste(attachment)) { _ in self.finishedReading(token) }
             }
         }
     }
@@ -356,11 +424,11 @@ import WebKit
 @MainActor final class ComposerTextView: UITextView {
     private let draftUndo = UndoManager()
     override var undoManager: UndoManager? { draftUndo }
-    var onKey: ((String) -> Void)?
+    var onKey: ((ComposerInput.Key) -> Void)?
     var completion = false, prediction = false, history = false, editingGoal = false
 
     override func insertText(_ text: String) {
-        if text == "\n", markedTextRange == nil { onKey?("Enter") }
+        if text == "\n", markedTextRange == nil { onKey?(.enter) }
         else { super.insertText(text) }
     }
 
@@ -386,10 +454,10 @@ import WebKit
     @objc private func shortcut(_ command: UIKeyCommand) {
         switch command.input {
         case "\r": super.insertText("\n")
-        case "\t": onKey?("Tab")
-        case UIKeyCommand.inputEscape: onKey?("Escape")
-        case UIKeyCommand.inputUpArrow: onKey?("ArrowUp")
-        case UIKeyCommand.inputDownArrow: onKey?("ArrowDown")
+        case "\t": onKey?(.tab)
+        case UIKeyCommand.inputEscape: onKey?(.escape)
+        case UIKeyCommand.inputUpArrow: onKey?(.up)
+        case UIKeyCommand.inputDownArrow: onKey?(.down)
         default: break
         }
     }

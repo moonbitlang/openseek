@@ -11,7 +11,7 @@ test('Chinese covers feature pages, composer and dock after live switching', asy
     Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-CN'] });
     window.dispatchEvent(new Event('languagechange'));
   });
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', '让 MoonBit 365 检查、编辑或解释此工作区。');
+  await expect(page.locator('#task')).toHaveAttribute('placeholder', '问问 MoonBit 365');
   await page.locator('#task').fill('检查工作区');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   await page.locator('#task').fill('');
@@ -65,7 +65,7 @@ test('system language resolves at startup, handles storage failure, and manual s
   await page.getByRole('tab', { name: '外观', exact: true }).click();
   await expect(page.getByRole('group', { name: '主题', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: '引擎', exact: true }).click();
-  await expect(page.getByRole('button', { name: '模型服务商', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '模型服务商', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');

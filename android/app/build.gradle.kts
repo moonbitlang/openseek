@@ -25,8 +25,6 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
-        // The Browser release built with this APK, which it also bundles.
-        buildConfigField("String", "RELEASE_VERSION", "\"$appVersion\"")
     }
     signingConfigs {
         create("release") {
@@ -41,16 +39,13 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            buildConfigField("boolean", "FRONTEND_UPDATES", "true")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            // A debug build runs the frontend of its checkout unless
-            // -PfrontendUpdates asks it to follow the published one.
-            buildConfigField(
-                "boolean", "FRONTEND_UPDATES", providers.gradleProperty("frontendUpdates").isPresent.toString()
-            )
         }
     }
     buildFeatures {
@@ -68,13 +63,10 @@ android {
 
 val bundleConsole by tasks.registering(Sync::class) {
     val bundle = rootProject.layout.projectDirectory.dir("../desktop/dist/browser")
-    from(rootProject.file("../desktop/styles/mobile_content.css"))
     // The document names the shared frontend under root-absolute /assets/
     // URLs, which the WebView answers from this bundle's assets directory.
     from(bundle) {
-        // The release archive's precompressed copies are for openseek-api;
-        // the WebView reads the APK's assets uncompressed.
-        exclude("**/*.br", "**/*.gz")
+        exclude("cloud.html", "**/*.br", "**/*.gz")
     }
     into(layout.buildDirectory.dir("generated/consoleAssets"))
     doFirst {

@@ -485,6 +485,7 @@ test "same-account sign-out retires old composer actions, while the new entry ca
         signed_in.cloud.list_request,
         model.cloud.sessions,
         allow_shell=false,
+        at_ms=0.0,
       ),
     ),
     signed_in,
@@ -679,7 +680,11 @@ test "a delayed Host approval action is ignored once Cloud is selected" {
   let (_, after) = update(
     test_dispatch(),
     ComposerAction(
-      @composer.ApprovalAnswered(identity=host_identity, allow=true),
+      @composer.ApprovalAnswered(
+        identity=host_identity,
+        id="approval-1",
+        allow=true,
+      ),
     ),
     on_cloud,
   )
@@ -842,5 +847,232 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
   )
   assert_false(
     QuickOpen(@quick_open.Move(1)).opens_file_before_panel_reconciliation(cloud),
+  )
+}
+
+///|
+test "Cloud chat list refreshes on foreground return with timestamp cooldown and deletion safety" {
+  let dispatch = test_dispatch()
+  let model = { ..integrated_cloud_model(), window_focused: true, }
+  let initial_request = model.cloud.list_request
+  // Staying focused (e.g. clicks or focusin inside the window) never refreshes.
+  let (_, still_focused) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=1_000.0),
+    model,
+  )
+  assert_eq(still_focused.cloud.list_request, initial_request)
+  assert_true(still_focused.cloud.list_status is Idle)
+  // Returning from blur triggers one foreground refresh without showing the
+  // error placeholder.
+  let (_, blurred) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=2_000.0),
+    model,
+  )
+  let (_, returned) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=3_000.0),
+    blurred,
+  )
+  assert_true(returned.cloud.list_request > initial_request)
+  assert_true(returned.cloud.list_status is ForegroundRefreshing)
+  let chats = returned.sidebar_component_input().chat_sections[0]
+  assert_false(
+    chats.entries.any(entry => {
+      entry is @section.Placeholder({ id: "cloud-list-status", .. })
+    }),
+  )
+  // Once settled, elapsed timestamps within 5s suppress bounces while >= 5s
+  // resumes immediately even without any timer callback firing in between.
+  let settled_request = returned.cloud.list_request
+  let (_, settled) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Listed(
+        returned.cloud.epoch,
+        settled_request,
+        returned.cloud.sessions,
+        allow_shell=false,
+        at_ms=10_000.0,
+      ),
+    ),
+    returned,
+  )
+  assert_true(settled.cloud.list_status is Idle)
+  let (_, blurred_again) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=11_000.0),
+    settled,
+  )
+  let (_, bounced) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=14_000.0),
+    blurred_again,
+  )
+  assert_eq(bounced.cloud.list_request, settled_request)
+  let (_, refreshed_after_cooldown) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=15_000.0),
+    blurred_again,
+  )
+  assert_true(refreshed_after_cooldown.cloud.list_request > settled_request)
+  // Returning to the window while deleting the selected chat skips the
+  // best-effort refresh so Deleted still opens a replacement draft cleanly.
+  let (_, deleting) = update(
+    dispatch,
+    CloudAction(@cloud.Delete("cloud-a")),
+    settled,
+  )
+  let delete_req = deleting.cloud.deletions["cloud-a"]
+  let (_, blurred_delete) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=20_000.0),
+    deleting,
+  )
+  let (_, returned_delete) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=26_000.0),
+    blurred_delete,
+  )
+  assert_eq(returned_delete.cloud.list_request, deleting.cloud.list_request)
+  let (_, deleted) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Deleted(returned_delete.cloud.epoch, "cloud-a", delete_req),
+    ),
+    returned_delete,
+  )
+  assert_true(deleted.cloud_draft_identity() is Some(_))
+  // Browser page visibility return triggers the same foreground refresh once.
+  let browser_model = { ..settled, is_desktop: false, }
+  let (_, hidden) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true, at_ms=16_000.0),
+    browser_model,
+  )
+  let (_, visible) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false, at_ms=16_500.0),
+    hidden,
+  )
+  assert_true(visible.cloud.list_request > settled_request)
+  let (_, visible_again) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=false, at_ms=30_000.0),
+    visible,
+  )
+  assert_true(visible_again == visible)
+  // Opening /cloud parks a local draft; opening an existing chat and returning
+  // to the foreground after cooldown must still refresh the catalog.
+  let (_, with_draft) = update(dispatch, CloudAction(@cloud.Create), settled)
+  let (_, reopened) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    with_draft,
+  )
+  let (_, blurred_draft) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=16_000.0),
+    reopened,
+  )
+  let (_, returned_draft) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=20_000.0),
+    blurred_draft,
+  )
+  assert_true(returned_draft.cloud.list_request > settled_request)
+  assert_true(returned_draft.cloud.list_status is ForegroundRefreshing)
+  // Signed-out windows never trigger a Cloud refresh on focus return.
+  let signed_out = { ..blurred, account: None, }
+  let (_, signed_out_focused) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=30_000.0),
+    signed_out,
+  )
+  assert_eq(
+    signed_out_focused.cloud.list_request,
+    signed_out.cloud.list_request,
+  )
+}
+
+///|
+test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
+  let pr_old = "https://github.com/moonbitlang/openseek/pull/101"
+  let pr_new = "https://github.com/moonbitlang/openseek/pull/102"
+  let pr_restored = "https://github.com/moonbitlang/openseek/pull/103"
+  let pr_fresh = "https://github.com/moonbitlang/openseek/pull/104"
+  let existing_before : @cloud.Session = {
+    id: "cloud-a",
+    title: Some("Existing"),
+    updated_at: None,
+    github_resource: None,
+    pull_requests: [pr_old],
+    generating: false,
+    archived: false,
+    approval: "review",
+    model: V4Flash,
+    thinking: ThinkingHigh,
+  }
+  let archived_before : @cloud.Session = {
+    ..existing_before,
+    id: "cloud-archived",
+    pull_requests: [pr_restored],
+    archived: true,
+  }
+  // Unchanged unresolved PR on an existing live session is not re-requested on
+  // foreground return, preventing repeated GitHub POSTs for inaccessible PRs.
+  assert_eq(
+    cloud_listed_pr_urls(
+      Some(existing_before),
+      existing_before,
+      foreground=true,
+    ),
+    [],
+  )
+  // A newly attached (or reattached) PR on an existing live session is passed
+  // through to BatchLookup(force=false) so non-merged statuses revalidate.
+  assert_eq(
+    cloud_listed_pr_urls(
+      Some(existing_before),
+      { ..existing_before, pull_requests: [pr_old, pr_new], },
+      foreground=true,
+    ),
+    [pr_new],
+  )
+  // Restored archived sessions and newly appearing sessions are passed to
+  // BatchLookup(force=false) even if an older non-merged summary was cached.
+  assert_eq(
+    cloud_listed_pr_urls(
+      Some(archived_before),
+      { ..archived_before, archived: false, },
+      foreground=true,
+    ),
+    [pr_restored],
+  )
+  assert_eq(
+    cloud_listed_pr_urls(
+      None,
+      { ..existing_before, id: "cloud-fresh", pull_requests: [pr_fresh], },
+      foreground=true,
+    ),
+    [pr_fresh],
+  )
+  // Archived sessions are skipped, while mandatory Listed still refreshes live PRs.
+  assert_eq(
+    cloud_listed_pr_urls(
+      Some(archived_before),
+      archived_before,
+      foreground=false,
+    ),
+    [],
+  )
+  assert_eq(
+    cloud_listed_pr_urls(
+      Some(existing_before),
+      existing_before,
+      foreground=false,
+    ),
+    [pr_old],
   )
 }

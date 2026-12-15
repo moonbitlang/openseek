@@ -447,6 +447,49 @@ impl ToJson for Row with fn to_json(self) {
 }
 
 ///|
+pub fn[A] Form::native_rows(
+  self : Form,
+  form : @mobile_shell.Form[A],
+  send : (Msg) -> A,
+) -> Unit {
+  form.section(self.heading)
+  form.button(
+    "connectors:refresh",
+    self.refresh.label,
+    send(Refresh),
+    enabled=self.refresh.enabled,
+  )
+  for row in self.rows {
+    form.text(row.title, detail=row.detail.unwrap_or(""))
+    for status in row.statuses {
+      match status {
+        Status(value) | Success(value) | Code(value) => form.text(value)
+        Error(value) => form.text(value, error=true)
+      }
+    }
+    for button in row.controls {
+      match button.action.intent() {
+        Send(msg) =>
+          form.button(
+            "connectors:" + button.action.id(),
+            button.label,
+            send(msg),
+            enabled=button.enabled,
+          )
+        OpenAuthorization(url) =>
+          if button.enabled {
+            form.items.push({
+              "kind": "link",
+              "title": button.label,
+              "url": url,
+            })
+          }
+      }
+    }
+  }
+}
+
+///|
 pub impl ToJson for Form with fn to_json(self) {
   { "heading": self.heading, "refresh": self.refresh, "rows": self.rows }
 }

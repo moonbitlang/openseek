@@ -135,6 +135,7 @@ pub(all) enum PrimaryAction {
 /// plain state: the composer owns its presentation and emits a typed answer.
 #derive(Eq)
 pub(all) struct ApprovalNotice {
+  id : String
   tool_name : String
   detail : String
   // A session.send question uses detail as the target id; its title is UI data.
@@ -238,6 +239,8 @@ pub(all) struct Presentation {
   // A read-only Codex task still renders its transcript and status, but its
   // textarea must not accept edits that can never be submitted.
   disabled : Bool
+  // Keep keyboard focus while the turn starts, even though edits are locked.
+  starting : Bool
   primary_action : PrimaryAction
   images_enabled : Bool
 }
@@ -343,7 +346,7 @@ pub(all) enum Action {
   SelectMenuDismissed(identity~ : Identity)
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
-  ApprovalAnswered(identity~ : Identity, allow~ : Bool)
+  ApprovalAnswered(identity~ : Identity, id~ : String, allow~ : Bool)
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)

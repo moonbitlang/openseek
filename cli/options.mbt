@@ -148,7 +148,7 @@ pub fn agent_shared_options(
       long="retry-backoff-ms",
       env="OPENSEEK_RETRY_BACKOFF_MS",
       global~,
-      about="Delay before the first model-request retry; it doubles per attempt, capped at 60s. Omit for the client default.",
+      about="Initial retry delay in milliseconds (default 500). The delay doubles up to 60s.",
     ),
     OptionArg(
       "max-steps",
@@ -156,6 +156,13 @@ pub fn agent_shared_options(
       env="OPENSEEK_MAX_STEPS",
       global~,
       about="Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next).",
+    ),
+    OptionArg(
+      "max-context-continuations",
+      long="max-context-continuations",
+      env="OPENSEEK_MAX_CONTEXT_CONTINUATIONS",
+      global~,
+      about="Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20).",
     ),
     OptionArg(
       "thinking",

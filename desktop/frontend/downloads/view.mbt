@@ -154,6 +154,54 @@ pub fn Model::add_device_dialog(
 }
 
 ///|
+pub fn[A] Model::native_steps(
+  self : Model,
+  locale : @i18n.Locale,
+  form : @mobile_shell.Form[A],
+) -> Unit {
+  form.text(text(locale, InstallStep))
+  match self {
+    Idle | Loading => form.text(text(locale, Checking))
+    Unavailable => {
+      form.text(text(locale, NotPublished))
+      form.items.push({
+        "kind": "link",
+        "title": text(locale, GitHubReleases),
+        "url": ReleasesUrl,
+      })
+    }
+    Ready(version~, page_url~, targets~) => {
+      let targets = targets.filter(target => target.os.hosts_device())
+      form.text(
+        text(
+          locale,
+          if targets.is_empty() {
+            NoTargets
+          } else {
+            DownloadVersion(version)
+          },
+        ),
+      )
+      for target in targets {
+        form.items.push({
+          "kind": "link",
+          "title": target.label,
+          "url": target.url,
+        })
+      }
+      form.items.push({
+        "kind": "link",
+        "title": text(locale, GitHubReleases),
+        "url": page_url,
+      })
+    }
+  }
+  for step in [SignInStep, RemoteControlStep, ListedWhileRunning] {
+    form.text(text(locale, step))
+  }
+}
+
+///|
 fn release_link(url : String, label : String) -> @html.Html {
   @html.p(
     class="downloads-note",

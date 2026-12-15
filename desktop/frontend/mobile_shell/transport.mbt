@@ -10,9 +10,10 @@ extern "js" fn get_host() -> @js.Nullable[Host] =
   #|  if (offer?.version !== 2 || !Array.isArray(offer.capabilities)) return null;
   #|  const ios = window.webkit?.messageHandlers?.consoleMobileShellV2;
   #|  const android = window.openseekAndroidMobileShellV2;
-  #|  const send = ios?.postMessage ? raw => ios.postMessage(JSON.parse(raw)) :
-  #|    android?.postMessage ? raw => android.postMessage(raw) : null;
-  #|  return send && {capabilities: offer.capabilities.filter(v => typeof v === 'string'), href: location.href, send};
+  #|  const target = ios?.postMessage ? ios : android;
+  #|  if (typeof target?.postMessage !== 'function') return null;
+  #|  return {capabilities: offer.capabilities.filter(v => typeof v === 'string'), href: location.href,
+  #|    target, android: target !== ios};
   #|}
 
 ///|
@@ -24,8 +25,30 @@ extern "js" fn Host::href(self : Host) -> String =
   #|host => host.href
 
 ///|
-extern "js" fn Host::send(self : Host, raw : String) -> Bool =
-  #|(host, raw) => { try { host.send(raw); return true; } catch { return false; } }
+extern "js" fn Host::android(self : Host) -> Bool =
+  #|host => host.android
+
+///|
+extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
+  #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
+
+///|
+/// WebKit accepts structured messages. Android's JavaScript interface accepts JSON text.
+fn message_body(data : Json, android~ : Bool) -> @js.Value raise {
+  if android {
+    @js.Value::cast_from(data.stringify())
+  } else {
+    @js.Value::from_json(data)
+  }
+}
+
+///|
+fn Host::send(self : Host, data : Json) -> Bool {
+  let body = message_body(data, android=self.android()) catch {
+    _ => return false
+  }
+  self.post(body)
+}
 
 ///|
 extern "js" fn install(
@@ -46,6 +69,13 @@ extern "js" fn install(
   #|    delete window.consoleMobileShellV2;
   #|    delete document.documentElement.dataset.seekmoonMobileShell;
   #|    delete document.documentElement.dataset.seekmoonMobilePlatform;
+  #|    // Boot mounts the Web UI synchronously after negotiation. Only a failed
+  #|    // hello may release the host's cover without a negotiated page state.
+  #|    requestAnimationFrame(() => requestAnimationFrame(() => {
+  #|      if (!window.consoleMobileShellV2 && document.getElementById('app')?.childElementCount) {
+  #|        window.seekMoonMobileShellHost.webFallbackReady = true;
+  #|      }
+  #|    }));
   #|  };
   #|}
 
@@ -55,18 +85,42 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
-    offered.contains(name)
+  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
+    offered.contains(domain.name())
   })
   let capabilities = domains.filter(domain => {
     guard offered.contains(domain.name()) else { return false }
     match domain {
       Sidebar | Workspaces => drawer
+      Recovery => offered.contains("page") && offered.contains("presentation")
       HostedSurfaces =>
         offered.contains("transcript") && offered.contains("presentation")
-      Composer | ChatHeader | Transcript | Skills | SettingsNavigation =>
-        offered.contains("presentation")
-      SettingsDevices | SettingsMCP =>
+      SkillsContent =>
+        offered.contains("presentation") && offered.contains("skills")
+      ComposerControls =>
+        offered.contains("presentation") && offered.contains("composer")
+      Composer
+      | Questions
+      | Notifications
+      | ContextMenu
+      | ChatHeader
+      | Transcript
+      | Skills
+      | SettingsNavigation
+      | Schedules
+      | Transfers
+      | ProjectPicker
+      | ApiSetup => offered.contains("presentation")
+      DeviceDialogs =>
+        offered.contains("presentation") &&
+        offered.contains("settingsNavigation") &&
+        offered.contains("settingsDevices")
+      SettingsGeneral
+      | SettingsData
+      | SettingsEngine
+      | SettingsAppearance
+      | SettingsDevices
+      | SettingsMCP =>
         offered.contains("presentation") &&
         offered.contains("settingsNavigation")
       _ => true
@@ -74,7 +128,7 @@ pub fn start() -> Unit {
   })
   guard !capabilities.is_empty() else { return }
   let current = Session::new(@uuid.mint(), capabilities, value => {
-    ignore(host.send(value.stringify()))
+    host.send(value)
   })
   session.val = Some(current)
   let uninstall = install(
@@ -83,7 +137,7 @@ pub fn start() -> Unit {
     raw => current.dispatch(raw),
     retire,
   )
-  if !host.send(hello(current.id, host.href(), capabilities).stringify()) {
+  if !current.deliver(hello(current.id, host.href(), capabilities)) {
     uninstall()
     session.val = None
     return
@@ -92,11 +146,26 @@ pub fn start() -> Unit {
   for domain in capabilities {
     match domain {
       Skills
+      | Recovery
+      | SkillsContent
+      | Schedules
+      | Transfers
+      | ApiSetup
+      | DeviceDialogs
+      | ProjectPicker
+      | SettingsGeneral
+      | SettingsData
+      | SettingsEngine
       | SettingsNavigation
+      | SettingsAppearance
       | SettingsDevices
       | SettingsMCP
       | Transcript
       | Composer
+      | ComposerControls
+      | Questions
+      | Notifications
+      | ContextMenu
       | HostedSurfaces
       | ChatHeader => state(domain, Json::null())
       _ => ()

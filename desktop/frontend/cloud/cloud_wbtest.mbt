@@ -457,3 +457,281 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
   )
   assert_true(stale == state)
 }
+
+///|
+test "Cloud foreground refresh runs only when idle, respects cooldown, and yields to mutations" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let initial = {
+    ..State::empty(),
+    user_id: Some("user"),
+    epoch: 2,
+    sessions: [live_test_session()],
+  }
+  // Foreground refresh enters ForegroundRefreshing (not Retrying) and skips duplicates.
+  let (refreshing, _, _) = update(
+    initial,
+    ForegroundRefresh(now_ms=1000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(refreshing.list_status is ForegroundRefreshing)
+  let (skipped_fg, _, _) = update(
+    refreshing,
+    ForegroundRefresh(now_ms=10_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_fg == refreshing)
+  // Explicit Refresh fences an in-flight foreground refresh (e.g. after import).
+  let (fenced, _, _) = update(
+    refreshing,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fenced.list_request > refreshing.list_request)
+  assert_true(fenced.list_status is Refreshing)
+  // Settling a list records the completion timestamp; foreground refreshes
+  // within 5s are throttled, and elapsed time >= 5s (or clock rewind) resumes.
+  let (listed, _, _) = update(
+    fenced,
+    Listed(
+      2,
+      fenced.list_request,
+      initial.sessions,
+      allow_shell=false,
+      at_ms=10_000.0,
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(listed.list_status is Idle)
+  assert_eq(listed.list_listed_at_ms, Some(10_000.0))
+  let (throttled, _, _) = update(
+    listed,
+    ForegroundRefresh(now_ms=14_999.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(throttled == listed)
+  let (elapsed, _, _) = update(
+    listed,
+    ForegroundRefresh(now_ms=15_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(elapsed.list_status is ForegroundRefreshing)
+  assert_true(elapsed.list_request > listed.list_request)
+  let (rewound, _, _) = update(
+    listed,
+    ForegroundRefresh(now_ms=9_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(rewound.list_status is ForegroundRefreshing)
+  assert_true(rewound.list_request > listed.list_request)
+  // Failed lists stay Failed on foreground return (sidebar Retry handles retry).
+  let (failed, _, _) = update(
+    elapsed,
+    ListFailed(2, elapsed.list_request, Unreachable),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(failed.list_status is Failed)
+  assert_true(failed.list_listed_at_ms is None)
+  let (skipped_failed, _, _) = update(
+    failed,
+    ForegroundRefresh(now_ms=30_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_failed == failed)
+  // Foreground refresh skips when deletions, metadata saves, or drafts exist.
+  let (deleting, _, _) = update(
+    listed,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let (skipped_delete, _, _) = update(
+    deleting,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_delete == deleting)
+  let (editing, _, _) = update(
+    listed,
+    Edit(account="user", session="session", edit=Rename("Renamed")),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let (skipped_edit, _, _) = update(
+    editing,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_edit == editing)
+  // A parked local draft (e.g. from /cloud) must not block foreground refresh,
+  // while an active session creation in flight does skip it.
+  let (drafted, _, _) = update(
+    listed,
+    Create,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_false(drafted.creating_session())
+  let (refreshed_with_draft, _, _) = update(
+    drafted,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(refreshed_with_draft.list_request > drafted.list_request)
+  assert_true(refreshed_with_draft.list_status is ForegroundRefreshing)
+  let (submitting_draft, _, _) = update(
+    drafted,
+    Submit(drafted.draft_identity().unwrap(), {
+      task: "New prompt",
+      images: [],
+      mentions: [],
+    }),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(submitting_draft.creating_session())
+  let (skipped_create, _, _) = update(
+    submitting_draft,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_create == submitting_draft)
+  // Starting Delete fences a best-effort ForegroundRefreshing read, but keeps
+  // mandatory Refreshing reads (e.g. confirming another session's EditFailed).
+  let pre_delete_req = elapsed.list_request
+  let (fenced_delete, _, _) = update(
+    elapsed,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fenced_delete.list_request > pre_delete_req)
+  assert_true(fenced_delete.list_status is Idle)
+  let (ignored_stale, _, _) = update(
+    fenced_delete,
+    Listed(2, pre_delete_req, [], allow_shell=false, at_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(ignored_stale == fenced_delete)
+  let two_sessions = {
+    ..listed,
+    sessions: [live_test_session(), { ..live_test_session(), id: "session-b", }],
+  }
+  let (mandatory_refresh, _, _) = update(
+    two_sessions,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(mandatory_refresh.list_status is Refreshing)
+  let (delete_keeps_mandatory, _, _) = update(
+    mandatory_refresh,
+    Delete("session-b"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(delete_keeps_mandatory.list_request, mandatory_refresh.list_request)
+  assert_true(delete_keeps_mandatory.list_status is Refreshing)
+}
+
+///|
+test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (base, stream) = watch_fixture(controls_fixture())
+  let base = {
+    ..base,
+    sessions: base.sessions.map(item => { ..item, title: Some("Old title"), }),
+  }
+  let watched = watch_snapshot(
+    base,
+    stream,
+    Some("task"),
+    1,
+    base.conversations["session"].control.unwrap(),
+  )
+  let (fg, _, _) = update(
+    watched,
+    ForegroundRefresh(now_ms=10_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(fg.list_status is ForegroundRefreshing)
+  let fg_req = fg.list_request
+  let updated = native_event(
+    fg,
+    stream,
+    Some("task"),
+    2,
+    @wire.SessionTitleUpdated(title="Fresh title"),
+  )
+  assert_eq(updated.sessions[0].title, Some("Fresh title"))
+  assert_true(updated.list_request > fg_req)
+  assert_true(updated.list_status is Idle)
+  let (after_stale, _, _) = update(
+    updated,
+    Listed(
+      updated.epoch,
+      fg_req,
+      base.sessions,
+      allow_shell=false,
+      at_ms=10_100.0,
+    ),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(after_stale.sessions[0].title, Some("Fresh title"))
+  // Mandatory Refreshing reads are not cancelled by a title update.
+  let (mandatory, _, _) = update(
+    updated,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(mandatory.list_status is Refreshing)
+  let after_second_title = native_event(
+    mandatory,
+    stream,
+    Some("task"),
+    3,
+    @wire.SessionTitleUpdated(title="Newer title"),
+  )
+  assert_eq(after_second_title.list_request, mandatory.list_request)
+  assert_true(after_second_title.list_status is Refreshing)
+}

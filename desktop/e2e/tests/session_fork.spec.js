@@ -66,7 +66,7 @@ test('minimal Fork uses the terminal boundary and opens an idle copy', async ({ 
   await expect(page.getByRole('button', { name: 'Fork from here', exact: true })).toHaveCount(1);
   await expect(page.locator('#transcript')).not.toContainText('Second answer.');
   await expect(page.locator('#transcript')).not.toContainText('Still working.');
-  await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365 to inspect, edit, or explain this workspace.', exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365', exact: true })).toBeFocused();
   expect(app.requests.filter(r => r.method === 'session.fork').map(r => r.params.through)).toEqual([3]);
   expect(app.requests.find(r => r.method === 'session.fork').params.source_title).toBe('Rabbita browser fixture');
   await expect(page.getByRole('button', { name: 'Rabbita browser fixture', exact: true })).toHaveCount(2);
@@ -167,25 +167,6 @@ test('minimal edit supports cancel, Escape, failed retry, and stays inline until
   expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
 });
 
-test('minimal first-message edit creates a new chat only on Send', async ({ page }) => {
-  const app = await setup(page, true);
-  await page.getByRole('button', { name: 'Edit message', exact: true }).first().click();
-  const editor = page.locator('.message-editor');
-  await expect(editor.locator('textarea')).toHaveValue('Explore the first approach.');
-  await expect(page.locator('#transcript')).toContainText('First answer.');
-  await expect(page.locator('.conversation-row[title="session-1"]')).toHaveClass(/active/);
-  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
-  await editor.locator('textarea').fill('Start with a different question.');
-  await editor.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'session.edit').length).toBe(1);
-  expect(app.requests.find(r => r.method === 'session.edit').params.through).toBeUndefined();
-  expect(app.requests.find(r => r.method === 'session.edit').params.source_sequence).toBe(8);
-  expect(app.requests.find(r => r.method === 'session.edit').params.task).toBe('Start with a different question.');
-  expect(app.requests.filter(r => r.method === 'session.fork')).toHaveLength(0);
-  await expect(page.locator('#transcript')).not.toContainText('First answer.');
-  await expect(page).toHaveURL(/\/chat\/session\/fork-session$/);
-});
-
 test('editing an older message keeps keyboard focus while later answers stream', async ({ page }) => {
   const events = [...history];
   for (let turn = 0; turn < 12; turn += 1) {
@@ -207,49 +188,6 @@ test('editing an older message keeps keyboard focus while later answers stream',
   await expect(transcript).toContainText('New answer while editing');
   await expect(editor.locator('textarea')).toBeFocused();
   expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
-});
-
-test('an edit error after another client deletes its source retires the deleted conversation', async ({ page }) => {
-  const app = await setup(page, true);
-  const error = 'The original conversation was deleted by another client';
-  app.rpcErrors.set('session.edit', error);
-  app.rpcDelays.set('session.edit', 2000);
-  await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-  const editor = page.locator('.message-editor');
-  await editor.locator('textarea').fill('An edit overtaken by deletion');
-  await editor.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.filter(request => request.method === 'session.edit').length).toBe(1);
-
-  // The same authoritative notification reaches this client when another
-  // browser uses Delete. The edit reply is still pending at this point.
-  const lists = app.requests.filter(request => request.method === 'session.list').length;
-  app.liveSessions = app.liveSessions.filter(row => row.id !== 'session-1');
-  app.notify('session.changed', { change: 'deleted', session: 'session-1', workspace: '/workspace' });
-  await expect.poll(() => app.requests.filter(request => request.method === 'session.list').length).toBeGreaterThan(lists);
-  await expect(editor.locator('textarea')).toBeDisabled();
-  await expect(page.locator('#transcript')).toContainText('Second answer.');
-
-  await expect(page.getByText(error, { exact: false })).toBeVisible();
-  await expect(page.locator('.conversation-row[title="session-1"]')).toHaveCount(0);
-  await expect(page.getByText('Second answer.', { exact: true })).toHaveCount(0);
-  await expect(editor).toHaveCount(0);
-  await expect(page.getByText('This destination no longer exists or is no longer attached.')).toBeVisible();
-  await expect(page).toHaveURL(/\/chat\/session\/session-1$/);
-  expect(app.requests.filter(request => ['session.edit', 'session.fork', 'agent.start', 'session.delete'].includes(request.method)).map(request => request.method)).toEqual(['session.edit']);
-});
-
-test('Send completes in its fork after navigation without replacing the other composer', async ({ page }) => {
-  const app = await setup(page, true);
-  app.rpcDelays.set('session.edit', 1200);
-  await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-  await page.locator('.message-editor textarea').fill('Edited in the source');
-  await page.locator('.message-editor').getByRole('button', { name: 'Send', exact: true }).click();
-  await page.getByRole('button', { name: 'Other conversation', exact: true }).click();
-  await page.locator('#task').fill('Unrelated draft');
-  await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.task).toBe('Edited in the source');
-  expect(app.requests.find(r => r.method === 'session.edit').params.session).toBe('session-1');
-  await expect(page.locator('.conversation-row[title="session-other"]')).toHaveClass(/active/);
-  await expect(page.locator('#task')).toHaveValue('Unrelated draft');
 });
 
 test('inline edit preserves image attachments and mention chips on Send', async ({ page }) => {

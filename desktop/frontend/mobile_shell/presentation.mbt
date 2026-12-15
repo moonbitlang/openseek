@@ -20,10 +20,24 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
   match (domain, data, foreground.val) {
     (
       Skills
+      | Recovery
+      | SkillsContent
+      | Schedules
+      | Transfers
+      | ApiSetup
+      | DeviceDialogs
+      | ProjectPicker
+      | SettingsGeneral
+      | SettingsData
+      | SettingsEngine
       | SettingsNavigation
+      | SettingsAppearance
       | SettingsDevices
       | SettingsMCP
       | ChatHeader
+      | Questions
+      | Notifications
+      | ContextMenu
       | Transcript,
       Object(fields),
       Some(layer),
@@ -37,18 +51,26 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
 }
 
 ///|
+/// A hosted tool's own popovers share its toolbar. A dialog, even inside
+/// that tool, covers the toolbar and must retire its native commands.
 extern "js" fn has_web_overlay() -> Bool =
-  #|() => document.querySelector('dialog[open], [popover]:popover-open') !== null
+  #|() => document.querySelector('dialog[open], [popover]:popover-open:not(.mobile-hosted-tool *)') !== null
 
 ///|
-/// Web-owned dialogs and popovers are the browser's top layer. Listen to their
-/// standard lifecycle, and to removal while covered (removal fires no close).
-pub extern "js" fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit =
-  #|changed => {
+pub fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit {
+  observe_overlay(has_web_overlay, changed)
+}
+
+///|
+extern "js" fn observe_overlay(
+  is_covered : () -> Bool,
+  changed : (Bool) -> Unit,
+) -> () -> Unit =
+  #|(isCovered, changed) => {
   #|  let covered = false;
   #|  const removed = new MutationObserver(sync);
   #|  function sync() {
-  #|    const next = !!document.querySelector('dialog[open], [popover]:popover-open');
+  #|    const next = isCovered();
   #|    if (covered === next) return;
   #|    covered = next;
   #|    if (next) removed.observe(document, {subtree:true, childList:true});
@@ -63,18 +85,30 @@ pub extern "js" fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit =
   #|}
 
 ///|
-extern "js" fn cover_composer(covered : Bool) -> Unit =
-  #|covered => globalThis.consoleComposerV1?.setCovered?.(covered)
-
-///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
-    Skills => self.kind == "skills"
-    SettingsNavigation | SettingsDevices | SettingsMCP =>
-      self.kind == "settings"
-    Transcript => self.kind == "none" && self.transcript_visible
-    Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
-      self.kind == "none"
+    Skills | SkillsContent => self.kind == "skills"
+    Schedules => self.kind == "schedules"
+    Transfers => self.kind == "transfers"
+    ApiSetup => self.kind == "apiSetup"
+    DeviceDialogs => self.kind == "deviceDialogs"
+    ProjectPicker => self.kind == "projectPicker"
+    SettingsNavigation
+    | SettingsGeneral
+    | SettingsData
+    | SettingsEngine
+    | SettingsAppearance
+    | SettingsDevices
+    | SettingsMCP => self.kind == "settings"
+    Transcript | Questions => self.kind == "none" && self.transcript_visible
+    Recovery
+    | Composer
+    | ContextMenu
+    | ComposerControls
+    | ChatHeader
+    | Sidebar
+    | CloudHistory
+    | Workspaces => self.kind == "none"
     _ => true
   }
 }
@@ -91,9 +125,10 @@ pub fn allows(domain : Domain) -> Bool {
   if session.val is Some({ retired: true, .. }) {
     return false
   }
-  // The registered form lives in the Web top layer. Its commands validate the
-  // active modal and its own token, even when conversation controls are covered.
+  // Registered forms validate their own modal and token. Toast dismissal
+  // and checkout details also remain available over dialogs.
   domain == HostedSurfaces ||
+  domain == Notifications ||
   !owns(domain) ||
   !owns(Presentation) ||
   (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())
@@ -131,9 +166,6 @@ pub fn present(
       snapshot["page"] = Json::string(value)
     }
     state(Presentation, Json::object(snapshot))
-    if !owns(Composer) {
-      cover_composer(kind != "none")
-    }
   }
   guard session.val is Some(current) && !current.retired else { return }
   for surface, binding in current.bindings {
@@ -144,20 +176,4 @@ pub fn present(
       changed(exposed)
     }
   }
-}
-
-///|
-pub fn bind_controls(
-  domain : Domain,
-  perform : (String, String, (Outcome) -> Unit) -> Bool,
-  on_visibility? : (Bool) -> Unit,
-) -> () -> Unit {
-  bind(
-    domain,
-    (command, finish) => {
-      command.data is { "token": String(token), .. } &&
-      perform(token, command.action, finish)
-    },
-    on_visibility?,
-  )
 }

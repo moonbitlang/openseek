@@ -269,7 +269,7 @@ pub struct Usage {
 }
 
 ///|
-/// Decoded DeepSeek chat response content, tool calls, and token usage.
+/// Decoded chat response content, tool calls, finish reason, and token usage.
 #derive(Debug)
 pub struct ChatResponse {
   /// Assistant text content returned by DeepSeek. This is empty when the API
@@ -281,6 +281,8 @@ pub struct ChatResponse {
   /// Tool calls requested by the assistant. Echo these in the next assistant
   /// `ChatMessage` before sending the corresponding tool result messages.
   tool_calls : Array[ToolCall]
+  /// The first choice's raw finish reason, or `None` if missing or null.
+  finish_reason : String?
   /// Token usage metadata reported for the chat completion.
   usage : Usage
 }

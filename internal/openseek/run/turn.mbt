@@ -3,17 +3,19 @@
 /// including any configured MCP servers, which connect when a script reaches
 /// them, exactly as `serve` wires them.
 /// The MCP connections live on the turn's task group and are torn down when the
-/// turn's `with_task_group` ends. How the turn ended is in what `append_item`
-/// recorded: a failed or cancelled turn seals its terminal and then raises.
+/// turn's `with_task_group` ends. The turn record tracks each successful
+/// append, including the terminal sealed before a failure or cancellation.
 async fn run_task_turn(
   matches : @argparse.Matches,
   session : @agent_session.Session,
+  turn~ : TurnRecord,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   api_key~ : String,
   auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   task~ : String,
   max_steps? : Int32,
+  max_context_continuations? : Int32,
   thinking~ : @deepseek.ThinkingMode,
   reasoning_effort? : String,
   api_url? : String,
@@ -27,6 +29,7 @@ async fn run_task_turn(
   session_scratch_dir~ : String,
   delegate~ : Bool,
 ) -> Unit {
+  turn.started_after = session.last_sequence()
   @async.with_task_group() <| group => {
     let exe = @setup.self_executable()
     // Mirror the latest appended session so a review a snippet delegates
@@ -128,11 +131,11 @@ async fn run_task_turn(
       session~,
       content=Content([Text(task)]),
       append_item=(current, item) => {
-        let next = append_item(current, item)
-        latest_session = next
-        next
+        latest_session = turn.record(append_item(current, item))
+        latest_session
       },
       max_steps?,
+      max_context_continuations?,
       thinking~,
       reasoning_effort?,
       api_url?,

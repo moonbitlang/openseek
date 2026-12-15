@@ -44,7 +44,7 @@ pub async fn submit_feedback(String, String, @protocol.FeedbackMetadata) -> @pro
 
 pub fn subscriptions(State, String?, String?, @cmd.Emit[Msg]) -> @sub.Sub
 
-pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool) -> (State, @cmd.Cmd, String?)
+pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool, client_id? : String) -> (State, @cmd.Cmd, String?)
 
 // Errors
 
@@ -288,6 +288,7 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
+  ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)
   Delete(String)
@@ -300,7 +301,7 @@ pub(all) enum Msg {
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
   SubmitAttachments(@interop.ConversationIdentity, @composer.Draft, Array[@protocol.AttachmentSource])
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool)
+  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, @cloud_client.Failure)
   Created(Int32, Int32, String)
@@ -402,6 +403,8 @@ pub(all) enum SessionEdit {
 #derive(Eq)
 pub enum SessionListStatus {
   Idle
+  Refreshing
+  ForegroundRefreshing
   Retrying
   Failed
 }
@@ -410,6 +413,7 @@ pub enum SessionListStatus {
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
   client_tools : Bool
+  client_id : String?
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
@@ -419,6 +423,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  list_listed_at_ms : Double?
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]

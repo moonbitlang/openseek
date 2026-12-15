@@ -59,11 +59,11 @@ fn NativeWorkspacesInput::snapshot(
   let projects : Array[NativeWorkspaceProject] = []
   for project in self.projects {
     let limit = limits.get(project.id).unwrap_or(@project.PreviewLimit)
-    let cutoff = @project.preview_cutoff(limit, project.conversations)
+    let visible = @project.preview_visibility(limit, project.conversations)
     let chats : Array[NativeWorkspaceChat] = []
     let mut more = false
     for i, row in project.conversations {
-      if i < cutoff || @project.stays_visible(row) {
+      if visible(i) {
         chats.push({
           session: row.id.conversation,
           title: row.label,
@@ -95,36 +95,6 @@ fn NativeWorkspacesInput::snapshot(
 }
 
 ///|
-extern "js" fn native_workspaces_listen(
-  perform : (String, String, String, String, String) -> Bool,
-  refresh : (String, (Bool) -> Unit) -> Unit,
-  cancel_refresh : () -> Unit,
-) -> () -> Unit =
-  #|(perform, refresh, cancelRefresh) => {
-  #|  let pending;
-  #|  function projectAction(action, id, session = "") {
-  #|    return typeof id?.account === "string" && typeof id.channel === "string" &&
-  #|      typeof id.root === "string" && perform(action, id.account, id.channel, id.root, session);
-  #|  }
-  #|  window.consoleWorkspacesV1 = {
-  #|    newConversation: id => projectAction("newConversation", id),
-  #|    openConversation: (id, session) => typeof session === "string" && projectAction("openConversation", id, session),
-  #|    showMore: id => projectAction("showMore", id),
-  #|    refreshDevices(account) {
-  #|      if (typeof account !== "string") return Promise.resolve(false);
-  #|      if (pending) return pending.account === account ? pending.promise : Promise.resolve(false);
-  #|      let resolve;
-  #|      const promise = new Promise(done => { resolve = done; });
-  #|      pending = {account, promise};
-  #|      refresh(account, result => { pending = undefined; resolve(result); });
-  #|      return promise;
-  #|    },
-  #|  };
-  #|  window.addEventListener("pagehide", cancelRefresh);
-  #|  return () => { window.removeEventListener("pagehide", cancelRefresh); delete window.consoleWorkspacesV1; };
-  #|}
-
-///|
 priv suberror NativeWorkspacesBinding {
   NativeWorkspacesBinding(NativeWorkspacesInput)
 }
@@ -134,7 +104,7 @@ fn native_workspaces_subscription(
   model : Model,
   overview : Array[@project.Input],
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash(
     "native-workspaces",
@@ -148,14 +118,7 @@ fn native_workspaces_subscription(
         let state = current.snapshot(limits)
         if last != Some((current.account_epoch, state)) {
           last = Some((current.account_epoch, state))
-          if @mobile_shell.owns(Workspaces) {
-            @mobile_shell.state(
-              Workspaces,
-              state.encode(V2(scope=current.account_epoch.to_string())),
-            )
-          } else {
-            publish(state.encode(V1).stringify())
-          }
+          publish(state.encode(scope=current.account_epoch.to_string()))
         }
       }
       // Wait for the actual roster request even if its reply contains identical devices.
@@ -167,13 +130,11 @@ fn native_workspaces_subscription(
         }
       }
       fn perform(
-        action : String,
-        account : String,
-        channel : String,
-        root : String,
-        session : String,
+        target : @mobile_shell.WorkspaceProjectId,
+        action : @mobile_shell.ProjectAction,
         done : (@mobile_shell.Outcome) -> Unit,
       ) -> Bool {
+        let { account, channel, root, } = target
         guard current.account == Some(account) &&
           current.projects
           .iter()
@@ -204,12 +165,13 @@ fn native_workspaces_subscription(
                     is Some(live) else {
                     return false
                   }
-                  if action == "newConversation" {
-                    live.can_start
-                  } else {
-                    live.conversations.any(row => {
-                      row.id.conversation == session && row.openable
-                    })
+                  match action {
+                    NewConversation => live.can_start
+                    OpenConversation(session~) =>
+                      live.conversations.any(row => {
+                        row.id.conversation == session && row.openable
+                      })
+                    ShowMore => false
                   }
                 },
                 msg,
@@ -219,110 +181,82 @@ fn native_workspaces_subscription(
           }),
         }
         match action {
-          "newConversation" if project.can_start =>
+          NewConversation => {
+            guard project.can_start else { return false }
             scheduler.add(dispatcher.project_new(project.id))
-          "openConversation" => {
+          }
+          OpenConversation(session~) => {
+            let visible = @project.preview_visibility(
+              limit,
+              project.conversations,
+            )
             for i, row in project.conversations {
-              if row.id.conversation == session &&
-                row.openable &&
-                (i < limit || @project.stays_visible(row)) {
+              if row.id.conversation == session && row.openable && visible(i) {
                 scheduler.add(dispatcher.conversation_open(row.id))
                 return true
               }
             }
             return false
           }
-          "showMore" => {
+          ShowMore => {
             let next = @project.next_preview_limit(limit, project.conversations)
-            guard next > limit &&
-              project.conversations[limit:]
-              .iter()
-              .any(row => !@project.stays_visible(row)) else {
-              return false
-            }
+            guard next > limit else { return false }
             limits[project.id] = next
             present()
             done(Completed)
           }
-          _ => return false
         }
         true
       }
-      fn refresh(account : String, resolve : (Bool) -> Unit) -> Unit {
-        guard current.account == Some(account) &&
-          !current.busy &&
-          pending is None else {
-          return resolve(false)
+      let close = @mobile_shell.workspaces.bind((cmd, done) => {
+        guard cmd.scope == current.account_epoch.to_string() else {
+          return false
         }
-        let generation = if current.loading {
-          current.generation
-        } else {
-          current.generation + 1
-        }
-        pending = Some((generation, resolve))
-        if !current.loading {
-          let epoch = current.account_epoch
-          scheduler.add(
-            emit(
-              MobileAction(
-                model => {
-                  @mobile_shell.allows(Workspaces) &&
-                  model.console.auth is AuthSignedIn(..) &&
-                  model.account_epoch == epoch &&
-                  model.account is Some(owner) &&
-                  owner.user.user_id == account &&
-                  !model.console.busy
-                },
-                Console(RefreshClicked),
-                result => if !(result is Completed) { finish(false) },
-              ),
-            ),
-          )
-        }
-      }
-      let close = if @mobile_shell.owns(Workspaces) {
-        @mobile_shell.bind(Workspaces, (cmd, done) => {
-          guard cmd.data
-            is { "account": String(account), "scope": String(scope), .. } &&
-            scope == current.account_epoch.to_string() &&
-            current.account == Some(account) else {
-            return false
-          }
-          if cmd.action == "refreshDevices" {
-            guard !current.busy && !current.loading && pending is None else {
+        match cmd.action {
+          Project(target, action) => perform(target, action, done)
+          RefreshDevices(account~) => {
+            guard current.account == Some(account) &&
+              !current.busy &&
+              !current.loading &&
+              pending is None else {
               return false
             }
-            refresh(account, ok => {
-              done(if ok { Completed } else { Failed("refreshDevices") })
-            })
+            pending = Some(
+              (
+                current.generation + 1,
+                ok => {
+                  done(if ok { Completed } else { Failed("refreshDevices") })
+                },
+              ),
+            )
+            let epoch = current.account_epoch
+            scheduler.add(
+              emit(
+                MobileAction(
+                  model => {
+                    @mobile_shell.allows(Workspaces) &&
+                    model.console.auth is AuthSignedIn(..) &&
+                    model.account_epoch == epoch &&
+                    model.account is Some(owner) &&
+                    owner.user.user_id == account &&
+                    !model.console.busy
+                  },
+                  Console(RefreshClicked),
+                  result => if !(result is Completed) { finish(false) },
+                ),
+              ),
+            )
             true
-          } else if cmd.data
-            is { "channel": String(channel), "root": String(root), .. } {
-            let session = match cmd.data {
-              { "session": String(id), .. } => id
-              _ => ""
-            }
-            perform(cmd.action, account, channel, root, session, done)
-          } else {
-            false
           }
-        })
-      } else {
-        native_workspaces_listen(
-          (a, owner, channel, root, id) => {
-            perform(a, owner, channel, root, id, _ => ())
-          },
-          refresh,
-          () => finish(false),
-        )
-      }
+        }
+      })
       present()
       Some({
         unload: _ => {
           current = { ..current, account: None, }
           finish(false)
           close()
-          publish("null")
+          publish(Json::null())
         },
         update_tagger: payload => {
           guard payload is NativeWorkspacesBinding(next) && next != current else {

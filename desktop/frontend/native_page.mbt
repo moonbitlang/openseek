@@ -60,14 +60,14 @@ priv enum PaintedPage {
 
 ///|
 priv struct NativePageLifecycle {
-  publish : (String) -> Unit
+  publish : (Json) -> Unit
   mut rendered : (NativePageSnapshot, PaintedPage)?
   mut sent : NativePageSnapshot?
   mut painted : PaintedPage
 }
 
 ///|
-fn NativePageLifecycle::new(publish : (String) -> Unit) -> Self {
+fn NativePageLifecycle::new(publish : (Json) -> Unit) -> Self {
   { publish, rendered: None, sent: None, painted: NoChat, }
 }
 
@@ -86,7 +86,7 @@ fn NativePageLifecycle::report(
   let send = () => {
     if self.sent != Some(next) {
       self.sent = Some(next)
-      (self.publish)(ToJson::to_json(next).stringify())
+      (self.publish)(ToJson::to_json(next))
     }
   }
   if state is (Loading(..) | Crashed) {
@@ -119,8 +119,8 @@ fn NativePageLifecycle::present(
   page : ConsolePage,
   chat_visible~ : Bool,
   editor~ : Bool,
-) -> (Bool, String?) {
-  guard !@crash_page.is_showing() else { return (false, None) }
+) -> String? {
+  guard !@crash_page.is_showing() else { return None }
   let inline = page is Loading && chat_visible && self.painted is Chat(..)
   let chat = chat_visible && (inline || page is (Chat | ChatError))
   let (state, layout) = match page {
@@ -140,5 +140,5 @@ fn NativePageLifecycle::present(
     Chat => (Chat, None)
   }
   self.report(state, if chat { Chat(editor~) } else { NoChat })
-  (chat, layout)
+  layout
 }

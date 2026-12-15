@@ -159,10 +159,10 @@ pub struct Client {
 /// `No`; pass `High` or `Max` to enable DeepSeek V4 thinking mode explicitly.
 ///
 /// Transient failures — transport errors, HTTP 429, and 5xx — are retried up
-/// to `retry_attempts` total tries with exponential backoff starting at
-/// `retry_backoff_ms` (doubling per retry, capped at 60s). Client errors
-/// other than 429 never retry, and a streaming call never retries once the
-/// stream has produced any event — text, tool-call, or usage alike.
+/// to `retry_attempts` total tries (default 8) with exponential backoff starting
+/// at `retry_backoff_ms` (doubling per retry, capped at 60s). Client errors
+/// other than 429 never retry. After the first stream event, retries require
+/// an `on_retry` callback (see `StreamHandler`).
 ///
 /// `idle_timeout_ms` bounds how long a streaming request may sit with no
 /// progress: it caps both the wait for response headers and the wait between
@@ -170,7 +170,7 @@ pub struct Client {
 /// which TCP alone will not surface for a long time) trips it, and the stall is
 /// converted to the same retryable class as a mid-stream drop — so a stall
 /// before any event is retried on a fresh connection, while one after output
-/// bails to a clean failure rather than duplicating a half-consumed completion.
+/// follows the handler's retry policy.
 /// The bound is measured per read — the header line, then each SSE event line —
 /// so it resets on every event, not on every byte: a stream that keeps
 /// delivering events never trips it. (The clock therefore covers one whole line;
@@ -185,7 +185,7 @@ pub fn Client::Client(
   api_url? : String,
   thinking~ : @deepseek.ThinkingMode = No,
   reasoning_effort? : String,
-  retry_attempts~ : Int32 = 5,
+  retry_attempts~ : Int32 = 8,
   retry_backoff_ms~ : Int32 = 500,
   idle_timeout_ms~ : Int32 = 120_000,
   telemetry_headers~ : Map[@http.CaseInsensitiveString, String] = Map([]),
@@ -236,8 +236,9 @@ pub fn Client::context_window(self : Client) -> Int32 {
 /// By default a failure after the first SSE event is final: the completion is
 /// already running and billed, and replaying it could duplicate content or
 /// regenerate a tool call. Supplying `on_retry` says the consumer can discard
-/// every fragment it received from a failed attempt, which lets a socket
-/// error, EOF before `[DONE]`, or idle timeout reopen the same request.
+/// every fragment it received from a failed attempt. This allows retries for
+/// socket errors, EOF before `[DONE]`, idle timeouts and inference resource
+/// exhaustion.
 /// Malformed SSE and errors raised by the delta callbacks stay final either
 /// way.
 ///
@@ -272,6 +273,56 @@ fn retryable_status(code : Int32) -> Bool {
 }
 
 ///|
+/// The provider reported why generation ended before completion.
+priv suberror ChatFinishError {
+  LengthLimit
+  ContentFiltered
+  InsufficientSystemResource
+  GenerationAborted
+}
+
+///|
+fn ChatFinishError::retryable(self : ChatFinishError) -> Bool {
+  match self {
+    InsufficientSystemResource => true
+    LengthLimit | ContentFiltered | GenerationAborted => false
+  }
+}
+
+///|
+impl Show for ChatFinishError with fn output(self, logger) {
+  let (reason, detail) = match self {
+    LengthLimit => ("length", "reached the context or output token limit")
+    ContentFiltered => ("content_filter", "filtered the output")
+    InsufficientSystemResource =>
+      ("insufficient_system_resource", "ran out of inference resources")
+    GenerationAborted => ("aborted", "interrupted generation")
+  }
+  logger.write_string("The provider \{detail} (finish_reason=\{reason})")
+}
+
+///|
+fn @deepseek.ChatResponse::check_finish_error(
+  self : Self,
+) -> Unit raise ChatFinishError {
+  if self.finish_reason is Some(reason) {
+    check_finish_reason(reason)
+  }
+}
+
+///|
+/// SSE can report a failure before a complete ChatResponse exists.
+fn check_finish_reason(reason : String) -> Unit raise ChatFinishError {
+  match reason {
+    "length" => raise LengthLimit
+    "content_filter" => raise ContentFiltered
+    "insufficient_system_resource" => raise InsufficientSystemResource
+    "aborted" => raise GenerationAborted
+    _ => ()
+  }
+}
+
+///|
 /// Internal chat failure variants tracked across retries. Retryability of
 /// `HttpStatusError` is decided in `with_retries` via `retryable_status`.
 priv suberror RetryableApiError {
@@ -282,19 +333,19 @@ priv suberror RetryableApiError {
 }
 
 ///|
-/// Failures where the connection died mid-stream. These are the only errors an
-/// opted-in stream handler may retry after output has started; malformed SSE
-/// and delta-callback errors are plain `Failure` values and stay final.
+/// Interruptions that a stream handler can recover from by discarding the
+/// failed attempt's output. Malformed SSE and callback errors stay final.
 fn is_stream_interruption(error : Error) -> Bool {
-  error is (IdleTimeout(_, _) | StreamEnded | StreamTransport(_))
+  match error {
+    IdleTimeout(_, _) | StreamEnded | StreamTransport(_) => true
+    ChatFinishError::_ as finish => finish.retryable()
+    _ => false
+  }
 }
 
 ///|
-/// Ceiling on a single backoff sleep. The doubling sequence from
-/// `retry_backoff_ms` stops growing here — but this bounds each sleep, not
-/// their sum, which stays a geometric series: raising `retry_attempts` buys
-/// tries at superlinear wall-clock cost (from 500ms, 5 tries sleep 7.5s and
-/// 10 sleep 183.5s).
+/// With 8 attempts, the default waits of 0.5s, 1s, 2s, 4s, 8s, 16s and 32s
+/// total 63.5s. Longer retry schedules cap each delay at one minute.
 let max_backoff_ms : Int32 = 60_000
 
 ///|
@@ -323,7 +374,7 @@ async fn[T] Client::with_retries(
   let mut attempts = 0
   @async.retry(
     ExponentialDelay(
-      initial=self.retry_backoff_ms,
+      initial=self.retry_backoff_ms.min(max_backoff_ms),
       factor=2.0,
       maximum=max_backoff_ms,
     ),
@@ -335,6 +386,7 @@ async fn[T] Client::with_retries(
           HttpStatusError(code, _) => !retryable_status(code)
           @openai_oauth.OAuthError(_) => true
           @openai_oauth.OAuthTransientError(_) => false
+          ChatFinishError::_ as finish => !finish.retryable()
           Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
@@ -362,14 +414,17 @@ async fn[T] Client::with_retries(
 }
 
 ///|
-/// Sends typed chat messages to DeepSeek and decodes the response.
+/// Sends typed chat messages to the configured provider and decodes the response.
 ///
-/// Pass `tools` to enable native DeepSeek function tool calls. Pass
+/// Pass `tools` to enable native function tool calls. Pass
 /// `response_format=JsonObject` only when the assistant content itself should
 /// be constrained to a JSON object. Pass `stream=StreamHandler(...)` to send
 /// the request in SSE streaming mode while still receiving the accumulated
 /// response as the return value. `max_tokens` optionally caps generated tokens
 /// for auxiliary requests; omitted requests retain the provider default.
+/// In Chat Completions, `insufficient_system_resource` uses the existing
+/// retry budget and stream replay policy. Length limits, content filters
+/// and aborts are final.
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
@@ -514,9 +569,11 @@ async fn Client::chat_attempt(
   let json = @json.parse(text) catch {
     error => fail("DeepSeek response is not JSON: \{error}; body: \{text}")
   }
-  @json.from_json(json) catch {
+  let response : @deepseek.ChatResponse = @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
   }
+  response.check_finish_error()
+  response
 }
 
 ///|

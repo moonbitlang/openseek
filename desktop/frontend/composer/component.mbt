@@ -497,6 +497,7 @@ fn Model::with_entry(self : Model, entry : Entry) -> Model {
 
 ///|
 priv enum Msg {
+  NativeAction((Draft) -> Action)
   NativeControl(Identity, goal~ : Bool, Msg)
   ActionPressed(Identity, ActionIntent)
   PredictionAccepted
@@ -848,6 +849,7 @@ fn Model::update(
     )
   }
   match msg {
+    NativeAction(action) => (self, action_emit(action(entry.draft)))
     NativeControl(owner, goal~, event) => {
       // Navigation and switching to a goal can retire a queued native event.
       guard owner == entry.identity() && goal == (input.goal.draft is Some(_)) else {
@@ -1121,6 +1123,8 @@ fn Model::update(
         @cmd.none,
       )
     }
+    TextChanged(_) | HistoryMoved(_) | CompletionAccept | CompletionPick(_) if input.presentation.disabled =>
+      (self, @cmd.none)
     TextChanged(value) => {
       let (next, command) = entry.edited(input, value, action_emit)
       let next = if entry.feedback is Some(Submitted(_) | Failed(_, held=None)) {

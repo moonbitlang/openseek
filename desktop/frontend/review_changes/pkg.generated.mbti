@@ -11,7 +11,11 @@ import {
 }
 
 // Values
+pub fn changes_label(@i18n.Locale, Array[@mention_context.ReviewChanges]) -> String
+
 pub fn dismiss_subscription(String, level? : @dismiss.Level, @cmd.Emit[Bool]) -> @sub.Sub
+
+pub fn excerpt_label(@i18n.Locale, @mention_context.ChangeExcerpt) -> String
 
 pub fn focus_trigger(String) -> @cmd.Cmd
 

@@ -257,6 +257,18 @@ fn update_cloud_composer_action(
         model,
       )
     }
+    @composer.GoalEditStarted(identity~) | @composer.GoalCleared(identity~) => {
+      if model.cloud.conversations.get(identity.owner.session())
+        is Some(conversation) &&
+        model.cloud_composer_starting(identity.owner, conversation) {
+        return (@cmd.none, model)
+      }
+      update_cloud(
+        dispatch,
+        @cloud.ControlAction(identity.owner, action),
+        model,
+      )
+    }
     @composer.StopRequested(identity~)
     | @composer.ApprovalAnswered(identity~, ..)
     | @composer.FollowupSubmitted(identity~, ..)
@@ -264,9 +276,7 @@ fn update_cloud_composer_action(
     | @composer.QueuedInputSteerRequested(identity~, ..)
     | @composer.QueuedInputDeleteRequested(identity~, ..)
     | @composer.SlashCommand(identity~, ..)
-    | @composer.GoalEditStarted(identity~)
     | @composer.GoalCancelled(identity~)
-    | @composer.GoalCleared(identity~)
     | @composer.GoalSubmitted(identity~, ..) =>
       update_cloud(
         dispatch,
@@ -467,8 +477,10 @@ fn update_host_composer_action(
         )
       }
     }
-    @composer.ApprovalAnswered(allow~, ..) if is_active => {
-      guard conv.pending_approval is Some(pending) && !pending.answered else {
+    @composer.ApprovalAnswered(id~, allow~, ..) if is_active => {
+      guard conv.pending_approval is Some(pending) &&
+        pending.id == id &&
+        !pending.answered else {
         return (@cmd.none, model)
       }
       (
@@ -787,18 +799,12 @@ fn update_host_composer_action(
     }
     @composer.GoalCancelled(..) =>
       apply_engine_action(dispatch, model, conv, @engine_session.CloseGoal)
+    @composer.GoalEditStarted(..) | @composer.GoalCleared(..) if conv.is_archived_read_only() ||
+      conv.composer_disabled() => (@cmd.none, model)
     @composer.GoalEditStarted(..) =>
-      if conv.is_archived_read_only() {
-        (@cmd.none, model)
-      } else {
-        apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
-      }
+      apply_engine_action(dispatch, model, conv, @engine_session.EditGoal)
     @composer.GoalCleared(..) =>
-      if conv.is_archived_read_only() {
-        (@cmd.none, model)
-      } else {
-        apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
-      }
+      apply_engine_action(dispatch, model, conv, @engine_session.ClearGoal)
     @composer.GoalSubmitted(draft~, prompt_present~, ..) => {
       if conv.is_archived_read_only() || model.scheduled_session_read_only(conv) {
         return (@cmd.none, model)

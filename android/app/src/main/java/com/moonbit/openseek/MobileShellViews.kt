@@ -3,8 +3,6 @@ package com.moonbit.openseek
 import org.json.JSONObject
 
 internal data class MobileAccount(val id: String, val scope: String) {
-    fun commandData() = JSONObject().put("account", id).put("scope", scope)
-
     companion object {
         fun decode(data: JSONObject?, idKey: String = "id"): MobileAccount? = runCatching {
             val obj = requireNotNull(data)
@@ -32,8 +30,7 @@ internal object MobileShellViews {
         val actions = obj.objects("actions") { CatalogTool(it.id(), it.text("title"), true) }
         require(actions.distinctBy { it.id }.size == actions.size)
         ConsoleCatalog(
-            chats = emptyList(), tools = actions, remote = emptyRemote,
-            canCreate = actions.any { it.id == "newCloud" }, canImport = actions.any { it.id == "importCloud" },
+            tools = actions, remote = emptyRemote,
             canRetry = actions.any { it.id == "retry" }, inWorkspace = false, notice = obj.nullableText("notice").orEmpty(),
             account = identity.text("login"), avatar = identity.nullableText("avatar"), owner = requireNotNull(MobileAccount.decode(obj, "account")),
         )

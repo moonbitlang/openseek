@@ -18,6 +18,9 @@ fn path_row_id(index : Int32) -> String {
 /// Focus the path after rendering it. Opening the editor selects the whole
 /// value; resuming after a browse leaves the caret at the end.
 fn focus_path_after_render(select_all : Bool) -> @cmd.Cmd {
+  if @mobile_shell.owns(ProjectPicker) {
+    return @cmd.none
+  }
   @cmd.custom_cmd(_ => focus_path_input(select_all), kind=@cmd.after_render)
 }
 
@@ -45,6 +48,9 @@ pub fn view(
   picker : State?,
   location? : @html.Html,
 ) -> @html.Html {
+  if @mobile_shell.owns(ProjectPicker) {
+    return @html.nothing
+  }
   @rui.dialog(
     id="project-picker-dialog",
     class="dialog-size-medium dialog-scroll-layout",
@@ -102,10 +108,7 @@ fn picker_contents(
   if visible_entries.is_empty() && picker.new_folder is None {
     rows.push(empty_view(locale~, picker, filter_active))
   }
-  let can_create = !picker.loading &&
-    picker.location is Some(Directory(_)) &&
-    picker.new_folder is None &&
-    picker.path_draft is None
+  let can_create = picker.can_choose_folder()
   let folder_count = visible_entries.length()
   let folder_count_label = if filter_active {
     if folder_count == 1 {
@@ -319,17 +322,26 @@ fn empty_view(
   picker : State,
   filter_active : Bool,
 ) -> @html.Html {
-  let (title, detail) = if picker.loading {
+  let (title, detail) = picker.empty_message(locale, filter_active)
+  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
+    @html.div(class="picker-empty-title", title),
+    @html.div(class="picker-empty-detail", detail),
+  ])
+}
+
+///|
+fn State::empty_message(
+  picker : State,
+  locale : @i18n.Locale,
+  filter_active : Bool,
+) -> (String, String) {
+  if picker.loading {
     (ui(locale, LoadingFolders), ui(locale, OnlyAMoment))
   } else if filter_active {
     (ui(locale, NoMatchingFolders), ui(locale, TryAnotherPath))
   } else {
     (ui(locale, NoFolders), ui(locale, CreateOrAdd))
   }
-  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
-    @html.div(class="picker-empty-title", title),
-    @html.div(class="picker-empty-detail", detail),
-  ])
 }
 
 ///|
@@ -338,10 +350,7 @@ fn picker_footer(
   emit : @cmd.Emit[Msg],
   picker : State,
 ) -> @html.Html {
-  let can_confirm = !picker.loading &&
-    picker.location is Some(Directory(_)) &&
-    picker.new_folder is None &&
-    picker.path_draft is None
+  let can_confirm = picker.can_choose_folder()
   @rui.dialog_footer(class="picker-footer", [
     current_location(locale~, picker),
     @html.div(class="picker-actions", [
@@ -409,9 +418,7 @@ fn picker_breadcrumbs(
     )
     return @html.div(class="picker-crumbs", crumbs)
   }
-  let segments : Array[String] = [
-    for part in path.split("/") if !part.is_empty() => part.to_owned()
-  ]
+  let segments = path_segments(path)
   crumbs.push(
     @html.button(
       class=if segments.is_empty() {
@@ -439,17 +446,8 @@ fn picker_breadcrumbs(
       "/",
     ),
   )
-  let mut prefix = ""
-  for index, segment in segments {
-    // A trailing slash is equivalent on POSIX and is required by the host's
-    // reversible Windows drive-root protocol spelling.
-    prefix = if index == 0 && segment.has_suffix(":") {
-      "/" + segment + "/"
-    } else if prefix.has_suffix("/") {
-      prefix + segment
-    } else {
-      prefix + "/" + segment
-    }
+  for index, pair in segments {
+    let (segment, prefix) = pair
     crumbs.push(
       @html.span(
         class="picker-crumb-sep",
@@ -488,4 +486,26 @@ fn picker_breadcrumbs(
     )
   }
   @html.div(class="picker-crumbs", crumbs)
+}
+
+///|
+fn path_segments(path : String) -> Array[(String, String)] {
+  let mut prefix = ""
+  let segments = []
+  for part in path.split("/") {
+    if part.is_empty() {
+      continue
+    }
+    let segment = part.to_owned()
+    // The host spells a Windows drive root with a trailing slash.
+    prefix = if prefix.is_empty() && segment.has_suffix(":") {
+      "/" + segment + "/"
+    } else if prefix.has_suffix("/") {
+      prefix + segment
+    } else {
+      prefix + "/" + segment
+    }
+    segments.push((segment, prefix))
+  }
+  segments
 }

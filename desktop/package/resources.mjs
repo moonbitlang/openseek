@@ -4,6 +4,14 @@ import { join } from "node:path";
 
 export const ShareHashFile = ".hash";
 
+export async function stageWebAssetTree(source, destination, profile) {
+  // Both Desktop and Browser stage these trees before any release compression.
+  await cp(source, destination, {
+    recursive: true,
+    filter: path => profile !== "release" || !path.endsWith(".map"),
+  });
+}
+
 const ExpectedBuiltinSkills = {
   "moonbitlang-typst": {
     module: "moonbitlang/typst",

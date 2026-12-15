@@ -2,19 +2,34 @@
 #derive(Eq, Hash)
 pub(all) enum Domain {
   Page
+  Recovery
   Account
   CloudHistory
   Sidebar
   Workspaces
   Presentation
   Skills
+  SkillsContent
+  Schedules
+  Transfers
+  ApiSetup
+  DeviceDialogs
+  ProjectPicker
   SettingsNavigation
+  SettingsGeneral
+  SettingsData
+  SettingsEngine
+  SettingsAppearance
   SettingsDevices
   SettingsMCP
   ChatHeader
   Transcript
   Appearance
   Composer
+  ComposerControls
+  Questions
+  Notifications
+  ContextMenu
   HostedSurfaces
 }
 
@@ -22,19 +37,34 @@ pub(all) enum Domain {
 fn Domain::name(self : Domain) -> String {
   match self {
     Page => "page"
+    Recovery => "recovery"
     Account => "account"
     CloudHistory => "cloudHistory"
     Sidebar => "sidebar"
     Workspaces => "workspaces"
     Presentation => "presentation"
     Skills => "skills"
+    SkillsContent => "skillsContent"
+    Schedules => "schedules"
+    Transfers => "transfers"
+    ApiSetup => "apiSetup"
+    DeviceDialogs => "deviceDialogs"
+    ProjectPicker => "projectPicker"
     SettingsNavigation => "settingsNavigation"
+    SettingsGeneral => "settingsGeneral"
+    SettingsData => "settingsData"
+    SettingsEngine => "settingsEngine"
+    SettingsAppearance => "settingsAppearance"
     SettingsDevices => "settingsDevices"
     SettingsMCP => "settingsMCP"
     ChatHeader => "chatHeader"
     Transcript => "transcript"
     Appearance => "appearance"
     Composer => "composer"
+    ComposerControls => "composerControls"
+    Questions => "questions"
+    Notifications => "notifications"
+    ContextMenu => "contextMenu"
     HostedSurfaces => "hostedSurfaces"
   }
 }
@@ -42,24 +72,39 @@ fn Domain::name(self : Domain) -> String {
 ///|
 let domains : Array[Domain] = [
   Page,
+  Recovery,
   Account,
   CloudHistory,
   Sidebar,
   Workspaces,
   Presentation,
   Skills,
+  SkillsContent,
+  Schedules,
+  Transfers,
+  ApiSetup,
+  DeviceDialogs,
+  ProjectPicker,
   SettingsNavigation,
+  SettingsGeneral,
+  SettingsData,
+  SettingsEngine,
+  SettingsAppearance,
   SettingsDevices,
   SettingsMCP,
   ChatHeader,
   Transcript,
   Appearance,
   Composer,
+  ComposerControls,
+  Questions,
+  Notifications,
+  ContextMenu,
   HostedSurfaces,
 ]
 
 ///|
-pub struct Command {
+priv struct Command {
   document_id : String
   request_id : String
   domain : Domain
@@ -68,7 +113,7 @@ pub struct Command {
 }
 
 ///|
-pub impl FromJson for Command with fn from_json(value, path) {
+impl FromJson for Command with fn from_json(value, path) {
   guard value
     is {
       "version": version,
@@ -83,7 +128,7 @@ pub impl FromJson for Command with fn from_json(value, path) {
     version == Json::number(2) &&
     !document_id.is_empty() &&
     !request_id.is_empty() &&
-    !action.is_empty() &&
+    !action.is_blank() &&
     domains.iter().find_first(domain => domain.name() == name) is Some(domain) else {
     raise @json.JsonDecodeError((path, "expected a mobile shell v2 command"))
   }

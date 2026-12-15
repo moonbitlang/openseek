@@ -25,7 +25,7 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(dialog(page)).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await page.getByRole('button', { name: 'Provider', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI (ChatGPT)' }).click();
 
   // Start PKCE sign-in, verify cancel resets the pending flow, then test invalid callback recovery.

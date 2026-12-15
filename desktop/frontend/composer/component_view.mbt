@@ -4,7 +4,16 @@ fn Completion::view(
   self : Completion,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  ignore(locale)
+  self
+  .presentation(locale)
+  .render(locale~, index => emit(CompletionPick(index)))
+}
+
+///|
+fn Completion::presentation(
+  self : Completion,
+  locale : @i18n.Locale,
+) -> CompletionView {
   let hint = match self.kind {
     SlashCommands(_) => ui(locale, CommandsLabel)
     SkillMentions => ui(locale, SkillsLabel)
@@ -27,7 +36,7 @@ fn Completion::view(
     } else {
       ui(locale, NoSymbols)
     },
-  }.render(locale~, index => emit(CompletionPick(index)))
+  }
 }
 
 ///|
@@ -119,6 +128,7 @@ fn GoalInput::view(
   self : GoalInput,
   identity : Identity,
   action_emit : @cmd.Emit[Action],
+  disabled~ : Bool = false,
 ) -> @html.Html? {
   ignore(locale)
   if self.draft is Some(_) {
@@ -143,7 +153,52 @@ fn GoalInput::view(
       ]),
     )
   }
-  let (row_class, text, title, editable) = if self.pending is Some(pending) {
+  guard self.summary(locale) is Some((row_class, text, title, editable)) else {
+    return None
+  }
+  let edit : Array[@html.Html] = if editable {
+    [
+      @html.button(
+        class="composer-goal-action",
+        type_="button",
+        title=ui(locale, EditGoal),
+        disabled~,
+        on_click=action_emit(GoalEditStarted(identity~)),
+        ui(locale, EditLabel),
+      ),
+    ]
+  } else {
+    []
+  }
+  Some(
+    @html.div(
+      class=row_class,
+      [
+        @html.span(
+          class="composer-notice-icon",
+          @icons.icon(@icons.icon_target),
+        ),
+        @html.span(class="composer-preview-text ellipsis-label", title~, text),
+        ..edit,
+        @html.button(
+          class="composer-goal-action",
+          type_="button",
+          title=ui(locale, ClearGoal),
+          disabled~,
+          on_click=action_emit(GoalCleared(identity~)),
+          @icons.icon(@icons.icon_close),
+        ),
+      ],
+    ),
+  )
+}
+
+///|
+fn GoalInput::summary(
+  self : GoalInput,
+  locale : @i18n.Locale,
+) -> (String, String, String, Bool)? {
+  let row = if self.pending is Some(pending) {
     match pending {
       GoalSetting(text) =>
         (
@@ -181,39 +236,22 @@ fn GoalInput::view(
       )
     }
   }
-  let edit : Array[@html.Html] = if editable {
-    [
-      @html.button(
-        class="composer-goal-action",
-        type_="button",
-        title=ui(locale, EditGoal),
-        on_click=action_emit(GoalEditStarted(identity~)),
-        ui(locale, EditLabel),
-      ),
-    ]
-  } else {
-    []
+  Some(row)
+}
+
+///|
+fn FeedbackStatus::presentation(
+  self : FeedbackStatus,
+  locale : @i18n.Locale,
+) -> (String?, String?) {
+  match self {
+    Sending(_, command) => (Some(ui(locale, SubmittingFeedback)), Some(command))
+    Submitted(_) => (Some(ui(locale, FeedbackSubmittedLabel)), None)
+    Failed(SignInRequired, held~) =>
+      (Some(ui(locale, FeedbackNeedsSignIn)), held)
+    Failed(Diagnostic(reason), held~) => (Some(reason), held)
+    RetryReady(command) => (None, Some(command))
   }
-  Some(
-    @html.div(
-      class=row_class,
-      [
-        @html.span(
-          class="composer-notice-icon",
-          @icons.icon(@icons.icon_target),
-        ),
-        @html.span(class="composer-preview-text ellipsis-label", title~, text),
-        ..edit,
-        @html.button(
-          class="composer-goal-action",
-          type_="button",
-          title=ui(locale, ClearGoal),
-          on_click=action_emit(GoalCleared(identity~)),
-          @icons.icon(@icons.icon_close),
-        ),
-      ],
-    ),
-  )
 }
 
 ///|
@@ -240,8 +278,12 @@ fn Entry::view(
   input : Input,
   native~ : Bool = false,
 ) -> @html.Html {
+  if native && @mobile_shell.owns(ComposerControls) {
+    return @html.nothing
+  }
   let editor = self.editor_controls(locale, input)
-  let completion = self.visible_completion(editor.goal_mode)
+  let locked = editor.disabled
+  let completion = self.visible_completion(editor.goal_mode, disabled=locked)
   // Notices can appear ahead of open disclosures. Key their parent panels as
   // well as their rows so inserting a notice preserves native DOM state.
   let context : Map[String, @html.Html] = Map([])
@@ -271,7 +313,8 @@ fn Entry::view(
       context[key] = html
     }
   }
-  if input.goal.view(locale~, self.identity(), action_emit) is Some(row) {
+  if input.goal.view(locale~, self.identity(), action_emit, disabled=locked)
+    is Some(row) {
     context["goal"] = row
   }
   // A permanent slot, so hiding the attachment button does not shift the
@@ -310,15 +353,7 @@ fn Entry::view(
   }
   if self.feedback is Some(status) {
     let content : Array[@html.Html] = []
-    let (label, command) = match status {
-      Sending(_, command) =>
-        (Some(ui(locale, SubmittingFeedback)), Some(command))
-      Submitted(_) => (Some(ui(locale, FeedbackSubmittedLabel)), None)
-      Failed(SignInRequired, held~) =>
-        (Some(ui(locale, FeedbackNeedsSignIn)), held)
-      Failed(Diagnostic(reason), held~) => (Some(reason), held)
-      RetryReady(command) => (None, Some(command))
-    }
+    let (label, command) = status.presentation(locale)
     if label is Some(label) {
       content.push(@html.span(label))
     }
@@ -344,7 +379,7 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            disabled=input.presentation.disabled ||
+            disabled=locked ||
               input.feedback_message({ ..self.draft, task: retry, }) is None,
             on_click=emit(RetryFeedback),
             ui(locale, RetryLabel),
@@ -382,14 +417,11 @@ fn Entry::view(
   }
   let view : View = {
     editor,
+    starting: input.presentation.starting,
     before_inner: context,
     mentions: [
-      ..self.mention_chips(locale~, emit, disabled=input.presentation.disabled),
-      ..self.draft.image_previews(
-        locale~,
-        emit,
-        disabled=input.presentation.disabled,
-      ),
+      ..self.mention_chips(locale~, emit, disabled=locked),
+      ..self.draft.image_previews(locale~, emit, disabled=locked),
     ],
     history: if editor.goal_mode {
       None
@@ -400,12 +432,9 @@ fn Entry::view(
     leading,
     trailing,
     // A command is not a follow-up: it never steers or queues behind the turn.
-    followup_menu: if editor.shell ||
-      input.feedback_message(self.draft) is Some(_) {
-      None
-    } else {
-      self.followup_menu(locale~, input, emit)
-    },
+    followup_menu: self
+    .followup(input, editor)
+    .map(menu => self.followup_menu(locale~, menu, emit)),
     overlay: completion.map(completion => completion.view(locale~, emit)),
   }
   view.render(locale~, native~, emit)
@@ -440,41 +469,61 @@ fn Entry::submission_choice(self : Entry, input : Input) -> FollowupChoice? {
 }
 
 ///|
-fn Entry::followup_menu(
-  locale~ : @i18n.Locale = English,
+fn followup_groups(locale : @i18n.Locale) -> Array[@select.Group] {
+  [
+    {
+      label: ui(locale, ThisMessage),
+      options: [
+        @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
+        @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
+      ],
+    },
+  ]
+}
+
+///|
+fn FollowupChoice::value(self : FollowupChoice) -> String {
+  match self {
+    SteerNow => "steer"
+    QueueNext => "queue"
+  }
+}
+
+///|
+fn Entry::followup(
   self : Entry,
   input : Input,
-  emit : @cmd.Emit[Msg],
-) -> @html.Html? {
-  guard input.goal.draft is None &&
+  editor : EditorControls,
+) -> (FollowupChoice, Bool)? {
+  guard !editor.shell &&
+    input.feedback_message(self.draft) is None &&
+    !editor.goal_mode &&
     input.presentation.primary_action is Running(steer_available~, ..) &&
     self.submission_choice(input) is Some(choice) else {
     return None
   }
-  Some(
-    @select.Control(
-      id="composer-followup-select",
-      groups=[
-        {
-          label: ui(locale, ThisMessage),
-          options: [
-            @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
-            @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
-          ],
-        },
-      ],
-      selected=match choice {
-        SteerNow => "steer"
-        QueueNext => "queue"
-      },
-      disabled=!steer_available || self.image_reads > 0,
-      open=self.followup_menu_open,
-      toggle=emit(FollowupMenuToggled),
-      dismiss=emit(FollowupMenuDismissed),
-      change=emit.map(value => FollowupSelected(value)),
-      title=ui(locale, FollowupHint),
-      aria_label=ui(locale, FollowupAction),
-      presentation=Composer(@icons.icon(@icons.icon_indent), true),
-    ).render(),
-  )
+  Some((choice, steer_available && self.image_reads == 0))
+}
+
+///|
+fn Entry::followup_menu(
+  locale~ : @i18n.Locale,
+  self : Entry,
+  menu : (FollowupChoice, Bool),
+  emit : @cmd.Emit[Msg],
+) -> @html.Html {
+  let (choice, enabled) = menu
+  @select.Control(
+    id="composer-followup-select",
+    groups=followup_groups(locale),
+    selected=choice.value(),
+    disabled=!enabled,
+    open=self.followup_menu_open,
+    toggle=emit(FollowupMenuToggled),
+    dismiss=emit(FollowupMenuDismissed),
+    change=emit.map(value => FollowupSelected(value)),
+    title=ui(locale, FollowupHint),
+    aria_label=ui(locale, FollowupAction),
+    presentation=Composer(@icons.icon(@icons.icon_indent), true),
+  ).render()
 }

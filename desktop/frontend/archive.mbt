@@ -480,13 +480,11 @@ fn DeleteConfirm::message(
 }
 
 ///|
-/// Permanent chat deletion requires a second, explicit click.
-fn delete_modal(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
+fn delete_prompt(
+  locale : @i18n.Locale,
   confirm : DeleteDialogState,
   cloud : @cloud.State,
-) -> @html.Html {
+) -> (String, Bool) {
   let message = match confirm {
     Open(HostDelete(confirm)) | Closed(HostDelete(confirm)) =>
       confirm.message(locale~)
@@ -501,6 +499,18 @@ fn delete_modal(
       cloud.user_id == Some(account) && cloud.can_delete(session)
     Empty => false
   }
+  (message, enabled)
+}
+
+///|
+/// Permanent chat deletion requires a second, explicit click.
+fn delete_modal(
+  locale~ : @i18n.Locale = English,
+  dispatch : @cmd.Emit[Msg],
+  confirm : DeleteDialogState,
+  cloud : @cloud.State,
+) -> @html.Html {
+  let (message, enabled) = delete_prompt(locale, confirm, cloud)
   @rui.dialog(
     id="delete-chat-dialog",
     class="dialog-size-small",

@@ -1295,18 +1295,13 @@ type ComposerActionIdentity = @composer.Identity
 
 ///|
 /// The one custom select menu currently open in the desktop. Explicit
-/// variants keep mutually exclusive menus deterministic across composer,
-/// app-settings, and workspace-settings views.
+/// variants keep mutually exclusive menus deterministic across composer and
+/// project-picker views.
 #derive(Eq)
 priv enum SelectMenu {
   OpenSeekModelMenu
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
-  ApiProviderMenu
-  PromptMenu
-  FontSizeMenu
-  LanguageMenu
-  NotificationCornerMenu
   ProjectMenu(query~ : String)
 }
 
@@ -1562,6 +1557,8 @@ priv struct Model {
   page_hidden : Bool
   // Installed package version supplied by the native host's `app.info` op.
   app_version : String
+  // Stable per-page identifier tying `/mcp` sockets to originating Cloud prompts.
+  cloud_client_id : String
   // From the same op: a development build's console entry URL, the loopback
   // origin the host serves this frontend on for the system browser. None in
   // a release build and in a browser page.
@@ -1687,6 +1684,7 @@ priv struct Model {
   screen : Screen
   settings_open : Bool
   settings_overview : Bool
+  adding_device : Bool
   settings_section : SettingsSection
   archived_chats_query : String
   skills_dialog_open : Bool
@@ -1788,6 +1786,7 @@ priv struct AccountControls {
   login : AccountLogin?
   error : @account_failure.Failure?
   preferences : AccountPreferences
+  background_access : AccountPreferences
   web_push : @web_push.State
 }
 
@@ -1798,6 +1797,7 @@ fn AccountControls::initial() -> AccountControls {
     login: None,
     error: None,
     preferences: AccountPreferences::empty(),
+    background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
   }
 }
@@ -1897,6 +1897,8 @@ priv struct HostSettingsMirror {
   // Why the last `settings.get` failed, shown with a retry until a status
   // lands.
   error : String?
+  // The recovery read after a rejected write must not erase its failure.
+  save_error : String?
 }
 
 ///|
@@ -2007,8 +2009,12 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
-  AccountPreferencesChanged(Bool)
-  AccountPreferencesLoaded(Int32, Result[Bool, @cloud_client.Failure])
+  AccountPreferencesChanged(PrivacySetting, Bool)
+  AccountPreferencesLoaded(
+    PrivacySetting,
+    Int32,
+    Result[Bool, @cloud_client.Failure],
+  )
   // A Cloud skills library read, fenced by the access it was issued with.
   CloudSkillsLoaded(
     @cloud_client.Access,
@@ -2080,9 +2086,9 @@ priv enum Msg {
   ViewportResized(width~ : Int32)
   // The native window gained or lost OS focus. This is deliberately distinct
   // from the selected device channel stored in `Model.focused`.
-  WindowFocusChanged(Bool)
+  WindowFocusChanged(Bool, at_ms~ : Double)
   // The browser document moved between foreground and background visibility.
-  PageVisibilityChanged(hidden~ : Bool)
+  PageVisibilityChanged(hidden~ : Bool, at_ms~ : Double)
   TestApiConnection(String?)
   ApiConnectionProbed(Int32, @protocol.ApiConnectionProbeReply)
   SaveApiKey
@@ -2195,6 +2201,7 @@ priv enum Msg {
   FileShareDialog(@export_dialog.Msg)
   OpenDownloads
   OpenAddDevice
+  CloseAddDevice
   Downloads(@downloads.Msg)
   // A safe external anchor was clicked in the Proton page. The document-level
   // capture listener emits this for both Rabbita transcript links and the
@@ -3023,6 +3030,7 @@ fn initial_model(
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
     app_version: "development",
+    cloud_client_id: page_cloud_client_id,
     console_url: None,
     // Every page is the console. A browser page signs in against the relay
     // and verifies its selected device, if any, before that channel opens;
@@ -3088,6 +3096,7 @@ fn initial_model(
     screen: Chat,
     settings_open: false,
     settings_overview: false,
+    adding_device: false,
     settings_section: General,
     archived_chats_query: "",
     skills_dialog_open: false,
@@ -3482,15 +3491,19 @@ fn Model::with_setup_api_key(self : Model, value : String) -> Model {
 }
 
 ///|
+fn Model::clear_credential_drafts(self : Model) -> Model {
+  { ..self.with_setup_api_key(""), openai_oauth_callback_input: "", }
+}
+
+///|
 /// Drop the focused host's form state before the UI acts on another host
 /// or connection: the staged key and any unsaved prompt text were typed for
 /// the old one, and the setup modal closes with the snapshot it was
 /// rendering. The next authoritative snapshot reopens it if still warranted.
 fn Model::reset_api_setup(self : Model) -> Model {
   {
-    ..self.with_setup_api_key(""),
+    ..self.clear_credential_drafts(),
     api_setup: self.api_setup.close(),
-    openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
   }
@@ -3852,14 +3865,6 @@ fn Model::settle_api_setup(self : Model) -> Model {
   // a flush with nothing applied (a failed save before any snapshot) must
   // not announce them.
   guard self.host_settings_loaded() else { return self }
-  // A menu rendered inside the modal cannot outlive that modal. Preserve a
-  // Settings-page menu when no modal is being retired; both surfaces reuse
-  // the same select component and global menu identity.
-  let select_menu = if self.api_setup.is_open() {
-    None
-  } else {
-    self.select_menu
-  }
   if self.api_ready() {
     // Custom setup spans URL, optional API key, and custom models, so once
     // the modal is open on Custom it stays open until the user explicitly
@@ -3871,12 +3876,12 @@ fn Model::settle_api_setup(self : Model) -> Model {
       !self.cloud_selected() {
       self
     } else {
-      { ..self, api_setup: Armed, select_menu, }
+      { ..self, api_setup: Armed, }
     }
   } else if self.api_setup is Dismissed ||
     self.settings_dialog_open() ||
     self.cloud_selected() {
-    { ..self, api_setup: self.api_setup.close(), select_menu, }
+    { ..self, api_setup: self.api_setup.close(), }
   } else {
     { ..self, api_setup: Open, }
   }

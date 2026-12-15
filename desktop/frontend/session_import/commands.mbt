@@ -83,7 +83,7 @@ fn pick_file(generation : Int32, emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
         }
         @js.Promise::from_async(() => {
           let blob : @dom.Blob = file.cast()
-          let result = if blob.get_size() > 16 * 1024 * 1024 {
+          let result = if blob.get_size() > FileLimit {
             Err(FileTooLarge)
           } else {
             Ok(Some(blob.text())) catch {

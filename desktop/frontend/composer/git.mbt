@@ -232,6 +232,12 @@ fn GitChanges::render(
   } else {
     @html.span(class="composer-git-clean", ui(locale, NoChanges))
   }
+  let note = self.note(locale)
+  GitPopoverRow::{ key: ui(locale, ChangesLabel), value, note, }.render(locale~)
+}
+
+///|
+fn GitChanges::note(self : GitChanges, locale : @i18n.Locale) -> String? {
   let counted = if self.files == 0 {
     None
   } else {
@@ -261,7 +267,7 @@ fn GitChanges::render(
       },
     )
   }
-  GitPopoverRow::{ key: ui(locale, ChangesLabel), value, note, }.render(locale~)
+  note
 }
 
 ///|

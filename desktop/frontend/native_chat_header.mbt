@@ -55,19 +55,6 @@ impl ToJson for ChatHeaderMenu with fn to_json(menu) {
 }
 
 ///|
-extern "js" fn listen_chat_header(
-  perform : (String, String) -> Bool,
-) -> () -> Unit =
-  #|perform => {
-  #|  window.consoleChatHeaderV1 = {perform(token, id) {
-  #|    // Browser-owned dialogs can open before UIKit receives a layout update.
-  #|    if (Array.from(document.getElementsByTagName('dialog')).some(dialog => dialog.open)) return false;
-  #|    return perform(token, id);
-  #|  }};
-  #|  return () => { delete window.consoleChatHeaderV1; };
-  #|}
-
-///|
 priv suberror NativeChatHeaderSub {
   NativeChatHeaderSub(NativeChatHeader)
 }
@@ -76,7 +63,7 @@ priv suberror NativeChatHeaderSub {
 fn NativeChatHeader::subscription(
   self : NativeChatHeader,
   emit : @cmd.Emit[Msg],
-  publish : (String) -> Unit,
+  publish : (Json) -> Unit,
 ) -> @sub.Sub {
   @crash_page.until_crash("native-chat-header", NativeChatHeaderSub(self), (
     payload,
@@ -84,12 +71,12 @@ fn NativeChatHeader::subscription(
   ) => {
     guard payload is NativeChatHeaderSub(initial) else { return None }
     let mut current = initial
-    let mut token = Some(@repo_uuid.mint())
+    let mut token : String? = None
     fn perform(
-      received : String,
-      id : String,
+      control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
+      let { token: received, id, .. } = control
       guard token == Some(received) else { return false }
       for action in current.actions {
         if action.id() == id {
@@ -115,27 +102,22 @@ fn NativeChatHeader::subscription(
     fn send() {
       if token is Some(value) {
         let menu : ChatHeaderMenu = { token: value, header: current, }
-        publish(ToJson::to_json(menu).stringify())
+        publish(ToJson::to_json(menu))
       }
     }
-    let stop = if @mobile_shell.owns(ChatHeader) {
-      @mobile_shell.bind_controls(ChatHeader, perform, on_visibility=visible => {
-        token = if visible { Some(@repo_uuid.mint()) } else { None }
-        if visible {
-          send()
-        } else {
-          publish("null")
-        }
-      })
-    } else {
-      send()
-      listen_chat_header((token, action) => perform(token, action, _ => ()))
-    }
+    let stop = @mobile_shell.chat_header.bind(perform, on_visibility=visible => {
+      token = if visible { Some(@repo_uuid.mint()) } else { None }
+      if visible {
+        send()
+      } else {
+        publish(Json::null())
+      }
+    })
     Some({
       unload: _ => {
         token = None
         stop()
-        publish("null")
+        publish(Json::null())
       },
       update_tagger: payload => {
         if payload is NativeChatHeaderSub(next) && next != current {
