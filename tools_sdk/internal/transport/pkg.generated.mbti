@@ -8,7 +8,7 @@ import {
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
 
-pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json
+pub async fn post(@json.Json, url~ : String, token~ : String, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json
 
 // Errors
 

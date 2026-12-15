@@ -50,9 +50,9 @@ impl FromJson for Handoff with fn from_json(json, path) {
 /// Send one v1 JSON POST to a host endpoint without retrying and return the
 /// parsed JSON response body.
 pub async fn post(
-  url : String,
-  token : String,
   request : Json,
+  url~ : String,
+  token~ : String,
   wait_for_approval~ : Bool = false,
   timeout_ms~ : Int32 = DefaultTimeoutMs,
 ) -> Json {

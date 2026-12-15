@@ -31,7 +31,7 @@ async fn send(request : Request) -> Reply {
     @transport.Handoff::try_from_json(@json.parse(text))
   })
   guard handoff is Some(handoff) else { raise TransportError::NoHost(Mcp) }
-  post(handoff.url, handoff.token, encode(request))
+  post(encode(request), url=handoff.url, token=handoff.token)
 }
 
 ///|
@@ -62,12 +62,12 @@ fn encode(request : Request) -> Json {
 /// MCP calls never wait for approval, so every request has the deadline that
 /// covers the host's 120-second tool deadline.
 async fn post(
-  url : String,
-  token : String,
   request : Json,
+  url~ : String,
+  token~ : String,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
 ) -> Reply {
-  let result = @transport.post(url, token, request, timeout_ms~)
+  let result = @transport.post(request, url~, token~, timeout_ms~)
   @json.from_json(result)
 }
 

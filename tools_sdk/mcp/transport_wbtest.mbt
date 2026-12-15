@@ -98,9 +98,9 @@ async test "HTTP failures are not retried" {
     }
     try
       post(
-        "http://127.0.0.1:\{server.local_addr().port}/call",
-        "test-capability",
         {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="test-capability",
       )
     catch {
       TransportError::HttpStatus(503) => ()
@@ -134,9 +134,9 @@ async test "caller cancellation is not converted to a transport failure" {
       ignore(
         @async.with_timeout(50, () => {
           post(
-            "http://127.0.0.1:\{server.local_addr().port}/call",
-            "test-capability",
             {},
+            url="http://127.0.0.1:\{server.local_addr().port}/call",
+            token="test-capability",
           )
         }),
       )

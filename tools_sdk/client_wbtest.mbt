@@ -93,10 +93,10 @@ async test "HTTP failures are not retried" {
     }
     try
       request(
-        "http://127.0.0.1:\{server.local_addr().port}/call",
-        "test-capability",
         "edit",
         {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="test-capability",
       )
     catch {
       TransportError::HttpStatus(503) => ()
@@ -130,10 +130,10 @@ async test "caller cancellation is not converted to a transport failure" {
       ignore(
         @async.with_timeout(50, () => {
           request(
-            "http://127.0.0.1:\{server.local_addr().port}/call",
-            "test-capability",
             "web_search",
             {},
+            url="http://127.0.0.1:\{server.local_addr().port}/call",
+            token="test-capability",
           )
         }),
       )
@@ -168,10 +168,10 @@ async test "approval calls wait beyond the ordinary client deadline" {
         @async.protect_from_cancel(() => worker.wait() catch { _ => () })
       }
       let result = request(
-        "http://127.0.0.1:\{server.local_addr().port}/call",
-        "token",
         "remove",
         {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="token",
         wait_for_approval=true,
         timeout_ms=1,
       )
