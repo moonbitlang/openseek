@@ -35,15 +35,6 @@ pub(open) trait Transport {
   async fn send(Self, Json) -> Unit
   /// Receive the next whole JSON-RPC message, or `None` once the stream ends.
   async fn recv(Self) -> Json?
-  /// Optional synchronous hook run when the client closes. Defaults to a
-  /// no-op; transports driven by `Client::run` rely on task cancellation to
-  /// unblock `recv`/`send` and do not need to implement this.
-  fn close(Self) -> Unit = _
-}
-
-///|
-impl Transport with fn close(_self) {
-  ()
 }
 
 ///|
@@ -405,7 +396,6 @@ pub fn Client::close(self : Client) -> Unit {
     io.reader.cancel()
     io.writer.cancel()
   }
-  self.transport.close()
   self.outbox.close()
   self.cancellations.clear()
   for _, inbox in self.pending {

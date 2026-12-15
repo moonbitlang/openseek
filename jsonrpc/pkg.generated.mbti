@@ -39,5 +39,4 @@ pub fn PeerRequest::params(Self) -> @json.Json
 pub(open) trait Transport {
   async fn send(Self, @json.Json) -> Unit
   async fn recv(Self) -> @json.Json?
-  fn close(Self) -> Unit = _
 }
