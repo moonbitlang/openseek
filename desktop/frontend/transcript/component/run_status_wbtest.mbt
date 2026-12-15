@@ -35,7 +35,6 @@ test "the heartbeat reports only the detail it actually has" {
     run_status_label(English, { ..full, started_ms: Some(clock_ms), }, clock_ms),
     "Thinking… (12.3k tokens)",
   )
-  assert_eq(run_stage_label(English, Starting), "Starting…")
   assert_eq(
     run_status_label(
       English,

@@ -34,9 +34,7 @@ test "Cloud status covers draft creation, loading, failure and archived read-onl
   let model = integrated_cloud_model()
   let (_, draft) = update(test_dispatch(), CloudAction(@cloud.Create), model)
   assert_true(draft.cloud_display_status() is Some(Ready))
-  assert_true(
-    submit_blank_cloud(draft).cloud_display_status() is Some(Starting),
-  )
+  assert_true(submit_blank_cloud(draft).cloud_display_status() is Some(Running))
   let loading = model.with_status_conversation(conv => {
     ..conv,
     loading: true,
@@ -83,7 +81,7 @@ test "Cloud status reports admission and the existing engine step" {
     ),
     model,
   )
-  assert_true(sending.cloud_display_status() is Some(Starting))
+  assert_true(sending.cloud_display_status() is Some(Running))
   let running = sending.with_status_conversation(conv => {
     ..conv,
     generating: true,
@@ -193,4 +191,107 @@ test "Cloud status uses the authoritative result and clears it for the next task
     })
     is Failed,
   )
+}
+
+///|
+test "Cloud submission renders user prompt immediately across creation, admission, and failure" {
+  let dispatch = test_dispatch()
+  let (_, draft) = update(
+    dispatch,
+    CloudAction(@cloud.Create),
+    integrated_cloud_model(),
+  )
+  let sending = submit_blank_cloud(draft)
+  let draft_id = sending.cloud.creation.unwrap().id
+  let draft_conv = sending.cloud.conversations[draft_id]
+  assert_true(sending.composer_input().detach_pending_submission)
+  assert_true(cloud_transcript_run(draft_conv) is Some({ stage: Working, .. }))
+  let draft_rows = cloud_transcript_rows(Some(draft_conv), English)
+  assert_eq(draft_rows.length(), 1)
+  assert_eq(draft_rows[0].item.text(), Some("First Cloud message"))
+  let request = sending.cloud.creation.unwrap().request
+  let (_, failed) = update(
+    dispatch,
+    CloudAction(@cloud.CreateFailed(3, request, Http(503))),
+    sending,
+  )
+  let failed_conv = failed.cloud.conversations[draft_id]
+  assert_false(failed.composer_input().detach_pending_submission)
+  assert_true(cloud_transcript_run(failed_conv) is None)
+  // Only the failure notice remains once creation fails; the composer keeps the draft.
+  let failed_rows = cloud_transcript_rows(Some(failed_conv), English)
+  assert_false(failed_rows.any(row => row.item.kind is User(..)))
+  let (_, created) = update(
+    dispatch,
+    CloudAction(@cloud.Created(3, request, "new-cloud")),
+    sending,
+  )
+  let created_conv = created.cloud.conversations["new-cloud"]
+  assert_true(created.chat_column() is CloudTranscript(..))
+  assert_true(created.cloud_display_status() is Some(Running))
+  assert_true(created.composer_input().detach_pending_submission)
+  assert_true(
+    cloud_transcript_run(created_conv) is Some({ stage: Working, .. }),
+  )
+  let created_rows = cloud_transcript_rows(Some(created_conv), English)
+  assert_eq(created_rows.length(), 1)
+  assert_eq(created_rows[0].item.text(), Some("First Cloud message"))
+}
+
+///|
+test "Cloud admitted prompt precedes fast task_finished failure" {
+  let dispatch = test_dispatch()
+  let existing = integrated_cloud_model()
+  let (_, sending) = update(
+    dispatch,
+    ComposerAction(
+      @composer.DraftSubmitted(identity=existing.composer_input().identity, draft={
+        task: "Fast failing turn",
+        images: [],
+        mentions: [],
+      }),
+    ),
+    existing,
+  )
+  let req = sending.cloud.conversations["cloud-a"].request
+  let (_, started) = update(
+    dispatch,
+    CloudAction(
+      @cloud.StreamEvent(3, "cloud-a", req, {
+        session_id: "cloud-a",
+        task_id: "task-fast",
+        seq: 1,
+        kind: "task_started",
+        data: {},
+      }),
+    ),
+    sending,
+  )
+  let (_, fast_failed) = update(
+    dispatch,
+    CloudAction(
+      @cloud.StreamEvent(
+        3,
+        "cloud-a",
+        started.cloud.conversations["cloud-a"].request,
+        {
+          session_id: "cloud-a",
+          task_id: "task-fast",
+          seq: 2,
+          kind: "task_finished",
+          data: { "status": "failed", "reason": "Engine crashed" },
+        },
+      ),
+    ),
+    started,
+  )
+  let rows = cloud_transcript_rows(
+    Some(fast_failed.cloud.conversations["cloud-a"]),
+    English,
+  )
+  assert_eq(rows.length(), 3)
+  assert_true(
+    rows[1].item.kind is User(content~) && content.text() == "Fast failing turn",
+  )
+  assert_true(rows[2].item.kind is Failure("Engine crashed"))
 }

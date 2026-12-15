@@ -19,6 +19,7 @@ fn Input::fixture(task : String) -> Input {
     installed_skills: [],
     context_generation: 0,
     submission_sequence: 0,
+    detach_pending_submission: false,
     entry_changes: [],
     prediction_source: None,
     prediction: None,
@@ -1492,4 +1493,126 @@ test "disabled composer ignores typing, history recall, and completion acceptanc
   assert_eq(goal_actions.length(), 1)
   assert_true(goal_actions[0].intent is SetGoal)
   assert_true(goal_actions[0].disabled)
+}
+
+///|
+test "composer detaches in-flight submitted draft preserves duplicate follow-up typing and merges unacknowledged failure" {
+  let source = @protocol.AttachmentBytes(
+    name="report.pdf",
+    data_base64="JVBERg==",
+  )
+  let base = {
+    ..Input::fixture(""),
+    identity: {
+      owner: @interop.Cloud(account="user", session="session"),
+      archive_generation: 0,
+    },
+    staged_attachments: [source],
+    presentation: { ..Input::fixture("").presentation, images_enabled: true, },
+  }
+  let image : Image = { name: "shot.png", url: "data:image/png;base64,YQ==", }
+  let mention : Mention = { ref_: File(path="src/main.mbt"), range: None, }
+  let sent_draft : Draft = {
+    task: "Send me now",
+    images: [image],
+    mentions: [mention],
+  }
+  let model = Model(base).with_entry({ ..Entry(base), draft: sent_draft, })
+  let (submitted, _) = model.update(
+    base,
+    SubmitRequested,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let in_flight = {
+    ..base,
+    detach_pending_submission: true,
+    presentation: {
+      ..base.presentation,
+      primary_action: Send(available=false),
+    },
+  }
+  let active_in_flight = submitted.active(in_flight)
+  assert_true(active_in_flight.draft.is_empty())
+  assert_true(active_in_flight.attachment_requests.is_empty())
+  assert_true(
+    active_in_flight.mention_chips(Msg::test_emit(), disabled=false).is_empty(),
+  )
+  assert_true(
+    active_in_flight.draft
+    .image_previews(Msg::test_emit(), disabled=false)
+    .is_empty(),
+  )
+  let send_buttons = active_in_flight.action_buttons(in_flight)
+  assert_eq(send_buttons.length(), 1)
+  assert_true(send_buttons[0].disabled)
+  let running_in_flight = {
+    ..in_flight,
+    presentation: {
+      ..in_flight.presentation,
+      primary_action: Running(
+        steer_available=false,
+        can_stop=true,
+        submit=Steer,
+        queue_available=false,
+      ),
+    },
+  }
+  let running_buttons = submitted
+    .active(running_in_flight)
+    .action_buttons(running_in_flight)
+  assert_eq(running_buttons.length(), 1)
+  assert_eq(running_buttons[0].dom_id(), "stop")
+
+  // Typing the exact same text while the first submission is in flight must
+  // survive acknowledgement instead of being subtracted as already sent.
+  let (retyped_same, _) = submitted.update(
+    running_in_flight,
+    TextChanged("Send me now"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let acknowledged = {
+    ..running_in_flight,
+    staged_attachments: [],
+    submission_sequence: 1,
+    detach_pending_submission: false,
+  }
+  assert_eq(retyped_same.active(acknowledged).draft.task, "Send me now")
+
+  // If transport fails uncertainly before advancing `submission_sequence`, the
+  // detached submission and its staged attachments merge ahead of newer local
+  // typing while keeping Send unlocked and late server acknowledgement intact.
+  let (typed_followup, _) = submitted.update(
+    running_in_flight,
+    TextChanged("Follow-up thought"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let (after_uncertain_failure, _) = typed_followup.update(
+    base,
+    EntriesChanged,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let restored = after_uncertain_failure.active(base)
+  assert_eq(restored.draft.task, "Send me now\n\nFollow-up thought")
+  assert_eq(restored.draft.mentions, [mention])
+  assert_eq(restored.draft.images, [image])
+  assert_eq(restored.attachment_requests.length(), 1)
+  assert_false(restored.action_buttons(base)[0].disabled)
+  assert_eq(
+    restored.mention_chips(Msg::test_emit(), disabled=false).length(),
+    2,
+  )
+  assert_eq(
+    restored.draft.image_previews(Msg::test_emit(), disabled=false).length(),
+    1,
+  )
+  let late_ack = { ..base, staged_attachments: [], submission_sequence: 1, }
+  let settled_after_late_ack = after_uncertain_failure.active(late_ack)
+  assert_eq(settled_after_late_ack.draft.task, "Follow-up thought")
+  assert_true(settled_after_late_ack.draft.mentions.is_empty())
+  assert_true(settled_after_late_ack.draft.images.is_empty())
+  assert_true(settled_after_late_ack.attachment_requests.is_empty())
 }

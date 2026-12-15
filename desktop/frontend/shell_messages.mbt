@@ -52,7 +52,6 @@ priv enum ShellMessage {
   StatusReady
   StatusSetupRequired
   StatusApiKeyRequired
-  StatusStarting
   StatusRunning
   StatusCancelling
   StatusStep(Int32?)
@@ -405,11 +404,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, StatusApiKeyRequired) => "需要 API 密钥"
     (TraditionalChinese, StatusApiKeyRequired) => "需要 API 金鑰"
     (Japanese, StatusApiKeyRequired) => "API キーが必要です"
-    (English, StatusStarting) => "Starting"
-    (Spanish, StatusStarting) => "Iniciando"
-    (SimplifiedChinese, StatusStarting) => "正在启动"
-    (TraditionalChinese, StatusStarting) => "正在啟動"
-    (Japanese, StatusStarting) => "起動中"
     (English, StatusRunning) => "Running"
     (Spanish, StatusRunning) => "En ejecución"
     (SimplifiedChinese, StatusRunning) => "运行中"

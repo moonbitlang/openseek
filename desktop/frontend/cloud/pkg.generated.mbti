@@ -58,6 +58,14 @@ pub struct AdmittedPrompt {
 }
 
 #derive(Eq)
+pub struct AdmittedSteer {
+  task : String
+  submission_id : String
+  draft : @composer.Draft
+  after_pending_assistants : Int32
+}
+
+#derive(Eq)
 pub struct CachedTranscript {
   window : HistoryWindow
   records : Array[Record]
@@ -185,6 +193,7 @@ pub(all) struct Conversation {
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
+  admitted_steers : Array[AdmittedSteer]
   client_tools_ready : Bool
   outgoing : PendingCommand?
   stream : StreamLease?
@@ -212,12 +221,15 @@ pub fn Conversation::can_load_older_history(Self) -> Bool
 pub fn Conversation::control_context(Self) -> Array[@composer.ContextComponent]
 pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @composer.PrimaryAction
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
+pub fn Conversation::is_sending_prompt(Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
 pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
 pub fn Conversation::prompt_previews(Self) -> Array[(Int32, @composer.Draft)]
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
+pub fn Conversation::should_detach_pending_submission(Self) -> Bool
+pub fn Conversation::visible_items(Self, @i18n.Locale) -> Array[VisibleItem]
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
 pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
 
@@ -475,6 +487,12 @@ pub struct Submission {
 pub struct UploadedAttachment {
   source : @protocol.AttachmentSource
   path : String
+}
+
+#derive(Eq)
+pub(all) enum VisibleItem {
+  Durable(@transcript.TranscriptItem)
+  Provisional(id~ : String, @transcript.TranscriptItem)
 }
 
 #derive(Eq)

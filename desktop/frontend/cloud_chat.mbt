@@ -624,6 +624,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     active_file: self.active_workspace_file(),
     installed_skills: self.cloud_skills,
     submission_sequence: conversation.submission_sequence,
+    detach_pending_submission: conversation.should_detach_pending_submission(),
     file_index: if self.file_panel.owner == Some(owner) {
       self.composer_file_index()
     } else {

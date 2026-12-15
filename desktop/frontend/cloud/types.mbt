@@ -72,6 +72,25 @@ pub struct AdmittedPrompt {
 }
 
 ///|
+/// A mid-turn steer applied on the stream before its user record arrives.
+#derive(Eq)
+pub struct AdmittedSteer {
+  task : String
+  submission_id : String
+  draft : @composer.Draft
+  after_pending_assistants : Int32
+}
+
+///|
+/// One row in a Cloud transcript projection: durable history or a provisional
+/// user submission with a stable render identity.
+#derive(Eq)
+pub(all) enum VisibleItem {
+  Durable(@transcript.TranscriptItem)
+  Provisional(id~ : String, @transcript.TranscriptItem)
+}
+
+///|
 /// Recovery includes the fresh stream's history synchronization. Definitive
 /// errors disconnect until the conversation is explicitly opened again.
 #derive(Eq)
@@ -139,6 +158,7 @@ pub(all) struct Conversation {
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
+  admitted_steers : Array[AdmittedSteer]
   // One command waiting for session creation or the first SSE snapshot.
   client_tools_ready : Bool
   outgoing : PendingCommand?
@@ -210,6 +230,7 @@ fn Conversation::empty() -> Conversation {
     shell_commands: [],
     pending: None,
     admitted_prompts: [],
+    admitted_steers: [],
     client_tools_ready: false,
     outgoing: None,
     stream: None,

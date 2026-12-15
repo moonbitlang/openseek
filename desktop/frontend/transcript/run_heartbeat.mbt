@@ -2,7 +2,6 @@
 /// The latest reported stage of the live turn, independent of its history.
 #derive(Eq, @debug.Debug)
 pub(all) enum RunStage {
-  Starting
   Thinking
   Compacting
   AwaitingApproval

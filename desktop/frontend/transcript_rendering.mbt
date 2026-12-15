@@ -18,9 +18,7 @@ fn TranscriptRowIdentity::wire(self : TranscriptRowIdentity) -> String {
 }
 
 ///|
-/// Key every durable row by the event it came from. This is deliberately
-/// separate from `messages` itself, which callers that only need transcript
-/// content read directly and should not know renderer keys.
+/// Key every durable row by the event it came from.
 fn Conversation::visible_transcript_rows(
   self : Conversation,
 ) -> Array[@transcript_component.VisibleRow] {

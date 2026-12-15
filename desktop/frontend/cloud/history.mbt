@@ -281,7 +281,7 @@ fn Conversation::with_history_window(
   }
   let latest = window.pages[window.pages.length() - 1]
   {
-    ..self.acknowledge_prompts(records),
+    ..self.acknowledge_prompts(records, events~),
     history_window: window,
     records,
     document: { ..latest.session, events: Some(events), },
@@ -363,7 +363,20 @@ fn Conversation::acknowledge_assistants(
       assistant_handoffs[task] = sequence
     }
   }
-  { ..self, pending_assistants, assistant_handoffs, }
+  let removed = self.pending_assistants.length() - pending_assistants.length()
+  let admitted_steers = if removed > 0 && !self.admitted_steers.is_empty() {
+    self.admitted_steers.map(steer => {
+      ..steer,
+      after_pending_assistants: if steer.after_pending_assistants > removed {
+        steer.after_pending_assistants - removed
+      } else {
+        0
+      },
+    })
+  } else {
+    self.admitted_steers
+  }
+  { ..self, pending_assistants, admitted_steers, assistant_handoffs, }
 }
 
 ///|

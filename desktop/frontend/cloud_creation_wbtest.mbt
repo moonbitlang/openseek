@@ -297,7 +297,7 @@ test "Cloud composer stays disabled throughout Starting for first and subsequent
     ),
     existing,
   )
-  assert_true(starting.cloud_display_status() is Some(Starting))
+  assert_true(starting.cloud_display_status() is Some(Running))
   assert_true(starting.composer_input().presentation.disabled)
   let send_request = starting.cloud.conversations["cloud-a"].send_request
   let (_, failed) = update(

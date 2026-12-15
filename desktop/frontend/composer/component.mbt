@@ -68,6 +68,13 @@ fn FileCompletion::matches(
 }
 
 ///|
+#derive(Eq)
+priv struct DetachedSubmission {
+  draft : Draft
+  attachments : Array[AttachmentRequest]
+}
+
+///|
 /// One conversation's local editor state. Entries remain cached for the page
 /// lifetime, so navigation never mirrors keystrokes into the root Model.
 #derive(Eq)
@@ -100,6 +107,7 @@ priv struct Entry {
   attachment_sequence : Int32
   images_enabled : Bool
   pending_submission : PendingSubmission?
+  detached_submission : DetachedSubmission?
   results : Array[ResultSubmission]
   // How far back in `Input::history` the draft was recalled from (1 is the
   // latest prompt), or `None` while the draft is the user's own.
@@ -144,6 +152,7 @@ fn Entry::Entry(input : Input) -> Entry {
     attachment_sequence: input.staged_attachments.length(),
     images_enabled: input.presentation.images_enabled,
     pending_submission: None,
+    detached_submission: None,
     results: [],
     history_back: None,
   }
@@ -184,12 +193,21 @@ fn Entry::file_completion_for(
 /// Reconcile root-authored recovery with local edits. Submission acknowledgement
 /// clears only the submitted editor: prompt and goal drafts are independent.
 fn Entry::reconciled(self : Entry, input : Input) -> Entry {
+  let empty_draft : Draft = { images: [], task: "", mentions: [], }
+  let previous_draft = self.draft
   let self = if self.moved {
     {
       ..self,
       attachment_requests: self.attachment_requests.map(request => {
         ..request,
         root: input.root,
+      }),
+      detached_submission: self.detached_submission.map(detached => {
+        ..detached,
+        attachments: detached.attachments.map(request => {
+          ..request,
+          root: input.root,
+        }),
       }),
     }
   } else {
@@ -210,12 +228,20 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
         },
       }
     })
+    let detached_submission = self.detached_submission.map(detached => {
+      ..detached,
+      attachments: detached.attachments.map(request => {
+        ..request,
+        cloud_access: input.cloud_access,
+      }),
+    })
     {
       ..self,
       cloud_access: input.cloud_access,
       symbol_cache: SymbolCache(),
       attachment_sequence: sequence,
       attachment_requests: requests,
+      detached_submission,
     }
   } else {
     self
@@ -228,6 +254,12 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     source_attachments: input.staged_attachments,
     attachment_requests: self.attachment_requests.filter(request => {
       !removed.contains(request.source)
+    }),
+    detached_submission: self.detached_submission.map(detached => {
+      ..detached,
+      attachments: detached.attachments.filter(request => {
+        !removed.contains(request.source)
+      }),
     }),
   }
   let self = if self.turn_id == input.turn_id &&
@@ -250,8 +282,27 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   let skills_changed = self.installed_skills != input.installed_skills
   let acknowledged : Draft? = match self.pending_submission {
     Some(PromptSubmission(sequence_before~, submitted, ..)) if input.submission_sequence >
-      sequence_before =>
-      Some(self.draft.reconciled(source=submitted, incoming~))
+      sequence_before => {
+      let (current_draft, base) = match self.detached_submission {
+        Some(detached) =>
+          (
+            self.draft,
+            self.source.reconciled(source=detached.draft, incoming=empty_draft),
+          )
+        None =>
+          (
+            if !submitted.task.is_empty() &&
+              self.draft.task.strip_prefix("\{submitted.task}\n\n")
+              is Some(rest) {
+              { ..self.draft, task: rest.to_owned(), }
+            } else {
+              self.draft
+            },
+            submitted,
+          )
+      }
+      Some(current_draft.reconciled(source=base, incoming~))
+    }
     Some(GoalSubmission(sequence_before~, _)) if input.submission_sequence >
       sequence_before =>
       Some(self.draft.reconciled(source=self.source, incoming~))
@@ -301,8 +352,71 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       },
       followup_menu_open: false,
       pending_submission: None,
+      detached_submission: None,
+      history_back: if self.detached_submission is Some(_) {
+        self.history_back
+      } else {
+        None
+      },
+    }
+  }
+  let self = if discard_inputs {
+    { ..self, detached_submission: None, }
+  } else if input.detach_pending_submission {
+    match (self.detached_submission, self.pending_submission) {
+      (None, Some(PromptSubmission(sequence_before=_, submitted, attachments~))) => {
+        let held = self.attachment_requests.filter(request => {
+          attachments.contains(request.id)
+        })
+        let detached_draft = if !removed.is_empty() {
+          submitted.reconciled(source=self.source, incoming~)
+        } else {
+          submitted
+        }
+        {
+          ..self,
+          source: if !removed.is_empty() {
+            incoming
+          } else {
+            self.source
+          },
+          draft: self.draft.reconciled(source=submitted, incoming=empty_draft),
+          attachment_requests: self.attachment_requests.filter(request => {
+            !attachments.contains(request.id)
+          }),
+          detached_submission: Some({
+            draft: detached_draft,
+            attachments: held,
+          }),
+          history_back: None,
+        }
+      }
+      (Some(detached), _) if !removed.is_empty() =>
+        {
+          ..self,
+          source: incoming,
+          detached_submission: Some({
+            ..detached,
+            draft: detached.draft.reconciled(source=self.source, incoming~),
+          }),
+        }
+      _ => self
+    }
+  } else if self.detached_submission is Some(detached) {
+    {
+      ..self,
+      draft: self.draft.reconciled(source=empty_draft, incoming=detached.draft),
+      attachment_requests: [
+        ..detached.attachments.filter(restored => {
+          !self.attachment_requests.any(existing => existing.id == restored.id)
+        }),
+        ..self.attachment_requests,
+      ],
+      detached_submission: None,
       history_back: None,
     }
+  } else {
+    self
   }
   let draft = self.draft.reconciled(source=self.source, incoming~)
   let goal_draft = if incoming_goal == self.source_goal {
@@ -337,7 +451,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     context_changed ||
     input.shell_command(draft) is Some(_) {
     None
-  } else if draft != self.draft ||
+  } else if draft != previous_draft ||
     root_changed ||
     skills_changed ||
     visible_files_changed {
@@ -360,8 +474,9 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     self.completion
   }
   let pending_submission = match self.pending_submission {
-    Some(PromptSubmission(sequence_before=_, submitted, ..)) if incoming ==
-      submitted => None
+    Some(PromptSubmission(sequence_before=_, submitted, ..)) if !input.detach_pending_submission &&
+      self.detached_submission is None &&
+      incoming == submitted => None
     Some(GoalSubmission(sequence_before=_, submitted)) if incoming_goal ==
       Some(submitted) => None
     pending => pending
@@ -578,6 +693,7 @@ priv enum Msg {
 /// past a gate the button respects.
 fn Entry::can_send(self : Entry, input : Input) -> Bool {
   !input.presentation.disabled &&
+  self.detached_submission is None &&
   self.image_reads == 0 &&
   self.attachment_requests.all(request => request.phase is AttachmentStaged(_)) &&
   (match input.presentation.primary_action {
