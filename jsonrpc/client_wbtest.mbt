@@ -231,24 +231,26 @@ async test "a batched array reply routes each element" {
 }
 
 ///|
-async test "peer notifications reach the installed handler" {
+async test "peer notifications are delivered by recv" {
   @async.with_task_group(group => {
     let transport = new_transport()
-    let client = Client::Client(transport)
-    let mut seen : String = ""
-    client.set_notification_handler((method_, _params) => seen = method_)
+    let client = Client::Client(transport, inbound_capacity=4)
     spawn_client(group, client)
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
       let request = transport.outbound.get()
       transport.inbound.put({
         "jsonrpc": "2.0",
         "method": "notifications/message",
-        "params": Json::empty_object(),
+        "params": { "text": "hello" },
       })
       transport.inbound.put(reply_for(request))
     })
     client.request(method_="ping", params=Json::empty_object()) |> ignore
-    assert_eq(seen, "notifications/message")
+    guard client.recv() is Some(Notification(notification)) else {
+      fail("expected a notification")
+    }
+    assert_eq(notification.method_name(), "notifications/message")
+    assert_true(notification.params() is { "text": "hello", .. })
   })
 }
 
@@ -314,13 +316,7 @@ async test "a peer method has no owner until a request handler is installed" {
 async test "an accepted peer request can be answered asynchronously" {
   @async.with_task_group(group => {
     let transport = new_transport()
-    let client = Client::Client(transport)
-    let requests : @async.Queue[PeerRequest] = Queue(kind=Blocking(1))
-    client.set_request_handler(request => {
-      requests.try_put(request) catch {
-        _ => false
-      }
-    })
+    let client = Client::Client(transport, inbound_capacity=1)
     spawn_client(group, client)
     transport.inbound.put({
       "jsonrpc": "2.0",
@@ -328,10 +324,12 @@ async test "an accepted peer request can be answered asynchronously" {
       "method": "item/commandExecution/requestApproval",
       "params": { "reason": "needs approval" },
     })
-    let request = requests.get()
+    guard client.recv() is Some(Request(request)) else {
+      fail("expected a peer request")
+    }
     assert_eq(request.method_name(), "item/commandExecution/requestApproval")
     assert_true(request.params() is { "reason": "needs approval", .. })
-    client.respond(request, { "decision": "decline" })
+    request.respond({ "decision": "decline" })
     let reply = transport.outbound.get()
     assert_true(
       reply
@@ -341,12 +339,17 @@ async test "an accepted peer request can be answered asynchronously" {
 }
 
 ///|
-async test "a rejected peer request receives server busy without blocking routing" {
+async test "a peer request when the inbound queue is full receives server busy" {
   @async.with_task_group(group => {
     let transport = new_transport()
-    let client = Client::Client(transport)
-    client.set_request_handler(_ => false)
+    let client = Client::Client(transport, inbound_capacity=1)
     spawn_client(group, client)
+    // Fill the single inbound slot with a notification so the next request overflows.
+    transport.inbound.put({
+      "jsonrpc": "2.0",
+      "method": "notifications/filler",
+      "params": Json::empty_object(),
+    })
     transport.inbound.put({
       "jsonrpc": "2.0",
       "id": 44,
@@ -362,31 +365,7 @@ async test "a rejected peer request receives server busy without blocking routin
         ..
       },
     )
-  })
-}
-
-///|
-async test "a failing peer request handler receives internal error and keeps routing" {
-  @async.with_task_group(group => {
-    let transport = new_transport()
-    let client = Client::Client(transport)
-    client.set_request_handler(fn(_) raise { fail("malformed peer parameters") })
-    spawn_client(group, client)
-    transport.inbound.put({
-      "jsonrpc": "2.0",
-      "id": 45,
-      "method": "item/tool/requestUserInput",
-      "params": { "unexpected": true },
-    })
-    let failure = transport.outbound.get()
-    assert_true(
-      failure
-      is {
-        "id": Number(45, ..),
-        "error": { "code": Number(-32603, ..), "message": "Internal error", .. },
-        ..
-      },
-    )
+    // Routing stays healthy for subsequent outbound requests.
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
       let request = transport.outbound.get()
       transport.inbound.put(reply_for(request))
@@ -477,17 +456,18 @@ async test "notify enqueues an id-less message the writer sends" {
 }
 
 ///|
-/// The peer ending the stream closes the client, and the close handler runs
-/// exactly once even when the owner closes it again afterwards.
-async test "the close handler runs once when the peer ends the stream" {
-  let transport = new_transport()
-  let client = Client::Client(transport)
-  let mut closes = 0
-  client.set_close_handler(() => closes += 1)
-  transport.inbound.close()
-  client.run_message_pump()
-  client.close()
-  assert_eq(closes, 1)
+/// The peer ending the stream wakes `wait_closed()` and makes `recv()` return
+/// `None`.
+async test "wait_closed wakes and recv ends when the peer ends the stream" {
+  @async.with_task_group(group => {
+    let transport = new_transport()
+    let client = Client::Client(transport, inbound_capacity=4)
+    let closed = group.spawn(() => client.wait_closed())
+    transport.inbound.close()
+    client.run_message_pump()
+    closed.wait()
+    assert_true(client.recv() is None)
+  })
 }
 
 ///|

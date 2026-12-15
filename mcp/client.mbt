@@ -37,14 +37,10 @@ pub fn McpClient::is_closed(self : McpClient) -> Bool {
 }
 
 ///|
-/// Install the handler run once when the connection ends, for any reason.
-/// It runs synchronously on whichever task closed the client, so it must not
-/// block.
-pub fn McpClient::set_close_handler(
-  self : McpClient,
-  handler : () -> Unit,
-) -> Unit {
-  self.rpc.set_close_handler(handler)
+/// Wait until the connection ends, for any reason (peer EOF, transport error,
+/// or local `close()`). Returns immediately if already closed.
+pub async fn McpClient::wait_closed(self : McpClient) -> Unit {
+  self.rpc.wait_closed()
 }
 
 ///|

@@ -150,11 +150,11 @@ pub fn Server::Server(
           discovery_timeout_ms~,
         )
         if on_change is Some(on_change) {
-          // The close handler goes on first, so a connection that closes
-          // from here on reports itself, and one already closed shows as
-          // lost.
           if entry.connection is Live(client) {
-            client.set_close_handler(on_change)
+            group.spawn_bg(no_wait=true, allow_failure=true, () => {
+              client.wait_closed()
+              on_change()
+            })
           }
           on_change()
         }

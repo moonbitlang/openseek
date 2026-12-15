@@ -433,31 +433,36 @@ pub async fn Connection::run(
           })
         },
       )
-      let stopped : @async.Queue[Unit] = Queue(kind=Blocking(1))
-      let rpc = @jsonrpc.Client(TcpTransport::{ socket: ws, })
-      rpc.set_close_handler(() => {
-        bootstrap.cancel()
-        tunnel.cancel()
-        ignore(stopped.try_put(())) catch {
-          _ => ()
-        }
-      })
+      let rpc = @jsonrpc.Client(
+        TcpTransport::{ socket: ws, },
+        inbound_capacity=256,
+      )
       defer rpc.close()
       let readiness : @async.Queue[Json] = Queue(kind=Blocking(1))
-      rpc.set_notification_handler((method_, params) => {
-        if self.rpc is Some(_) {
-          emit({ "method": method_, "params": params })
-        } else if method_ == "agent.connected" {
-          // Initialization and notifications share a reader. Retain the real
-          // host revision even when readiness arrives before request() resumes.
-          ignore(readiness.try_put(params)) catch {
-            _ => ()
-          }
-        }
-      })
       group.spawn_bg(() => {
         defer ws.close()
         rpc.run()
+      })
+      group.spawn_bg(no_wait=true, allow_failure=true, () => {
+        defer {
+          bootstrap.cancel()
+          tunnel.cancel()
+        }
+        while rpc.recv() is Some(msg) {
+          if msg is Notification(notification) {
+            let method_ = notification.method_name()
+            let params = notification.params()
+            if self.rpc is Some(_) {
+              emit({ "method": method_, "params": params })
+            } else if method_ == "agent.connected" {
+              // Initialization and notifications share a reader. Retain the real
+              // host revision even when readiness arrives before request() resumes.
+              ignore(readiness.try_put(params)) catch {
+                _ => ()
+              }
+            }
+          }
+        }
       })
       let reply = @async.with_timeout(10_000, () => {
         rpc.request(method_="initialize", params={
@@ -484,7 +489,7 @@ pub async fn Connection::run(
       )
       self.rpc = Some(rpc)
       emit({ "method": "agent.connected", "params": connected })
-      stopped.get()
+      rpc.wait_closed()
       group.return_immediately()
     })
     Ok(())
