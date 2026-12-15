@@ -4,29 +4,21 @@
 
 ///|
 /// A `@jsonrpc.Transport` that frames messages as newline-delimited JSON over a
-/// reader/writer pair. `on_close` is the synchronous teardown (e.g. terminate
-/// the subprocess and close its pipes) run when the client closes.
+/// reader/writer pair. Pipe ownership and shutdown belong to the caller that
+/// drives `@jsonrpc.Client::run`.
 priv struct NdjsonTransport {
   reader : &@io.TextReader
   writer : &@io.TextWriter
   mut modern : Bool
-  on_close : () -> Unit
 }
 
 ///|
-/// Build an NDJSON transport over `reader`/`writer`. `on_close` is the required,
-/// synchronous, idempotent teardown the client runs when it closes the
-/// transport. It MUST actually unblock a reader/writer parked on this pair —
-/// closing the underlying fd does not wake a coroutine suspended on it, so a
-/// subprocess transport cancels its reader/writer tasks — and should close the
-/// endpoints (and terminate any process). There is deliberately no default: a
-/// no-op `on_close` would leave the client's tasks and fds alive.
+/// Build an NDJSON transport over `reader`/`writer`.
 fn NdjsonTransport::NdjsonTransport(
   reader : &@io.TextReader,
   writer : &@io.TextWriter,
-  on_close~ : () -> Unit,
 ) -> NdjsonTransport {
-  { reader, writer, on_close, modern: false, }
+  { reader, writer, modern: false, }
 }
 
 ///|
@@ -67,9 +59,4 @@ impl @jsonrpc.Transport for NdjsonTransport with fn recv(self) {
       }
     }
   }
-}
-
-///|
-impl @jsonrpc.Transport for NdjsonTransport with fn close(self) {
-  (self.on_close)()
 }

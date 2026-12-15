@@ -20,12 +20,6 @@ impl @jsonrpc.Transport for FakeTransport with fn recv(self) {
 }
 
 ///|
-impl @jsonrpc.Transport for FakeTransport with fn close(self) {
-  self.inbound.close()
-  self.outbound.close()
-}
-
-///|
 fn ok(request : Json, result : Json) -> Json {
   let id = match request {
     { "id": id, .. } => id
@@ -116,8 +110,7 @@ fn wire(
   rpc : @jsonrpc.Client,
   reply? : (Json) -> Json?,
 ) -> Unit {
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_message_pump())
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_writer())
+  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run())
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     for ;; {
       let request = transport.outbound.get()
