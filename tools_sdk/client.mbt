@@ -22,11 +22,13 @@ pub async fn call(name : String, arguments : Json) -> CallResult {
 fn decode_handoff(
   raw : String?,
 ) -> (String, String, Array[String]) raise TransportError {
-  guard raw is Some(raw) else {
-    raise TransportError("No PTC host. Run with mbtx(ptc=true).")
-  }
+  let no_host = "No PTC host. Run with mbtx(ptc=true)."
+  guard raw is Some(raw) else { raise TransportError(no_host) }
   let json = @json.parse(raw) catch {
     _ => raise TransportError("Invalid PTC host handoff")
+  }
+  if json is { "version": 1, "available": false, .. } {
+    raise TransportError(no_host)
   }
   guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
     raise TransportError("Invalid PTC host handoff")
