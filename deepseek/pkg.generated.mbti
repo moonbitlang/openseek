@@ -39,6 +39,7 @@ pub struct ChatResponse {
   content : String
   reasoning_content : String
   tool_calls : Array[ToolCall]
+  finish_reason : String?
   usage : Usage
 }
 pub impl @json.FromJson for ChatResponse
