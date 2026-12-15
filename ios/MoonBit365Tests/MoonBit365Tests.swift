@@ -124,6 +124,10 @@ private let pageFixtureHTML = """
         let draft = ComposerInput.Draft(text: editor.text, revision: editor.revision)
         let file = ComposerAttachment(name: "note.txt", type: "text/plain", base64: "SGk=")
         try check("edit", .composer(.edit(draft), token: editor.token))
+        let panel = try state("composerControls", ComposerControls.self)
+        XCTAssertEqual(panel.editorToken, editor.token)
+        let option = try XCTUnwrap(panel.items.first?.options?.first)
+        try check("control", .composer(.control(option.id, snapshot: panel.token, draft), token: editor.token))
         try check("key", .composer(.key(.enter, draft), token: editor.token))
         let send = try XCTUnwrap(editor.actions.first { $0.enabled && $0.id == "send" })
         try check("send", .composer(.activate(send, draft), token: editor.token))
@@ -575,13 +579,16 @@ private let pageFixtureHTML = """
         func attachedImages(_ count: Int) async throws -> [[String: String]] {
             let until = ContinuousClock.now + .seconds(8)
             while ContinuousClock.now < until {
-                let value = try await web.evaluateJavaScript("""
-                    Array.from(document.querySelectorAll('.composer-image img'), img => ({name: img.alt, src: img.src}))
-                    """)
-                if let images = value as? [[String: String]], images.count == count { return images }
+                if let panel = composer.controls, let images = panel.images, images.count == count {
+                    return panel.items.compactMap { item in
+                        guard let index = item.image, images.indices.contains(index) else { return nil }
+                        return ["name": item.title, "src": images[index]]
+                    }
+                }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            throw CocoaError(.coderValueNotFound)
+            XCTFail("Expected \(count) attached images, got \(composer.controls?.images?.count ?? 0)")
+            return []
         }
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
         let selected = try await attachedImages(2)
@@ -638,6 +645,13 @@ private let pageFixtureHTML = """
         editor.paste(itemProviders: [provider])
         let pasted = try await attachedImages(3)
         XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
+        let panel = try XCTUnwrap(composer.controls)
+        let remove = try XCTUnwrap(panel.items.first { $0.image == 0 }?.remove)
+        let currentText = editor.text
+        composer.activateControl(remove.id, snapshot: panel.token)
+        let remaining = try await attachedImages(2)
+        XCTAssertEqual(remaining, Array(pasted.dropFirst()))
+        XCTAssertEqual(editor.text, currentText)
         dismiss.sendActions(for: .primaryActionTriggered)
         await waitUntil { !editor.isFirstResponder }
     }

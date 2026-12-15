@@ -477,8 +477,10 @@ fn update_host_composer_action(
         )
       }
     }
-    @composer.ApprovalAnswered(allow~, ..) if is_active => {
-      guard conv.pending_approval is Some(pending) && !pending.answered else {
+    @composer.ApprovalAnswered(id~, allow~, ..) if is_active => {
+      guard conv.pending_approval is Some(pending) &&
+        pending.id == id &&
+        !pending.answered else {
         return (@cmd.none, model)
       }
       (

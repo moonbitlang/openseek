@@ -137,12 +137,14 @@ pub(all) enum Domain {
   Transcript
   Appearance
   Composer
+  ComposerControls
   HostedSurfaces
 }
 
 pub(all) enum DraftAction {
   Edit
   Key(String)
+  Control(snapshot~ : String, id~ : String)
   Activate(button~ : String, intent~ : String)
 }
 

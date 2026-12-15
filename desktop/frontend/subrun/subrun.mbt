@@ -42,7 +42,7 @@ pub fn dock(lanes : Array[Lane]) -> @html.Html {
 /// cell and the activity cell. Both are absent until the child has written a
 /// durable record the host can read, and a lane with nothing readable still
 /// says it started rather than rendering an empty row.
-fn detail_cells(lane : Lane) -> (String?, String?) {
+pub fn detail_cells(lane : Lane) -> (String?, String?) {
   let steps = if lane.steps > 0 { Some("step \{lane.steps}") } else { None }
   let activity = if !lane.activity.is_empty() {
     Some(lane.activity)

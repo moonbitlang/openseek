@@ -679,7 +679,11 @@ test "a delayed Host approval action is ignored once Cloud is selected" {
   let (_, after) = update(
     test_dispatch(),
     ComposerAction(
-      @composer.ApprovalAnswered(identity=host_identity, allow=true),
+      @composer.ApprovalAnswered(
+        identity=host_identity,
+        id="approval-1",
+        allow=true,
+      ),
     ),
     on_cloud,
   )

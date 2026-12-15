@@ -105,6 +105,21 @@ pub(all) struct ReasoningSelect {
 }
 
 ///|
+fn ReasoningSelect::groups(
+  self : ReasoningSelect,
+  locale : @i18n.Locale,
+) -> Array[@select.Group] {
+  [
+    {
+      label: ui(locale, ReasoningEffort),
+      options: self.options.map(option => {
+        @select.ViewOption(value=option.value, label=option.label)
+      }),
+    },
+  ]
+}
+
+///|
 fn ReasoningSelect::picker(
   locale~ : @i18n.Locale,
   self : ReasoningSelect,
@@ -113,14 +128,7 @@ fn ReasoningSelect::picker(
 ) -> @select.Control {
   @select.Control(
     id=self.id,
-    groups=[
-      {
-        label: ui(locale, ReasoningEffort),
-        options: self.options.map(option => {
-          @select.ViewOption(value=option.value, label=option.label)
-        }),
-      },
-    ],
+    groups=self.groups(locale),
     selected=self.selected,
     disabled=self.disabled,
     open=self.open,
@@ -166,6 +174,19 @@ pub(all) struct WorktreeControl {
 }
 
 ///|
+fn WorktreeChoice::presentation(
+  self : WorktreeChoice,
+  locale : @i18n.Locale,
+) -> (Bool, String, String) {
+  match self {
+    LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
+    FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
+    BoundWorktree(name) =>
+      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
+  }
+}
+
+///|
 /// Render a Local/Worktree chip. `enabled=false`
 /// keeps the selected mode visible while its first operation is in flight,
 /// but turns it into a statement so a click cannot disagree with that work.
@@ -176,12 +197,7 @@ fn WorktreeControl::render(
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
-  let (active, label, title) = match self.choice {
-    LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
-    FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
-    BoundWorktree(name) =>
-      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
-  }
+  let (active, label, title) = self.choice.presentation(locale)
   let glyph = if self.choice is LocalCheckout {
     @icons.icon(@icons.icon_repo)
   } else {
@@ -207,13 +223,9 @@ fn WorktreeControl::render(
 }
 
 ///|
-/// The approval mode applies to the conversation's next engine start.
-fn ApprovalSelect::picker(
-  locale~ : @i18n.Locale,
-  self : ApprovalSelect,
+fn approval_modes(
   identity : Identity,
-  action_emit : @cmd.Emit[Action],
-) -> @select.Control {
+) -> Array[(@protocol.OpenSeekApproval, UiMessage, UiMessage)] {
   let modes : Array[(@protocol.OpenSeekApproval, UiMessage, UiMessage)] = [
     (ApprovalAsk, RequestApproval, RequestApprovalDescription),
     (ApprovalReview, AutoReviewLabel, AutoReviewDescription),
@@ -221,6 +233,38 @@ fn ApprovalSelect::picker(
   if identity.owner is Host(_) {
     modes.push((ApprovalAlways, AlwaysApproveLabel, AlwaysApproveDescription))
   }
+  modes
+}
+
+///|
+fn approval_groups(
+  locale : @i18n.Locale,
+  identity : Identity,
+) -> Array[@select.Group] {
+  let modes = approval_modes(identity)
+  [
+    {
+      label: ui(locale, ApprovalMode),
+      options: modes.map(mode => {
+        @select.ViewOption(
+          value=mode.0.wire(),
+          label=ui(locale, mode.1),
+          description=ui(locale, mode.2),
+        )
+      }),
+    },
+  ]
+}
+
+///|
+/// The approval mode applies to the conversation's next engine start.
+fn ApprovalSelect::picker(
+  locale~ : @i18n.Locale,
+  self : ApprovalSelect,
+  identity : Identity,
+  action_emit : @cmd.Emit[Action],
+) -> @select.Control {
+  let modes = approval_modes(identity)
   let mut title = ui(locale, ApprovalLocked)
   if self.enabled {
     for mode in modes {
@@ -231,18 +275,7 @@ fn ApprovalSelect::picker(
   }
   @select.Control(
     id="openseek-approval-picker",
-    groups=[
-      {
-        label: ui(locale, ApprovalMode),
-        options: modes.map(mode => {
-          @select.ViewOption(
-            value=mode.0.wire(),
-            label=ui(locale, mode.1),
-            description=ui(locale, mode.2),
-          )
-        }),
-      },
-    ],
+    groups=approval_groups(locale, identity),
     selected=self.mode.wire(),
     disabled=!self.enabled,
     open=self.open,
@@ -305,6 +338,21 @@ fn MissingWorktreeNotice::render(
 }
 
 ///|
+fn ApprovalNotice::message_title(
+  self : ApprovalNotice,
+  locale : @i18n.Locale,
+) -> String {
+  let target = self.target_label.unwrap_or(self.detail)
+  match locale {
+    English => "Send to “\{target}”"
+    SimplifiedChinese => "发送给「\{target}」"
+    TraditionalChinese => "傳送給「\{target}」"
+    Japanese => "「\{target}」に送信"
+    Spanish => "Enviar a «\{target}»"
+  }
+}
+
+///|
 /// Render the permission question the engine is blocked on. The root sends
 /// only the verbatim question state; this package owns its DOM and returns an
 /// identity-scoped decision, so arbitrary HTML and commands never cross the
@@ -325,14 +373,18 @@ fn ApprovalNotice::render(
         class="composer-approval-action composer-approval-deny",
         type_="button",
         title=ui(locale, if is_message { CancelLabel } else { RefuseHint }),
-        on_click=action_emit(ApprovalAnswered(identity~, allow=false)),
+        on_click=action_emit(
+          ApprovalAnswered(identity~, id=self.id, allow=false),
+        ),
         ui(locale, if is_message { CancelLabel } else { DenyLabel }),
       ),
       @html.button(
         class="composer-approval-action composer-approval-allow",
         type_="button",
         title=ui(locale, if is_message { SendLabel } else { AllowOnceHint }),
-        on_click=action_emit(ApprovalAnswered(identity~, allow=true)),
+        on_click=action_emit(
+          ApprovalAnswered(identity~, id=self.id, allow=true),
+        ),
         ui(locale, if is_message { SendLabel } else { AllowOnce }),
       ),
     ]
@@ -342,14 +394,7 @@ fn ApprovalNotice::render(
     [
       @html.span(class="composer-notice-icon", @icons.icon(@icons.icon_key)),
       if is_message {
-        let target = self.target_label.unwrap_or(self.detail)
-        let label = match locale {
-          English => "Send to “\{target}”"
-          SimplifiedChinese => "发送给「\{target}」"
-          TraditionalChinese => "傳送給「\{target}」"
-          Japanese => "「\{target}」に送信"
-          Spanish => "Enviar a «\{target}»"
-        }
+        let label = self.message_title(locale)
         @html.span(class="composer-notice-text", title=self.detail, label)
       } else {
         @html.span(class="composer-notice-text", [

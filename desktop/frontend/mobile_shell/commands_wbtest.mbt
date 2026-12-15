@@ -141,6 +141,13 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
 ///|
 test "composer actions preserve revisions, button intent and picker boundaries" {
   let fixtures = shell_fixtures()
+  assert_true(
+    sample_action(fixtures, "control", composer).action
+    is Draft(
+      { revision: 3, .. },
+      Control(snapshot="panel-1", id="approval:ask"),
+    ),
+  )
   let edit = sample_action(fixtures, "edit", composer)
   assert_eq(edit.token, "editor-1")
   assert_true(edit.action is Draft({ text: "你好", revision: 3, }, Edit))
@@ -173,7 +180,7 @@ test "composer actions preserve revisions, button intent and picker boundaries" 
     is DiscardFiles(batch="b"),
   )
   let data : Json = { "token": "editor-1", "text": "ignored", "revision": 1 }
-  for action in ["key", "send", "paste", "discardFiles", "unknown"] {
+  for action in ["key", "send", "control", "paste", "discardFiles", "unknown"] {
     assert_true((composer.decode)(action, data) is None)
   }
   assert_true(
