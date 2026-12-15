@@ -53,11 +53,6 @@ impl Transport with fn run_forever(_self) {
 const OutboxCapacity : Int32 = 1024
 
 ///|
-/// JSON-RPC server error used when the bounded inbound queue is full and cannot
-/// accept a peer request without blocking the reader.
-const ServerBusy : Int32 = -32000
-
-///|
 priv struct RequestDelivery {
   mut started : Bool
   mut cancelled : Bool
@@ -381,9 +376,9 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       if self.pending.get(reply_id) is Some(target) {
         target.put(outcome)
       }
-    IncomingRequest(raw) => {
-      let reply = if raw.method_ == "ping" {
-        Some(build_success_reply(raw.id, Json::empty_object()))
+    IncomingRequest(raw) =>
+      if raw.method_ == "ping" {
+        self.try_enqueue(build_success_reply(raw.id, Json::empty_object()))
       } else if self.inbound is Some(queue) {
         let request : Request = {
           id: raw.id,
@@ -392,24 +387,19 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
           client: self,
           answered: false,
         }
-        let queued = queue.try_put(Request(request)) catch { _ => false }
-        if queued {
-          None
-        } else {
-          Some(build_error_reply(raw.id, ServerBusy, "Server busy"))
+        queue.put(Request(request)) catch {
+          _ => ()
         }
       } else {
-        Some(build_error_reply(raw.id, MethodNotFound, "Method not found"))
+        self.try_enqueue(
+          build_error_reply(raw.id, MethodNotFound, "Method not found"),
+        )
       }
-      // Non-blocking: never let answering a peer stall the read loop or grow the
-      // outbox without bound.
-      if reply is Some(reply) {
-        self.try_enqueue(reply)
-      }
-    }
     IncomingNotification(notification) =>
       if self.inbound is Some(queue) {
-        ignore(queue.try_put(Notification(notification)) catch { _ => false })
+        queue.put(Notification(notification)) catch {
+          _ => ()
+        }
       }
     Unknown => ()
   }

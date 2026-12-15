@@ -339,43 +339,49 @@ async test "an accepted peer request can be answered asynchronously" {
 }
 
 ///|
-async test "a peer request when the inbound queue is full receives server busy" {
-  @async.with_task_group(group => {
-    let transport = new_transport()
-    let client = Client::Client(transport, inbound_capacity=1)
-    spawn_client(group, client)
-    // Fill the single inbound slot with a notification so the next request overflows.
-    transport.inbound.put({
-      "jsonrpc": "2.0",
-      "method": "notifications/filler",
-      "params": Json::empty_object(),
+async test "a full inbound queue applies backpressure without dropping notifications or requests" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let transport = new_transport()
+      let client = Client::Client(transport, inbound_capacity=1)
+      spawn_client(group, client)
+      // Send two notifications and one request into a 1-slot inbound queue;
+      // backpressure must preserve all three in order once the consumer drains.
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "method": "notifications/first",
+        "params": Json::empty_object(),
+      })
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "method": "notifications/second",
+        "params": Json::empty_object(),
+      })
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "id": 44,
+        "method": "item/tool/requestUserInput",
+        "params": Json::empty_object(),
+      })
+      guard client.recv() is Some(Notification(first)) else {
+        fail("expected first notification")
+      }
+      assert_eq(first.method_name(), "notifications/first")
+      guard client.recv() is Some(Notification(second)) else {
+        fail("expected second notification")
+      }
+      assert_eq(second.method_name(), "notifications/second")
+      guard client.recv() is Some(Request(req)) else {
+        fail("expected peer request")
+      }
+      assert_eq(req.method_name(), "item/tool/requestUserInput")
+      req.respond({ "ok": true })
+      let reply = transport.outbound.get()
+      assert_true(
+        reply is { "id": Number(44, ..), "result": { "ok": True, .. }, .. },
+      )
+      assert_false(client.is_closed())
     })
-    transport.inbound.put({
-      "jsonrpc": "2.0",
-      "id": 44,
-      "method": "item/tool/requestUserInput",
-      "params": Json::empty_object(),
-    })
-    let reply = transport.outbound.get()
-    assert_true(
-      reply
-      is {
-        "id": Number(44, ..),
-        "error": { "code": Number(-32000, ..), "message": "Server busy", .. },
-        ..
-      },
-    )
-    // Routing stays healthy for subsequent outbound requests.
-    group.spawn_bg(no_wait=true, allow_failure=true, () => {
-      let request = transport.outbound.get()
-      transport.inbound.put(reply_for(request))
-    })
-    let result = client.request(
-      method_="still-alive",
-      params=Json::empty_object(),
-    )
-    assert_true(result is { "method": "still-alive", .. })
-    assert_false(client.is_closed())
   })
 }
 
