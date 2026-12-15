@@ -286,7 +286,6 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
-  RetryList
   ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)
@@ -422,7 +421,6 @@ pub(all) struct State {
   sequence : Int32
   list_request : Int32
   list_listed_at_ms : Double?
-  foreground_refresh_pending : Bool
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]

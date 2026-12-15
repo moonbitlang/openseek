@@ -458,7 +458,7 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
 }
 
 ///|
-test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pending deletions" {
+test "Cloud foreground refresh runs only when idle, respects cooldown, and yields to mutations" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let initial = {
     ..State::empty(),
@@ -466,7 +466,6 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     epoch: 2,
     sessions: [live_test_session()],
   }
-  assert_false(initial.is_refreshing())
   // Foreground refresh enters Refreshing (not Retrying) and skips duplicates.
   let (refreshing, _, _) = update(
     initial,
@@ -476,7 +475,6 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     navigation=0,
   )
   assert_true(refreshing.list_status is Refreshing)
-  assert_true(refreshing.is_refreshing())
   let (skipped_fg, _, _) = update(
     refreshing,
     ForegroundRefresh(now_ms=10_000.0),
@@ -485,8 +483,7 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     navigation=0,
   )
   assert_true(skipped_fg == refreshing)
-  // Explicit Refresh fences an in-flight foreground refresh (e.g. after
-  // SessionImport or GitHub import creation) without needing a separate msg.
+  // Explicit Refresh fences an in-flight foreground refresh (e.g. after import).
   let (fenced, _, _) = update(
     refreshing,
     Refresh,
@@ -497,8 +494,7 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   assert_true(fenced.list_request > refreshing.list_request)
   assert_true(fenced.list_status is Refreshing)
   // Settling a list records the completion timestamp; foreground refreshes
-  // within 5s are throttled, and elapsed time >= 5s (or clock rewind) resumes
-  // without relying on a timer callback.
+  // within 5s are throttled, and elapsed time >= 5s (or clock rewind) resumes.
   let (listed, _, _) = update(
     fenced,
     Listed(
@@ -513,7 +509,6 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     navigation=0,
   )
   assert_true(listed.list_status is Idle)
-  assert_false(listed.is_refreshing())
   assert_eq(listed.list_listed_at_ms, Some(10_000.0))
   let (throttled, _, _) = update(
     listed,
@@ -541,9 +536,7 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   )
   assert_true(rewound.list_status is Refreshing)
   assert_true(rewound.list_request > listed.list_request)
-  // Failure clears the cooldown timestamp and enters Failed; RetryList enters
-  // Retrying and deduplicates repeated Retry clicks, while authoritative
-  // Refresh (e.g. post-import) still fences an in-flight Retrying read.
+  // Failed lists stay Failed on foreground return (sidebar Retry handles retry).
   let (failed, _, _) = update(
     elapsed,
     ListFailed(2, elapsed.list_request, Unreachable),
@@ -553,107 +546,62 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
   )
   assert_true(failed.list_status is Failed)
   assert_true(failed.list_listed_at_ms is None)
-  let (retrying, _, _) = update(
+  let (skipped_failed, _, _) = update(
     failed,
-    RetryList,
+    ForegroundRefresh(now_ms=30_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(retrying.list_status is Retrying)
-  assert_true(retrying.is_refreshing())
-  let (dup_retry, _, _) = update(
-    retrying,
-    RetryList,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(dup_retry == retrying)
-  let (fenced_retry, _, _) = update(
-    retrying,
-    Refresh,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(fenced_retry.list_request > retrying.list_request)
-  assert_true(fenced_retry.list_status is Retrying)
-  // Foreground refreshes arriving during a pending deletion are deferred and
-  // run once the last deletion settles, without interleaving Listed with Delete.
-  let two_sessions = {
-    ..listed,
-    sessions: [live_test_session(), { ..live_test_session(), id: "session-b", }],
-  }
-  let (deleting_a, _, _) = update(
-    two_sessions,
+  assert_true(skipped_failed == failed)
+  // Foreground refresh skips when deletions, metadata saves, or drafts exist.
+  let (deleting, _, _) = update(
+    listed,
     Delete("session"),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  let (deleting_both, _, _) = update(
-    deleting_a,
-    Delete("session-b"),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  let req_a = deleting_both.deletions["session"]
-  let req_b = deleting_both.deletions["session-b"]
-  let (deferred_fg, _, _) = update(
-    deleting_both,
+  let (skipped_delete, _, _) = update(
+    deleting,
     ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_eq(deferred_fg.list_request, deleting_both.list_request)
-  assert_true(deferred_fg.foreground_refresh_pending)
-  // Settling the first deletion while another is still pending keeps it deferred.
-  let (one_left, _, _) = update(
-    deferred_fg,
-    Deleted(2, "session", req_a),
+  assert_true(skipped_delete == deleting)
+  let (editing, _, _) = update(
+    listed,
+    Edit(account="user", session="session", edit=Rename("Renamed")),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_eq(one_left.list_request, deferred_fg.list_request)
-  assert_true(one_left.foreground_refresh_pending)
-  // Settling the last deletion resumes the deferred refresh on Deleted, 404,
-  // or transport failure, but never on Unauthorized.
-  let (resumed_deleted, _, _) = update(
-    one_left,
-    Deleted(2, "session-b", req_b),
+  let (skipped_edit, _, _) = update(
+    editing,
+    ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(resumed_deleted.list_request > one_left.list_request)
-  assert_true(resumed_deleted.list_status is Refreshing)
-  assert_false(resumed_deleted.foreground_refresh_pending)
-  let (resumed_failed, _, _) = update(
-    one_left,
-    DeleteFailed(2, "session-b", req_b, Unreachable),
+  assert_true(skipped_edit == editing)
+  let (creating, _, _) = update(
+    listed,
+    Create,
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(resumed_failed.list_request > one_left.list_request)
-  assert_true(resumed_failed.list_status is Refreshing)
-  assert_false(resumed_failed.foreground_refresh_pending)
-  let (unauth_failed, _, _) = update(
-    one_left,
-    DeleteFailed(2, "session-b", req_b, Unauthorized),
+  let (skipped_create, _, _) = update(
+    creating,
+    ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_eq(unauth_failed.list_request, one_left.list_request)
-  assert_true(unauth_failed.needs_sign_in)
-  // Starting a Delete while a foreground refresh is already in flight fences
-  // the pre-delete list request and resumes it once the deletion completes.
-  let pre_delete_list_req = elapsed.list_request
+  assert_true(skipped_create == creating)
+  // Starting Delete while a background refresh is in flight fences that read.
+  let pre_delete_req = elapsed.list_request
   let (fenced_delete, _, _) = update(
     elapsed,
     Delete("session"),
@@ -661,67 +609,14 @@ test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pendin
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(fenced_delete.list_request > pre_delete_list_req)
+  assert_true(fenced_delete.list_request > pre_delete_req)
   assert_true(fenced_delete.list_status is Idle)
-  assert_true(fenced_delete.foreground_refresh_pending)
   let (ignored_stale, _, _) = update(
     fenced_delete,
-    Listed(2, pre_delete_list_req, [], allow_shell=false, at_ms=20_000.0),
+    Listed(2, pre_delete_req, [], allow_shell=false, at_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(ignored_stale == fenced_delete)
-  let (done_fenced, _, _) = update(
-    fenced_delete,
-    Deleted(2, "session", fenced_delete.deletions["session"]),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(done_fenced.retired.contains("session"))
-  assert_true(done_fenced.list_request > fenced_delete.list_request)
-  assert_true(done_fenced.list_status is Refreshing)
-  assert_false(done_fenced.foreground_refresh_pending)
-  // RetryList during a pending deletion stays deferred instead of preempting
-  // the DELETE, and a 404 history failure that forgets the deleting session
-  // still resumes the deferred refresh.
-  let (fenced_retry_delete, _, _) = update(
-    retrying,
-    Delete("session"),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(fenced_retry_delete.list_status is Failed)
-  assert_true(fenced_retry_delete.foreground_refresh_pending)
-  let (deferred_retry, _, _) = update(
-    fenced_retry_delete,
-    RetryList,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_eq(deferred_retry.list_request, fenced_retry_delete.list_request)
-  assert_true(deferred_retry.foreground_refresh_pending)
-  let with_history = {
-    ..fenced_delete,
-    conversations: Map([
-      (
-        "session",
-        { ..Conversation::empty(), request: 99, history_reading: true, },
-      ),
-    ]),
-  }
-  let (resumed_by_404, _, _) = update(
-    with_history,
-    LoadFailed(2, "session", 99, Http(404)),
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(resumed_by_404.retired.contains("session"))
-  assert_true(resumed_by_404.list_request > with_history.list_request)
-  assert_true(resumed_by_404.list_status is Refreshing)
-  assert_false(resumed_by_404.foreground_refresh_pending)
 }

@@ -568,7 +568,7 @@ fn SidebarDispatcher::section_action(
       ImportCloudConversation => OpenCloudImport
       CloudSignIn => RemoteConnectClicked
       CancelCloudSignIn => RemoteCancelClicked
-      RefreshCloudConversations => CloudAction(@cloud.RetryList)
+      RefreshCloudConversations => CloudAction(@cloud.Refresh)
     },
   )
 }

@@ -322,7 +322,6 @@ pub(all) struct State {
   sequence : Int32
   list_request : Int32
   list_listed_at_ms : Double?
-  foreground_refresh_pending : Bool
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]
@@ -348,7 +347,6 @@ pub fn State::empty() -> State {
     sequence: 0,
     list_request: 0,
     list_listed_at_ms: None,
-    foreground_refresh_pending: false,
     allow_shell: false,
     list_status: Idle,
     deletions: {},
@@ -367,7 +365,6 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
-  RetryList
   ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)

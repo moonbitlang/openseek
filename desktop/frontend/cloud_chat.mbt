@@ -284,17 +284,18 @@ fn update_cloud(
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
-    for
-      lookup in cloud_listed_pr_lookups(
-        before.sessions,
-        cloud.sessions,
-        account=auth.user.user_id,
-        selected=model.cloud_identity(),
-      ) {
-      let (session_id, urls) = lookup
+    for session in cloud.sessions {
+      guard !session.archived && !session.pull_requests.is_empty() else {
+        continue
+      }
+      let owner = @interop.Cloud(account=auth.user.user_id, session=session.id)
+      let urls = session.pull_requests.filter(url => {
+        changes.summary(url, owner~) is None
+      })
+      guard !urls.is_empty() else { continue }
       let host = @github.Cloud(
         account=auth.user.user_id,
-        session=session_id,
+        session=session.id,
         token=auth.token,
       )
       let (cmd, next_changes) = @session_changes.update(
@@ -538,37 +539,6 @@ fn Model::cloud_composer_starting(
       (conversation.sending && conversation.pending is Some(_))
     )
   )
-}
-
-///|
-/// Bound GitHub PR summary fan-out on catalog refreshes: skip archived rows,
-/// look up all PRs for newly visible sessions or the selected chat, and only
-/// newly added PR URLs for other unchanged sessions.
-fn cloud_listed_pr_lookups(
-  before_sessions : Array[@cloud.Session],
-  after_sessions : Array[@cloud.Session],
-  account~ : String,
-  selected~ : @interop.ConversationIdentity?,
-) -> Array[(String, Array[String])] {
-  let previous : Map[String, @cloud.Session] = Map::from_array(
-    before_sessions.map(session => (session.id, session)),
-  )
-  let lookups : Array[(String, Array[String])] = []
-  for session in after_sessions {
-    guard !session.archived && !session.pull_requests.is_empty() else {
-      continue
-    }
-    let owner = @interop.Cloud(account~, session=session.id)
-    let urls = match previous.get(session.id) {
-      Some(prev) if !prev.archived && selected != Some(owner) =>
-        session.pull_requests.filter(url => !prev.pull_requests.contains(url))
-      _ => session.pull_requests
-    }
-    if !urls.is_empty() {
-      lookups.push((session.id, urls))
-    }
-  }
-  lookups
 }
 
 ///|

@@ -30,26 +30,6 @@ pub fn State::mark_read(self : State, id : String) -> State {
 const ListCooldownMs : Double = 5000.0
 
 ///|
-fn State::is_refreshing(self : State) -> Bool {
-  self.list_status is (Refreshing | Retrying)
-}
-
-///|
-fn State::resume_deferred_refresh(
-  self : State,
-  token : String?,
-  emit : @cmd.Emit[Msg],
-) -> (State, @cmd.Cmd) {
-  guard self.deletions.is_empty() &&
-    self.foreground_refresh_pending &&
-    !self.is_refreshing() &&
-    !self.needs_sign_in else {
-    return (self, @cmd.none)
-  }
-  self.list(token, emit)
-}
-
-///|
 fn State::list(
   self : State,
   token : String?,
@@ -62,7 +42,6 @@ fn State::list(
       ..self,
       sequence: request,
       list_request: request,
-      foreground_refresh_pending: false,
       list_status: match self.list_status {
         Idle | Refreshing => Refreshing
         Failed | Retrying => Retrying
@@ -513,28 +492,25 @@ pub fn update(
       )
     }
     Refresh => {
-      let (next, command) = state.list(token, emit)
-      (next, command, None)
-    }
-    RetryList => {
       guard !(state.list_status is Retrying) else {
         return (state, @cmd.none, None)
-      }
-      if !state.deletions.is_empty() {
-        return ({ ..state, foreground_refresh_pending: true, }, @cmd.none, None)
       }
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
     ForegroundRefresh(now_ms~) => {
+      // Best-effort refresh on foreground return: skip whenever a list or
+      // session mutation is active, a failure banner already offers Retry, or
+      // the catalog was just refreshed.
       let cooling = state.list_listed_at_ms.map_or(false, listed_at => {
         now_ms >= listed_at && now_ms - listed_at < ListCooldownMs
       })
-      guard !state.is_refreshing() && !cooling else {
+      guard state.list_status is Idle &&
+        state.deletions.is_empty() &&
+        state.metadata_saves.is_empty() &&
+        state.creation is None &&
+        !cooling else {
         return (state, @cmd.none, None)
-      }
-      if !state.deletions.is_empty() {
-        return ({ ..state, foreground_refresh_pending: true, }, @cmd.none, None)
       }
       let (next, command) = state.list(token, emit)
       (next, command, None)
@@ -854,10 +830,7 @@ pub fn update(
         return (state, @cmd.none, None)
       }
       if error is Http(404) {
-        let (next, refresh) = state
-          .forget(id)
-          .resume_deferred_refresh(token, emit)
-        return (next, refresh, None)
+        return (state.forget(id), @cmd.none, None)
       }
       let uncertain = match error {
         Unreachable => true
@@ -889,14 +862,9 @@ pub fn update(
       let request = state.sequence + 1
       let deletions = state.deletions.copy()
       deletions[id] = request
-      // Fence any in-flight list read so it cannot observe the server-side
-      // removal ahead of the DELETE reply, and resume it once deletions drain.
-      let fencing = state.is_refreshing()
-      let list_status : SessionListStatus = match state.list_status {
-        Refreshing => Idle
-        Retrying => Failed
-        other => other
-      }
+      // Fence an in-flight background refresh so it cannot observe the
+      // server-side removal ahead of the DELETE reply.
+      let fencing = state.list_status is Refreshing
       (
         {
           ..state,
@@ -906,9 +874,11 @@ pub fn update(
           } else {
             state.list_request
           },
-          list_status,
-          foreground_refresh_pending: state.foreground_refresh_pending ||
-          fencing,
+          list_status: if fencing {
+            Idle
+          } else {
+            state.list_status
+          },
           deletions,
           notice: None,
         },
@@ -929,39 +899,31 @@ pub fn update(
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
       }
-      let (next, refresh) = state
-        .forget(id)
-        .resume_deferred_refresh(token, emit)
-      (
-        next,
-        @cmd.batch([state.cache_mutation(token, Remove(session=id)), refresh]),
-        None,
-      )
+      (state.forget(id), state.cache_mutation(token, Remove(session=id)), None)
     }
     DeleteFailed(epoch, id, request, error) => {
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
       }
       if error is Http(404) {
-        let (next, refresh) = state
-          .forget(id)
-          .resume_deferred_refresh(token, emit)
         return (
-          next,
-          @cmd.batch([state.cache_mutation(token, Remove(session=id)), refresh]),
+          state.forget(id),
+          state.cache_mutation(token, Remove(session=id)),
           None,
         )
       }
       let deletions = state.deletions.copy()
       deletions.remove(id)
       let (next, command) = { ..state, deletions, }.failed(error)
-      let next = if error is Busy {
-        { ..next, notice: Some(DeleteWhileGenerating), }
-      } else {
-        next
-      }
-      let (next, refresh) = next.resume_deferred_refresh(token, emit)
-      (next, @cmd.batch([command, refresh]), None)
+      (
+        if error is Busy {
+          { ..next, notice: Some(DeleteWhileGenerating), }
+        } else {
+          next
+        },
+        command,
+        None,
+      )
     }
     WatchOpened(epoch, id, stream) => {
       guard epoch == state.epoch &&
@@ -1110,10 +1072,7 @@ pub fn update(
       }
       stream.close()
       if error is Some(Http(404)) {
-        let (next, refresh) = state
-          .forget(id)
-          .resume_deferred_refresh(token, emit)
-        return (next, refresh, None)
+        return (state.forget(id), @cmd.none, None)
       }
       let retry = retry_observation(error)
       let request = state.sequence + 1
@@ -1482,10 +1441,7 @@ pub fn update(
     LoadFailed(epoch, id, request, error) => {
       let conversation = state.conversations[id]
       if error is Http(404) {
-        let (next, refresh) = state
-          .forget(id)
-          .resume_deferred_refresh(token, emit)
-        return (next, refresh, None)
+        return (state.forget(id), @cmd.none, None)
       }
       let recovering = conversation.watch_status == Reconnecting
       let retry = retry_observation(Some(error))
