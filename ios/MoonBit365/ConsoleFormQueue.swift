@@ -3,11 +3,23 @@
 @MainActor final class ConsoleFormQueue {
     typealias Submit = (String, String?, @escaping (Bool) -> Void) -> Void
     var submit: Submit?
+    var onEditFailure: (() -> Void)?
+    private var generation = 0
     private var pending: [(id: String, value: String?)] = []
     private enum State { case idle, editing, acting }
     private var state = State.idle
     var editing: Bool { state == .editing }
     var acting: Bool { state == .acting || pending.contains { $0.value == nil } }
+
+    func cancelPendingActions() {
+        pending.removeAll { $0.value == nil }
+    }
+
+    func reset() {
+        generation += 1
+        pending.removeAll()
+        state = .idle
+    }
 
     func enqueue(_ id: String, value: String? = nil) {
         if value == nil && acting { return }
@@ -19,11 +31,16 @@
     private func advance() {
         guard state == .idle, !pending.isEmpty, let submit else { return }
         let (id, value) = pending.removeFirst()
+        let submitted = generation
         state = value == nil ? .acting : .editing
         submit(id, value) { [weak self] success in
-            guard let self else { return }
+            guard let self, submitted == generation else { return }
             state = .idle
-            if !success { pending.removeAll() }
+            if !success {
+                pending.removeAll()
+                if value != nil { onEditFailure?() }
+                return
+            }
             advance()
         }
     }
