@@ -466,7 +466,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     epoch: 2,
     sessions: [live_test_session()],
   }
-  // Foreground refresh enters Refreshing (not Retrying) and skips duplicates.
+  // Foreground refresh enters ForegroundRefreshing (not Retrying) and skips duplicates.
   let (refreshing, _, _) = update(
     initial,
     ForegroundRefresh(now_ms=1000.0),
@@ -474,7 +474,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(refreshing.list_status is Refreshing)
+  assert_true(refreshing.list_status is ForegroundRefreshing)
   let (skipped_fg, _, _) = update(
     refreshing,
     ForegroundRefresh(now_ms=10_000.0),
@@ -525,7 +525,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(elapsed.list_status is Refreshing)
+  assert_true(elapsed.list_status is ForegroundRefreshing)
   assert_true(elapsed.list_request > listed.list_request)
   let (rewound, _, _) = update(
     listed,
@@ -534,7 +534,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(rewound.list_status is Refreshing)
+  assert_true(rewound.list_status is ForegroundRefreshing)
   assert_true(rewound.list_request > listed.list_request)
   // Failed lists stay Failed on foreground return (sidebar Retry handles retry).
   let (failed, _, _) = update(
@@ -585,22 +585,47 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     navigation=0,
   )
   assert_true(skipped_edit == editing)
-  let (creating, _, _) = update(
+  // A parked local draft (e.g. from /cloud) must not block foreground refresh,
+  // while an active session creation in flight does skip it.
+  let (drafted, _, _) = update(
     listed,
     Create,
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  let (skipped_create, _, _) = update(
-    creating,
+  assert_false(drafted.creating_session())
+  let (refreshed_with_draft, _, _) = update(
+    drafted,
     ForegroundRefresh(now_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(skipped_create == creating)
-  // Starting Delete while a background refresh is in flight fences that read.
+  assert_true(refreshed_with_draft.list_request > drafted.list_request)
+  assert_true(refreshed_with_draft.list_status is ForegroundRefreshing)
+  let (submitting_draft, _, _) = update(
+    drafted,
+    Submit(drafted.draft_identity().unwrap(), {
+      task: "New prompt",
+      images: [],
+      mentions: [],
+    }),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(submitting_draft.creating_session())
+  let (skipped_create, _, _) = update(
+    submitting_draft,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_create == submitting_draft)
+  // Starting Delete fences a best-effort ForegroundRefreshing read, but keeps
+  // mandatory Refreshing reads (e.g. confirming another session's EditFailed).
   let pre_delete_req = elapsed.list_request
   let (fenced_delete, _, _) = update(
     elapsed,
@@ -619,4 +644,25 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
     navigation=0,
   )
   assert_true(ignored_stale == fenced_delete)
+  let two_sessions = {
+    ..listed,
+    sessions: [live_test_session(), { ..live_test_session(), id: "session-b", }],
+  }
+  let (mandatory_refresh, _, _) = update(
+    two_sessions,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(mandatory_refresh.list_status is Refreshing)
+  let (delete_keeps_mandatory, _, _) = update(
+    mandatory_refresh,
+    Delete("session-b"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(delete_keeps_mandatory.list_request, mandatory_refresh.list_request)
+  assert_true(delete_keeps_mandatory.list_status is Refreshing)
 }

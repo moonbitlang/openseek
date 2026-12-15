@@ -302,6 +302,7 @@ pub struct MetadataSave {
 pub enum SessionListStatus {
   Idle
   Refreshing
+  ForegroundRefreshing
   Retrying
   Failed
 }

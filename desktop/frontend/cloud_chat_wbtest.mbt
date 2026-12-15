@@ -876,7 +876,7 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     blurred,
   )
   assert_true(returned.cloud.list_request > initial_request)
-  assert_true(returned.cloud.list_status is Refreshing)
+  assert_true(returned.cloud.list_status is ForegroundRefreshing)
   let chats = returned.sidebar_component_input().chat_sections[0]
   assert_false(
     chats.entries.any(entry => {
@@ -963,6 +963,26 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
     visible,
   )
   assert_true(visible_again == visible)
+  // Opening /cloud parks a local draft; opening an existing chat and returning
+  // to the foreground after cooldown must still refresh the catalog.
+  let (_, with_draft) = update(dispatch, CloudAction(@cloud.Create), settled)
+  let (_, reopened) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    with_draft,
+  )
+  let (_, blurred_draft) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=16_000.0),
+    reopened,
+  )
+  let (_, returned_draft) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=20_000.0),
+    blurred_draft,
+  )
+  assert_true(returned_draft.cloud.list_request > settled_request)
+  assert_true(returned_draft.cloud.list_status is ForegroundRefreshing)
   // Signed-out windows never trigger a Cloud refresh on focus return.
   let signed_out = { ..blurred, account: None, }
   let (_, signed_out_focused) = update(

@@ -34,6 +34,7 @@ fn State::list(
   self : State,
   token : String?,
   emit : @cmd.Emit[Msg],
+  foreground~ : Bool = false,
 ) -> (State, @cmd.Cmd) {
   guard token is Some(token) else { return (self, @cmd.none) }
   let request = self.sequence + 1
@@ -43,7 +44,12 @@ fn State::list(
       sequence: request,
       list_request: request,
       list_status: match self.list_status {
-        Idle | Refreshing => Refreshing
+        Idle | Refreshing | ForegroundRefreshing =>
+          if foreground {
+            ForegroundRefreshing
+          } else {
+            Refreshing
+          }
         Failed | Retrying => Retrying
       },
     },
@@ -508,11 +514,11 @@ pub fn update(
       guard state.list_status is Idle &&
         state.deletions.is_empty() &&
         state.metadata_saves.is_empty() &&
-        state.creation is None &&
+        !state.creating_session() &&
         !cooling else {
         return (state, @cmd.none, None)
       }
-      let (next, command) = state.list(token, emit)
+      let (next, command) = state.list(token, emit, foreground=true)
       (next, command, None)
     }
     Listed(epoch, request, sessions, allow_shell~, at_ms~) => {
@@ -862,9 +868,10 @@ pub fn update(
       let request = state.sequence + 1
       let deletions = state.deletions.copy()
       deletions[id] = request
-      // Fence an in-flight background refresh so it cannot observe the
-      // server-side removal ahead of the DELETE reply.
-      let fencing = state.list_status is Refreshing
+      // Fence an in-flight best-effort foreground refresh so it cannot observe
+      // the server-side removal ahead of the DELETE reply, without cancelling
+      // mandatory reads (e.g. confirming metadata saves or imports).
+      let fencing = state.list_status is ForegroundRefreshing
       (
         {
           ..state,

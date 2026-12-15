@@ -402,6 +402,7 @@ pub(all) enum SessionEdit {
 pub enum SessionListStatus {
   Idle
   Refreshing
+  ForegroundRefreshing
   Retrying
   Failed
 }

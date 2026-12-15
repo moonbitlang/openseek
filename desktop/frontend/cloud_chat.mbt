@@ -284,14 +284,17 @@ fn update_cloud(
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
+    let foreground = before.list_status is @cloud.ForegroundRefreshing
     for session in cloud.sessions {
       guard !session.archived && !session.pull_requests.is_empty() else {
         continue
       }
       let owner = @interop.Cloud(account=auth.user.user_id, session=session.id)
-      let urls = session.pull_requests.filter(url => {
-        changes.summary(url, owner~) is None
-      })
+      let urls = if foreground {
+        session.pull_requests.filter(url => changes.summary(url, owner~) is None)
+      } else {
+        session.pull_requests
+      }
       guard !urls.is_empty() else { continue }
       let host = @github.Cloud(
         account=auth.user.user_id,
