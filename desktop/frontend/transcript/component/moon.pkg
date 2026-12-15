@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/async",
+  "moonbitlang/async/js_async",
   "openseek_desktop/frontend/mobile_shell",
   "moonbit-community/rui",
   "openseek_desktop/frontend/action_menu",

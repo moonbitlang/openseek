@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Block external-URL iframe navigations (such as a sandboxed srcdoc
+         artifact attempting location.replace to a remote origin) while still
+         allowing inline about:srcdoc artifact frames. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <!-- interactive-widget makes Chrome shrink the layout viewport when the
          on-screen keyboard opens, so the flex shell compresses (topbar stays,
          composer sits above the keyboard) instead of the whole page panning

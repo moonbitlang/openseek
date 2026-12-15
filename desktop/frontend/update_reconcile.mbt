@@ -340,6 +340,7 @@ fn reconcile_transient_overlays(
   let model = if model.artifact_followup is Some(followup) &&
     (
       model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) ||
+      !model.accepts_composer_action(followup.identity) ||
       (
         followup.identity.owner is @interop.Cloud(..) &&
         (account_changed || model.cloud_archived())

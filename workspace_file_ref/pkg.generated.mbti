@@ -12,7 +12,7 @@ pub const ArtifactFrameMaxHeight : Int32 = 16000
 
 pub const FenceLanguage : String = "openseek-file"
 
-pub fn artifact_srcdoc(String, bridge_script~ : String) -> String
+pub fn artifact_srcdoc(String, bridge_script~ : String, height_token? : String) -> String
 
 pub fn file_icon_path(FileKind) -> String
 

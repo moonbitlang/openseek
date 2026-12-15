@@ -32,7 +32,7 @@ pub async fn prepare_attachment(String, String, @protocol.AttachmentSource) -> @
 
 pub async fn read_directory(String, String, String) -> @protocol.ReadDirReply
 
-pub async fn read_file(String, String, String, allow_large? : Bool) -> @protocol.ReadFileReply
+pub async fn read_file(String, String, String, allow_large? : Bool, max_wire_bytes? : Int32) -> @protocol.ReadFileReply
 
 pub async fn read_file_index(String, String) -> Array[String]
 

@@ -222,6 +222,7 @@ priv struct Model {
   images : ImageCache
   artifact_owner : ArtifactOwner
   artifact_files : ArtifactFileCache
+  next_artifact_request_id : Int32
 }
 
 ///|
@@ -234,7 +235,7 @@ priv enum Msg {
   ImageResolved(ImageOwner, String, ImageReadResult)
   ArtifactRequested(String)
   ArtifactRetryRequested(String)
-  ArtifactResolved(ArtifactOwner, String, ArtifactReadResult)
+  ArtifactResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
   Overview(@transcript_overview.Msg)
 }
 
@@ -248,6 +249,7 @@ fn Model::update(
   cloud_unauthorized~ : @cmd.Emit[@cloud_client.Access] = @cmd.Emit(_ => {
     @cmd.none
   }),
+  artifact_fetches? : ArtifactFetchScope,
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
   // root can move (a worktree gets bound after the first send). Never project
@@ -258,6 +260,9 @@ fn Model::update(
   let self = if self.artifact_owner == artifact_owner {
     self
   } else {
+    if artifact_fetches is Some(scope) {
+      scope.abort_all()
+    }
     { ..self, artifact_owner, artifact_files: ArtifactFileCache::empty(), }
   }
   let self = if self.image_owner == image_owner {
@@ -330,14 +335,25 @@ fn Model::update(
       ({ ..self, images, }, images.apply_after_render())
     }
     ArtifactRequested(reference) => {
-      let (artifact_files, command) = self.artifact_files.begin_read(
+      let request_id = self.next_artifact_request_id
+      let (artifact_files, command, started) = self.artifact_files.begin_read(
         artifact_owner,
         input.cloud_access,
         reference,
+        request_id,
         emit,
+        fetches?=artifact_fetches,
       )
       (
-        { ..self, artifact_files, },
+        {
+          ..self,
+          artifact_files,
+          next_artifact_request_id: if started {
+            request_id + 1
+          } else {
+            request_id
+          },
+        },
         @cmd.batch([
           command,
           artifact_files.apply_after_render(
@@ -350,14 +366,25 @@ fn Model::update(
       )
     }
     ArtifactRetryRequested(reference) => {
-      let (artifact_files, command) = self.artifact_files.retry_read(
+      let request_id = self.next_artifact_request_id
+      let (artifact_files, command, started) = self.artifact_files.retry_read(
         artifact_owner,
         input.cloud_access,
         reference,
+        request_id,
         emit,
+        fetches?=artifact_fetches,
       )
       (
-        { ..self, artifact_files, },
+        {
+          ..self,
+          artifact_files,
+          next_artifact_request_id: if started {
+            request_id + 1
+          } else {
+            request_id
+          },
+        },
         @cmd.batch([
           command,
           artifact_files.apply_after_render(
@@ -369,10 +396,10 @@ fn Model::update(
         ]),
       )
     }
-    ArtifactResolved(owner, reference, result) => {
+    ArtifactResolved(owner, request_id, reference, result) => {
       guard owner == artifact_owner else { return (self, @cmd.none) }
       let (artifact_files, unauthorized) = self.artifact_files.settle(
-        reference, result,
+        reference, request_id, result,
       )
       let commands : Array[@cmd.Cmd] = [
         artifact_files.apply_after_render(
@@ -428,6 +455,7 @@ pub fn component(
   native_jump? : (Json) -> Unit,
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
+  let artifact_fetches = ArtifactFetchScope::new()
   let synced_artifact_context = Ref(("", "", 0))
   let jump = native_jump.map(publish => {
     (
@@ -446,6 +474,7 @@ pub fn component(
           images: ImageCache::empty(),
           artifact_owner: input.artifact_owner(),
           artifact_files: ArtifactFileCache::empty(),
+          next_artifact_request_id: 1,
         },
         @cmd.batch([
           match input.scroll {
@@ -463,6 +492,7 @@ pub fn component(
         emit,
         mounted~,
         cloud_unauthorized=actions.cloud_unauthorized,
+        artifact_fetches~,
       )
     },
     subscriptions=(model, input, emit) => {
@@ -477,6 +507,7 @@ pub fn component(
           None
         },
         localization,
+        artifact_fetches,
       )
       match jump {
         Some(binding) => @sub.batch([scroll, binding.subscription(emit)])
@@ -851,6 +882,7 @@ priv suberror TranscriptSubscription {
     artifact_context~ : @cmd.Emit[ArtifactInteraction],
     load_older~ : @cmd.Cmd?,
     localization~ : @localization.Localization,
+    artifact_fetches~ : ArtifactFetchScope,
     // The Model's current reading, refreshed after every message. The scroll
     // listener reports only readings that differ from it, so the Model is the
     // single source of truth and no cache can drift from it.
@@ -870,6 +902,7 @@ fn transcript_subscription(
   artifact_context : @cmd.Emit[ArtifactInteraction],
   load_older : @cmd.Cmd?,
   localization : @localization.Localization,
+  artifact_fetches : ArtifactFetchScope,
 ) -> @sub.Sub {
   @sub.custom_sub(
     "transcript-dom",
@@ -881,6 +914,7 @@ fn transcript_subscription(
       artifact_context~,
       load_older~,
       localization~,
+      artifact_fetches~,
       pinned=model.pinned,
       active=model.overview.active,
     ),
@@ -901,6 +935,7 @@ fn transcript_sub_loader(
       artifact_context~,
       load_older~,
       localization~,
+      artifact_fetches~,
       pinned~,
       active~,
     ) => {
@@ -1056,6 +1091,7 @@ fn transcript_sub_loader(
       )
       Some({
         unload: scheduler => {
+          artifact_fetches.abort_all()
           remove_artifact_listener()
           target.remove_event_listener_with_options(
             "scroll",
@@ -1097,6 +1133,7 @@ fn transcript_sub_loader(
               artifact_context=next_artifact_context,
               load_older=next_load_older,
               localization=_,
+              artifact_fetches=_,
               pinned=next_pinned,
               active=next_active,
             ) else {

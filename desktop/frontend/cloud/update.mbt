@@ -1434,6 +1434,12 @@ pub fn update(
         history_cache_request: None,
         loading: false,
         history_required: false,
+        pending: if !conversation.sending &&
+          conversation.pending.map_or(true, p => p.result_id is None) {
+          None
+        } else {
+          conversation.pending
+        },
         watch_status: if observing && conversation.last_seq is Some(_) {
           Watching
         } else {

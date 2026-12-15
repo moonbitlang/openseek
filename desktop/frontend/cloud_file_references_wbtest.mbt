@@ -334,47 +334,207 @@ test "Cloud interactive follow-ups submit with preserved draft and close when ar
   )
   assert_eq(sent_conv.initial_submission, Some(user_draft))
 
-  // Archiving a Cloud conversation dismisses an open follow-up dialog and blocks new requests.
-  let archived_open = {
-    ..opened,
-    cloud: {
-      ..opened.cloud,
-      sessions: opened.cloud.sessions.map(session => {
-        ..session,
-        archived: true,
-      }),
-    },
-  }
-  let (_, reconciled) = update(test_dispatch(), CloseSelectMenu, archived_open)
-  assert_true(reconciled.artifact_followup is None)
+  // Archiving a Cloud conversation via real Edit/Edited dismisses an open follow-up dialog and blocks new requests.
+  let (_, archiving) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Edit(account="fixture-user", session="cloud-a", edit=Archive(true)),
+    ),
+    opened,
+  )
+  let archive_request = archiving.cloud.metadata_saves["cloud-a"].request
+  let (_, archived) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Edited(archiving.cloud.epoch, "cloud-a", archive_request),
+    ),
+    archiving,
+  )
+  assert_true(archived.cloud.is_archived("cloud-a"))
+  assert_true(archived.artifact_followup is None)
+  let (_, reopened_archived) = update(
+    test_dispatch(),
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    archived,
+  )
+  assert_true(reopened_archived.cloud_archived())
+  let archived_slot = reopened_archived.transcript_slot().unwrap().key()
   let (_, ignored) = update(
     test_dispatch(),
     ArtifactFollowupRequested(
-      slot~,
+      slot=archived_slot,
       prompt="Should not open",
       title="Archived",
       snapshot=Some(snapshot),
     ),
-    reconciled,
+    reopened_archived,
   )
   assert_true(ignored.artifact_followup is None)
 
+  // Unrelated session retirement advances composer_entry_changes without breaking an open follow-up dialog.
+  let second_session : @cloud.Session = {
+    ..opened.cloud.sessions[0],
+    id: "cloud-b",
+    title: Some("Other Cloud session"),
+  }
+  let with_two_sessions = {
+    ..opened,
+    cloud: {
+      ..opened.cloud,
+      sessions: [opened.cloud.sessions[0], second_session],
+    },
+  }
+  let (_, deleting_b) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Delete("cloud-b")),
+    with_two_sessions,
+  )
+  let delete_b_request = deleting_b.cloud.deletions["cloud-b"]
+  let (_, after_other_deleted) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Deleted(deleting_b.cloud.epoch, "cloud-b", delete_b_request),
+    ),
+    deleting_b,
+  )
+  assert_true(after_other_deleted.composer_entry_changes.length() > 0)
+  assert_true(
+    after_other_deleted.artifact_followup is Some(followup) &&
+    after_other_deleted.artifact_followup_matches(followup) is Some(_),
+  )
+  let (_, confirmed_after_unrelated_retire) = update(
+    test_dispatch(),
+    ArtifactFollowupConfirmed,
+    after_other_deleted,
+  )
+  assert_true(confirmed_after_unrelated_retire.artifact_followup is None)
+  assert_true(
+    confirmed_after_unrelated_retire.cloud.conversations["cloud-a"].pending
+    is Some({ preserve_draft: true, .. }),
+  )
+
+  // Account sign-out / change immediately dismisses an open Cloud follow-up dialog.
+  let (_, signed_out) = update(
+    test_dispatch(),
+    AccountLoaded(opened.account_epoch, Ok(None)),
+    opened,
+  )
+  assert_true(signed_out.account is None)
+  assert_true(signed_out.artifact_followup is None)
+
   // CloudArtifactExpired expires only the matching access token+epoch.
   let current_access = model.cloud_skills_access().unwrap()
-  let stale_access : @cloud_client.Access = {
+  let stale_token_access : @cloud_client.Access = {
     token: "stale-token",
     epoch: current_access.epoch,
   }
-  let (_, kept) = update(
-    test_dispatch(),
-    CloudArtifactExpired(stale_access),
-    model,
-  )
-  assert_true(kept.account is Some(_))
+  let stale_epoch_access : @cloud_client.Access = {
+    token: current_access.token,
+    epoch: current_access.epoch - 1,
+  }
+  for stale in [stale_token_access, stale_epoch_access] {
+    let (_, kept) = update(test_dispatch(), CloudArtifactExpired(stale), model)
+    assert_true(kept.account is Some(_))
+  }
   let (_, expired) = update(
     test_dispatch(),
     CloudArtifactExpired(current_access),
     model,
   )
   assert_true(expired.account is None)
+
+  // transcript_input() omits cloud_access when account user_id mismatches cloud.user_id.
+  let mismatched_account = {
+    ..model,
+    account: Some({
+      token: "ts_other",
+      user: { user_id: "other-user", login: "other", avatar_url: "", },
+    }),
+  }
+  let without_account = { ..model, account: None, }
+  assert_true(
+    mismatched_account.transcript_input() == without_account.transcript_input(),
+  )
+  assert_true(mismatched_account.transcript_input() != model.transcript_input())
+
+  // Backslash workspace paths normalize identically in OpenFile and workspace_file on Cloud.
+  let expected = @resource.join_relative(
+    file_ctx(model).root().unwrap(),
+    Relative("scratch/artifact/page.html"),
+  )
+  assert_eq(
+    model.workspace_file("scratch\\artifact\\page.html"),
+    Some(expected),
+  )
+  let (_, opened_file) = update(
+    test_dispatch(),
+    OpenFile("scratch\\artifact\\page.html"),
+    model,
+  )
+  assert_eq(@dock.active_file(opened_file.dock_state()), Some(expected))
+}
+
+///|
+test "Host FollowupQueue rejects artifact follow-ups while cancelling or unready" {
+  let running = running_model().with_host_endpoint(
+    followup_behavior=FollowupQueue,
+  )
+  let slot = running.transcript_slot().unwrap().key()
+  // Ready running Host turn in FollowupQueue mode accepts artifact follow-ups.
+  assert_true(
+    running.composer_input().presentation.primary_action
+    is @composer.Running(
+      steer_available=true,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ),
+  )
+  let (_, opened) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Queue on Host",
+      title="Host Queue",
+      snapshot=None,
+    ),
+    running,
+  )
+  assert_true(opened.artifact_followup is Some(_))
+  // Transitioning the running Host turn to Cancelling makes steer_available=false
+  // while queue_available remains true; artifact_followup_target must reject it.
+  let cancelling = opened.replace_conversation({
+    ..opened.active_conversation().unwrap(),
+    run: Open(run_id="run-1", stage=Cancelling),
+  })
+  assert_true(
+    cancelling.composer_input().presentation.primary_action
+    is @composer.Running(
+      steer_available=false,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ),
+  )
+  assert_true(cancelling.artifact_followup_target(slot) is None)
+  let (_, dismissed_on_confirm) = update(
+    test_dispatch(),
+    ArtifactFollowupConfirmed,
+    cancelling,
+  )
+  assert_true(dismissed_on_confirm.artifact_followup is None)
+  assert_true(
+    dismissed_on_confirm.active_conversation().unwrap().queued_inputs.is_empty(),
+  )
+  let (_, rejected_new) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Should not open while cancelling",
+      title="Blocked",
+      snapshot=None,
+    ),
+    dismissed_on_confirm,
+  )
+  assert_true(rejected_new.artifact_followup is None)
 }

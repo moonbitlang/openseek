@@ -71,7 +71,12 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
       is Some(reference) else {
       return None
     }
-    @resource.join_relative(root, Relative(reference.path))
+    let normalized = if ctx.owner is @interop.Cloud(..) {
+      reference.path.replace_all(old="\\", new="/")
+    } else {
+      reference.path
+    }
+    @resource.join_relative(root, Relative(normalized))
   }
   guard @resource.relative_to(file, root) is Some(relative) &&
     !relative.is_root() else {

@@ -42,6 +42,7 @@ const tallArtifact = `<!doctype html><html><head><style>
 </style></head><body><div id="tall-box">Prepended tall Cloud artifact</div></body></html>`;
 
 const fence = name => '```openseek-file artifact\nscratch/artifact/' + name + '\n```';
+const pathFence = path => '```openseek-file artifact\n' + path + '\n```';
 
 class CloudArtifactHarness extends CloudHarness {
   constructor(page, options) {
@@ -52,12 +53,13 @@ class CloudArtifactHarness extends CloudHarness {
     this.holdFileRead = null;
     this.promptStatus = 202;
     this.commandEnvelopes = [];
+    this.queueRequests = [];
   }
 
   async cloudRequest(route) {
     const request = route.request();
     const url = new URL(request.url());
-    const fileMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files\/content$/);
+    const fileMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index)?$/);
     if (fileMatch) {
       const headers = {
         'Access-Control-Allow-Origin': authOrigin,
@@ -66,20 +68,33 @@ class CloudArtifactHarness extends CloudHarness {
         'Access-Control-Expose-Headers': 'ETag',
         'Cache-Control': 'no-store',
       };
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const method = request.method();
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const session = decodeURIComponent(fileMatch[1]);
+      if (fileMatch[2] === '/index') {
+        return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+      }
+      if (!fileMatch[2]) {
+        return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ entries: [] }) });
+      }
       const path = url.searchParams.get('path') || '';
       const allowLarge = url.searchParams.get('allow_large');
       const status = typeof this.fileStatus === 'function' ? this.fileStatus({ session, path }) : this.fileStatus;
       const entry = {
         session,
         path,
+        method,
         allowLarge,
         status,
         headers: await request.allHeaders(),
       };
       this.fileRequests.push(entry);
-      if (this.holdFileRead) await this.holdFileRead;
+      if (method === 'GET' && this.holdFileRead) {
+        const blocker = typeof this.holdFileRead === 'function'
+          ? this.holdFileRead({ session, path })
+          : this.holdFileRead;
+        if (blocker) await blocker;
+      }
       if (status !== 200) {
         return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify({ error: `HTTP ${status}` }) });
       }
@@ -88,10 +103,20 @@ class CloudArtifactHarness extends CloudHarness {
         return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
       }
       const payload = JSON.stringify(body);
+      let replyStatus = 200;
       if (['content', 'binary_content'].includes(body.kind)) {
         headers.ETag = `W/"content-v1-${createHash('sha256').update(payload).digest('hex')}"`;
+        if (method === 'HEAD' && entry.headers['if-none-match'] === headers.ETag) replyStatus = 304;
       }
-      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: payload });
+      return route.fulfill({
+        status: replyStatus,
+        headers,
+        contentType: 'application/json',
+        ...(method === 'HEAD' ? {} : { body: payload }),
+      });
+    }
+    if (/^\/v1\/sessions\/[^/]+\/queue$/.test(url.pathname) && request.method() === 'POST') {
+      this.queueRequests.push(request.postDataJSON());
     }
     if (/^\/v1\/sessions\/[^/]+\/commands$/.test(url.pathname) && request.method() === 'POST') {
       const envelope = request.postDataJSON();
@@ -109,11 +134,14 @@ class CloudArtifactHarness extends CloudHarness {
   }
 }
 
-function commandText(envelope) {
-  const content = envelope?.command?.content;
+function contentText(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.filter(part => part.type === 'text').map(part => part.text).join('');
   return '';
+}
+
+function commandText(envelope) {
+  return contentText(envelope?.command?.content);
 }
 
 test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, syncs theme/font-size, and retries transient errors', async ({ page }) => {
@@ -138,10 +166,12 @@ test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, s
   await cloud.goto();
   await cloud.open(sessionA);
 
-  // Transient 503 shows fallback card, error message, and Retry button.
+  // Transient 503 shows fallback card, alert error message, and accessible Retry button.
   await expect(page.getByRole('button', { name: 'Open speedup-v1.html', exact: true })).toBeVisible();
-  await expect(page.getByText('Cloud answered HTTP 503. Try again.', { exact: true })).toBeVisible();
-  const retry = page.locator('#transcript [data-artifact-retry]');
+  const errorAlert = page.locator('#transcript [data-artifact-error]');
+  await expect(errorAlert).toHaveAttribute('role', 'alert');
+  await expect(errorAlert).toHaveText('Cloud answered HTTP 503. Try again.');
+  const retry = page.getByRole('button', { name: /Retry.*speedup-v1\.html/i });
   await expect(retry).toBeVisible();
   await expect(page.locator('#transcript .chat-artifact-frame')).toBeHidden();
 
@@ -154,16 +184,6 @@ test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, s
   expect(cloud.fileRequests[0].headers.authorization).toBe('Bearer ts_fixture-123');
   // Never hit local host filesystem for Cloud artifacts.
   expect(cloud.device.requests.some(request => request.method === 'fs.read_file')).toBe(false);
-
-  // Bearer token must never appear in artifact DOM attributes.
-  const domAttributes = await page.locator('[data-transcript-artifact]').evaluate(node => {
-    const attrs = [];
-    for (const el of [node, ...node.querySelectorAll('*')]) {
-      for (const attr of el.attributes) attrs.push(`${attr.name}=${attr.value}`);
-    }
-    return attrs.join('\n');
-  });
-  expect(domAttributes).not.toContain('ts_fixture-123');
 
   if (process.env.OPENSEEK_UI_CAPTURE_DIR) {
     mkdirSync(process.env.OPENSEEK_UI_CAPTURE_DIR, { recursive: true });
@@ -178,6 +198,27 @@ test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, s
   await expect(page.getByRole('button', { name: 'Ask with current settings', exact: true })).toBeVisible();
   await expect(retry).toBeHidden();
   expect(cloud.fileRequests).toHaveLength(2);
+
+  // After iframe loads, Bearer token must never appear in artifact DOM attributes
+  // or iframe srcdoc, and inbound/outbound tokens must be distinct.
+  const isolation = await page.locator('[data-transcript-artifact]').evaluate(node => {
+    const attrs = [];
+    for (const el of [node, ...node.querySelectorAll('*')]) {
+      for (const attr of el.attributes) attrs.push(`${attr.name}=${attr.value}`);
+    }
+    const iframe = node.querySelector('iframe.chat-artifact-frame');
+    return {
+      domAttributes: attrs.join('\n'),
+      srcdoc: iframe?.getAttribute('srcdoc') || '',
+      token: iframe?.getAttribute('data-artifact-token') || '',
+      contextToken: iframe?.getAttribute('data-artifact-context-token') || '',
+    };
+  });
+  expect(isolation.domAttributes).not.toContain('ts_fixture-123');
+  expect(isolation.srcdoc).not.toContain('ts_fixture-123');
+  expect(isolation.token).not.toBe('');
+  expect(isolation.contextToken).not.toBe('');
+  expect(isolation.token).not.toBe(isolation.contextToken);
 
   if (process.env.OPENSEEK_UI_CAPTURE_DIR) {
     await page.screenshot({ path: `${process.env.OPENSEEK_UI_CAPTURE_DIR}/cloud-artifact-live-light.png` });
@@ -245,9 +286,11 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   // Transcript renders the committed user message with the ◈ chip rather than raw XML.
   await expect(page.locator('#transcript .msg.user .mention-chip').last()).toContainText('50% sequential');
   await expect(page.locator('#transcript')).not.toContainText('<interactive_answer>');
+  await expect(page.locator('main .run-status')).toHaveText('Finished');
 
   // 2. Idle sendFollowUpMessage handles refusal and preserves the user's unsent Cloud draft.
   await draft.fill('Keep my unsent Cloud draft');
+  await expect(page.locator('#send')).toBeEnabled();
   const explain = frame.getByRole('button', { name: 'Explain this speedup', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
 
@@ -261,6 +304,7 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('#transcript')).toContainText('Cloud answered HTTP 500');
+  await expect(page.locator('#send')).toBeEnabled();
   await expect(draft).toHaveValue('Keep my unsent Cloud draft');
   await expect(chips).toHaveCount(0);
 
@@ -280,7 +324,7 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await expect(draft).toHaveValue('Keep my unsent Cloud draft');
 
   // 4. Running turn: sendFollowUpMessage steers the running Cloud task, renders
-  //    a clean ◈ preview in the pending-steer panel, and keeps the unsent draft.
+  //    a clean ◈ preview in the pending-steer row, and keeps the unsent draft.
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   await frame.locator('#serial').fill('80');
   await expect(frame.locator('#result')).toHaveText('1.21× faster');
@@ -294,7 +338,7 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   expect(steerText).toContain('80% sequential work');
   expect(steerText).toContain('<interactive_answer>');
   expect(steerText).not.toContain('Keep my unsent Cloud draft');
-  const pendingSteer = page.locator('.composer .pending-steer-panel, .composer .composer-context');
+  const pendingSteer = page.locator('.composer .pending-steer-row');
   await expect(pendingSteer).toContainText('◈Parallel speedup · 80% sequential · 8 workers');
   await expect(pendingSteer).not.toContainText('<interactive_answer>');
   await expect(draft).toHaveValue('Keep my unsent Cloud draft');
@@ -354,16 +398,12 @@ test('Archived Cloud chats render artifacts read-only, oversized payloads fail c
   await expect(page.locator('#transcript .chat-artifact-frame')).toBeHidden();
 
   // Reloading session A with 401 on /files/content immediately expires Cloud sign-in.
+  cloud.fileRequests.length = 0;
   cloud.fileStatus = 401;
-  cloud.histories.set(sessionA, {
-    messages: [
-      { task_id: 't3', kind: 'user', created_at: 100, data: { content: 'Unauthorized artifact' } },
-      { task_id: 't3', kind: 'assistant_message', created_at: 101, data: { content: fence('auth.html') } },
-      { task_id: 't3', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer: fence('auth.html') } } } },
-    ],
-    generating: false,
-  });
   await page.reload();
+  await expect.poll(() =>
+    cloud.fileRequests.some(r => r.session === sessionA && r.path === 'scratch/artifact/huge.html' && r.allowLarge === 'true' && r.status === 401),
+  ).toBe(true);
   await expect(page.getByRole('button', { name: /Sign in/i }).first()).toBeVisible();
 });
 
@@ -467,18 +507,24 @@ test('Unsolicited follow-ups are blocked while mobile WebKit-style button clicks
     return { leakedFollowupToken: scripts.includes('followupToken') };
   });
   expect(bridgeCheck.leakedFollowupToken).toBe(false);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
   await expect(page.locator('#artifact-followup-dialog')).toBeHidden();
 
   // 2. Blur-hijack regression guard: interacting inside the iframe and then clicking
   //    parent UI (which fires `blur` inside the iframe while giving parent userActivation)
   //    must NOT allow the iframe to hijack the parent click and open the confirmation dialog.
   await frame.locator('body').evaluate(() => {
+    window.__blurFired = false;
     window.addEventListener('blur', () => {
+      window.__blurFired = true;
       window.openseekArtifact.sendFollowUpMessage({ title: 'Hijack', prompt: 'Should be blocked on blur' });
     });
   });
   await frame.locator('#serial').click();
+  await frame.locator('#serial').focus();
   await page.locator('#task').click();
+  await expect.poll(() => frame.locator('body').evaluate(() => window.__blurFired === true)).toBe(true);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
   await expect(page.locator('#artifact-followup-dialog')).toBeHidden();
 
   // 3. Simulate WebKit / iOS WKWebView where clicking a <button> inside the iframe
@@ -488,5 +534,160 @@ test('Unsolicited follow-ups are blocked while mobile WebKit-style button clicks
     Object.defineProperty(document, 'activeElement', { configurable: true, get: () => task });
   });
   await frame.getByRole('button', { name: 'Explain this speedup', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Explain this speedup' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => { delete document.activeElement; });
+
+  // 4. Single-load fence: self-navigating the iframe away from srcdoc triggers
+  //    a second load event that immediately revokes its tokens and hides it.
+  const frameEl = page.locator('#transcript .chat-artifact-frame');
+  await expect(frameEl).toHaveAttribute('data-artifact-load-state', 'loaded');
+  await frame.locator('body').evaluate(() => {
+    setTimeout(() => location.replace('about:blank'), 0);
+  });
+  await expect(frameEl).toBeHidden();
+  await expect(frameEl).not.toHaveAttribute('data-artifact-token');
+  await expect(frameEl).not.toHaveAttribute('data-artifact-context-token');
+  await expect(page.locator('#transcript .chat-artifact-context')).toBeHidden();
+});
+
+test('Live-to-live Cloud session switching fences slow artifact fetches and Cloud Queue follow-ups queue cleanly', async ({ page }) => {
+  const cloud = new CloudArtifactHarness(page);
+  cloud.device.hostSettings.followup_behavior = 'queue';
+  cloud.histories.set(sessionA, {
+    messages: [
+      { task_id: 't-a', kind: 'user', created_at: 100, data: { content: 'Slow artifact in A' } },
+      { task_id: 't-a', kind: 'assistant_message', created_at: 101, data: { content: fence('slow-a.html') } },
+      { task_id: 't-a', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer: fence('slow-a.html') } } } },
+    ],
+    generating: false,
+  });
+  cloud.contents.set(`${sessionA}:scratch/artifact/slow-a.html`, {
+    kind: 'content',
+    absolute: '/scratch/artifact/slow-a.html',
+    sig: 'slow-sig',
+    content: '<!doctype html><body><div id="slow-marker">Session A Slow Artifact</div></body>',
+  });
+  cloud.histories.set(sessionB, {
+    messages: [
+      { task_id: 't-b', kind: 'user', created_at: 100, data: { content: 'Fast artifact in B' } },
+      { task_id: 't-b', kind: 'assistant_message', created_at: 101, data: { content: fence('speedup-v1.html') } },
+      { task_id: 't-b', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer: fence('speedup-v1.html') } } } },
+    ],
+    generating: false,
+  });
+  cloud.contents.set(`${sessionB}:scratch/artifact/speedup-v1.html`, {
+    kind: 'content',
+    absolute: '/scratch/artifact/speedup-v1.html',
+    sig: 'fast-sig',
+    content: sampleArtifact,
+  });
+
+  let releaseSlow;
+  const slowRead = new Promise(resolve => { releaseSlow = resolve; });
+  cloud.holdFileRead = ({ session, path }) => (session === sessionA && path.endsWith('slow-a.html') ? slowRead : null);
+
+  await cloud.install();
+  await cloud.goto();
+
+  try {
+    await cloud.open(sessionA);
+    await expect.poll(() =>
+      cloud.fileRequests.some(r => r.session === sessionA && r.path === 'scratch/artifact/slow-a.html'),
+    ).toBe(true);
+
+    // Switch live Cloud session while A's artifact read is still in flight.
+    await cloud.open(sessionB);
+    const frameB = page.frameLocator('#transcript .chat-artifact-frame');
+    await expect(frameB.locator('#result')).toHaveText('3.33× faster');
+  } finally {
+    cloud.holdFileRead = null;
+    releaseSlow();
+  }
+
+  // Late completion / abort of A's fetch must not touch B or raise unhandled rejections.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
+  const frameB = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(frameB.locator('#result')).toHaveText('3.33× faster');
+  expect(await page.evaluate(() => window.cloudUnhandledRejections)).toEqual([]);
+
+  // Start a running turn in Session B and submit a follow-up in Queue mode.
+  cloud.manualTasks = true;
+  const draft = page.locator('#task');
+  await draft.fill('Start a long Cloud run');
+  await draft.press('Enter');
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+
+  await draft.fill('Keep my queued draft');
+  await frameB.locator('#serial').fill('50');
+  await expect(frameB.locator('#result')).toHaveText('1.78× faster');
+  await frameB.getByRole('button', { name: 'Explain this speedup', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Explain this speedup' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await expect.poll(() => cloud.queueRequests.filter(r => r.action === 'add').length).toBe(1);
+  const queuedText = contentText(cloud.queueRequests.find(r => r.action === 'add').content);
+  expect(queuedText).toContain('50% sequential work');
+  expect(queuedText).toContain('<interactive_answer>');
+  expect(queuedText).not.toContain('Keep my queued draft');
+  const queuedRow = page.locator('.composer .queued-input-row');
+  await expect(queuedRow).toContainText('◈Parallel speedup · 50% sequential · 8 workers');
+  await expect(queuedRow).not.toContainText('<interactive_answer>');
+  await expect(draft).toHaveValue('Keep my queued draft');
+});
+
+test('Cloud non-scratch HTML and SVG artifacts load inline and fallback cards open the Cloud file panel', async ({ page }) => {
+  const cloud = new CloudArtifactHarness(page);
+  const answer = [
+    pathFence('reports/demo.html'),
+    pathFence('diagrams/arch.svg'),
+    pathFence('data/metrics.csv'),
+  ].join('\n\n');
+  cloud.histories.set(sessionA, {
+    messages: [
+      { task_id: 't1', kind: 'user', created_at: 100, data: { content: 'Show report, SVG, and CSV.' } },
+      { task_id: 't1', kind: 'assistant_message', created_at: 101, data: { content: answer } },
+      { task_id: 't1', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer } } } },
+    ],
+    generating: false,
+  });
+  cloud.contents.set(`${sessionA}:reports/demo.html`, {
+    kind: 'content',
+    absolute: '/reports/demo.html',
+    sig: 'demo-sig',
+    content: '<!doctype html><body><main id="report-body">Quarterly Report</main></body>',
+  });
+  cloud.contents.set(`${sessionA}:diagrams/arch.svg`, {
+    kind: 'content',
+    absolute: '/diagrams/arch.svg',
+    sig: 'svg-sig',
+    content: '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80"><text x="12" y="42">Architecture Diagram</text></svg>',
+  });
+  cloud.contents.set(`${sessionA}:data/metrics.csv`, {
+    kind: 'content',
+    absolute: '/data/metrics.csv',
+    sig: 'csv-sig',
+    content: 'week,revenue\n1,19\n2,27',
+  });
+
+  await cloud.install();
+  await cloud.goto();
+  await cloud.open(sessionA);
+
+  const htmlFrame = page.frameLocator('#transcript [data-transcript-artifact="reports/demo.html"] .chat-artifact-frame');
+  await expect(htmlFrame.locator('#report-body')).toHaveText('Quarterly Report');
+  const svgFrame = page.frameLocator('#transcript [data-transcript-artifact="diagrams/arch.svg"] .chat-artifact-frame');
+  await expect(svgFrame.locator('svg text')).toHaveText('Architecture Diagram');
+
+  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'reports/demo.html' && r.allowLarge === 'true')).toBe(true);
+  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'diagrams/arch.svg' && r.allowLarge === 'true')).toBe(true);
+
+  const openCsv = page.getByRole('button', { name: 'Open metrics.csv', exact: true });
+  await expect(openCsv).toBeVisible();
+  await openCsv.click();
+  await expect(page.locator('#viewer-host')).toContainText('week,revenue');
 });

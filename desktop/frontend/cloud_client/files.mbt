@@ -110,15 +110,17 @@ extern "js" fn decode_read_file_reply_raw(bytes : Bytes) -> FixedArray[String] =
 priv type RawFileResponse
 
 ///|
-/// Read a `/files/content` response directly via `fetch` + `arrayBuffer()` so
+/// Read a `/files/content` response directly via `fetch` + streaming reader so
 /// multi-megabyte `allow_large=true` artifact payloads bypass the small-chunk
-/// coroutine pipe in `@http.request`.
+/// coroutine pipe in `@http.request`, enforce an optional wire byte cap before
+/// buffering the whole body, and cancel unread bodies on non-2xx responses.
 extern "js" fn fetch_raw_file(
   url : String,
   authorization : String,
   signal : @js_async.AbortSignal,
+  max_wire_bytes : Int32,
 ) -> @js_async.Promise[RawFileResponse] =
-  #| async (url, authorization, signal) => {
+  #| async (url, authorization, signal, maxWireBytes) => {
   #|   const response = await fetch(url, {
   #|     method: "GET",
   #|     headers: { Authorization: authorization },
@@ -126,11 +128,49 @@ extern "js" fn fetch_raw_file(
   #|   });
   #|   const status = response.status;
   #|   if (status !== 200 && status !== 201 && status !== 204) {
-  #|     return { status, etag: "", bytes: new Uint8Array(0) };
+  #|     try { await response.body?.cancel(); } catch {}
+  #|     return { status, etag: "", bytes: new Uint8Array(0), oversized: false };
   #|   }
   #|   const etag = response.headers.get("ETag") || "";
+  #|   if (maxWireBytes > 0) {
+  #|     const contentLength = Number(response.headers.get("Content-Length") || "");
+  #|     if (Number.isFinite(contentLength) && contentLength > maxWireBytes) {
+  #|       try { await response.body?.cancel(); } catch {}
+  #|       return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|     }
+  #|     if (response.body && typeof response.body.getReader === "function") {
+  #|       const reader = response.body.getReader();
+  #|       const chunks = [];
+  #|       let total = 0;
+  #|       try {
+  #|         while (true) {
+  #|           const { done, value } = await reader.read();
+  #|           if (done) break;
+  #|           if (!value || value.byteLength === 0) continue;
+  #|           total += value.byteLength;
+  #|           if (total > maxWireBytes) {
+  #|             try { await reader.cancel(); } catch {}
+  #|             return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|           }
+  #|           chunks.push(value);
+  #|         }
+  #|       } finally {
+  #|         try { reader.releaseLock(); } catch {}
+  #|       }
+  #|       const bytes = new Uint8Array(total);
+  #|       let offset = 0;
+  #|       for (const chunk of chunks) {
+  #|         bytes.set(chunk, offset);
+  #|         offset += chunk.byteLength;
+  #|       }
+  #|       return { status, etag, bytes, oversized: false };
+  #|     }
+  #|   }
   #|   const bytes = new Uint8Array(await response.arrayBuffer());
-  #|   return { status, etag, bytes };
+  #|   if (maxWireBytes > 0 && bytes.byteLength > maxWireBytes) {
+  #|     return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|   }
+  #|   return { status, etag, bytes, oversized: false };
   #| }
 
 ///|
@@ -144,6 +184,10 @@ extern "js" fn RawFileResponse::etag(self : RawFileResponse) -> String =
 ///|
 extern "js" fn RawFileResponse::bytes(self : RawFileResponse) -> Bytes =
   #| (r) => r.bytes
+
+///|
+extern "js" fn RawFileResponse::oversized(self : RawFileResponse) -> Bool =
+  #| (r) => Boolean(r.oversized)
 
 ///|
 /// A Cloud content signature is the server's opaque HTTP validator. It stays
@@ -178,16 +222,27 @@ pub async fn read_file(
   session : String,
   path : String,
   allow_large~ : Bool = false,
+  max_wire_bytes~ : Int32 = 0,
 ) -> @protocol.ReadFileReply {
-  let abort_controller = @js_async.AbortController::new()
-  let raw = fetch_raw_file(
-    cloud_origin + file_content_path(session, path, allow_large),
-    "Bearer " + token,
-    abort_controller.signal(),
-  ).wait(abort_controller~) catch {
-    _ => raise RequestError(Unreachable)
+  let raw = @js_async.run_promise(signal => {
+    fetch_raw_file(
+      cloud_origin + file_content_path(session, path, allow_large),
+      "Bearer " + token,
+      signal,
+      max_wire_bytes,
+    )
+  }) catch {
+    err =>
+      if @async.is_being_cancelled() {
+        raise err
+      } else {
+        raise RequestError(Unreachable)
+      }
   }
   check_status(raw.status())
+  if raw.oversized() {
+    return @protocol.Oversized
+  }
   let etag = raw.etag()
   decode_read_file_reply(
     raw.bytes(),

@@ -2,6 +2,12 @@
 const ArtifactMaxBytes : Int32 = 8 * 1024 * 1024
 
 ///|
+/// Stream-level wire cap for `allow_large=true` Cloud JSON envelopes, large
+/// enough for 8 MiB UTF-8 content with JSON escaping while preventing unbounded
+/// multi-hundred-megabyte downloads from stalling or OOMing the tab.
+const ArtifactMaxWireBytes : Int32 = 24 * 1024 * 1024
+
+///|
 #derive(Eq)
 priv enum ArtifactOrigin {
   HostOrigin(
@@ -176,9 +182,65 @@ fn valid_cloud_session_id(session : String) -> Bool {
 }
 
 ///|
+extern "js" fn same_abort_controller(
+  a : @js_async.AbortController,
+  b : @js_async.AbortController,
+) -> Bool =
+  #|(a, b) => a === b
+
+///|
+extern "js" fn ignore_promise(promise : @js_async.Promise[Unit]) -> Unit =
+  #|p => { p.catch(() => {}); }
+
+///|
+/// Tracks active Cloud artifact fetches for one mounted transcript component so
+/// retries, owner transitions (archive/account/epoch), and unmount all abort
+/// in-flight downloads cleanly.
+priv struct ArtifactFetchScope(Map[String, @js_async.AbortController])
+
+///|
+fn ArtifactFetchScope::new() -> ArtifactFetchScope {
+  ArtifactFetchScope(Map([]))
+}
+
+///|
+fn ArtifactFetchScope::start(
+  self : ArtifactFetchScope,
+  reference : String,
+) -> @js_async.AbortController {
+  if self.0.get(reference) is Some(previous) {
+    previous.abort()
+  }
+  let controller = @js_async.AbortController::new()
+  self.0[reference] = controller
+  controller
+}
+
+///|
+fn ArtifactFetchScope::finish(
+  self : ArtifactFetchScope,
+  reference : String,
+  controller : @js_async.AbortController,
+) -> Unit {
+  if self.0.get(reference) is Some(current) &&
+    same_abort_controller(current, controller) {
+    self.0.remove(reference)
+  }
+}
+
+///|
+fn ArtifactFetchScope::abort_all(self : ArtifactFetchScope) -> Unit {
+  let controllers = self.0.values().collect()
+  self.0.clear()
+  for controller in controllers {
+    controller.abort()
+  }
+}
+
+///|
 #derive(Eq)
 priv enum ArtifactFileState {
-  LoadingArtifact
+  LoadingArtifact(Int32)
   ReadyArtifact(String)
   FailedArtifact(ArtifactFailure)
 }
@@ -211,6 +273,7 @@ fn artifact_file_view(
     class="chat-artifact-file",
     attrs=@html.Attrs::build()
       .data_set("transcript-artifact", file.path)
+      .data_set("artifact-name", file.name)
       .data_set("artifact-owner", owner.key()),
     [
       @html.div(
@@ -222,14 +285,19 @@ fn artifact_file_view(
             @html.p(
               class="chat-artifact-error",
               style=["display:none"],
-              attrs=@html.Attrs::build().data_set("artifact-error", ""),
+              attrs=@html.Attrs::build()
+                .data_set("artifact-error", "")
+                .attribute("role", "alert")
+                .attribute("aria-live", "polite"),
               "",
             ),
             @html.button(
               type_="button",
               class="chat-artifact-retry",
               style=["display:none"],
-              attrs=@html.Attrs::build().data_set("artifact-retry", ""),
+              attrs=@html.Attrs::build()
+                .data_set("artifact-retry", "")
+                .aria_label("\{ui(locale, ArtifactRetry)} \{file.name}"),
               ui(locale, ArtifactRetry),
             ),
           ]),
@@ -279,10 +347,12 @@ fn ArtifactFileCache::begin_read(
   owner : ArtifactOwner,
   cloud_access : @cloud_client.Access?,
   reference : String,
+  request_id : Int32,
   emit : @cmd.Emit[Msg],
-) -> (ArtifactFileCache, @cmd.Cmd) {
+  fetches? : ArtifactFetchScope,
+) -> (ArtifactFileCache, @cmd.Cmd, Bool) {
   if self.0.contains(reference) {
-    return (self, @cmd.none)
+    return (self, @cmd.none, false)
   }
   let files = self.0.copy()
   match owner.origin {
@@ -297,9 +367,9 @@ fn ArtifactFileCache::begin_read(
         is Some((root, path)) &&
         @resource.path_for(root, channel) is Some(root) else {
         files[reference] = FailedArtifact(Unavailable)
-        return (ArtifactFileCache(files), @cmd.none)
+        return (ArtifactFileCache(files), @cmd.none, false)
       }
-      files[reference] = LoadingArtifact
+      files[reference] = LoadingArtifact(request_id)
       let command = @cmd.custom_cmd(scheduler => {
         @js.Promise::from_async(() => {
           let result = ArtifactReply(
@@ -311,11 +381,13 @@ fn ArtifactFileCache::begin_read(
           ) catch {
             error => ArtifactHostError(error.to_string())
           }
-          scheduler.add(emit(ArtifactResolved(owner, reference, result)))
+          scheduler.add(
+            emit(ArtifactResolved(owner, request_id, reference, result)),
+          )
         })
         |> ignore
       })
-      (ArtifactFileCache(files), command)
+      (ArtifactFileCache(files), command, true)
     }
     CloudOrigin(epoch~, ..) => {
       guard cloud_access is Some(access) &&
@@ -328,36 +400,58 @@ fn ArtifactFileCache::begin_read(
         )
         is Some(file) else {
         files[reference] = FailedArtifact(Unavailable)
-        return (ArtifactFileCache(files), @cmd.none)
+        return (ArtifactFileCache(files), @cmd.none, false)
       }
       let path = match file.artifact_path() {
         Some(relative) => "scratch/artifact/\{relative}"
         None => file.path.replace_all(old="\\", new="/")
       }
-      files[reference] = LoadingArtifact
+      files[reference] = LoadingArtifact(request_id)
       let command = @cmd.custom_cmd(scheduler => {
-        @js.Promise::from_async(() => {
-          let result = ArtifactReply(
-            @cloud_client.read_file(
-              access.token,
-              owner.session,
-              path,
-              allow_large=true,
-            ),
-          ) catch {
-            @cloud_client.RequestError(failure) =>
-              ArtifactCloudError(failure, access)
-            _ => ArtifactCloudError(Unreachable, access)
-          }
-          scheduler.add(emit(ArtifactResolved(owner, reference, result)))
-        })
-        |> ignore
+        let controller = fetches.map(scope => scope.start(reference))
+        let promise = @js_async.Promise::from_async(
+          () => {
+            defer (match (fetches, controller) {
+              (Some(scope), Some(controller)) =>
+                scope.finish(reference, controller)
+              _ => ()
+            })
+            let result = ArtifactReply(
+              @cloud_client.read_file(
+                access.token,
+                owner.session,
+                path,
+                allow_large=true,
+                max_wire_bytes=ArtifactMaxWireBytes,
+              ),
+            ) catch {
+              err =>
+                if @async.is_being_cancelled() {
+                  return
+                } else {
+                  match err {
+                    @cloud_client.RequestError(failure) =>
+                      ArtifactCloudError(failure, access)
+                    _ => ArtifactCloudError(Unreachable, access)
+                  }
+                }
+            }
+            if @async.is_being_cancelled() {
+              return
+            }
+            scheduler.add(
+              emit(ArtifactResolved(owner, request_id, reference, result)),
+            )
+          },
+          abort_signal?=controller.map(controller => controller.signal()),
+        )
+        ignore_promise(promise)
       })
-      (ArtifactFileCache(files), command)
+      (ArtifactFileCache(files), command, true)
     }
     NoOrigin => {
       files[reference] = FailedArtifact(Unavailable)
-      (ArtifactFileCache(files), @cmd.none)
+      (ArtifactFileCache(files), @cmd.none, false)
     }
   }
 }
@@ -368,24 +462,35 @@ fn ArtifactFileCache::retry_read(
   owner : ArtifactOwner,
   cloud_access : @cloud_client.Access?,
   reference : String,
+  request_id : Int32,
   emit : @cmd.Emit[Msg],
-) -> (ArtifactFileCache, @cmd.Cmd) {
+  fetches? : ArtifactFetchScope,
+) -> (ArtifactFileCache, @cmd.Cmd, Bool) {
   guard self.0.get(reference) is Some(FailedArtifact(failure)) &&
     failure.is_retryable() else {
-    return (self, @cmd.none)
+    return (self, @cmd.none, false)
   }
   let files = self.0.copy()
   files.remove(reference)
-  ArtifactFileCache(files).begin_read(owner, cloud_access, reference, emit)
+  ArtifactFileCache(files).begin_read(
+    owner,
+    cloud_access,
+    reference,
+    request_id,
+    emit,
+    fetches?,
+  )
 }
 
 ///|
 fn ArtifactFileCache::settle(
   self : ArtifactFileCache,
   reference : String,
+  request_id : Int32,
   result : ArtifactReadResult,
 ) -> (ArtifactFileCache, @cloud_client.Access?) {
-  guard self.0.get(reference) is Some(LoadingArtifact) else {
+  guard self.0.get(reference) is Some(LoadingArtifact(expected)) &&
+    expected == request_id else {
     return (self, None)
   }
   let files = self.0.copy()
@@ -404,8 +509,17 @@ fn ArtifactFileCache::settle(
       unauthorized = Some(access)
       FailedArtifact(CloudError(Unauthorized))
     }
+    ArtifactCloudError(Http(413), _) => FailedArtifact(Oversized)
     ArtifactCloudError(Http(404), _) => FailedArtifact(Unavailable)
     ArtifactCloudError(Busy, _) => FailedArtifact(CloudError(Http(409)))
+    ArtifactCloudError(Http(code), _) => {
+      let failure = CloudError(Http(code))
+      if failure.is_retryable() {
+        FailedArtifact(failure)
+      } else {
+        FailedArtifact(Unavailable)
+      }
+    }
     ArtifactCloudError(failure, _) => FailedArtifact(CloudError(failure))
   }
   (ArtifactFileCache(files), unauthorized)

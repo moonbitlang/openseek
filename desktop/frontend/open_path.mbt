@@ -29,7 +29,7 @@ fn open_cloud_file(
     dispatch,
     model,
     root,
-    Relative(reference.path),
+    Relative(reference.path.replace_all(old="\\", new="/")),
     range,
     annotation?,
     office_target?=office.map(reference => reference.target),

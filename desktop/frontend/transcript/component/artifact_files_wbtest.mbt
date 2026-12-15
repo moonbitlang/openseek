@@ -6,18 +6,25 @@ test "late artifact responses cannot update another session or workspace" {
   }
   let reference = "scratch/artifact/chart.html"
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let (files, _) = ArtifactFileCache::empty().begin_read(
+  let (files, _, started) = ArtifactFileCache::empty().begin_read(
     original.artifact_owner(),
     None,
     reference,
+    1,
     emit,
   )
-  let model = { ..pinned_model(original), artifact_files: files, }
+  assert_true(started)
+  let model = {
+    ..pinned_model(original),
+    artifact_files: files,
+    next_artifact_request_id: 2,
+  }
   let next = { ..original, active_session: "other", }
   let (ignored, _) = model.update(
     next,
     ArtifactResolved(
       original.artifact_owner(),
+      1,
       reference,
       ArtifactReply(
         @protocol.Content(
@@ -42,6 +49,7 @@ test "late artifact responses cannot update another session or workspace" {
     same_id_other_workspace,
     ArtifactResolved(
       original.artifact_owner(),
+      1,
       reference,
       ArtifactReply(
         @protocol.Content(
@@ -64,16 +72,26 @@ test "one artifact read supplies all repeated references without replacing settl
   }.artifact_owner()
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let reference = "scratch/artifact/chart.html"
-  let (loading, _) = ArtifactFileCache::empty().begin_read(
+  let (loading, _, started) = ArtifactFileCache::empty().begin_read(
     owner,
     None,
     reference,
+    1,
     emit,
   )
-  let (duplicate, _) = loading.begin_read(owner, None, reference, emit)
+  assert_true(started)
+  let (duplicate, _, dup_started) = loading.begin_read(
+    owner,
+    None,
+    reference,
+    2,
+    emit,
+  )
+  assert_false(dup_started)
   assert_true(duplicate == loading)
   let (ready, unauthorized) = loading.settle(
     reference,
+    1,
     ArtifactReply(
       @protocol.Content(
         content="first",
@@ -86,6 +104,7 @@ test "one artifact read supplies all repeated references without replacing settl
   assert_true(ready.0.get(reference) is Some(ReadyArtifact("first")))
   let (late, _) = ready.settle(
     reference,
+    1,
     ArtifactReply(
       @protocol.Content(
         content="late",
@@ -105,14 +124,16 @@ test "artifact failures localize across locales while preserving raw read errors
   }.artifact_owner()
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let reference = "scratch/artifact/large.html"
-  let (loading, _) = ArtifactFileCache::empty().begin_read(
+  let (loading, _, _) = ArtifactFileCache::empty().begin_read(
     owner,
     None,
     reference,
+    1,
     emit,
   )
   let (oversized, _) = loading.settle(
     reference,
+    1,
     ArtifactReply(@protocol.Oversized),
   )
   assert_true(oversized.0.get(reference) is Some(FailedArtifact(Oversized)))
@@ -131,7 +152,7 @@ test "artifact failures localize across locales while preserving raw read errors
 }
 
 ///|
-test "Cloud artifact owners exclude Bearer tokens, track archive state, and fence stale replies" {
+test "Cloud artifact owners exclude Bearer tokens, fence ABA archive/unarchive and epoch changes" {
   let secret_token = "ts_super_secret_bearer_token"
   let access : @cloud_client.Access = { token: secret_token, epoch: 3, }
   let live = {
@@ -156,23 +177,24 @@ test "Cloud artifact owners exclude Bearer tokens, track archive state, and fenc
 
   let reference = "scratch/artifact/chart.html"
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let (loading, _) = ArtifactFileCache::empty().begin_read(
-    owner,
-    Some(access),
-    reference,
+  // Drive real Model::update through ABA: live (req 1) -> archived -> live (req 2).
+  let (loading1, _) = pinned_model(live).update(
+    live,
+    ArtifactRequested(reference),
     emit,
   )
-  assert_true(loading.0.get(reference) is Some(LoadingArtifact))
-  // Archiving or changing epoch resets the cache and drops late responses.
-  let model = { ..pinned_model(live), artifact_files: loading, }
-  let (after_archive, _) = model.update(
+  assert_true(
+    loading1.artifact_files.0.get(reference) is Some(LoadingArtifact(1)),
+  )
+  let (after_archive, _) = loading1.update(
     archived,
     ArtifactResolved(
       owner,
+      1,
       reference,
       ArtifactReply(
         @protocol.Content(
-          content="<p>stale</p>",
+          content="<p>stale-archived</p>",
           absolute="/scratch/artifact/chart.html",
           sig="etag",
         ),
@@ -181,35 +203,143 @@ test "Cloud artifact owners exclude Bearer tokens, track archive state, and fenc
     emit,
   )
   assert_true(after_archive.artifact_files.0.is_empty())
+  // Returning to the identical `live` owner mints request_id = 2; stale req 1 is dropped!
+  let (loading2, _) = after_archive.update(
+    live,
+    ArtifactRequested(reference),
+    emit,
+  )
+  assert_true(
+    loading2.artifact_files.0.get(reference) is Some(LoadingArtifact(2)),
+  )
+  let (after_stale_aba, _) = loading2.update(
+    live,
+    ArtifactResolved(owner, 1, reference, ArtifactCloudError(Http(503), access)),
+    emit,
+  )
+  assert_true(
+    after_stale_aba.artifact_files.0.get(reference) is Some(LoadingArtifact(2)),
+  )
+  let (after_fresh_aba, _) = after_stale_aba.update(
+    live,
+    ArtifactResolved(
+      owner,
+      2,
+      reference,
+      ArtifactReply(
+        @protocol.Content(
+          content="<p>fresh</p>",
+          absolute="/scratch/artifact/chart.html",
+          sig="etag",
+        ),
+      ),
+    ),
+    emit,
+  )
+  assert_true(
+    after_fresh_aba.artifact_files.0.get(reference)
+    is Some(ReadyArtifact("<p>fresh</p>")),
+  )
 
-  // Invalid Cloud paths or session IDs fail closed without starting a read.
+  // Epoch change resets cache and drops late responses (including stale 401 without expiring!).
+  let newer_access : @cloud_client.Access = { token: "ts_newer", epoch: 4, }
+  let newer_epoch = { ..live, cloud_access: Some(newer_access), }
+  let stale_expired : Array[@cloud_client.Access] = []
+  let (after_epoch, _) = loading1.update(
+    newer_epoch,
+    ArtifactResolved(
+      owner,
+      1,
+      reference,
+      ArtifactCloudError(Unauthorized, access),
+    ),
+    emit,
+    cloud_unauthorized=@cmd.Emit(a => {
+      stale_expired.push(a)
+      @cmd.none
+    }),
+  )
+  assert_true(after_epoch.artifact_files.0.is_empty())
+  assert_true(stale_expired.is_empty())
+
+  // Invalid Cloud paths, invalid session IDs, missing/mismatched access, and NoOrigin fail closed.
   for bad in ["../escape.html", "/etc/passwd.html"] {
-    let (rejected, _) = ArtifactFileCache::empty().begin_read(
+    let (rejected, _, started) = ArtifactFileCache::empty().begin_read(
       owner,
       Some(access),
       bad,
+      1,
       emit,
     )
+    assert_false(started)
     assert_true(rejected.0.get(bad) is Some(FailedArtifact(Unavailable)))
   }
-  let bad_session = { ..live, active_session: "../bad", }.artifact_owner()
-  let (rejected, _) = ArtifactFileCache::empty().begin_read(
-    bad_session,
-    Some(access),
+  for bad_sid in ["", ".", "..", "../bad", "a\\b"] {
+    let bad_session = { ..live, active_session: bad_sid, }.artifact_owner()
+    let (rejected, _, started) = ArtifactFileCache::empty().begin_read(
+      bad_session,
+      Some(access),
+      reference,
+      1,
+      emit,
+    )
+    assert_false(started)
+    assert_true(rejected.0.get(reference) is Some(FailedArtifact(Unavailable)))
+  }
+  let (missing_access, _, started_none) = ArtifactFileCache::empty().begin_read(
+    owner,
+    None,
     reference,
+    1,
     emit,
   )
-  assert_true(rejected.0.get(reference) is Some(FailedArtifact(Unavailable)))
+  assert_false(started_none)
+  assert_true(
+    missing_access.0.get(reference) is Some(FailedArtifact(Unavailable)),
+  )
+  let (mismatched_epoch, _, started_mismatch) = ArtifactFileCache::empty().begin_read(
+    owner,
+    Some(newer_access),
+    reference,
+    1,
+    emit,
+  )
+  assert_false(started_mismatch)
+  assert_true(
+    mismatched_epoch.0.get(reference) is Some(FailedArtifact(Unavailable)),
+  )
+  let no_origin = { ..live, cloud_access: None, }.artifact_owner()
+  assert_true(no_origin.origin is NoOrigin)
+  let (no_origin_res, _, _) = ArtifactFileCache::empty().begin_read(
+    no_origin,
+    None,
+    reference,
+    1,
+    emit,
+  )
+  assert_true(
+    no_origin_res.0.get(reference) is Some(FailedArtifact(Unavailable)),
+  )
+  // Non-`scratch/artifact/` workspace-relative paths also start reads cleanly.
+  let (custom_path, _, custom_started) = ArtifactFileCache::empty().begin_read(
+    owner,
+    Some(access),
+    "reports/chart.svg",
+    1,
+    emit,
+  )
+  assert_true(custom_started)
+  assert_true(
+    custom_path.0.get("reports/chart.svg") is Some(LoadingArtifact(1)),
+  )
 }
 
 ///|
-test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry transient errors, and report 401" {
+test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry via Model::update, and map HTTP failures" {
   assert_false(utf8_byte_length_exceeds("abc", 3))
   assert_true(utf8_byte_length_exceeds("abcd", 3))
-  // Each CJK character is 3 UTF-8 bytes; 2 chars = 6 bytes.
   assert_false(utf8_byte_length_exceeds("中文", 6))
   assert_true(utf8_byte_length_exceeds("中文", 5))
-  // Surrogate pair (emoji) is 4 UTF-8 bytes.
   assert_false(utf8_byte_length_exceeds("🌙", 4))
   assert_true(utf8_byte_length_exceeds("🌙", 3))
 
@@ -225,66 +355,136 @@ test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry transient errors, and 
   let reference = "scratch/artifact/chart.html"
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
 
-  // Transient HTTP 503 is retryable and recovers on Retry.
-  let (loading, _) = ArtifactFileCache::empty().begin_read(
+  // Real >8 MiB Content payload settles to Oversized.
+  let (loading_big, _, _) = ArtifactFileCache::empty().begin_read(
     owner,
     Some(access),
     reference,
+    1,
     emit,
   )
-  let (failed_503, unauth) = loading.settle(
+  let oversized_content = "a".repeat(ArtifactMaxBytes + 1)
+  let (settled_big, _) = loading_big.settle(
     reference,
-    ArtifactCloudError(Http(503), access),
-  )
-  assert_true(unauth is None)
-  assert_true(
-    failed_503.0.get(reference) is Some(FailedArtifact(CloudError(Http(503)))),
-  )
-  assert_true(ArtifactFailure::CloudError(Http(503)).is_retryable())
-  assert_false(ArtifactFailure::CloudError(Http(404)).is_retryable())
-  assert_false(ArtifactFailure::Oversized.is_retryable())
-  let (retrying, _) = failed_503.retry_read(
-    owner,
-    Some(access),
-    reference,
-    emit,
-  )
-  assert_true(retrying.0.get(reference) is Some(LoadingArtifact))
-  let (recovered, _) = retrying.settle(
-    reference,
+    1,
     ArtifactReply(
       @protocol.Content(
-        content="<h1>Recovered</h1>",
+        content=oversized_content,
         absolute="/scratch/artifact/chart.html",
         sig="etag",
       ),
     ),
   )
+  assert_true(settled_big.0.get(reference) is Some(FailedArtifact(Oversized)))
+
+  // Binary and BinaryContent settle to PreviewUnavailable.
+  let (settled_bin, _) = loading_big.settle(
+    reference,
+    1,
+    ArtifactReply(@protocol.Binary),
+  )
   assert_true(
-    recovered.0.get(reference) is Some(ReadyArtifact("<h1>Recovered</h1>")),
+    settled_bin.0.get(reference) is Some(FailedArtifact(PreviewUnavailable)),
+  )
+  let (settled_bin_content, _) = loading_big.settle(
+    reference,
+    1,
+    ArtifactReply(
+      @protocol.BinaryContent(
+        data_base64="AA==",
+        media_type="image/png",
+        sig="etag",
+      ),
+    ),
+  )
+  assert_true(
+    settled_bin_content.0.get(reference)
+    is Some(FailedArtifact(PreviewUnavailable)),
   )
 
-  // Non-retryable 404 maps to Unavailable (no misleading "Try again." copy) and ignores retries.
-  let (failed_404, _) = loading.settle(
-    reference,
-    ArtifactCloudError(Http(404), access),
-  )
-  assert_true(failed_404.0.get(reference) is Some(FailedArtifact(Unavailable)))
-  assert_eq(
-    ArtifactFailure::Unavailable.message(English),
-    "Artifact unavailable",
-  )
-  let (unchanged, _) = failed_404.retry_read(
-    owner,
-    Some(access),
-    reference,
+  // Transient HTTP 503 is retryable and recovers through Model::update(ArtifactRetryRequested).
+  let (loading_m, _) = pinned_model(input).update(
+    input,
+    ArtifactRequested(reference),
     emit,
   )
-  assert_true(unchanged == failed_404)
+  let (failed_503_m, _) = loading_m.update(
+    input,
+    ArtifactResolved(owner, 1, reference, ArtifactCloudError(Http(503), access)),
+    emit,
+  )
+  assert_true(
+    failed_503_m.artifact_files.0.get(reference)
+    is Some(FailedArtifact(CloudError(Http(503)))),
+  )
+  assert_true(ArtifactFailure::CloudError(Http(503)).is_retryable())
+  assert_true(ArtifactFailure::CloudError(Http(408)).is_retryable())
+  assert_true(ArtifactFailure::CloudError(Http(429)).is_retryable())
+  assert_true(ArtifactFailure::CloudError(Unreachable).is_retryable())
+  assert_true(ArtifactFailure::CloudError(Malformed).is_retryable())
+  assert_false(ArtifactFailure::CloudError(Http(403)).is_retryable())
+  assert_false(ArtifactFailure::CloudError(Http(404)).is_retryable())
+  assert_false(ArtifactFailure::Oversized.is_retryable())
+  let (retrying_m, _) = failed_503_m.update(
+    input,
+    ArtifactRetryRequested(reference),
+    emit,
+  )
+  assert_true(
+    retrying_m.artifact_files.0.get(reference) is Some(LoadingArtifact(2)),
+  )
+  let (recovered_m, _) = retrying_m.update(
+    input,
+    ArtifactResolved(
+      owner,
+      2,
+      reference,
+      ArtifactReply(
+        @protocol.Content(
+          content="<h1>Recovered</h1>",
+          absolute="/scratch/artifact/chart.html",
+          sig="etag",
+        ),
+      ),
+    ),
+    emit,
+  )
+  assert_true(
+    recovered_m.artifact_files.0.get(reference)
+    is Some(ReadyArtifact("<h1>Recovered</h1>")),
+  )
+
+  // HTTP 413 maps to Oversized; non-retryable 400/403/404 map to Unavailable (no "Try again." copy).
+  let (failed_413, _) = loading_big.settle(
+    reference,
+    1,
+    ArtifactCloudError(Http(413), access),
+  )
+  assert_true(failed_413.0.get(reference) is Some(FailedArtifact(Oversized)))
+  for code in [400, 403, 404] {
+    let (failed_code, _) = loading_big.settle(
+      reference,
+      1,
+      ArtifactCloudError(Http(code), access),
+    )
+    assert_true(
+      failed_code.0.get(reference) is Some(FailedArtifact(Unavailable)),
+    )
+    let (unchanged, _, retry_started) = failed_code.retry_read(
+      owner,
+      Some(access),
+      reference,
+      2,
+      emit,
+    )
+    assert_false(retry_started)
+    assert_true(unchanged == failed_code)
+  }
 
   // HTTP 409 (Busy) maps to a retryable file HTTP 409 error instead of conversation-busy copy.
-  let (failed_409, _) = loading.settle(
+  let (failed_409, _) = loading_big.settle(
     reference,
+    1,
     ArtifactCloudError(Busy, access),
   )
   assert_true(
@@ -294,10 +494,14 @@ test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry transient errors, and 
 
   // 401 Unauthorized emits the cloud_unauthorized callback and is non-retryable.
   let expired : Array[@cloud_client.Access] = []
-  let model = { ..pinned_model(input), artifact_files: loading, }
-  let (after_401, _) = model.update(
+  let (after_401, _) = loading_m.update(
     input,
-    ArtifactResolved(owner, reference, ArtifactCloudError(Unauthorized, access)),
+    ArtifactResolved(
+      owner,
+      1,
+      reference,
+      ArtifactCloudError(Unauthorized, access),
+    ),
     emit,
     cloud_unauthorized=@cmd.Emit(a => {
       expired.push(a)

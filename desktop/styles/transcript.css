@@ -1216,56 +1216,53 @@
   overflow-wrap: anywhere;
 }
 
-.msg-content.markdown .chat-artifact-retry {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-control);
-  line-height: var(--line-height-normal);
-  cursor: pointer;
-}
-
-.msg-content.markdown .chat-artifact-retry:hover {
-  background-image: var(--hover-layer);
-}
-
-.msg-content.markdown .chat-artifact-retry:focus-visible {
-  background-color: var(--color-bg-subtle);
-}
-
+.msg-content.markdown .chat-artifact-retry,
 .msg-content.markdown .chat-artifact-context {
   display: inline-flex;
   align-items: center;
-  margin: 8px 0 0;
-  padding: 5px 11px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font-family: var(--font-family-sans);
-  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-control);
   line-height: var(--line-height-normal);
   cursor: pointer;
 }
 
+.msg-content.markdown .chat-artifact-retry {
+  padding: 2px 9px;
+  font-size: var(--font-size-xs);
+}
+
+.msg-content.markdown .chat-artifact-context {
+  margin: 8px 0 0;
+  padding: 5px 11px;
+  font-size: var(--font-size-sm);
+}
+
+.msg-content.markdown .chat-artifact-retry:hover:not(:disabled),
 .msg-content.markdown .chat-artifact-context:hover:not(:disabled) {
   background-image: var(--hover-layer);
 }
 
+.msg-content.markdown .chat-artifact-retry:focus-visible,
 .msg-content.markdown .chat-artifact-context:focus-visible {
   background-color: var(--color-bg-subtle);
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
 }
 
+.msg-content.markdown .chat-artifact-retry:disabled,
 .msg-content.markdown .chat-artifact-context:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+@media (max-width: 760px) {
+  .msg-content.markdown .chat-artifact-retry {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
 }
 
 .workspace-file-card {

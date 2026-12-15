@@ -19,10 +19,29 @@ fn Model::artifact_followup_target(
   match self.composer_input().presentation.primary_action {
     @composer.Send(available=true)
     | @composer.Running(steer_available=true, submit=Steer, ..)
-    | @composer.Running(queue_available=true, submit=Queue, ..) =>
-      Some(identity)
+    | @composer.Running(
+      steer_available=true,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ) => Some(identity)
     _ => None
   }
+}
+
+///|
+/// Match an open follow-up dialog against the current composer target without
+/// breaking when unrelated conversations advance `composer_entry_changes`.
+fn Model::artifact_followup_matches(
+  self : Model,
+  followup : ArtifactFollowup,
+) -> @composer.Identity? {
+  guard self.artifact_followup_target(followup.slot) is Some(current) &&
+    current.owner == followup.identity.owner &&
+    self.accepts_composer_action(followup.identity) else {
+    return None
+  }
+  Some(current)
 }
 
 ///|
@@ -32,7 +51,7 @@ fn confirm_artifact_followup(
 ) -> (@cmd.Cmd, Model) {
   let closed = { ..model, artifact_followup: None, }
   guard model.artifact_followup is Some(followup) &&
-    model.artifact_followup_target(followup.slot) == Some(followup.identity) else {
+    model.artifact_followup_matches(followup) is Some(current_identity) else {
     return (@cmd.none, closed)
   }
   let mentions : Array[@composer.Mention] = match followup.snapshot {
@@ -86,17 +105,22 @@ fn confirm_artifact_followup(
           @cloud.ControlAction(
             owner,
             @composer.FollowupSubmitted(
-              identity=followup.identity,
+              identity=current_identity,
               draft~,
               choice=@composer.SteerNow,
               attachments=[],
             ),
           )
-        @composer.Running(queue_available=true, submit=Queue, ..) =>
+        @composer.Running(
+          steer_available=true,
+          queue_available=true,
+          submit=Queue,
+          ..
+        ) =>
           @cloud.ControlAction(
             owner,
             @composer.FollowupSubmitted(
-              identity=followup.identity,
+              identity=current_identity,
               draft~,
               choice=@composer.QueueNext,
               attachments=[],
@@ -180,8 +204,7 @@ fn artifact_followup_contents(
       @rui.button(
         variant=Default,
         on_click=dispatch(ArtifactFollowupConfirmed),
-        disabled=model.artifact_followup_target(followup.slot) !=
-          Some(followup.identity),
+        disabled=model.artifact_followup_matches(followup) is None,
         shell_text(locale, SendLabel),
       ),
     ]),

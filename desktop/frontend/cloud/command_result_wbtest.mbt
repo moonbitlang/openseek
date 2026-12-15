@@ -2,7 +2,21 @@
 test "terminal control results do not consume or restore the user's editable draft" {
   let state = controls_fixture()
   let owner = @interop.Cloud(account=state.user_id.unwrap(), session="session")
-  let before = state.conversations["session"]
+  let user_draft : @composer.Draft = {
+    task: "Editable draft",
+    mentions: [],
+    images: [],
+  }
+  let user_attachment = @protocol.AttachmentBytes(
+    name="note.txt",
+    data_base64="AA==",
+  )
+  let before = {
+    ..state.conversations["session"],
+    initial_submission: Some(user_draft),
+    initial_attachments: [user_attachment],
+  }
+  let state = state.replace("session", before)
   let action = @composer.FollowupSubmitted(
     identity={ owner, archive_generation: 0, },
     draft={ task: "output", mentions: [], images: [], },
@@ -16,22 +30,43 @@ test "terminal control results do not consume or restore the user's editable dra
     token="token",
     navigation=0,
   )
-  let (pending, found) = pending.conversations["session"].with_command_result(
+  let (pending_conv, found) = pending.conversations["session"].with_command_result(
     before, "command",
   )
   assert_true(found)
-  let input = pending.control_inputs[0]
-  let accepted = pending.acknowledge_control(input.key)
-  assert_eq(accepted.submission_sequence, before.submission_sequence)
-  let rejected = accepted.reject_control(
-    input.key,
-    Some(EngineDetail("rejected")),
+  let input = pending_conv.control_inputs[0]
+  let pending_state = pending.replace("session", pending_conv)
+  let (accepted_state, _, _) = update(
+    pending_state,
+    ControlFinished(pending_state.epoch, "session", "task", input.key, Accepted),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
   )
-  assert_eq(rejected.initial_submission, before.initial_submission)
+  let accepted = accepted_state.conversations["session"]
+  assert_eq(accepted.submission_sequence, before.submission_sequence)
+  assert_eq(accepted.initial_submission, Some(user_draft))
+  assert_eq(accepted.initial_attachments, [user_attachment])
+  let (rejected_state, _, _) = update(
+    accepted_state,
+    ControlFinished(
+      accepted_state.epoch,
+      "session",
+      "task",
+      input.key,
+      Rejected("rejected"),
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let rejected = rejected_state.conversations["session"]
+  assert_eq(rejected.initial_submission, Some(user_draft))
+  assert_eq(rejected.initial_attachments, [user_attachment])
 }
 
 ///|
-test "Cloud submits InteractiveAnswer mentions and preserves drafts on programmatic follow-ups" {
+test "Cloud submits InteractiveAnswer mentions and preserves drafts across preparation, acceptance, and 304 failure recovery" {
   let base = controls_fixture()
   let owner = @interop.Cloud(account=base.user_id.unwrap(), session="session")
   let user_draft : @composer.Draft = {
@@ -39,6 +74,10 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts on programma
     mentions: [],
     images: [],
   }
+  let user_attachment = @protocol.AttachmentBytes(
+    name="draft.pdf",
+    data_base64="AA==",
+  )
   let idle_conv = {
     ..base.conversations["session"],
     generating: false,
@@ -49,6 +88,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts on programma
       status: Idle,
     }),
     initial_submission: Some(user_draft),
+    initial_attachments: [user_attachment],
   }
   let idle = base.replace("session", idle_conv)
   let snapshot = @mention_context.artifact_snapshot(
@@ -79,13 +119,117 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts on programma
   assert_true(
     preserved.pending is Some({ result_id: None, preserve_draft: true, .. }),
   )
-  // Admission leaves submission_sequence and initial_submission untouched.
-  let (admitted, ok) = preserved.admit_prompt(Some("task-new"))
-  assert_true(ok)
+  assert_eq(preserved.initial_submission, Some(user_draft))
+  assert_eq(preserved.initial_attachments, [user_attachment])
+  let preserved_state = submitted.replace("session", preserved)
+
+  // Real MessagePrepared updates pending content while preserving user draft & attachments.
+  let prepared_content = @wire.Content([
+    Text("Prepared: " + followup_draft.prompt()),
+  ])
+  let (prepared_state, _, _) = update(
+    preserved_state,
+    MessagePrepared(
+      preserved_state.epoch,
+      "session",
+      preserved.send_request,
+      followup_draft,
+      prepared_content,
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let after_prepare = prepared_state.conversations["session"]
+  assert_true(
+    after_prepare.pending is Some({ content, preserve_draft: true, .. }) &&
+    content == prepared_content,
+  )
+  assert_eq(after_prepare.initial_submission, Some(user_draft))
+  assert_eq(after_prepare.initial_attachments, [user_attachment])
+
+  // Real SendAccepted + task_started admission leaves submission_sequence and user draft untouched.
+  let (accepted_state, _, _) = update(
+    prepared_state,
+    SendAccepted(prepared_state.epoch, "session", after_prepare.send_request),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let (admitted_state, _, _) = update(
+    accepted_state,
+    StreamEvent(accepted_state.epoch, "session", after_prepare.request, {
+      session_id: "session",
+      task_id: "task-new",
+      seq: 3,
+      kind: "task_started",
+      data: {},
+    }),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let admitted = admitted_state.conversations["session"]
+  assert_true(admitted.pending is None)
   assert_eq(admitted.submission_sequence, idle_conv.submission_sequence)
   assert_eq(admitted.initial_submission, Some(user_draft))
+  assert_eq(admitted.initial_attachments, [user_attachment])
 
-  // Deferred client-tools outgoing prompt also propagates preserve_draft.
+  // Real SendFailed(Http(500)) followed by 304 HistoryUnchanged clears the failed
+  // pending submission, keeps the user's draft intact, and allows re-sending the
+  // identical follow-up with preserve_draft set.
+  let (failed_state, _, _) = update(
+    preserved_state,
+    SendFailed(
+      preserved_state.epoch,
+      "session",
+      preserved.send_request,
+      Http(500),
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let after_fail = failed_state.conversations["session"]
+  assert_false(after_fail.sending)
+  assert_true(after_fail.notice == Some(Notice::Failure(Http(500))))
+  assert_true(after_fail.pending is Some(_))
+  let (unchanged_state, _, _) = update(
+    failed_state,
+    HistoryUnchanged(
+      failed_state.epoch,
+      "session",
+      after_fail.request,
+      "etag-unchanged",
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let after_304 = unchanged_state.conversations["session"]
+  assert_true(after_304.pending is None)
+  assert_false(after_304.history_required)
+  assert_eq(after_304.initial_submission, Some(user_draft))
+  assert_eq(after_304.initial_attachments, [user_attachment])
+  let (resent, _, _) = update(
+    unchanged_state,
+    Submit(owner, followup_draft),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let (resent_preserved, resent_found) = resent.conversations["session"].with_preserved_draft(
+    after_304,
+  )
+  assert_true(resent_found)
+  assert_true(
+    resent_preserved.pending
+    is Some({ result_id: None, preserve_draft: true, .. }),
+  )
+  assert_eq(resent_preserved.initial_submission, Some(user_draft))
+  assert_eq(resent_preserved.initial_attachments, [user_attachment])
+
+  // Deferred client-tools outgoing prompt also propagates preserve_draft & attachments.
   let waiting_conv = { ..idle_conv, client_tools_ready: false, }
   let deferred_state = { ..idle, client_tools: true, }.replace(
     "session", waiting_conv,
@@ -106,6 +250,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts on programma
     deferred_conv.outgoing
     is Some({ input: Prompt(preserve_draft=true, ..), .. }),
   )
+  assert_eq(deferred_conv.initial_attachments, [user_attachment])
   let (sent_after_ready, _) = deferred
     .replace("session", { ..deferred_conv, client_tools_ready: true, })
     .send_pending("session", Some("token"), @cmd.Emit(_ => @cmd.none))
@@ -113,33 +258,10 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts on programma
     sent_after_ready.conversations["session"].pending
     is Some({ result_id: None, preserve_draft: true, .. }),
   )
-
-  // Re-sending an identical follow-up after an unpreserved prior failure still
-  // marks preserve_draft via send_request progression.
-  let prior_failed = {
-    ..after_submit,
-    sending: false,
-    history_required: false,
-  }
-  let (resent, _, _) = update(
-    submitted.replace("session", prior_failed),
-    Submit(owner, followup_draft),
-    @cmd.Emit(_ => @cmd.none),
-    token="token",
-    navigation=0,
-  )
-  let (resent_preserved, resent_found) = resent.conversations["session"].with_preserved_draft(
-    prior_failed,
-  )
-  assert_true(resent_found)
-  assert_true(
-    resent_preserved.pending
-    is Some({ result_id: None, preserve_draft: true, .. }),
-  )
 }
 
 ///|
-test "Cloud steer and queue previews render InteractiveAnswer chips instead of raw envelopes" {
+test "Cloud steer and queue previews render InteractiveAnswer chips and preserve draft, attachments, and queue_edit" {
   let state = controls_fixture()
   let owner = @interop.Cloud(account=state.user_id.unwrap(), session="session")
   let user_draft : @composer.Draft = {
@@ -147,10 +269,49 @@ test "Cloud steer and queue previews render InteractiveAnswer chips instead of r
     mentions: [],
     images: [],
   }
+  let user_attachment = @protocol.AttachmentBytes(
+    name="keep.txt",
+    data_base64="AA==",
+  )
+  let existing_queue_item : QueueEntry = {
+    id: "q-existing",
+    content: @wire.Content([Text("Existing queued item")]),
+  }
   let before = {
     ..state.conversations["session"],
     initial_submission: Some(user_draft),
+    initial_attachments: [user_attachment],
+    queue_edit: Some("q-existing"),
+    control: Some({
+      ..state.conversations["session"].control.unwrap(),
+      queue: [existing_queue_item],
+    }),
   }
+  // Active queue_edit switches primary_action to SaveQueue; without queue_edit
+  // both Steer and Queue report steer_available=true and queue_available=true.
+  assert_true(
+    before.control_primary_action(@composer.Queue)
+    is @composer.Running(submit=SaveQueue, ..),
+  )
+  let without_edit = { ..before, queue_edit: None, }
+  assert_true(
+    without_edit.control_primary_action(@composer.Steer)
+    is @composer.Running(
+      steer_available=true,
+      queue_available=true,
+      submit=Steer,
+      ..
+    ),
+  )
+  assert_true(
+    without_edit.control_primary_action(@composer.Queue)
+    is @composer.Running(
+      steer_available=true,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ),
+  )
   let state = state.replace("session", before)
   let snapshot = @mention_context.artifact_snapshot(
     "scratch/artifact/speedup-v1.html", "{\"title\":\"Parallel speedup · 50% sequential\",\"state\":{\"serial_percent\":50}}",
@@ -162,7 +323,10 @@ test "Cloud steer and queue previews render InteractiveAnswer chips instead of r
     ],
     images: [],
   }
-  let action = @composer.FollowupSubmitted(
+
+  // 1. SteerNow follow-up collapses preview chip and preserves draft/attachments/queue_edit
+  //    through ControlFinished(Accepted) and a live SteerDropped event.
+  let steer_action = @composer.FollowupSubmitted(
     identity={ owner, archive_generation: 0, },
     draft=followup,
     choice=@composer.SteerNow,
@@ -170,7 +334,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips instead of r
   )
   let (steered, _, _) = update(
     state,
-    ControlAction(owner, action),
+    ControlAction(owner, steer_action),
     @cmd.Emit(_ => @cmd.none),
     token="token",
     navigation=0,
@@ -183,16 +347,130 @@ test "Cloud steer and queue previews render InteractiveAnswer chips instead of r
     steered_conv.control_inputs[0]
     is { result_id: None, preserve_draft: true, .. },
   )
-  // Pending steer preview collapses the <interactive_answer> envelope.
+  assert_eq(steered_conv.queue_edit, Some("q-existing"))
+  assert_eq(steered_conv.initial_submission, Some(user_draft))
+  assert_eq(steered_conv.initial_attachments, [user_attachment])
   assert_true(
     steered_conv.control_context()
-    is [@composer.PendingSteerPanel(items=[{ content, .. }])] &&
+    is [
+      @composer.PendingSteerPanel(items=[{ content, .. }]),
+      @composer.QueuedInputPanel(..),
+    ] &&
     content.contains("Explain this point") &&
     content.contains("◈Parallel speedup · 50% sequential") &&
     !content.contains("<interactive_answer>"),
   )
-  // Queued items in the control snapshot also collapse mention envelopes.
-  let queued_conv = {
+  let key = steered_conv.control_inputs[0].key
+  let steered_state = steered.replace("session", steered_conv)
+  let (acked_state, _, _) = update(
+    steered_state,
+    ControlFinished(steered_state.epoch, "session", "task", key, Accepted),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let acked = acked_state.conversations["session"]
+  assert_eq(acked.submission_sequence, before.submission_sequence)
+  assert_eq(acked.initial_submission, Some(user_draft))
+  assert_eq(acked.initial_attachments, [user_attachment])
+  assert_eq(acked.queue_edit, Some("q-existing"))
+  let stream = acked.stream.unwrap()
+  let (dropped_state, _, _) = update(
+    acked_state,
+    WatchEvent(
+      acked_state.epoch,
+      "session",
+      stream,
+      NativeEvent({
+        session_id: "session",
+        task_id: Some("task"),
+        seq: 3,
+        data: @wire.SteerDropped(
+          content=@wire.Content([Text(followup.prompt())]),
+          submission_id=Some(key),
+        ).to_json(),
+      }),
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let dropped = dropped_state.conversations["session"]
+  assert_true(dropped.control_inputs.is_empty())
+  assert_eq(dropped.initial_submission, Some(user_draft))
+  assert_eq(dropped.initial_attachments, [user_attachment])
+  assert_eq(dropped.queue_edit, Some("q-existing"))
+  assert_true(dropped.notice == Some(AdditionalInputNotApplied))
+
+  // 2. QueueNext follow-up collapses preview chip while Queueing and in snapshot,
+  //    and preserves draft/attachments/queue_edit across acceptance and rejection.
+  let queue_action = @composer.FollowupSubmitted(
+    identity={ owner, archive_generation: 0, },
+    draft=followup,
+    choice=@composer.QueueNext,
+    attachments=[],
+  )
+  let (queued, _, _) = update(
+    state,
+    ControlAction(owner, queue_action),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let (queued_conv, queued_found) = queued.conversations["session"].with_preserved_draft(
+    before,
+  )
+  assert_true(queued_found)
+  assert_true(
+    queued_conv.control_inputs[0]
+    is { operation: QueueAdd(..), preserve_draft: true, result_id: None, .. },
+  )
+  assert_true(
+    queued_conv.control_context()
+    is [
+      @composer.QueuedInputPanel(
+        items=[_, { content, state: Queueing, .. }],
+        ..
+      ),
+    ] &&
+    content.contains("Explain this point") &&
+    content.contains("◈Parallel speedup · 50% sequential") &&
+    !content.contains("<interactive_answer>"),
+  )
+  let q_key = queued_conv.control_inputs[0].key
+  let queued_state = queued.replace("session", queued_conv)
+  let (q_acked_state, _, _) = update(
+    queued_state,
+    ControlFinished(queued_state.epoch, "session", "task", q_key, Accepted),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let q_acked = q_acked_state.conversations["session"]
+  assert_eq(q_acked.submission_sequence, before.submission_sequence)
+  assert_eq(q_acked.initial_submission, Some(user_draft))
+  assert_eq(q_acked.initial_attachments, [user_attachment])
+  assert_eq(q_acked.queue_edit, Some("q-existing"))
+  let (q_rejected_state, _, _) = update(
+    q_acked_state,
+    ControlFinished(
+      q_acked_state.epoch,
+      "session",
+      "task",
+      q_key,
+      Rejected("busy"),
+    ),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let q_rejected = q_rejected_state.conversations["session"]
+  assert_eq(q_rejected.initial_submission, Some(user_draft))
+  assert_eq(q_rejected.initial_attachments, [user_attachment])
+  assert_eq(q_rejected.queue_edit, Some("q-existing"))
+  assert_true(q_rejected.notice == Some(ControlRejected("busy")))
+  // Queued items in a control snapshot also collapse mention envelopes.
+  let snapshot_conv = {
     ..before,
     control: Some({
       ..before.control.unwrap(),
@@ -200,18 +478,10 @@ test "Cloud steer and queue previews render InteractiveAnswer chips instead of r
     }),
   }
   assert_true(
-    queued_conv.control_context()
+    snapshot_conv.control_context()
     is [@composer.QueuedInputPanel(items=[{ content, .. }], ..)] &&
     content.contains("Explain this point") &&
     content.contains("◈Parallel speedup · 50% sequential") &&
     !content.contains("<interactive_answer>"),
   )
-  // Acknowledging and rejecting a programmatic steer never touches user_draft.
-  let key = steered_conv.control_inputs[0].key
-  let acked = steered_conv.acknowledge_control(key)
-  assert_eq(acked.submission_sequence, before.submission_sequence)
-  assert_eq(acked.initial_submission, Some(user_draft))
-  let rejected = acked.reject_control(key, Some(ControlRejected("busy")))
-  assert_eq(rejected.initial_submission, Some(user_draft))
-  assert_true(rejected.notice == Some(ControlRejected("busy")))
 }

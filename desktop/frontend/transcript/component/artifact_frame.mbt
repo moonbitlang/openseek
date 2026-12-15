@@ -12,8 +12,17 @@ fn artifact_theme(dark_mode : Bool) -> String {
 const ARTIFACT_DEFAULT_FONT_SIZE : Int32 = 15
 
 ///|
-/// Runs inside the frame before the artifact, with `token`, `initialTheme`,
-/// `initialLocale`, and `initialFontSize` bound by `artifact_srcdoc`.
+/// Bounds for `openseek-artifact-followup` messages posted by untrusted
+/// artifact frames, matching the bounded-payload contract of `artifact_snapshot`.
+const ARTIFACT_FOLLOWUP_MAX_PROMPT_BYTES : Int32 = 16 * 1024
+
+///|
+const ARTIFACT_FOLLOWUP_MAX_TITLE_CHARS : Int32 = 160
+
+///|
+/// Runs inside the frame before the artifact, with `token` (inbound-only),
+/// `contextToken` (outbound-only), `initialTheme`, `initialLocale`, and
+/// `initialFontSize` bound by `artifact_srcdoc`.
 /// Serializes inside the frame, so the parent only receives a string and
 /// validates it as JSON. State that is not plain JSON data posts no payload.
 let artifact_frame_bridge : String =
@@ -63,7 +72,7 @@ let artifact_frame_bridge : String =
   #|addEventListener("message", event => {
   #|  if (event.source !== parent) return;
   #|  const data = event.data;
-  #|  if (!data || data.type !== "openseek-artifact-context" || data.version !== 2 || data.token !== token) return;
+  #|  if (!data || data.type !== "openseek-artifact-context" || data.version !== 2 || data.token !== contextToken) return;
   #|  const prev = hostContext;
   #|  const next = applyHostContext(data);
   #|  if (next.theme === prev.theme && next.locale === prev.locale && next.fontSize === prev.fontSize) return;
@@ -95,30 +104,61 @@ let artifact_frame_bridge : String =
 ///|
 let artifact_frame_followup : String =
   #|const getNow = performance.now.bind(performance);
+  #|const invoke = Function.prototype.call.bind(Function.prototype.call);
+  #|const getterOf = (proto, prop) => {
+  #|  const fn = proto ? Object.getOwnPropertyDescriptor(proto, prop)?.get : null;
+  #|  return typeof fn === "function" ? fn : null;
+  #|};
   #|const userActivation = navigator.userActivation;
-  #|const isActiveGetter = userActivation
-  #|  ? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(userActivation) ?? {}, "isActive")?.get
-  #|  : null;
+  #|const isActiveGetter = getterOf(
+  #|  userActivation ? Object.getPrototypeOf(userActivation) : null,
+  #|  "isActive",
+  #|);
+  #|const isUserActive = isActiveGetter ? isActiveGetter.bind(userActivation) : null;
+  #|const readEventType = getterOf(Event.prototype, "type");
+  #|const readPointerType = getterOf(
+  #|  typeof PointerEvent === "function" ? PointerEvent.prototype : null,
+  #|  "pointerType",
+  #|);
+  #|const readMouseButton = getterOf(
+  #|  typeof MouseEvent === "function" ? MouseEvent.prototype : null,
+  #|  "button",
+  #|);
+  #|const readKeyRepeat = getterOf(
+  #|  typeof KeyboardEvent === "function" ? KeyboardEvent.prototype : null,
+  #|  "repeat",
+  #|);
+  #|const readKeyValue = getterOf(
+  #|  typeof KeyboardEvent === "function" ? KeyboardEvent.prototype : null,
+  #|  "key",
+  #|);
   #|let lastTrustedInputAt = -Infinity;
   #|const clearTrustedInput = () => {
   #|  lastTrustedInputAt = -Infinity;
   #|};
   #|const markTrustedInput = event => {
   #|  if (!event.isTrusted) return;
-  #|  if ((event.type === "pointerdown" || event.type === "pointerup") && (event.pointerType === "touch" || event.button !== 0)) return;
-  #|  if (event.type === "keydown" && (event.repeat || event.key === "Escape" || event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta" || event.key === "Tab")) return;
+  #|  const type = readEventType ? invoke(readEventType, event) : event.type;
+  #|  if (type === "pointerdown" || type === "pointerup") {
+  #|    const pointerType = readPointerType ? invoke(readPointerType, event) : event.pointerType;
+  #|    const button = readMouseButton ? invoke(readMouseButton, event) : event.button;
+  #|    if (pointerType === "touch" || button !== 0) return;
+  #|  }
+  #|  if (type === "keydown") {
+  #|    const repeat = readKeyRepeat ? invoke(readKeyRepeat, event) : event.repeat;
+  #|    const key = readKeyValue ? invoke(readKeyValue, event) : event.key;
+  #|    if (repeat || key === "Escape" || key === "Shift" || key === "Control" || key === "Alt" || key === "Meta" || key === "Tab") return;
+  #|  }
   #|  lastTrustedInputAt = getNow();
   #|};
-  #|for (const type of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) {
+  #|for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
   #|  addEventListener(type, markTrustedInput, { capture: true, passive: true });
   #|}
   #|for (const type of ["blur", "pointercancel"]) {
   #|  addEventListener(type, clearTrustedInput, { capture: true, passive: true });
   #|}
   #|window.openseekArtifact.sendFollowUpMessage = ({ prompt, title = "" } = {}) => {
-  #|  const childActive = isActiveGetter
-  #|    ? isActiveGetter.call(userActivation)
-  #|    : userActivation?.isActive;
+  #|  const childActive = isUserActive ? isUserActive() : userActivation?.isActive;
   #|  if (childActive === false || getNow() - lastTrustedInputAt > 1000) return;
   #|  lastTrustedInputAt = -Infinity;
   #|  postToParent({ type: "openseek-artifact-followup", version: 2, token, followupToken, prompt, title }, "*");
@@ -128,12 +168,14 @@ let artifact_frame_followup : String =
 fn artifact_srcdoc(
   content : String,
   token : String,
+  context_token~ : String,
   followup_token~ : String? = None,
   theme~ : String,
   locale~ : String,
   font_size~ : Int32 = ARTIFACT_DEFAULT_FONT_SIZE,
 ) -> String {
-  let token = Json::string(token).stringify()
+  let token_literal = Json::string(token).stringify()
+  let context_token_literal = Json::string(context_token).stringify()
   let initial_theme = Json::string(theme).stringify()
   let initial_locale = Json::string(locale).stringify()
   let followup = match followup_token {
@@ -143,8 +185,12 @@ fn artifact_srcdoc(
     }
     None => ""
   }
-  let bridge_script = "const token = \{token};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\nconst initialFontSize = \{font_size};\n\{artifact_frame_bridge}\n\{followup}"
-  @workspace_file_ref.artifact_srcdoc(content, bridge_script~)
+  let bridge_script = "const token = \{token_literal};\nconst contextToken = \{context_token_literal};\nconst initialTheme = \{initial_theme};\nconst initialLocale = \{initial_locale};\nconst initialFontSize = \{font_size};\n\{artifact_frame_bridge}\n\{followup}"
+  @workspace_file_ref.artifact_srcdoc(
+    content,
+    bridge_script~,
+    height_token=token,
+  )
 }
 
 ///|
@@ -154,7 +200,8 @@ fn sync_artifact_frame_context(
   locale : String,
   font_size : Int32,
 ) -> Unit {
-  guard frame.get_attribute("data-artifact-token") is Some(token) else {
+  guard frame.get_attribute("data-artifact-context-token")
+    is Some(context_token) else {
     return
   }
   let font_size_attr = font_size.to_string()
@@ -166,7 +213,9 @@ fn sync_artifact_frame_context(
   frame.set_attribute("data-artifact-theme", theme)
   frame.set_attribute("data-artifact-locale", locale)
   frame.set_attribute("data-artifact-font-size", font_size_attr)
-  post_context_to_frame(frame, token, theme, locale, font_size)
+  if frame.get_attribute("data-artifact-load-state") == Some("loaded") {
+    post_context_to_frame(frame, context_token, theme, locale, font_size)
+  }
 }
 
 ///|
@@ -198,6 +247,29 @@ fn set_display(element : @dom.Element, display : String) -> Unit {
 }
 
 ///|
+fn revoke_artifact_frame(frame : @dom.Element, button : @dom.Element?) -> Unit {
+  frame.remove_attribute("srcdoc")
+  frame.remove_attribute("data-artifact-loaded")
+  frame.remove_attribute("data-artifact-load-state")
+  frame.remove_attribute("data-artifact-reference")
+  frame.remove_attribute("data-artifact-token")
+  frame.remove_attribute("data-artifact-context-token")
+  frame.remove_attribute("data-artifact-followup-token")
+  frame.remove_attribute("data-artifact-theme")
+  frame.remove_attribute("data-artifact-locale")
+  frame.remove_attribute("data-artifact-font-size")
+  set_display(frame, "none")
+  if frame.to_html_element() is Some(element) {
+    let style = element.get_style()
+    style.set_property("height", "1px")
+    style.set_property("opacity", "0")
+  }
+  if button is Some(button) {
+    set_display(button, "none")
+  }
+}
+
+///|
 fn sync_artifact_frame_errors(
   files : ArtifactFileCache,
   owner : String,
@@ -217,7 +289,13 @@ fn sync_artifact_frame_errors(
       set_text_content(note, error)
     }
     if node.query_selector("[data-artifact-retry]") is Some(retry) {
-      set_text_content(retry, ui(locale, ArtifactRetry))
+      let label = ui(locale, ArtifactRetry)
+      set_text_content(retry, label)
+      if node.get_attribute("data-artifact-name") is Some(name) &&
+        !name.is_empty() {
+        retry.set_attribute("aria-label", "\{label} \{name}")
+      }
+      retry.remove_attribute("disabled")
       set_display(retry, if failure.is_retryable() { "" } else { "none" })
     }
   }
@@ -247,23 +325,7 @@ fn settle_artifact_frames(
     }
     let button = node.query_selector(".chat-artifact-context")
     if frame.has_attribute("data-artifact-loaded") {
-      frame.remove_attribute("srcdoc")
-      frame.remove_attribute("data-artifact-loaded")
-      frame.remove_attribute("data-artifact-reference")
-      frame.remove_attribute("data-artifact-token")
-      frame.remove_attribute("data-artifact-followup-token")
-      frame.remove_attribute("data-artifact-theme")
-      frame.remove_attribute("data-artifact-locale")
-      frame.remove_attribute("data-artifact-font-size")
-      set_display(frame, "none")
-      if frame.to_html_element() is Some(element) {
-        let style = element.get_style()
-        style.set_property("height", "1px")
-        style.set_property("opacity", "0")
-      }
-      if button is Some(button) {
-        set_display(button, "none")
-      }
+      revoke_artifact_frame(frame, button)
     }
     let fallback = node.query_selector("[data-artifact-fallback]")
     let error_note = node.query_selector("[data-artifact-error]")
@@ -281,13 +343,17 @@ fn settle_artifact_frames(
           set_display(note, "none")
         }
       }
-      if retry_button is Some(retry) && !is_hidden(retry) {
-        set_display(retry, "none")
+      if retry_button is Some(retry) {
+        retry.remove_attribute("disabled")
+        if !is_hidden(retry) {
+          set_display(retry, "none")
+        }
       }
     }
     match state {
       ReadyArtifact(content) => {
         let token = @uuid.mint()
+        let context_token = @uuid.mint()
         let followup_token = if followup_enabled {
           let value = @uuid.mint()
           frame.set_attribute("data-artifact-followup-token", value)
@@ -297,6 +363,8 @@ fn settle_artifact_frames(
           None
         }
         frame.set_attribute("data-artifact-token", token)
+        frame.set_attribute("data-artifact-context-token", context_token)
+        frame.set_attribute("data-artifact-load-state", "pending")
         frame.set_attribute("data-artifact-theme", theme)
         frame.set_attribute("data-artifact-locale", locale_tag)
         frame.set_attribute("data-artifact-font-size", font_size.to_string())
@@ -313,6 +381,7 @@ fn settle_artifact_frames(
           artifact_srcdoc(
             content,
             token,
+            context_token~,
             followup_token~,
             theme~,
             locale=locale_tag,
@@ -339,18 +408,33 @@ fn settle_artifact_frames(
           }
         }
         if retry_button is Some(retry) {
-          set_text_content(retry, ui(locale, ArtifactRetry))
+          let label = ui(locale, ArtifactRetry)
+          set_text_content(retry, label)
+          if node.get_attribute("data-artifact-name") is Some(name) &&
+            !name.is_empty() {
+            retry.set_attribute("aria-label", "\{label} \{name}")
+          }
+          retry.remove_attribute("disabled")
           set_display(retry, if failure.is_retryable() { "" } else { "none" })
         }
       }
-      LoadingArtifact => hide_fallback()
+      LoadingArtifact(_) =>
+        // Initial load keeps the fallback hidden; retrying a visible failure
+        // keeps the fallback mounted and disables Retry to avoid a 0px flash.
+        if fallback is Some(fallback) && !is_hidden(fallback) {
+          if retry_button is Some(retry) && !is_hidden(retry) {
+            retry.set_attribute("disabled", "")
+          }
+        } else {
+          hide_fallback()
+        }
     }
   }
 }
 
 ///|
 priv enum ArtifactFrameMessage {
-  ArtifactHeight(Int32)
+  ArtifactHeight(token~ : String, height~ : Int32)
   /// `payload` is absent when the frame could not serialize its state.
   ArtifactState(token~ : String, payload~ : String?)
   ArtifactFollowup(
@@ -386,18 +470,25 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
     }
   }
   match string("type") {
-    Some("openseek-artifact-height") =>
-      number("height").map(height => {
+    Some("openseek-artifact-height") => {
+      guard string("token") is Some(token) &&
+        !token.is_empty() &&
+        number("height") is Some(height) else {
+        return None
+      }
+      Some(
         ArtifactHeight(
-          height
-          .ceil()
-          .clamp(
-            min=64.0,
-            max=@workspace_file_ref.ArtifactFrameMaxHeight.to_double(),
-          )
-          .to_int(),
-        )
-      })
+          token~,
+          height=height
+            .ceil()
+            .clamp(
+              min=64.0,
+              max=@workspace_file_ref.ArtifactFrameMaxHeight.to_double(),
+            )
+            .to_int(),
+        ),
+      )
+    }
     Some("openseek-artifact-state") => {
       guard number("version") == Some(2.0) && string("token") is Some(token) else {
         return None
@@ -413,16 +504,14 @@ fn ArtifactFrameMessage::decode(data : @js.Value) -> ArtifactFrameMessage? {
         string("title") is Some(title) else {
         return None
       }
-      let prompt = prompt.trim()
-      guard !prompt.is_empty() else { return None }
-      Some(
-        ArtifactFollowup(
-          token~,
-          followup_token~,
-          prompt=prompt.to_owned(),
-          title=title.trim().to_owned(),
-        ),
-      )
+      let prompt = prompt.trim().to_owned()
+      let title = title.trim().to_owned()
+      guard !prompt.is_empty() &&
+        !utf8_byte_length_exceeds(prompt, ARTIFACT_FOLLOWUP_MAX_PROMPT_BYTES) &&
+        title.length() <= ARTIFACT_FOLLOWUP_MAX_TITLE_CHARS else {
+        return None
+      }
+      Some(ArtifactFollowup(token~, followup_token~, prompt~, title~))
     }
     _ => None
   }
@@ -514,7 +603,8 @@ fn artifact_frame_listener(
       return
     }
     match message {
-      ArtifactHeight(height) => {
+      ArtifactHeight(token~, height~) => {
+        guard current_artifact_frame(frame, token) is Some(_) else { return }
         let height = "\{height}px"
         on_resize(frame, () => {
           if frame.to_html_element() is Some(frame) {
@@ -600,9 +690,23 @@ fn artifact_frame_listener(
       frame.closest("#transcript") is Some(_) else {
       return
     }
+    // Each minted `srcdoc` frame allows exactly one `load` event. A second
+    // `load` for the same token means the iframe navigated away from its
+    // `about:srcdoc` document; revoke trust immediately instead of re-posting
+    // host context or revealing the navigated page.
+    if frame.get_attribute("data-artifact-load-state") != Some("pending") {
+      snapshots.remove(token)
+      let button = frame
+        .closest("[data-transcript-artifact]")
+        .bind(node => node.query_selector(".chat-artifact-context"))
+      revoke_artifact_frame(frame, button)
+      return
+    }
+    frame.set_attribute("data-artifact-load-state", "loaded")
     // Re-sync the frame's recorded host context once `about:srcdoc` has loaded
     // so any theme/locale/font-size change sent during navigation is not lost.
-    if frame.get_attribute("data-artifact-theme") is Some(theme) &&
+    if frame.get_attribute("data-artifact-context-token") is Some(context_token) &&
+      frame.get_attribute("data-artifact-theme") is Some(theme) &&
       frame.get_attribute("data-artifact-locale") is Some(locale) {
       let font_size = frame
         .get_attribute("data-artifact-font-size")
@@ -613,7 +717,7 @@ fn artifact_frame_listener(
           }
         })
         .unwrap_or(ARTIFACT_DEFAULT_FONT_SIZE)
-      post_context_to_frame(frame, token, theme, locale, font_size)
+      post_context_to_frame(frame, context_token, theme, locale, font_size)
     }
     schedule_frame_reveal_failsafe(frame, token, on_resize)
   }
