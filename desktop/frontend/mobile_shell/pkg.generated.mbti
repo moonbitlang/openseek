@@ -47,6 +47,8 @@ pub let recovery : Endpoint[Control]
 
 pub fn retire() -> Unit
 
+pub fn retry_states() -> Unit
+
 pub let schedules : Endpoint[Control]
 
 pub let settings_appearance : Endpoint[Control]

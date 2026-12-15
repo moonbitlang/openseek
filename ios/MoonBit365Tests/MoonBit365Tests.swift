@@ -417,6 +417,37 @@ private let pageFixtureHTML = """
         await fulfillment(of: [recoverable], timeout: 5)
     }
 
+    func testPackagedChatReleasesCoverAfterTwoFailedStatePosts() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            (() => {
+                const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                const post = handler.postMessage;
+                window.lostPageStates = 0;
+                handler.postMessage = function(message) {
+                    if (message?.domain === 'page' && message.data?.state === 'chat' && lostPageStates < 2) {
+                        lostPageStates++;
+                        throw Error('lost chat state');
+                    }
+                    return post.call(this, message);
+                };
+            })()
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        try await waitForFrontend(web, at: Console.home)
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            cover.isHidden
+        }, object: nil)], timeout: 8)
+        let lost = try await web.evaluateJavaScript("lostPageStates") as? Int
+        XCTAssertEqual(lost, 2)
+    }
+
     func testRendererCrashRevealsRecoveryUntilReloadRebindsTheComposer() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)

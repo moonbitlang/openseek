@@ -11,6 +11,9 @@ priv struct Session {
   post : (Json) -> Bool
   bindings : Map[Domain, Binding]
   snapshots : Map[Domain, Json]
+  undelivered : Map[Domain, Json]
+  mut cancel_retry : (() -> Unit)?
+  mut retry_index : Int32
   pending : Map[String, Command]
   mut retired : Bool
 }
@@ -30,6 +33,9 @@ fn Session::new(
     post,
     bindings: {},
     snapshots: {},
+    undelivered: {},
+    cancel_retry: None,
+    retry_index: 0,
     pending: {},
     retired: false,
   }
@@ -55,16 +61,6 @@ fn active_session(domain : Domain) -> Session? {
 /// or its controls can overtake them.
 fn Session::deliver(self : Session, body : Json) -> Bool {
   (self.post)(body) || (self.post)(body)
-}
-
-///|
-pub fn state(domain : Domain, data : Json) -> Unit {
-  let data = presentation_data(domain, data)
-  if active_session(domain) is Some(current) &&
-    current.snapshots.get(domain) != Some(data) &&
-    current.deliver(message(current.id, "state", domain, data)) {
-    current.snapshots[domain] = data
-  }
 }
 
 ///|
@@ -180,6 +176,8 @@ pub fn[A] Endpoint::bind(
 pub fn retire() -> Unit {
   if session.val is Some(current) && !current.retired {
     current.retired = true
+    current.undelivered.clear()
+    current.stop_retry()
     stop_hosted_surfaces()
     current.bindings.clear()
     for command in current.pending.values().to_array() {

@@ -870,6 +870,33 @@ test('iPhone composer picks a permission mode and completes a command only for t
   expect(await press(initial, ask.action.id, 4, 'stale')).toBe(false);
 });
 
+test('composer controls recover after both posts fail without another edit', {tag: '@webkit-layout'}, async ({page}) => {
+  await installIPhoneConsole(page, {composerControls: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect.poll(() => shellState(page, 'composer')).toMatchObject({disabled: false, text: ''});
+  const {token} = await shellState(page, 'composer');
+  const panel = () => shellState(page, 'composerControls');
+  const initial = await expectShellSnapshot(page, shellFixtures.composerControls);
+  await page.evaluate(() => {
+    const handler = window.webkit.messageHandlers.consoleMobileShellV2;
+    const post = handler.postMessage;
+    let failures = 2;
+    handler.postMessage = message => {
+      if (message.type === 'state' && message.domain === 'composerControls' && failures-- > 0) {
+        throw new Error('lost controls');
+      }
+      post(message);
+    };
+  });
+  const press = (snapshot, id) => editCommand(page, token, 'control', {snapshot, id, revision: 0, text: ''});
+  const selected = state => state.items.find(item => item.id === 'approval').options.find(o => o.selected).action.id;
+  expect(await press(initial.token, 'approval:ask')).toBe(true);
+  await expect.poll(async () => selected(await panel())).toBe('approval:ask');
+  expect(await press(initial.token, selected(initial))).toBe(false);
+  expect(await press((await panel()).token, selected(initial))).toBe(true);
+  await expect.poll(async () => selected(await panel())).toBe(selected(initial));
+});
+
 test('iPhone composer updates image previews and removes only the tapped attachment', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page, {composerControls: true});
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');

@@ -157,6 +157,18 @@ pub fn present(
   }
   foreground.val = Some(layer)
   if new_presentation {
+    if session.val is Some(current) {
+      current.undelivered.retain((domain, data) => {
+        if data is { "presentationId": _, .. } ||
+          (domain is (Composer | ComposerControls) && data is Object(_)) {
+          return false
+        }
+        if previous is Some(old) && old.account_epoch != account_epoch {
+          return !(domain is (Account | CloudHistory | Sidebar | Workspaces))
+        }
+        true
+      })
+    }
     let snapshot : Map[String, Json] = {
       "kind": kind,
       "presentationId": id,

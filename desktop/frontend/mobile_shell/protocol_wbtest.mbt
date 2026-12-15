@@ -71,7 +71,114 @@ fn with_shell(
     true
   })
   session.val = Some(current)
+  defer current.stop_retry()
   run(current, messages)
+}
+
+///|
+test "recovery restores owners before their latest controls, including image baselines" {
+  let mut online = false
+  with_shell(
+    [Account, Presentation, Composer, ComposerControls],
+    (current, messages) => {
+      state(Account, { "id": "A" })
+      state(Presentation, { "presentationId": "p" })
+      state(Composer, { "token": "draft", "covered": false })
+      fn panel(token : String) -> Json {
+        { "token": token, "editorToken": "draft", "images": ["url"] }
+      }
+      state(ComposerControls, panel("old"))
+      state(ComposerControls, panel("latest"))
+      assert_eq(current.undelivered.length(), 4)
+      online = true
+      retry_states()
+      assert_eq(messages, [
+        message("doc-a", "state", Account, { "id": "A" }),
+        message("doc-a", "state", Presentation, { "presentationId": "p" }),
+        message("doc-a", "state", Composer, {
+          "token": "draft",
+          "covered": false,
+        }),
+        message("doc-a", "state", ComposerControls, panel("latest")),
+      ])
+      state(ComposerControls, panel("delta"))
+      assert_true(messages[4] is { "data": { "images": Null, .. }, .. })
+      online = false
+      state(ComposerControls, panel("lost"))
+      online = true
+      retry_states()
+      assert_eq(
+        messages[5],
+        message("doc-a", "state", ComposerControls, panel("lost")),
+      )
+      assert_true(
+        current.undelivered.is_empty() && current.cancel_retry is None,
+      )
+    },
+    post=_ => online,
+  )
+}
+
+///|
+test "pending controls cannot outlive the editor, presentation or document" {
+  let layer = foreground.val
+  defer {
+    foreground.val = layer
+  }
+  let mut online = false
+  with_shell(
+    [Presentation, ChatHeader, Composer, ComposerControls, Sidebar],
+    (current, messages) => {
+      present("none", None, 1, transcript_visible=true)
+      state(ChatHeader, { "token": "old" })
+      state(Sidebar, { "scope": "1" })
+      state(ComposerControls, { "editorToken": "draft" })
+      state(Composer, { "token": "next", "covered": false })
+      assert_false(current.undelivered.contains(ComposerControls))
+      present("settings", Some("remote"), 2, transcript_visible=false)
+      online = true
+      retry_states()
+      assert_eq(messages.length(), 1)
+      assert_true(messages[0] is { "data": { "accountScope": "2", .. }, .. })
+      online = false
+      state(ChatHeader, { "token": "lost" })
+      retire()
+      online = true
+      retry_states()
+      assert_true(
+        current.undelivered.is_empty() && current.cancel_retry is None,
+      )
+      assert_eq(messages.length(), 1)
+    },
+    post=_ => online,
+  )
+}
+
+///|
+test "a failed clear supersedes older messages and resumes after the bounded retry budget" {
+  let mut online = false
+  with_shell(
+    [Page, ChatHeader],
+    (current, messages) => {
+      state(ChatHeader, { "token": "old" })
+      state(ChatHeader, Json::null())
+      for _ in retry_delays_ms {
+        let cancel = current.cancel_retry.unwrap()
+        cancel()
+        current.cancel_retry = None
+        current.retry_pending()
+      }
+      assert_true(current.cancel_retry is None)
+      assert_true(messages.is_empty())
+      online = true
+      state(Page, { "state": "chat" })
+      assert_true(current.undelivered.is_empty())
+      assert_eq(messages.filter(msg => msg is { "domain": "chatHeader", .. }), [
+        message("doc-a", "state", ChatHeader, Json::null()),
+      ])
+    },
+    post=_ => online,
+  )
 }
 
 ///|

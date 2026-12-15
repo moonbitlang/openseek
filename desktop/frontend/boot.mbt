@@ -798,6 +798,9 @@ fn main {
           viewport_subscription(model, emit),
           @sub.on_visibility_change(
             @cmd.Emit(hidden => {
+              if !hidden {
+                @mobile_shell.retry_states()
+              }
               let polling = if model.is_desktop {
                 @cmd.none
               } else {
