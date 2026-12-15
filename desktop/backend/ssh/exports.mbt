@@ -449,18 +449,22 @@ pub async fn Connection::run(
           tunnel.cancel()
         }
         while rpc.recv() is Some(msg) {
-          if msg is Notification(notification) {
-            let method_ = notification.method_name()
-            let params = notification.params()
-            if self.rpc is Some(_) {
-              emit({ "method": method_, "params": params })
-            } else if method_ == "agent.connected" {
-              // Initialization and notifications share a reader. Retain the real
-              // host revision even when readiness arrives before request() resumes.
-              ignore(readiness.try_put(params)) catch {
-                _ => ()
+          match msg {
+            Notification(notification) => {
+              let method_ = notification.method_name()
+              let params = notification.params()
+              if self.rpc is Some(_) {
+                emit({ "method": method_, "params": params })
+              } else if method_ == "agent.connected" {
+                // Initialization and notifications share a reader. Retain the real
+                // host revision even when readiness arrives before request() resumes.
+                ignore(readiness.try_put(params)) catch {
+                  _ => ()
+                }
               }
             }
+            Request(request) =>
+              request.respond_error(code=-32601, message="Method not found")
           }
         }
       })

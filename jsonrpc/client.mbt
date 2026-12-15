@@ -100,8 +100,9 @@ struct Client {
   // while `run()` is active so `close()` immediately unblocks any parked I/O.
   mut io : IoTasks?
   // Optional bounded queue for peer-initiated notifications and non-ping
-  // requests, enabled when `inbound_capacity > 0`. Closed on `Client::close()`.
-  inbound : @async.Queue[Message]?
+  // requests, enabled when `inbound_capacity > 0`. Closed with `clear=true` on
+  // `Client::close()`.
+  inbound : @async.Queue[QueuedMessage]?
   // Closed once in `Client::close()` to wake every `wait_closed()` caller.
   closed_signal : @async.Queue[Unit]
 }
@@ -116,7 +117,7 @@ pub fn[T : Transport] Client::Client(
   transport : T,
   inbound_capacity~ : Int32 = 0,
 ) -> Client {
-  let inbound : @async.Queue[Message]? = if inbound_capacity > 0 {
+  let inbound : @async.Queue[QueuedMessage]? = if inbound_capacity > 0 {
     Some(Queue(kind=Blocking(inbound_capacity)))
   } else {
     None
@@ -194,7 +195,24 @@ pub async fn Client::notify(
 /// `None`.
 pub async fn Client::recv(self : Client) -> Message? {
   match self.inbound {
-    Some(queue) => Some(queue.get()) catch { _ => None }
+    Some(queue) => {
+      let item = Some(queue.get()) catch { _ => None }
+      match item {
+        Some(QueuedNotification(notification)) =>
+          Some(Notification(notification))
+        Some(QueuedRequest(raw)) =>
+          Some(
+            Request({
+              id: raw.id,
+              method_: raw.method_,
+              params: raw.params,
+              client: self,
+              answered: false,
+            }),
+          )
+        None => None
+      }
+    }
     None => {
       self.wait_closed()
       None
@@ -221,6 +239,9 @@ pub async fn Client::wait_closed(self : Client) -> Unit {
 pub async fn Request::respond(self : Request, result : Json) -> Unit {
   guard !self.answered && !self.client.closed else { return }
   self.answered = true
+  errdefer {
+    self.answered = false
+  }
   self.client.enqueue(build_success_reply(self.id, result))
 }
 
@@ -233,6 +254,9 @@ pub async fn Request::respond_error(
 ) -> Unit {
   guard !self.answered && !self.client.closed else { return }
   self.answered = true
+  errdefer {
+    self.answered = false
+  }
   self.client.enqueue(build_error_reply(self.id, code, message))
 }
 
@@ -380,14 +404,7 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       if raw.method_ == "ping" {
         self.try_enqueue(build_success_reply(raw.id, Json::empty_object()))
       } else if self.inbound is Some(queue) {
-        let request : Request = {
-          id: raw.id,
-          method_: raw.method_,
-          params: raw.params,
-          client: self,
-          answered: false,
-        }
-        queue.put(Request(request)) catch {
+        queue.put(QueuedRequest(raw)) catch {
           _ => ()
         }
       } else {
@@ -397,7 +414,7 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       }
     IncomingNotification(notification) =>
       if self.inbound is Some(queue) {
-        queue.put(Notification(notification)) catch {
+        queue.put(QueuedNotification(notification)) catch {
           _ => ()
         }
       }
@@ -422,7 +439,7 @@ pub fn Client::close(self : Client) -> Unit {
   }
   self.outbox.close()
   if self.inbound is Some(queue) {
-    queue.close()
+    queue.close(clear=true)
   }
   self.cancellations.clear()
   for _, inbox in self.pending {

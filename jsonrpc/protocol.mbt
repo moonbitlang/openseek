@@ -100,6 +100,14 @@ priv struct RawRequest {
 }
 
 ///|
+/// Buffered inbound item stored in `Client.inbound` without a back-reference to
+/// `Client` (avoiding a reference cycle on the native RC backend).
+priv enum QueuedMessage {
+  QueuedNotification(Notification)
+  QueuedRequest(RawRequest)
+}
+
+///|
 /// What an inbound message is, so the client can route it: a reply to one of our
 /// requests (carrying the outcome to deliver), a request from the peer we must
 /// answer, or a notification delivered via `Client::recv`.
