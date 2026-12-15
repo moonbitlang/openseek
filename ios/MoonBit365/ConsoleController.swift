@@ -5,6 +5,7 @@ import WebKit
 
 @MainActor final class ConsoleController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let navigation = ConsoleNavigation()
+    private let locationBridge: ConsoleLocation
     private let web: WKWebView
     let conversationView = UIView()
     private var canvasObservation: NSKeyValueObservation?
@@ -49,9 +50,14 @@ import WebKit
 
     convenience init() { self.init(websiteDataStore: .default(), pageDefaults: .standard) }
 
-    init(websiteDataStore: WKWebsiteDataStore, pageDefaults: UserDefaults,
-         openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }) {
+    init(
+        websiteDataStore: WKWebsiteDataStore,
+        pageDefaults: UserDefaults,
+        locationProvider: ConsoleLocationProviding? = nil,
+        openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }
+    ) {
         self.pageDefaults = pageDefaults
+        self.locationBridge = ConsoleLocation(provider: locationProvider)
         self.openExternalURL = openExternalURL
         let config = WKWebViewConfiguration()
         config.websiteDataStore = websiteDataStore
@@ -105,6 +111,7 @@ import WebKit
         composer.attachmentPicker.presenter = self
         composer.viewport = inputViewport
         navigation.attach(to: self, web: web)
+        locationBridge.attach(to: self, web: web)
         // The input viewport follows the keyboard while the page canvas
         // continues behind its transparent margins.
         view.keyboardLayoutGuide.usesBottomSafeArea = false
