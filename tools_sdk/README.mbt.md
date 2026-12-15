@@ -26,7 +26,7 @@ fn main {
 Run the script with `mbtx(ptc=true)`. The host provides a run-scoped connection
 capability in `OPENSEEK_PTC`; importing this package does not grant permission or
 start a server. Script source is not rewritten. Outside a compatible host,
-calling the SDK raises `TransportError`.
+`call` raises an error before sending a request.
 
 ## API
 
@@ -147,11 +147,10 @@ run it again.
 
 `call` returns the `mcp` package's own `CallResult`: `content`, `is_error`,
 `data`, and `images`. A tool failure is a result with `is_error`. Connection
-and protocol failures raise errors.
-The SDK never retries it. MCP calls never wait for approval, so each keeps the
-ordinary 125-second deadline. If `OPENSEEK_MCP` is missing or its v1 handoff
-sets `available` to `false`, `call` raises `TransportError` and `search` raises
-`SearchError`. Neither sends a request.
+and protocol failures raise errors. The SDK never retries a call. MCP calls
+never wait for approval, so each keeps the ordinary 125-second deadline.
+If `OPENSEEK_MCP` is missing or its v1 handoff sets `available` to `false`,
+`call` raises an error and `search` raises `SearchError`. Neither sends a request.
 
 A reply is JSON, so a tool's images do not travel in it: the host saves each
 in a file, names the file in `content`, and lists the paths in `images`. Pass
@@ -174,23 +173,27 @@ its connection meanwhile.
 
 ## Migrating transport errors (unreleased)
 
-In the development SDK, `@tools.TransportError` and `@mcp.TransportError` name
-the same type. When upgrading from 0.4.2, replace `@mcp.TransportError(message)`
-with a pattern such as `@mcp.TransportError::HttpStatus(503)`.
+The development SDK removes the public `@tools.TransportError` and
+`@mcp.TransportError` types from 0.4.2. Scripts that let errors propagate
+can keep calling `call` unchanged. If you matched `TransportError(message)`
+to display a failure, catch the error around the call and print it directly.
 
-- `NoHost(Ptc)` and `NoHost(Mcp)` identify a missing or explicitly unavailable
-  host. The SDK sends no request in either case.
-- `HttpStatus(code)` reports an HTTP response other than 200.
-- `TimedOut(timeout_ms~)` reports the SDK deadline. Caller cancellation
-  still propagates.
+```mbt nocheck
+///|
+fn main {
+  try @tools.call("web_search", { "query": "MoonBit" }) catch {
+    error => println(error)
+  } noraise {
+    result => println(result.content)
+  }
+}
+```
 
-Both `call` functions propagate I/O errors, `@json.ParseError` and
-`@json.JsonDecodeError` directly. Include a fallback such as
-`error => raise error` when catching specific SDK errors. A JSON error can
-occur while reading the handoff or while decoding the host's reply.
-
-Once a request has been sent, the host may already have executed the tool.
-Avoid retrying calls automatically. `@mcp.search` still raises `SearchError`.
+The catch covers all raised errors from that call. Both clients propagate
+JSON and I/O errors directly. A JSON error can occur while reading the
+handoff or while decoding a reply. Once a request has been sent, the host
+may already have executed the tool. Avoid retrying calls automatically.
+Caller cancellation still propagates. `@mcp.search` still raises `SearchError`.
 
 ## Standalone tests
 

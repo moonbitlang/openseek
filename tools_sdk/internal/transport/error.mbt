@@ -6,7 +6,7 @@ pub(all) enum Host {
 }
 
 ///|
-/// SDK failures shared by PTC and MCP. JSON and I/O errors propagate directly.
+/// Internal failures shared by PTC and MCP. JSON and I/O errors propagate directly.
 pub(all) suberror TransportError {
   NoHost(Host)
   HttpStatus(Int32)

@@ -3,8 +3,8 @@
 /// host's MCP host. `server` and `tool` are the server's own names, as
 /// `search` lists them; `arguments` is forwarded unchanged. A tool failure is
 /// a result with `is_error`. A missing host, non-200 status or SDK timeout
-/// raises `TransportError`. JSON and I/O errors propagate directly. Never
-/// retries. MCP calls never wait for approval and keep the 125-second deadline.
+/// raises an error. JSON and I/O errors propagate directly. Never retries.
+/// MCP calls never wait for approval and keep the 125-second deadline.
 pub async fn call(
   server : String,
   tool : String,
@@ -105,7 +105,8 @@ async fn download(server : String?) -> Array[Json] raise SearchError {
         server=if snapshot is None { server } else { None },
       ),
     ) catch {
-      TransportError::_ as error => raise SearchError(error.message())
+      @transport.TransportError::_ as error =>
+        raise SearchError(error.message())
       error => raise SearchError("\{error}")
     }
     // A cursor the host refuses arrives as an error result with the reason.

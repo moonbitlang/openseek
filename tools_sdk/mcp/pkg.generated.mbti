@@ -3,7 +3,6 @@ package "moonbitlang/openseek_tools/mcp"
 
 import {
   "moonbitlang/core/json",
-  "moonbitlang/openseek_tools/error",
 }
 
 // Values
@@ -43,8 +42,5 @@ pub struct Tool {
 }
 
 // Type aliases
-pub using @error {type Host}
-
-pub using @error {type TransportError}
 
 // Traits

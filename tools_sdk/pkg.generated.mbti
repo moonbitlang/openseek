@@ -3,7 +3,6 @@ package "moonbitlang/openseek_tools"
 
 import {
   "moonbitlang/core/json",
-  "moonbitlang/openseek_tools/error",
 }
 
 // Values
@@ -19,8 +18,5 @@ pub struct CallResult {
 }
 
 // Type aliases
-pub using @error {type Host}
-
-pub using @error {type TransportError}
 
 // Traits

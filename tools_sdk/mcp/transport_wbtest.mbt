@@ -19,13 +19,13 @@ async test "missing malformed and incompatible capabilities fail before I/O" {
     }
   }
 
-  assert_true(handoff_error(None) is TransportError::NoHost(Mcp))
+  assert_true(handoff_error(None) is @transport.NoHost(Mcp))
   assert_true(handoff_error(Some("not JSON")) is @json.ParseError::_)
   assert_true(handoff_error(Some("{}")) is @json.JsonDecodeError(_))
   let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
   assert_true(handoff_error(Some(incompatible)) is @json.JsonDecodeError(_))
   let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
-  assert_true(unavailable is TransportError::NoHost(Mcp))
+  assert_true(unavailable is @transport.NoHost(Mcp))
   assert_eq(
     "\{unavailable}",
     "TransportError: No MCP host: this run has no MCP servers configured.",
@@ -103,7 +103,7 @@ async test "HTTP failures are not retried" {
         token="test-capability",
       )
     catch {
-      TransportError::HttpStatus(503) => ()
+      @transport.HttpStatus(503) => ()
       error => raise error
     } noraise {
       _ => fail("expected HTTP 503")

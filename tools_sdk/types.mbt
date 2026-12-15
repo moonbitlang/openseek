@@ -5,7 +5,3 @@ pub struct CallResult {
   is_error : Bool
   data : Json?
 }
-
-///|
-/// Both PTC and MCP calls raise the same transport error.
-pub using @error {type Host, type TransportError}

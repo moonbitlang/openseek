@@ -30,7 +30,7 @@ async fn send(request : Request) -> Reply {
   let handoff = raw.bind(text => {
     @transport.Handoff::try_from_json(@json.parse(text))
   })
-  guard handoff is Some(handoff) else { raise TransportError::NoHost(Mcp) }
+  guard handoff is Some(handoff) else { raise @transport.NoHost(Mcp) }
   post(encode(request), url=handoff.url, token=handoff.token)
 }
 

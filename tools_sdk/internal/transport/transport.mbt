@@ -65,14 +65,14 @@ pub async fn post(
     defer client.close()
     client.text.write_json(request)
     let response = client.end_request()
-    guard response.code == 200 else { raise @error.HttpStatus(response.code) }
+    guard response.code == 200 else { raise HttpStatus(response.code) }
     @json.parse(client.text.read_all())
   }
 
   if wait_for_approval {
     send()
   } else {
-    @async.with_timeout(timeout_ms, send, error=@error.TimedOut(timeout_ms~))
+    @async.with_timeout(timeout_ms, send, error=TimedOut(timeout_ms~))
   }
 }
 

@@ -10,7 +10,7 @@ pub async fn call(name : String, arguments : Json) -> CallResult {
   let handoff = raw.bind(text => {
     @transport.Handoff::try_from_json(@json.parse(text))
   })
-  guard handoff is Some(handoff) else { raise TransportError::NoHost(Ptc) }
+  guard handoff is Some(handoff) else { raise @transport.NoHost(Ptc) }
   request(
     name,
     arguments,

@@ -62,7 +62,3 @@ pub impl Show for SearchError with fn output(self, logger) {
   let SearchError(message) = self
   logger.write_string("SearchError: \{message}")
 }
-
-///|
-/// Both PTC and MCP calls raise the same transport error.
-pub using @error {type Host, type TransportError}
