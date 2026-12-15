@@ -237,8 +237,8 @@ pub fn Client::context_window(self : Client) -> Int32 {
 /// already running and billed, and replaying it could duplicate content or
 /// regenerate a tool call. Supplying `on_retry` says the consumer can discard
 /// every fragment it received from a failed attempt. This allows retries for
-/// socket errors, EOF before `[DONE]`, idle timeouts and DeepSeek inference
-/// resource exhaustion.
+/// socket errors, EOF before `[DONE]`, idle timeouts and inference resource
+/// exhaustion.
 /// Malformed SSE and errors raised by the delta callbacks stay final either
 /// way.
 ///
@@ -274,7 +274,7 @@ fn retryable_status(code : Int32) -> Bool {
 
 ///|
 /// The provider reported why generation ended before completion.
-priv suberror DeepSeekFinishError {
+priv suberror ChatFinishError {
   LengthLimit
   ContentFiltered
   InsufficientSystemResource
@@ -282,7 +282,7 @@ priv suberror DeepSeekFinishError {
 }
 
 ///|
-fn DeepSeekFinishError::retryable(self : DeepSeekFinishError) -> Bool {
+fn ChatFinishError::retryable(self : ChatFinishError) -> Bool {
   match self {
     InsufficientSystemResource => true
     LengthLimit | ContentFiltered | GenerationAborted => false
@@ -290,7 +290,7 @@ fn DeepSeekFinishError::retryable(self : DeepSeekFinishError) -> Bool {
 }
 
 ///|
-impl Show for DeepSeekFinishError with fn output(self, logger) {
+impl Show for ChatFinishError with fn output(self, logger) {
   let (reason, detail) = match self {
     LengthLimit => ("length", "reached the context or output token limit")
     ContentFiltered => ("content_filter", "filtered the output")
@@ -298,26 +298,21 @@ impl Show for DeepSeekFinishError with fn output(self, logger) {
       ("insufficient_system_resource", "ran out of inference resources")
     GenerationAborted => ("aborted", "interrupted generation")
   }
-  logger.write_string("DeepSeek \{detail} (finish_reason=\{reason})")
+  logger.write_string("The provider \{detail} (finish_reason=\{reason})")
 }
 
 ///|
 fn @deepseek.ChatResponse::check_finish_error(
   self : Self,
-  model : @deepseek.Model,
-) -> Unit raise DeepSeekFinishError {
+) -> Unit raise ChatFinishError {
   if self.finish_reason is Some(reason) {
-    check_finish_reason(model, reason)
+    check_finish_reason(reason)
   }
 }
 
 ///|
 /// SSE can report a failure before a complete ChatResponse exists.
-fn check_finish_reason(
-  model : @deepseek.Model,
-  reason : String,
-) -> Unit raise DeepSeekFinishError {
-  guard model is Deepseek(_) else { return }
+fn check_finish_reason(reason : String) -> Unit raise ChatFinishError {
   match reason {
     "length" => raise LengthLimit
     "content_filter" => raise ContentFiltered
@@ -343,7 +338,7 @@ priv suberror RetryableApiError {
 fn is_stream_interruption(error : Error) -> Bool {
   match error {
     IdleTimeout(_, _) | StreamEnded | StreamTransport(_) => true
-    DeepSeekFinishError::_ as finish => finish.retryable()
+    ChatFinishError::_ as finish => finish.retryable()
     _ => false
   }
 }
@@ -391,7 +386,7 @@ async fn[T] Client::with_retries(
           HttpStatusError(code, _) => !retryable_status(code)
           @openai_oauth.OAuthError(_) => true
           @openai_oauth.OAuthTransientError(_) => false
-          DeepSeekFinishError::_ as finish => !finish.retryable()
+          ChatFinishError::_ as finish => !finish.retryable()
           Failure::_ | @http.URIParseError::_ => true
           _ => false
         })
@@ -419,16 +414,17 @@ async fn[T] Client::with_retries(
 }
 
 ///|
-/// Sends typed chat messages to DeepSeek and decodes the response.
+/// Sends typed chat messages to the configured provider and decodes the response.
 ///
-/// Pass `tools` to enable native DeepSeek function tool calls. Pass
+/// Pass `tools` to enable native function tool calls. Pass
 /// `response_format=JsonObject` only when the assistant content itself should
 /// be constrained to a JSON object. Pass `stream=StreamHandler(...)` to send
 /// the request in SSE streaming mode while still receiving the accumulated
 /// response as the return value. `max_tokens` optionally caps generated tokens
 /// for auxiliary requests; omitted requests retain the provider default.
-/// DeepSeek inference resource exhaustion uses the existing retry budget
-/// and stream replay policy. Length limits, content filters and aborts are final.
+/// In Chat Completions, `insufficient_system_resource` uses the existing
+/// retry budget and stream replay policy. Length limits, content filters
+/// and aborts are final.
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
@@ -576,7 +572,7 @@ async fn Client::chat_attempt(
   let response : @deepseek.ChatResponse = @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
   }
-  response.check_finish_error(self.model)
+  response.check_finish_error()
   response
 }
 
@@ -618,7 +614,6 @@ async fn Client::chat_stream_attempt(
   read_chat_stream(
     client,
     progress,
-    model=self.model,
     idle_timeout_ms=self.idle_timeout_ms,
     on_content_delta=stream.on_content_delta,
     on_reasoning_delta=stream.on_reasoning_delta,

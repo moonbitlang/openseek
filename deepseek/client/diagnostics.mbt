@@ -73,7 +73,7 @@ fn error_detail(error : Error) -> String {
     IdleTimeout(context, timeout_ms) =>
       "Request idle for \{timeout_ms} ms: \{context}"
     HttpStatusError(code, body) => "HTTP \{code}: \{body}"
-    DeepSeekFinishError::_ as error => Show::to_string(error)
+    ChatFinishError::_ as error => Show::to_string(error)
     StreamEnded => "Stream ended before [DONE]"
     StreamTransport(cause) => "Stream transport error: \{@debug.Repr(cause)}"
     @openai_oauth.OAuthError(message)

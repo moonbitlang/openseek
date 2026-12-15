@@ -21,7 +21,6 @@ fn StreamToolCall::to_json(self : StreamToolCall) -> Json {
 
 ///|
 priv struct StreamAccumulator {
-  model : @deepseek.Model
   content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[StreamToolCall]
@@ -30,11 +29,8 @@ priv struct StreamAccumulator {
 }
 
 ///|
-fn StreamAccumulator::StreamAccumulator(
-  model : @deepseek.Model,
-) -> StreamAccumulator {
+fn StreamAccumulator::StreamAccumulator() -> StreamAccumulator {
   {
-    model,
     content: StringBuilder(),
     reasoning_content: StringBuilder(),
     tool_calls: [],
@@ -159,7 +155,7 @@ async fn apply_stream_json(
   guard json is { "choices": [Object(choice), ..], .. } else { return }
   // Check the reason before delivering any delta from the same chunk.
   if choice.get("finish_reason") is Some(String(reason)) {
-    check_finish_reason(acc.model, reason)
+    check_finish_reason(reason)
     acc.finish_reason = Some(reason)
   }
   if choice.get("delta") is Some(Object(delta)) {
@@ -268,7 +264,6 @@ async fn read_stream_line(
 async fn read_chat_stream(
   reader : @http.Client,
   progress : RequestProgress,
-  model~ : @deepseek.Model,
   idle_timeout_ms~ : Int32,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
@@ -283,7 +278,7 @@ async fn read_chat_stream(
     sse.event_count += 1
     sse.last_event_at = Some(@async.now())
   }
-  let acc = StreamAccumulator::StreamAccumulator(model)
+  let acc = StreamAccumulator::StreamAccumulator()
   let data_lines : Array[String] = []
   async fn flush() -> Bool {
     sse.buffered_data = false

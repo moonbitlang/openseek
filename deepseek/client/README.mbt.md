@@ -258,9 +258,9 @@ Streaming calls retry only until the first SSE event is produced. After any
 event - text, reasoning, tool-call, or usage - retrying could duplicate or
 change the completion, so later failures surface directly. A handler that
 supplies `on_retry` allows retries for socket errors, EOF, idle timeouts and
-DeepSeek inference resource exhaustion. The callback runs before the backoff
-sleep so the consumer can discard the failed attempt's output and show that
-a retry is pending.
+inference resource exhaustion. The callback runs before the backoff sleep so
+the consumer can discard the failed attempt's output and show that a retry
+is pending.
 
 At runtime:
 
@@ -302,12 +302,11 @@ test "Client::chat streaming request body shape" {
 
 ## Errors
 
-For DeepSeek models, `Client::chat` checks the first choice's `finish_reason`
-in both JSON and SSE responses. `length`, `content_filter` and `aborted` fail
-without an automatic retry. `insufficient_system_resource` can recover as
-capacity becomes available, so it uses the same exponential backoff and
-`retry_attempts` budget as other transient failures. Streaming retries after
-an event require `on_retry`.
+For all Chat Completions providers, `Client::chat` checks the first choice's
+`finish_reason` in JSON and SSE responses. The client reports `length`,
+`content_filter` and `aborted` without retrying. For `insufficient_system_resource`,
+the client uses the same exponential backoff and `retry_attempts` budget as
+for other transient failures. Streaming retries after an event require `on_retry`.
 
 The error names the reason. A recognized failure ends the streaming attempt
 immediately, before the client delivers any delta from that chunk. The client
