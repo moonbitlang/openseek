@@ -36,6 +36,10 @@ priv struct RunConfig {
   openai_oauth_store_path : String?
   // Whether the selected OpenAI OAuth live model advertises image input.
   openai_supports_images : Bool
+  // Whether the selected provider is the local Ollama preset. The engine
+  // resolves the same model id as an opaque `Custom` name under this marker,
+  // so a name that also happens to be a built-in tier keeps local semantics.
+  ollama : Bool
   model : String
   // The window the run plans against when the model is a saved custom entry;
   // None leaves the engine's built-in table in charge.
@@ -143,7 +147,7 @@ fn configured_context_window(
   model : String,
 ) -> Int32? {
   match settings.provider {
-    Custom =>
+    Custom | Ollama =>
       find_custom_model(settings.models, model).map(e => e.context_window)
     _ => None
   }
@@ -177,7 +181,7 @@ fn ApiProvider::default_model(self : ApiProvider) -> String {
   match self {
     Glm => "glm-5.3"
     OpenAIOAuth => ""
-    Deepseek | MoonBit365 | OpenRouter | Custom => DefaultModel
+    Deepseek | MoonBit365 | OpenRouter | Custom | Ollama => DefaultModel
   }
 }
 
@@ -222,6 +226,10 @@ fn key_env_for(
       "GLM"
     }
     OpenRouter | Custom => model_key
+    // Ollama model names are opaque: even a name this build also ships as a
+    // built-in tier is just a local model id, so its key always travels in the
+    // generic variable the Custom path uses.
+    Ollama => @deepseek.CustomApiKeyEnv
     OpenAIOAuth => {
       guard !model.is_blank() else { raise EngineError("a model needs a name") }
       match
@@ -427,9 +435,19 @@ async fn serve_config(
         // deliberately ignored — see `serve_engine_env`), so the host's
         // fallback must read the same variable.
         None =>
-          @env.get("OPENSEEK_MODEL").unwrap_or(
-            settings.provider.default_model(),
-          )
+          match (settings.provider, settings.models) {
+            // Ollama serves an open catalog; the saved entries are the only
+            // names the host knows are runnable.
+            (Ollama, [first, ..]) => first.id
+            (Ollama, []) =>
+              raise EngineError(
+                "add an Ollama model in Settings before starting a run",
+              )
+            _ =>
+              @env.get("OPENSEEK_MODEL").unwrap_or(
+                settings.provider.default_model(),
+              )
+          }
       }
       (
         resolved_model,
@@ -448,6 +466,7 @@ async fn serve_config(
     telemetry_headers: settings.provider is MoonBit365,
     openai_oauth_store_path: endpoint.openai_oauth_store_path,
     openai_supports_images,
+    ollama: settings.provider is Ollama,
     model,
     context_window,
     thinking: RunConfig::configured_thinking(thinking),
@@ -485,6 +504,7 @@ fn engine_fingerprint(config : RunConfig) -> String {
     config.telemetry_headers.to_string(),
     config.openai_oauth_store_path.unwrap_or(""),
     config.openai_supports_images.to_string(),
+    config.ollama.to_string(),
     config.model,
     config.context_window.map(w => w.to_string()).unwrap_or(""),
     config.thinking.wire(),
@@ -513,6 +533,7 @@ test "a different endpoint cannot reuse a live engine process" {
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
+    ollama: false,
     model: "deepseek-v4-pro",
     context_window: None,
     thinking: ThinkingMax,
@@ -843,6 +864,11 @@ fn prompt_content(
 fn RunConfig::supports_images(self : RunConfig) -> Bool {
   if self.openai_oauth_store_path is Some(_) {
     return self.openai_supports_images
+  }
+  // Ollama serves both vision and text models through the same endpoint, and
+  // the server, not the host, knows which one a model name refers to.
+  if self.ollama {
+    return true
   }
   match parse_model_opt(self.model) {
     Some(Custom(_)) => true

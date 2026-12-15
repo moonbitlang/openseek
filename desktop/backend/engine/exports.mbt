@@ -65,6 +65,9 @@ pub async fn ssh_model_credentials(
       )
       (model_key_env(model), settings.provider_config(provider).api_key)
     }
+    // A local Ollama endpoint is reachable only on this machine; never
+    // forward a credential (or a loopback URL) into a remote SSH host.
+    Ollama => ("", None)
   }
   let values : Map[String, String] = Map([])
   if key is Some(key) {

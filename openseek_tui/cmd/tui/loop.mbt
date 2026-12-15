@@ -166,6 +166,14 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
         env["OPENSEEK_MODEL"] = config.model.to_string()
       }
     }
+    Ollama => {
+      env["OPENSEEK_PROVIDER"] = "ollama"
+      env["OPENSEEK_API_URL"] = config.api_url.unwrap_or(
+        @cli.OllamaDefaultApiUrl,
+      )
+      env["OPENSEEK_MODEL"] = config.model.to_string()
+      env["OPENSEEK_API_KEY"] = config.api_key
+    }
   }
   // Absent means context-bounded turns: the variable must be OMITTED, not
   // set to "" — the engine treats an empty value as a parse error.
@@ -195,7 +203,7 @@ fn engine_env(
 ) -> Map[String, String] {
   let env = inherited.copy()
   match config.provider {
-    ApiKey => env.remove(@openai_oauth.StoreFileEnv)
+    ApiKey | Ollama => env.remove(@openai_oauth.StoreFileEnv)
     OpenAIOAuth => {
       env.remove("OPENSEEK_API_URL")
       if !config.model_explicit {

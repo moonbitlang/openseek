@@ -135,7 +135,7 @@ fn ApiSettingsInput::native_rows(
       form.items.push({ "kind": "link", "title": text(label), "url": url })
     }
   }
-  if self.provider is Custom {
+  if self.provider.is_custom_endpoint() {
     form.field(
       "url",
       text(EndpointUrl),
@@ -170,6 +170,9 @@ fn ApiSettingsInput::native_rows(
         )
       }
     }
+    // A local Ollama server takes no credential; the saved models below each
+    // carry their own connection test.
+    Ollama => self.native_probe(form)
     provider => {
       let label = match provider {
         Deepseek => text(DeepseekApiKey)
@@ -215,7 +218,7 @@ fn ApiSettingsInput::native_rows(
       enabled=!self.balance.loading(),
     )
   }
-  if self.provider is Custom {
+  if self.provider.is_custom_endpoint() {
     self.native_models(form)
   }
 }

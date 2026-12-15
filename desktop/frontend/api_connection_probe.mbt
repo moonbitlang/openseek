@@ -31,8 +31,13 @@ fn HostSettingsMirror::probe_payload(
     settings.endpoint.ready() else {
     return None
   }
+  // Ollama's test request names a saved model; with none saved there is
+  // nothing to ask the endpoint about.
+  if settings.endpoint.provider is Ollama && settings.models.is_empty() {
+    return None
+  }
   if model_id is Some(id) {
-    guard settings.endpoint.provider is Custom &&
+    guard settings.endpoint.provider.is_custom_endpoint() &&
       settings.models.any(entry => entry.id == id) else {
       return None
     }

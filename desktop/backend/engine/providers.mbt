@@ -84,3 +84,40 @@ fn normalize_custom_api_url(value : String) -> String raise EngineError {
     value.to_owned()
   }
 }
+
+///|
+/// The default local Ollama endpoint. Kept here beside the custom-endpoint
+/// normalizer because both turn a user-entered base URL into the complete
+/// chat-completions URL the engine calls.
+const OllamaDefaultApiUrl : String = "http://localhost:11434/v1/chat/completions"
+
+///|
+/// Normalize an Ollama server URL: the server root, the `/v1` root, or an
+/// already complete endpoint. Unlike `normalize_custom_api_url`, a bare host
+/// gets Ollama's `/v1/chat/completions` path, not `/chat/completions`.
+fn normalize_ollama_api_url(value : String) -> String raise EngineError {
+  let value = value.trim()
+  if value.is_empty() {
+    return OllamaDefaultApiUrl
+  }
+  let url = @url.Url::parse(value) catch {
+    _ => raise EngineError("Enter a valid HTTP or HTTPS endpoint URL")
+  }
+  guard (url.scheme == "http" || url.scheme == "https") && url.host is Some(_) else {
+    raise EngineError("Enter a valid HTTP or HTTPS endpoint URL")
+  }
+  guard url.fragment is None else {
+    raise EngineError("Endpoint URL must not contain a fragment (#)")
+  }
+  let path = url.pathname().trim_end(chars="/").to_owned()
+  if path.has_suffix("/chat/completions") {
+    return value.to_owned()
+  }
+  let suffix = if path =~ re"/v[0-9]+$" {
+    "/chat/completions"
+  } else {
+    "/v1/chat/completions"
+  }
+  url.set_pathname("\{path}\{suffix}")
+  url.to_string()
+}

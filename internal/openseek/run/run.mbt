@@ -227,7 +227,7 @@ async fn run_general(
   match @setup.resolved_session_id(matches) {
     None => {
       let resolved = @setup.resolve_chat_runtime(matches, None)
-      let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+      let { model, thinking, reasoning_effort, api_url, api_key, auth, .. } = resolved
       let session_scratch_dir = @fs.tmpdir(prefix="openseek-session-")
       defer @async.protect_from_cancel(() => {
         @fs.remove(session_scratch_dir, recursive=true)
@@ -286,7 +286,7 @@ async fn run_general(
       // configured with another one.
       let recorded = store.model(id)
       let resolved = @setup.resolve_chat_runtime(matches, recorded)
-      let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+      let { model, thinking, reasoning_effort, api_url, api_key, auth, .. } = resolved
       let writer = @setup.SessionWriter(
         store,
         id,

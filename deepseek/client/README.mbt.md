@@ -1,7 +1,7 @@
 # DeepSeek Client
 
-This package is the effectful HTTP transport for DeepSeek-, Kimi-, and
-Z.AI-compatible chat completions. It uses `moonbitlang/openseek/deepseek` for typed
+This package is the effectful HTTP transport for DeepSeek-, Kimi-, Z.AI-, and
+Ollama-compatible chat completions. It uses `moonbitlang/openseek/deepseek` for typed
 models, messages, tool definitions, request JSON encoding, and response JSON
 decoding.
 

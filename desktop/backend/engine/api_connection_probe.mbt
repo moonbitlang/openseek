@@ -73,19 +73,37 @@ async fn build_api_connection_probe_client(
     )
   }
   let model = match payload.model {
-    None => @deepseek.Model::parse(settings.provider.default_model())
+    None =>
+      match settings.provider {
+        Ollama =>
+          match settings.models {
+            [first, ..] =>
+              @deepseek.Custom(first.id, context_window=first.context_window)
+            [] =>
+              raise EngineError(
+                "Add an Ollama model in Settings before testing the connection.",
+              )
+          }
+        _ => @deepseek.Model::parse(settings.provider.default_model())
+      }
     Some(id) => {
-      guard settings.provider is Custom &&
-        find_custom_model(settings.models, id) is Some(_) else {
+      guard settings.provider is (Custom | Ollama) &&
+        find_custom_model(settings.models, id) is Some(entry) else {
         raise EngineError(
           "Model \{id} is no longer saved. Add it again to test the connection.",
         )
       }
-      @deepseek.Model::parse(id) catch {
-        _ =>
-          raise EngineError(
-            "Model \{id} has no name to test. Add it again to test the connection.",
-          )
+      if settings.provider is Ollama {
+        // Ollama model names are opaque, including names this build also
+        // ships as built-in tiers.
+        Custom(id, context_window=entry.context_window)
+      } else {
+        @deepseek.Model::parse(id) catch {
+          _ =>
+            raise EngineError(
+              "Model \{id} has no name to test. Add it again to test the connection.",
+            )
+        }
       }
     }
   }

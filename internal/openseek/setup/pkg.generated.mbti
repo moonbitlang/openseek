@@ -54,6 +54,7 @@ pub struct ResolvedChatRuntime {
   api_url : String?
   api_key : String
   auth : @client.AuthSource?
+  provider : String?
 }
 pub fn ResolvedChatRuntime::session_model(Self) -> @store.SessionModel
 

@@ -1112,6 +1112,8 @@ fn provider_hint(model : ApiSettingsInput, provider : ApiProvider) -> String {
     Glm => @settings.text(model.locale, GlmHint)
     OpenRouter => @settings.text(model.locale, OpenRouterHint)
     Custom => @settings.text(model.locale, CustomHint)
+    Ollama =>
+      "Point this at the OpenAI-compatible endpoint of a local Ollama server. It needs no API key; add the models you want to use below."
   }
 }
 
@@ -1239,7 +1241,7 @@ fn api_settings_rows(
       ],
       desc=@settings.text(model.locale, EndpointUrlDescription),
       stack=true,
-      hidden=!(model.provider is Custom),
+      hidden=!model.provider.is_custom_endpoint(),
     ),
   )
   // The key lives on the host and is never echoed back — the page only
@@ -1250,7 +1252,7 @@ fn api_settings_rows(
       Glm => Some(GlmApiKey)
       OpenRouter => Some(OpenRouterApiKey)
       Custom => Some(CustomApiKey)
-      MoonBit365 | OpenAIOAuth => None
+      MoonBit365 | OpenAIOAuth | Ollama => None
     }
     rows.push(
       if key_label is Some(label) {
@@ -1297,6 +1299,19 @@ fn api_settings_rows(
           settings_loaded~,
           secondary_variant~,
         )
+      } else if model.provider is Ollama {
+        @ui.form_row(
+          @settings.text(model.locale, Account),
+          [
+            @html.div(class="api-key-actions", [
+              connection_probe_status_line(model),
+              @html.div(class="api-key-buttons", [
+                connection_test_button(dispatch, model, secondary_variant~),
+              ]),
+            ]),
+          ],
+          desc=@settings.text(model.locale, OptionalEndpointKey),
+        )
       } else {
         @ui.form_row(
           @settings.text(model.locale, Account),
@@ -1337,7 +1352,7 @@ fn api_settings_rows(
   }
   // The custom models this endpoint serves close the section: one row each,
   // with the editor in place of the entry it changes.
-  if model.provider is Custom {
+  if model.provider.is_custom_endpoint() {
     rows.append(custom_model_rows(dispatch, model, secondary_variant~))
   }
   rows
@@ -2512,13 +2527,13 @@ fn ApiSettingsInput::setup_title(model : ApiSettingsInput) -> String {
     OpenAIOAuth => shell_text(model.locale, SetupOpenAIOAuth)
     Glm => shell_text(model.locale, SetupGlm)
     OpenRouter => shell_text(model.locale, SetupOpenRouter)
-    Custom => shell_text(model.locale, SetupEndpoint)
+    Custom | Ollama => shell_text(model.locale, SetupEndpoint)
   }
 }
 
 ///|
 fn ApiSettingsInput::custom_ready(model : ApiSettingsInput) -> Bool {
-  model.provider is Custom && model.ready && !model.models.is_empty()
+  model.provider.is_custom_endpoint() && model.ready && !model.models.is_empty()
 }
 
 ///|
