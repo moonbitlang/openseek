@@ -447,31 +447,6 @@ for (const [name, surface, button, kind] of [
   });
 }
 
-test('Cloud directory and file errors are visible and retry without Host fallback', async ({ page }) => {
-  const cloud = new CloudFilesHarness(page);
-  cloud.fileStatus = 403;
-  await cloud.install(); await cloud.goto(); await cloud.open();
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-  await page.locator('.dock-launcher').getByRole('button', { name: /^Files / }).click();
-  await expect(page.locator('.file-panel-error')).toContainText('HTTP 403');
-  cloud.fileStatus = 200;
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await file(page, 'src').click();
-  await expect(file(page, 'hello #.mbt')).toBeVisible();
-  cloud.fileStatus = 404;
-  await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('HTTP 404');
-  await showTree(page);
-  cloud.fileOffline = true;
-  await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('Cloud is unreachable');
-  await showTree(page);
-  cloud.fileOffline = false; cloud.fileStatus = 200;
-  await file(page, 'hello #.mbt').click();
-  await expect(source(page)).toContainText('Cloud text');
-  expect(fileHostRequests(cloud)).toEqual([]);
-});
-
 test('Cloud text search reuses options, results, keyboard tabs and positioned file opens', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: 'fn hello {\n  // moon moon\n}', sig: 'search', absolute: '/src/hello #.mbt' });

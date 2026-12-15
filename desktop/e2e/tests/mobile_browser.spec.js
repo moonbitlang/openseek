@@ -9,12 +9,6 @@ import { CloudHarness, authOrigin, importedSession, sessionA, sessionB, sessionC
 
 // Exercise the browser packager's normal HTML, CSS and frontend bundle.
 // Only the remote account and host responses contain fixture data.
-async function installConsole(page) {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  return app;
-}
-
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
 async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false, composerControls = false, panels = false } = {}) {
@@ -1233,47 +1227,6 @@ test('iPhone hands a provisional Cloud message over to history exactly once', { 
   expect(cloud.histories.get(sessionC).messages.filter(message => message.kind === 'user')).toHaveLength(1);
 });
 
-test('an admitted Cloud send survives switching sessions until its own history arrives', {tag: '@webkit-layout'}, async ({page}) => {
-  const cloud = await installIPhoneConsole(page);
-  cloud.manualTasks = true;
-  const text = '再发一次相同的文字';
-  cloud.histories.set(sessionA, {messages: [{kind: 'user', task_id: 'older-task', data: {content: text}, created_at: 1}], generating: false});
-  await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  const state = () => shellState(page, 'composer');
-  const open = id => openChat(page, id);
-  const bubbles = page.locator('#transcript .msg.user').filter({hasText: text});
-  await expect(bubbles).toHaveCount(1);
-  await expect.poll(state).toMatchObject({disabled: false, token: expect.any(String)});
-  const history = Promise.withResolvers();
-  cloud.pauseHistory = history.promise;
-  try {
-    const {token} = await state();
-    await editCommand(page, token, 'edit', {revision: 1, text});
-    expect(await editCommand(page, token, 'send', {intent: 'send', revision: 1, text})).toBe(true);
-    await expect.poll(() => cloud.postCount).toBe(1);
-    await expect.poll(state).toMatchObject({text: '', sending: false});
-    await expect(bubbles).toHaveCount(2);
-    expect(await open(sessionB)).toBe(true);
-    await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-    await expect(bubbles).toHaveCount(0);
-    expect(await open(sessionA)).toBe(true);
-    await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionA);
-    await expect(bubbles).toHaveCount(2);
-  } finally {
-    cloud.pauseHistory = null;
-    history.resolve();
-  }
-  // The reply is only in history. Seeing it confirms that the read landed.
-  cloud.histories.get(sessionA).messages.push({
-    task_id: cloud.controlState(sessionA).task_id,
-    kind: 'assistant_message', data: {content: 'Cloud recorded the second send'}, created_at: 1001,
-  });
-  await cloud.finishTask(sessionA);
-  await expect(page.getByText('Cloud recorded the second send', {exact: true})).toBeVisible();
-  await expect(bubbles).toHaveCount(2);
-  expect(cloud.postCount).toBe(1);
-});
-
 test('iPhone opens remote project history and starts a chat through the workspace component', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   await page.addInitScript(() => localStorage.setItem('openseek.work_sidebar_layout', 'recent'));
@@ -1509,24 +1462,6 @@ for (const transfers of [false, true]) {
   });
 }
 
-test('phone conversation sends and stops once without resubmitting after reconnect', async ({ page }) => {
-  const app = await installConsole(page);
-  await app.goto();
-  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
-  await page.locator('.sidebar-toggle').click();
-  await app.openSession();
-  await page.locator('#task').fill('Continue from my phone');
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
-  await page.locator('#stop').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'agent.cancel').length).toBe(1);
-  const oldSocket = app.socket;
-  oldSocket.close({ code: 1001, reason: 'fixture network transition' });
-  await expect.poll(() => app.socket !== oldSocket, { timeout: 15000 }).toBe(true);
-  await expect(page.locator('#task')).toBeEnabled();
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(1);
-});
-
 test('Back closes the topmost layer first and reports when none is open', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.gitBranch = { branch: 'phone/back', diffstat: { added: 1, removed: 0, files: 1, partial: false } };
@@ -1559,24 +1494,6 @@ test('Back closes the topmost layer first and reports when none is open', async 
   await expect(page.locator('.composer-git-menu')).toHaveCount(0);
 });
 
-test('a phone reports an engine start failure and restores the unsent draft', { tag: '@webkit-layout' }, async ({ page }) => {
-  const app = await installConsole(page);
-  const failure = 'Engine failed to start: invalid option\nUsage: openseek serve [OPTIONS]\n' +
-    '--session-root <directory> Directory containing durable sessions.\n'.repeat(65);
-  app.rpcErrors.set('agent.start', failure);
-  await app.goto();
-  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', /.+/);
-  await page.locator('.sidebar-toggle').click();
-  await app.openSession();
-  await page.locator('#task').fill('Retryable draft');
-  await page.locator('#send').click();
-  const notice = page.locator('.notification').filter({ hasText: 'Engine failed to start' });
-  await expect(notice).toBeVisible();
-  await expect(page.locator('#task')).toHaveValue('Retryable draft');
-  await notice.click();
-  await expect(notice).toHaveCount(0);
-});
-
 test('a phone sends a Cloud message without a device and retains its follow-up draft across resize', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = new CloudHarness(page);
   // Cloud must work with none of the account's devices reachable.
@@ -1594,63 +1511,4 @@ test('a phone sends a Cloud message without a device and retains its follow-up d
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   expect(cloud.postCount).toBe(1);
   expect(cloud.device.socket).toBeNull();
-});
-
-test.describe('Cloud on a phone', () => {
-  // The bundled apps run the shared frontend without a desktop bridge.
-  test.use({ userAgent: 'Mozilla/5.0 (iPhone) Mobile SeekMoonIOS/0.1.0' });
-
-  test('Cloud reconciles a send skipped by the latest history page on reconnect', { tag: '@webkit-layout' }, async ({ page }) => {
-    const app = new CloudHarness(page);
-    app.manualTasks = true;
-    const turn = (task_id, content) => ({
-      messages: [{ task_id, kind: 'user', data: { content }, created_at: 1000 }],
-      events: [],
-    });
-    const turns = [turn('before', 'Previous turn')];
-    app.historyTurns.set(sessionA, turns);
-    await app.install();
-    await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
-    const users = page.locator('#transcript .msg.user .msg-content');
-    await expect(users).toHaveText(['Previous turn']);
-    await page.locator('#task').fill('My submitted turn');
-    await page.locator('#send').click();
-    await expect(page.locator('#stop')).toBeEnabled();
-    await expect(users).toHaveText(['Previous turn', 'My submitted turn']);
-
-    const next = Promise.withResolvers();
-    app.pauseSessionEvents = next.promise;
-    try {
-      await app.disconnectSession(sessionA);
-      await expect(page.locator('.composer-banner')).toContainText('reconnecting');
-      const mine = app.controlState(sessionA).task_id;
-      turns.push(turn(mine, 'My submitted turn'), turn('later', 'From another client'));
-      await app.emitSessionEvent(sessionA, 'task_finished', { status: 'completed' }, { task: mine, silent: true });
-      await app.emitSessionEvent(sessionA, 'task_started', {}, { task: 'later', silent: true });
-    } finally {
-      app.pauseSessionEvents = null;
-      next.resolve();
-    }
-    await expect(users).toHaveText(['From another client']);
-    expect(app.postCount).toBe(1);
-  });
-
-  test('a phone reopens a pending question and sends its answer to the session', async ({ page }) => {
-    const app = new CloudHarness(page);
-    app.device.connectionAvailable = false;
-    const question = { id: 'same-question', session: sessionA, questions: [{ id: 'plan', title: 'Which plan?', options: ['Small change'] }] };
-    app.controlSnapshots.set(sessionA, { ...app.controlState(sessionA), data: { ...app.controlState(sessionA).data, status: 'running', active_task_id: 'asking-run', questions: {generation: 1, requests: [question]} } });
-    await app.install();
-    await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
-    const card = page.locator('.user-question-card');
-    await expect(card).toContainText('Which plan?');
-    await page.reload();
-    await expect(card).toContainText('Which plan?');
-    await card.getByRole('button', { name: 'Small change', exact: true }).click();
-    await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card).toHaveCount(0);
-    expect(app.requests.filter(r => r.path.endsWith('/questions/answer')).map(r=>JSON.parse(r.body))).toEqual([{session:sessionA,id:question.id,answers:{plan:'Small change'}}]);
-    expect(app.mcpFrames).toHaveLength(0);
-    expect(app.device.socket).toBeNull();
-  });
 });

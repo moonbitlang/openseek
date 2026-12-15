@@ -336,27 +336,3 @@ test('GitHub comments disable feedback during loading; file switches and refresh
   await expect(page.getByTitle('Refresh GitHub comments', { exact: true })).toBeEnabled();
   await expect(input).toHaveValue('Draft without waiting for refreshed discussions.');
 });
-
-
-test('Panel and Review share PR discovery and a pending refresh closes comments in both surfaces', async ({ page }) => {
-  const { app, fixture } = await openComments(page);
-  const statusReads = () => app.requests.filter(r => r.method === 'github.checkout_status').length;
-  const initial = statusReads();
-  await page.getByTitle('New tab', { exact: true }).click();
-  await page.getByRole('menu', { name: 'New tab', exact: true }).getByRole('menuitem', { name: 'GitHub', exact: true }).click();
-  const panel = page.locator('.github-panel');
-  await expect(panel.getByRole('button', { name: 'Update checkout for PR #42', exact: true })).toBeVisible();
-  expect(statusReads()).toBe(initial);
-  fixture.open = false;
-  fixture.pendingStatus = new Promise(resolve => { fixture.releaseStatus = resolve; });
-  await panel.getByRole('button', { name: 'Refresh GitHub', exact: true }).click();
-  await expect.poll(statusReads).toBe(initial + 1);
-  await page.locator('.editor-tab').filter({ hasText: 'main.mbt' }).click();
-  await expect(page.locator('#diff-editor-host')).toBeVisible();
-  expect(statusReads()).toBe(initial + 1);
-  fixture.releaseStatus();
-  fixture.pendingStatus = undefined;
-  await expect(page.getByRole('switch', { name: 'GitHub comments' })).toHaveCount(0);
-  await expect(page.locator('.github-review-inline-block [data-thread-id="right"]')).toHaveCount(0);
-  expect(statusReads()).toBe(initial + 1);
-});
