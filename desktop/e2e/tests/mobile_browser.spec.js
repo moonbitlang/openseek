@@ -1075,6 +1075,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   const text = '第一行 🌙\nSecond line';
   const edit = {revision: 1, text};
   expect(await act(token, 'edit', edit)).toBe(true);
+  expect(await state()).toMatchObject({token, ...edit});
   expect(await performSidebar(page, 'settings')).toBe(true);
   await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
   expect(await act(token, 'edit', {...edit, revision: 2})).toBe(false);

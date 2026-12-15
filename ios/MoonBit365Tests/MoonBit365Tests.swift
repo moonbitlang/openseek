@@ -526,6 +526,23 @@ private let pageFixtureHTML = """
         await waitUntil { composer.state?.text == draft + "!" }
     }
 
+    func testPasteAndDocumentAcceptTheByteLimitAndRejectOneByteOver() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = Data("Hi".utf8)
+        try data.write(to: url)
+        for source in [ComposerPickedFile.paste(data, name: "note", type: .plainText), .document(url)] {
+            let file = try await source.payload(for: .init(accept: "text/plain", maxBytes: data.count))
+            XCTAssertEqual(file.base64, "SGk=")
+            do {
+                _ = try await source.payload(for: .init(accept: "text/plain", maxBytes: data.count - 1))
+                XCTFail("Oversized attachment accepted")
+            } catch let error as CocoaError {
+                XCTAssertEqual(error.code, .fileReadTooLarge)
+            }
+        }
+    }
+
     func testCameraAndPhotoLibraryProduceSupportedImageAttachments() async throws {
         let policy = ComposerAttachmentPolicy(accept: "image/png,image/jpeg", maxBytes: 1024 * 1024)
         let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { ctx in
