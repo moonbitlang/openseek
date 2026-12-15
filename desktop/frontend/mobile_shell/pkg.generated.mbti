@@ -9,13 +9,19 @@ import {
 // Values
 pub fn allows(Domain) -> Bool
 
+pub let api_setup : Endpoint[Control]
+
 pub let chat_header : Endpoint[Control]
+
+pub fn close_transfer(String) -> @cmd.Cmd
 
 pub let cloud_history : Endpoint[CloudChatId]
 
 pub let composer : Endpoint[ComposerCommand]
 
 pub fn conversation_exposed() -> Bool
+
+pub let device_dialogs : Endpoint[Control]
 
 pub fn event(Domain, @json.Json) -> EventDelivery
 
@@ -29,9 +35,23 @@ pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
 
 pub fn presentation_id() -> String?
 
+pub let project_picker : Endpoint[Control]
+
+pub let recovery : Endpoint[Control]
+
 pub fn retire() -> Unit
 
+pub let schedules : Endpoint[Control]
+
+pub let settings_appearance : Endpoint[Control]
+
+pub let settings_data : Endpoint[Control]
+
 pub let settings_devices : Endpoint[Control]
+
+pub let settings_engine : Endpoint[Control]
+
+pub let settings_general : Endpoint[Control]
 
 pub let settings_mcp : Endpoint[Control]
 
@@ -43,11 +63,15 @@ pub let sidebar : Endpoint[SidebarCommand]
 
 pub let skills : Endpoint[Control]
 
+pub let skills_content : Endpoint[Control]
+
 pub fn start() -> Unit
 
 pub fn state(Domain, @json.Json) -> Unit
 
 pub let transcript : Endpoint[String]
+
+pub let transfers : Endpoint[Control]
 
 pub let workspaces : Endpoint[WorkspaceCommand]
 
@@ -83,18 +107,30 @@ pub struct ComposerCommand {
 pub(all) struct Control {
   token : String
   id : String
+  value : String?
 }
 
 #derive(Eq, Hash)
 pub(all) enum Domain {
   Page
+  Recovery
   Account
   CloudHistory
   Sidebar
   Workspaces
   Presentation
   Skills
+  SkillsContent
+  Schedules
+  Transfers
+  ApiSetup
+  DeviceDialogs
+  ProjectPicker
   SettingsNavigation
+  SettingsGeneral
+  SettingsData
+  SettingsEngine
+  SettingsAppearance
   SettingsDevices
   SettingsMCP
   ChatHeader
@@ -126,6 +162,23 @@ pub(all) enum EventDelivery {
   Unavailable
   Failed
 }
+
+pub struct Form[A] {
+  items : Array[@json.Json]
+  // private fields
+}
+pub fn[A] Form::button(Self[A], String, String, A, enabled? : Bool, danger? : Bool, detail? : String) -> Unit
+pub fn[A] Form::control(Self[A], String, String, A, enabled? : Bool, danger? : Bool) -> @json.Json
+pub fn[A] Form::field(Self[A], String, String, String, (String) -> A, input? : String, enabled? : Bool, detail? : String) -> Unit
+pub fn[A, B] Form::map(Self[A], (A) -> B) -> Self[B]
+pub fn[A] Form::navigation(Self[A], String, String, A, enabled? : Bool) -> Unit
+pub fn[A] Form::new() -> Self[A]
+pub fn[A] Form::picker(Self[A], String, String, String, Array[(String, String)], (String) -> A, enabled? : Bool, detail? : String) -> Unit
+pub fn[A] Form::register_edit(Self[A], String, (String) -> A) -> Unit
+pub fn[A] Form::resolve(Self[A], String, String?) -> A?
+pub fn[A] Form::section(Self[A], String) -> Unit
+pub fn[A] Form::text(Self[A], String, detail? : String, error? : Bool) -> Unit
+pub fn[A] Form::toggle(Self[A], String, String, Bool, A, enabled? : Bool, detail? : String) -> Unit
 
 pub(all) enum Outcome {
   Completed

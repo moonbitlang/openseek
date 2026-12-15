@@ -25,8 +25,9 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
   model.session_import_dialog.is_open() ||
   model.keyboard_shortcuts_open ||
   model.workspace_settings_dialog is Some(_) ||
+  model.adding_device ||
   model.archive_confirm is Some(_) ||
-  model.delete_confirm is Open(_) ||
+  model.web_delete_open() ||
   model.quick_open.is_open() ||
   model.api_setup.is_open() ||
   model.self_update.confirming_restart()
@@ -159,8 +160,8 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     (
       "schedules-dialog",
-      previous.schedules_dialog_open,
-      model.schedules_dialog_open,
+      previous.schedules_dialog_open && !previous.native_schedules(),
+      model.schedules_dialog_open && !model.native_schedules(),
     ),
     (
       "skill-detail-dialog",
@@ -169,18 +170,16 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     (
       "remove-device-dialog",
-      previous.console.device_removal is Confirming(_),
-      model.console.device_removal is Confirming(_),
+      previous.console.device_removal is Confirming(_) &&
+      !@mobile_shell.owns(DeviceDialogs),
+      model.console.device_removal is Confirming(_) &&
+      !@mobile_shell.owns(DeviceDialogs),
     ),
-    (
-      "delete-chat-dialog",
-      previous.delete_confirm is Open(_),
-      model.delete_confirm is Open(_),
-    ),
+    ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
       "api-setup-dialog",
-      previous.api_setup.is_open(),
-      model.api_setup.is_open(),
+      previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
+      model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
     ),
     (
       CloudSubagentsDialog,

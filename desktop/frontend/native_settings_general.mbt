@@ -1,0 +1,161 @@
+///|
+fn language_options(locale : @i18n.Locale) -> Array[@select.SettingOption] {
+  [
+    { value: "system", label: @settings.text(locale, System), },
+    { value: "en", label: "English", },
+    { value: "zh-Hans", label: "简体中文", },
+    { value: "zh-Hant", label: "繁體中文", },
+    { value: "ja", label: "日本語", },
+    { value: "es", label: "Español", },
+  ]
+}
+
+///|
+fn notification_options(locale : @i18n.Locale) -> Array[@select.SettingOption] {
+  [
+    { value: "bottom-right", label: @settings.text(locale, BottomRight), },
+    { value: "bottom-left", label: @settings.text(locale, BottomLeft), },
+    { value: "top-right", label: @settings.text(locale, TopRight), },
+    { value: "top-left", label: @settings.text(locale, TopLeft), },
+  ]
+}
+
+///|
+#derive(Eq)
+priv struct NativeGeneral {
+  login : String
+  controls : AccountControls
+  busy : Bool
+  display : DisplayPreferences
+  followup : FollowupBehavior?
+}
+
+///|
+fn native_followup(
+  form : @mobile_shell.Form[Msg],
+  locale : @i18n.Locale,
+  behavior : FollowupBehavior,
+  enabled~ : Bool = true,
+) -> Unit {
+  form.picker(
+    "followup",
+    @settings.text(locale, Followup),
+    if behavior is FollowupSteer {
+      "steer"
+    } else {
+      "queue"
+    },
+    [
+      ("steer", @settings.text(locale, Steer)),
+      ("queue", @settings.text(locale, Queue)),
+    ],
+    value => FollowupBehaviorChanged(value),
+    enabled~,
+    detail=@settings.text(locale, FollowupDescription),
+  )
+}
+
+///|
+fn NativeGeneral::form(
+  self : NativeGeneral,
+  locale : @i18n.Locale,
+) -> @mobile_shell.Form[Msg] {
+  let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  fn text(key : @settings.Message) -> String {
+    @settings.text(locale, key)
+  }
+  form.section(text(AccountTitle))
+  form.text(self.login, detail=text(SignedIn))
+  form.button(
+    "signOut",
+    text(SignOut),
+    RemoteDisconnectClicked,
+    enabled=!self.controls.connecting && !self.busy,
+    danger=true,
+  )
+  if self.controls.error is Some(error) {
+    form.text(error.text(locale), error=true)
+  }
+  form.section(text(Preferences))
+  form.picker(
+    "language",
+    text(Language),
+    self.display.language.wire(),
+    language_options(locale).map(o => (o.value, o.label)),
+    value => LanguageChanged(value, browser_languages()),
+    detail=text(LanguageDescription),
+  )
+  if self.followup is Some(value) {
+    native_followup(form, locale, value)
+  }
+  form.picker(
+    "notifications",
+    text(NotificationCorner),
+    self.display.notification_corner.wire(),
+    notification_options(locale).map(o => (o.value, o.label)),
+    value => NotificationCornerChanged(value),
+    detail=text(NotificationDescription),
+  )
+  match self.controls.web_push {
+    Checking | Unavailable | Unsupported => ()
+    Blocked =>
+      form.toggle(
+        "push",
+        text(PushNotifications),
+        false,
+        WebPush(TurnOn),
+        enabled=false,
+        detail=text(PushNotificationsBlocked),
+      )
+    Working(on~, ..) => {
+      form.toggle(
+        "push",
+        text(PushNotifications),
+        on,
+        WebPush(TurnOn),
+        enabled=false,
+        detail=text(PushNotificationsDescription),
+      )
+      if on {
+        form.button(
+          "test",
+          text(SendTestNotification),
+          WebPush(SendTest),
+          enabled=false,
+        )
+      }
+    }
+    Off(error~, ..) => {
+      form.toggle(
+        "push",
+        text(PushNotifications),
+        false,
+        WebPush(TurnOn),
+        detail=text(PushNotificationsDescription),
+      )
+      if error is Some(message) {
+        form.text(message, error=true)
+      }
+    }
+    On(error~, tested~, ..) => {
+      form.toggle(
+        "push",
+        text(PushNotifications),
+        true,
+        WebPush(TurnOff),
+        detail=text(
+          if tested {
+            TestNotificationSent
+          } else {
+            PushNotificationsDescription
+          },
+        ),
+      )
+      form.button("test", text(SendTestNotification), WebPush(SendTest))
+      if error is Some(message) {
+        form.text(message, error=true)
+      }
+    }
+  }
+  form
+}

@@ -116,19 +116,17 @@ test "native settings commands resolve on the displayed form and expire with it"
     OpenSettingsOverview,
     mobile_model("device-a"),
   )
-  let nav : NativeSettingsComponent = Navigation(
+  let nav : NativePanel = Navigation(
     overview.native_settings_navigation().unwrap(),
   )
   guard examples["openDevices"] is { "action": String(section), .. } &&
-    nav.action(section) is Some(Dispatch(select_devices)) else {
+    (nav.snapshot().resolve)(section, None) is Some(Dispatch(select_devices)) else {
     fail("the settings overview must accept the shared remote section")
   }
   let (_, devices) = update(dispatch, select_devices, overview)
-  let form : NativeSettingsComponent = Devices(
-    devices.native_settings_devices().unwrap(),
-  )
+  let form : NativePanel = Devices(devices.native_settings_devices().unwrap())
   guard examples["removeDevice"] is { "action": String(id), .. } &&
-    form.action(id) is Some(Dispatch(remove)) else {
+    (form.snapshot().resolve)(id, None) is Some(Dispatch(remove)) else {
     fail("the displayed device must accept the shared removal action")
   }
   let (_, confirm) = update(dispatch, remove, devices)
@@ -141,4 +139,38 @@ test "native settings commands resolve on the displayed form and expire with it"
     account_epoch: devices.account_epoch + 1,
   })
   assert_true(switched.console.device_removal is Idle)
+}
+
+///|
+test "appearance only accepts options offered by the current settings form" {
+  let base = mobile_model("device-a")
+  let model = {
+    ..base,
+    native_sidebar: true,
+    display: { ..base.display, app_font_size: Some(AppFontSize(15)), },
+  }
+  let dispatch = test_dispatch()
+  let (_, opened) = update(dispatch, OpenSettingsAt(Appearance), model)
+  let form = opened.native_settings_appearance().unwrap()
+  assert_true(form.action("sidebarLayout:recent") is None)
+  assert_true(form.action("fontSize:999") is None)
+  assert_true(form.action("transcriptView:unknown") is None)
+  let (_, docked) = update(
+    dispatch,
+    form.action("fileTreeLayout:bottom-panel").unwrap(),
+    opened,
+  )
+  assert_true(docked.display.tree_layout is BottomPanel)
+  let (_, detailed) = update(
+    dispatch,
+    docked
+    .native_settings_appearance()
+    .unwrap()
+    .action("transcriptView:detail")
+    .unwrap(),
+    docked,
+  )
+  assert_false(detailed.display.minimal_transcript)
+  let (_, closed) = update(dispatch, CloseSettings, detailed)
+  assert_true(closed.native_settings_appearance() is None)
 }

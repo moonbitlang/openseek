@@ -102,6 +102,14 @@ fn StatusFilter::wire(self : StatusFilter) -> String {
 }
 
 ///|
+let status_choices : Array[(StatusFilter, String, UiMessage)] = [
+  (AllSkills, "all", AllStatuses),
+  (EnabledSkills, "enabled", Enabled),
+  (DisabledSkills, "disabled", Disabled),
+  (WithUpdates, "updates", UpdateAvailable),
+]
+
+///|
 fn filter_select(
   locale : @rabbita.Val[@i18n.Locale],
   state : @rabbita.Val[State],
@@ -122,12 +130,7 @@ fn filter_select(
       guard filter is Some(filter) else {
         return @rabbita.Val::constant(@html.nothing)
       }
-      let choices : Array[(StatusFilter, String, UiMessage)] = [
-        (AllSkills, "all", AllStatuses),
-        (EnabledSkills, "enabled", Enabled),
-        (DisabledSkills, "disabled", Disabled),
-        (WithUpdates, "updates", UpdateAvailable),
-      ]
+      let choices = status_choices
       let options : Array[@select.SettingOption] = choices.map(choice => {
         value: choice.1,
         label: ui(locale, choice.2),

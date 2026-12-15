@@ -31,7 +31,7 @@ pub(all) struct Actions {
 
 ///|
 /// Every archived row the groups hold.
-fn count(groups : Array[Group]) -> Int32 {
+pub fn count(groups : Array[Group]) -> Int32 {
   groups.fold(init=0, (total, group) => total + group.rows.length())
 }
 
@@ -39,7 +39,7 @@ fn count(groups : Array[Group]) -> Int32 {
 /// The groups narrowed to rows whose title or group name contains `query`
 /// (case-insensitive). A blank query keeps everything; groups left without
 /// rows disappear.
-fn filtered(
+pub fn filtered(
   locale : @i18n.Locale,
   groups : Array[Group],
   query : String,
@@ -63,12 +63,17 @@ fn filtered(
 }
 
 ///|
-fn group_label(locale : @i18n.Locale, kind : GroupKind) -> String {
+pub fn group_label(locale : @i18n.Locale, kind : GroupKind) -> String {
   match kind {
     Chats => text(locale, Chats)
     Project(label) => label
     Other => text(locale, Other)
   }
+}
+
+///|
+pub fn actions_enabled(row : @conversation.Input) -> Bool {
+  !(row.id.source() is CloudArchived && row.running)
 }
 
 ///|
@@ -101,7 +106,7 @@ fn row_view(
   }
   // A Cloud conversation that is still generating cannot be moved yet; the
   // sidebar row has always disabled its actions for the same reason.
-  let enabled = !(row.id.source() is CloudArchived && row.running)
+  let enabled = actions_enabled(row)
   let buttons : Array[@html.Html] = []
   for action in row.trailing {
     match action {

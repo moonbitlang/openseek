@@ -2,6 +2,7 @@
 priv enum NavigationMsg {
   Browser(@navigation_browser.Snapshot)
   Link(@url.UrlRequest)
+  CloudHome
   Retry
   SessionReady(@interop.ConversationKey, revision~ : Int32)
 }

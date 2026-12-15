@@ -7,6 +7,49 @@ fn Source::wire(self : Source) -> String {
 }
 
 ///|
+pub fn[A] Model::native_rows(
+  self : Model,
+  form : @mobile_shell.Form[A],
+  locale : @i18n.Locale,
+  send : (Msg) -> A,
+  ready~ : Bool,
+  saving~ : Bool,
+) -> Unit {
+  let enabled = ready && !saving
+  form.picker(
+    "prompt",
+    text(locale, AdditionalPrompt),
+    self.source.wire(),
+    [
+      (Source::Builtin.wire(), text(locale, MoonBitGuide)),
+      (Source::Custom.wire(), text(locale, CustomPrompt)),
+    ],
+    value => send(Selected(value)),
+    enabled~,
+    detail=text(locale, AdditionalPromptDescription),
+  )
+  if self.source is Custom {
+    form.field(
+      "promptText",
+      text(locale, CustomPrompt),
+      self.draft.unwrap_or(self.custom_text),
+      value => send(Edited(value)),
+      input="multiline",
+      enabled~,
+    )
+    if self.draft is Some(_) && !saving {
+      form.text(text(locale, UnsavedChanges))
+    }
+    form.button(
+      "savePrompt",
+      text(locale, if saving { Saving } else { SavePrompt }),
+      send(Save),
+      enabled=enabled && self.draft is Some(_),
+    )
+  }
+}
+
+///|
 /// Render the preference editor with a RUI-backed source selector. Selection,
 /// text editing, persistence, and prompt resolution stay in this package.
 pub fn component(

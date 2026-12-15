@@ -1684,6 +1684,7 @@ priv struct Model {
   screen : Screen
   settings_open : Bool
   settings_overview : Bool
+  adding_device : Bool
   settings_section : SettingsSection
   archived_chats_query : String
   skills_dialog_open : Bool
@@ -1894,6 +1895,8 @@ priv struct HostSettingsMirror {
   // Why the last `settings.get` failed, shown with a retry until a status
   // lands.
   error : String?
+  // The recovery read after a rejected write must not erase its failure.
+  save_error : String?
 }
 
 ///|
@@ -2191,6 +2194,7 @@ priv enum Msg {
   FileShareDialog(@export_dialog.Msg)
   OpenDownloads
   OpenAddDevice
+  CloseAddDevice
   Downloads(@downloads.Msg)
   // A safe external anchor was clicked in the Proton page. The document-level
   // capture listener emits this for both Rabbita transcript links and the
@@ -3085,6 +3089,7 @@ fn initial_model(
     screen: Chat,
     settings_open: false,
     settings_overview: false,
+    adding_device: false,
     settings_section: General,
     archived_chats_query: "",
     skills_dialog_open: false,
@@ -3479,15 +3484,19 @@ fn Model::with_setup_api_key(self : Model, value : String) -> Model {
 }
 
 ///|
+fn Model::clear_credential_drafts(self : Model) -> Model {
+  { ..self.with_setup_api_key(""), openai_oauth_callback_input: "", }
+}
+
+///|
 /// Drop the focused host's form state before the UI acts on another host
 /// or connection: the staged key and any unsaved prompt text were typed for
 /// the old one, and the setup modal closes with the snapshot it was
 /// rendering. The next authoritative snapshot reopens it if still warranted.
 fn Model::reset_api_setup(self : Model) -> Model {
   {
-    ..self.with_setup_api_key(""),
+    ..self.clear_credential_drafts(),
     api_setup: self.api_setup.close(),
-    openai_oauth_callback_input: "",
     api_balance: self.api_balance.forget(),
     default_prompt: @prompt.Model::new(),
   }

@@ -1,0 +1,95 @@
+# Mobile shell V2
+
+Each host offers its capabilities at document start. Use the set returned by
+[negotiation](transport.mbt) for that document. A host can adopt one settings
+page at a time while the other pages keep their Web forms. The iOS host
+[registers the native pages](../../../ios/MoonBit365/ConsoleNavigation.swift).
+Other clients can keep their current offers unchanged. Registration never
+depends on a platform name.
+
+## Register a page
+
+Offer `presentation` and the dependencies in the table alongside the desired
+capability. For example, a client can offer `presentation`, `settingsNavigation`
+and `settingsData` to own the settings list and Data while hosting the other
+settings sections in the WebView.
+
+| Capability | Additional dependencies | Scope |
+| --- | --- | --- |
+| `settingsGeneral`, `settingsAppearance`, `settingsEngine`, `settingsDevices`, `settingsMCP`, `settingsData` | `settingsNavigation` | The corresponding section under `settings`. Device and MCP page IDs are `remote` and `connectors`. |
+| `deviceDialogs` | `settingsNavigation`, `settingsDevices` | Add and remove a device |
+| `projectPicker` | | Browse host folders, edit a path, create a folder and add a project |
+| `skillsContent` | `skills` | Skills list and detail under the Skills toolbar |
+| `schedules` | | Schedule list, editor and run history |
+| `apiSetup` | | First-time engine configuration |
+| `transfers` | | Conversation and GitHub import, conversation export and file sharing |
+| `recovery` | `page` | Account, device, route and conversation recovery and empty workspaces |
+
+## Rendering and actions
+
+[Native panels](../native_panel.mbt) publish a snapshot for the current
+`presentationId`. The shared component owns the state, available actions,
+validation and requests. Render only the active presentation. A null snapshot,
+new presentation or new document retires the old controls and queued input.
+The recovery panel appears over the conversation while the presentation kind
+is `none`. It leaves the navigation menu available.
+
+General, Engine, Data and the other tool pages use [ordered form items](form.mbt).
+Render section labels, text, fields, toggles, buttons and pickers using the
+platform's own controls. The [iOS renderer](../../../ios/MoonBit365/ConsoleToolForm.swift)
+also handles archived conversations, documents, external links, sharing and file
+selection. Appearance, Devices and MCP retain their dedicated snapshots.
+
+Send the selected control or option ID as the command action in its own domain.
+Include the current `token` in `data`. Only a field edit carries a string
+`value`, including an empty string to clear it. Password fields publish
+`hasValue` without the secret. For a file import, enforce the advertised
+`maxBytes` while reading and send the UTF-8 JSON text to the file control.
+Wait for an edit to finish before submitting the next edit or Save. Use the
+latest token in the same presentation. Controls disabled or absent from the
+current snapshot have no registered handler.
+
+The shared Transcript stays in the WebView. Hosting a page natively removes
+its Web controls while keeping the shared MoonBit runtime and the current
+conversation alive.
+
+## Android adoption
+
+The current Android offer stays unchanged. To adopt a page independently,
+implement the UI and bridge handlers first. Adding a capability to the offer
+allows MoonBit to withdraw the corresponding Web controls immediately.
+
+1. Decode the page snapshot in [MobileShellPanels.kt](../../../android/app/src/main/java/com/moonbit/openseek/MobileShellPanels.kt).
+   Settings and Skills use existing presentation kinds. For a standalone kind,
+   also teach `presentation` to accept the new kind and page combination.
+   [The presentation selector](../mobile_presentation.mbt) and
+   [sheet definitions](../native_sheet.mbt) specify these combinations.
+2. Route the scoped state in [MainActivity.kt](../../../android/app/src/main/java/com/moonbit/openseek/MainActivity.kt)
+   and send controls through [MobileCommand.kt](../../../android/app/src/main/java/com/moonbit/openseek/MobileCommand.kt).
+   Handle the token and edit value as described above.
+3. Add the implemented capability and dependencies to `CAPABILITIES` in
+   [MobileShellSession.kt](../../../android/app/src/main/java/com/moonbit/openseek/MobileShellSession.kt).
+   Use the [shared examples](fixtures/protocol.json) to check decoding
+   and test with the capability both enabled and omitted.
+
+## Native Appearance settings
+
+Offer `settingsAppearance` with `settingsNavigation` and `presentation` once
+the native form and its actions are ready. The independent `appearance`
+capability keeps the host theme and canvas in sync. Offering it alone leaves
+the Web form available.
+
+1. On the `settings` presentation with page `appearance`, display the
+   [form snapshot](../native_settings_appearance.mbt) for the current
+   `presentationId`. Render each group's rows using the supplied labels,
+   descriptions, options and selection. The host chooses the controls.
+2. Send the selected option's opaque `id` as the `settingsAppearance` command
+   action with the current form `token` in `data`. The shared frontend applies
+   and persists the preference. Read the selection from the next snapshot.
+3. Replace the token together with its form. Discard the controls on a null
+   snapshot, presentation change or document replacement.
+
+The [shared fixtures](fixtures/protocol.json) pair `settingsAppearance` with
+`chooseDark`. The [iOS implementation](../../../ios/MoonBit365/ConsoleSettingsAppearance.swift)
+shows one way to present the options. A host keeping the Web form can continue
+to offer native navigation without registering this capability.

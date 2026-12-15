@@ -47,6 +47,7 @@ priv enum Operation {
 pub(all) enum Msg {
   Close
   PickFile
+  ImportFile(String)
   LinkChanged(String)
   ImportLink
   Picked(Int32, Result[String?, Failure])
@@ -101,7 +102,10 @@ pub fn Model::update(
   }
   let generation = self.generation + 1
   match msg {
-    Close => (@dialog.close(DialogId), { ..self, content: None, }, None)
+    Close =>
+      (@mobile_shell.close_transfer(DialogId), { ..self, content: None, }, None)
+    ImportFile(text) if !content.operation.busy() =>
+      self.import_source(emit, @protocol.JsonFile(text~), account~)
     LinkChanged(link) =>
       (@cmd.none, { ..self, content: Some({ ..content, link, }), }, None)
     PickFile if !content.operation.busy() =>
@@ -136,7 +140,7 @@ pub fn Model::update(
       match reply {
         Ok(reply) =>
           (
-            @dialog.close(DialogId),
+            @mobile_shell.close_transfer(DialogId),
             { ..self, content: None, },
             Some((content.target, reply)),
           )

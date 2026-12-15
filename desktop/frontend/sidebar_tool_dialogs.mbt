@@ -45,6 +45,7 @@ fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
     ..self,
     settings_open: false,
     settings_overview: false,
+    adding_device: false,
     skills_dialog_open: false,
     schedules_dialog_open: false,
     keyboard_shortcuts_open: false,
@@ -97,7 +98,10 @@ fn settings_dialog_view(
     locale,
     incompatible,
     state.map(model => model.delete_confirm is Open(_)),
-    state.map(model => model.settings_dialog_open()),
+    state.map(model => {
+      model.web_settings_dialog_open() ||
+      model.hosted_settings_section() is Some(_)
+    }),
     (content, locale, incompatible, deleting, open) => {
       if @mobile_shell.owns(SettingsNavigation) && !incompatible {
         return if open {
@@ -179,6 +183,9 @@ fn skills_dialog_views(
   emit : @cmd.Emit[Msg],
   native_toolbar~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[(@html.Html, @html.Html)] {
+  if @mobile_shell.owns(SkillsContent) {
+    return @rabbita.Val::constant((@html.nothing, @html.nothing))
+  }
   let pages = @skills.component(
     state.map(Model::skills_input),
     state.map(model => model.skills),
@@ -250,6 +257,8 @@ fn schedules_dialog_view(
     incompatible => {
       if incompatible {
         sidebar_tool_host_gate(state, locale, emit)
+      } else if @mobile_shell.owns(Schedules) {
+        @rabbita.Val::constant(@html.nothing)
       } else {
         let projects = device.map(dev => {
           dev.map_or([], dev => dev.workspace_uris())

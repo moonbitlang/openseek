@@ -118,17 +118,23 @@ pub let workspaces : Endpoint[WorkspaceCommand] = {
 pub(all) struct Control {
   token : String
   id : String
+  value : String?
 }
 
 ///|
-fn controls(domain : Domain) -> Endpoint[Control] {
+fn controls(domain : Domain, editable~ : Bool = false) -> Endpoint[Control] {
   {
     domain,
     decode: (id, data) => {
       guard data is { "token": String(token), .. } && !token.is_blank() else {
         return None
       }
-      Some({ token, id, })
+      let value = match data {
+        { "value": String(text), .. } if editable => Some(text)
+        { "value": _, .. } if editable => return None
+        _ => None
+      }
+      Some({ token, id, value, })
     },
   }
 }
@@ -137,7 +143,55 @@ fn controls(domain : Domain) -> Endpoint[Control] {
 pub let skills : Endpoint[Control] = controls(Skills)
 
 ///|
+pub let recovery : Endpoint[Control] = controls(Recovery)
+
+///|
+pub let skills_content : Endpoint[Control] = controls(
+  SkillsContent,
+  editable=true,
+)
+
+///|
+pub let schedules : Endpoint[Control] = controls(Schedules, editable=true)
+
+///|
+pub let transfers : Endpoint[Control] = controls(Transfers, editable=true)
+
+///|
+pub let api_setup : Endpoint[Control] = controls(ApiSetup, editable=true)
+
+///|
+pub let device_dialogs : Endpoint[Control] = controls(DeviceDialogs)
+
+///|
+pub let project_picker : Endpoint[Control] = controls(
+  ProjectPicker,
+  editable=true,
+)
+
+///|
+pub let settings_general : Endpoint[Control] = controls(
+  SettingsGeneral,
+  editable=true,
+)
+
+///|
+pub let settings_engine : Endpoint[Control] = controls(
+  SettingsEngine,
+  editable=true,
+)
+
+///|
+pub let settings_data : Endpoint[Control] = controls(
+  SettingsData,
+  editable=true,
+)
+
+///|
 pub let settings_navigation : Endpoint[Control] = controls(SettingsNavigation)
+
+///|
+pub let settings_appearance : Endpoint[Control] = controls(SettingsAppearance)
 
 ///|
 pub let settings_devices : Endpoint[Control] = controls(SettingsDevices)

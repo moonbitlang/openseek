@@ -20,7 +20,18 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
   match (domain, data, foreground.val) {
     (
       Skills
+      | Recovery
+      | SkillsContent
+      | Schedules
+      | Transfers
+      | ApiSetup
+      | DeviceDialogs
+      | ProjectPicker
+      | SettingsGeneral
+      | SettingsData
+      | SettingsEngine
       | SettingsNavigation
+      | SettingsAppearance
       | SettingsDevices
       | SettingsMCP
       | ChatHeader
@@ -73,11 +84,21 @@ extern "js" fn observe_overlay(
 ///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
-    Skills => self.kind == "skills"
-    SettingsNavigation | SettingsDevices | SettingsMCP =>
-      self.kind == "settings"
+    Skills | SkillsContent => self.kind == "skills"
+    Schedules => self.kind == "schedules"
+    Transfers => self.kind == "transfers"
+    ApiSetup => self.kind == "apiSetup"
+    DeviceDialogs => self.kind == "deviceDialogs"
+    ProjectPicker => self.kind == "projectPicker"
+    SettingsNavigation
+    | SettingsGeneral
+    | SettingsData
+    | SettingsEngine
+    | SettingsAppearance
+    | SettingsDevices
+    | SettingsMCP => self.kind == "settings"
     Transcript => self.kind == "none" && self.transcript_visible
-    Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
+    Recovery | Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
       self.kind == "none"
     _ => true
   }

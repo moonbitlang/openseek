@@ -690,12 +690,13 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
 ///|
 fn Model::cloud_chat_rows(
   self : Model,
+  archived~ : Bool = false,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
   let pinned_keys = Set::from_array(self.pinned_conversations)
   self.cloud
   .sidebar_sessions()
-  .filter(item => !item.archived)
+  .filter(item => item.archived == archived)
   .map(item => {
     let row_id = @conversation.Id(
       source=@conversation.CloudLive,

@@ -2463,10 +2463,9 @@ fn update_msg(
       (
         cmd,
         {
-          ..focused.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..focused.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: Engine,
-          openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
         },
@@ -2477,11 +2476,10 @@ fn update_msg(
       (
         @cmd.none,
         {
-          ..model.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..model.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: General,
           settings_overview: msg is OpenSettingsOverview,
-          openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
@@ -2555,6 +2553,14 @@ fn update_msg(
       guard model.native_settings_navigation() == Some(owner) else {
         return (@cmd.none, model)
       }
+      // Leaving the native form destroys its secure fields. Retire their
+      // drafts too, including the generation used to restore failed saves.
+      let model = if model.settings_section is Engine &&
+        @mobile_shell.owns(SettingsEngine) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       match action {
         Select(section) => update_msg(dispatch, OpenSettingsAt(section), model)
         Back => {
@@ -2590,6 +2596,7 @@ fn update_msg(
           ..model,
           settings_open: false,
           settings_overview: false,
+          adding_device: false,
           select_menu: None,
         },
       )
@@ -2613,7 +2620,12 @@ fn update_msg(
       (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
-    DismissApiSetup =>
+    DismissApiSetup => {
+      let model = if @mobile_shell.owns(ApiSetup) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       (
         @cmd.none,
         {
@@ -2626,6 +2638,7 @@ fn update_msg(
           select_menu: None,
         },
       )
+    }
     FinishApiSetup if !model.api_setup.is_open() ||
       model.custom_model is Some(_) ||
       model.host_settings_saving() => (@cmd.none, model)
@@ -2794,8 +2807,16 @@ fn update_msg(
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
       )
-      (cmd, { ..model, downloads, })
+      (
+        cmd,
+        {
+          ..model,
+          downloads,
+          adding_device: @mobile_shell.owns(DeviceDialogs),
+        },
+      )
     }
+    CloseAddDevice => (@cmd.none, { ..model, adding_device: false, })
     Downloads(msg) =>
       (@cmd.none, { ..model, downloads: @downloads.Model::update(msg), })
     OpenSchedules => open_schedules(dispatch, model)
@@ -5304,7 +5325,11 @@ fn update_device_msg(
       }
       // Abort any dependent queued writes so a failed URL/provider save never
       // lets a follow-up key write run against the old endpoint.
-      let mirror = { ..dev.host_settings, pending: @vector.empty(), }
+      let mirror = {
+        ..dev.host_settings,
+        pending: @vector.empty(),
+        save_error: Some(message.to_string()),
+      }
       let next = model.map_host_settings(channel, _ => mirror)
       let next = if channel == next.focused && next.api_setup is Closing {
         { ..next, api_setup: Open, }

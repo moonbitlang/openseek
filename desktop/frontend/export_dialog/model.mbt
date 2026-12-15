@@ -151,7 +151,7 @@ pub fn Model::update(
     Close => {
       // A browser sign-in this dialog started must not outlive it: the host
       // refuses a second auth.connect while one is still waiting.
-      let close = @dialog.close("\{self.id_prefix}-dialog")
+      let close = @mobile_shell.close_transfer("\{self.id_prefix}-dialog")
       let cmd = if desktop && content.operation is SigningIn {
         @cmd.batch([close, cancel_sign_in()])
       } else {
@@ -293,7 +293,7 @@ pub fn Model::account_changed(
     (@cmd.none, { ..self, generation: self.generation + 1, })
   } else if result is Ok(_) {
     (
-      @dialog.close("\{self.id_prefix}-dialog"),
+      @mobile_shell.close_transfer("\{self.id_prefix}-dialog"),
       {
         ..self,
         generation: self.generation + 1,

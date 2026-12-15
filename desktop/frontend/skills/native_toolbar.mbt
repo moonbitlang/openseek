@@ -137,7 +137,7 @@ pub fn ToolbarPage::subscription(
       control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
-      let { token: received, id, } = control
+      let { token: received, id, .. } = control
       guard token == Some(received) && current.action(id) is Some(_) else {
         return false
       }
