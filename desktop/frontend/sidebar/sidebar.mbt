@@ -282,7 +282,7 @@ fn scroll_pane_attrs() -> @html.Attrs {
 }
 
 ///|
-#derive(Debug, Eq)
+#derive(Eq)
 priv struct AccountMenu {
   locale : @i18n.Locale
   login : String?
@@ -295,15 +295,15 @@ priv struct AccountMenu {
 
 ///|
 fn account_menu_item(
-  scope : @rui.DropdownMenuScope,
+  menu : @menu.Menu[Unit],
   id : String,
   label : String,
   icon : () -> @html.Html,
   command : @cmd.Cmd,
   disabled~ : Bool = false,
 ) -> @html.Html {
-  @rui.dropdown_menu_item(
-    scope,
+  @menu.item(
+    menu~,
     on_select=command,
     disabled~,
     attrs=@html.Attrs::build().id("sidebar-menu-" + id),
@@ -359,20 +359,18 @@ pub fn Tool::command(self : Tool, actions : Actions) -> @cmd.Cmd {
 }
 
 ///|
-fn Actions::account_menu(
+fn Actions::account_menu_entries(
   self : Actions,
-  scope : @rui.DropdownMenuScope,
+  menu_ctrl : @menu.Menu[Unit],
   menu : AccountMenu,
 ) -> @html.Html {
   let account_title = @settings.text(menu.locale, Account)
   let item = (id, label, icon, command) => {
-    account_menu_item(scope, id, label, icon, command)
+    account_menu_item(menu_ctrl, id, label, icon, command)
   }
   let entries = []
   if menu.login is Some(login) {
-    entries.push(
-      @rui.dropdown_menu_label(class="sidebar-label", title=login, login),
-    )
+    entries.push(@menu.label(class="sidebar-label", title=login, login))
   }
   for tool in menu.tools {
     entries.push(
@@ -392,7 +390,7 @@ fn Actions::account_menu(
   if menu.update_label is Some(label) {
     entries.push(
       account_menu_item(
-        scope,
+        menu_ctrl,
         "update",
         label,
         @icons.icon_arrow_up,
@@ -401,7 +399,7 @@ fn Actions::account_menu(
       ),
     )
   }
-  entries.push(@rui.dropdown_menu_separator())
+  entries.push(@menu.separator())
   let (label, icon, command, disabled) = match menu.account_action {
     SignIn(disabled~) =>
       (
@@ -421,28 +419,9 @@ fn Actions::account_menu(
       (account_title, @icons.icon_account, self.open_account, false)
   }
   entries.push(
-    account_menu_item(scope, "account", label, icon, command, disabled~),
+    account_menu_item(menu_ctrl, "account", label, icon, command, disabled~),
   )
-  @html.fragment([
-    @rui.dropdown_menu_trigger(
-      scope,
-      variant=Ghost,
-      style=["font-size:var(--font-size-md)"],
-      [
-        @html.span(class="sidebar-label", menu.login.unwrap_or(account_title)),
-        @icons.icon(@icons.icon_chevron_down),
-      ],
-    ),
-    @rui.dropdown_menu_content(
-      scope,
-      side=Top,
-      side_offset=6,
-      aria_label=account_title,
-      class="sidebar-account-menu",
-      style=["font-size:var(--font-size-md)"],
-      entries,
-    ),
-  ])
+  @html.fragment(entries)
 }
 
 ///|
@@ -478,32 +457,68 @@ pub fn component(
       by=src => src,
     )
   // A download can update a menu label while the user is choosing an item.
-  // Keep the popover open when the RUI scope is rebuilt for that new input.
-  let menu_open = Ref(false)
-  let menu = input
-    .map(input => AccountMenu::{
-      locale: input.locale,
-      login: input.account.map(account => account.login),
-      account_action: input.account_action,
-      update_label: input.update_label,
-      update_enabled: input.update_enabled,
-      tools: input.tools,
-      downloads: input.downloads,
-    })
-    .switch_by(
-      menu => {
-        @rui.dropdown_menu(
-          id="sidebar-account-menu",
-          default_open=menu_open.val,
-          on_open_change=@cmd.Emit(open => {
-            menu_open.val = open
-            @cmd.none
-          }),
-          scope => actions.account_menu(scope, menu),
+  // Keeping one reactive `@menu.root` mounted updates entries in place without
+  // tearing down the popover or preserving open state in a mutable `Ref`.
+  let account_menu = input.map(input => AccountMenu::{
+    locale: input.locale,
+    login: input.account.map(account => account.login),
+    account_action: input.account_action,
+    update_label: input.update_label,
+    update_enabled: input.update_enabled,
+    tools: input.tools,
+    downloads: input.downloads,
+  })
+  let trigger_id = "sidebar-account-menu-trigger"
+  let menu = @menu.root(
+    id="sidebar-account-menu",
+    on_open_sub=close => {
+      @dismiss.on_back("sidebar-account-menu-back", level=TopLayer, _ => close)
+    },
+    children=(m : @menu.Menu[Unit]) => {
+      let trigger = account_menu.view2(m.is_anchored_to(trigger_id), (
+        acct,
+        open,
+      ) => {
+        let account_title = @settings.text(acct.locale, Account)
+        @rui.button(
+          variant=Ghost,
+          id=trigger_id,
+          slot="dropdown-menu-trigger",
+          style=["font-size:var(--font-size-md)"],
+          attrs=m.trigger_attrs(
+            target=(),
+            element_id=trigger_id,
+            open~,
+            side=Top,
+            side_offset=6,
+          ),
+          on_click=m.toggle(
+            target=(),
+            element_id=trigger_id,
+            side=Top,
+            side_offset=6,
+          ),
+          [
+            @html.span(
+              class="sidebar-label",
+              acct.login.unwrap_or(account_title),
+            ),
+            @icons.icon(@icons.icon_chevron_down),
+          ],
         )
-      },
-      by=menu => Repr::Repr(menu).to_string(),
-    )
+      })
+      let surface = @menu.content(
+        menu=m,
+        aria_label=account_menu.map(acct => @settings.text(acct.locale, Account)),
+        class="sidebar-account-menu",
+        style=["font-size:var(--font-size-md)"],
+        children=_ => {
+          account_menu.view(acct => actions.account_menu_entries(m, acct))
+        },
+      )
+      trigger.view2(surface, (t, s) => @html.fragment([t, s]))
+    },
+  )
   let menu = menu.map2(avatar, (menu, avatar) => {
     @html.div(class="sidebar-account-control", [
       menu,
