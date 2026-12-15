@@ -286,9 +286,7 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
-  ForceRefresh
-  ForegroundRefresh
-  ListCooldownEnded(Int32, Int32)
+  ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)
   Delete(String)
@@ -301,7 +299,7 @@ pub(all) enum Msg {
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
   SubmitAttachments(@interop.ConversationIdentity, @composer.Draft, Array[@protocol.AttachmentSource])
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool)
+  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, @cloud_client.Failure)
   Created(Int32, Int32, String)
@@ -422,7 +420,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
-  list_cooldown : Int32?
+  list_listed_at_ms : Double?
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]

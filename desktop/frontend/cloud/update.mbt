@@ -27,26 +27,11 @@ pub fn State::mark_read(self : State, id : String) -> State {
 }
 
 ///|
-const ListCooldownMs : Int32 = 5000
+const ListCooldownMs : Double = 5000.0
 
 ///|
 fn State::is_refreshing(self : State) -> Bool {
   self.list_status is (Refreshing | Retrying)
-}
-
-///|
-fn list_cooldown(
-  epoch : Int32,
-  request : Int32,
-  emit : @cmd.Emit[Msg],
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @base_browser.schedule_timeout(
-      () => scheduler.add(emit(ListCooldownEnded(epoch, request))),
-      ListCooldownMs,
-    )
-    |> ignore
-  })
 }
 
 ///|
@@ -70,7 +55,13 @@ fn State::list(
     run(emit, () => {
       try {
         let (sessions, allow_shell) = list_sessions(token)
-        Listed(self.epoch, request, sessions, allow_shell~)
+        Listed(
+          self.epoch,
+          request,
+          sessions,
+          allow_shell~,
+          at_ms=@interop.now_ms(),
+        )
       } catch {
         @cloud_client.RequestError(error) =>
           ListFailed(self.epoch, request, error)
@@ -506,50 +497,48 @@ pub fn update(
       )
     }
     Refresh => {
-      guard !state.is_refreshing() else { return (state, @cmd.none, None) }
-      let (next, command) = state.list(token, emit)
-      (next, command, None)
-    }
-    ForceRefresh => {
-      let (next, command) = state.list(token, emit)
-      (next, command, None)
-    }
-    ForegroundRefresh => {
-      guard !state.is_refreshing() && state.list_cooldown is None else {
+      guard !(state.list_status is Retrying) else {
         return (state, @cmd.none, None)
       }
       let (next, command) = state.list(token, emit)
       (next, command, None)
     }
-    ListCooldownEnded(epoch, request) => {
-      guard epoch == state.epoch && state.list_cooldown == Some(request) else {
+    ForegroundRefresh(now_ms~) => {
+      let cooling = state.list_listed_at_ms.map_or(false, listed_at => {
+        now_ms >= listed_at && now_ms - listed_at < ListCooldownMs
+      })
+      guard !state.is_refreshing() && state.deletions.is_empty() && !cooling else {
         return (state, @cmd.none, None)
       }
-      ({ ..state, list_cooldown: None, }, @cmd.none, None)
+      let (next, command) = state.list(token, emit)
+      (next, command, None)
     }
-    Listed(epoch, request, sessions, allow_shell~) => {
+    Listed(epoch, request, sessions, allow_shell~, at_ms~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
         return (state, @cmd.none, None)
       }
       let mut next = state
+      let pending_deletions : Array[Session] = []
       for item in state.sessions {
         if !sessions.any(session => session.id == item.id) {
-          next = next.forget(item.id)
+          if next.deletions.contains(item.id) {
+            pending_deletions.push(item)
+          } else {
+            next = next.forget(item.id)
+          }
         }
       }
       let sessions = sessions.filter(item => !next.retired.contains(item.id))
+      sessions.append(pending_deletions)
       let metadata_saves = next.metadata_saves.copy()
       for id, save in next.metadata_saves {
         if save.confirming && request > save.request {
           metadata_saves.remove(id)
         }
       }
-      let history : Array[@cmd.Cmd] = [
-        next.cache_titles(token, sessions),
-        list_cooldown(epoch, request, emit),
-      ]
+      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       for session in sessions {
         if session.archived && !state.is_archived(session.id) {
           let (archived, command) = next.fence_archived_history(
@@ -571,7 +560,7 @@ pub fn update(
           cached_sessions: [],
           cached_catalog_pending: false,
           list_status: Idle,
-          list_cooldown: Some(request),
+          list_listed_at_ms: Some(at_ms),
         },
         @cmd.batch(history),
         None,
@@ -585,12 +574,12 @@ pub fn update(
         let (next, command) = {
           ..state,
           list_status: Idle,
-          list_cooldown: None,
+          list_listed_at_ms: None,
         }.failed(error)
         (next, command, None)
       } else {
         (
-          { ..state, list_status: Failed, list_cooldown: None, },
+          { ..state, list_status: Failed, list_listed_at_ms: None, },
           @cmd.none,
           None,
         )

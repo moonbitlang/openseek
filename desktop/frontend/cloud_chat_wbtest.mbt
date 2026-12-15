@@ -485,6 +485,7 @@ test "same-account sign-out retires old composer actions, while the new entry ca
         signed_in.cloud.list_request,
         model.cloud.sessions,
         allow_shell=false,
+        at_ms=0.0,
       ),
     ),
     signed_in,
@@ -850,18 +851,30 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
 }
 
 ///|
-test "Cloud chat list refreshes on foreground return with cooldown" {
+test "Cloud chat list refreshes on foreground return with timestamp cooldown and deletion safety" {
   let dispatch = test_dispatch()
   let model = { ..integrated_cloud_model(), window_focused: true, }
   let initial_request = model.cloud.list_request
   // Staying focused (e.g. clicks or focusin inside the window) never refreshes.
-  let (_, still_focused) = update(dispatch, WindowFocusChanged(true), model)
+  let (_, still_focused) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=1_000.0),
+    model,
+  )
   assert_eq(still_focused.cloud.list_request, initial_request)
   assert_true(still_focused.cloud.list_status is Idle)
   // Returning from blur triggers one foreground refresh without showing the
   // error placeholder.
-  let (_, blurred) = update(dispatch, WindowFocusChanged(false), model)
-  let (_, returned) = update(dispatch, WindowFocusChanged(true), blurred)
+  let (_, blurred) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=2_000.0),
+    model,
+  )
+  let (_, returned) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=3_000.0),
+    blurred,
+  )
   assert_true(returned.cloud.list_request > initial_request)
   assert_true(returned.cloud.list_status is Refreshing)
   let chats = returned.sidebar_component_input().chat_sections[0]
@@ -870,8 +883,8 @@ test "Cloud chat list refreshes on foreground return with cooldown" {
       entry is @section.Placeholder({ id: "cloud-list-status", .. })
     }),
   )
-  // Once settled, cooldown suppresses immediate blur->focus bounce until it
-  // expires.
+  // Once settled, elapsed timestamps within 5s suppress bounces while >= 5s
+  // resumes immediately even without any timer callback firing in between.
   let settled_request = returned.cloud.list_request
   let (_, settled) = update(
     dispatch,
@@ -881,45 +894,89 @@ test "Cloud chat list refreshes on foreground return with cooldown" {
         settled_request,
         returned.cloud.sessions,
         allow_shell=false,
+        at_ms=10_000.0,
       ),
     ),
     returned,
   )
   assert_true(settled.cloud.list_status is Idle)
-  let (_, blurred_again) = update(dispatch, WindowFocusChanged(false), settled)
-  let (_, bounced) = update(dispatch, WindowFocusChanged(true), blurred_again)
-  assert_eq(bounced.cloud.list_request, settled_request)
-  let (_, cooled) = update(
+  let (_, blurred_again) = update(
     dispatch,
-    CloudAction(@cloud.ListCooldownEnded(settled.cloud.epoch, settled_request)),
+    WindowFocusChanged(false, at_ms=11_000.0),
+    settled,
+  )
+  let (_, bounced) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=14_000.0),
     blurred_again,
   )
+  assert_eq(bounced.cloud.list_request, settled_request)
   let (_, refreshed_after_cooldown) = update(
     dispatch,
-    WindowFocusChanged(true),
-    cooled,
+    WindowFocusChanged(true, at_ms=15_000.0),
+    blurred_again,
   )
   assert_true(refreshed_after_cooldown.cloud.list_request > settled_request)
+  // Returning to the window while deleting the selected chat preserves the
+  // deletion so the eventual Deleted response opens a replacement draft.
+  let (_, deleting) = update(
+    dispatch,
+    CloudAction(@cloud.Delete("cloud-a")),
+    refreshed_after_cooldown,
+  )
+  let delete_req = deleting.cloud.deletions["cloud-a"]
+  let (_, blurred_delete) = update(
+    dispatch,
+    WindowFocusChanged(false, at_ms=20_000.0),
+    deleting,
+  )
+  let (_, returned_delete) = update(
+    dispatch,
+    WindowFocusChanged(true, at_ms=26_000.0),
+    blurred_delete,
+  )
+  assert_eq(
+    returned_delete.cloud.list_request,
+    refreshed_after_cooldown.cloud.list_request,
+  )
+  let (_, inflight_listed) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Listed(
+        returned_delete.cloud.epoch,
+        refreshed_after_cooldown.cloud.list_request,
+        [],
+        allow_shell=false,
+        at_ms=26_100.0,
+      ),
+    ),
+    returned_delete,
+  )
+  assert_eq(inflight_listed.cloud.deletions.get("cloud-a"), Some(delete_req))
+  let (_, deleted) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Deleted(inflight_listed.cloud.epoch, "cloud-a", delete_req),
+    ),
+    inflight_listed,
+  )
+  assert_true(deleted.cloud_draft_identity() is Some(_))
   // Browser page visibility return triggers the same foreground refresh once.
-  let browser_model = {
-    ..settled,
-    is_desktop: false,
-    cloud: { ..settled.cloud, list_cooldown: None, },
-  }
+  let browser_model = { ..settled, is_desktop: false, }
   let (_, hidden) = update(
     dispatch,
-    PageVisibilityChanged(hidden=true),
+    PageVisibilityChanged(hidden=true, at_ms=16_000.0),
     browser_model,
   )
   let (_, visible) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=16_500.0),
     hidden,
   )
   assert_true(visible.cloud.list_request > settled_request)
   let (_, visible_again) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=30_000.0),
     visible,
   )
   assert_true(visible_again == visible)
@@ -927,7 +984,7 @@ test "Cloud chat list refreshes on foreground return with cooldown" {
   let signed_out = { ..blurred, account: None, }
   let (_, signed_out_focused) = update(
     dispatch,
-    WindowFocusChanged(true),
+    WindowFocusChanged(true, at_ms=30_000.0),
     signed_out,
   )
   assert_eq(

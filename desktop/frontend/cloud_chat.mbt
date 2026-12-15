@@ -538,9 +538,10 @@ fn Model::cloud_composer_starting(
 fn refresh_cloud_on_foreground(
   dispatch : @cmd.Emit[Msg],
   model : Model,
+  now_ms~ : Double,
 ) -> (@cmd.Cmd, Model) {
   guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
-  update_cloud(dispatch, @cloud.ForegroundRefresh, model)
+  update_cloud(dispatch, @cloud.ForegroundRefresh(now_ms~), model)
 }
 
 ///|

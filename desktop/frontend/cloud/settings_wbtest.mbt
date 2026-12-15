@@ -164,7 +164,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     let old_list = refreshing.list_request
     let still_saving = metadata_update(
       refreshing,
-      Listed(2, old_list, initial.sessions, allow_shell=false),
+      Listed(2, old_list, initial.sessions, allow_shell=false, at_ms=0.0),
     )
     assert_false(still_saving.can_send("a"))
     let uncertain = metadata_update(
@@ -177,7 +177,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     assert_true(
       metadata_update(
         uncertain,
-        Listed(2, old_list, initial.sessions, allow_shell=false),
+        Listed(2, old_list, initial.sessions, allow_shell=false, at_ms=0.0),
       ) ==
       uncertain,
     )
@@ -199,7 +199,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     for sessions in [initial.sessions, sessions] {
       let confirmed = metadata_update(
         retry,
-        Listed(2, retry.list_request, sessions, allow_shell=false),
+        Listed(2, retry.list_request, sessions, allow_shell=false, at_ms=0.0),
       )
       assert_true(confirmed.sessions == sessions)
       assert_true(confirmed.metadata_saves.is_empty())

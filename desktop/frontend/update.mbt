@@ -2700,7 +2700,7 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
-    WindowFocusChanged(focused) => {
+    WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
       // continue to contribute to the independently derived badge count.
@@ -2722,13 +2722,13 @@ fn update_msg(
       }
       let model = model.mark_visible_conversation_read()
       let (refresh, model) = if regained_focus {
-        refresh_cloud_on_foreground(dispatch, model)
+        refresh_cloud_on_foreground(dispatch, model, now_ms=at_ms)
       } else {
         (@cmd.none, model)
       }
       (@cmd.batch([cmd, reload, refresh]), model)
     }
-    PageVisibilityChanged(hidden~) =>
+    PageVisibilityChanged(hidden~, at_ms~) =>
       if hidden {
         (@cmd.none, { ..model, page_hidden: true, })
       } else {
@@ -2757,7 +2757,7 @@ fn update_msg(
         }
         let model = { ..model, page_hidden: false, devices, }
         let (refresh, model) = if returned {
-          refresh_cloud_on_foreground(dispatch, model)
+          refresh_cloud_on_foreground(dispatch, model, now_ms=at_ms)
         } else {
           (@cmd.none, model)
         }
@@ -4620,11 +4620,7 @@ fn update_msg(
           guard model.cloud_account() == Some(account) else {
             return (cmd, model)
           }
-          let (refresh, model) = update_cloud(
-            dispatch,
-            @cloud.ForceRefresh,
-            model,
-          )
+          let (refresh, model) = update_cloud(dispatch, @cloud.Refresh, model)
           let (open, model) = update_msg(
             dispatch,
             OpenCloudConversation(account~, session~),
@@ -9433,7 +9429,7 @@ test "a finish in an unfocused window still needs attention" {
   )
   inspect(next.active().unseen_finish, content="true")
   inspect(next.notification_badge_count(), content="1")
-  let (_, focused) = update(dispatch, WindowFocusChanged(true), next)
+  let (_, focused) = update(dispatch, WindowFocusChanged(true, at_ms=0.0), next)
   inspect(focused.active().unseen_finish, content="false")
   inspect(focused.notification_badge_count(), content="0")
 }
@@ -10907,10 +10903,14 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
     focused: offline,
   }
   // A drop while already hidden defers reconnection instead of scheduling a timer.
-  let (_, hidden) = update(dispatch, PageVisibilityChanged(hidden=true), model)
+  let (_, hidden) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
+    model,
+  )
   let (_, hidden_again) = update(
     dispatch,
-    PageVisibilityChanged(hidden=true),
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
     hidden,
   )
   assert_true(hidden == hidden_again)
@@ -10929,12 +10929,12 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   // Returning to the foreground resumes only the paused offline device once.
   let (_, resumed) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     dropped_hidden,
   )
   let (_, resumed_again) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     resumed,
   )
   assert_true(resumed == resumed_again)
@@ -10968,7 +10968,7 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   )
   let (_, hidden_mid_backoff) = update(
     dispatch,
-    PageVisibilityChanged(hidden=true),
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
     dropped_visible,
   )
   let (_, deferred) = update(
@@ -10983,7 +10983,7 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   assert_true(dev_deferred.reconnect_paused)
   let (_, resumed_second) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     deferred,
   )
   guard resumed_second.device_state(offline) is Some(dev_second) else {

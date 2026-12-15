@@ -458,7 +458,7 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
 }
 
 ///|
-test "Cloud list refresh tracks in-flight state and throttles foreground refreshes" {
+test "Cloud list refresh tracks in-flight state, cooldown timestamps, and pending deletions" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let initial = {
     ..State::empty(),
@@ -467,109 +467,91 @@ test "Cloud list refresh tracks in-flight state and throttles foreground refresh
     sessions: [live_test_session()],
   }
   assert_false(initial.is_refreshing())
-  // Manual refresh enters Refreshing (not Retrying) and deduplicates repeats.
+  // Foreground refresh enters Refreshing (not Retrying) and skips duplicates.
   let (refreshing, _, _) = update(
     initial,
-    Refresh,
+    ForegroundRefresh(now_ms=1000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(refreshing.list_status is Refreshing)
   assert_true(refreshing.is_refreshing())
-  let (duplicate, _, _) = update(
+  let (skipped_fg, _, _) = update(
+    refreshing,
+    ForegroundRefresh(now_ms=10_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(skipped_fg == refreshing)
+  // Explicit Refresh fences an in-flight foreground refresh (e.g. after
+  // SessionImport or GitHub import creation) without needing a separate msg.
+  let (fenced, _, _) = update(
     refreshing,
     Refresh,
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(duplicate == refreshing)
-  let (skipped_fg, _, _) = update(
-    refreshing,
-    ForegroundRefresh,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(skipped_fg == refreshing)
-  // ForceRefresh fences an in-flight list request (e.g. after import).
-  let (forced, _, _) = update(
-    refreshing,
-    ForceRefresh,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(forced.list_request > refreshing.list_request)
-  assert_true(forced.list_status is Refreshing)
-  // Settling a list sets a cooldown that skips automatic foreground refreshes
-  // while still allowing explicit manual refreshes.
+  assert_true(fenced.list_request > refreshing.list_request)
+  assert_true(fenced.list_status is Refreshing)
+  // Settling a list records the completion timestamp; foreground refreshes
+  // within 5s are throttled, and elapsed time >= 5s (or clock rewind) resumes
+  // without relying on a timer callback.
   let (listed, _, _) = update(
-    forced,
-    Listed(2, forced.list_request, initial.sessions, allow_shell=false),
+    fenced,
+    Listed(
+      2,
+      fenced.list_request,
+      initial.sessions,
+      allow_shell=false,
+      at_ms=10_000.0,
+    ),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(listed.list_status is Idle)
   assert_false(listed.is_refreshing())
-  assert_eq(listed.list_cooldown, Some(forced.list_request))
+  assert_eq(listed.list_listed_at_ms, Some(10_000.0))
   let (throttled, _, _) = update(
     listed,
-    ForegroundRefresh,
+    ForegroundRefresh(now_ms=14_999.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(throttled == listed)
-  // Stale cooldown completions are ignored; the matching one re-enables
-  // foreground refreshes.
-  let (stale_cooldown, _, _) = update(
+  let (elapsed, _, _) = update(
     listed,
-    ListCooldownEnded(1, forced.list_request),
+    ForegroundRefresh(now_ms=15_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(stale_cooldown == listed)
-  let (cooled, _, _) = update(
+  assert_true(elapsed.list_status is Refreshing)
+  assert_true(elapsed.list_request > listed.list_request)
+  let (rewound, _, _) = update(
     listed,
-    ListCooldownEnded(2, forced.list_request),
+    ForegroundRefresh(now_ms=9_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
   )
-  assert_true(cooled.list_cooldown is None)
-  let (auto_refreshed, _, _) = update(
-    cooled,
-    ForegroundRefresh,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(auto_refreshed.list_status is Refreshing)
-  assert_true(auto_refreshed.list_request > listed.list_request)
-  // Manual refresh ignores an active cooldown.
-  let (manual, _, _) = update(
-    listed,
-    Refresh,
-    emit,
-    token="ts_fixture",
-    navigation=0,
-  )
-  assert_true(manual.list_status is Refreshing)
-  assert_true(manual.list_request > listed.list_request)
-  // Failure clears cooldown and marks list_status Failed; retrying enters Retrying.
+  assert_true(rewound.list_status is Refreshing)
+  assert_true(rewound.list_request > listed.list_request)
+  // Failure clears the cooldown timestamp and enters Failed; retrying enters
+  // Retrying and deduplicates repeated Refresh clicks.
   let (failed, _, _) = update(
-    manual,
-    ListFailed(2, manual.list_request, Unreachable),
+    elapsed,
+    ListFailed(2, elapsed.list_request, Unreachable),
     emit,
     token="ts_fixture",
     navigation=0,
   )
   assert_true(failed.list_status is Failed)
-  assert_true(failed.list_cooldown is None)
+  assert_true(failed.list_listed_at_ms is None)
   let (retrying, _, _) = update(
     failed,
     Refresh,
@@ -579,4 +561,61 @@ test "Cloud list refresh tracks in-flight state and throttles foreground refresh
   )
   assert_true(retrying.list_status is Retrying)
   assert_true(retrying.is_refreshing())
+  let (dup_retry, _, _) = update(
+    retrying,
+    Refresh,
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(dup_retry == retrying)
+  // Pending deletions defer foreground refreshes and survive an already
+  // in-flight list response that already omits the session on the server.
+  let (deleting, _, _) = update(
+    listed,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let delete_request = deleting.deletions["session"]
+  let (deferred_fg, _, _) = update(
+    deleting,
+    ForegroundRefresh(now_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(deferred_fg == deleting)
+  let (deleting_during_list, _, _) = update(
+    elapsed,
+    Delete("session"),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  let inflight_delete_req = deleting_during_list.deletions["session"]
+  let (list_without_session, _, _) = update(
+    deleting_during_list,
+    Listed(2, elapsed.list_request, [], allow_shell=false, at_ms=20_000.0),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_eq(
+    list_without_session.deletions.get("session"),
+    Some(inflight_delete_req),
+  )
+  assert_false(list_without_session.retired.contains("session"))
+  assert_true(list_without_session.sessions.any(s => s.id == "session"))
+  let (deleted, _, _) = update(
+    list_without_session,
+    Deleted(2, "session", inflight_delete_req),
+    emit,
+    token="ts_fixture",
+    navigation=0,
+  )
+  assert_true(deleted.retired.contains("session"))
+  assert_true(deleted.sessions.is_empty())
+  ignore(delete_request)
 }

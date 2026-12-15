@@ -321,7 +321,7 @@ pub(all) struct State {
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
-  list_cooldown : Int32?
+  list_listed_at_ms : Double?
   allow_shell : Bool
   list_status : SessionListStatus
   deletions : Map[String, Int32]
@@ -346,7 +346,7 @@ pub fn State::empty() -> State {
     conversations: Map([]),
     sequence: 0,
     list_request: 0,
-    list_cooldown: None,
+    list_listed_at_ms: None,
     allow_shell: false,
     list_status: Idle,
     deletions: {},
@@ -365,9 +365,7 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
-  ForceRefresh
-  ForegroundRefresh
-  ListCooldownEnded(Int32, Int32)
+  ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)
   Delete(String)
@@ -384,7 +382,7 @@ pub(all) enum Msg {
     @composer.Draft,
     Array[@protocol.AttachmentSource],
   )
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool)
+  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, Failure)
   Created(Int32, Int32, String)

@@ -801,7 +801,7 @@ fn main {
               let polling = if model.is_desktop {
                 @cmd.none
               } else {
-                emit(PageVisibilityChanged(hidden~))
+                emit(PageVisibilityChanged(hidden~, at_ms=@interop.now_ms()))
               }
               if !hidden && @interop.viewport_width() is Some(width) {
                 @cmd.batch([polling, emit(ViewportResized(width~))])
@@ -885,7 +885,7 @@ fn main {
           }
           subs.push(
             window_focus_subscription(
-              emit.map(focused => WindowFocusChanged(focused)),
+              emit.map(event => WindowFocusChanged(event.0, at_ms=event.1)),
             ),
           )
           subs.push(

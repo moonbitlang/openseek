@@ -4,7 +4,7 @@
 
 ///|
 priv suberror WindowFocusSubscription {
-  WindowFocusSubscription(@cmd.Emit[Bool])
+  WindowFocusSubscription(@cmd.Emit[(Bool, Double)])
 }
 
 ///|
@@ -17,10 +17,14 @@ fn window_focus_sub_loader(
       let mut emit = emit
       let window = @dom.window().as_event_target()
       let document = @dom.document().as_event_target()
-      let focus_listener : @dom.Listener = _ => scheduler.add(emit(true))
-      let blur_listener : @dom.Listener = _ => scheduler.add(emit(false))
+      let focus_listener : @dom.Listener = _ => {
+        scheduler.add(emit((true, @interop.now_ms())))
+      }
+      let blur_listener : @dom.Listener = _ => {
+        scheduler.add(emit((false, @interop.now_ms())))
+      }
       let visibility_listener : @dom.Listener = _ => {
-        scheduler.add(emit(@interop.page_has_focus()))
+        scheduler.add(emit((@interop.page_has_focus(), @interop.now_ms())))
       }
       window.add_event_listener("focus", focus_listener)
       window.add_event_listener("blur", blur_listener)
@@ -61,7 +65,7 @@ fn window_focus_sub_loader(
 }
 
 ///|
-fn window_focus_subscription(emit : @cmd.Emit[Bool]) -> @sub.Sub {
+fn window_focus_subscription(emit : @cmd.Emit[(Bool, Double)]) -> @sub.Sub {
   @sub.custom_sub(
     "window-focus",
     Global,
