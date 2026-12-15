@@ -16,22 +16,30 @@ pub impl Show for ResponseError
 
 // Types and methods
 type Client
-pub fn[T : Transport] Client::Client(T) -> Self
+pub fn[T : Transport] Client::Client(T, inbound_capacity? : Int32) -> Self
 pub fn Client::close(Self) -> Unit
 pub fn Client::is_closed(Self) -> Bool
 pub async fn Client::notify(Self, method_~ : String, params~ : @json.Json) -> Unit
+pub async fn Client::recv(Self) -> Message?
 pub async fn Client::request(Self, method_~ : String, params~ : @json.Json, cancel_on_exit? : Bool) -> @json.Json
-pub async fn Client::respond(Self, PeerRequest, @json.Json) -> Unit
-pub async fn Client::respond_error(Self, PeerRequest, code~ : Int32, message~ : String) -> Unit
+pub async fn Client::respond(Self, Request, @json.Json) -> Unit
+pub async fn Client::respond_error(Self, Request, code~ : Int32, message~ : String) -> Unit
 pub async fn Client::run(Self) -> Unit
-pub fn Client::set_close_handler(Self, () -> Unit) -> Unit
-pub fn Client::set_notification_handler(Self, (String, @json.Json) -> Unit) -> Unit
-pub fn Client::set_request_handler(Self, (PeerRequest) -> Bool raise) -> Unit
+pub async fn Client::wait_closed(Self) -> Unit
 
-type PeerRequest
-pub fn PeerRequest::id(Self) -> @json.Json
-pub fn PeerRequest::method_name(Self) -> String
-pub fn PeerRequest::params(Self) -> @json.Json
+pub enum Message {
+  Notification(Notification)
+  Request(Request)
+}
+
+type Notification
+pub fn Notification::method_name(Self) -> String
+pub fn Notification::params(Self) -> @json.Json
+
+type Request
+pub fn Request::id(Self) -> @json.Json
+pub fn Request::method_name(Self) -> String
+pub fn Request::params(Self) -> @json.Json
 
 // Type aliases
 

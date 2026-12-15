@@ -351,10 +351,6 @@ async test "an expired legacy session fails the request and ends the connection"
       "http://127.0.0.1:\{server.local_addr().port}/mcp",
     )
     let client = conn.client()
-    let closed : @async.Queue[Unit] = Queue(kind=Unbounded)
-    client.set_close_handler(() => {
-      ignore(closed.try_put(()) catch { _ => false })
-    })
     let outcome = @async.with_timeout_opt(5000, () => {
       try {
         client.list_tools() |> ignore
@@ -366,7 +362,7 @@ async test "an expired legacy session fails the request and ends the connection"
     })
     guard outcome is Some(outcome) else { fail("request did not fail fast") }
     assert_true(outcome.contains("session expired"))
-    @async.with_timeout(5000, () => closed.get())
+    @async.with_timeout(5000, () => client.wait_closed())
     assert_true(client.is_closed())
     assert_false(deleted)
     conn.shutdown()

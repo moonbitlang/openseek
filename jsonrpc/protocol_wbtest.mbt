@@ -102,21 +102,21 @@ test "classify_incoming distinguishes peer requests from notifications" {
     "method": "roots/list",
   }
   match classify_incoming(peer_request) {
-    PeerRequest(request) => {
+    IncomingRequest(request) => {
       assert_true(request.id is Number(9, ..))
       assert_eq(request.method_, "roots/list")
       assert_true(request.params is Null)
     }
-    _ => fail("expected a PeerRequest")
+    _ => fail("expected an IncomingRequest")
   }
   let notification : Json = {
     "jsonrpc": "2.0",
     "method": "notifications/tools/list_changed",
   }
   match classify_incoming(notification) {
-    Notification(method_, _) =>
-      assert_eq(method_, "notifications/tools/list_changed")
-    _ => fail("expected a Notification")
+    IncomingNotification(notification) =>
+      assert_eq(notification.method_, "notifications/tools/list_changed")
+    _ => fail("expected an IncomingNotification")
   }
 }
 
@@ -157,7 +157,7 @@ test "classify_incoming treats a present null id as a peer request" {
   // JSON-RPC 2.0: a notification omits `id`; a present `id: null` is a request
   // that must be answered (echoing the null id).
   match classify_incoming({ "jsonrpc": "2.0", "id": null, "method": "ping" }) {
-    PeerRequest(request) => {
+    IncomingRequest(request) => {
       assert_true(request.id is Null)
       assert_eq(request.method_, "ping")
     }
