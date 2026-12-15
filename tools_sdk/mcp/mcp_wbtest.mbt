@@ -422,7 +422,7 @@ async test "without an MCP host, a call raises and a search is a SearchError" {
     ignore(call("github", "search_issues", {}))
     None
   } catch {
-    NoHost as error => Some("\{error}")
+    NoHost(Mcp) as error => Some("\{error}")
     error => raise error
   }
   assert_eq(raised, Some("TransportError: \{missing}"))

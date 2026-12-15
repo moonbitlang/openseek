@@ -8,13 +8,13 @@ test "missing malformed and incompatible capabilities fail before I/O" {
     }
   }
 
-  assert_true(handoff_error(None) is NoHost)
+  assert_true(handoff_error(None) is NoHost(Mcp))
   assert_true(handoff_error(Some("not JSON")) is InvalidHandoffJson(_))
   assert_true(handoff_error(Some("{}")) is InvalidHandoff(_))
   let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
   assert_true(handoff_error(Some(incompatible)) is InvalidHandoff(_))
   let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
-  assert_true(unavailable is NoHost)
+  assert_true(unavailable is NoHost(Mcp))
   assert_eq(
     "\{unavailable}",
     "TransportError: No MCP host: this run has no MCP servers configured.",

@@ -3,20 +3,17 @@ package "moonbitlang/openseek_tools/internal/transport"
 
 import {
   "moonbitlang/core/json",
+  "moonbitlang/openseek_tools/error",
 }
 
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
 
-pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise TransportError
+pub fn decode_handoff(String?, host~ : @error.Host) -> Handoff raise @error.TransportError
+
+pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise @error.TransportError
 
 // Errors
-pub suberror TransportError {
-  HttpStatus(Int32)
-  TimedOut(timeout_ms~ : Int32)
-  InvalidResponseJson(@json.ParseError)
-  Io(Error)
-}
 
 // Types and methods
 pub struct Envelope {
@@ -24,14 +21,13 @@ pub struct Envelope {
   is_error : Bool
   data : @json.Json?
 }
-pub impl @json.FromJson for Envelope
+pub fn Envelope::decode(@json.Json) -> Self raise @error.TransportError
 
 pub struct Handoff {
   url : String
   token : String
   approval_tools : Array[String]
 }
-pub fn Handoff::try_from_json(@json.Json) -> Self? raise @json.JsonDecodeError
 
 // Type aliases
 

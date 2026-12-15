@@ -3,10 +3,11 @@ package "moonbitlang/openseek_tools/mcp"
 
 import {
   "moonbitlang/core/json",
+  "moonbitlang/openseek_tools/error",
 }
 
 // Values
-pub async fn call(String, String, @json.Json) -> CallResult raise TransportError
+pub async fn call(String, String, @json.Json) -> CallResult raise @error.TransportError
 
 pub async fn search(query? : String, server? : String, limit? : Int32, offset? : Int32) -> SearchPage raise SearchError
 
@@ -15,19 +16,6 @@ pub suberror SearchError {
   SearchError(String)
 }
 pub impl Show for SearchError
-
-pub suberror TransportError {
-  NoHost
-  InvalidHandoffJson(@json.ParseError)
-  InvalidHandoff(@json.JsonDecodeError)
-  HttpStatus(Int32)
-  TimedOut(timeout_ms~ : Int32)
-  Io(Error)
-  InvalidResponseJson(@json.ParseError)
-  InvalidResponse(@json.JsonDecodeError)
-  InvalidImageList(@json.JsonDecodeError)
-}
-pub impl Show for TransportError
 
 // Types and methods
 pub struct CallResult {
@@ -55,5 +43,8 @@ pub struct Tool {
 }
 
 // Type aliases
+pub using @error {type Host}
+
+pub using @error {type TransportError}
 
 // Traits

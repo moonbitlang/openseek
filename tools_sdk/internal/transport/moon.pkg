@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",
   "moonbitlang/core/json",
+  "moonbitlang/openseek_tools/error",
 }
 
 supported_targets = "+wasm+native"

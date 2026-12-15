@@ -44,7 +44,7 @@ let batch = @tools.call("multi_edit", { "edits": edits })
 let search = @tools.call("web_search", { "query": "MoonBit async" })
 ```
 
-The SDK exposes only `call(name, arguments)`, `CallResult`, and `TransportError`.
+SDK 0.4.2 exposes `call(name, arguments)`, `CallResult`, and `TransportError`.
 Version 0.2.0 removes the tool-specific wrappers from 0.1.0. Replace
 `@tools.edit(args)` with `@tools.call("edit", args)` (likewise for `multi_edit`
 and `web_search`). The wire protocol and JSON arguments are unchanged.
@@ -147,7 +147,7 @@ run it again.
 
 `call` returns the `mcp` package's own `CallResult`: `content`, `is_error`,
 `data`, and `images`. A tool failure is a result with `is_error`, and a
-connection/protocol failure raises the `mcp` package's own `TransportError`.
+connection/protocol failure raises `@mcp.TransportError`.
 The SDK never retries it. MCP calls never wait for approval, so each keeps the
 ordinary 125-second deadline. If `OPENSEEK_MCP` is missing or its v1 handoff
 sets `available` to `false`, `call` raises `TransportError` and `search` raises
@@ -174,15 +174,19 @@ its connection meanwhile.
 
 ## Migrating transport errors (unreleased)
 
-In the development SDK, `@tools.call` and `@mcp.call` each declare
-`raise TransportError` in their own package. When upgrading from 0.4.2,
-replace a catch pattern like `@mcp.TransportError(message)` with a specific
-case such as `@mcp.HttpStatus(503)` or `@mcp.NoHost`. To display any failure
-from a single call, catch `error` and print it directly.
+In the development SDK, `@tools.TransportError` and `@mcp.TransportError` name
+the same type. Both packages also re-export `Host`. A function that calls
+both clients can declare `raise @tools.TransportError` and handle either
+failure in one place.
 
-- Before sending, `NoHost` means the handoff is missing or explicitly
-  unavailable. `InvalidHandoffJson(cause)` and `InvalidHandoff(cause)`
-  distinguish JSON syntax errors from invalid v1 fields.
+When upgrading from 0.4.2, replace `@mcp.TransportError(message)` with a
+case such as `HttpStatus(503)` in a typed catch, or use the fully qualified
+pattern `@mcp.TransportError::HttpStatus(503)`. To display any failure,
+catch `error` and print it directly.
+
+- Before sending, `NoHost(Ptc)` or `NoHost(Mcp)` identifies the missing
+  or explicitly unavailable host. `InvalidHandoffJson(cause)` and
+  `InvalidHandoff(cause)` distinguish JSON syntax errors from invalid v1 fields.
 - During the exchange, `HttpStatus(code)`, `TimedOut(timeout_ms~)` and
   `Io(cause)` preserve the HTTP status, SDK deadline and underlying I/O
   error respectively. Caller cancellation still propagates.

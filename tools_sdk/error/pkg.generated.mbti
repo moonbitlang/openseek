@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_tools/error"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+pub(all) suberror TransportError {
+  NoHost(Host)
+  InvalidHandoffJson(@json.ParseError)
+  InvalidHandoff(@json.JsonDecodeError)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+  Io(Error)
+  InvalidResponseJson(@json.ParseError)
+  InvalidResponse(@json.JsonDecodeError)
+  InvalidImageList(@json.JsonDecodeError)
+}
+pub fn TransportError::message(Self) -> String
+pub impl Show for TransportError
+
+// Types and methods
+pub(all) enum Host {
+  Ptc
+  Mcp
+}
+
+// Type aliases
+
+// Traits

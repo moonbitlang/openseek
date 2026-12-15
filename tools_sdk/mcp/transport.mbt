@@ -32,14 +32,7 @@ async fn send(request : Request) -> Reply raise TransportError {
 
 ///|
 fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
-  let json = raw.map(text => @json.parse(text)) catch {
-    error => raise InvalidHandoffJson(error)
-  }
-  let handoff = json.bind(@transport.Handoff::try_from_json) catch {
-    error => raise InvalidHandoff(error)
-  }
-  guard handoff is Some(handoff) else { raise NoHost }
-  handoff
+  @transport.decode_handoff(raw, host=Mcp)
 }
 
 ///|
@@ -75,20 +68,13 @@ async fn post(
   request : Json,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
 ) -> Reply raise TransportError {
-  let result = @transport.post(url, token, request, timeout_ms~) catch {
-    @transport.HttpStatus(code) => raise HttpStatus(code)
-    @transport.TimedOut(timeout_ms~) => raise TimedOut(timeout_ms~)
-    @transport.InvalidResponseJson(cause) => raise InvalidResponseJson(cause)
-    @transport.Io(cause) => raise Io(cause)
-  }
+  let result = @transport.post(url, token, request, timeout_ms~)
   decode_reply(result)
 }
 
 ///|
 fn decode_reply(result : Json) -> Reply raise TransportError {
-  let envelope : @transport.Envelope = @json.from_json(result) catch {
-    error => raise InvalidResponse(error)
-  }
+  let envelope = @transport.Envelope::decode(result)
   let images : Array[String] = match result {
     { "images": paths, .. } =>
       @json.from_json(paths) catch {

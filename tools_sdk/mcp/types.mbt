@@ -65,41 +65,5 @@ pub impl Show for SearchError with fn output(self, logger) {
 }
 
 ///|
-/// The handoff is checked before sending. For failures during the exchange,
-/// the MCP host may already have executed the tool.
-pub suberror TransportError {
-  NoHost
-  InvalidHandoffJson(@json.ParseError)
-  InvalidHandoff(@json.JsonDecodeError)
-  HttpStatus(Int32)
-  TimedOut(timeout_ms~ : Int32)
-  Io(Error)
-  InvalidResponseJson(@json.ParseError)
-  InvalidResponse(@json.JsonDecodeError)
-  InvalidImageList(@json.JsonDecodeError)
-}
-
-///|
-fn TransportError::message(self : TransportError) -> String {
-  match self {
-    NoHost => "No MCP host: this run has no MCP servers configured."
-    InvalidHandoffJson(_) => "Invalid JSON in MCP host handoff"
-    InvalidHandoff(_) => "Invalid MCP host handoff"
-    HttpStatus(code) => "MCP host transport failed (HTTP \{code})"
-    TimedOut(timeout_ms~) => "MCP host request timed out after \{timeout_ms} ms"
-    Io(_) => "MCP host connection failed"
-    InvalidResponseJson(_) => "MCP host returned invalid JSON"
-    InvalidResponse(_) => "Invalid MCP host response"
-    InvalidImageList(_) => "Invalid MCP host image list"
-  }
-}
-
-///|
-/// Keep the underlying causes available without printing host data.
-pub impl Show for TransportError with fn output(self, logger) {
-  logger.write_string("TransportError: \{self.message()}")
-  match self {
-    NoHost | InvalidHandoffJson(_) | InvalidHandoff(_) => ()
-    _ => logger.write_string(". The host may already have executed the tool.")
-  }
-}
+/// Both PTC and MCP calls raise the same transport error.
+pub using @error {type Host, type TransportError}

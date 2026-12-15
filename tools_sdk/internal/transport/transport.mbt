@@ -1,4 +1,7 @@
 ///|
+using @error {type TransportError}
+
+///|
 /// Default request timeout covering a host's 120-second tool deadline.
 pub const DefaultTimeoutMs : Int32 = 125000
 
@@ -19,20 +22,25 @@ pub struct Envelope {
 }
 
 ///|
-/// A failed exchange does not establish whether the host executed the call.
-pub suberror TransportError {
-  HttpStatus(Int32)
-  TimedOut(timeout_ms~ : Int32)
-  InvalidResponseJson(@json.ParseError)
-  Io(Error)
+/// Missing and explicitly unavailable handoffs both mean the host is absent.
+pub fn decode_handoff(
+  raw : String?,
+  host~ : @error.Host,
+) -> Handoff raise TransportError {
+  let json = raw.map(text => @json.parse(text)) catch {
+    error => raise InvalidHandoffJson(error)
+  }
+  let handoff = json.bind(Handoff::try_from_json) catch {
+    error => raise InvalidHandoff(error)
+  }
+  guard handoff is Some(handoff) else { raise NoHost(host) }
+  handoff
 }
 
 ///|
 /// A v1 host can explicitly mark the handoff unavailable. All other
 /// payloads must describe a usable host.
-pub fn Handoff::try_from_json(
-  json : Json,
-) -> Handoff? raise @json.JsonDecodeError {
+fn Handoff::try_from_json(json : Json) -> Handoff? raise @json.JsonDecodeError {
   if json is { "version": 1, "available": false, .. } {
     None
   } else {
@@ -74,7 +82,7 @@ pub async fn post(
     defer client.close()
     client.text.write_json(request)
     let response = client.end_request()
-    guard response.code == 200 else { raise HttpStatus(response.code) }
+    guard response.code == 200 else { raise @error.HttpStatus(response.code) }
     @json.parse(client.text.read_all())
   }
 
@@ -82,7 +90,7 @@ pub async fn post(
     if wait_for_approval {
       send()
     } else {
-      @async.with_timeout(timeout_ms, send, error=TimedOut(timeout_ms~))
+      @async.with_timeout(timeout_ms, send, error=@error.TimedOut(timeout_ms~))
     }
   } catch {
     TransportError::_ as error => raise error
@@ -92,8 +100,16 @@ pub async fn post(
 }
 
 ///|
+/// Report invalid v1 fields together with the decoder's path.
+pub fn Envelope::decode(json : Json) -> Envelope raise TransportError {
+  @json.from_json(json) catch {
+    error => raise InvalidResponse(error)
+  }
+}
+
+///|
 /// Decode the common v1 fields. An explicit null is still a data value.
-pub impl FromJson for Envelope with fn from_json(json, path) {
+impl FromJson for Envelope with fn from_json(json, path) {
   guard json
     is {
       "version": 1,
