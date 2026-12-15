@@ -44,13 +44,6 @@ fn StreamAccumulator::StreamAccumulator(
 }
 
 ///|
-fn StreamAccumulator::finish_error(
-  self : StreamAccumulator,
-) -> DeepSeekFinishError? {
-  deepseek_finish_error(self.model, self.finish_reason)
-}
-
-///|
 fn StreamAccumulator::ensure_tool_call(
   self : StreamAccumulator,
   index : Int32,
@@ -164,12 +157,10 @@ async fn apply_stream_json(
     acc.usage = Some(usage_json)
   }
   guard json is { "choices": [Object(choice), ..], .. } else { return }
-  // A final chunk can carry a reason without a delta.
+  // Check the reason before delivering any delta from the same chunk.
   if choice.get("finish_reason") is Some(String(reason)) {
     acc.finish_reason = Some(reason)
-    if acc.finish_error() is Some(_) {
-      return
-    }
+    check_finish_error(acc.model, acc.finish_reason)
   }
   if choice.get("delta") is Some(Object(delta)) {
     apply_stream_delta(acc, delta, on_content_delta~, on_reasoning_delta~)
@@ -209,11 +200,6 @@ async fn flush_sse_event(
   on_stream_event()
   if data == "[DONE]" {
     return true
-  }
-  // Drain any trailer (including usage) through [DONE]. Once generation
-  // failed, later payloads cannot change its outcome or emit more deltas.
-  if acc.finish_error() is Some(_) {
-    return false
   }
   apply_stream_json(
     acc,
@@ -310,12 +296,7 @@ async fn read_chat_stream(
     )
   }
   for ;; {
-    // A lost trailer must not turn an explicit generation failure into a
-    // retryable transport interruption.
-    let line = read_stream_line(reader, idle_timeout_ms) catch {
-      _ if acc.finish_error() is Some(_) => break
-      error => raise error
-    }
+    let line = read_stream_line(reader, idle_timeout_ms)
     let error : RetryableApiError = match line {
       Some(Some(raw)) => {
         let trimmed = raw.trim()
@@ -336,7 +317,7 @@ async fn read_chat_stream(
     }
     // On EOF or idle timeout, a buffered data line may contain either a
     // terminal reason or output that the retry policy needs to know about.
-    if flush() || acc.finish_error() is Some(_) {
+    if flush() {
       break
     }
     raise error
@@ -345,9 +326,6 @@ async fn read_chat_stream(
     event_count=sse.event_count,
     last_event_at=sse.last_event_at,
   )
-  if acc.finish_error() is Some(error) {
-    raise error
-  }
   acc.response() catch {
     error => fail("DeepSeek stream response decode error: \{error}")
   }

@@ -309,9 +309,11 @@ capacity becomes available, so it uses the same exponential backoff and
 `retry_attempts` budget as other transient failures. Streaming retries after
 an event require `on_retry`.
 
-The error names the reason. A streamed preview may already be visible, but
-the client never returns partial text or tool calls as a completed response.
-A later usage chunk or `[DONE]` cannot clear the failure.
+The error names the reason. A recognized failure ends the streaming attempt
+immediately, before the client delivers any delta from that chunk. The client
+closes the stream without waiting for later usage or `[DONE]`. Earlier previews
+may already be visible, but the client never returns partial text or tool
+calls as a completed response.
 
 Successful Chat Completions return the first choice's raw reason in
 `ChatResponse.finish_reason`, including `stop`, `tool_calls` and unrecognized
