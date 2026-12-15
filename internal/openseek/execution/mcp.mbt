@@ -135,8 +135,10 @@ fn prepare_skill_servers(
 /// Serve these servers to scripts through an MCP host on `scope`'s group,
 /// which lives as long as the connections do; calls and listings wait, a
 /// bounded time, for the servers they need (see `@mcphost.Service::start`).
-/// Images in results are saved under `image_directory`. Without a configured
-/// server there is nothing to serve, and no host starts.
+/// Images in results are saved under `image_directory`, falling back to a
+/// scope-owned temporary directory when MCP servers are configured without a
+/// durable session directory. Without a configured server or `ask_user`
+/// handler there is nothing to serve, and no host starts.
 pub async fn McpRegistry::serve(
   self : McpRegistry,
   scope : @agent_runtime.AgentTaskScope,
@@ -144,6 +146,23 @@ pub async fn McpRegistry::serve(
   ask_user? : async (@protocol.AskUserPayload) -> String,
 ) -> @mcphost.Service? {
   guard ask_user is Some(_) || !self.servers.is_empty() else { return None }
+  let image_directory = match image_directory {
+    Some(dir) => Some(dir)
+    None if !self.servers.is_empty() => {
+      let dir = @fs.tmpdir(prefix="openseek-mcp-images-")
+      scope
+      .group()
+      .add_defer(() => {
+        @async.protect_from_cancel(() => {
+          @fs.remove(dir, recursive=true) catch {
+            _ => ()
+          }
+        })
+      })
+      Some(dir)
+    }
+    None => None
+  }
   Some(
     @mcphost.Service::start(
       scope.group(),

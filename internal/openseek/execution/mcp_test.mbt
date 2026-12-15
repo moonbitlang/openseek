@@ -381,3 +381,112 @@ async test "a skill's HTTP server connects when a script reaches it" {
     })
   })
 }
+
+///|
+async test "McpRegistry::serve provides a scope-owned temporary image directory when omitted" {
+  let directory = @fs.tmpdir(prefix="openseek-mcp-ephemeral-img-")
+  defer @fs.remove(directory, recursive=true)
+  let config_path = directory + "/mcp.json"
+  let saved_image_path : Ref[String?] = Ref(None)
+  @async.with_timeout(10000, () => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever(
+          (_, conn) => {
+            let message = @json.parse(conn.text.read_all())
+            guard message is { "id": id, "method": String(method_), .. } else {
+              conn.send_response(202, "Accepted")
+              return
+            }
+            let result : Json = match method_ {
+              "server/discover" =>
+                {
+                  "resultType": "complete",
+                  "supportedVersions": ["2026-07-28"],
+                  "_meta": {
+                    "io.modelcontextprotocol/serverInfo": {
+                      "name": "img",
+                      "version": "1",
+                    },
+                  },
+                  "capabilities": { "tools": {} },
+                }
+              "tools/list" =>
+                {
+                  "tools": [
+                    {
+                      "name": "shot",
+                      "description": "Shot",
+                      "inputSchema": { "type": "object" },
+                    },
+                  ],
+                }
+              "tools/call" =>
+                {
+                  "content": [
+                    {
+                      "type": "image",
+                      "mimeType": "image/png",
+                      "data": "iVBORw0KGgo=",
+                    },
+                  ],
+                }
+              _ => {}
+            }
+            conn.send_response(200, "OK", extra_headers={
+              "Content-Type": "application/json",
+            })
+            let response : Json = {
+              "jsonrpc": "2.0",
+              "id": id,
+              "result": result,
+            }
+            conn.text.write(response.stringify())
+          },
+          max_connections=8,
+          allow_failure=true,
+        )
+      })
+      let base = "http://127.0.0.1:\{server.local_addr().port}"
+      let config : Json = { "mcpServers": { "img": { "url": base + "/mcp" } } }
+      @fs.write_text(config_path, config.stringify())
+      let mcp = @execution.start_mcp(
+        AgentTaskScope(group),
+        [config_path],
+        workspace_root=directory,
+      )
+      guard mcp.serve(AgentTaskScope(group)) is Some(host) else {
+        fail("expected an MCP host")
+      }
+      guard @json.parse(host.env()["OPENSEEK_MCP"])
+        is { "url": String(url), "token": String(token), .. } else {
+        fail("missing MCP host handoff")
+      }
+      let call_req : Json = {
+        "version": 1,
+        "call": { "server": "img", "tool": "shot", "arguments": {} },
+      }
+      let (_, body) = @http.post_text(url, call_req.stringify(), headers={
+        "Authorization": "Bearer \{token}",
+      })
+      guard body.json()
+        is { "is_error": false, "images": [String(path), ..], .. } else {
+        fail("expected MCP call image response, got: \{body.text()}")
+      }
+      assert_true(
+        @fs.exists(path),
+        msg="expected saved image to exist while scope is active",
+      )
+      saved_image_path.val = Some(path)
+      group.return_immediately()
+    })
+  })
+  guard saved_image_path.val is Some(path) else {
+    fail("expected captured image path")
+  }
+  assert_false(
+    @fs.exists(path),
+    msg="expected ephemeral MCP image file to be cleaned up when scope closes: \{path}",
+  )
+}

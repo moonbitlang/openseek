@@ -77,3 +77,23 @@ async test "fork copies file artifacts into an independently writable directory"
     assert_true(@fs.exists(original + "/charts/view.html"))
   })
 }
+
+///|
+async test "subagent_results_dir and mcp_images_dir are prospective session siblings outside scratch" {
+  @vfs.with_tmpdir(root => {
+    let store = @store.SessionStore(root + "/store")
+    let id : @agent_session.SessionId = SessionId("alpha")
+    let other : @agent_session.SessionId = SessionId("beta")
+    let results = store.subagent_results_dir(id)
+    let images = store.mcp_images_dir(id)
+    assert_false(store.exists(id))
+    assert_false(@fs.exists(results))
+    assert_false(@fs.exists(images))
+    assert_true(results.has_suffix("/sessions/alpha/subagent-results"))
+    assert_true(images.has_suffix("/sessions/alpha/mcp-images"))
+    assert_false(results.contains("/scratch/"))
+    assert_false(images.contains("/scratch/"))
+    assert_not_eq(results, store.subagent_results_dir(other))
+    assert_not_eq(images, store.mcp_images_dir(other))
+  })
+}

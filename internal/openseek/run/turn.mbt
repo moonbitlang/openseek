@@ -25,7 +25,9 @@ async fn run_task_turn(
   approval_policy~ : @execution.ApprovalPolicy,
   child_session? : @agent_subrun.ChildSession,
   job_log_dir? : String,
-  session_scratch_dir~ : String,
+  session_scratch_dir? : String,
+  subagent_results_dir? : String,
+  mcp_images_dir? : String,
   delegate~ : Bool,
 ) -> Unit {
   turn.started_after = session.last_sequence()
@@ -77,34 +79,33 @@ async fn run_task_turn(
     // Subagents, for the model and its scripts, in a run that may delegate
     // and has a durable session for its children to record to. A delegated
     // run does not delegate further: no subagents and no review gate.
-    let subagents = child_session
-      .filter(_ => delegate)
-      .map(children => {
-        @execution.subagents(
-          scope,
-          self_exe=exe,
-          model~,
-          api_key~,
-          auth?,
-          api_url~,
-          workspace_root~,
-          children~,
-          result_dir="\{session_scratch_dir}/subagent-results",
-          session=() => latest_session,
+    let subagents = match (child_session, subagent_results_dir) {
+      (Some(children), Some(result_dir)) if delegate =>
+        Some(
+          @execution.subagents(
+            scope,
+            self_exe=exe,
+            model~,
+            api_key~,
+            auth?,
+            api_url~,
+            workspace_root~,
+            children~,
+            result_dir~,
+            session=() => latest_session,
+          ),
         )
-      })
+      _ => None
+    }
     let tools = @agent.build_tools(
       runtime,
       scope,
       mbtx_approval_guidance?=approval_policy.mbtx_guidance(),
       extra_tools~,
-      mcp_service?=mcp.serve(
-        scope,
-        image_directory="\{session_scratch_dir}/mcp-images",
-      ),
+      mcp_service?=mcp.serve(scope, image_directory?=mcp_images_dir),
       subagents?,
       job_log_dir?,
-      session_scratch_dir~,
+      session_scratch_dir?,
     )
     let on_goal_met = if delegate && @options.review_gate_enabled(matches) {
       Some(
