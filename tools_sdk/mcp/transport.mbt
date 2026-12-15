@@ -32,14 +32,13 @@ async fn send(request : Request) -> Reply raise TransportError {
 
 ///|
 fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
-  let handoff = raw.bind(text => {
-    @transport.Handoff::try_from_json(@json.parse(text))
-  }) catch {
-    _ => raise TransportError("Invalid MCP host handoff")
+  let json = raw.map(text => @json.parse(text)) catch {
+    error => raise InvalidHandoffJson(error)
   }
-  guard handoff is Some(handoff) else {
-    raise TransportError("No MCP host: this run has no MCP servers configured.")
+  let handoff = json.bind(@transport.Handoff::try_from_json) catch {
+    error => raise InvalidHandoff(error)
   }
+  guard handoff is Some(handoff) else { raise NoHost }
   handoff
 }
 
@@ -76,14 +75,11 @@ async fn post(
   request : Json,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
 ) -> Reply raise TransportError {
-  let result = @transport.post(
-    url,
-    token,
-    request,
-    label="MCP host",
-    timeout_ms~,
-  ) catch {
-    @transport.TransportError(message) => raise TransportError(message)
+  let result = @transport.post(url, token, request, timeout_ms~) catch {
+    @transport.HttpStatus(code) => raise HttpStatus(code)
+    @transport.TimedOut(timeout_ms~) => raise TimedOut(timeout_ms~)
+    @transport.InvalidResponseJson(cause) => raise InvalidResponseJson(cause)
+    @transport.Io(cause) => raise Io(cause)
   }
   decode_reply(result)
 }
@@ -91,17 +87,12 @@ async fn post(
 ///|
 fn decode_reply(result : Json) -> Reply raise TransportError {
   let envelope : @transport.Envelope = @json.from_json(result) catch {
-    @json.JsonDecodeError((path, _)) if path.to_string() == "/is_error" =>
-      raise TransportError("Invalid MCP host error flag")
-    _ =>
-      raise TransportError(
-        "Invalid MCP host response; execution outcome may be unknown",
-      )
+    error => raise InvalidResponse(error)
   }
   let images : Array[String] = match result {
     { "images": paths, .. } =>
       @json.from_json(paths) catch {
-        _ => raise TransportError("Invalid MCP host image list")
+        error => raise InvalidImageList(error)
       }
     _ => []
   }

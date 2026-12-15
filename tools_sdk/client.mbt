@@ -5,7 +5,10 @@
 /// Reads the run-scoped
 /// OPENSEEK_PTC capability. Never retries. Missing/invalid capabilities fail
 /// before sending a request; cancellation propagates to the caller.
-pub async fn call(name : String, arguments : Json) -> CallResult {
+pub async fn call(
+  name : String,
+  arguments : Json,
+) -> CallResult raise TransportError {
   let handoff = decode_handoff(@env.get_env_var("OPENSEEK_PTC"))
   request(
     handoff.url,
@@ -18,14 +21,13 @@ pub async fn call(name : String, arguments : Json) -> CallResult {
 
 ///|
 fn decode_handoff(raw : String?) -> @transport.Handoff raise TransportError {
-  let handoff = raw.bind(text => {
-    @transport.Handoff::try_from_json(@json.parse(text))
-  }) catch {
-    _ => raise TransportError("Invalid PTC host handoff")
+  let json = raw.map(text => @json.parse(text)) catch {
+    error => raise InvalidHandoffJson(error)
   }
-  guard handoff is Some(handoff) else {
-    raise TransportError("No PTC host. Run with mbtx(ptc=true).")
+  let handoff = json.bind(@transport.Handoff::try_from_json) catch {
+    error => raise InvalidHandoff(error)
   }
+  guard handoff is Some(handoff) else { raise NoHost }
   handoff
 }
 
@@ -37,17 +39,19 @@ async fn request(
   arguments : Json,
   wait_for_approval~ : Bool = false,
   timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
-) -> CallResult {
+) -> CallResult raise TransportError {
   let body : Json = { "version": 1, "name": name, "arguments": arguments }
   let result = @transport.post(
     url,
     token,
     body,
-    label="PTC",
     wait_for_approval~,
     timeout_ms~,
   ) catch {
-    @transport.TransportError(message) => raise TransportError(message)
+    @transport.HttpStatus(code) => raise HttpStatus(code)
+    @transport.TimedOut(timeout_ms~) => raise TimedOut(timeout_ms~)
+    @transport.InvalidResponseJson(cause) => raise InvalidResponseJson(cause)
+    @transport.Io(cause) => raise Io(cause)
   }
   decode_result(result)
 }
@@ -55,12 +59,7 @@ async fn request(
 ///|
 fn decode_result(result : Json) -> CallResult raise TransportError {
   let envelope : @transport.Envelope = @json.from_json(result) catch {
-    @json.JsonDecodeError((path, _)) if path.to_string() == "/is_error" =>
-      raise TransportError("Invalid PTC error flag")
-    _ =>
-      raise TransportError(
-        "Invalid PTC response; execution outcome may be unknown",
-      )
+    error => raise InvalidResponse(error)
   }
   {
     content: envelope.content,

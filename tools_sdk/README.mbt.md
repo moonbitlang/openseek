@@ -149,9 +149,9 @@ run it again.
 `data`, and `images`. A tool failure is a result with `is_error`, and a
 connection/protocol failure raises the `mcp` package's own `TransportError`.
 The SDK never retries it. MCP calls never wait for approval, so each keeps the
-ordinary 125-second deadline. A run without `OPENSEEK_MCP` (an older host, or
-no MCP server configured) raises `TransportError` from `call` and `SearchError`
-from `search`, and sends nothing.
+ordinary 125-second deadline. If `OPENSEEK_MCP` is missing or its v1 handoff
+sets `available` to `false`, `call` raises `TransportError` and `search` raises
+`SearchError`. Neither sends a request.
 
 A reply is JSON, so a tool's images do not travel in it: the host saves each
 in a file, names the file in `content`, and lists the paths in `images`. Pass
@@ -171,6 +171,27 @@ the catalog once the `server` it names (every server when it names none) has
 settled or a bounded wait has ended; every later one names the first reply's `snapshot`,
 so the pages all come from that catalog even when a server connects or loses
 its connection meanwhile.
+
+## Migrating transport errors (unreleased)
+
+In the development SDK, `@tools.call` and `@mcp.call` each declare
+`raise TransportError` in their own package. When upgrading from 0.4.2,
+replace a catch pattern like `@mcp.TransportError(message)` with a specific
+case such as `@mcp.HttpStatus(503)` or `@mcp.NoHost`. To display any failure
+from a single call, catch `error` and print it directly.
+
+- Before sending, `NoHost` means the handoff is missing or explicitly
+  unavailable. `InvalidHandoffJson(cause)` and `InvalidHandoff(cause)`
+  distinguish JSON syntax errors from invalid v1 fields.
+- During the exchange, `HttpStatus(code)`, `TimedOut(timeout_ms~)` and
+  `Io(cause)` preserve the HTTP status, SDK deadline and underlying I/O
+  error respectively. Caller cancellation still propagates.
+- While reading a reply, `InvalidResponseJson(cause)` carries the parse error
+  and `InvalidResponse(cause)` carries the envelope decoding error. MCP also
+  reports `InvalidImageList(cause)` for malformed image paths.
+
+Once a request has been sent, the host may already have executed the tool.
+Avoid retrying calls automatically. `@mcp.search` still raises `SearchError`.
 
 ## Standalone tests
 

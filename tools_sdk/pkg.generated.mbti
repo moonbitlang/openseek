@@ -6,12 +6,20 @@ import {
 }
 
 // Values
-pub async fn call(String, @json.Json) -> CallResult
+pub async fn call(String, @json.Json) -> CallResult raise TransportError
 
 // Errors
 pub suberror TransportError {
-  TransportError(String)
+  NoHost
+  InvalidHandoffJson(@json.ParseError)
+  InvalidHandoff(@json.JsonDecodeError)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+  Io(Error)
+  InvalidResponseJson(@json.ParseError)
+  InvalidResponse(@json.JsonDecodeError)
 }
+pub impl Show for TransportError
 
 // Types and methods
 pub struct CallResult {

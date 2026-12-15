@@ -1,26 +1,24 @@
 ///|
 test "missing malformed and incompatible capabilities fail before I/O" {
-  for
-    raw in [
-      None,
-      Some("not JSON"),
-      Some("{}"),
-      Some("{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"),
-    ] {
-    let rejected = try {
-      ignore(decode_handoff(raw))
-      false
-    } catch {
-      TransportError(_) => true
+  fn handoff_error(raw : String?) -> TransportError raise {
+    try decode_handoff(raw) catch {
+      error => error
+    } noraise {
+      _ => fail("expected a handoff error")
     }
-    assert_true(rejected)
   }
-  try decode_handoff(Some("{\"version\":1,\"available\":false}")) catch {
-    TransportError(message) =>
-      assert_eq(message, "No PTC host. Run with mbtx(ptc=true).")
-  } noraise {
-    _ => fail("expected an unavailable PTC host")
-  }
+
+  assert_true(handoff_error(None) is NoHost)
+  assert_true(handoff_error(Some("not JSON")) is InvalidHandoffJson(_))
+  assert_true(handoff_error(Some("{}")) is InvalidHandoff(_))
+  let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
+  assert_true(handoff_error(Some(incompatible)) is InvalidHandoff(_))
+  let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
+  assert_true(unavailable is NoHost)
+  assert_eq(
+    "\{unavailable}",
+    "TransportError: No PTC host. Run with mbtx(ptc=true).",
+  )
 }
 
 ///|
@@ -57,13 +55,12 @@ test "invalid response envelopes are transport errors" {
       { "version": 1, "content": "ok", "is_error": "false" },
       { "version": 1, "is_error": false },
     ] {
-    let rejected = try {
-      ignore(decode_result(json))
-      false
-    } catch {
-      TransportError(_) => true
+    try decode_result(json) catch {
+      InvalidResponse(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("expected an invalid response for \{json.stringify()}")
     }
-    assert_true(rejected)
   }
 }
 
@@ -86,24 +83,19 @@ async test "HTTP failures are not retried" {
       worker.cancel()
       @async.protect_from_cancel(() => worker.wait() catch { _ => () })
     }
-    let rejected = try {
-      ignore(
-        request(
-          "http://127.0.0.1:\{server.local_addr().port}/call",
-          "test-capability",
-          "edit",
-          {},
-        ),
+    try
+      request(
+        "http://127.0.0.1:\{server.local_addr().port}/call",
+        "test-capability",
+        "edit",
+        {},
       )
-      false
-    } catch {
-      TransportError(message) => {
-        assert_true(message.contains("HTTP 503"), msg=message)
-        true
-      }
+    catch {
+      HttpStatus(503) => ()
       error => raise error
+    } noraise {
+      _ => fail("expected HTTP 503")
     }
-    assert_true(rejected)
     assert_eq(seen.val, 1)
   })
 }

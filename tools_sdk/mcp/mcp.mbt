@@ -9,7 +9,7 @@ pub async fn call(
   server : String,
   tool : String,
   arguments : Json,
-) -> CallResult {
+) -> CallResult raise TransportError {
   let reply = send(Call(server~, tool~, arguments~))
   {
     content: reply.content,
@@ -105,7 +105,7 @@ async fn download(server : String?) -> Array[Json] raise SearchError {
         server=if snapshot is None { server } else { None },
       ),
     ) catch {
-      TransportError(message) => raise SearchError(message)
+      error => raise SearchError(error.message())
     }
     // A cursor the host refuses arrives as an error result with the reason.
     guard !reply.is_error else { raise SearchError(reply.content) }

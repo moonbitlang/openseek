@@ -19,9 +19,12 @@ pub struct Envelope {
 }
 
 ///|
-/// Low-level transport/framing failure before or during a host call.
+/// A failed exchange does not establish whether the host executed the call.
 pub suberror TransportError {
-  TransportError(String)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+  InvalidResponseJson(@json.ParseError)
+  Io(Error)
 }
 
 ///|
@@ -59,7 +62,6 @@ pub async fn post(
   url : String,
   token : String,
   request : Json,
-  label~ : String,
   wait_for_approval~ : Bool = false,
   timeout_ms~ : Int32 = DefaultTimeoutMs,
 ) -> Json raise TransportError {
@@ -72,11 +74,7 @@ pub async fn post(
     defer client.close()
     client.text.write_json(request)
     let response = client.end_request()
-    guard response.code == 200 else {
-      raise TransportError(
-        "\{label} transport failed (HTTP \{response.code}); execution outcome may be unknown",
-      )
-    }
+    guard response.code == 200 else { raise HttpStatus(response.code) }
     @json.parse(client.text.read_all())
   }
 
@@ -84,14 +82,12 @@ pub async fn post(
     if wait_for_approval {
       send()
     } else {
-      @async.with_timeout(timeout_ms, send)
+      @async.with_timeout(timeout_ms, send, error=TimedOut(timeout_ms~))
     }
   } catch {
-    TransportError(_) as error => raise error
-    _ =>
-      raise TransportError(
-        "\{label} connection failed, timed out, or returned invalid JSON; execution outcome may be unknown",
-      )
+    TransportError::_ as error => raise error
+    @json.ParseError::_ as error => raise InvalidResponseJson(error)
+    error => raise Io(error)
   }
 }
 

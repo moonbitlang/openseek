@@ -8,11 +8,14 @@ import {
 // Values
 pub const DefaultTimeoutMs : Int32 = 125000
 
-pub async fn post(String, String, @json.Json, label~ : String, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise TransportError
+pub async fn post(String, String, @json.Json, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json raise TransportError
 
 // Errors
 pub suberror TransportError {
-  TransportError(String)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+  InvalidResponseJson(@json.ParseError)
+  Io(Error)
 }
 
 // Types and methods

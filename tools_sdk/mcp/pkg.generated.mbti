@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub async fn call(String, String, @json.Json) -> CallResult
+pub async fn call(String, String, @json.Json) -> CallResult raise TransportError
 
 pub async fn search(query? : String, server? : String, limit? : Int32, offset? : Int32) -> SearchPage raise SearchError
 
@@ -17,7 +17,15 @@ pub suberror SearchError {
 pub impl Show for SearchError
 
 pub suberror TransportError {
-  TransportError(String)
+  NoHost
+  InvalidHandoffJson(@json.ParseError)
+  InvalidHandoff(@json.JsonDecodeError)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+  Io(Error)
+  InvalidResponseJson(@json.ParseError)
+  InvalidResponse(@json.JsonDecodeError)
+  InvalidImageList(@json.JsonDecodeError)
 }
 pub impl Show for TransportError
 
