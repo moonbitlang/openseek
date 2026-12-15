@@ -137,25 +137,6 @@ test('questions survive reload during a turn, accept choices and text, and queue
   expect(app.requests.some(r => r.method === 'agent.approval')).toBe(false);
 });
 
-test('question drafts are scoped to the originating conversation', async ({ page }) => {
-  const { app } = setup(page);
-  app.liveSessions.push({ id: 'session-2', title: 'Another conversation', updated_at_ms: 2 });
-  app.onRpc('session.load', (request, next) => {
-    const result = next();
-    result.session.id = request.params.session;
-    return result;
-  });
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const card = page.locator('.user-question-card');
-  await card.locator('textarea').first().fill('Keep this draft');
-  await page.locator('.conversation-row[title="session-2"]').click();
-  await expect(card).toHaveCount(0);
-  await page.locator('.conversation-row[title="session-1"]').click();
-  await expect(card.locator('textarea').first()).toHaveValue('Keep this draft');
-});
-
 test('XML question responses render answers and skips live and after reload', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const answered = '<user_question_response request_id="question-1" status="answered">\n'

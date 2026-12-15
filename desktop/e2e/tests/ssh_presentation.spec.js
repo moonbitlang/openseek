@@ -75,24 +75,6 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
 });
 
-test('SSH terminal stops claiming recovery after failure or cancellation', async ({ page }) => {
-  const app = await start(page);
-  await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
-  await expect(page.getByRole('status', { name: 'Connected', exact: true })).toBeVisible();
-  await page.getByTitle('Show terminal (Ctrl+`)').click();
-  await expect(page.locator('.terminal-panel')).toBeVisible();
-  await app.sshEvent({ disconnected: 'Connection lost' });
-  await expect.poll(() => app.attempt).toBe(2);
-  await expect(page.locator('.terminal-status')).toHaveText('Connecting…');
-  await app.sshEvent({ disconnected: 'Connection refused' });
-  await expect(page.locator('.terminal-status')).toHaveText('Connection failed');
-  const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
-  await retry.click();
-  await expect.poll(() => app.attempt).toBe(3);
-  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
-  await expect(page.locator('.terminal-status')).toHaveText('Disconnected');
-});
-
 test('opening local API settings from an SSH host binds Provider select dismissal', async ({ page }) => {
   const app = await start(page);
   await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });

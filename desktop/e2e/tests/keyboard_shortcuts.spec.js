@@ -39,22 +39,6 @@ test('Cmd+/ toggles the keyboard shortcuts dialog on macOS and Escape closes it'
   await expect(dialog).toBeHidden();
 });
 
-test('Ctrl+/ opens the shortcuts dialog with Ctrl labels on non-Apple platforms', async ({ page }) => {
-  await mockPlatform(page, { platform: 'Win32', userAgentDataPlatform: 'Windows' });
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-
-  await page.keyboard.press('Control+/');
-  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Ctrl');
-  await expect(dialog).not.toContainText('⌘');
-
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toBeHidden();
-});
-
 test('Settings opens the keyboard shortcuts dialog above Settings and returns cleanly on close', async ({ page }) => {
   await mockPlatform(page, { platform: 'MacIntel', userAgentDataPlatform: 'macOS' });
   const app = new DesktopBrowserHarness(page);

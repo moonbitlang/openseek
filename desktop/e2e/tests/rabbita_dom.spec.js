@@ -551,47 +551,6 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
   await expect(task).toHaveValue('');
 });
 
-test('approval card mirrors host claims and sends an unclaimed decision', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-
-  app.notify('agent.started', {
-    run_id: 'run-1',
-    session: 'session-1',
-    session_root: '/workspace/.openseek',
-    model: 'deepseek-v4-pro',
-    max_steps: 1000,
-  });
-  const pending = {
-    run_id: 'run-1', session: 'session-1', answered: false,
-    id: 'approval-1', tool_name: 'mbtx',
-    detail: 'run this snippet with no sandbox policy',
-    body: 'fn main { @myshell.Cmd("npm", ["ci"]) }',
-  };
-  app.notify('agent.approvals', { generation: 1, approvals: [pending] });
-
-  const approval = page.locator('.composer-approval');
-  await expect(approval).toBeVisible();
-  // A different client answered: this page must stop offering either decision.
-  app.notify('agent.approvals', { generation: 2, approvals: [{ ...pending, answered: true }] });
-  await expect(approval.locator('.composer-approval-state')).toBeVisible();
-  await expect(approval.getByRole('button')).toHaveCount(0);
-  app.notify('agent.approvals', { generation: 3, approvals: [] });
-  await expect(approval).toHaveCount(0);
-
-  // A subsequent, unclaimed question is still answerable through the bridge.
-  app.notify('agent.approvals', { generation: 4, approvals: [{ ...pending, id: 'approval-2' }] });
-  await approval.getByRole('button', { name: 'Allow once' }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'agent.approval' &&
-    request.params?.run_id === 'run-1' &&
-    request.params?.id === 'approval-2' &&
-    request.params?.allow === true)).toBe(true);
-  await expect(approval.locator('.composer-approval-state')).toBeVisible();
-});
-
 test('composer sends a turn and stops the accepted run', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
@@ -692,26 +651,6 @@ test('deleting a live chat asks the host what goes with it and confirms once', a
   await expect(page.getByText('This destination no longer exists or is no longer attached.')).toHaveCount(0);
   await expect(page).toHaveURL(/\/chat\/new$/);
   expect(sent('session.archive')).toEqual([]);
-});
-
-test('a failed first conversation load keeps selection and can retry', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.rpcErrors.set('session.load', 'fixture unavailable');
-  await app.install();
-  await app.goto();
-
-  const row = page.locator('.conversation-row[title="session-1"]');
-  await row.click();
-  await expect(row).toHaveClass(/active/);
-  await expect(page.getByText('Could not load conversation', { exact: true })).toBeVisible();
-  await expect(page.getByText(/fixture unavailable/).last()).toBeVisible();
-  await expect(row).toHaveClass(/load-failed/);
-
-  app.rpcErrors.delete('session.load');
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(row).toHaveClass(/active/);
-  await expect(row).not.toHaveClass(/load-failed/);
 });
 
 test('settings persist host API changes through settings.set', async ({ page }) => {

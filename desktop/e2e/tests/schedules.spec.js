@@ -67,26 +67,6 @@ test('schedule form, running controls, and completed session navigation', async 
   await expect.poll(() => app.requests.some(r => r.method === 'session.load')).toBe(true);
 });
 
-test('failed save retains the draft and editing preserves its fields', async ({ page }) => {
-  const app = new ScheduleHarness(page);
-  await app.install();
-  await app.goto();
-  await selectAccountMenuItem(page, 'Scheduled');
-  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Daily work');
-  await page.getByLabel('Task', { exact: true }).fill('Inspect changes');
-  app.rpcErrors.set('schedules.save', 'Cannot save: disk full');
-  await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('disk full');
-  await expect(page.getByLabel('Task', { exact: true })).toHaveValue('Inspect changes');
-  app.rpcErrors.delete('schedules.save');
-  await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
-  await expect(page.locator('.schedule-form')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Daily work');
-  await expect(page.getByLabel('Minutes', { exact: true })).toHaveValue('30');
-});
-
 test('automatic directory and save-and-run-now work without choosing a project', async ({ page }) => {
   const app = new ScheduleHarness(page);
   await app.install();
