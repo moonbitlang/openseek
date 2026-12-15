@@ -464,7 +464,11 @@ pub async fn Connection::run(
               }
             }
             Request(request) =>
-              request.respond_error(code=-32601, message="Method not found")
+              rpc.respond_error(
+                request,
+                code=-32601,
+                message="Method not found",
+              )
           }
         }
       })

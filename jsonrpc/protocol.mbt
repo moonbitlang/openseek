@@ -74,14 +74,12 @@ struct Notification {
 }
 
 ///|
-/// One request received from the peer. Answer it via `Request::respond` or
-/// `Request::respond_error`, preserving the single-writer transport rule.
+/// One request received from the peer. Answer it via `Client::respond` or
+/// `Client::respond_error`, preserving the single-writer transport rule.
 struct Request {
   id : Json
   method_ : String
   params : Json
-  client : Client
-  mut answered : Bool
 }
 
 ///|
@@ -92,28 +90,12 @@ pub enum Message {
 }
 
 ///|
-/// Parsed request fields before binding to a `Client`.
-priv struct RawRequest {
-  id : Json
-  method_ : String
-  params : Json
-}
-
-///|
-/// Buffered inbound item stored in `Client.inbound` without a back-reference to
-/// `Client` (avoiding a reference cycle on the native RC backend).
-priv enum QueuedMessage {
-  QueuedNotification(Notification)
-  QueuedRequest(RawRequest)
-}
-
-///|
 /// What an inbound message is, so the client can route it: a reply to one of our
 /// requests (carrying the outcome to deliver), a request from the peer we must
 /// answer, or a notification delivered via `Client::recv`.
 priv enum Incoming {
   Reply(Int32, Result[Json, ResponseError])
-  IncomingRequest(RawRequest)
+  IncomingRequest(Request)
   IncomingNotification(Notification)
   // Neither — malformed, or a reply with a non-numeric/non-integer id we never
   // issue.

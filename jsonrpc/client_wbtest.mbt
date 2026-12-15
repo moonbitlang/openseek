@@ -329,7 +329,7 @@ async test "an accepted peer request can be answered asynchronously" {
     }
     assert_eq(request.method_name(), "item/commandExecution/requestApproval")
     assert_true(request.params() is { "reason": "needs approval", .. })
-    request.respond({ "decision": "decline" })
+    client.respond(request, { "decision": "decline" })
     let reply = transport.outbound.get()
     assert_true(
       reply
@@ -375,7 +375,7 @@ async test "a full inbound queue applies backpressure without dropping notificat
         fail("expected peer request")
       }
       assert_eq(req.method_name(), "item/tool/requestUserInput")
-      req.respond({ "ok": true })
+      client.respond(req, { "ok": true })
       let reply = transport.outbound.get()
       assert_true(
         reply is { "id": Number(44, ..), "result": { "ok": True, .. }, .. },

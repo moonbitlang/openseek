@@ -102,7 +102,7 @@ struct Client {
   // Optional bounded queue for peer-initiated notifications and non-ping
   // requests, enabled when `inbound_capacity > 0`. Closed with `clear=true` on
   // `Client::close()`.
-  inbound : @async.Queue[QueuedMessage]?
+  inbound : @async.Queue[Message]?
   // Closed once in `Client::close()` to wake every `wait_closed()` caller.
   closed_signal : @async.Queue[Unit]
 }
@@ -117,7 +117,7 @@ pub fn[T : Transport] Client::Client(
   transport : T,
   inbound_capacity~ : Int32 = 0,
 ) -> Client {
-  let inbound : @async.Queue[QueuedMessage]? = if inbound_capacity > 0 {
+  let inbound : @async.Queue[Message]? = if inbound_capacity > 0 {
     Some(Queue(kind=Blocking(inbound_capacity)))
   } else {
     None
@@ -195,24 +195,7 @@ pub async fn Client::notify(
 /// `None`.
 pub async fn Client::recv(self : Client) -> Message? {
   match self.inbound {
-    Some(queue) => {
-      let item = Some(queue.get()) catch { _ => None }
-      match item {
-        Some(QueuedNotification(notification)) =>
-          Some(Notification(notification))
-        Some(QueuedRequest(raw)) =>
-          Some(
-            Request({
-              id: raw.id,
-              method_: raw.method_,
-              params: raw.params,
-              client: self,
-              answered: false,
-            }),
-          )
-        None => None
-      }
-    }
+    Some(queue) => Some(queue.get()) catch { _ => None }
     None => {
       self.wait_closed()
       None
@@ -233,31 +216,28 @@ pub async fn Client::wait_closed(self : Client) -> Unit {
 }
 
 ///|
-/// Answer this peer-initiated request with a successful result. Uses the
-/// client's bounded outbox, so it may wait for writer backpressure but never
-/// writes concurrently with another client task. Idempotent.
-pub async fn Request::respond(self : Request, result : Json) -> Unit {
-  guard !self.answered && !self.client.closed else { return }
-  self.answered = true
-  errdefer {
-    self.answered = false
-  }
-  self.client.enqueue(build_success_reply(self.id, result))
+/// Answer a peer-initiated request with a successful result. Uses the client's
+/// bounded outbox, so it may wait for writer backpressure but never writes
+/// concurrently with another client task.
+pub async fn Client::respond(
+  self : Client,
+  request : Request,
+  result : Json,
+) -> Unit {
+  guard !self.closed else { return }
+  self.enqueue(build_success_reply(request.id, result))
 }
 
 ///|
-/// Answer this peer-initiated request with a JSON-RPC error. Idempotent.
-pub async fn Request::respond_error(
-  self : Request,
+/// Answer a peer-initiated request with a JSON-RPC error.
+pub async fn Client::respond_error(
+  self : Client,
+  request : Request,
   code~ : Int32,
   message~ : String,
 ) -> Unit {
-  guard !self.answered && !self.client.closed else { return }
-  self.answered = true
-  errdefer {
-    self.answered = false
-  }
-  self.client.enqueue(build_error_reply(self.id, code, message))
+  guard !self.closed else { return }
+  self.enqueue(build_error_reply(request.id, code, message))
 }
 
 ///|
@@ -400,21 +380,21 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       if self.pending.get(reply_id) is Some(target) {
         target.put(outcome)
       }
-    IncomingRequest(raw) =>
-      if raw.method_ == "ping" {
-        self.try_enqueue(build_success_reply(raw.id, Json::empty_object()))
+    IncomingRequest(request) =>
+      if request.method_ == "ping" {
+        self.try_enqueue(build_success_reply(request.id, Json::empty_object()))
       } else if self.inbound is Some(queue) {
-        queue.put(QueuedRequest(raw)) catch {
+        queue.put(Request(request)) catch {
           _ => ()
         }
       } else {
         self.try_enqueue(
-          build_error_reply(raw.id, MethodNotFound, "Method not found"),
+          build_error_reply(request.id, MethodNotFound, "Method not found"),
         )
       }
     IncomingNotification(notification) =>
       if self.inbound is Some(queue) {
-        queue.put(QueuedNotification(notification)) catch {
+        queue.put(Notification(notification)) catch {
           _ => ()
         }
       }
