@@ -42,7 +42,10 @@ async test "the ollama provider needs no key and defaults to loopback" {
     // Even a name this build also ships as a built-in tier stays local: its
     // key travels in the generic variable the engine reads for `Custom`.
     assert_eq(key_env_for(Ollama, "deepseek-flash"), @deepseek.CustomApiKeyEnv)
-    assert_eq(key_env_for(Ollama, "qwen4:latest"), @deepseek.CustomApiKeyEnv)
+    assert_eq(
+      key_env_for(Ollama, "local-model:latest"),
+      @deepseek.CustomApiKeyEnv,
+    )
   })
 }
 

@@ -35,12 +35,14 @@ local Ollama server. It needs no API key, defaults to
 server serves:
 
 ```sh
+# An Ollama Cloud model (the local server must be signed in to Ollama Cloud).
 moonx moonbitlang/openseek run --no-session \
   --provider ollama --model deepseek-v4.1-flash:cloud \
   'summarize this repo'
 
+# Any model the local server serves; use a name from `ollama list`.
 moonx moonbitlang/openseek run --no-session \
-  --provider ollama --model qwen4:latest \
+  --provider ollama --model local-model:latest \
   'summarize this repo'
 ```
 

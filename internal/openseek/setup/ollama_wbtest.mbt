@@ -14,10 +14,13 @@ fn parse_run(matches : Array[String]) -> @argparse.Matches raise {
 ///|
 async test "resolve_chat_runtime treats ollama as a keyless local endpoint" {
   let matches = parse_run([
-    "run", "--provider", "ollama", "--model", "qwen4:latest", "hello",
+    "run", "--provider", "ollama", "--model", "local-model:latest", "hello",
   ])
   let runtime = resolve_chat_runtime(matches, None)
-  assert_eq(runtime.model, Custom("qwen4:latest", context_window=1_000_000))
+  assert_eq(
+    runtime.model,
+    Custom("local-model:latest", context_window=1_000_000),
+  )
   assert_eq(runtime.api_url, Some("http://localhost:11434/v1/chat/completions"))
   assert_eq(runtime.api_key, "unused")
   assert_eq(runtime.provider, Some("ollama"))
@@ -57,13 +60,13 @@ async test "resolve_chat_runtime requires a model for ollama" {
 ///|
 async test "resolve_chat_runtime resumes an ollama session's recorded model" {
   let recorded : @store.SessionModel = {
-    model: Custom("qwen4:latest", context_window=131_072),
+    model: Custom("local-model:latest", context_window=131_072),
     thinking: High,
     provider: Some("ollama"),
   }
   let matches = parse_run(["run", "hello"])
   let runtime = resolve_chat_runtime(matches, Some(recorded))
-  assert_eq(runtime.model, Custom("qwen4:latest", context_window=131_072))
+  assert_eq(runtime.model, Custom("local-model:latest", context_window=131_072))
   assert_eq(runtime.provider, Some("ollama"))
   assert_eq(runtime.api_url, Some("http://localhost:11434/v1/chat/completions"))
 }

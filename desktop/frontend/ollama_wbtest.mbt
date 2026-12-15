@@ -18,20 +18,23 @@ test "an ollama endpoint is ready without a key and defaults to loopback" {
 ///|
 test "ollama lists saved models like a custom endpoint" {
   let saved : Array[@protocol.CustomModel] = [
-    { id: "qwen4:latest", label: None, context_window: 1_048_576, },
+    { id: "local-model:latest", label: None, context_window: 1_048_576, },
     {
       id: "deepseek-v4.1-flash:cloud",
       label: Some("DS cloud"),
       context_window: 1_048_576,
     },
   ]
-  let selected = @deepseek.Custom("qwen4:latest", context_window=1_048_576)
+  let selected = @deepseek.Custom(
+    "local-model:latest",
+    context_window=1_048_576,
+  )
   let group = openseek_model_group(Ollama, selected, saved, [], English)
   assert_eq(group.options.length(), 2)
   assert_true(model_availability_for(Ollama, selected, saved, []) is ModelReady)
   assert_eq(
     provider_default_model_for(Ollama, saved),
-    @deepseek.Custom("qwen4:latest", context_window=1_048_576),
+    @deepseek.Custom("local-model:latest", context_window=1_048_576),
   )
   // With no saved entry, Send is blocked with the same "add a model" state a
   // custom endpoint uses.
@@ -50,7 +53,7 @@ test "ollama is not ready until a model is saved" {
   let with_model = test_model().apply_host_settings(
     Local,
     host_settings(provider="ollama", models=[
-      { id: "qwen4:latest", label: None, context_window: 1_048_576, },
+      { id: "local-model:latest", label: None, context_window: 1_048_576, },
     ]),
   )
   assert_true(with_model.api_ready())
