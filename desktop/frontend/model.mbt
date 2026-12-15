@@ -1786,6 +1786,7 @@ priv struct AccountControls {
   login : AccountLogin?
   error : @account_failure.Failure?
   preferences : AccountPreferences
+  background_access : AccountPreferences
   web_push : @web_push.State
 }
 
@@ -1796,6 +1797,7 @@ fn AccountControls::initial() -> AccountControls {
     login: None,
     error: None,
     preferences: AccountPreferences::empty(),
+    background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
   }
 }
@@ -2007,8 +2009,12 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
-  AccountPreferencesChanged(Bool)
-  AccountPreferencesLoaded(Int32, Result[Bool, @cloud_client.Failure])
+  AccountPreferencesChanged(PrivacySetting, Bool)
+  AccountPreferencesLoaded(
+    PrivacySetting,
+    Int32,
+    Result[Bool, @cloud_client.Failure],
+  )
   // A Cloud skills library read, fenced by the access it was issued with.
   CloudSkillsLoaded(
     @cloud_client.Access,

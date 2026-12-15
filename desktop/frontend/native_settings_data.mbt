@@ -1,7 +1,7 @@
 ///|
 #derive(Eq)
 priv struct NativeData {
-  preferences : AccountPreferences?
+  preferences : Array[(PrivacySetting, AccountPreferences)]
   busy : Bool
   query : String
   groups : Array[@archived_chats.Group]
@@ -19,7 +19,14 @@ fn Model::web_delete_open(self : Model) -> Bool {
 ///|
 fn Model::native_data(self : Model) -> NativeData {
   {
-    preferences: self.account.map(_ => self.account_controls.preferences),
+    preferences: if self.account is Some(_) {
+      [
+        (Improvement, self.account_controls.preferences),
+        (BackgroundAccess, self.account_controls.background_access),
+      ]
+    } else {
+      []
+    },
     busy: self.console.busy || self.account_controls.connecting,
     query: self.archived_chats_query,
     groups: archived_groups(
@@ -47,16 +54,23 @@ fn NativeData::form(
   fn text(key : @archived_chats.Message) -> String {
     @archived_chats.text(locale, key)
   }
-  if self.preferences is Some(prefs) {
+  if !self.preferences.is_empty() {
     form.section(@settings.text(locale, Privacy))
-    let title = @settings.text(locale, HelpImproveSeekMoon)
-    let detail = @settings.text(locale, ContentImprovementDescription)
+  }
+  for pair in self.preferences {
+    let (setting, prefs) = pair
+    guard setting.labels(prefs) is Some((label, description)) else { continue }
+    let title = @settings.text(locale, label)
+    let detail = @settings.text(locale, description)
     if prefs.value is Some(enabled) {
       form.toggle(
-        "sharing",
+        match setting {
+          Improvement => "sharing"
+          BackgroundAccess => "backgroundAccess"
+        },
         title,
         enabled,
-        AccountPreferencesChanged(!enabled),
+        AccountPreferencesChanged(setting, !enabled),
         enabled=!prefs.pending && !self.busy && self.prompt is None,
         detail~,
       )

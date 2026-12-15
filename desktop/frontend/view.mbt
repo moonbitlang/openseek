@@ -891,20 +891,24 @@ fn settings_account_banner(
 
 ///|
 fn settings_privacy_row(
+  setting : PrivacySetting,
   dispatch : @cmd.Emit[Msg],
   model : AccountControls,
   busy : Bool,
   locale : @i18n.Locale,
 ) -> @html.Html {
-  let preferences = model.preferences
+  let preferences = model.setting(setting)
+  guard setting.labels(preferences) is Some((label, description)) else {
+    return @html.nothing
+  }
   let controls : Array[@html.Html] = []
   if preferences.value is Some(enabled) {
     controls.push(
       @ui.switch_control(
         enabled~,
-        label=@settings.text(locale, HelpImproveSeekMoon),
+        label=@settings.text(locale, label),
         disabled=preferences.pending || model.connecting || busy,
-        on_click=dispatch(AccountPreferencesChanged(!enabled)),
+        on_click=dispatch(AccountPreferencesChanged(setting, !enabled)),
       ),
     )
   } else if preferences.pending {
@@ -926,9 +930,9 @@ fn settings_privacy_row(
     )
   }
   @ui.form_row(
-    @settings.text(locale, HelpImproveSeekMoon),
+    @settings.text(locale, label),
     controls,
-    desc=@settings.text(locale, ContentImprovementDescription),
+    desc=@settings.text(locale, description),
   )
 }
 

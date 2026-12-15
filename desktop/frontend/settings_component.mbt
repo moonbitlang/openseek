@@ -381,7 +381,20 @@ fn settings_section_component(
           (signed_in, account, busy, locale) => {
             if signed_in {
               @ui.form_section(@settings.text(locale, Privacy), [
-                settings_privacy_row(dispatch, account, busy, locale),
+                settings_privacy_row(
+                  Improvement,
+                  dispatch,
+                  account,
+                  busy,
+                  locale,
+                ),
+                settings_privacy_row(
+                  BackgroundAccess,
+                  dispatch,
+                  account,
+                  busy,
+                  locale,
+                ),
               ])
             } else {
               @html.nothing
