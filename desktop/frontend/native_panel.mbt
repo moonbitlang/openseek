@@ -2,6 +2,8 @@
 #derive(Eq)
 priv enum NativePanel {
   Tool(NativeToolPage)
+  Question(ConversationQuestion)
+  Toasts(NativeNotifications)
   Navigation(NativeSettingsNavigation)
   Appearance(NativeSettingsAppearance)
   Devices(NativeSettingsDevices)
@@ -38,19 +40,23 @@ priv struct NativePanelSnapshot {
 ///|
 /// Keep the handlers for exactly the controls published under this token.
 /// In particular, a keystroke need not rebuild the entire archive or catalog.
-fn NativePanel::snapshot(self : NativePanel) -> NativePanelSnapshot {
+fn NativePanel::snapshot(
+  self : NativePanel,
+  identity~ : String = @repo_uuid.mint(),
+) -> NativePanelSnapshot {
   let token = @repo_uuid.mint()
   match self {
-    Tool(page) => {
-      let form = page.form()
-      {
-        token,
-        data: { "token": token, "items": form.items },
-        resolve: (id, value) => {
-          form.resolve(id, value).map(msg => Dispatch(msg))
-        },
-      }
+    Tool(page) => form_snapshot(token, page.form())
+    Question(page) => {
+      let form = page.card
+        .native_form(page.locale, page.connected)
+        .map(msg => page.message(msg))
+      form_snapshot(token, form, extra={ "request": Json::string(identity) })
     }
+    Toasts(page) =>
+      form_snapshot(token, page.form(), extra={
+        "corner": Json::string(page.corner.wire()),
+      })
     Navigation(page) => {
       let sections : Array[Json] = page.sections.map(section => {
         "id": section.id(),
@@ -104,6 +110,21 @@ fn NativePanel::snapshot(self : NativePanel) -> NativePanelSnapshot {
 }
 
 ///|
+fn form_snapshot(
+  token : String,
+  form : @mobile_shell.Form[Msg],
+  extra~ : Map[String, Json] = {},
+) -> NativePanelSnapshot {
+  extra["token"] = Json::string(token)
+  extra["items"] = Json::array(form.items)
+  {
+    token,
+    data: Json::object(extra),
+    resolve: (id, value) => form.resolve(id, value).map(msg => Dispatch(msg)),
+  }
+}
+
+///|
 priv suberror NativePanelUpdate {
   NativePanelUpdate(NativePanel)
 }
@@ -116,6 +137,8 @@ fn NativePanel::subscription(
 ) -> @sub.Sub {
   let (key, endpoint) = match self {
     Tool(page) => page.endpoint()
+    Question(_) => ("native-questions", @mobile_shell.questions)
+    Toasts(_) => ("native-notifications", @mobile_shell.notifications)
     Appearance(_) =>
       ("native-settings-appearance", @mobile_shell.settings_appearance)
     Devices(_) => ("native-settings-devices", @mobile_shell.settings_devices)
@@ -127,6 +150,7 @@ fn NativePanel::subscription(
   @crash_page.until_crash(key, NativePanelUpdate(self), (payload, scheduler) => {
     guard payload is NativePanelUpdate(initial) else { return None }
     let mut current = initial
+    let mut identity = @repo_uuid.mint()
     let mut active : NativePanelSnapshot? = None
     fn replace(next : NativePanelSnapshot?) {
       if active is Some(previous) && pending.val == Some(previous.token) {
@@ -141,7 +165,7 @@ fn NativePanel::subscription(
       }
     }
     fn show() {
-      let snapshot = current.snapshot()
+      let snapshot = current.snapshot(identity~)
       replace(Some(snapshot))
       @mobile_shell.state(domain, snapshot.data)
     }
@@ -172,6 +196,10 @@ fn NativePanel::subscription(
                   }
                   match owner {
                     Tool(page) => model.native_tool_page() == Some(page)
+                    Question(page) =>
+                      model.conversation_question(model.chat_column()) ==
+                      Some(page)
+                    Toasts(page) => model.native_notifications() == Some(page)
                     Appearance(page) =>
                       model.native_settings_appearance() == Some(page)
                     Devices(page) =>
@@ -221,6 +249,13 @@ fn NativePanel::subscription(
       },
       update_tagger: payload => {
         if payload is NativePanelUpdate(next) && next != current {
+          // Keep a question sheet mounted across edits, but retire queued
+          // input as soon as the request or its transport owner changes.
+          if current is Question(old) &&
+            next is Question(page) &&
+            (old.owner != page.owner || !old.card.same_request(page.card)) {
+            identity = @repo_uuid.mint()
+          }
           current = next
           if active is Some(_) {
             show()

@@ -93,6 +93,9 @@ pub fn start() -> Unit {
       ComposerControls =>
         offered.contains("presentation") && offered.contains("composer")
       Composer
+      | Questions
+      | Notifications
+      | ContextMenu
       | ChatHeader
       | Transcript
       | Skills
@@ -153,6 +156,9 @@ pub fn start() -> Unit {
       | Transcript
       | Composer
       | ComposerControls
+      | Questions
+      | Notifications
+      | ContextMenu
       | HostedSurfaces
       | ChatHeader => state(domain, Json::null())
       _ => ()

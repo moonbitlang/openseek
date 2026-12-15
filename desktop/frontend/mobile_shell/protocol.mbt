@@ -27,6 +27,9 @@ pub(all) enum Domain {
   Appearance
   Composer
   ComposerControls
+  Questions
+  Notifications
+  ContextMenu
   HostedSurfaces
 }
 
@@ -59,6 +62,9 @@ fn Domain::name(self : Domain) -> String {
     Appearance => "appearance"
     Composer => "composer"
     ComposerControls => "composerControls"
+    Questions => "questions"
+    Notifications => "notifications"
+    ContextMenu => "contextMenu"
     HostedSurfaces => "hostedSurfaces"
   }
 }
@@ -91,6 +97,9 @@ let domains : Array[Domain] = [
   Appearance,
   Composer,
   ComposerControls,
+  Questions,
+  Notifications,
+  ContextMenu,
   HostedSurfaces,
 ]
 

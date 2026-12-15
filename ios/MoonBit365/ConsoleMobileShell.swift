@@ -2,6 +2,7 @@ import WebKit
 
 enum MobileCommand {
     enum Control: String {
+        case questions, notifications, contextMenu
         case chatHeader, skills, settingsNavigation, settingsAppearance, settingsDevices, settingsMCP
         case settingsGeneral, settingsEngine, settingsData, skillsContent, schedules, recovery
         case transfers, apiSetup, deviceDialogs, projectPicker

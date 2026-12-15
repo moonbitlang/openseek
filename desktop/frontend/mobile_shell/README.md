@@ -25,6 +25,9 @@ settings sections in the WebView.
 | `transfers` | | Conversation and GitHub import, conversation export and file sharing |
 | `composer` | | Text editing, file selection, send, stop and goal submission |
 | `composerControls` | `composer` | Menus, completions, attachments, approvals, queue and context above the editor |
+| `questions` | | Active Cloud or workspace question while the transcript is visible |
+| `notifications` | | In-app notifications, including checkout progress and failure details |
+| `contextMenu` | | Content actions for transcript links and file references |
 | `recovery` | `page` | Account, device, route and conversation recovery and empty workspaces |
 
 ## Rendering and actions
@@ -74,6 +77,30 @@ can render the [toolbar and completions](../composer/native_controls.mbt) and
   menu. The shared editor rejects disabled, covered or replaced controls.
   The [shared examples](fixtures/protocol.json) pair `composerControls` with
   `control`.
+
+## Conversation panels
+
+These capabilities are independent. Each requires `presentation` and uses the
+same scoped control commands as the other panels. The
+[shared fixtures](fixtures/protocol.json) include state and command examples.
+
+* `questions` carries the current step in `items`. Keep the sheet open across
+  changes to its form `token`. A new `request` replaces the whole question and
+  cancels pending edits. Send free text as `answer` with a string `value`.
+  Use the supplied choice, paging, primary and skip controls. Dismissing a
+  local sheet leaves the draft intact. Only the skip action skips a request.
+* `notifications` carries a stack of messages and a `corner`. The shared
+  runtime expires transient messages. Send only the provided dismiss and
+  detail controls, including when another page covers the conversation.
+* `contextMenu` supplies the target in `title`, available actions in `items`
+  and a separate `copy` control. After the copy command completes successfully,
+  write the displayed target to the platform clipboard. Send `cancel` on
+  dismissal. A menu accepts one action. The content component handles
+  right-click, keyboard and touch requests.
+* Approvals still use `composerControls`. A notice with `approval` includes
+  its message/tool distinction, summary and sending state. Show the complete
+  `detail` as literal text and use the editor and snapshot tokens for both
+  inline decisions and expanded review.
 
 ## Android adoption
 

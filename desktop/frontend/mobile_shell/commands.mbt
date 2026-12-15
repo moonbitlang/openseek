@@ -200,6 +200,15 @@ pub let settings_devices : Endpoint[Control] = controls(SettingsDevices)
 pub let settings_mcp : Endpoint[Control] = controls(SettingsMCP)
 
 ///|
+pub let questions : Endpoint[Control] = controls(Questions, editable=true)
+
+///|
+pub let notifications : Endpoint[Control] = controls(Notifications)
+
+///|
+pub let context_menu : Endpoint[Control] = controls(ContextMenu)
+
+///|
 pub let chat_header : Endpoint[Control] = controls(ChatHeader)
 
 ///|

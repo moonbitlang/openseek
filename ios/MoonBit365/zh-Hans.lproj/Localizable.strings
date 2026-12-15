@@ -52,6 +52,8 @@
 "Touch and hold for conversation actions." = "长按可使用当前对话的操作。";
 "Settings" = "设置";
 "Done" = "完成";
+"Cancel" = "取消";
+"Review request" = "查看请求";
 "Sending…" = "正在发送…";
 "Dismiss keyboard" = "收起键盘";
 "Discard unsaved value" = "丢弃未保存的输入";

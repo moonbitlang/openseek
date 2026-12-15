@@ -83,7 +83,7 @@ fn ContextComponent::native_notice(
       let mut title = if message {
         question.message_title(locale)
       } else {
-        "\{question.tool_name} \{question.detail}"
+        "\{question.tool_name} · \{question.detail}"
       }
       let actions = []
       if question.answered {
@@ -107,13 +107,18 @@ fn ContextComponent::native_notice(
           ),
         )
       }
-      notice(
-        form,
-        "request:" + question.id,
-        title,
-        detail=question.body.unwrap_or(""),
-        actions~,
-      )
+      form.items.push({
+        "kind": "notice",
+        "id": "request:" + question.id,
+        "title": title,
+        "detail": question.body.unwrap_or(""),
+        "actions": actions,
+        "approval": {
+          "message": message,
+          "summary": question.detail,
+          "sending": question.answered,
+        },
+      })
     }
     PendingSteerPanel(items~) =>
       for item in items {

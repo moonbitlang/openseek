@@ -951,6 +951,14 @@ fn main {
           model.native_chat_header() is Some(header) {
           subs.push(header.subscription(emit, publish))
         }
+        if @mobile_shell.owns(Questions) &&
+          model.conversation_question(model.chat_column()) is Some(page) {
+          subs.push(NativePanel::Question(page).subscription(emit, Ref(None)))
+        }
+        if @mobile_shell.owns(Notifications) &&
+          model.native_notifications() is Some(page) {
+          subs.push(NativePanel::Toasts(page).subscription(emit, Ref(None)))
+        }
         if model.native_tool_page() is Some(page) {
           subs.push(
             NativePanel::Tool(page).subscription(emit, pending_panel_action),

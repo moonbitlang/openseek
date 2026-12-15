@@ -1,4 +1,5 @@
 import AuthenticationServices
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -8,14 +9,15 @@ import WebKit
     let conversationView = UIView()
     private var canvasObservation: NSKeyValueObservation?
     let composer = ConsoleComposer()
+    let questionBar = UIHostingController(rootView: ConsoleQuestionBar())
     private var pageCanvas: UIColor?
     var hostedGlassCanvas: UIColor? {
         didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
     }
     let inputViewport = UIView()
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
-    private lazy var resizeWebForKeyboard = web.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
-    private lazy var webAboveComposer = web.bottomAnchor.constraint(equalTo: composer.topAnchor)
+    private lazy var resizeWebForKeyboard = questionBar.view.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
+    private lazy var webAboveComposer = questionBar.view.bottomAnchor.constraint(equalTo: composer.topAnchor)
     private let launchRabbit = LaunchRabbitView()
     private var isLaunching = true
     private let indicator = UIActivityIndicatorView(style: .medium)
@@ -89,6 +91,13 @@ import WebKit
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
+        addChild(questionBar)
+        questionBar.safeAreaRegions = []
+        questionBar.sizingOptions = .intrinsicContentSize
+        questionBar.view.backgroundColor = .clear
+        questionBar.view.translatesAutoresizingMaskIntoConstraints = false
+        conversationView.addSubview(questionBar.view)
+        questionBar.didMove(toParent: self)
         addChild(composer.accessories)
         conversationView.addSubview(composer)
         composer.accessories.didMove(toParent: self)
@@ -112,6 +121,9 @@ import WebKit
             inputViewport.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             inputViewport.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             inputViewport.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),
+            questionBar.view.topAnchor.constraint(equalTo: web.bottomAnchor),
+            questionBar.view.leadingAnchor.constraint(equalTo: inputViewport.leadingAnchor),
+            questionBar.view.trailingAnchor.constraint(equalTo: inputViewport.trailingAnchor),
             composer.leadingAnchor.constraint(equalTo: inputViewport.leadingAnchor),
             composer.trailingAnchor.constraint(equalTo: inputViewport.trailingAnchor),
             composer.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor),

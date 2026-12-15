@@ -51,6 +51,7 @@ Cold start, Reload and recovery load the same `Console.webarchive` bundled with 
 | `account` | After removing a credential, the frontend sends `signedOut` and retries once if posting fails. The `signIn` page also triggers a credential check. Without `page`, a transition from a known account to an empty account triggers that check. An empty startup snapshot does not. |
 | `account`, `cloudHistory`, `sidebar`, `workspaces` and `presentation` | The native drawer requires all five capabilities so it can disable the menu and edge gesture while a Web dialog is open. An incomplete set keeps Web navigation. |
 | `presentation` and individual controls | The composer, chat menu, transcript jump, Skills and Settings navigation each require presentation state. Each settings form requires Settings navigation. See the [page registration table](../desktop/frontend/mobile_shell/README.md#register-a-page) for the dependencies of each optional capability. Unclaimed controls stay on the Web. |
+| `questions`, `notifications`, `contextMenu` | Each requires `presentation`. The host can claim question cards, in-app notifications and content menus separately. |
 | `hostedSurfaces` with `presentation` and `transcript` | On iOS 26 and later, UIKit can back the Web file toolbar and any remaining Web transfer forms with glass. Without this capability, the Web controls remain interactive and native editing still works. |
 
 Each document negotiates independently. Sign-in, history caching and downloads keep their existing platform integrations.
@@ -72,6 +73,10 @@ The chat input uses a native multiline text view. It grows with your draft and s
 The `composer` domain of `SeekMoonMobileShell/2` publishes text, available actions and attachment policy to UIKit. UIKit owns selection, marked text and undo. Edits, Return and Send carry the active editor token and draft revision. When a tap includes newly committed text, the shared editor waits for that revision to render before applying the action. Changing the conversation, goal or covering presentation retires the token and pending file batches. [Shared editor](../desktop/frontend/composer/shell_editor.mbt)
 
 The iPhone also registers [`composerControls`](../desktop/frontend/mobile_shell/README.md#composer-controls). MoonBit owns the draft, available choices, uploads and message delivery. Each tap carries the current editor revision and the token of the panel that supplied the action.
+
+Tap an approval card to review the complete tool request or outgoing message before deciding. The [question sheet](MoonBit365/ConsoleQuestions.swift) opens from the prompt above the input. Choose an option or type your own answer. **Done** closes the sheet and retains the draft. **Skip** tells the agent to continue without answers.
+
+Touch and hold a transcript link or file reference for its available actions. [In-app notifications](MoonBit365/ConsoleNotifications.swift) follow the configured corner. Tap a transient message to dismiss it early. These controls use the [conversation panel protocol](../desktop/frontend/mobile_shell/README.md#conversation-panels).
 
 The `appearance` snapshot supplies the theme preference and canvas RGB channels independently of navigation. On iOS 26 and later, `hostedSurfaces` lets the Web file toolbar register its bounds. A host that omits `transfers` can also register Web transfer forms. UIKit acknowledges a captured backdrop with the form’s token. The Web form keeps handling focus and input, including while the keyboard moves or the viewport is zoomed. [Hosted layout](../desktop/frontend/mobile_shell/hosted_surfaces.mbt)
 

@@ -1,21 +1,57 @@
 ///|
+#derive(Eq)
+pub struct CheckoutNotice {
+  message : String
+  dismiss : String?
+  toggle : String?
+  details : String?
+}
+
+///|
+pub fn Checkout::notice(
+  self : Checkout,
+  locale : @i18n.Locale,
+) -> CheckoutNotice? {
+  let message = match self.phase {
+    Running =>
+      if self.updating {
+        ui(locale, UpdatingCheckout(self.number))
+      } else {
+        ui(locale, CheckingOut(self.number))
+      }
+    Failed(message, _) => "PR #\{self.number}: \{message}"
+    Confirming => return None
+  }
+  let details = if self.phase is Failed(_, details) { details } else { None }
+  Some({
+    message,
+    dismiss: if self.phase is Failed(_, _) {
+      Some(ui(locale, DismissCheckout))
+    } else {
+      None
+    },
+    toggle: details.map(_ => {
+      ui(locale, if self.show_details { HideDetails } else { ShowDetails })
+    }),
+    details: if self.show_details {
+      details
+    } else {
+      None
+    },
+  })
+}
+
+///|
 pub fn checkout_notification(
   locale~ : @i18n.Locale,
   state : State,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  guard state.checkout is Some(checkout) else { return @html.nothing }
-  let failed = checkout.phase is Failed(_, _)
-  let message = match checkout.phase {
-    Running =>
-      if checkout.updating {
-        ui(locale, UpdatingCheckout(checkout.number))
-      } else {
-        ui(locale, CheckingOut(checkout.number))
-      }
-    Failed(message, _) => "PR #\{checkout.number}: \{message}"
-    Confirming => return @html.nothing
+  guard state.checkout is Some(checkout) &&
+    checkout.notice(locale) is Some(notice) else {
+    return @html.nothing
   }
+  let failed = notice.dismiss is Some(_)
   @html.div(
     class="github-checkout-notification" +
       (if failed { " failed" } else { " pending" }),
@@ -23,10 +59,10 @@ pub fn checkout_notification(
     [
       @html.div(class="github-checkout-message", [
         @icons.icon(if failed { @icons.icon_error } else { @icons.icon_sync }),
-        @html.span(message),
-        if failed {
+        @html.span(notice.message),
+        if notice.dismiss is Some(dismiss) {
           @ui.icon_button(
-            ui(locale, DismissCheckout),
+            dismiss,
             @icons.icon(@icons.icon_close),
             class="tab-action",
             on_click=emit(DismissCheckout),
@@ -35,7 +71,7 @@ pub fn checkout_notification(
           @html.nothing
         },
       ]),
-      if checkout.phase is Failed(_, Some(details)) {
+      if notice.toggle is Some(toggle) {
         @html.div([
           @ui.button(
             variant=Secondary,
@@ -45,13 +81,9 @@ pub fn checkout_notification(
               checkout.show_details.to_string(),
             ),
             on_click=emit(ToggleCheckoutDetails),
-            if checkout.show_details {
-              ui(locale, HideDetails)
-            } else {
-              ui(locale, ShowDetails)
-            },
+            toggle,
           ),
-          if checkout.show_details {
+          if notice.details is Some(details) {
             @html.pre(class="github-checkout-details", details)
           } else {
             @html.nothing

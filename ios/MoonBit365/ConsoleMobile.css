@@ -217,3 +217,12 @@ main > .composer #composer-followup-select:focus-visible { outline: 2px solid va
 #settings-dialog .settings-tab-panel .form-row {
     flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px;
 }
+
+/* Leave text selection and ordinary links outside the shared menu to WebKit. */
+:root[data-seekmoon-mobile-shell~="contextMenu"] :is(
+  [data-content-context="transcript"] a[href]:not([download]),
+  [data-content-context] [data-context-file]
+) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
