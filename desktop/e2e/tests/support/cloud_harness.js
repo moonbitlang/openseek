@@ -194,7 +194,7 @@ export class CloudHarness {
     await this.page.route(`${authOrigin}/{v1,v2}/auth/**`, async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      this.requests.push({ side: 'api', path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
+      this.requests.push({ side: 'api', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
       if (path === '/v2/auth/me') {
         const signed = this.accountSignedIn || (request.headers().cookie || '').includes('fixture-account');
         return route.fulfill({ status: signed ? 200 : 401, contentType: 'application/json', body: JSON.stringify({ user_id: this.userId, login: 'octocat', avatar_url: '' }) });
@@ -286,7 +286,7 @@ export class CloudHarness {
     const path = new URL(request.url()).pathname;
     const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Expose-Headers': 'ETag, x-fixture-event-boundaries' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    this.requests.push({ side: 'cloud', path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
+    this.requests.push({ side: 'cloud', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
     if (path.endsWith('/questions/answer') && request.method() === 'POST') {
       const {session, id} = request.postDataJSON();

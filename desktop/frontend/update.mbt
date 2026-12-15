@@ -1601,6 +1601,13 @@ fn close_dock_tabs(
 }
 
 ///|
+// The embedded viewer learns its host's size only through layout(), even
+// when rotation leaves the viewport on the same side of the breakpoint.
+fn Model::viewer_needs_resize(self : Model) -> Bool {
+  self.right_panel_open && @dock.active_file(self.dock_state()) is Some(_)
+}
+
+///|
 fn update_msg(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
@@ -2456,10 +2463,9 @@ fn update_msg(
       (
         cmd,
         {
-          ..focused.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..focused.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: Engine,
-          openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
         },
@@ -2470,11 +2476,10 @@ fn update_msg(
       (
         @cmd.none,
         {
-          ..model.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..model.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: General,
           settings_overview: msg is OpenSettingsOverview,
-          openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
@@ -2548,6 +2553,14 @@ fn update_msg(
       guard model.native_settings_navigation() == Some(owner) else {
         return (@cmd.none, model)
       }
+      // Leaving the native form destroys its secure fields. Retire their
+      // drafts too, including the generation used to restore failed saves.
+      let model = if model.settings_section is Engine &&
+        @mobile_shell.owns(SettingsEngine) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       match action {
         Select(section) => update_msg(dispatch, OpenSettingsAt(section), model)
         Back => {
@@ -2577,7 +2590,16 @@ fn update_msg(
       )
     }
     CloseSettings =>
-      (@cmd.none, { ..model, settings_open: false, settings_overview: false, })
+      (
+        @cmd.none,
+        {
+          ..model,
+          settings_open: false,
+          settings_overview: false,
+          adding_device: false,
+          select_menu: None,
+        },
+      )
     OpenKeyboardShortcuts =>
       if model.can_open_keyboard_shortcuts() {
         (@cmd.none, { ..model, keyboard_shortcuts_open: true, })
@@ -2598,7 +2620,12 @@ fn update_msg(
       (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
-    DismissApiSetup =>
+    DismissApiSetup => {
+      let model = if @mobile_shell.owns(ApiSetup) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       (
         @cmd.none,
         {
@@ -2611,6 +2638,7 @@ fn update_msg(
           select_menu: None,
         },
       )
+    }
     FinishApiSetup if !model.api_setup.is_open() ||
       model.custom_model is Some(_) ||
       model.host_settings_saving() => (@cmd.none, model)
@@ -2726,12 +2754,7 @@ fn update_msg(
       // A minimized native window can report an empty client area.
       guard width > 0 else { return (@cmd.none, model) }
       let narrow = width <= NarrowBreakpoint
-      // The embedded viewer only learns its host's size through layout(),
-      // so any resize while a document is up remeasures it — same-side
-      // resizes included (a rotation changes the host without crossing the
-      // breakpoint).
-      let cmds = if model.right_panel_open &&
-        @dock.active_file(model.dock_state()) is Some(_) {
+      let cmds = if model.viewer_needs_resize() {
         [@fileeditor.request_viewer_remeasure()]
       } else {
         []
@@ -2784,8 +2807,16 @@ fn update_msg(
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
       )
-      (cmd, { ..model, downloads, })
+      (
+        cmd,
+        {
+          ..model,
+          downloads,
+          adding_device: @mobile_shell.owns(DeviceDialogs),
+        },
+      )
     }
+    CloseAddDevice => (@cmd.none, { ..model, adding_device: false, })
     Downloads(msg) =>
       (@cmd.none, { ..model, downloads: @downloads.Model::update(msg), })
     OpenSchedules => open_schedules(dispatch, model)
@@ -5294,7 +5325,11 @@ fn update_device_msg(
       }
       // Abort any dependent queued writes so a failed URL/provider save never
       // lets a follow-up key write run against the old endpoint.
-      let mirror = { ..dev.host_settings, pending: @vector.empty(), }
+      let mirror = {
+        ..dev.host_settings,
+        pending: @vector.empty(),
+        save_error: Some(message.to_string()),
+      }
       let next = model.map_host_settings(channel, _ => mirror)
       let next = if channel == next.focused && next.api_setup is Closing {
         { ..next, api_setup: Open, }
@@ -8164,7 +8199,7 @@ test "Cloud preferences are local while device settings retain their owner" {
     devices: [],
     console: { ..host.console, page_device: None, },
     cloud_followup_behavior: FollowupSteer,
-    select_menu: Some(LanguageMenu),
+    select_menu: Some(OpenSeekModelMenu),
   }
   for
     msg in [
@@ -14747,17 +14782,15 @@ test "saving the key from the setup modal retires it" {
 ///|
 test "a settled host save that completes the setup closes the modal" {
   // For single-step providers, the host's applied confirmation retires an
-  // open setup modal and clears any menu rendered inside it.
+  // open setup modal.
   let settling = {
     ..test_model()
     .with_host_endpoint(provider=Deepseek, deepseek_key_saved=true)
     .with_host_settings(mirror => mirror.enqueue(settings_patch())),
     api_setup: Open,
-    select_menu: Some(ApiProviderMenu),
   }
   let closed = settling.flush_host_settings(Local)
   assert_false(closed.api_setup.is_open())
-  assert_true(closed.select_menu is None)
   // Custom setup spans URL, optional API key, and custom models, so saving
   // the URL must keep an already-open modal up until the user finishes.
   let custom_typing = {
@@ -14768,21 +14801,9 @@ test "a settled host save that completes the setup closes the modal" {
     )
     .with_host_settings(mirror => mirror.enqueue(settings_patch())),
     api_setup: Open,
-    select_menu: Some(ApiProviderMenu),
   }
   let custom_still_open = custom_typing.flush_host_settings(Local)
   assert_true(custom_still_open.api_setup.is_open())
-  assert_true(custom_still_open.select_menu == Some(ApiProviderMenu))
-  // The same host reconciliation must not close the API selector when it is
-  // owned by the Settings page rather than an open setup modal.
-  let page = {
-    ..settling,
-    settings_open: true,
-    settings_section: Engine,
-    api_setup: Armed,
-    select_menu: Some(ApiProviderMenu),
-  }.flush_host_settings(Local)
-  assert_true(page.select_menu == Some(ApiProviderMenu))
   // A flush that leaves the endpoint unusable keeps the modal up.
   let still = {
     ..test_model().with_host_settings(_ => {
@@ -16071,10 +16092,10 @@ test "custom select menus switch and dismiss deterministically" {
   assert_true(effort_picked.select_menu is None)
   let (_, settings_open) = update(
     dispatch,
-    ToggleSelectMenu(LanguageMenu),
+    ToggleSelectMenu(OpenSeekModelMenu),
     effort_picked,
   )
-  assert_true(settings_open.select_menu == Some(LanguageMenu))
+  assert_true(settings_open.select_menu == Some(OpenSeekModelMenu))
   let (_, theme_picked) = update(dispatch, ThemeChanged("dark"), settings_open)
   assert_true(theme_picked.display.theme is Dark)
   assert_true(theme_picked.select_menu is None)

@@ -1,10 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { ShareHashFile, stageDesktopShare, stageResources } from "./resources.mjs";
+import { ShareHashFile, stageDesktopShare, stageResources, stageWebAssetTree } from "./resources.mjs";
+
+test("release web assets omit nested source maps and keep runtime files and PDF CMaps", async t => {
+  const temp = await mkdtemp(join(tmpdir(), "openseek-web-assets-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const source = join(temp, "source");
+  const runtime = ["chunks/diagram.mjs", "web/pdf_viewer.mjs", "cmaps/sample.bcmap", "LICENSE"];
+  const maps = ["chunks/diagram.mjs.map", "web/pdf_viewer.mjs.map"];
+  for (const dir of ["chunks", "web", "cmaps"]) await mkdir(join(source, dir), { recursive: true });
+  for (const name of [...runtime, ...maps]) await writeFile(join(source, name), name);
+
+  const release = join(temp, "release");
+  const debug = join(temp, "debug");
+  await stageWebAssetTree(source, release, "release");
+  await stageWebAssetTree(source, debug, "debug");
+  for (const name of runtime) assert.equal(await readFile(join(release, name), "utf8"), name);
+  for (const name of maps) {
+    await assert.rejects(readFile(join(release, name)), { code: "ENOENT" });
+    assert.equal(await readFile(join(debug, name), "utf8"), name);
+  }
+});
 
 test("package checked-in docs and workflows; edits change the resource snapshot", async () => {
   const temp = await mkdtemp(join(tmpdir(), "openseek-resources-"));

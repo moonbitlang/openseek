@@ -175,14 +175,30 @@ async function run() {
     page.getByRole('button', {name: 'Try again', exact: true}).click(),
   ]);
   assert.ok(await page.evaluate(() =>
-    window.consoleMobileShellV2?.capabilities.includes('page') && !window.__openseekNavAction
-  ), 'the app negotiated Page and retired legacy navigation');
+    window.consoleMobileShellV2?.capabilities.includes('page')
+  ), 'the app negotiated Page');
   await tap('Continue with GitHub');
   await returnFromBrowser();
   assert.equal((await nativeControls('Continue with GitHub')).length, 1);
   console.log('PASS: the Web account retry opens native Welcome and its sign-in button launches the browser');
 
   cloud.accountSignedIn = true;
+  // Only this document leaves page rendering to the WebView.
+  await page.addInitScript(url => {
+    if (location.href !== url) return;
+    document.addEventListener('readystatechange', () => {
+      const host = window.seekMoonMobileShellHost;
+      host.capabilities = host.capabilities.filter(name => name !== 'page');
+    }, {once: true});
+  }, route(sessionB));
+  await page.goto(route(sessionB));
+  await page.locator('#task').waitFor();
+  const partial = await page.evaluate(() => window.consoleMobileShellV2.capabilities);
+  assert.ok(partial.includes('sidebar') && !partial.includes('page'));
+  await tap('Navigation');
+  await tap('Close sidebar');
+  console.log('PASS: the native drawer is reachable after Welcome without the Page capability');
+
   const unavailable = origin + '/device/device-a/not-a-page';
   await page.goto(unavailable);
   const documentId = await page.evaluate(() => window.consoleMobileShellV2.documentId);

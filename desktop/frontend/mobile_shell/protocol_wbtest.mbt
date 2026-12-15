@@ -30,38 +30,28 @@ test "the production command and result codecs use the shared host fixture" {
 }
 
 ///|
-test "every mobile domain has a shared state envelope" {
+test "the shared examples cover every negotiated state domain" {
   let fixtures = shell_fixtures()
-  let samples : Array[(String, Domain)] = [
-    ("appearance", Appearance),
-    ("composer", Composer),
-    ("hostedSurfaces", HostedSurfaces),
-    ("account", Account),
-    ("signedOut", Account),
-    ("history", CloudHistory),
-    ("emptyHistory", CloudHistory),
-    ("workspaces", Workspaces),
-    ("sidebar", Sidebar),
-    ("skills", Skills),
-    ("settingsNavigation", SettingsNavigation),
-    ("settingsDevices", SettingsDevices),
-    ("settingsMCP", SettingsMCP),
-    ("conversation", Presentation),
-    ("settingsOverview", Presentation),
-    ("chatHeader", ChatHeader),
-    ("jump", Transcript),
-    ("page", Page),
-    ("crashed", Page),
-  ]
-  for domain in domains {
-    assert_true(samples.any(pair => pair.1 == domain), msg=domain.name())
-  }
-  for (name, domain) in samples {
-    guard fixtures[name] is { "data": data, .. } else {
-      fail("missing snapshot " + name)
+  let covered : Set[String] = Set([])
+  for key, sample in fixtures {
+    guard sample is { "type": String("state"), .. } else { continue }
+    guard sample
+      is {
+        "domain": String(name),
+        "version": version,
+        "documentId": String("doc-a"),
+        "data": _,
+        ..
+      } &&
+      version == Json::number(2) else {
+      fail("invalid state example " + key)
     }
-    assert_eq(message("doc-a", "state", domain, data), fixtures[name])
+    covered.insert(name)
   }
+  for domain in domains {
+    assert_true(covered.contains(domain.name()), msg=domain.name())
+  }
+  assert_eq(covered.length(), domains.length())
 }
 
 ///|
@@ -169,11 +159,7 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
   guard fixtures["sidebar"] is { "data": catalog, .. } else {
     fail("missing sidebar")
   }
-  let opened : Json = {
-    "event": "open",
-    "account": "account-a",
-    "scope": "scope-a",
-  }
+  let opened : Json = { "event": "open", "account": "account-a", "scope": "7" }
   assert_true(event(Sidebar, opened) is Unavailable)
   with_shell([Sidebar], (_, messages) => {
     state(Sidebar, catalog)
@@ -188,6 +174,27 @@ test "only negotiated domains publish, and only state snapshots coalesce" {
       fixtures["openSidebar"],
     ])
   })
+}
+
+///|
+test "a failed sign-out notification retries once on the active account channel" {
+  let mut attempts = 0
+  with_shell(
+    [Account],
+    (_, messages) => {
+      notify_signed_out()
+      assert_eq(messages, [
+        message("doc-a", "event", Account, { "event": "signedOut" }),
+      ])
+      retire()
+      notify_signed_out()
+      assert_eq(attempts, 2)
+    },
+    post=_ => {
+      attempts += 1
+      attempts == 2
+    },
+  )
 }
 
 ///|

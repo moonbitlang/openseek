@@ -61,7 +61,13 @@ fn HostEndpoint::key_saved(self : HostEndpoint) -> Bool {
 ///|
 /// A connection's mirror before its first authoritative status.
 fn HostSettingsMirror::loading() -> HostSettingsMirror {
-  { current: None, pending: @vector.empty(), deferred: None, error: None, }
+  {
+    current: None,
+    pending: @vector.empty(),
+    deferred: None,
+    error: None,
+    save_error: None,
+  }
 }
 
 ///|
@@ -126,6 +132,7 @@ fn HostSettingsMirror::enqueue(
 ) -> HostSettingsMirror {
   {
     ..self,
+    save_error: None,
     pending: self.pending.push({ patch, key_generation, submitted_draft, }),
   }
 }

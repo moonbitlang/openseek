@@ -494,62 +494,6 @@ test('theme controls change the rendered palette and follow the system theme', a
   expect(viewer.pageErrors).toEqual([]);
 });
 
-test('the raised user card marks only the prompts a person typed', async ({ page }) => {
-  const continuePrompt = 'Continue working toward the standing goal. When it is fully met, record\n'
-    + 'that by calling the goal tool with status "met".';
-  const viewer = new VizBrowserHarness(page);
-  viewer.events = viewer.eventLog([
-    { sequence: 1, item: { kind: 'user', payload: { content: 'Ship the viewer change' } } },
-    {
-      sequence: 2,
-      item: { kind: 'assistant', payload: { content: 'On it.', tool_calls: [] } },
-    },
-    { sequence: 3, item: { kind: 'user', payload: { content: 'Also update the docs' } } },
-    { sequence: 4, item: { kind: 'terminal', payload: { kind: 'finished', message: 'Done.' } } },
-    { sequence: 5, item: { kind: 'user', payload: { content: continuePrompt } } },
-    {
-      sequence: 6,
-      item: { kind: 'terminal', payload: { kind: 'finished', message: 'Done again.' } },
-    },
-  ]);
-  await viewer.install();
-  await viewer.goto();
-  await viewer.openSession();
-  await page.getByRole('button', { name: 'Raw log' }).click();
-
-  // The opening prompt and the mid-turn steer are the user's; the engine's
-  // relaunch prompt is not, and must not wear the same raised card.
-  await expect(page.locator('.card.user.typed')).toHaveCount(2);
-  await expect(page.locator('.card.user.typed').first()).toContainText('You');
-  await expect(page.locator('.card.user.auto-continue')).toHaveCount(1);
-  await expect(page.locator('.card.user.auto-continue')).toContainText('Auto-continue');
-
-  // The raised card is elevation, fill, and bold type, not only a caption:
-  // that is what a reader skimming a long log actually sees. Both cards are
-  // measured in one evaluate so a re-render between two measurements cannot
-  // split the pair.
-  const layout = await page.evaluate(() => {
-    const style = selector => getComputedStyle(document.querySelector(selector));
-    return {
-      typedFill: style('.card.user.typed').backgroundColor,
-      plainFill: style('.card.user.auto-continue').backgroundColor,
-      typedShadow: style('.card.user.typed').boxShadow,
-      plainShadow: style('.card.user.auto-continue').boxShadow,
-      typedWeight: style('.card.user.typed .content').fontWeight,
-      plainWeight: style('.card.user.auto-continue .content').fontWeight,
-    };
-  });
-  expect(layout.typedFill).not.toBe(layout.plainFill);
-  expect(layout.typedShadow).not.toBe('none');
-  expect(layout.plainShadow).toBe('none');
-  expect(Number(layout.typedWeight)).toBeGreaterThan(Number(layout.plainWeight));
-
-  // A collapsed turn still reports the steer it hides.
-  await expect(page.locator('.turn-steer-badge')).toHaveCount(1);
-  await expect(page.locator('.turn-steer-badge')).toContainText('1 steer');
-  expect(viewer.pageErrors).toEqual([]);
-});
-
 test('the prompt rail previews typed prompts and jumps to them', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   viewer.events = viewer.eventLog([

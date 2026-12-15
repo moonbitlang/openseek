@@ -2,13 +2,16 @@
 package "openseek_desktop/frontend/prompt"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/openseek/deepseek",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
+pub fn component(@rabbita.Val[Model], @rabbita.Val[@i18n.Locale], @cmd.Emit[Msg], ready~ : @rabbita.Val[Bool], saving~ : @rabbita.Val[Bool]) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -18,11 +21,11 @@ pub struct Model {
   // private fields
 }
 pub fn Model::draft_text(Self) -> String?
+pub fn[A] Model::native_rows(Self, @mobile_shell.Form[A], @i18n.Locale, (Msg) -> A, ready~ : Bool, saving~ : Bool) -> Unit
 pub fn Model::new() -> Self
 pub fn Model::receive(Self, String, String) -> Self
 pub fn Model::text(Self, @deepseek.Model) -> String
 pub fn Model::update(Self, Msg) -> (@cmd.Cmd, Self)
-pub fn Model::view(Self, @i18n.Locale, @cmd.Emit[Msg], ready~ : Bool, saving~ : Bool, open~ : Bool, toggle~ : @cmd.Cmd, dismiss~ : @cmd.Cmd) -> Array[@html.Html]
 
 pub(all) enum Msg {
   Selected(String)

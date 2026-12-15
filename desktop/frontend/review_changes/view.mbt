@@ -18,7 +18,7 @@ fn changes_file_key(changes : @mention_context.ReviewChanges) -> String {
 }
 
 ///|
-fn changes_label(
+pub fn changes_label(
   locale : @i18n.Locale,
   changes : Array[@mention_context.ReviewChanges],
 ) -> String {
@@ -115,7 +115,7 @@ fn change_line_ranges(lines : Array[@mention_context.ChangeLine]) -> String {
 }
 
 ///|
-fn excerpt_label(
+pub fn excerpt_label(
   locale : @i18n.Locale,
   excerpt : @mention_context.ChangeExcerpt,
 ) -> String {

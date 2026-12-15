@@ -33,7 +33,7 @@ extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
   #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
 
 ///|
-/// Both bridge versions use structured WebKit messages and JSON text on Android.
+/// WebKit accepts structured messages. Android's JavaScript interface accepts JSON text.
 fn message_body(data : Json, android~ : Bool) -> @js.Value raise {
   if android {
     @js.Value::cast_from(data.stringify())
@@ -48,29 +48,6 @@ fn Host::send(self : Host, data : Json) -> Bool {
     _ => return false
   }
   self.post(body)
-}
-
-///|
-extern "js" fn legacy_channel(
-  channel : String,
-  android~ : Bool,
-) -> @js.Nullable[(@js.Value) -> Unit] =
-  #|(channel, android) => {
-  #|  if (window !== window.top || location.origin !== "https://moonbit365.com") return null;
-  #|  const target = (android ? window : window.webkit?.messageHandlers)?.[channel];
-  #|  if (typeof target?.postMessage !== "function") return null;
-  #|  return body => target.postMessage(body);
-  #|}
-
-///|
-pub fn legacy_publisher(channel : String, android~ : Bool) -> ((Json) -> Unit)? {
-  guard legacy_channel(channel, android~).to_option() is Some(post) else {
-    return None
-  }
-  Some(data => {
-    let body = message_body(data, android~) catch { _ => return }
-    post(body)
-  })
 }
 
 ///|
@@ -101,18 +78,42 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = ["account", "cloudHistory", "sidebar", "workspaces"].all(name => {
-    offered.contains(name)
+  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
+    offered.contains(domain.name())
   })
   let capabilities = domains.filter(domain => {
     guard offered.contains(domain.name()) else { return false }
     match domain {
       Sidebar | Workspaces => drawer
+      Recovery => offered.contains("page") && offered.contains("presentation")
       HostedSurfaces =>
         offered.contains("transcript") && offered.contains("presentation")
-      Composer | ChatHeader | Transcript | Skills | SettingsNavigation =>
-        offered.contains("presentation")
-      SettingsDevices | SettingsMCP =>
+      SkillsContent =>
+        offered.contains("presentation") && offered.contains("skills")
+      ComposerControls =>
+        offered.contains("presentation") && offered.contains("composer")
+      Composer
+      | Questions
+      | Notifications
+      | ContextMenu
+      | ChatHeader
+      | Transcript
+      | Skills
+      | SettingsNavigation
+      | Schedules
+      | Transfers
+      | ProjectPicker
+      | ApiSetup => offered.contains("presentation")
+      DeviceDialogs =>
+        offered.contains("presentation") &&
+        offered.contains("settingsNavigation") &&
+        offered.contains("settingsDevices")
+      SettingsGeneral
+      | SettingsData
+      | SettingsEngine
+      | SettingsAppearance
+      | SettingsDevices
+      | SettingsMCP =>
         offered.contains("presentation") &&
         offered.contains("settingsNavigation")
       _ => true
@@ -138,11 +139,26 @@ pub fn start() -> Unit {
   for domain in capabilities {
     match domain {
       Skills
+      | Recovery
+      | SkillsContent
+      | Schedules
+      | Transfers
+      | ApiSetup
+      | DeviceDialogs
+      | ProjectPicker
+      | SettingsGeneral
+      | SettingsData
+      | SettingsEngine
       | SettingsNavigation
+      | SettingsAppearance
       | SettingsDevices
       | SettingsMCP
       | Transcript
       | Composer
+      | ComposerControls
+      | Questions
+      | Notifications
+      | ContextMenu
       | HostedSurfaces
       | ChatHeader => state(domain, Json::null())
       _ => ()

@@ -1,22 +1,24 @@
 import AuthenticationServices
+import SwiftUI
 import UIKit
 import WebKit
 
 @MainActor final class ConsoleController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let navigation = ConsoleNavigation()
+    private let locationBridge: ConsoleLocation
     private let web: WKWebView
     let conversationView = UIView()
     private var canvasObservation: NSKeyValueObservation?
     let composer = ConsoleComposer()
+    let questionBar = UIHostingController(rootView: ConsoleQuestionBar())
     private var pageCanvas: UIColor?
     var hostedGlassCanvas: UIColor? {
         didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
     }
-    private var dialogDim: CGFloat?
     let inputViewport = UIView()
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
-    private lazy var resizeWebForKeyboard = web.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
-    private lazy var webAboveComposer = web.bottomAnchor.constraint(equalTo: composer.topAnchor)
+    private lazy var resizeWebForKeyboard = questionBar.view.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor)
+    private lazy var webAboveComposer = questionBar.view.bottomAnchor.constraint(equalTo: composer.topAnchor)
     private let launchRabbit = LaunchRabbitView()
     private var isLaunching = true
     private let indicator = UIActivityIndicatorView(style: .medium)
@@ -48,9 +50,14 @@ import WebKit
 
     convenience init() { self.init(websiteDataStore: .default(), pageDefaults: .standard) }
 
-    init(websiteDataStore: WKWebsiteDataStore, pageDefaults: UserDefaults,
-         openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }) {
+    init(
+        websiteDataStore: WKWebsiteDataStore,
+        pageDefaults: UserDefaults,
+        locationProvider: ConsoleLocationProviding? = nil,
+        openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }
+    ) {
         self.pageDefaults = pageDefaults
+        self.locationBridge = ConsoleLocation(provider: locationProvider)
         self.openExternalURL = openExternalURL
         let config = WKWebViewConfiguration()
         config.websiteDataStore = websiteDataStore
@@ -90,11 +97,21 @@ import WebKit
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
+        addChild(questionBar)
+        questionBar.safeAreaRegions = []
+        questionBar.sizingOptions = .intrinsicContentSize
+        questionBar.view.backgroundColor = .clear
+        questionBar.view.translatesAutoresizingMaskIntoConstraints = false
+        conversationView.addSubview(questionBar.view)
+        questionBar.didMove(toParent: self)
+        addChild(composer.accessories)
         conversationView.addSubview(composer)
+        composer.accessories.didMove(toParent: self)
         composer.web = web
         composer.attachmentPicker.presenter = self
         composer.viewport = inputViewport
         navigation.attach(to: self, web: web)
+        locationBridge.attach(to: self, web: web)
         // The input viewport follows the keyboard while the page canvas
         // continues behind its transparent margins.
         view.keyboardLayoutGuide.usesBottomSafeArea = false
@@ -111,6 +128,9 @@ import WebKit
             inputViewport.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             inputViewport.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             inputViewport.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),
+            questionBar.view.topAnchor.constraint(equalTo: web.bottomAnchor),
+            questionBar.view.leadingAnchor.constraint(equalTo: inputViewport.leadingAnchor),
+            questionBar.view.trailingAnchor.constraint(equalTo: inputViewport.trailingAnchor),
             composer.leadingAnchor.constraint(equalTo: inputViewport.leadingAnchor),
             composer.trailingAnchor.constraint(equalTo: inputViewport.trailingAnchor),
             composer.bottomAnchor.constraint(equalTo: inputViewport.bottomAnchor),
@@ -190,9 +210,8 @@ import WebKit
         }
     }
 
-    func setPageCanvas(_ color: UIColor?, dialogDim: CGFloat? = nil) {
+    func setPageCanvas(_ color: UIColor?) {
         pageCanvas = color
-        self.dialogDim = dialogDim
         paintCanvas()
     }
 
@@ -220,9 +239,8 @@ import WebKit
         let fill = color.cgColor.alpha > 0 ? color : .systemBackground
         // The WK dialog dims everything inside the web viewport. Continue the
         // same scrim into the safe areas, keeping the base under the glass opaque.
-        inputViewport.backgroundColor = dialogDim == nil ? nil : fill
-        conversationView.backgroundColor = dialogDim.map { fill.withAlphaComponent(1 - $0) } ?? fill
-        view.backgroundColor = dialogDim == nil ? fill : .black
+        conversationView.backgroundColor = fill
+        view.backgroundColor = fill
     }
 
     func loadLocalHTML(_ html: String, at url: URL) {
@@ -394,7 +412,7 @@ import WebKit
         }
     }
 
-    private func showError(_ description: String, url: URL?) {
+    func showError(_ description: String? = nil, url: URL?) {
         slowLoad?.cancel()
         removePreviousScreen()
         navigation.reset()
@@ -402,7 +420,7 @@ import WebKit
         isLaunching = false
         launchRabbit.isHidden = true
         indicator.stopAnimating()
-        statusText.text = String(localized: "Couldn’t open MoonBit 365.") + "\n" + description
+        statusText.text = [String(localized: "Couldn’t open MoonBit 365."), description].compactMap { $0 }.joined(separator: "\n")
         statusText.isHidden = false
         recovery.isHidden = false
         presentStatusCover()

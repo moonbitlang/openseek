@@ -1,7 +1,22 @@
 ///|
+#derive(Eq)
 priv enum PrivacySetting {
   Improvement
   BackgroundAccess
+}
+
+///|
+fn PrivacySetting::labels(
+  self : PrivacySetting,
+  preferences : AccountPreferences,
+) -> (@settings.Message, @settings.Message)? {
+  match self {
+    Improvement => Some((HelpImproveSeekMoon, ContentImprovementDescription))
+    BackgroundAccess if preferences.error is Some(Http(404)) &&
+      preferences.value is None => None
+    BackgroundAccess =>
+      Some((BackgroundAccessLabel, BackgroundAccessDescription))
+  }
 }
 
 ///|

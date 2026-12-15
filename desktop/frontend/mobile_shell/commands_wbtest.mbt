@@ -16,7 +16,7 @@ fn[A] sample_action(
 test "workspace actions carry only the identity needed by the operation" {
   let fixtures = shell_fixtures()
   let open = sample_action(fixtures, "openWorkspace", workspaces)
-  assert_eq(open.scope, "scope-a")
+  assert_eq(open.scope, "7")
   guard open.action is Project(id, OpenConversation(session~)) else {
     fail("missing open action")
   }
@@ -98,13 +98,17 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
   assert_eq(chat.account, "account-a")
   assert_eq(chat.session, "22222222-2222-4222-8222-222222222222")
   let shortcut = sample_action(fixtures, "openSettings", sidebar)
+  let search = sample_action(fixtures, "searchSkills", skills_content)
+  assert_eq(search.value, Some("typst"))
   assert_true(
-    shortcut is { account: "account-a", scope: "scope-a", id: "settings", },
+    (skills_content.decode)("query", { "token": "t", "value": 12 }) is None,
   )
+  assert_true(shortcut is { account: "account-a", scope: "7", id: "settings", })
   for
     (key, endpoint, token, id) in [
       ("selectTab", skills, "skills-1", "installed"),
       ("openDevices", settings_navigation, "nav-1", "remote"),
+      ("chooseDark", settings_appearance, "appearance-1", "theme:dark"),
       ("removeDevice", settings_devices, "devices-1", "remove:device-a"),
       ("authorize", settings_mcp, "mcp-1", "authorize"),
       ("export", chat_header, "menu", "export"),
@@ -137,6 +141,13 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
 ///|
 test "composer actions preserve revisions, button intent and picker boundaries" {
   let fixtures = shell_fixtures()
+  assert_true(
+    sample_action(fixtures, "control", composer).action
+    is Draft(
+      { revision: 3, .. },
+      Control(snapshot="panel-1", id="approval:ask"),
+    ),
+  )
   let edit = sample_action(fixtures, "edit", composer)
   assert_eq(edit.token, "editor-1")
   assert_true(edit.action is Draft({ text: "你好", revision: 3, }, Edit))
@@ -169,7 +180,7 @@ test "composer actions preserve revisions, button intent and picker boundaries" 
     is DiscardFiles(batch="b"),
   )
   let data : Json = { "token": "editor-1", "text": "ignored", "revision": 1 }
-  for action in ["key", "send", "paste", "discardFiles", "unknown"] {
+  for action in ["key", "send", "control", "paste", "discardFiles", "unknown"] {
     assert_true((composer.decode)(action, data) is None)
   }
   assert_true(

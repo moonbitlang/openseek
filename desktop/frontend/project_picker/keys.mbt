@@ -9,7 +9,9 @@ using @cmd {trait Scheduler}
 /// The picker's document-level capture subscription, active only while a
 /// picker is open — same lifetime rule as the shell's dismissal listeners.
 pub fn subscriptions(state : State?, emit : @cmd.Emit[Msg]) -> @sub.Sub {
-  guard state is Some(_) else { return @sub.none }
+  guard state is Some(_) && !@mobile_shell.owns(ProjectPicker) else {
+    return @sub.none
+  }
   capture_subscription(emit)
 }
 

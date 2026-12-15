@@ -11,6 +11,24 @@ test "parse_positive_int accepts positives and rejects zero, negatives, junk" {
 }
 
 ///|
+test "parse_non_negative_int accepts zero and positives and rejects negatives and junk" {
+  assert_eq(@cli.parse_non_negative_int("0", "--max-context-continuations"), 0)
+  assert_eq(
+    @cli.parse_non_negative_int("20", "--max-context-continuations"),
+    20,
+  )
+  for bad in ["-1", "", "abc"] {
+    try
+      ignore(@cli.parse_non_negative_int(bad, "--max-context-continuations"))
+    catch {
+      err => assert_true("\{err}".contains("must be a non-negative integer"))
+    } noraise {
+      _ => fail("expected \{bad} to be rejected")
+    }
+  }
+}
+
+///|
 test "terminal_safe_line collapses whitespace, drops controls, elides at limit" {
   assert_eq(
     @cli.terminal_safe_line("  fix the \n\t streaming   bug  "),

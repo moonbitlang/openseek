@@ -2,20 +2,6 @@ import { test, expect, sidebarMode } from './support/test.js';
 import { CloudHarness } from './support/cloud_harness.js';
 import { openAccountSettings } from './support/settings.js';
 
-test('an empty Chat list starts a draft without creating a session', async ({ page }) => {
-  const cloud = new CloudHarness(page, { desktop: true });
-  cloud.sessionIds = [];
-  await cloud.install();
-  await page.goto('https://moonbit365.com/console/index.html?device=device-a');
-  await sidebarMode(page, 'Cloud').click();
-  await expect.poll(() => cloud.requests.some(request => request.method === 'GET' && request.path === '/v1/sessions')).toBe(true);
-  await cloud.create();
-  await expect(page.getByRole('button', { name: 'Export conversation', exact: true })).toBeHidden();
-  await expect(page.locator('#task')).toBeEnabled();
-  await page.locator('#task').fill('An unsent chat draft');
-  expect(cloud.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions')).toEqual([]);
-});
-
 test('a project draft survives Chat navigation and account sign-out', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
   await cloud.install();

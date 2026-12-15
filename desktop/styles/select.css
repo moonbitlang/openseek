@@ -13,6 +13,28 @@
   --hover-layer: var(--control-highlight-layer);
 }
 
+.iphone-picker {
+  position: relative;
+}
+
+.iphone-picker > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  font-size: max(16px, 1em);
+}
+
+.iphone-picker:has(select:focus-visible) > .composer-model {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.iphone-picker:has(select:disabled) {
+  opacity: 0.55;
+}
+
 .custom-select-button.ghost-control.open {
   background-color: var(--color-bg-select);
 }
@@ -107,7 +129,7 @@
 }
 
 .setting-select {
-  width: 100%;
+  width: var(--setting-select-width, 100%) !important;
 }
 
 /* Setting triggers use the same geometry even when RUI supplies inline defaults. */

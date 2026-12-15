@@ -1,14 +1,14 @@
-// Writes Brotli and gzip copies beside a browser release's assets, so
-// openseek-api can answer Accept-Encoding without compressing on each request.
-// frontend.js alone is tens of megabytes; Brotli's best quality takes tens of
-// seconds for it, which suits a release build rather than a request.
+// Writes Brotli copies beside a browser release's assets, so openseek-api can
+// answer Accept-Encoding without compressing on each request. frontend.js alone
+// is tens of megabytes; Brotli's best quality takes tens of seconds for it,
+// which suits a release build rather than a request. Skipping .gz avoids
+// storing a second incompressible copy inside SeekMoon.browser.tar.gz.
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { brotliCompress, constants, gzip } from "node:zlib";
+import { brotliCompress, constants } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
-const gz = promisify(gzip);
 
 /** Text and uncompressed binary formats; images and woff2 are compressed already. */
 const COMPRESSIBLE = /\.(js|mjs|css|json|svg|map|txt|wasm|ttf)$/;
@@ -30,32 +30,25 @@ async function* files(dir) {
 /** zlib's asynchronous calls run on libuv's thread pool, four threads by default. */
 const CONCURRENCY = 4;
 
-/** Writes the encodings of one file and reports whether any was kept. */
+/** Writes the Brotli copy of one file and reports whether it was kept. */
 async function compress(path) {
   const { size } = await stat(path);
   if (size < MIN_SIZE) return false;
   const source = await readFile(path);
-  const encodings = [
-    [".br", await brotli(source, {
-      params: {
-        [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
-        [constants.BROTLI_PARAM_SIZE_HINT]: size,
-      },
-    })],
-    [".gz", await gz(source, { level: constants.Z_BEST_COMPRESSION })],
-  ];
-  let kept = false;
-  for (const [suffix, data] of encodings) {
-    if (data.length > size * MAX_RATIO) continue;
-    await writeFile(path + suffix, data);
-    kept = true;
-  }
-  return kept;
+  const data = await brotli(source, {
+    params: {
+      [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+      [constants.BROTLI_PARAM_SIZE_HINT]: size,
+    },
+  });
+  if (data.length > size * MAX_RATIO) return false;
+  await writeFile(path + ".br", data);
+  return true;
 }
 
 /**
- * Adds `<file>.br` and `<file>.gz` for each compressible file under `dir`,
- * and returns the sorted paths that received at least one encoding.
+ * Adds `<file>.br` for each compressible file under `dir`, and returns the
+ * sorted paths that received one.
  */
 export async function precompress(dir) {
   const pending = [];

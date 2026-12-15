@@ -48,14 +48,13 @@ internal object MobileShellPanels {
         }.orEmpty()
         val close = SkillsAction(if (list == null) "back" else "close", obj.text("dismiss"), false, false)
         val refresh = list?.let { SkillsAction("refresh", it.text("refresh"), !it.bool("canRefresh"), false) }
-        ConsolePanel.Skills(ConsoleSkillsPage(obj.text("title"), "system", close, refresh, tabs, list == null), obj.id("token"))
+        ConsolePanel.Skills(ConsoleSkillsPage(obj.text("title"), close, refresh, tabs, list == null), obj.id("token"))
     }.getOrNull()
 
     fun navigation(data: JSONObject?): Navigation? = runCatching {
         val obj = requireNotNull(data)
         val sections = obj.objects("sections") {
-            val id = it.id()
-            SettingsControl(id, id, it.text("label"), "button", false, false, false)
+            SettingsControl(it.id(), it.text("label"))
         }
         val page = obj.id("page")
         require(page == "overview" || sections.any { it.id == page })
@@ -63,13 +62,13 @@ internal object MobileShellPanels {
     }.getOrNull()
 
     private fun button(obj: JSONObject) = SettingsControl(
-        obj.id(), "", obj.text("label"), obj.optString("kind", "button"), false, !obj.bool("enabled"), false,
+        obj.id(), obj.text("label"), obj.optString("kind", "button"), !obj.bool("enabled"),
     )
 
     fun devices(data: JSONObject?): Form? = runCatching {
         val obj = requireNotNull(data)
         val devices = obj.objects("devices") {
-            SettingsRow(it.id(), it.text("name"), it.text("status"), emptyList(), null,
+            SettingsRow(it.id(), it.text("name"), it.text("status"),
                 controls = listOfNotNull(it.optionalObject("remove")?.let(::button)))
         }
         val alerts = obj.getJSONArray("alerts")
@@ -93,7 +92,7 @@ internal object MobileShellPanels {
                 SettingsStatus(it.text("text"), kind)
             }
             SettingsRow(row.id(), row.text("title"), row.nullableText("detail").orEmpty(),
-                emptyList(), null, statuses, row.objects("controls", ::button))
+                statuses, row.objects("controls", ::button))
         }
         Form(obj.id("token"), rows, listOf(button(form.getJSONObject("refresh"))), heading = form.text("heading"))
     }.getOrNull()
@@ -101,10 +100,10 @@ internal object MobileShellPanels {
     fun settings(nav: Navigation, form: Form?, domain: ControlDomain?, identity: AccountIdentity, title: String): ConsolePanel.Settings {
         val page = ConsoleSettings(
             title = nav.sections.firstOrNull { it.id == nav.page }?.label ?: title,
-            section = nav.page, close = "close", theme = "system", overview = nav.page == "overview",
-            hosted = domain == null, identity = identity, canvasRgb = null, sections = nav.sections,
+            close = "close", overview = nav.page == "overview",
+            hosted = domain == null, identity = identity, sections = nav.sections,
             actions = form?.controls.orEmpty(), rows = form?.rows.orEmpty(), alerts = form?.notices.orEmpty(),
-            picker = null, heading = form?.heading,
+            heading = form?.heading,
         )
         return ConsolePanel.Settings(page, nav.token, domain, form?.token)
     }

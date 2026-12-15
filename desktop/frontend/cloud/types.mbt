@@ -310,6 +310,7 @@ pub enum SessionListStatus {
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
   client_tools : Bool
+  client_id : String?
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
@@ -333,6 +334,7 @@ pub fn State::empty() -> State {
   {
     history_view: Minimal,
     client_tools: false,
+    client_id: None,
     user_id: None,
     epoch: 0,
     needs_sign_in: false,

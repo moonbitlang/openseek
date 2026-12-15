@@ -1,5 +1,5 @@
 // Workspace settings is a stable native dialog. The root owns its target
-// and persistence; this component owns visibility and the three select menus.
+// and persistence; this component owns only native dialog visibility.
 
 ///|
 /// The workspace settings values the dialog renders. `Unloaded` means the
@@ -52,105 +52,14 @@ pub(all) struct Actions {
 }
 
 ///|
-/// The dialog's three select menus. Identity is local to the component: the
-/// root model's `select_menu` keeps the composer and Settings-page menus,
-/// this one keeps the Workspace Settings menus.
-#derive(Eq)
-priv enum Menu {
-  DefaultMode
-  Submodules
-  Timeout
-}
-
-///|
-#derive(Eq)
-priv struct Model {
-  key : Target?
-  menu : Menu?
-}
-
-///|
-priv enum Msg {
-  ToggleMenu(Menu)
-  CloseMenu
-}
-
-///|
-fn Model::update(
-  self : Model,
-  input : Input,
-  msg : Msg,
-  _emit : @cmd.Emit[Msg],
-) -> (Model, @cmd.Cmd) {
-  let key = input.target
-  let self = if self.key == key { self } else { { key, menu: None, } }
-  match msg {
-    ToggleMenu(menu) =>
-      (
-        {
-          ..self,
-          menu: if self.menu is Some(current) && current == menu {
-            None
-          } else {
-            Some(menu)
-          },
-        },
-        @cmd.none,
-      )
-    CloseMenu => ({ ..self, menu: None, }, @cmd.none)
-  }
-}
-
-///|
-/// Build one full-width settings select from the shared custom control,
-/// bound to this component's local menu state. Choosing a value closes the
-/// menu immediately and hands the choice to the root-owned action, which
-/// applies the optimistic mirror update and persists it.
-fn setting_select(
-  menu : Menu,
-  target : Target,
-  input : Input,
-  state : Model,
-  emit : @cmd.Emit[Msg],
-  id~ : String,
-  options~ : Array[@select.ViewOption],
-  selected~ : String,
-  aria_label~ : String,
-  change~ : (@interop.ChannelId, @common.Uri, String) -> @cmd.Cmd,
-) -> @select.Control {
-  let change = (value : String) => {
-    @cmd.batch([
-      emit(CloseMenu),
-      change(target.channel, target.workspace, value),
-    ])
-  }
-  @select.Control(
-    id~,
-    groups=[{ label: aria_label, options, }],
-    selected~,
-    disabled=input.settings is Unloaded,
-    open=state.menu is Some(current) &&
-      current == menu &&
-      state.key == input.target,
-    toggle=emit(ToggleMenu(menu)),
-    dismiss=emit(CloseMenu),
-    change~,
-    title=aria_label,
-    aria_label~,
-    presentation=Setting,
-  )
-}
-
-///|
 fn dialog_contents(
   locale~ : @i18n.Locale = English,
   input : Input,
-  state : Model,
-  emit : @cmd.Emit[Msg],
   actions : Actions,
 ) -> Array[@html.Html] {
   guard input.target is Some(target) else { return [] }
   let workspace = target.workspace
+  let disabled = input.settings is Unloaded
   // Unloaded settings render with display-only placeholders; the controls
   // stay disabled so these values are never acted on.
   let (worktree_mode, checkout_submodules, submodule_checkout_timeout_seconds) = match
@@ -167,76 +76,89 @@ fn dialog_contents(
     @ui.form_row(
       ui(locale, NewChatsLabel),
       [
-        setting_select(
-          DefaultMode,
-          target,
-          input,
-          state,
-          emit,
-          id="workspace-default-mode-select",
-          options=[
-            @select.ViewOption(value="local", label=ui(locale, LocalLabel)),
-            @select.ViewOption(
-              value="worktree",
-              label=ui(locale, WorktreeLabel),
-            ),
-          ],
-          selected=if worktree_mode { "worktree" } else { "local" },
-          aria_label=ui(locale, NewChatsLabel),
-          change=actions.choose_default_mode,
-        ).render(),
+        @ui.settings_segmented(label=ui(locale, NewChatsLabel), disabled~, [
+          {
+            label: ui(locale, LocalLabel),
+            active: !worktree_mode,
+            on_click: if worktree_mode {
+              (actions.choose_default_mode)(
+                target.channel,
+                target.workspace,
+                "local",
+              )
+            } else {
+              @cmd.none
+            },
+          },
+          {
+            label: ui(locale, WorktreeLabel),
+            active: worktree_mode,
+            on_click: if worktree_mode {
+              @cmd.none
+            } else {
+              (actions.choose_default_mode)(
+                target.channel,
+                target.workspace,
+                "worktree",
+              )
+            },
+          },
+        ]),
       ],
       desc=ui(locale, NewChatsDescription),
     ),
+  ]
+  let timeout_options : Array[(Int32, String, UiMessage)] = [
+    (5, "5", FiveSeconds),
+    (10, "10", TenSeconds),
+    (30, "30", ThirtySeconds),
+    (60, "60", SixtySeconds),
   ]
   let worktree_rows : Array[@html.Html] = [
     @ui.form_row(
       ui(locale, SubmodulesLabel),
       [
-        setting_select(
-          Submodules,
-          target,
-          input,
-          state,
-          emit,
-          id="workspace-submodules-select",
-          options=[
-            @select.ViewOption(
-              value="checkout",
-              label=ui(locale, InitializeLabel),
-            ),
-            @select.ViewOption(
-              value="skip",
-              label=ui(locale, LeaveUninitialized),
-            ),
-          ],
-          selected=if checkout_submodules { "checkout" } else { "skip" },
-          aria_label=ui(locale, WorktreeSubmodules),
-          change=actions.choose_submodules,
-        ).render(),
+        @ui.switch_control(
+          enabled=checkout_submodules,
+          label=ui(locale, WorktreeSubmodules),
+          disabled~,
+          on_click=(actions.choose_submodules)(
+            target.channel,
+            target.workspace,
+            if checkout_submodules {
+              "skip"
+            } else {
+              "checkout"
+            },
+          ),
+        ),
       ],
       desc=ui(locale, SubmodulesDescription),
     ),
     @ui.form_row(
       ui(locale, CheckoutTimeout),
       [
-        setting_select(
-          Timeout,
-          target,
-          input,
-          state,
-          emit,
-          id="workspace-submodule-timeout-select",
-          options=[
-            @select.ViewOption(value="5", label=ui(locale, FiveSeconds)),
-            @select.ViewOption(value="10", label=ui(locale, TenSeconds)),
-            @select.ViewOption(value="30", label=ui(locale, ThirtySeconds)),
-            @select.ViewOption(value="60", label=ui(locale, SixtySeconds)),
-          ],
-          selected=submodule_checkout_timeout_seconds.to_string(),
-          aria_label=ui(locale, SubmoduleTimeout),
-          change=actions.choose_submodule_timeout,
-        ).render(),
+        @ui.settings_segmented(
+          label=ui(locale, SubmoduleTimeout),
+          disabled~,
+          timeout_options.map(option => {
+            let (seconds, wire, label) = option
+            let active = submodule_checkout_timeout_seconds == seconds
+            {
+              label: ui(locale, label),
+              active,
+              on_click: if active {
+                @cmd.none
+              } else {
+                (actions.choose_submodule_timeout)(
+                  target.channel,
+                  target.workspace,
+                  wire,
+                )
+              },
+            }
+          }),
+        ),
       ],
       desc=ui(locale, TimeoutDescription),
     ),
@@ -285,19 +207,18 @@ fn dialog_contents(
 }
 
 ///|
-/// Each visibility transition creates fresh local state and schedules the
-/// native operation after layout. The dialog element itself stays mounted.
+/// Each visibility transition schedules the native dialog operation after
+/// layout while keeping the dialog element itself mounted.
 fn dialog_component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   actions : Actions,
   opening : Bool,
 ) -> @rabbita.Val[@html.Html] {
-  let (state, emit) = @rabbita.create_state_with_input(
-    input~,
-    init=(_, input) => {
+  let (mounted, _) = @rabbita.create_state_with_init(
+    init=_ => {
       (
-        { key: input.target, menu: None, },
+        (),
         if opening {
           @dialog.show(DialogId)
         } else {
@@ -305,45 +226,27 @@ fn dialog_component(
         },
       )
     },
-    update=(state, input, msg, emit) => state.update(input, msg, emit),
-    subscriptions=(state, input, emit) => {
-      if state.menu is Some(_) && state.key == input.target {
-        @sub.batch([
-          @dismiss.on_outside_click(
-            "workspace-settings-select-dismiss",
-            trigger=".custom-select-button",
-            emit.map(_ => CloseMenu),
-          ),
-          @dismiss.on_back(
-            "workspace-settings-select-back",
-            level=TopLayer,
-            emit.map(_ => CloseMenu),
-          ),
-        ])
-      } else {
-        @sub.none
-      }
-    },
+    update=(state, _ : Unit, _) => (state, @cmd.none),
   )
-  state.view3(input, locale, (state, input, locale) => {
+  mounted.view3(input, locale, (_, input, locale) => {
     @rui.dialog(
       id=DialogId,
       class="dialog-size-medium dialog-scroll-layout",
       close_label=ui(locale, CloseLabel),
       closedby="any",
       on_cancel=@dialog.close(DialogId),
-      on_close=_ => @cmd.batch([emit(CloseMenu), actions.dismiss]),
+      on_close=_ => actions.dismiss,
       attrs=@html.Attrs::build()
         .aria_labelledby("workspace-settings-title")
         .aria_describedby("workspace-settings-description"),
-      dialog_contents(locale~, input, state, emit, actions),
+      dialog_contents(locale~, input, actions),
     )
   })
 }
 
 ///|
-/// Visibility changes dispose the previous local state and subscriptions.
-/// Ordinary setting or locale updates keep the same dialog and select state.
+/// Visibility changes schedule `@dialog.show` or `@dialog.close`. Ordinary
+/// setting or locale updates keep the dialog mounted without re-triggering it.
 pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],

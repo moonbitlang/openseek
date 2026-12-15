@@ -817,7 +817,7 @@ fn last_index_of_char(s : String, code : Int32) -> Int32 {
 /// raw 3-char prefix and retry the rest recursively.
 fn decode_uri_component_graceful(str : String) -> String {
   @percent.decode(str) catch {
-    Malformed(_) =>
+    _ =>
       if str.length() > 3 {
         js_slice(str, 0, end=3) +
         decode_uri_component_graceful(js_slice(str, 3))

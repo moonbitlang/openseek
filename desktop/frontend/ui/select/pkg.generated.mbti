@@ -2,11 +2,13 @@
 package "openseek_desktop/frontend/ui/select"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
 }
 
 // Values
+pub fn setting(id~ : String, options~ : Array[SettingOption], selected~ : String, aria_label~ : String, change~ : @cmd.Emit[String], disabled? : Bool, class? : String) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -37,6 +39,12 @@ pub(all) struct Group {
 pub(all) enum Presentation {
   Composer(@html.Html, Bool)
   Setting
+}
+
+#derive(Eq)
+pub(all) struct SettingOption {
+  value : String
+  label : String
 }
 
 pub(all) struct ViewOption {

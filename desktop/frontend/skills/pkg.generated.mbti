@@ -101,7 +101,6 @@ pub(all) enum Msg {
   PreviewFailed(library~ : Library, request~ : Int32, target~ : PreviewTarget, message~ : String)
   BackToList
   Browse(BrowseSection)
-  SetFilterOpen(Bool)
   FilterBy(StatusFilter)
   ClearFilters
   SelectLibrary(Library)
@@ -132,6 +131,7 @@ type State
 pub fn State::detail_open(Self, Library) -> Bool
 pub fn State::empty() -> Self
 pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Outcome?)
+pub fn State::native_content(Self, Input) -> @mobile_shell.Form[Msg]
 pub fn State::native_toolbar_page(Self, Input, account_epoch~ : Int32, title~ : String, dismiss~ : String) -> ToolbarPage
 pub fn State::opening(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
 pub fn State::selection(Self) -> LibrarySelection?

@@ -8,6 +8,7 @@ import {
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/question_card",
 }
 
@@ -18,13 +19,19 @@ pub fn fetch(@interop.ChannelId, @cmd.Emit[Msg]) -> @cmd.Cmd
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+type Card
+pub fn Card::native_form(Self, @i18n.Locale, Bool) -> @mobile_shell.Form[Msg]
+pub fn Card::same_request(Self, Self) -> Bool
+pub fn Card::view(Self, @i18n.Locale, Bool, @cmd.Emit[Msg]) -> @html.Html
+
+#derive(Eq, @debug.Debug)
 type Model
 pub fn Model::Model() -> Self
 pub fn Model::apply_snapshot(Self, @openseek_protocol.UserQuestionSnapshot) -> Self
 pub fn Model::awaits_answer(Self, String) -> Bool
+pub fn Model::card_for(Self, String) -> Card?
 pub fn Model::reconnecting(Self) -> Self
 pub fn Model::update(Self, Msg, @interop.ChannelId, @cmd.Emit[Msg], submit? : (@openseek_protocol.UserQuestionAnswer, @cmd.Emit[Msg]) -> @cmd.Cmd) -> (@cmd.Cmd, Self)
-pub fn Model::view(Self, String, @i18n.Locale, Bool, @cmd.Emit[Msg]) -> @html.Html
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Msg {

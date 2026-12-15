@@ -124,11 +124,17 @@ async fn send_command(
   session : String,
   command : @wire.Command,
   task_id? : String,
+  client_id? : String,
 ) -> ControlResult {
   let body : CommandRequest = { command, task_id, }
-  // Older Cloud hosts ignore the capability query and still accept the prompt.
+  // Older Cloud hosts ignore capability/originating-client query parameters and
+  // still accept the prompt without rejecting unknown JSON fields.
   let query = if command is @wire.Prompt(..) {
-    "?session_questions=true"
+    match client_id {
+      Some(id) if !id.is_empty() =>
+        "?session_questions=true&client_id=\{@uri.encode_component(id)}"
+      _ => "?session_questions=true"
+    }
   } else {
     ""
   }

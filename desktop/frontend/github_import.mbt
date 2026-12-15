@@ -164,7 +164,11 @@ fn update_github_picker(
     let (cmd, next) = picker.load(Repositories(1), dispatch, model)
     return (
       @cmd.batch([
-        @dialog.show("github-import-dialog"),
+        if @mobile_shell.owns(Transfers) {
+          @cmd.none
+        } else {
+          @dialog.show("github-import-dialog")
+        },
         cmd,
         dispatch(CloudConnectors(model.cloud.epoch, Refresh)),
       ]),
@@ -355,6 +359,9 @@ fn github_failure(
 
 ///|
 fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
+  if @mobile_shell.owns(Transfers) {
+    return @html.nothing
+  }
   guard model.github_import is Some(p) else { return @html.nothing }
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
@@ -400,25 +407,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   )
   let body : Array[@html.Html] = []
   if p.connected {
-    let owners = [
-      (
-        "",
-        text(
-          "All owners", "全部所有者", "所有擁有者", "すべての所有者",
-          "Todos los propietarios",
-        ),
-      ),
-    ]
-    if !p.login.is_empty() {
-      owners.push((p.login, p.login))
-    }
-    let seen = Set([p.login])
-    for r in p.repos {
-      if !seen.contains(r.owner) {
-        seen.insert(r.owner)
-        owners.push((r.owner, r.owner))
-      }
-    }
+    let owners = p.owners(locale)
     let search = text(
       "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
       "Filtrar repositorios",
@@ -442,15 +431,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         refresh_button,
       ]),
     )
-    let query = p.query.to_lower()
-    let repos = p.repos.filter(r => {
-      (p.owner.is_empty() || p.owner == r.owner) &&
-      (query.is_empty() || r.full_name.to_lower().contains(query))
-    })
-    if p.selected is Some(repo) &&
-      !repos.any(r => r.full_name == repo.full_name) {
-      repos.push(repo)
-    }
+    let repos = p.visible_repos()
     let rows = repos.map(r => {
       let selected = p.selected is Some(repo) && r.full_name == repo.full_name
       @project_picker.picker_row(

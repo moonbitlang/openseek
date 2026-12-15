@@ -1,48 +1,12 @@
-.cloud-home-downloads, #sidebar-menu-download {
-  display: none !important;
-}
-
-main > .composer .composer-input > textarea#task {
-  background: transparent;
-  box-shadow: none;
-  border-color: transparent;
-  font-size: max(16px, var(--font-size-md, 1em));
-}
-
-main > .composer .composer-input > textarea#task:placeholder-shown {
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-main > .composer #composer-followup-select {
-  min-height: 44px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  border-radius: 22px;
-}
-
-.iphone-picker {
-  position: relative;
-}
-
-.iphone-picker > select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  margin: 0;
+/* Prevent WebKit from zooming the page when an editor takes focus. */
+.settings-content .form-row :is(input:not([type=checkbox]), textarea),
+.session-import-actions input, #skills-search, #archived-chats-filter {
+  --rui-control-font-size: max(16px, 1em);
   font-size: max(16px, 1em);
 }
 
-.iphone-picker:has(select:focus-visible) > .composer-model {
-  outline: 2px solid var(--color-focus-ring);
-}
-
-.iphone-picker:has(select:disabled) {
-  opacity: 0.55;
+.cloud-home-downloads, #sidebar-menu-download {
+  display: none !important;
 }
 
 #transcript .stream > .empty:has(> .empty-badge):has(> .empty-title) {
@@ -73,48 +37,6 @@ main > .composer #composer-followup-select {
   text-wrap: balance;
 }
 
-#session-import-dialog .session-import-actions :is(button, input) {
-  min-height: var(--mobile-touch-size);
-}
-
-#session-import-dialog .session-import-actions input {
-  font-size: max(16px, 1em) !important;
-}
-
-:is(.jump-latest, [data-native-transcript-jump]) {
-  min-width: var(--mobile-touch-size);
-  min-height: var(--mobile-touch-size);
-}
-
-:is(.mobile-hosted-tool, .settings-tab-panel) .form-row :is(input:not([type=checkbox]), textarea),
-#skills-search, #archived-chats-filter {
-  --rui-control-font-size: max(16px, 1em);
-  font-size: max(16px, 1em);
-}
-
-:is(.mobile-hosted-tool, .settings-tab-panel) .form-row-controls {
-  min-width: 0;
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-
-:is(.mobile-hosted-tool > .form-layout, .settings-tab-panel) :is(button[data-slot="button"], a.button, .setting-select-button) {
-  min-height: 44px;
-}
-
-.settings-segmented .segmented-option {
-  min-height: 40px;
-}
-
-.archived-chat-row {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-
-.archived-chats-page [data-slot="input-group"], .skills-toolbar .search-field {
-  --rui-input-group-height: var(--mobile-touch-size);
-}
-
 .skills-page {
   padding: 8px 16px 0;
   gap: 10px !important;
@@ -136,12 +58,6 @@ main > .composer #composer-followup-select {
   padding-block: 0;
 }
 
-#skills-search {
-  min-height: var(--mobile-touch-size);
-  background: transparent;
-  border: 0;
-}
-
 .skills-library-select {
   flex: 1 1 100%;
   max-width: none;
@@ -149,23 +65,12 @@ main > .composer #composer-followup-select {
 
 .skills-toolbar > .setting-select {
   flex: 0 1 auto;
-  width: auto;
+  --setting-select-width: auto;
 }
 
 .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
 .skill-detail-page :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
-  min-height: 44px;
   border-radius: 22px !important;
-}
-
-.skills-page :is(.skill-summary, .skills-tab, .skills-library-select button),
-:is(.skills-page, .skill-detail-page) .menu-surface button,
-.archived-chat-actions button {
-  min-height: 44px;
-}
-
-:is(.skills-page, .skill-detail-page) :is(.skill-menu-trigger, button[role="switch"]) {
-  min-width: 44px;
 }
 
 .skills-grid .skill-row, .skill-detail-header {
@@ -177,25 +82,8 @@ main > .composer #composer-followup-select {
   line-height: 1.45;
 }
 
-.skill-detail-page {
-  min-width: 0;
-}
-
 .skill-detail-page .skill-file-bar {
   padding-block: 8px;
-}
-
-@media (max-height: 480px) {
-  .skills-page {
-    overflow: auto;
-    grid-template-rows: auto auto auto !important;
-    align-content: start;
-  }
-
-  .skills-page :is(.skills-results-region, .skills-results) {
-    display: block;
-    overflow: visible;
-  }
 }
 
 :is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog)[open] {
@@ -242,6 +130,5 @@ main > .composer #composer-followup-select {
 }
 
 :is(#settings-dialog, #management-dialog) .settings-tab-list .settings-tab {
-  min-height: 44px !important;
   border-radius: 14px;
 }

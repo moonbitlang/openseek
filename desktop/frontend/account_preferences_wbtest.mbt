@@ -194,3 +194,36 @@ test "an expired preference credential uses the existing account expiry flow" {
   assert_true(expired.account is None)
   assert_eq(expired.account_controls.preferences.value, None)
 }
+
+///|
+test "native privacy switches dispatch independent preference changes" {
+  let dispatch = test_dispatch()
+  let (_, loading) = update(dispatch, OpenSetup, integrated_cloud_model())
+  let (_, loaded) = update(
+    dispatch,
+    AccountPreferencesLoaded(
+      Improvement,
+      loading.account_controls.preferences.request,
+      Ok(true),
+    ),
+    loading,
+  )
+  let (_, ready) = update(
+    dispatch,
+    AccountPreferencesLoaded(
+      BackgroundAccess,
+      loaded.account_controls.background_access.request,
+      Ok(false),
+    ),
+    loaded,
+  )
+  let form = ready.native_data().form(English)
+  assert_true(
+    form.resolve("sharing", None)
+    is Some(AccountPreferencesChanged(Improvement, false)),
+  )
+  assert_true(
+    form.resolve("backgroundAccess", None)
+    is Some(AccountPreferencesChanged(BackgroundAccess, true)),
+  )
+}

@@ -46,6 +46,9 @@ fn decode_handoff(raw : String?) -> Capability raise TransportError {
   let json = @json.parse(raw) catch {
     _ => raise TransportError("Invalid MCP host handoff")
   }
+  if json is { "version": 1, "available": false, .. } {
+    raise TransportError(NO_HOST)
+  }
   guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
     raise TransportError("Invalid MCP host handoff")
   }

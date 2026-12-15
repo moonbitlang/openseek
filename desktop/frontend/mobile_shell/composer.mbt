@@ -16,6 +16,7 @@ impl FromJson for DraftRevision with fn from_json(json, path) {
 pub(all) enum DraftAction {
   Edit
   Key(String)
+  Control(snapshot~ : String, id~ : String)
   Activate(button~ : String, intent~ : String)
 }
 
@@ -83,6 +84,8 @@ pub let composer : Endpoint[ComposerCommand] = {
       _ => {
         let intent : DraftAction = match (name, data) {
           ("edit", _) => Edit
+          ("control", { "snapshot": String(snapshot), "id": String(id), .. }) if !snapshot.is_blank() &&
+            !id.is_blank() => Control(snapshot~, id~)
           ("key", { "key": String(key), .. }) if key
             is ("Enter" | "Tab" | "Escape" | "ArrowUp" | "ArrowDown") =>
             Key(key)

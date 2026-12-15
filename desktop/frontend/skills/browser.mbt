@@ -5,6 +5,9 @@ fn scroll_results_to_start() -> @cmd.Cmd {
       if @dom.document().get_element_by_id("skills-results").to_option()
         is Some(results) {
         results.set_scroll_top(0.0)
+        if results.closest(".skills-page") is Some(page) {
+          page.set_scroll_top(0.0)
+        }
       }
     },
     kind=@cmd.after_render,
@@ -89,45 +92,72 @@ fn market_card(
 }
 
 ///|
-fn filter_control(
-  locale : @i18n.Locale,
-  state : State,
+fn StatusFilter::wire(self : StatusFilter) -> String {
+  match self {
+    AllSkills => "all"
+    EnabledSkills => "enabled"
+    DisabledSkills => "disabled"
+    WithUpdates => "updates"
+  }
+}
+
+///|
+let status_choices : Array[(StatusFilter, String, UiMessage)] = [
+  (AllSkills, "all", AllStatuses),
+  (EnabledSkills, "enabled", Enabled),
+  (DisabledSkills, "disabled", Disabled),
+  (WithUpdates, "updates", UpdateAvailable),
+]
+
+///|
+fn filter_select(
+  locale : @rabbita.Val[@i18n.Locale],
+  state : @rabbita.Val[State],
   emit : @cmd.Emit[Msg],
-) -> @html.Html {
-  let choices : Array[(StatusFilter, String, UiMessage)] = [
-    (AllSkills, "all", AllStatuses),
-    (EnabledSkills, "enabled", Enabled),
-    (DisabledSkills, "disabled", Disabled),
-    (WithUpdates, "updates", UpdateAvailable),
-  ]
-  let options = choices.map(choice => {
-    @select.ViewOption(value=choice.1, label=ui(locale, choice.2))
+) -> @rabbita.Val[@html.Html] {
+  state
+  .map(state => {
+    if state.section is InstalledSkills {
+      Some(state.filter)
+    } else {
+      None
+    }
   })
-  let selected = choices
-    .iter()
-    .find_first(choice => choice.0 == state.filter)
-    .unwrap().1
-  let label = ui(locale, Status)
-  @select.Control(
-    id="skills-status-filter",
-    groups=[{ label, options, }],
-    selected~,
-    disabled=false,
-    open=state.filter_open,
-    toggle=emit(SetFilterOpen(!state.filter_open)),
-    dismiss=emit(SetFilterOpen(false)),
-    title=label,
-    aria_label=label,
-    presentation=Setting,
-    change=@cmd.Emit(value => {
-      for choice in choices {
-        if choice.1 == value {
-          return emit(FilterBy(choice.0))
-        }
+  .map2(locale, (filter, locale) => (filter, locale))
+  .switch_by(
+    pair => {
+      let (filter, locale) = pair
+      guard filter is Some(filter) else {
+        return @rabbita.Val::constant(@html.nothing)
       }
-      @cmd.none
-    }),
-  ).render()
+      let choices = status_choices
+      let options : Array[@select.SettingOption] = choices.map(choice => {
+        value: choice.1,
+        label: ui(locale, choice.2),
+      })
+      @select.setting(
+        id="skills-status-filter",
+        options~,
+        selected=filter.wire(),
+        aria_label=ui(locale, Status),
+        change=@cmd.Emit(value => {
+          for choice in choices {
+            if choice.1 == value {
+              return emit(FilterBy(choice.0))
+            }
+          }
+          @cmd.none
+        }),
+      )
+    },
+    by=pair => {
+      let (filter, locale) = pair
+      match filter {
+        None => ""
+        Some(filter) => "\{locale.tag()}:\{filter.wire()}"
+      }
+    },
+  )
 }
 
 ///|
@@ -238,6 +268,7 @@ fn list_page(
   emit : @cmd.Emit[Msg],
   menus : Array[(InstalledItem, @html.Html)],
   selector : @html.Html,
+  filter : @html.Html,
   native_toolbar~ : Bool,
 ) -> @html.Html {
   let discover = state.section is Discover
@@ -267,7 +298,7 @@ fn list_page(
       ],
     ),
     if !discover {
-      filter_control(locale, state, emit)
+      filter
     } else {
       @html.nothing
     },
@@ -367,9 +398,7 @@ fn list_page(
   @rui.tabs_root(
     class="skills-page",
     value=tab,
-    style=[
-      "display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:var(--space-4)",
-    ],
+    style=["display:grid;gap:var(--space-4)"],
     [
       @html.div(class="skills-context", [
         selector,

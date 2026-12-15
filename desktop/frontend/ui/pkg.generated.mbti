@@ -29,6 +29,8 @@ pub fn[C : @html.IsChildren] segmented_control(variant? : SegmentedVariant, clas
 
 pub fn[C : @html.IsChildren] segmented_option(active? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 
+pub fn settings_segmented(label~ : String, Array[SegmentedChoice], disabled? : Bool, id? : String) -> @html.Html
+
 pub fn switch_control(enabled~ : Bool, label~ : String, on_click~ : @cmd.Cmd, disabled? : Bool, title? : String) -> @html.Html
 
 pub fn switch_track() -> @html.Html
@@ -41,6 +43,12 @@ pub(all) enum ButtonVariant {
   Secondary
   Primary
   Danger
+}
+
+pub(all) struct SegmentedChoice {
+  label : String
+  active : Bool
+  on_click : @cmd.Cmd
 }
 
 pub(all) enum SegmentedVariant {

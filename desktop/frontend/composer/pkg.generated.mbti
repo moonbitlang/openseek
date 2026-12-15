@@ -67,7 +67,7 @@ pub(all) enum Action {
   SelectMenuDismissed(identity~ : Identity)
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
-  ApprovalAnswered(identity~ : Identity, allow~ : Bool)
+  ApprovalAnswered(identity~ : Identity, id~ : String, allow~ : Bool)
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)
@@ -86,6 +86,7 @@ pub fn Action::identity(Self) -> Identity
 
 #derive(Eq)
 pub(all) struct ApprovalNotice {
+  id : String
   tool_name : String
   detail : String
   target_label : String?

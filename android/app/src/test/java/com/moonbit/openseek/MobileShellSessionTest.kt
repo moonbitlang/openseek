@@ -11,7 +11,7 @@ class MobileShellSessionTest {
     private fun sample(name: String) = fixture.getJSONObject(name).toString()
     private fun data(name: String) = fixture.getJSONObject(name).getJSONObject("data")
 
-    private val openChat = MobileCommand.open(RecentChatId.Cloud("account-a", "22222222-2222-4222-8222-222222222222"))
+    private val openChat = MobileCommand.open(RecentChatId("account-a", "22222222-2222-4222-8222-222222222222"))
     private val timeouts = mutableSetOf<Runnable>()
 
     private fun scheduleTimeout(expire: Runnable): Runnable {
@@ -25,21 +25,35 @@ class MobileShellSessionTest {
             val encoded = requireNotNull(command).encode(sample.id("documentId"), sample.id("requestId"))
             assertTrue(key, sample.similar(encoded))
         }
+        val history = requireNotNull(AccountHistory.decode(data("history")))
+        val chat = history.chats.single { !it.current }
+        check("open", MobileCommand.open(chat.id))
         val catalog = requireNotNull(MobileShellViews.workspaces(data("workspaces")))
         val project = catalog.remote.projects.single()
-        check("open", openChat)
-        check("openWorkspace", MobileCommand.workspace(project, WorkspaceAction.OpenConversation(project.chats.single().id)))
+        val visible = project.chats.first { it.canOpen }
+        check("openWorkspace", MobileCommand.workspace(project, WorkspaceAction.OpenConversation(visible.id)))
         assertNull(MobileCommand.workspace(project.copy(owner = null), WorkspaceAction.NewConversation))
         check("newWorkspace", MobileCommand.workspace(project, WorkspaceAction.NewConversation))
         check("moreWorkspace", MobileCommand.workspace(project, WorkspaceAction.ShowMore))
         check("refreshWorkspace", MobileCommand.refreshDevices(catalog.owner))
-        check("openSettings", MobileCommand.sidebar(catalog.owner, "settings"))
-        check("selectTab", MobileCommand.control(ControlDomain.SKILLS, "skills-1", "installed"))
-        check("openDevices", MobileCommand.control(ControlDomain.SETTINGS_NAVIGATION, "nav-1", "remote"))
-        check("removeDevice", MobileCommand.control(ControlDomain.SETTINGS_DEVICES, "devices-1", "remove:device-a"))
-        check("authorize", MobileCommand.control(ControlDomain.SETTINGS_MCP, "mcp-1", "authorize"))
-        check("export", MobileCommand.control(ControlDomain.CHAT_HEADER, "menu", "export"))
-        check("jumpToLatest", MobileCommand.jumpToLatest("transcript"))
+        val sidebar = requireNotNull(MobileShellViews.sidebar(data("sidebar")))
+        val settings = sidebar.tools.single { it.id == "settings" }
+        check("openSettings", MobileCommand.sidebar(requireNotNull(sidebar.owner), settings.id))
+        val skills = requireNotNull(MobileShellPanels.skills(data("skills")))
+        val tab = skills.page.tabs.single { !it.selected }
+        check("selectTab", MobileCommand.control(ControlDomain.SKILLS, requireNotNull(skills.token), tab.id))
+        val nav = requireNotNull(MobileShellPanels.navigation(data("settingsNavigation")))
+        val remote = nav.sections.single { it.id == "remote" }
+        check("openDevices", MobileCommand.control(ControlDomain.SETTINGS_NAVIGATION, nav.token, remote.id))
+        val devices = requireNotNull(MobileShellPanels.devices(data("settingsDevices")))
+        val remove = devices.rows.single().controls.single { !it.disabled }
+        check("removeDevice", MobileCommand.control(ControlDomain.SETTINGS_DEVICES, devices.token, remove.id))
+        val mcp = requireNotNull(MobileShellPanels.connectors(data("settingsMCP")))
+        val link = mcp.rows.single().controls.single { it.kind == "link" && !it.disabled }
+        check("authorize", MobileCommand.control(ControlDomain.SETTINGS_MCP, mcp.token, link.id))
+        val header = requireNotNull(MobileShellPanels.header(data("chatHeader")))
+        check("export", MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, header.actions.single().id))
+        check("jumpToLatest", MobileCommand.jumpToLatest(requireNotNull(MobileShellPanels.jump(data("jump"))).token))
     }
 
     @Test fun appearanceDecodesTheSharedCanvasAndRejectsInvalidChannels() {
@@ -62,7 +76,7 @@ class MobileShellSessionTest {
     @Test fun sharedDrawerAndPanelActionsKeepTheirOwnersAndAvailability() {
         val sidebar = requireNotNull(MobileShellViews.sidebar(data("sidebar")))
         assertEquals(MobileAccount.decode(data("account")), sidebar.owner)
-        assertTrue(sidebar.canCreate)
+        assertTrue(sidebar.tools.any { it.id == "newCloud" })
         assertTrue(sidebar.tools.map { it.id }.containsAll(listOf("settings", "skills")))
         val skills = requireNotNull(MobileShellPanels.skills(data("skills"))).page
         assertEquals("discover", skills.tabs.single { it.selected }.id)
@@ -241,12 +255,15 @@ class MobileShellSessionTest {
 
     @Test fun workspaceControlsUseActionsFromTheDisplayedProjectAndConversation() {
         val catalog = fixture.getJSONObject("workspaces").getJSONObject("data")
-        val remote = MobileShellViews.workspaces(catalog)!!.remote
+        val workspaces = requireNotNull(MobileShellViews.workspaces(catalog))
+        assertEquals(MobileAccount.decode(data("account")), workspaces.owner)
+        val remote = workspaces.remote
         assertTrue(remote.canRefresh)
         val project = remote.projects.single()
         assertTrue(project.canCreate)
         assertTrue(project.hasMore)
-        assertTrue(project.chats.single().canOpen)
+        assertEquals(remote.devices.single().id, project.channel)
+        assertTrue(project.chats.all { it.canOpen && it.channel == project.channel })
         val row = catalog.getJSONArray("projects").getJSONObject(0)
         row.put("actions", org.json.JSONArray())
         assertFalse(MobileShellViews.workspaces(catalog)!!.remote.projects.single().canCreate)

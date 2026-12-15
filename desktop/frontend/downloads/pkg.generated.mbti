@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
@@ -28,6 +29,7 @@ pub fn Model::add_device_dialog(Self, @i18n.Locale) -> @html.Html
 pub fn Model::dialog(Self, @i18n.Locale, include_android? : Bool) -> @html.Html
 pub fn Model::list(Self, @i18n.Locale, include_android? : Bool) -> @html.Html
 pub fn Model::load(@cmd.Cmd) -> (@cmd.Cmd, Self)
+pub fn[A] Model::native_steps(Self, @i18n.Locale, @mobile_shell.Form[A]) -> Unit
 pub fn Model::open(Self, @cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn Model::open_add_device(Self, @cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn Model::update(Msg) -> Self

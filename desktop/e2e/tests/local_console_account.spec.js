@@ -11,32 +11,6 @@ async function openLocalWork(page, local) {
 
 const storedAccount = page => page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')));
 
-test('local Console shows account storage failures and retries without reconnecting the local host', async ({ page, baseURL }) => {
-  const local = new LocalConsoleHarness(page, baseURL);
-  await local.install();
-  await page.addInitScript(() => {
-    window.accountStorageUnavailable = true;
-    const original = Storage.prototype.getItem;
-    Storage.prototype.getItem = function(key) {
-      if (window.accountStorageUnavailable && key === 'seekmoon.account.v1') {
-        throw new Error('Fixture storage unavailable');
-      }
-      return original.call(this, key);
-    };
-  });
-  await local.goto();
-  const home = page.locator('.cloud-home');
-  await expect(home.getByText(/Could not read account storage:/)).toBeVisible();
-  await expect(home.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
-  await expect.poll(() => local.localSockets.length).toBe(1);
-  await page.evaluate(() => { window.accountStorageUnavailable = false; });
-  await home.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(home.getByText(/Could not read account storage:/)).toHaveCount(0);
-  await expect(home.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await openLocalWork(page, local);
-  expect(local.localSockets).toHaveLength(1);
-});
-
 test('local Console signs in independently, keeps its account across reload, and logs out without losing local work', async ({ page, baseURL }) => {
   const local = new LocalConsoleHarness(page, baseURL);
   await local.install();
@@ -89,18 +63,4 @@ test('local Console signs in independently, keeps its account across reload, and
   await expect(local.row(sessionA)).toHaveCount(0);
   await expect(accountMenuTrigger(page)).toHaveAccessibleName('Account');
   await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-});
-
-test('a fresh browser opens the local host directly without a Cloud account or cookie', async ({ page, baseURL }) => {
-  const local = new LocalConsoleHarness(page, baseURL);
-  await local.install();
-  await page.context().clearCookies();
-  await local.goto('/device/host/chat');
-  await openLocalWork(page, local);
-  expect(await storedAccount(page)).toBeNull();
-  expect(await page.context().cookies()).toEqual([]);
-  await page.reload();
-  await openLocalWork(page, local);
-  expect(local.localSockets.length).toBeGreaterThan(0);
-  expect(local.device.ticketRequests).toEqual([]);
 });

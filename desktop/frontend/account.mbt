@@ -91,7 +91,7 @@ fn begin_account_login(
       if rejected_token is Some(token) &&
         load_browser_account() is Ok(Some(cached)) &&
         cached.token == token {
-        @base_browser.local_storage_remove("seekmoon.account.v1") |> ignore
+        clear_browser_account()
       }
       @dom.window().load_url(model.console.login_url())
     })
@@ -343,7 +343,7 @@ fn account_loaded(
         )
         |> ignore
       } else {
-        @base_browser.local_storage_remove("seekmoon.account.v1") |> ignore
+        clear_browser_account()
       }
     })
   }
@@ -447,6 +447,15 @@ fn sign_out_account(
       account_controls: { ..next.account_controls, connecting: true, },
     },
   )
+}
+
+///|
+fn clear_browser_account() -> Unit {
+  // The account snapshot can also be null while checking a saved session.
+  // Only a completed removal should retire a host's durable copy.
+  if @base_browser.local_storage_remove("seekmoon.account.v1") is Ok(_) {
+    @mobile_shell.notify_signed_out()
+  }
 }
 
 ///|

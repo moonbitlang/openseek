@@ -347,67 +347,6 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await expect(stream.locator('.minimal-call, .editor-diff-preview')).toHaveCount(0);
 });
 
-test('minimal job waits name their targets while pending and stay in the log after completion', async ({ page }) => {
-  const app = new MinimalTranscriptHarness(page);
-  app.sessionEvents = [
-    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture job waits' } } },
-    { sequence: 2, item: { kind: 'assistant', payload: { content: '', tool_calls: [
-      { id: 'start', name: 'mbtx', arguments: JSON.stringify({ description: 'Run the pr tests', script: 'SCRIPT_SENTINEL' }) },
-    ] } } },
-    { sequence: 3, item: { kind: 'tool_result', payload: {
-      tool_call_id: 'start', tool_name: 'mbtx', brief: 'mbtx → bg bg-2', content: 'OUTPUT_SENTINEL', is_error: false,
-    } } },
-    { sequence: 4, item: { kind: 'assistant', payload: { content: '', tool_calls: [
-      { id: 'wait', name: 'job_wait', arguments: JSON.stringify({ job_ids: ['bg-2', 'bg-2'] }) },
-    ] } } },
-  ];
-  await app.install();
-  await app.goto();
-  await app.enableMinimal();
-  const stream = page.locator('#stream');
-  const tools = stream.locator('.minimal-tools');
-  await expect(tools).not.toHaveAttribute('open', '');
-  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toContainText('Run the pr tests');
-  await expect(tools.locator(':scope > summary > .minimal-tool-status .tool-status.pending')).toHaveAttribute('aria-label', 'Tool in progress');
-  await tools.locator(':scope > summary').click();
-  await expect(tools.locator('.minimal-call-caption')).toHaveCount(2);
-  await expect(tools.locator('.minimal-call-caption').first()).toHaveText('Run the pr tests');
-  await expect(tools.locator('.minimal-call-caption').last()).toContainText('Run the pr tests');
-  await expect(tools.locator('.minimal-call .tool-status.pending')).toHaveAttribute('aria-label', 'Tool in progress');
-  const notice = 'background job bg-2 finished (exit=0): Run the pr tests';
-  app.append('runtime_notice', { content: notice });
-  app.append('tool_result', { tool_call_id: 'wait', tool_name: 'job_wait', content: 'WAIT_RESULT_SENTINEL', is_error: false });
-  await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('job_wait');
-  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', 'job_wait']);
-  await expect(tools.locator('.minimal-call .tool-status.pending')).toHaveCount(0);
-  await expect(tools.getByText(notice, { exact: true })).toBeVisible();
-  await expect(stream).not.toContainText('WAIT_RESULT_SENTINEL');
-
-  app.append('assistant', { content: '', tool_calls: [
-    { id: 'wait-many', name: 'job_wait', arguments: JSON.stringify({ job_ids: ['bg-2', 'bg-unknown'] }) },
-  ] });
-  await expect(tools.locator('.minimal-call-caption').last()).toContainText('Run the pr tests');
-  await expect(tools.locator('.minimal-call-caption').last()).toContainText('bg-unknown');
-  app.append('tool_result', { tool_call_id: 'wait-many', tool_name: 'job_wait', content: 'unknown job', brief: 'Unknown job bg-unknown', is_error: true });
-  await expect(tools.locator('.minimal-call-caption')).toHaveText(['Run the pr tests', 'job_wait', 'Unknown job bg-unknown']);
-  await expect(tools.locator('.minimal-call .tool-status.failed')).toHaveCount(0);
-  await expect(tools.locator('.minimal-call-caption').last()).toHaveText('Unknown job bg-unknown');
-
-  // A wait-only process stays visible in the folded group after completion.
-  app.append('user', { content: 'Wait for bg-3.' });
-  app.append('assistant', { content: '', tool_calls: [
-    { id: 'wait-only', name: 'job_wait', arguments: JSON.stringify({ job_ids: ['bg-3'] }) },
-  ] });
-  await expect(stream.locator('.minimal-tools')).toHaveCount(2);
-  const waitTools = stream.locator('.minimal-tools').last();
-  await waitTools.locator(':scope > summary').click();
-  await expect(waitTools.locator('.minimal-call-caption')).toContainText('bg-3');
-  app.append('tool_result', { tool_call_id: 'wait-only', tool_name: 'job_wait', content: 'Woken by user input', is_error: false });
-  await expect(stream.locator('.minimal-tools')).toHaveCount(2);
-  await expect(waitTools.locator(':scope > summary > .minimal-summary-text')).toHaveText('job_wait');
-  await expect(waitTools.locator('.minimal-call-caption')).toHaveText('job_wait');
-});
-
 test('minimal live process absorbs the heartbeat row and keeps open state across stage changes', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents = [

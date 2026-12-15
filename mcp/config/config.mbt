@@ -201,7 +201,7 @@ fn decode_http_server(
   if oauth is Some(_) &&
     (
       headers_helper is Some(_) ||
-      headers.keys().any(k => k.to_lower() == "authorization")
+      headers.keys().any(k => k.equal_ignore_ascii_case("authorization"))
     ) {
     raise Invalid(
       "server `\{name}`: oauth cannot be combined with Authorization or headersHelper",

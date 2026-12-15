@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { brotliDecompressSync } from "node:zlib";
 import { precompress } from "./precompress.mjs";
 
 test("encodings decode to the original and skip files that would not shrink", async () => {
@@ -19,7 +19,7 @@ test("encodings decode to the original and skip files that would not shrink", as
 
     assert.deepEqual(await precompress(dir), [join(dir, "assets/frontend.js")]);
     assert.deepEqual(brotliDecompressSync(await readFile(join(dir, "assets/frontend.js.br"))), script);
-    assert.deepEqual(gunzipSync(await readFile(join(dir, "assets/frontend.js.gz"))), script);
+    await assert.rejects(readFile(join(dir, "assets/frontend.js.gz")), { code: "ENOENT" });
     for (const skipped of ["assets/fonts/random.ttf", "assets/tiny.css", "assets/icon.png"]) {
       await assert.rejects(readFile(join(dir, skipped + ".br")), { code: "ENOENT" });
       await assert.rejects(readFile(join(dir, skipped + ".gz")), { code: "ENOENT" });
