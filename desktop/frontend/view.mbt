@@ -2153,19 +2153,7 @@ fn view(
       CloudTranscript(..) => {
         let content = [
           transcript_html,
-          if model.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
-            model.cloud.conversations.get(session) is Some(conversation) &&
-            conversation.control
-            is Some({ status: Running, active_task_id: Some(task), .. }) {
-            conversation.questions.view(
-              session,
-              model.locale,
-              true,
-              dispatch.map(msg => CloudQuestions(account~, session~, task~, msg)),
-            )
-          } else {
-            @html.nothing
-          },
+          model.question_region(column, dispatch),
           if model.cloud_archived() &&
             model.cloud_identity() is Some(@interop.Cloud(account~, session~)) {
             archived_read_only_view(
@@ -2253,23 +2241,7 @@ fn view(
       Transcript(conversation=conv, ..) => {
         let content = [
           transcript_html,
-          if model.device_state(conv.device) is Some(device) &&
-            !conv.is_archived_read_only() {
-            device.questions.view(
-              conv.session_id,
-              model.locale,
-              device.bridge is Connected,
-              dispatch.map(msg => {
-                UserQuestions(
-                  channel=conv.device,
-                  connection_generation=device.connection_generation,
-                  msg,
-                )
-              }),
-            )
-          } else {
-            @html.div(class="user-question-region", @html.nothing)
-          },
+          model.question_region(column, dispatch),
           if conv.is_archived_read_only() {
             archived_read_only_view(
               locale=model.locale,
@@ -2479,7 +2451,8 @@ fn view(
   // The toast stack floats over everything (position: fixed), so appending
   // it last never shifts the layout; skipping it entirely while empty keeps
   // the corner clickable.
-  if !model.notifications.is_empty() || model.github.checkout is Some(_) {
+  if !@mobile_shell.owns(Notifications) &&
+    (!model.notifications.is_empty() || model.github.checkout is Some(_)) {
     children.push(notifications_view(dispatch, model))
   }
   // On the desktop a lost connection covers everything: with no event

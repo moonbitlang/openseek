@@ -36,6 +36,15 @@ pub(all) struct Checkout {
   phase : CheckoutPhase
   show_details : Bool
 }
+pub fn Checkout::notice(Self, @i18n.Locale) -> CheckoutNotice?
+
+#derive(Eq)
+pub struct CheckoutNotice {
+  message : String
+  dismiss : String?
+  toggle : String?
+  details : String?
+}
 
 #derive(Eq)
 pub(all) enum CheckoutPhase {

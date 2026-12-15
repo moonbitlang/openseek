@@ -35,6 +35,9 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
       | SettingsDevices
       | SettingsMCP
       | ChatHeader
+      | Questions
+      | Notifications
+      | ContextMenu
       | Transcript,
       Object(fields),
       Some(layer),
@@ -97,9 +100,10 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     | SettingsAppearance
     | SettingsDevices
     | SettingsMCP => self.kind == "settings"
-    Transcript => self.kind == "none" && self.transcript_visible
+    Transcript | Questions => self.kind == "none" && self.transcript_visible
     Recovery
     | Composer
+    | ContextMenu
     | ComposerControls
     | ChatHeader
     | Sidebar
@@ -121,9 +125,10 @@ pub fn allows(domain : Domain) -> Bool {
   if session.val is Some({ retired: true, .. }) {
     return false
   }
-  // The registered form lives in the Web top layer. Its commands validate the
-  // active modal and its own token, even when conversation controls are covered.
+  // Registered forms validate their own modal and token. Toast dismissal
+  // and checkout details also remain available over dialogs.
   domain == HostedSurfaces ||
+  domain == Notifications ||
   !owns(domain) ||
   !owns(Presentation) ||
   (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())

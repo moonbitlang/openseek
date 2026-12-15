@@ -17,10 +17,11 @@ async function installConsole(page) {
 
 test.use({ viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true });
 
-async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false, composerControls = false } = {}) {
+async function installIPhoneConsole(page, { settingsNavigation = true, cached = true, transfers = false, composerControls = false, panels = false } = {}) {
   const cloud = new CloudHarness(page, { cached });
   await cloud.install();
   const capabilities = [...drawerDomains, 'appearance', 'composer', 'transcript', 'chatHeader', 'skills'];
+  if (panels) capabilities.push('questions', 'notifications', 'contextMenu');
   if (composerControls) capabilities.push('composerControls');
   if (transfers) capabilities.push('transfers');
   if (settingsNavigation) capabilities.push('settingsNavigation', 'settingsAppearance', 'settingsDevices', 'settingsMCP');
@@ -895,6 +896,130 @@ test('iPhone composer updates image previews and removes only the tapped attachm
   expect((await editor()).text).toBe('Keep this draft');
 });
 
+test('native questions retain a draft across navigation and submit once to the active Cloud task', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page, {panels: true});
+  const initial = cloud.controlState(sessionA);
+  const question = {id: 'plan', session: sessionA, questions: [
+    {id: 'scope', title: 'Which scope?', options: ['Just this chat']},
+    {id: 'notes', title: 'Any notes?'},
+  ]};
+  cloud.controlSnapshots.set(sessionA, {...initial, data: {...initial.data, status: 'running', active_task_id: 'asking',
+    questions: {generation: 1, requests: [question]}}});
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const panel = () => shellState(page, 'questions');
+  const first = await expectShellSnapshot(page, shellFixtures.questions);
+  await expect(page.locator('.user-question-card')).toHaveCount(0);
+  const perform = async (id, data = {}) => command(page, 'questions', id, {token: (await panel()).token, ...data});
+  expect(await perform('primary')).toBe(false);
+  expect(await perform(first.items[0].choices[0].action.id)).toBe(true);
+  await expect.poll(panel).toMatchObject({request: first.request, items: [{title: 'Any notes?'}]});
+  expect(await command(page, 'questions', 'skip', {token: first.token})).toBe(false);
+  expect(await perform('answer', {value: '保留这条'})).toBe(true);
+  await expect.poll(panel).toMatchObject({items: [{answer: '保留这条', primary: {enabled: true}}]});
+  expect(await perform('back')).toBe(true);
+  await expect.poll(panel).toMatchObject({items: [{choices: [{selected: true}]}]});
+  expect(await perform('primary')).toBe(true);
+  await expect.poll(panel).toMatchObject({items: [{answer: '保留这条'}]});
+  const last = await panel();
+  expect(await perform('primary')).toBe(true);
+  await expect.poll(panel).toBeNull();
+  expect(await command(page, 'questions', 'primary', {token: last.token})).toBe(false);
+  expect(cloud.requests.filter(r => r.path.endsWith('/questions/answer')).map(r => JSON.parse(r.body)))
+    .toEqual([{session:sessionA, id:'plan', answers:{scope:'Just this chat', notes:'保留这条'}}]);
+});
+
+test('workspace questions and message approvals stay independent when the host replaces a request', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page, {panels: true, composerControls: true});
+  const session = 'session-1';
+  const editor = () => shellState(page, 'composer');
+  const question = () => shellState(page, 'questions');
+  const controls = () => shellState(page, 'composerControls');
+  const request = {session, id:'question', questions:[{id:'scope', title:'Which scope?'}]};
+  cloud.device.onRpc('user_questions.answer', () => ({generation:4, requests:[]}));
+  await page.goto(authOrigin + '/device/device-a/chat/session/' + session);
+  await expect.poll(editor).toMatchObject({disabled:false});
+  cloud.device.notify('user_questions.changed', {generation:2, requests:[request]});
+  await expect.poll(question).toMatchObject({items:[{title:'Which scope?'}]});
+  const first = await question();
+  expect(await command(page, 'questions', 'answer', {token:first.token, value:'Original draft'})).toBe(true);
+  await expect.poll(question).toMatchObject({items:[{answer:'Original draft'}]});
+  const before = await question();
+  expect(before.request).toBe(first.request);
+  const body = 'The exact message.\n<literal>';
+  cloud.device.notify('agent.approvals', {generation:2, approvals:[{
+    session, id:'message', run_id:null, tool_name:'session.send', detail:'Other chat', body, answered:false,
+  }]});
+  const message = async () => (await controls())?.items.find(item => item.id === 'request:message');
+  await expect.poll(message).toMatchObject({detail:body, approval:{message:true, summary:'Other chat'}});
+  cloud.device.notify('user_questions.changed', {generation:3, requests:[
+    {...request, questions:[{id:'scope', title:'New request?'}]},
+  ]});
+  await expect.poll(question).toMatchObject({items:[{title:'New request?', answer:''}]});
+  const current = await question();
+  expect(current.request).not.toBe(first.request);
+  expect(await command(page, 'questions', 'primary', {token:before.token})).toBe(false);
+  expect(await command(page, 'questions', 'skip', {token:current.token})).toBe(true);
+  await expect.poll(question).toBeNull();
+  expect(cloud.device.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params))
+    .toEqual([{id:request.id, session, answers:null}]);
+  expect((await message()).detail).toBe(body);
+  expect(cloud.device.requests.some(r => r.method === 'agent.approval')).toBe(false);
+});
+
+test('native context menu retires link actions on cancel and conversation change', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page, {panels: true});
+  cloud.histories.set(sessionA, {messages: [
+    {kind:'assistant_message', task_id:'link', data:{content:'[Reference](https://example.org/) [Source](src/index.html)'}, created_at:1},
+  ], generating:false});
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  const link = page.getByRole('link', {name:'Reference'});
+  await link.click({button:'right'});
+  const menu = await expectShellSnapshot(page, shellFixtures.contextMenu);
+  expect(menu.title).toBe('https://example.org/');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  expect(await command(page, 'contextMenu', 'cancel', {token:menu.token})).toBe(true);
+  await expect.poll(() => shellState(page, 'contextMenu')).toBeNull();
+  await page.getByRole('button', {name:'Source', exact:true}).click({button:'right'});
+  const current = await expectShellSnapshot(page, shellFixtures.contextMenu);
+  expect(current.title).toBe('src/index.html');
+  expect(current.copy.label).toBe('Copy Path');
+  expect(await command(page, 'contextMenu', menu.copy.id, {token:menu.token})).toBe(false);
+  expect(await openChat(page, sessionB)).toBe(true);
+  await expect.poll(() => shellState(page, 'contextMenu')).toBeNull();
+  expect(await command(page, 'contextMenu', current.items[0].id, {token:current.token})).toBe(false);
+});
+
+test('without contextMenu a hosted transcript keeps its Web actions', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page);
+  cloud.histories.set(sessionA, {messages: [
+    {kind:'assistant_message', task_id:'link', data:{content:'[Reference](https://example.org/)'}, created_at:1},
+  ], generating:false});
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await page.getByRole('link', {name:'Reference'}).click({button:'right'});
+  const menu = page.getByRole('menu', {name:'Context menu'});
+  await expect(menu.getByText('Copy Link', {exact:true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('native notifications dismiss the matching failure without losing the retry draft', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = await installIPhoneConsole(page, {panels: true});
+  cloud.device.rpcErrors.set('agent.start', 'Engine failed to start');
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  const editor = () => shellState(page, 'composer');
+  await expect.poll(editor).toMatchObject({disabled:false});
+  const {token} = await editor();
+  const draft = {text: 'Retryable draft', revision: 1};
+  expect(await editCommand(page, token, 'edit', draft)).toBe(true);
+  expect(await editCommand(page, token, 'key', {...draft, key: 'Enter'})).toBe(true);
+  const state = await expectShellSnapshot(page, shellFixtures.notifications);
+  expect(state.items[0].message).toContain('Engine failed to start');
+  await expect(page.locator('.notification')).toHaveCount(0);
+  expect(await command(page, 'notifications', state.items[0].dismiss.id, {token:state.token})).toBe(true);
+  await expect.poll(() => shellState(page, 'notifications')).toBeNull();
+  await expect.poll(editor).toMatchObject({text: draft.text, sending: false});
+});
+
 test('iPhone composer cannot answer a replacement question or edit a different queued message', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page, {composerControls: true});
   cloud.manualTasks = true;
@@ -924,6 +1049,8 @@ test('iPhone composer cannot answer a replacement question or edit a different q
   });
   const previous = await publish('one');
   const current = await publish('two');
+  expect(current.items.find(item => item.id === 'request:two').approval)
+    .toMatchObject({message: false, summary: 'run make check', sending: false});
   expect(await press(previous, 'allow')).toBe(false);
   expect(await press(previous, 'queue:one:edit')).toBe(false);
   expect(await press(current, 'queue:one:edit')).toBe(false);

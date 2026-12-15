@@ -79,3 +79,40 @@ extern "js" fn anchor_href(anchor : @dom.Element) -> String =
 ///|
 extern "js" fn anchor_protocol(anchor : @dom.Element) -> String =
   #| anchor => anchor.protocol
+
+///|
+/// WebKit does not send contextmenu for every touch hold. Feed a stationary
+/// press through the existing region handler. Let scroll, selection and taps
+/// pass through unless that handler consumed the gesture.
+extern "js" fn install_context_press() -> () -> Unit =
+  #| () => {
+  #|   let timer, start, handled = false;
+  #|   const reset = () => { clearTimeout(timer); start = null; handled = false; };
+  #|   const begin = event => {
+  #|     reset();
+  #|     if (event.touches.length !== 1 || event.defaultPrevented) return;
+  #|     const el = event.target.closest?.('[data-context-file], a[href]:not([download])');
+  #|     const region = el?.closest('[data-content-context]');
+  #|     if (!region || (!el.hasAttribute('data-context-file') && region.dataset.contentContext !== 'transcript')) return;
+  #|     start = event.touches[0];
+  #|     timer = setTimeout(() => {
+  #|       if (!el.isConnected || !el.contains(document.elementFromPoint(start.clientX, start.clientY))) return;
+  #|       handled = !el.dispatchEvent(new MouseEvent('contextmenu', {
+  #|         bubbles: true, cancelable: true, clientX: start.clientX, clientY: start.clientY
+  #|       }));
+  #|     }, 500);
+  #|   };
+  #|   const move = event => {
+  #|     const point = event.touches[0];
+  #|     if (start && Math.hypot(point.clientX - start.clientX, point.clientY - start.clientY) > 10) reset();
+  #|   };
+  #|   const end = event => { if (handled && event.cancelable) event.preventDefault(); reset(); };
+  #|   const listeners = {touchstart: begin, touchmove: move, touchcancel: reset, touchend: end, contextmenu: reset};
+  #|   for (const [name, fn] of Object.entries(listeners)) {
+  #|     document.addEventListener(name, fn, {capture:true, passive:name !== 'touchend'});
+  #|   }
+  #|   return () => {
+  #|     reset();
+  #|     for (const [name, fn] of Object.entries(listeners)) document.removeEventListener(name, fn, true);
+  #|   };
+  #| }
