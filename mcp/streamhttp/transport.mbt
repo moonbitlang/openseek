@@ -295,7 +295,7 @@ impl @jsonrpc.Transport for HttpTransport with fn recv(self) {
 }
 
 ///|
-fn HttpTransport::close(self : HttpTransport) -> Unit {
+impl @jsonrpc.Transport for HttpTransport with fn close(self) {
   let already_closed = self.closed
   self.closed = true
   self.inbound.close()

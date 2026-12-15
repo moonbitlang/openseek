@@ -58,10 +58,7 @@ pub async fn connect(
     extra_headers=headers,
   )
   let client = @jsonrpc.Client(transport)
-  group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    defer transport.close()
-    client.run()
-  })
+  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
   let mcp_client = @mcp.McpClient(client, list_before_call=true)
   errdefer mcp_client.close()
   let init = @async.with_timeout(handshake_timeout_ms, () => {

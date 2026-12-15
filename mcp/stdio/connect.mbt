@@ -84,22 +84,26 @@ pub async fn connect(
   // One standing task owns the client's reader/writer loops and the parent pipe
   // ends. `client.run()` waits for both internal tasks to stop before exiting,
   // so closing the pipes in `defer` never races a pending read/write (which can
-  // hang on Windows). Once stdin is closed (EOF), give the server a short grace
-  // period to exit on its own before escalating to `process.cancel()`.
+  // hang on Windows). On eager close or server EOF, close stdin and give the
+  // server a short grace window to exit before escalating to `process.cancel()`.
+  // When the outer `group` itself is cancelled, it cancels `process` directly,
+  // so skip the grace wait after closing the pipes.
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    defer @async.protect_from_cancel(() => {
-      stdin_writer.close()
-      stdout_reader.close()
-      let exited = @async.with_timeout_opt(StdinEofGraceMs, () => {
-        ignore(process.wait()) catch {
-          _ => ()
-        }
-      })
-      if exited is None {
-        process.cancel()
+    {
+      defer {
+        stdin_writer.close()
+        stdout_reader.close()
+      }
+      client.run()
+    }
+    let exited = @async.with_timeout_opt(StdinEofGraceMs, () => {
+      ignore(process.wait()) catch {
+        _ => ()
       }
     })
-    client.run()
+    if exited is None {
+      process.cancel()
+    }
   })
   let mcp_client = @mcp.McpClient(client)
   errdefer mcp_client.close()
