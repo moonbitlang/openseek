@@ -1,0 +1,52 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "desktop/frontend/mobile_shell/**"
+      - "desktop/frontend/mobile_*.mbt"
+      - "desktop/frontend/native_*.mbt"
+      - "desktop/frontend/composer/**"
+      - "desktop/frontend/composer*.mbt"
+      - "desktop/frontend/question_card/**"
+      - "desktop/frontend/user_questions/**"
+      - "desktop/frontend/conversation_questions.mbt"
+      - "desktop/frontend/action_menu/**"
+      - "desktop/frontend/image_input/**"
+      - "desktop/frontend/transcript/**"
+      - "desktop/frontend/settings/**"
+      - "desktop/frontend/settings_component.mbt"
+      - "desktop/frontend/account.mbt"
+      - "desktop/frontend/boot.mbt"
+      - "desktop/frontend/dom_helpers.mbt"
+      - "desktop/frontend/model.mbt"
+      - "desktop/frontend/sidebar_tool_dialogs.mbt"
+      - "desktop/frontend/update*.mbt"
+      - "desktop/frontend/view.mbt"
+      - "desktop/frontend/moon.pkg"
+      - "desktop/styles/mobile_content.css"
+      - "desktop/.moonbit-version"
+      - "desktop/package/**"
+      - "moon.mod"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/test-ios/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: MoonBit365 simulator
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-ios

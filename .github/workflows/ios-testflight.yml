@@ -89,58 +89,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
 
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Build shared browser frontend
+      - name: Test iOS
+        uses: ./.github/actions/test-ios
         env:
           SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
-        run: |
-          set -euo pipefail
-          staging="$RUNNER_TEMP/seekmoon-browser"
-          node desktop/package/build.mjs browser --release --staging-dir "$staging"
-          test -f "$staging/browser/index.html"
-          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
-
-      - name: Run iOS unit tests
-        run: |
-          set -euo pipefail
-          sim_id="$(
-            xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          candidates = []
-          for runtime, devices in data.items():
-              if "SimRuntime.iOS-" not in runtime:
-                  continue
-              ver = tuple(int(p) for p in runtime.split("SimRuntime.iOS-")[1].split("-") if p.isdigit())
-              for d in devices:
-                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      candidates.append((ver, d["name"], d["udid"]))
-          if not candidates:
-              sys.exit("No available iPhone simulator found")
-          candidates.sort()
-          print(candidates[-1][2])
-          '
-          )"
-          echo "Testing on simulator $sim_id"
-          xcodebuild test \
-            -project ios/MoonBit365.xcodeproj \
-            -scheme MoonBit365 \
-            -destination "platform=iOS Simulator,id=$sim_id" \
-            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
-            -parallel-testing-enabled NO \
-            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
-            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
+          IOS_MARKETING_VERSION: ${{ steps.config.outputs.version }}
+          IOS_BUILD_NUMBER: ${{ steps.config.outputs.build_number }}
 
       - name: Archive Release build
         run: |
