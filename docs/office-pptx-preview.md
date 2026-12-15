@@ -14,7 +14,8 @@ exactly (including individual glyphs absent from bundled fonts) are
 approximated, and ones it cannot draw (such as tables, charts and SmartArt) are
 left out; the preview lists both, with slide numbers where they apply, in the
 same limitations banner as Word, next to the font replacement warnings.
-Missing font families and invalid packages still fail the preview.
+Invalid packages, malformed slide XML, and unsupported or corrupt embedded font
+containers still fail the preview.
 The renderer's MPL-2.0 MTX decoder license and source notice are staged alongside
 the viewer's runtime assets in both browser and packaged Desktop builds.
 

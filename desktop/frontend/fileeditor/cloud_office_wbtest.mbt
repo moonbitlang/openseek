@@ -76,7 +76,6 @@ test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owne
   let (returned_a, _) = sync(test_emit(), switched_host, cloud_a)
   let visit2_epoch = returned_a.surface_epoch(cloud_a.owner)
   assert_true(visit2_epoch > visit1_epoch)
-  let returned_a = { ..returned_a, docs: Map([(path, old)]), }
   let (_, ignored_visit1) = update(
     test_emit(),
     OfficeWidthFitted(cloud_a.owner, visit1_epoch, path, 72),
@@ -87,6 +86,17 @@ test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owne
     ignored_visit1.office_zoom_preferences.get(path) ==
     Some({ fit_width: true, fit_page: false, zoom: 134, }),
   )
+  // A fresh Visit 2 callback on the restored document is accepted.
+  let (_, accepted_visit2) = update(
+    test_emit(),
+    OfficeWidthFitted(cloud_a.owner, visit2_epoch, path, 122),
+    returned_a,
+    cloud_a,
+  )
+  assert_true(
+    accepted_visit2.office_zoom_preferences.get(path) ==
+    Some({ fit_width: true, fit_page: false, zoom: 122, }),
+  )
   // Stale cloud_epoch must also be ignored.
   let newer_ctx = {
     ..cloud_a,
@@ -95,12 +105,12 @@ test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owne
   let (_, ignored_cloud) = update(
     test_emit(),
     OfficeWidthFitted(cloud_a.owner, visit2_epoch, path, 80),
-    returned_a,
+    accepted_visit2,
     newer_ctx,
   )
   assert_true(
     ignored_cloud.office_zoom_preferences.get(path) ==
-    Some({ fit_width: true, fit_page: false, zoom: 134, }),
+    Some({ fit_width: true, fit_page: false, zoom: 122, }),
   )
   // Host OfficeWidthFitted continues to fence against request_epoch.
   let host_epoch = base.surface_epoch(host_ctx.owner)
