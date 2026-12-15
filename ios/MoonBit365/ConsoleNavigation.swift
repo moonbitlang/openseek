@@ -28,7 +28,7 @@ import WebKit
             "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
             "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker"]
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
-        if web != nil && parent?.composer.web === web { domains.insert("composer") }
+        if web != nil && parent?.composer.web === web { domains.formUnion(["composer", "composerControls"]) }
         return ConsoleMobileShell(offering: domains)
     }()
     private var transferToken: String?
@@ -192,6 +192,8 @@ import WebKit
             setAppearance(mode: state?.mode.rawValue, rgb: state?.rgb)
         case "composer":
             parent?.setComposer(Self.decode(ConsoleComposer.State.self, payload))
+        case "composerControls":
+            parent?.composer.applyControls(Self.decode(ComposerControls.self, payload))
         case "hostedSurfaces":
             hostedGlass?.update(Self.decode(ConsoleHostedGlass.Placement.self, payload))
             updateWebBacking()

@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
@@ -16,6 +17,7 @@ enum ComposerInput {
     case edit(Draft)
     case key(Key, Draft)
     case activate(ConsoleComposer.Action, Draft)
+    case control(String, snapshot: String, Draft)
     case paste(ComposerAttachment)
     case pickFile(ComposerAttachment, batch: String, last: Bool)
     case discardFiles(batch: String)
@@ -27,6 +29,11 @@ enum ComposerInput {
             var data = draft.payload
             data["key"] = key.rawValue
             return ("key", data)
+        case let .control(id, snapshot, draft):
+            var data = draft.payload
+            data["snapshot"] = snapshot
+            data["id"] = id
+            return ("control", data)
         case let .activate(action, draft):
             var data = draft.payload
             data["intent"] = action.intent
@@ -57,6 +64,8 @@ enum ComposerInput {
     weak var shell: ConsoleMobileShell?
     weak var web: WKWebView?
     weak var viewport: UIView?
+    let accessories = UIHostingController(rootView: ComposerControlsView())
+    private(set) var controls: ComposerControls?
     let editor = ComposerTextView()
     let attachmentPicker = ConsoleAttachmentPicker()
     private let placeholder = UILabel()
@@ -72,6 +81,11 @@ enum ComposerInput {
         super.init(frame: .zero)
         isHidden = true
         translatesAutoresizingMaskIntoConstraints = false
+        accessories.safeAreaRegions = []
+        accessories.sizingOptions = .intrinsicContentSize
+        accessories.view.backgroundColor = .clear
+        accessories.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(accessories.view)
         let surface: UIVisualEffectView
         if #available(iOS 26.0, *) {
             surface = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
@@ -131,7 +145,10 @@ enum ComposerInput {
         surface.contentView.addSubview(placeholder)
         editorHeight = editor.heightAnchor.constraint(equalToConstant: 44)
         NSLayoutConstraint.activate([
-            surface.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            accessories.view.topAnchor.constraint(equalTo: topAnchor),
+            accessories.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            accessories.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.topAnchor.constraint(equalTo: accessories.view.bottomAnchor, constant: 4),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
@@ -176,6 +193,7 @@ enum ComposerInput {
         }
         state = next
         isHidden = next == nil || next?.covered == true
+        if changedOwner || isHidden { applyControls(nil) }
         if configureAttachments, let button = buttons["attach"] {
             if let next, next.attachments?.allowsImages == true {
                 let token = next.token
@@ -220,6 +238,29 @@ enum ComposerInput {
         updateTextLayout()
     }
 
+    func applyControls(_ next: ComposerControls?) {
+        if var next {
+            guard !isHidden, state?.token == next.editorToken else { return }
+            if next.images == nil { next.images = controls?.images }
+            controls = next
+        } else {
+            controls = nil
+        }
+        accessories.rootView = ComposerControlsView(panel: controls, limit: accessoryLimit) { [weak self] id, snapshot in
+            self?.activateControl(id, snapshot: snapshot)
+        }
+    }
+
+    func activateControl(_ id: String, snapshot: String) {
+        guard !isHidden, let state, controls?.token == snapshot else { return }
+        editor.unmarkText()
+        call(state.token, .control(id, snapshot: snapshot, draft()))
+    }
+
+    private var accessoryLimit: CGFloat {
+        max(44, min(300, floor((viewport?.bounds.height ?? 600) * 0.42)))
+    }
+
     func revealEnd(token: String) {
         guard state?.token == token, !isHidden, editor.isEditable else { return }
         editor.becomeFirstResponder()
@@ -234,6 +275,9 @@ enum ComposerInput {
 
     func updateTextLayout() {
         guard let state, let font = editor.font else { return }
+        if accessories.rootView.limit != accessoryLimit {
+            accessories.rootView.limit = accessoryLimit
+        }
         let pending = state.sending && !editor.isFirstResponder
         placeholder.font = font
         placeholder.text = pending ? String(localized: "Sending…") : state.placeholder

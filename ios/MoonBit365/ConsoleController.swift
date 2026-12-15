@@ -89,7 +89,9 @@ import WebKit
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
+        addChild(composer.accessories)
         conversationView.addSubview(composer)
+        composer.accessories.didMove(toParent: self)
         composer.web = web
         composer.attachmentPicker.presenter = self
         composer.viewport = inputViewport

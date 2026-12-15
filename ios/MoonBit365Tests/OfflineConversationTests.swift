@@ -101,7 +101,13 @@ extension XCTestCase {
         let (restored, reopened) = try launch(allowSignIn: false)
         try await wait(for: "!!window.network?.disconnect && \(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
         _ = try await reopened.evaluateJavaScript("network.disconnect()")
-        try await wait(for: "network.failed && document.querySelector('main')?.innerText.includes('无法连接') === true", in: reopened)
+        try await wait(for: "network.failed", in: reopened)
+        let reconnecting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !restored.composer.isHidden && restored.composer.controls?.items.contains { item in
+                item.id == "connection" && item.title.contains("无法连接")
+            } == true
+        }, object: nil)
+        await fulfillment(of: [reconnecting], timeout: 8)
         let history = try await reopened.evaluateJavaScript("\(transcript)")
         XCTAssertTrue((history as? String)?.contains("这是一条已保存的消息") == true)
         XCTAssertEqual(reopened.url, route)
