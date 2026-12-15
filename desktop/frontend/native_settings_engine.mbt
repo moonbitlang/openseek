@@ -102,6 +102,13 @@ fn ApiSettingsInput::native_rows(
   fn text(key : @settings.Message) -> String {
     @settings.text(locale, key)
   }
+  if self.save_error is Some(message) {
+    form.items.push({
+      "kind": "notice",
+      "title": notice_text(locale, SaveSettings(message)),
+      "error": true,
+    })
+  }
   if @interop.is_native_ssh(self.focused) {
     form.button(
       "local",
@@ -177,7 +184,7 @@ fn ApiSettingsInput::native_rows(
         value => SetupApiKeyChanged(value),
         input="password",
         enabled=self.loaded,
-        detail=if self.key_saved {
+        detail=if self.key_saved && self.setup_api_key.is_empty() {
           text(SavedKey)
         } else {
           text(KeyStorageDescription)

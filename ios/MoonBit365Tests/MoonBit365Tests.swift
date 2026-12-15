@@ -830,6 +830,20 @@ private let pageFixtureHTML = """
         XCTAssertEqual(web.url?.lastPathComponent, "00000000-0000-4000-8000-000000000000")
     }
 
+    func testSkillDocumentKeepsCodeLiteralAndOnlyOpensWebLinks() throws {
+        let document = ConsoleSkillDocument(markdown: """
+        [Guide](https://example.org/guide) [Local](file:///tmp/example) [App](custom://launch)
+
+        ```
+        [Example](https://example.org)
+        ```
+        """)
+        let links = document.blocks.flatMap { $0.text.runs.compactMap(\.link) }
+        XCTAssertEqual(links.map(\.absoluteString), ["https://example.org/guide"])
+        let code = try XCTUnwrap(document.blocks.last)
+        XCTAssertTrue(String(code.text.characters).contains("[Example](https://example.org)"))
+    }
+
     func testSkillsToolbarHandsOffBetweenTheListDetailAndChat() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)

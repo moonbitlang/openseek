@@ -533,6 +533,57 @@ test('an empty device can add a host folder through the native picker', {tag: '@
   await expect.poll(() => shellState(page, 'projectPicker')).toBeNull();
 });
 
+test('native engine discards orphaned keys and reports rejected saves on the form', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  const device = cloud.device;
+  device.hostSettings.provider = 'custom';
+  device.hostSettings.providers.custom = {api_url: 'https://old.invalid', has_api_key: true};
+  device.hostSettings.models = [{id: 'mock', label: 'Model', context_window: 10000}];
+  const reply = device.replyFor.bind(device);
+  const writes = [];
+  device.replyFor = request => {
+    if (request.method === 'settings.set') {
+      const edit = request.params.providers.custom;
+      writes.push(edit);
+      if (edit.api_key === 'rejected') throw new Error('fixture refused write');
+    }
+    return reply(request);
+  };
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'settingsNavigation', 'settingsEngine'], {ios: true});
+  await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
+  await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
+  expect(await performSidebar(page, 'settings')).toBe(true);
+  await expect.poll(() => settingsNavigation(page)).toMatchObject({page: 'overview'});
+  const form = () => shellState(page, 'settingsEngine');
+  const field = async id => (await form())?.items.find(item => item.id === id);
+  const act = async (id, value) => {
+    const {token} = await form();
+    return page.evaluate(args => window.finishShellCommand('settingsEngine', ...args), [id, {token, value}]);
+  };
+  expect(await navigateSettings(page, 'engine')).toBe(true);
+  await expect.poll(() => field('key:custom')).toMatchObject({enabled: true});
+  expect(await act('key:custom', 'abandoned')).toBe(true);
+  expect(await navigateSettings(page, 'back')).toBe(true);
+  await expect.poll(form).toBeNull();
+  expect(await navigateSettings(page, 'engine')).toBe(true);
+  await expect.poll(() => field('saveKey')).toMatchObject({enabled: false});
+  expect(await act('key:custom', 'for-old-host')).toBe(true);
+  expect(await act('url', 'https://new.invalid')).toBe(true);
+  expect(await act('saveKey')).toBe(false);
+  await expect.poll(() => writes).toEqual([{api_url: 'https://new.invalid'}]);
+  expect(await act('key:custom', 'rejected')).toBe(true);
+  expect(await act('saveKey')).toBe(true);
+  const errors = async () => (await form()).items.filter(item => item.error).map(item => item.title);
+  await expect.poll(errors).toContainEqual(expect.stringContaining('fixture refused write'));
+  expect(await field('key:custom')).toMatchObject({hasValue: true});
+  expect(await field('key:custom')).not.toHaveProperty('value');
+  expect(await act('key:custom', 'replacement')).toBe(true);
+  expect(await act('saveKey')).toBe(true);
+  await expect.poll(errors).toEqual([]);
+  await expect.poll(() => writes.at(-1)).toEqual({api_url: 'https://new.invalid', api_key: 'replacement'});
+});
+
 test('native device settings and scheduled tasks edit the connected host', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   const reply = cloud.device.replyFor.bind(cloud.device);

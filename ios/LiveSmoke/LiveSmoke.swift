@@ -380,6 +380,13 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText(name)
+        let clear = app.buttons["tool.clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+        XCTAssertNotEqual(search.value as? String, name)
+        search.tap()
+        search.typeText(name)
         let skill = catalog.matching(NSPredicate(format: "label == %@", name)).firstMatch
         XCTAssertTrue(skill.waitForExistence(timeout: 10))
         skill.tap()

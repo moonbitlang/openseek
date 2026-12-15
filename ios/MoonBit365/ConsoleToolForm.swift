@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct ConsoleToolPage: Decodable {
     struct Item: Decodable {
         enum Kind: String, Decodable {
-            case navigation, section, text, button, toggle, field, picker, archive, document, link, file, share
+            case navigation, section, text, notice, button, toggle, field, picker, archive, document, link, file, share
         }
         let kind: Kind
         let title: String
@@ -29,7 +29,7 @@ struct ConsoleToolPage: Decodable {
         var groups: [Group] = []
         for item in items {
             switch item.kind {
-            case .navigation, .archive: continue
+            case .navigation, .archive, .notice: continue
             case .section: groups.append(Group(title: item.title))
             default:
                 if groups.isEmpty { groups.append(Group()) }
@@ -44,6 +44,20 @@ struct ConsoleToolForm: View {
     let page: ConsoleToolPage
     let perform: (String) -> Void
     let edit: (String, String) -> Void
+    @State private var pendingURL: (id: String, value: String)?
+
+    // Editing the endpoint writes host settings. Send only the finished URL,
+    // in the same queue as subsequent key edits, probes and saves.
+    private func commitURL() {
+        guard let pendingURL else { return }
+        self.pendingURL = nil
+        edit(pendingURL.id, pendingURL.value)
+    }
+
+    private func submit(_ id: String) {
+        commitURL()
+        perform(id)
+    }
 
     var body: some View {
         let confirmation = page.items.last?.archive?.confirmation
@@ -64,6 +78,14 @@ struct ConsoleToolForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top) {
+            if let notice = page.items.first(where: { $0.kind == .notice }) {
+                Text(verbatim: notice.title)
+                    .font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    .padding().frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.regularMaterial)
+            }
+        }
         .alert(Text(verbatim: confirmation?.title ?? ""),
                isPresented: Binding(get: { confirmation != nil }, set: { _ in }),
                presenting: confirmation) { dialog in
@@ -110,7 +132,7 @@ struct ConsoleToolForm: View {
                         }.labelStyle(.iconOnly).buttonStyle(.borderless)
                     }
                 }
-                Text(verbatim: item.detail ?? "").font(.callout.monospaced()).textSelection(.enabled)
+                ConsoleSkillDocument(markdown: item.detail ?? "")
             }.padding(.vertical, 4)
         case .button, .toggle, .field, .picker:
             if let id = item.id {
@@ -118,7 +140,7 @@ struct ConsoleToolForm: View {
                     Group {
                         switch item.kind {
                         case .button:
-                            Button(role: item.danger == true ? .destructive : nil) { perform(id) } label: {
+                            Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
                                 HStack {
                                     title
                                     Spacer()
@@ -128,13 +150,20 @@ struct ConsoleToolForm: View {
                                 }.contentShape(Rectangle())
                             }
                         case .toggle:
-                            Toggle(isOn: Binding(get: { item.on == true }, set: { _ in perform(id) })) { title }
+                            Toggle(isOn: Binding(get: { item.on == true }, set: { _ in submit(id) })) { title }
                         case .field:
-                            ConsoleToolField(item: item) { edit(id, $0) }
+                            ConsoleToolField(item: item, endEditing: commitURL) { value in
+                                if item.input == "url" {
+                                    pendingURL = value == item.value ? nil : (id, value)
+                                } else {
+                                    commitURL()
+                                    edit(id, value)
+                                }
+                            }
                         case .picker:
                             let options = item.options ?? []
                             Picker(selection: Binding(get: { options.first(where: \.selected)?.id },
-                                                      set: { if let option = $0 { perform(option) } })) {
+                                                      set: { if let option = $0 { submit(option) } })) {
                                 ForEach(options) { option in
                                     Text(verbatim: option.label).tag(Optional(option.id))
                                 }
@@ -146,7 +175,7 @@ struct ConsoleToolForm: View {
                     detail(item)
                 }.padding(.vertical, 3)
             }
-        case .section, .navigation, .archive: EmptyView()
+        case .section, .navigation, .archive, .notice: EmptyView()
         }
     }
 
@@ -159,12 +188,14 @@ struct ConsoleToolForm: View {
 
 private struct ConsoleToolField: View {
     let item: ConsoleToolPage.Item
+    let endEditing: () -> Void
     let edit: (String) -> Void
     @State private var draft: String
     @FocusState private var focused: Bool
 
-    init(item: ConsoleToolPage.Item, edit: @escaping (String) -> Void) {
+    init(item: ConsoleToolPage.Item, endEditing: @escaping () -> Void, edit: @escaping (String) -> Void) {
         self.item = item
+        self.endEditing = endEditing
         self.edit = edit
         _draft = State(initialValue: item.value ?? "")
     }
@@ -172,7 +203,7 @@ private struct ConsoleToolField: View {
     var body: some View {
         let text = Binding(get: { draft }, set: {
             draft = $0
-            if item.input != "url" { edit($0) }
+            edit($0)
         })
         VStack(alignment: .leading, spacing: 5) {
             if item.input != "search" { Text(verbatim: item.title).font(.subheadline.weight(.medium)) }
@@ -190,13 +221,19 @@ private struct ConsoleToolField: View {
             .focused($focused)
             .onSubmit { focused = false }
             .onChange(of: focused) { _, editing in
-                if !editing && item.input == "url" && draft != item.value { edit(draft) }
+                if !editing && item.input == "url" { endEditing() }
             }
-            .onChange(of: item.value) { _, next in
-                if !focused { draft = next ?? "" }
+            .onChange(of: item.value) { previous, next in
+                // A clear or rollback can arrive with the keyboard still up.
+                // Protect only keystrokes newer than the acknowledged value.
+                if !focused || draft == previous { draft = next ?? "" }
             }
             .onChange(of: item.hasValue) { _, hasValue in
                 if hasValue == false { draft = "" }
+            }
+            if item.input == "password", item.hasValue == true, draft.isEmpty {
+                Button("Discard unsaved value") { edit("") }
+                    .buttonStyle(.borderless)
             }
         }
     }
