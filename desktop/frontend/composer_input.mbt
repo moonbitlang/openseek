@@ -232,6 +232,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   if conv.pending_approval is Some(pending) {
     context.push(
       @composer.ApprovalRequest({
+        id: pending.id,
         tool_name: pending.tool_name,
         detail: pending.detail,
         target_label: if pending.tool_name == "session.send" &&

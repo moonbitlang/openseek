@@ -135,6 +135,7 @@ pub(all) enum PrimaryAction {
 /// plain state: the composer owns its presentation and emits a typed answer.
 #derive(Eq)
 pub(all) struct ApprovalNotice {
+  id : String
   tool_name : String
   detail : String
   // A session.send question uses detail as the target id; its title is UI data.
@@ -345,7 +346,7 @@ pub(all) enum Action {
   SelectMenuDismissed(identity~ : Identity)
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
-  ApprovalAnswered(identity~ : Identity, allow~ : Bool)
+  ApprovalAnswered(identity~ : Identity, id~ : String, allow~ : Bool)
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)

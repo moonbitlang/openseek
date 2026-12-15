@@ -325,14 +325,18 @@ fn ApprovalNotice::render(
         class="composer-approval-action composer-approval-deny",
         type_="button",
         title=ui(locale, if is_message { CancelLabel } else { RefuseHint }),
-        on_click=action_emit(ApprovalAnswered(identity~, allow=false)),
+        on_click=action_emit(
+          ApprovalAnswered(identity~, id=self.id, allow=false),
+        ),
         ui(locale, if is_message { CancelLabel } else { DenyLabel }),
       ),
       @html.button(
         class="composer-approval-action composer-approval-allow",
         type_="button",
         title=ui(locale, if is_message { SendLabel } else { AllowOnceHint }),
-        on_click=action_emit(ApprovalAnswered(identity~, allow=true)),
+        on_click=action_emit(
+          ApprovalAnswered(identity~, id=self.id, allow=true),
+        ),
         ui(locale, if is_message { SendLabel } else { AllowOnce }),
       ),
     ]

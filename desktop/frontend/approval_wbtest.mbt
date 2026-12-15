@@ -109,6 +109,7 @@ test "answering is recorded once and does not retire the card" {
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-1",
         identity=model.composer_input().identity,
         allow=true,
       ),
@@ -130,6 +131,7 @@ test "answering is recorded once and does not retire the card" {
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-1",
         identity=answered.composer_input().identity,
         allow=false,
       ),
@@ -271,6 +273,7 @@ test "a resync does not re-offer a question already answered here" {
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-1",
         identity=model.composer_input().identity,
         allow=true,
       ),
@@ -354,6 +357,7 @@ test "a decision that never left the page restores the card" {
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-1",
         identity=model.composer_input().identity,
         allow=true,
       ),
@@ -388,6 +392,7 @@ test "a decision that never left the page restores the card" {
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-1",
         identity=restored.composer_input().identity,
         allow=false,
       ),
@@ -410,10 +415,25 @@ test "a failure for an older question leaves the current one alone" {
     ApprovalRequested(id="ap-2", tool_name="mbtx", detail="escalate", body=None),
   )
   let model = test_model().replace_conversation(asked)
+  let (_, stale) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        identity=model.composer_input().identity,
+        id="ap-1",
+        allow=true,
+      ),
+    ),
+    model,
+  )
+  assert_true(
+    stale.active().pending_approval is Some({ id: "ap-2", answered: false, .. }),
+  )
   let (_, answered) = update(
     test_dispatch(),
     ComposerAction(
       @composer.ApprovalAnswered(
+        id="ap-2",
         identity=model.composer_input().identity,
         allow=true,
       ),

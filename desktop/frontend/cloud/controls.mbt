@@ -141,6 +141,7 @@ pub fn Conversation::control_context(
   if self.control is Some({ approval: Some(question), .. }) {
     context.push(
       @composer.ApprovalRequest({
+        id: question.id,
         tool_name: question.tool_name,
         detail: question.detail,
         target_label: None,
@@ -820,11 +821,12 @@ fn State::update_control(
   })
   let id = @uuid.mint()
   let (operation, draft, attachments) = match message {
-    ControlAction(_, @composer.ApprovalAnswered(allow~, ..)) => {
+    ControlAction(_, @composer.ApprovalAnswered(id=question_id, allow~, ..)) => {
       // The answer settles only the question on screen, once, and only while
       // its task still runs; later snapshots own whether it was settled.
       guard running &&
         control.approval is Some(question) &&
+        question.id == question_id &&
         conversation.approval_answered != Some(question.id) else {
         return Some((self, @cmd.none))
       }
