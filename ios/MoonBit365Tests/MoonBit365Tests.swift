@@ -171,6 +171,58 @@ private let pageFixtureHTML = """
         XCTAssertEqual(sent, ["A", "ABC", "primary", "D"])
     }
 
+    func testQuestionRejectsQueuedSubmitAndRestoresTheLatestSharedAnswer() throws {
+        struct Fixture: Decodable {
+            struct Snapshot: Decodable { let data: ConsoleQuestions }
+            let questions: Snapshot
+        }
+        let panel = try JSONDecoder().decode(Fixture.self, from: shellFixture()).questions.data
+        let original = try XCTUnwrap(panel.items.first)
+        let session = QuestionSession(panel, step: original)
+        func publish(_ text: String, _ token: String, index: Int = 0) {
+            let step = ConsoleQuestions.Step(heading: original.heading, title: original.title, answer: text,
+                placeholder: original.placeholder, index: index, count: 2, enabled: true, error: nil,
+                choices: [], back: original.back, forward: original.forward, skip: original.skip, primary: original.primary)
+            session.update(.init(token: token, request: panel.request, items: [step]), step: step)
+        }
+        var complete: ((Bool) -> Void)?
+        var submits: [String] = []
+        session.queue.submit = { [weak session] id, _, done in
+            if id == "primary", let session { submits.append(session.token + ":" + session.step.answer) }
+            complete = done
+        }
+        publish("A", "first")
+        session.edit("B")
+        session.queue.enqueue("primary")
+        complete?(false)
+        XCTAssertTrue(submits.isEmpty)
+        XCTAssertEqual(session.text, "A")
+        XCTAssertTrue(session.editFailed)
+
+        session.edit("C")
+        session.queue.enqueue("primary")
+        session.queue.enqueue("primary")
+        publish("C", "latest")
+        complete?(true)
+        XCTAssertEqual(submits, ["latest:C"])
+        XCTAssertFalse(session.editFailed)
+        complete?(true)
+
+        session.edit("late")
+        let stale = try XCTUnwrap(complete)
+        session.queue.enqueue("primary")
+        publish("next", "second", index: 1)
+        session.edit("new")
+        stale(false)
+        XCTAssertEqual(session.text, "new")
+        XCTAssertFalse(session.editFailed)
+        session.resetEdits()
+        complete?(false)
+        XCTAssertEqual(session.text, "next")
+        XCTAssertFalse(session.editFailed)
+        XCTAssertEqual(submits, ["latest:C"])
+    }
+
     func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
         let messages = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         let hello = try XCTUnwrap(messages["hello"])

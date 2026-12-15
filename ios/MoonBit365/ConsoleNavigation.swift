@@ -503,6 +503,9 @@ import WebKit
     }
 
     private func setQuestion(_ panel: ConsoleQuestions?) {
+        if question?.request != panel?.request || panel?.items.isEmpty == true {
+            question?.resetEdits()
+        }
         guard let panel, let step = panel.items.first else {
             question = nil
             parent?.questionBar.rootView = ConsoleQuestionBar()

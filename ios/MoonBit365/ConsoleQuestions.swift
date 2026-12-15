@@ -20,6 +20,7 @@ struct ConsoleQuestions: Decodable {
     private(set) var token: String
     @Published private(set) var step: ConsoleQuestions.Step
     @Published private(set) var text: String
+    @Published private(set) var editFailed = false
     let queue = ConsoleFormQueue()
 
     init(_ panel: ConsoleQuestions, step: ConsoleQuestions.Step) {
@@ -27,16 +28,32 @@ struct ConsoleQuestions: Decodable {
         token = panel.token
         self.step = step
         text = step.answer
+        queue.onEditFailure = { [weak self] in
+            guard let self else { return }
+            text = self.step.answer
+            editFailed = true
+        }
+    }
+
+    func resetEdits() {
+        queue.reset()
+        text = step.answer
+        editFailed = false
     }
 
     func update(_ panel: ConsoleQuestions, step: ConsoleQuestions.Step) {
         token = panel.token
-        if self.step.index != step.index || !queue.editing { text = step.answer }
+        if self.step.index != step.index { resetEdits() }
+        if !queue.editing {
+            if self.step.answer != step.answer { editFailed = false }
+            text = step.answer
+        }
         self.step = step
     }
 
     func edit(_ value: String) {
         guard !queue.acting, step.enabled else { return }
+        editFailed = false
         text = value
         queue.enqueue("answer", value: value)
     }
@@ -77,7 +94,7 @@ struct ConsoleQuestionBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .accessibilityIdentifier("questions.open")
-            .sheet(isPresented: $showing) {
+            .sheet(isPresented: $showing, onDismiss: session.resetEdits) {
                 QuestionSheet(session: session)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -126,7 +143,10 @@ private struct QuestionSheet: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
                         .disabled(!step.enabled)
                         .accessibilityIdentifier("questions.answer")
-                    if let error = step.error {
+                    if session.editFailed {
+                        Text("Couldn’t save your answer. Please enter it again.")
+                            .foregroundStyle(.red).font(.callout)
+                    } else if let error = step.error {
                         Text(error).foregroundStyle(.red).font(.callout)
                     }
                 }
