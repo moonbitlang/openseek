@@ -41,7 +41,8 @@ import androidx.compose.ui.unit.sp
 
 private const val ExpansionMillis = 220
 private val ComposerRadius = 24.dp
-private val ComposerInset = 5.dp
+private val ComposerInset = 7.dp
+private val TextInset = 16.dp - ComposerInset
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,10 +63,8 @@ internal fun CloudComposer(
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(focusToken) {
             if (focusToken == editor.token) {
-                if (!editor.disabled) {
-                    focus.requestFocus()
-                    keyboard?.show()
-                }
+                focus.requestFocus()
+                keyboard?.show()
                 consumeFocus()
             }
         }
@@ -78,8 +77,8 @@ internal fun CloudComposer(
         val actions = editor.actions.filterNot { it.id == "attach" }
         // Reserve button columns until the rows separate, without reflowing text on every frame.
         val separate = transition.currentState && transition.targetState
-        val start = if (!separate && attach != null) 40.dp else 6.dp
-        val end = if (!separate && actions.isNotEmpty()) 36.dp * actions.size + 4.dp else 6.dp
+        val start = if (!separate && attach != null) 44.dp else TextInset
+        val end = if (!separate && actions.isNotEmpty()) 36.dp * actions.size + 8.dp else TextInset
         val shape = RoundedCornerShape(ComposerRadius)
         val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
@@ -96,7 +95,7 @@ internal fun CloudComposer(
                     Box(Modifier.fillMaxWidth().padding(ComposerInset)) {
                         Column {
                             MessageField(session, editor, files, darkTheme, Modifier.padding(start = start, end = end)
-                                .offset { IntOffset(((6.dp - start) * expansion.value).roundToPx(), 0) }
+                                .offset { IntOffset(((TextInset - start) * expansion.value).roundToPx(), 0) }
                                 .focusRequester(focus))
                             ActionSpace(expansion)
                         }
@@ -132,7 +131,6 @@ private fun MessageField(
         BasicTextField(
             value = session.value,
             onValueChange = session::change,
-            enabled = !editor.disabled,
             maxLines = 6,
             textStyle = style,
             cursorBrush = SolidColor(colors.primary),

@@ -54,7 +54,7 @@ internal fun rememberComposerAttachments(session: ComposerSession): ComposerAtta
     val clipboard = LocalClipboardManager.current
     val editor = session.editor
     val policy = editor?.attachments
-    if (editor == null || policy == null || editor.covered || editor.disabled) {
+    if (editor == null || policy == null || editor.covered) {
         return ComposerAttachments({}, Modifier, clipboard)
     }
     val token = editor.token

@@ -353,16 +353,9 @@ pub fn State::is_archived(self : State, id : String) -> Bool {
 }
 
 ///|
-/// Direct links can load history before the catalog confirms editability.
-pub fn State::can_compose(self : State, id : String) -> Bool {
-  self.is_draft(id) ||
-  self.sessions.any(session => session.id == id && !session.archived)
-}
-
-///|
 pub fn State::can_send(self : State, id : String) -> Bool {
   self.conversations.get(id) is Some(conversation) &&
-  self.can_compose(id) &&
+  !self.is_archived(id) &&
   !self.deletions.contains(id) &&
   // The next turn starts with saved options, never a pending edit.
   !(self.metadata_saves.get(id)
@@ -658,7 +651,7 @@ pub fn update(
       guard owner is @interop.Cloud(account~, session=id) &&
         state.user_id == Some(account) &&
         token is Some(token) &&
-        state.can_compose(id) &&
+        !state.is_archived(id) &&
         !state.retired.contains(id) &&
         state.conversations.get(id) is Some(conversation) &&
         conversation.outgoing is None else {

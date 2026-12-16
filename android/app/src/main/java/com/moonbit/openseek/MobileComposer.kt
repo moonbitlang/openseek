@@ -24,7 +24,7 @@ internal data class ComposerAction(
 
 internal data class ComposerEditor(
     val token: String, val text: String, val revision: Int, val placeholder: String,
-    val disabled: Boolean, val covered: Boolean, val sending: Boolean,
+    val covered: Boolean, val sending: Boolean,
     val completion: Boolean, val history: Boolean, val prediction: Boolean, val goal: Boolean,
     val actions: List<ComposerAction>, val attachments: ComposerPolicy?,
 ) {
@@ -33,7 +33,7 @@ internal data class ComposerEditor(
             val token = obj.id("token")
             ComposerEditor(
                 token, obj.text("text"), (obj.get("revision") as Int).also { require(it >= 0) },
-                obj.text("placeholder"), obj.bool("disabled"), obj.bool("covered"), obj.bool("sending"),
+                obj.text("placeholder"), obj.bool("covered"), obj.bool("sending"),
                 obj.bool("completion"), obj.bool("history"), obj.bool("prediction"), obj.bool("goal"),
                 obj.objects("actions") {
                     val id = it.id()
@@ -80,7 +80,7 @@ internal class ComposerSession(val send: (MobileCommand, ((Boolean) -> Unit)?) -
     fun change(next: TextFieldValue) {
         val current = editor ?: return
         val changed = value.text != next.text
-        if (changed && (current.disabled || current.covered)) return
+        if (changed && current.covered) return
         value = next
         if (changed) {
             revision++
@@ -111,7 +111,7 @@ internal class ComposerSession(val send: (MobileCommand, ((Boolean) -> Unit)?) -
     fun key(event: KeyEvent, reading: Boolean): Boolean {
         val current = editor ?: return false
         if (event.nativeKeyEvent.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0) return false
-        if (current.disabled || current.covered || value.composition != null || event.type != KeyEventType.KeyDown ||
+        if (current.covered || value.composition != null || event.type != KeyEventType.KeyDown ||
             event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
         val selection = value.selection
         if (event.isShiftPressed) {

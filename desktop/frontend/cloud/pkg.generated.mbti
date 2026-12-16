@@ -445,7 +445,6 @@ pub(all) struct State {
   notice : Notice?
 }
 pub fn State::can_choose_settings(Self, String) -> Bool
-pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_send(Self, String) -> Bool

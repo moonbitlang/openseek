@@ -17,7 +17,7 @@ test('Cloud session direct access and refresh do not depend on catalog membershi
   await cloud.install();
   await page.goto(sessionURL(sessionA));
   await expect(page.locator('#transcript')).toContainText('Deep linked history');
-  await expect(page.locator('#task')).toBeDisabled();
+  await expect(page.locator('#task')).toBeEditable();
   cloud.sessionIds = [sessionA];
   await page.reload();
   await expect(page.locator('#task')).toBeEnabled();
