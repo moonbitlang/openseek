@@ -155,7 +155,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
       (SetThinking(ThinkingMax), @cloud_client.Http(408)),
       (SetApproval("review"), @cloud_client.Http(502)),
     ] {
-    let initial = deletion_state()
+    let initial = { ..deletion_state(), list_etag: Some("original"), }
     let pending = metadata_update(
       initial,
       Edit(account="fixture", session="a", edit~),
@@ -164,7 +164,14 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     let old_list = refreshing.list_request
     let still_saving = metadata_update(
       refreshing,
-      Listed(2, old_list, initial.sessions, allow_shell=false, at_ms=0.0),
+      Listed(
+        2,
+        old_list,
+        initial.sessions,
+        allow_shell=false,
+        etag=None,
+        at_ms=0.0,
+      ),
     )
     assert_false(still_saving.can_send("a"))
     let uncertain = metadata_update(
@@ -177,7 +184,14 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     assert_true(
       metadata_update(
         uncertain,
-        Listed(2, old_list, initial.sessions, allow_shell=false, at_ms=0.0),
+        Listed(
+          2,
+          old_list,
+          initial.sessions,
+          allow_shell=false,
+          etag=None,
+          at_ms=0.0,
+        ),
       ) ==
       uncertain,
     )
@@ -187,6 +201,12 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     )
     assert_false(failed.can_send("a"))
     let retry = metadata_update(failed, Refresh)
+    let unchanged = metadata_update(
+      retry,
+      ListUnchanged(2, retry.list_request, at_ms=0.0),
+    )
+    assert_eq(unchanged.list_etag, Some("original"))
+    assert_true(unchanged.can_send("a"))
     let sessions = initial.sessions.map(session => {
       match edit {
         SetModel(model) => { ..session, model, }
@@ -199,9 +219,17 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     for sessions in [initial.sessions, sessions] {
       let confirmed = metadata_update(
         retry,
-        Listed(2, retry.list_request, sessions, allow_shell=false, at_ms=0.0),
+        Listed(
+          2,
+          retry.list_request,
+          sessions,
+          allow_shell=false,
+          etag=None,
+          at_ms=0.0,
+        ),
       )
       assert_true(confirmed.sessions == sessions)
+      assert_eq(confirmed.list_etag, None)
       assert_true(confirmed.metadata_saves.is_empty())
       assert_true(confirmed.can_send("a"))
     }

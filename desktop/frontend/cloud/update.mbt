@@ -54,16 +54,7 @@ fn State::list(
       },
     },
     run(emit, () => {
-      try {
-        let (sessions, allow_shell) = list_sessions(token)
-        Listed(
-          self.epoch,
-          request,
-          sessions,
-          allow_shell~,
-          at_ms=@interop.now_ms(),
-        )
-      } catch {
+      list_sessions(token, self.list_etag, self.epoch, request) catch {
         @cloud_client.RequestError(error) =>
           ListFailed(self.epoch, request, error)
         _ => ListFailed(self.epoch, request, Unreachable)
@@ -400,6 +391,7 @@ fn State::forget(self : State, id : String) -> State {
   {
     ..self,
     sessions: self.sessions.filter(session => session.id != id),
+    list_etag: None,
     cached_sessions: self.cached_sessions.filter(session => session.id != id),
     conversations,
     deletions,
@@ -521,25 +513,36 @@ pub fn update(
       let (next, command) = state.list(token, emit, foreground=true)
       (next, command, None)
     }
-    Listed(epoch, request, sessions, allow_shell~, at_ms~) => {
+    Listed(epoch, request, _, at_ms~, ..)
+    | ListUnchanged(epoch, request, at_ms~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
         return (state, @cmd.none, None)
       }
-      let mut next = state
+      // A 304 also confirms that an uncertain settings write left the
+      // previously listed options in effect.
+      let metadata_saves = state.metadata_saves.copy()
+      for id, save in state.metadata_saves {
+        if save.confirming && request > save.request {
+          metadata_saves.remove(id)
+        }
+      }
+      let mut next = {
+        ..state,
+        metadata_saves,
+        list_status: Idle,
+        list_listed_at_ms: Some(at_ms),
+      }
+      guard msg is Listed(_, _, sessions, allow_shell~, etag~, ..) else {
+        return (next, @cmd.none, None)
+      }
       for item in state.sessions {
         if !sessions.any(session => session.id == item.id) {
           next = next.forget(item.id)
         }
       }
       let sessions = sessions.filter(item => !next.retired.contains(item.id))
-      let metadata_saves = next.metadata_saves.copy()
-      for id, save in next.metadata_saves {
-        if save.confirming && request > save.request {
-          metadata_saves.remove(id)
-        }
-      }
       let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
       if !next.conversations.is_empty() {
         let previously_archived : Set[String] = Set([])
@@ -567,11 +570,9 @@ pub fn update(
           ..next,
           sessions,
           allow_shell,
-          metadata_saves,
+          list_etag: etag,
           cached_sessions: [],
           cached_catalog_pending: false,
-          list_status: Idle,
-          list_listed_at_ms: Some(at_ms),
         },
         @cmd.batch(history),
         None,
@@ -703,6 +704,7 @@ pub fn update(
       let (next, command) = {
         ..state,
         sessions,
+        list_etag: None,
         conversations,
         creation: None,
       }.list(token, emit)
@@ -824,7 +826,7 @@ pub fn update(
       })
       // The new list request fences every inventory that began before the
       // completed PATCH, including reads issued while the save was pending.
-      let next = { ..state, sessions, metadata_saves, }
+      let next = { ..state, sessions, list_etag: None, metadata_saves, }
       let (next, history) = if save.edit is Archive(true) {
         next.fence_archived_history(id, request, token, emit)
       } else {
@@ -1385,15 +1387,23 @@ pub fn update(
         },
       }
       let next = state.replace(id, restored.with_prediction(history.prediction))
-      let next = {
-        ..next,
-        sessions: next.sessions.map(session => {
-          if session.id == id {
-            { ..session, generating: next.conversations[id].generating, }
-          } else {
-            session
-          }
-        }),
+      let generating = next.conversations[id].generating
+      let next = if next.sessions.any(s => {
+          s.id == id && s.generating != generating
+        }) {
+        {
+          ..next,
+          list_etag: None,
+          sessions: next.sessions.map(session => {
+            if session.id == id {
+              { ..session, generating, }
+            } else {
+              session
+            }
+          }),
+        }
+      } else {
+        next
       }
       let refresh = if history.generating &&
         !conversation.stream.map_or(false, stream => stream.active) {

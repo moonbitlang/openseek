@@ -501,7 +501,8 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
       2,
       fenced.list_request,
       initial.sessions,
-      allow_shell=false,
+      allow_shell=true,
+      etag=Some("initial"),
       at_ms=10_000.0,
     ),
     emit,
@@ -527,6 +528,19 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   )
   assert_true(elapsed.list_status is ForegroundRefreshing)
   assert_true(elapsed.list_request > listed.list_request)
+  let unchanged = ListUnchanged(2, elapsed.list_request, at_ms=16_000.0)
+  let validated = metadata_update(elapsed, unchanged)
+  assert_true(validated.list_status is Idle)
+  assert_eq(validated.list_listed_at_ms, Some(16_000.0))
+  assert_eq(validated.list_etag, Some("initial"))
+  assert_true(validated.allow_shell)
+  assert_true(physical_equal(validated.sessions, listed.sessions))
+  let newer = metadata_update(elapsed, Refresh)
+  assert_true(metadata_update(newer, unchanged) == newer)
+  let switched = metadata_update(elapsed, AccountChanged(Some("other")))
+  assert_eq(switched.list_etag, None)
+  assert_false(switched.allow_shell)
+  assert_true(metadata_update(switched, unchanged) == switched)
   let (rewound, _, _) = update(
     listed,
     ForegroundRefresh(now_ms=9_000.0),
@@ -638,7 +652,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   assert_true(fenced_delete.list_status is Idle)
   let (ignored_stale, _, _) = update(
     fenced_delete,
-    Listed(2, pre_delete_req, [], allow_shell=false, at_ms=20_000.0),
+    Listed(2, pre_delete_req, [], allow_shell=false, etag=None, at_ms=20_000.0),
     emit,
     token="ts_fixture",
     navigation=0,
@@ -673,6 +687,7 @@ test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
   let (base, stream) = watch_fixture(controls_fixture())
   let base = {
     ..base,
+    list_etag: Some("old"),
     sessions: base.sessions.map(item => { ..item, title: Some("Old title"), }),
   }
   let watched = watch_snapshot(
@@ -699,6 +714,7 @@ test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
     @wire.SessionTitleUpdated(title="Fresh title"),
   )
   assert_eq(updated.sessions[0].title, Some("Fresh title"))
+  assert_eq(updated.list_etag, None)
   assert_true(updated.list_request > fg_req)
   assert_true(updated.list_status is Idle)
   let (after_stale, _, _) = update(
@@ -708,6 +724,7 @@ test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
       fg_req,
       base.sessions,
       allow_shell=false,
+      etag=None,
       at_ms=10_100.0,
     ),
     emit,
