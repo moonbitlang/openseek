@@ -286,7 +286,7 @@ test "apply rejects unknown operations and invalid times" {
           "state": { "entries": [], "runs": [] },
         },
         {
-          "version": 2,
+          "version": 3,
           "op": "recover",
           "now": 0,
           "state": { "entries": [], "runs": [] },

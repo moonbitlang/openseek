@@ -255,12 +255,11 @@ pub async fn Schedules::run(
           continue
         }
       }
-      for (entry, run) in launches {
-        on_run_changed(run)
+      for launch in launches {
+        on_run_changed(launch.run)
         group.spawn_bg(() => {
           self.execute(
-            entry,
-            run,
+            launch,
             on_finished=on_run_changed,
             sink~,
             on_workspaces~,
@@ -277,7 +276,7 @@ async fn Schedules::take_due(
   self : Schedules,
   at? : Int64,
   resolve_workspace? : (@protocol.ScheduleEntry) -> String raise,
-) -> Array[(@protocol.ScheduleEntry, @protocol.ScheduleRun)] {
+) -> Array[@schedules.Launch] {
   @async.protect_from_cancel(() => {
     self.lock.acquire()
     defer self.lock.release()
@@ -286,8 +285,7 @@ async fn Schedules::take_due(
     guard self.owns() else { return [] }
     let state = self.load()
     let now = at.unwrap_or_else(@async.now)
-    let launches : Array[(@protocol.ScheduleEntry, @protocol.ScheduleRun)] = []
-    let next = @schedules.take_due(state, now, entry => {
+    let (next, launches) = @schedules.tick(state, now, (entry, id) => {
       let workspace = try {
         match resolve_workspace {
           Some(resolve) => resolve(entry)
@@ -305,29 +303,17 @@ async fn Schedules::take_due(
             ..write_object_field("message", "\{error}")
             .write_object_end()
           }
-          return false
+          return None
         }
       }
-      let id = @uuid.mint()
-      let run : @protocol.ScheduleRun = {
-        id,
-        schedule_id: entry.id,
-        name: entry.spec.name,
+      Some({
         workspace,
         session: "scheduled-\{id}",
-        started_at: now,
-        finished_at: None,
-        status: Running,
         log_path: Some(self.directory().join("\{id}.log").to_string()),
-      }
-      launches.push((entry, run))
-      true
+      })
     })
     if next is Some(updated) {
-      self.commit({
-        ..updated,
-        runs: [..state.runs, ..launches.map(pair => pair.1)],
-      })
+      self.commit(updated)
     }
     launches
   })

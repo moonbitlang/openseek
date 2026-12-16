@@ -68,7 +68,7 @@ async test "a scheduled run that left no session reports its exit code" {
   }
   assert_eq(
     scheduled_session_result(run, exit_code=3),
-    Failed("CLI exited with code 3; see the run log"),
+    HostFailure("CLI exited with code 3; see the run log"),
   )
 }
 
@@ -86,14 +86,14 @@ async test "schedule tick persists independent runs and caps concurrency without
   })
   let launches = service.take_due(at=100000)
   assert_eq(launches.length(), 4)
-  assert_eq(launches[0].1.session, "scheduled-\{launches[0].1.id}")
-  assert_true(launches[0].1.session != launches[1].1.session)
+  assert_eq(launches[0].run.session, "scheduled-\{launches[0].run.id}")
+  assert_true(launches[0].run.session != launches[1].run.session)
   assert_eq(service.take_due(at=160000).length(), 0)
   let state = service.list()
   assert_eq(state.runs.length(), 4)
   assert_true(state.entries.all(entry => entry.state == Active(next_at=220000)))
   let disk = @fsx.read_text(root.join("schedules/schedules.json"))
-  assert_true(disk.contains(launches[0].1.id))
+  assert_true(disk.contains(launches[0].run.id))
   exit_host(service)
   let restarted = Schedules(new_engine_manager("unused"), Some(root))
   let recovered = restarted.list()
@@ -167,7 +167,7 @@ async test "stop before spawn survives an unwritable snapshot" {
   ignore(service.list())
   let entry = schedule_fixture("p", 100000, Every(10))
   service.commit({ entries: [entry], runs: [], })
-  let run = service.take_due(at=100000)[0].1
+  let run = service.take_due(at=100000)[0].run
   // Force any atomic snapshot replacement to fail, even when running as root.
   let file = root.join("schedules/schedules.json")
   @fs.remove(file.to_string())
@@ -303,7 +303,7 @@ async test "a schedule that cannot start does not hold back the others" {
     schedule_run_workspace_in(None, entry)
   })
   assert_eq(launches.length(), 1)
-  assert_eq(launches[0].0.id, "project")
+  assert_eq(launches[0].run.schedule_id, "project")
   let entries = service.list().entries
   assert_eq(entries[0].skipped, Some(WorkspaceUnavailable))
   assert_eq(entries[0].state, Active(next_at=100000L + 10 * 60000))
@@ -416,7 +416,8 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   configure_custom_provider(manager)
   let service = Schedules(manager, Some(runtime))
   ignore(service.list())
-  let entry = schedule_fixture("cli", 100000, Once(100000))
+  let now = @async.now()
+  let entry = schedule_fixture("cli", now, Once(now))
   let entry = {
     ..entry,
     spec: {
@@ -426,16 +427,16 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
     },
   }
   service.commit({ entries: [entry], runs: [], })
-  let launches = service.take_due(at=100000)
+  let launches = service.take_due(at=now)
   assert_eq(launches.length(), 1)
   let session_store = @store.SessionStore(workspace + "/.openseek")
   session_store.create(
     @agent_session.Session(
-      SessionId(launches[0].1.session),
+      SessionId(launches[0].run.session),
       system_prompt="test",
     ).append(Terminal(Finished("done"))),
   )
-  service.execute(launches[0].0, launches[0].1)
+  service.execute(launches[0])
   let run = service.list().runs[0]
   assert_true(run.status is Succeeded)
   assert_true(run.finished_at is Some(_))
@@ -466,12 +467,12 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   assert_true(automatic.run_requested)
   let first = service.take_due()[0]
   assert_eq(service.list().entries[1].state, automatic.state)
-  let folder = @pathx.Absolute::parse_resource_path(first.1.workspace)
+  let folder = @pathx.Absolute::parse_resource_path(first.run.workspace)
   assert_false(@fsx.is_dir(folder.to_path()))
   assert_false(folder.to_string().has_prefix(checkout.to_string()))
   assert_true(@gitx.is_linked_worktree(runtime.resolve()))
   let directory_notifications : Array[Array[String]] = []
-  service.execute(first.0, first.1, on_workspaces=paths => {
+  service.execute(first, on_workspaces=paths => {
     directory_notifications.push(paths)
   })
   assert_eq(directory_notifications.length(), 1)
@@ -484,14 +485,14 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   assert_false(@gitx.is_linked_worktree(folder))
   assert_true(workspaces.registered_dir(folder) is Some(_))
   assert_true(
-    @fsx.read_text(Path(first.1.log_path.unwrap())).contains("stderr marker"),
+    @fsx.read_text(Path(first.run.log_path.unwrap())).contains("stderr marker"),
   )
   @fsx.write_text(folder.to_path().join("progress.txt"), "keep this progress")
   ignore(service.action({ id: automatic.id, action: Run, }))
   let second = service.take_due()[0]
-  assert_eq(second.1.workspace, first.1.workspace)
-  assert_true(second.1.session != first.1.session)
-  service.execute(second.0, second.1)
+  assert_eq(second.run.workspace, first.run.workspace)
+  assert_true(second.run.session != first.run.session)
+  service.execute(second)
   assert_eq(
     @fsx.read_text(folder.to_path().join("progress.txt")),
     "keep this progress",
@@ -529,18 +530,19 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   configure_custom_provider(manager)
   let service = Schedules(manager, Some(runtime))
   ignore(service.list())
-  let entry = schedule_fixture("cancel", 100000, Every(1))
+  let now = @async.now()
+  let entry = schedule_fixture("cancel", now, Every(1))
   let entry = { ..entry, spec: { ..entry.spec, workspace: Some(workspace), }, }
   service.commit({ entries: [entry], runs: [], })
-  let launches = service.take_due(at=100000)
+  let launches = service.take_due(at=now)
   let events : Array[EngineEvent] = []
   let unleased_commit = Ref(false)
   let sink = EventSink(event => {
     events.push(event)
     if event is SessionCommit(_) {
       try {
-        let lease = manager.begin_record_op(launches[0].1.session)
-        manager.end_record_op(launches[0].1.session, lease)
+        let lease = manager.begin_record_op(launches[0].run.session)
+        manager.end_record_op(launches[0].run.session, lease)
         unleased_commit.val = true
       } catch {
         _ => ()
@@ -548,15 +550,13 @@ async test "scheduled run Stop and timeout reap CLI processes" {
     }
   })
   @async.with_task_group(group => {
-    let worker = group.spawn(() => {
-      service.execute(launches[0].0, launches[0].1, sink~)
-    })
+    let worker = group.spawn(() => service.execute(launches[0], sink~))
     @async.with_timeout(5000, () => {
-      while !service.processes.contains(launches[0].1.id) {
+      while !service.processes.contains(launches[0].run.id) {
         @async.sleep(10)
       }
     })
-    let run = launches[0].1
+    let run = launches[0].run
     let store = @store.SessionStore(workspace + "/.openseek")
     store.create(
       @agent_session.Session(SessionId(run.session), system_prompt="test").append(
@@ -596,9 +596,9 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   })
   assert_true(service.list().runs[0].status is Stopped)
   assert_true(service.processes.is_empty())
-  let timed = service.take_due(at=160000)
+  let timed = service.take_due(at=now + 60000)
   assert_eq(timed.length(), 1)
-  service.execute(timed[0].0, timed[0].1, timeout_ms=500)
+  service.execute({ ..timed[0], deadline: @async.now() + 500, })
   assert_true(service.list().runs[1].status is TimedOut)
   assert_true(service.processes.is_empty())
 
@@ -609,11 +609,11 @@ async test "scheduled run Stop and timeout reap CLI processes" {
     "#!/bin/sh\ntrap 'sleep 2; echo cleanup-finished; exit 0' TERM\necho ready\nwhile :; do sleep 0.1; done\n",
     create_mode=CreateOrTruncate,
   )
-  let cleanup = service.take_due(at=220000)[0]
+  let cleanup = service.take_due(at=now + 120000)[0]
   @async.with_task_group(group => {
-    let worker = group.spawn(() => service.execute(cleanup.0, cleanup.1))
+    let worker = group.spawn(() => service.execute(cleanup))
     @async.with_timeout(5000, () => {
-      while !@fsx.read_text_if_exists(Path(cleanup.1.log_path.unwrap())).map_or(
+      while !@fsx.read_text_if_exists(Path(cleanup.run.log_path.unwrap())).map_or(
               false,
               text => text.contains("ready"),
             ) {
@@ -625,7 +625,7 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   })
   assert_true(service.list().runs[2].status is Stopped)
   assert_true(
-    @fsx.read_text(Path(cleanup.1.log_path.unwrap())).contains(
+    @fsx.read_text(Path(cleanup.run.log_path.unwrap())).contains(
       "cleanup-finished",
     ),
   )
@@ -637,42 +637,44 @@ async test "schedule setup failure creates a readable diagnostic log" {
   defer @fs.remove(root.to_string(), recursive=true)
   let service = Schedules(new_engine_manager("unused"), Some(root))
   ignore(service.list())
-  let entry = schedule_fixture("setup", 100000, Once(100000))
+  let now = @async.now()
+  let entry = schedule_fixture("setup", now, Once(now))
   service.commit({ entries: [entry], runs: [], })
-  let (entry, run) = service.take_due(at=100000)[0]
-  service.execute(entry, run)
+  let launch = service.take_due(at=now)[0]
+  let run = launch.run
+  service.execute(launch)
   assert_true(service.list().runs[0].status is Failed(_))
   assert_true(@fsx.read_text(Path(run.log_path.unwrap())).contains("Failed:"))
 }
 
 ///|
 test "scheduled run status reads the turn outcome whatever the exit code" {
-  assert_eq(schedule_run_status(Some(Finished("done")), exit_code=0), Succeeded)
+  assert_eq(cli_turn_result(Some(Finished("done")), exit_code=0), Completed)
   // The CLI exits 1 for an incomplete turn; the reason comes from the session.
   assert_eq(
-    schedule_run_status(Some(MaxStepsExhausted), exit_code=1),
+    cli_turn_result(Some(MaxStepsExhausted), exit_code=1),
     Failed("max steps exhausted"),
   )
   assert_eq(
-    schedule_run_status(Some(Aborted("gave up")), exit_code=1),
+    cli_turn_result(Some(Aborted("gave up")), exit_code=1),
     Failed("gave up"),
   )
   assert_eq(
-    schedule_run_status(Some(Interrupted("cancelled")), exit_code=1),
+    cli_turn_result(Some(Interrupted("cancelled")), exit_code=1),
     Interrupted,
   )
   assert_true(
-    schedule_run_status(Some(ContextYield("[context ceiling] x")), exit_code=1)
+    cli_turn_result(Some(ContextYield("[context ceiling] x")), exit_code=1)
     is Failed(_),
   )
   // No terminal: only the exit code is left to report.
   assert_eq(
-    schedule_run_status(None, exit_code=3),
-    Failed("CLI exited with code 3; see the run log"),
+    cli_turn_result(None, exit_code=3),
+    HostFailure("CLI exited with code 3; see the run log"),
   )
   assert_eq(
-    schedule_run_status(None, exit_code=0),
-    Failed("CLI exited without a completed session; see the run log"),
+    cli_turn_result(None, exit_code=0),
+    HostFailure("CLI exited without a completed session; see the run log"),
   )
 }
 

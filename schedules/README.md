@@ -4,6 +4,48 @@ Desktop calls this package directly. Other hosts can run `openseek schedules app
 with a single JSON request on standard input, closed at EOF. The command emits
 one decision on standard output. It performs no agent, filesystem or network work.
 
+## Version 2
+
+Use version 2 when each execution owns a fresh session and workspace. Desktop
+uses the same `tick`, `run_status` and `finish` functions directly, supplying
+local directories and log paths. The snapshot format is unchanged.
+
+Each request includes `version: 2`, `op`, `now` in Unix milliseconds and one
+owner's `state`. Start with `{"entries":[],"runs":[]}`. Serialize requests per
+owner. For a refused change, keep the previous snapshot. For an accepted
+change, commit `change.state` unchanged, along with these effects, before
+starting work.
+
+- Enforce background authorization when `requires_access` is true. This applies
+  to creation, immediate runs and resumption. Check authorization again before
+  issuing a tick.
+- Store `wake_at` as an absolute timestamp or `null`. A queued request at
+  capacity waits for settlement. Automatic deadlines still trigger ticks.
+- Reserve a session for each item in `start`. Its run record is already present.
+  Use the returned `id`, `session`, `name`, `task`, nullable `model`, `approval`,
+  `max_steps` and absolute `deadline` in milliseconds.
+- Request cancellation of the run IDs in `stop`. Keep reservations until their
+  IDs appear in `release`.
+
+| Operation | Additional input |
+| --- | --- |
+| `save` | A `payload` with `spec`, `run_now` and optional plan `id`. Omit `workspace`. The engine generates new IDs. |
+| `action` | A `payload` with `id` and `action` as in version 1. |
+| `tick` | None. Each new run uses its session ID as its workspace. |
+| `finish` | The `run_id` and an `outcome` object as described below. |
+| `recover` | Optional `outcomes` array of outcome objects, each including its `run_id`. The engine settles these before interrupting unresolved runs. |
+
+An outcome contains the journaled `task` if available, an optional host
+`error` message and an optional `stop` cause (`cancel`, `timeout` or
+`shutdown`). A task with a committed `result` takes precedence over a late
+stop. A host failure without a result yields to the stop cause. For example,
+`{"task":{"status":"completed","result":{}},"stop":"timeout"}` succeeds.
+A failed task can provide `result.reason` and the original `turn_failed` event
+in `result.failure`. Only a structured 402 with `insufficient_credits` pauses
+the plan.
+
+## Version 1
+
 Each request supplies `version: 1`, `op`, `now` in Unix milliseconds and one
 owner's `state`. The initial state is `{"entries":[],"runs":[]}`. The host
 serializes decisions for that owner. Only the host supplies the state, clock,
