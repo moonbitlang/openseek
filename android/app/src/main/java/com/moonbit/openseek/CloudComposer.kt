@@ -78,7 +78,7 @@ internal fun CloudComposer(
         val actions = editor.actions.filterNot { it.id == "attach" }
         // Reserve button columns until the rows separate, without reflowing text on every frame.
         val separate = transition.currentState && transition.targetState
-        val start = if (!separate && attach != null) ComposerButtonSize + ComposerInset else TextInset
+        val start = if (!separate && attach != null) ComposerButtonSize else TextInset
         val end = if (!separate && actions.isNotEmpty()) ComposerButtonSize * actions.size + ComposerInset else TextInset
         val shape = RoundedCornerShape(ComposerRadius)
         val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
