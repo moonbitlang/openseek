@@ -38,12 +38,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.TextButton
@@ -54,6 +56,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -321,6 +324,7 @@ class MainActivity : ComponentActivity() {
         LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun ConsoleShellContent() {
         val darkTheme = isConsoleDarkTheme(themeOverride)
@@ -341,10 +345,19 @@ class MainActivity : ComponentActivity() {
                 color = backgroundColor,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent WebView inset cleanly for system bars, display cutouts, and smooth IME animations.
-                    val webInsets = WindowInsets.systemBars
-                        .union(WindowInsets.displayCutout)
-                        .union(WindowInsets.ime)
+                    val showComposer = composer.editor?.covered == false && presentation == "none" &&
+                        !welcomeVisible && !loadingCoverVisible && !drawerOpen && !workspacesOpen
+                    val composerIme = showComposer && WindowInsets.isImeVisible
+                    LaunchedEffect(composerIme) {
+                        if (ConsoleOrigin.contains(webView.url)) {
+                            webView.evaluateJavascript(
+                                "document.documentElement.toggleAttribute('data-composer-ime', $composerIme)", null,
+                            )
+                        }
+                    }
+                    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    // Only the layer that owns the editor should follow the IME.
+                    val webInsets = if (showComposer) safeInsets else safeInsets.union(WindowInsets.ime)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -356,15 +369,16 @@ class MainActivity : ComponentActivity() {
                             is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
                             null -> if (nativeToolbar) 52.dp else 0.dp
                         }
-                        Column(Modifier.fillMaxSize().padding(top = topInset)) {
-                            AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize().weight(1f))
-                            CloudComposer(
-                                composer, composerControls,
-                                visible = presentation == "none" && !welcomeVisible && !loadingCoverVisible &&
-                                    !drawerOpen && !workspacesOpen,
-                                focusToken = focusToken,
-                                consumeFocus = { focusToken = null },
-                            )
+                        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                            AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                            Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                                CloudComposer(
+                                    composer, composerControls,
+                                    visible = showComposer,
+                                    focusToken = focusToken,
+                                    consumeFocus = { focusToken = null },
+                                )
+                            }
                         }
 
                         if (nativeToolbar && !drawerOpen && !workspacesOpen && !loadingCoverVisible) {
