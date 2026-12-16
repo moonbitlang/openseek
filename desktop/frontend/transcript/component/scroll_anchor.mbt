@@ -51,12 +51,21 @@ fn is_laid_out(element : @dom.Element) -> Bool {
 }
 
 ///|
+extern "js" fn scroll_pin_threshold(transcript : @dom.Element) -> Double =
+  #|(transcript) => {
+  #|  if (typeof document === 'undefined' || document.documentElement?.dataset?.seekmoonMobilePlatform !== 'android') return 4.0;
+  #|  const stream = transcript.querySelector?.('#stream');
+  #|  const margin = stream && typeof getComputedStyle === 'function' ? (parseFloat(getComputedStyle(stream).marginBottom) || 0) : 0;
+  #|  return Math.max(32.0, margin - 48.0);
+  #|}
+
+///|
 /// Whether the scroller sits within a few pixels of its bottom edge.
 fn is_scroll_pinned(transcript : @dom.Element) -> Bool {
   transcript.get_scroll_height() -
   transcript.get_scroll_top() -
   transcript.get_client_height() <=
-  4.0
+  scroll_pin_threshold(transcript)
 }
 
 ///|

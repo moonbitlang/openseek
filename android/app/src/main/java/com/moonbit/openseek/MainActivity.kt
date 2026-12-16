@@ -32,8 +32,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -67,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
@@ -401,7 +400,10 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(composerIme) {
                             if (ConsoleOrigin.contains(webView.url)) {
                                 webView.evaluateJavascript(
-                                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme)", null,
+                                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme);" +
+                                        "requestAnimationFrame(()=>{const t=document.getElementById('transcript');" +
+                                        "if(t)t.dispatchEvent(new Event('scroll'));});",
+                                    null,
                                 )
                             }
                         }
@@ -426,6 +428,8 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.fillMaxSize().padding(top = topInset)) {
                                 AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
                                 val jump = sharedJump
+                                var lastJumpLabel by remember { mutableStateOf("") }
+                                if (jump != null) lastJumpLabel = jump.label
                                 val showJump = jump != null && presentation == "none" &&
                                     !drawerOpen && !workspacesOpen && activePanel == null &&
                                     !welcomeVisible && !loadingCoverVisible
@@ -436,20 +440,19 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         AnimatedVisibility(
                                             visible = showJump,
-                                            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.85f),
-                                            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
+                                            enter = fadeIn(tween(150)),
+                                            exit = fadeOut(tween(120)),
+                                            modifier = Modifier.zIndex(1f),
                                         ) {
-                                            if (jump != null) {
-                                                JumpToLatestButton(
-                                                    label = jump.label,
-                                                    onClick = {
-                                                        if (sharedJump == jump && presentation == "none") {
-                                                            bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
-                                                        }
-                                                    },
-                                                    modifier = Modifier.padding(bottom = if (showComposer) 8.dp else 80.dp),
-                                                )
-                                            }
+                                            JumpToLatestButton(
+                                                label = jump?.label ?: lastJumpLabel,
+                                                onClick = {
+                                                    if (jump != null && sharedJump == jump && presentation == "none") {
+                                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
+                                                    }
+                                                },
+                                                modifier = Modifier.padding(bottom = if (showComposer) 4.dp else 76.dp),
+                                            )
                                         }
                                         CloudComposer(
                                             composer, composerControls,

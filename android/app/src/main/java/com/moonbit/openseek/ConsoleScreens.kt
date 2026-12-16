@@ -9,6 +9,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -423,27 +424,22 @@ internal fun JumpToLatestButton(
         modifier = modifier.size(56.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = ConsoleTheme.colors.composerSurface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 0.dp,
+        Box(
             modifier = Modifier
                 .size(40.dp)
-                .consoleFloatingShadow(CircleShape),
+                .consoleFloatingShadow(CircleShape)
+                .background(ConsoleTheme.colors.composerSurface, CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_down),
-                    contentDescription = label,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_arrow_down),
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

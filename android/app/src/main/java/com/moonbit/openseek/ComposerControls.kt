@@ -4,6 +4,7 @@ import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -429,29 +430,31 @@ private fun FollowupMenu(row: ComposerPanel.Row, snapshot: String, send: (String
     var expanded by remember(snapshot) { mutableStateOf(false) }
     val enabled = row.pickerEnabled == true && options.isNotEmpty()
     Box {
-        Surface(
-            onClick = { expanded = true },
-            enabled = enabled,
-            shape = CircleShape,
-            color = ConsoleTheme.colors.cardSurface,
-            contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.consoleFloatingShadow(CircleShape),
+        Box(
+            modifier = Modifier
+                .consoleFloatingShadow(CircleShape)
+                .background(ConsoleTheme.colors.cardSurface, CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .clip(CircleShape)
+                .clickable(enabled = enabled, role = Role.Button) { expanded = true },
         ) {
             Row(
                 modifier = Modifier.height(36.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 Text(
                     text = options.firstOrNull { it.selected }?.action?.label ?: row.title,
                     style = MaterialTheme.typography.labelMedium,
+                    color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                     painter = painterResource(R.drawable.ic_unfold_more),
                     contentDescription = row.title,
+                    tint = contentColor,
                     modifier = Modifier.size(16.dp),
                 )
             }

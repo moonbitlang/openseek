@@ -97,7 +97,7 @@ internal fun CloudComposer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(fadeBrush)
-                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             ) {
                 Surface(
                     modifier = Modifier.consoleFloatingShadow(ComposerShape),
