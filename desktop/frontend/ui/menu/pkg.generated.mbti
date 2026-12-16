@@ -16,7 +16,7 @@ pub fn[T, C : @html.IsChildren] item(menu~ : Menu[T], disabled? : Bool, destruct
 
 pub fn label(String, title? : String, class? : String, style? : Array[String]) -> @html.Html
 
-pub fn[T : Eq] root(id~ : String, on_open_change? : (Bool) -> @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub, children~ : (Menu[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+pub fn[T : Eq] root(id~ : String, on_open_change? : (Bool) -> @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub, close_on_resize? : Bool, children~ : (Menu[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
 pub fn separator(class? : String, style? : Array[String]) -> @html.Html
 

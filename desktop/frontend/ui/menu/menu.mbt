@@ -126,6 +126,8 @@ pub fn[T] Menu::close(
 /// Headless menu root owning a single shared menu state and active-only
 /// dismissal/reposition subscriptions.
 ///
+/// - Set `close_on_resize` when a viewport change should dismiss the menu.
+///   By default it stays open and follows its anchor.
 /// - Pass `on_open_sub` to attach extra subscriptions while the menu is open
 ///   (for example `@dismiss.on_back` on top-layer dismissal). The callback
 ///   receives a `close` command that closes the menu and restores focus.
@@ -133,6 +135,7 @@ pub fn[T : Eq] root(
   id~ : String,
   on_open_change? : (Bool) -> @cmd.Cmd,
   on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+  close_on_resize~ : Bool = false,
   children~ : (Menu[T]) -> @rabbita.Val[@html.Html],
 ) -> @rabbita.Val[@html.Html] {
   let content_id = id + "-content"
@@ -157,7 +160,15 @@ pub fn[T : Eq] root(
               ignore_trigger_id~,
               on_dismiss=@cmd.Emit(_ => emit(Close(restore_focus=false))),
             ),
-            @sub.on_resize(@cmd.Emit(_ => emit(Reposition))),
+            @sub.on_resize(
+              @cmd.Emit(_ => {
+                if close_on_resize {
+                  emit(Close(restore_focus=false))
+                } else {
+                  emit(Reposition)
+                }
+              }),
+            ),
             @sub.on_key_down(
               @cmd.Emit(kb => {
                 if kb.key() == "Escape" {
@@ -218,7 +229,9 @@ pub fn[T : Eq] content(
             @html.div(
               id=content_id,
               class?,
-              style~,
+              // A top-layer popover still inherits pointer-events from its
+              // ancestors, including hit-transparent toolbar containers.
+              style=["pointer-events:auto", ..style],
               attrs=base_attrs
                 .role("menu")
                 .tabindex(-1)
