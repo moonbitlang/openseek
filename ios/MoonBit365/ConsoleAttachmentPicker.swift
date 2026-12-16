@@ -3,16 +3,22 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ComposerAttachmentPolicy: Decodable, Equatable {
+    static let preferredImages: [UTType] = [.png, .jpeg, .webP, .gif]
     let accept: String
     let maxBytes: Int
 
+    var acceptsAny: Bool { accept.isEmpty || accept == "*/*" }
     var types: [UTType] {
-        accept.split(separator: ",").compactMap { value in
+        if acceptsAny { return [.item] }
+        return accept.split(separator: ",").compactMap { value in
             if value.first == "." { return UTType(filenameExtension: String(value.dropFirst())) }
             return UTType(mimeType: String(value))
         }
     }
-    var allowsImages: Bool { types.contains { $0.conforms(to: .image) } }
+    var allowsImages: Bool { acceptsAny || types.contains { $0.conforms(to: .image) } }
+    func acceptsPhotoDirectly(_ type: UTType) -> Bool {
+        acceptsAny ? Self.preferredImages.contains(type) : types.contains(type)
+    }
 }
 
 struct ComposerAttachment {
@@ -53,7 +59,7 @@ enum ComposerPickedFile {
                     do {
                         guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
                         let type = Self.type(of: url)
-                        if policy.types.contains(type) {
+                        if policy.acceptsPhotoDirectly(type) {
                             continuation.resume(returning: try Self.read(url, policy: policy, suggestedName: name))
                         } else {
                             // A library can vend HEIC even when a compatible representation was requested.

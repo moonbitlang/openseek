@@ -14,15 +14,6 @@ fn attachment_name_is_safe(name : String) -> Bool {
 }
 
 ///|
-fn is_document_attachment(name : String) -> Bool {
-  let name = name.to_lower()
-  name.has_suffix(".pdf") ||
-  name.has_suffix(".docx") ||
-  name.has_suffix(".xlsx") ||
-  name.has_suffix(".pptx")
-}
-
-///|
 async fn attachment_workspace(
   session : String,
   workspace : String,
@@ -36,21 +27,27 @@ async fn attachment_workspace(
 }
 
 ///|
+async fn resolve_attachment_file(path : String) -> @pathx.Absolute {
+  let path = @pathx.Absolute::parse_resource_path(path)
+  let path = @pathx.Path(@fs.realpath(path.to_string())).resolve()
+  guard @fs.kind(path.to_string()) is Regular else {
+    raise InvalidRequest("attachment must be a file")
+  }
+  path
+}
+
+///|
 async fn load_attachment(
   source : @protocol.AttachmentSource,
 ) -> LoadedAttachment {
   let loaded = match source {
     AttachmentPath(path) => {
-      let path = @pathx.Absolute::parse_resource_path(path)
-      let path = @pathx.Path(@fs.realpath(path.to_string())).resolve()
-      guard @fs.kind(path.to_string()) is Regular else {
-        raise InvalidRequest("attachment must be a file")
-      }
+      let path = resolve_attachment_file(path)
       let file = @fs.open(path.to_string(), mode=ReadOnly)
       defer file.close()
       let size = file.size()
       guard size <= MaxOfficeFileBytes.to_int64() else {
-        raise InvalidRequest("documents must be 20 MiB or smaller")
+        raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
       {
         name: path.to_path().basename().to_owned(),
@@ -60,7 +57,7 @@ async fn load_attachment(
     }
     AttachmentBytes(name~, data_base64~) => {
       guard data_base64.length() <= (MaxOfficeFileBytes + 2) / 3 * 4 else {
-        raise InvalidRequest("documents must be 20 MiB or smaller")
+        raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
       let bytes = @base64.decode(data_base64) catch {
         _ => raise InvalidRequest("invalid attachment bytes")
@@ -75,13 +72,7 @@ async fn load_attachment(
     raise InvalidRequest("attachment is empty")
   }
   guard loaded.bytes.length() <= MaxOfficeFileBytes else {
-    raise InvalidRequest("documents must be 20 MiB or smaller")
-  }
-  guard is_document_attachment(loaded.name) ||
-    @filekind.classify(loaded.bytes) is Image(_) else {
-    raise InvalidRequest(
-      "choose PNG, JPEG, WebP, GIF, PDF, DOCX, XLSX or PPTX files",
-    )
+    raise InvalidRequest("attachments must be 20 MiB or smaller")
   }
   loaded
 }
@@ -91,22 +82,13 @@ pub async fn prepare_attachment(
   payload : @protocol.PrepareAttachmentPayload,
 ) -> @protocol.PrepareAttachmentReply {
   let root = attachment_workspace(payload.session, payload.workspace)
-  let file = load_attachment(payload.source)
-  if !is_document_attachment(file.name) &&
-    @filekind.classify(file.bytes) is Image(media_type~) {
-    guard file.bytes.length() <= @protocol.MaxImageBytes else {
-      raise InvalidRequest(
-        "each image must be \{@protocol.MaxImageBytes / 1024 / 1024} MiB or smaller",
-      )
+  if payload.source is AttachmentPath(raw_path) {
+    let path = resolve_attachment_file(raw_path)
+    if path.relative_to(root~) is Some(relative) {
+      return WorkspaceAttachment(path=relative.to_string())
     }
-    return AttachmentImage(
-      name=file.name,
-      url="data:\{media_type};base64,\{@base64.encode(file.bytes)}",
-    )
   }
-  if file.path is Some(path) && path.relative_to(root~) is Some(relative) {
-    return WorkspaceAttachment(path=relative.to_string())
-  }
+  let file = load_attachment(payload.source)
   // Preparing never creates a directory or writes bytes. Only the explicit
   // Upload action invokes import_attachment.
   AttachmentUploadRequired(name=file.name)
@@ -148,13 +130,13 @@ pub async fn import_attachment(
     payload.workspace,
     workspaces~,
   )
+  if payload.source is AttachmentPath(raw_path) {
+    let path = resolve_attachment_file(raw_path)
+    if path.relative_to(root~) is Some(relative) {
+      return { path: relative.to_string(), }
+    }
+  }
   let file = load_attachment(payload.source)
-  guard is_document_attachment(file.name) else {
-    raise InvalidRequest("only documents are imported into the workspace")
-  }
-  if file.path is Some(path) && path.relative_to(root~) is Some(relative) {
-    return { path: relative.to_string(), }
-  }
   let directory = ".openseek/attachments/\{@uuid.mint()}"
   // Check existing parents, including symlinks, before any workspace mutation.
   guard @work_dir.resolve_in_workspace(
@@ -192,8 +174,7 @@ pub async fn stage_attachments(
     guard relative.split("/").collect()
       is [".openseek", "attachments", id, name] &&
       attachment_name_is_safe(id.to_owned()) &&
-      attachment_name_is_safe(name.to_owned()) &&
-      is_document_attachment(name.to_owned()) else {
+      attachment_name_is_safe(name.to_owned()) else {
       raise InvalidRequest("only imported workspace attachments can be staged")
     }
     let target = root.join((relative : @pathx.Relative))

@@ -59,17 +59,14 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
 });
 
-test('a rejected native image selection leaves the draft usable after the warning expires', async ({ page }) => {
+test('native image selections attach as workspace file references even on non-vision models', async ({ page }) => {
   await openNative(page, () => ({ path: '/workspace/shot.png' }),
-    () => ({ kind: 'image', name: 'shot.png', url: 'data:image/png;base64,YQ==' }));
+    () => ({ kind: 'reference', path: 'shot.png' }));
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
-  await page.clock.install();
   await page.getByRole('button', { name: 'Attach files', exact: true }).click();
-  const warning = page.locator('.composer').getByRole('alert');
-  await expect(warning).toBeVisible();
-  await page.clock.fastForward(3100);
-  await expect(warning).toBeHidden();
+  await expect(page.locator('.mention-chip').filter({ hasText: 'shot.png' })).toBeVisible();
+  await expect(page.locator('.composer').getByRole('alert')).toHaveCount(0);
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await expect(page.locator('#send')).toBeEnabled();
 });
