@@ -13,7 +13,9 @@ class ScheduleHarness extends DesktopBrowserHarness {
     if (request.method === 'schedules.list') return structuredClone(this.schedules);
     if (request.method === 'schedules.save') {
       const { id, spec, run_now } = request.params;
-      const entry = { id: id || 'plan-1', spec, enabled: true, run_requested: run_now, next_at: Date.now() + 60000 };
+      const previous = this.schedules.entries.find(e => e.id === id);
+      const state = previous?.state ?? { kind: 'active', next_at: spec.timing.at ?? Date.now() + 60000 };
+      const entry = { id: id || 'plan-1', spec, state, run_requested: run_now || !!previous?.run_requested };
       this.schedules.entries = [...this.schedules.entries.filter(e => e.id !== entry.id), entry];
       return { status: 'changed', state: structuredClone(this.schedules) };
     }
@@ -22,8 +24,8 @@ class ScheduleHarness extends DesktopBrowserHarness {
       if (refusal) return { status: 'refused', reason: refusal };
       const entry = this.schedules.entries.find(e => e.id === request.params.id);
       switch (request.params.action) {
-        case 'pause': entry.enabled = false; delete entry.next_at; break;
-        case 'resume': entry.enabled = true; entry.next_at = Date.now() + 60000; break;
+        case 'pause': entry.state = { kind: 'paused', reason: 'manual' }; entry.run_requested = false; break;
+        case 'resume': entry.state = { kind: 'active', next_at: entry.spec.timing.at ?? Date.now() + 60000 }; break;
         case 'delete': this.schedules.entries = []; break;
         case 'run': this.schedules.runs.push({
           id: 'run-1', schedule_id: entry.id, name: entry.spec.name, workspace: '/workspace',
@@ -135,12 +137,34 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Completed');
 });
 
+test('editing a credit-paused schedule leaves it paused until Resume', async ({ page }) => {
+  const app = new ScheduleHarness(page);
+  app.schedules.entries = [{
+    id: 'plan-1',
+    spec: { name: 'Hourly check', task: 'Inspect', timing: { kind: 'every', minutes: 60 }, timeout_minutes: 10 },
+    state: { kind: 'paused', reason: 'insufficient_credits' }, run_requested: false,
+  }];
+  await app.install();
+  await app.goto();
+  await selectAccountMenuItem(page, 'Scheduled');
+  const paused = page.getByText('Paused · Insufficient credits', { exact: true });
+  await expect(paused).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Renamed');
+  await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed', exact: true })).toBeVisible();
+  await expect(paused).toBeVisible();
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(paused).toHaveCount(0);
+});
+
 test('old setup failures without logs, skip reasons, and declined actions stay readable', async ({ page }) => {
   const app = new ScheduleHarness(page);
   app.schedules.entries = [{
     id: 'plan-1',
     spec: { name: 'Hourly check', task: 'Check', timing: { kind: 'every', minutes: 60 }, timeout_minutes: 30 },
-    enabled: true, run_requested: false, skipped: 'capacity_full', next_at: Date.now() + 60000,
+    state: { kind: 'active', next_at: Date.now() + 60000 }, run_requested: false, skipped: 'capacity_full',
   }];
   app.schedules.runs.push({
     id: 'old-run', schedule_id: 'old-plan', name: 'Community', workspace: '/workspace', session: 'old-session',

@@ -59,10 +59,9 @@ test "one-time schedule roundtrips millisecond timestamps" {
           timing,
           timeout_minutes: 30,
         },
-        enabled: true,
+        state: Active(next_at=1770000000000L),
         run_requested: false,
         skipped: None,
-        next_at: Some(1770000000000L),
       },
     ],
     runs: [
@@ -75,7 +74,7 @@ test "one-time schedule roundtrips millisecond timestamps" {
         started_at: 1770000000000L,
         finished_at: Some(1770000005000L),
         status: Succeeded,
-        log_path: "/runtime/r.log",
+        log_path: Some("/runtime/r.log"),
       },
     ],
   }
@@ -166,7 +165,6 @@ test "schedule change replies, actions and skips have explicit codecs" {
     }
   })
   assert_eq(rejected, [true, true, true])
-  // An entry saved before skip reasons existed loses only its free text.
   let entry : @protocol.ScheduleEntry = @json.from_json({
     "id": "plan",
     "spec": {
@@ -175,9 +173,8 @@ test "schedule change replies, actions and skips have explicit codecs" {
       "timing": { "kind": "every", "minutes": 30 },
       "timeout_minutes": 10,
     },
-    "enabled": true,
+    "state": { "kind": "active", "next_at": 60000 },
     "run_requested": false,
-    "notice": "Skipped: the previous run is still active",
   })
   assert_eq(entry.skipped, None)
   let skipped = { ..entry, skipped: Some(CapacityFull), }

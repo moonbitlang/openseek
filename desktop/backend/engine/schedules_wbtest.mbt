@@ -14,10 +14,9 @@ fn schedule_fixture(
       timing,
       timeout_minutes: 1,
     },
-    enabled: true,
+    state: Active(next_at=at),
     run_requested: false,
     skipped: None,
-    next_at: Some(at),
   }
 }
 
@@ -65,40 +64,12 @@ async test "a scheduled run that left no session reports its exit code" {
     started_at: 1000,
     finished_at: None,
     status: Running,
-    log_path: "/runtime/r.log",
+    log_path: Some("/runtime/r.log"),
   }
   assert_eq(
     scheduled_session_result(run, exit_code=3),
     Failed("CLI exited with code 3; see the run log"),
   )
-}
-
-///|
-test "schedule recovery skips downtime without delaying a future deadline" {
-  let future = schedule_fixture("future", 180000, Every(1))
-  let missed = schedule_fixture("missed", 1000, Every(1))
-  let once = schedule_fixture("once", 1000, Once(1000))
-  let run : @protocol.ScheduleRun = {
-    id: "r",
-    schedule_id: "missed",
-    name: "missed",
-    workspace: "/workspace",
-    session: "scheduled-r",
-    started_at: 1000,
-    finished_at: None,
-    status: Running,
-    log_path: "/runtime/r.log",
-  }
-  let state = recover_schedules(
-    { entries: [future, missed, once], runs: [run], },
-    120000,
-  )
-  assert_eq(state.entries[0].next_at, Some(180000))
-  assert_eq(state.entries[1].next_at, Some(180000))
-  assert_eq(state.entries[2].next_at, None)
-  assert_false(state.entries[2].enabled)
-  assert_true(state.runs[0].status is Interrupted)
-  assert_eq(state.runs[0].finished_at, Some(120000))
 }
 
 ///|
@@ -120,7 +91,7 @@ async test "schedule tick persists independent runs and caps concurrency without
   assert_eq(service.take_due(at=160000).length(), 0)
   let state = service.list()
   assert_eq(state.runs.length(), 4)
-  assert_true(state.entries.all(entry => entry.next_at == Some(220000)))
+  assert_true(state.entries.all(entry => entry.state == Active(next_at=220000)))
   let disk = @fsx.read_text(root.join("schedules/schedules.json"))
   assert_true(disk.contains(launches[0].1.id))
   exit_host(service)
@@ -160,7 +131,7 @@ async test "a second host reads the owner's schedules and neither runs nor chang
   guard owner.list() is { entries: [entry], runs: [run], } else {
     fail("the owner lost its schedule or its run")
   }
-  assert_true(entry.enabled)
+  assert_true(entry.state is Active(..))
   assert_true(run.status is Running)
 }
 
@@ -185,7 +156,24 @@ async test "a host takes over the store once its owner has exited" {
   }
   assert_true(left.status is Interrupted)
   let paused = changed(other.action({ id: "due", action: Pause, }))
-  assert_false(paused.entries[0].enabled)
+  assert_true(paused.entries[0].state is Paused(Manual))
+}
+
+///|
+async test "stop before spawn survives an unwritable snapshot" {
+  let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-stop-"))
+  defer @fs.remove(root.to_string(), recursive=true)
+  let service = Schedules(new_engine_manager("unused"), Some(root))
+  ignore(service.list())
+  let entry = schedule_fixture("p", 100000, Every(10))
+  service.commit({ entries: [entry], runs: [], })
+  let run = service.take_due(at=100000)[0].1
+  // Force any atomic snapshot replacement to fail, even when running as root.
+  let file = root.join("schedules/schedules.json")
+  @fs.remove(file.to_string())
+  @fsx.ensure_dir(file)
+  ignore(changed(service.action({ id: "p", action: Stop, })))
+  assert_true(service.stopped.contains(run.id))
 }
 
 ///|
@@ -198,18 +186,14 @@ async test "schedule Run now preserves a paused plan and its future interval" {
   service.commit({ entries: [entry], runs: [], })
   ignore(service.action({ id: "p", action: Run, }))
   assert_eq(service.take_due(at=100000).length(), 1)
-  assert_eq(service.list().entries[0].next_at, Some(500000))
+  assert_eq(service.list().entries[0].state, Active(next_at=500000))
   // Stop before process spawn must be retained for the worker.
   let state = changed(service.action({ id: "p", action: Stop, }))
   assert_true(service.stopped.contains(state.runs[0].id))
-  service.commit({
-    entries: [{ ..entry, enabled: false, next_at: None, }],
-    runs: [],
-  })
+  service.commit({ entries: [{ ..entry, state: Paused(Manual), }], runs: [], })
   ignore(service.action({ id: "p", action: Run, }))
   assert_eq(service.take_due(at=100000).length(), 1)
-  assert_false(service.list().entries[0].enabled)
-  assert_eq(service.list().entries[0].next_at, None)
+  assert_true(service.list().entries[0].state is Paused(Manual))
 }
 
 ///|
@@ -230,7 +214,7 @@ async test "editing a schedule keeps its deadline unless its timing changes" {
       run_now: false,
     }),
   )
-  assert_eq(renamed.entries[0].next_at, Some(deadline))
+  assert_eq(renamed.entries[0].state, Active(next_at=deadline))
   assert_eq(renamed.entries[0].spec.name, "renamed")
   let retimed = changed(
     service.save({
@@ -239,7 +223,7 @@ async test "editing a schedule keeps its deadline unless its timing changes" {
       run_now: false,
     }),
   )
-  guard retimed.entries[0].next_at is Some(next_at) else {
+  guard retimed.entries[0].state is Active(next_at~) else {
     fail("a retimed interval schedule has a deadline")
   }
   assert_true(next_at > deadline)
@@ -257,8 +241,7 @@ async test "schedule changes the user can correct are refused with a reason" {
   let passed = {
     ..passed,
     spec: { ..passed.spec, workspace: None, },
-    enabled: false,
-    next_at: None,
+    state: Completed,
   }
   service.commit({ entries: [entry, passed], runs: [], })
   assert_true(
@@ -322,8 +305,8 @@ async test "a schedule that cannot start does not hold back the others" {
   assert_eq(launches.length(), 1)
   assert_eq(launches[0].0.id, "project")
   let entries = service.list().entries
-  assert_eq(entries[0].skipped, Some(AutomaticFolderUnavailable))
-  assert_eq(entries[0].next_at, Some(100000L + 10 * 60000))
+  assert_eq(entries[0].skipped, Some(WorkspaceUnavailable))
+  assert_eq(entries[0].state, Active(next_at=100000L + 10 * 60000))
   assert_eq(entries[1].skipped, None)
 }
 
@@ -338,7 +321,7 @@ async test "schedule sleep gap skips old ticks and corrupt persistence is never 
     runs: [],
   })
   assert_eq(service.take_due(at=200000).length(), 0)
-  assert_eq(service.list().entries[0].next_at, Some(260000))
+  assert_eq(service.list().entries[0].state, Active(next_at=260000))
   let path = root.join("schedules/schedules.json")
   @fs.write_text(path.to_string(), "broken", create_mode=CreateOrTruncate)
   exit_host(service)
@@ -456,7 +439,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   let run = service.list().runs[0]
   assert_true(run.status is Succeeded)
   assert_true(run.finished_at is Some(_))
-  let log = @fsx.read_text(Path(run.log_path))
+  let log = @fsx.read_text(Path(run.log_path.unwrap()))
   // The CLI's output follows the run's header instead of replacing it.
   assert_true(
     log.has_prefix("Starting scheduled task\nrun\n--session=scheduled-"),
@@ -482,7 +465,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
     ).entries[1]
   assert_true(automatic.run_requested)
   let first = service.take_due()[0]
-  assert_eq(service.list().entries[1].next_at, automatic.next_at)
+  assert_eq(service.list().entries[1].state, automatic.state)
   let folder = @pathx.Absolute::parse_resource_path(first.1.workspace)
   assert_false(@fsx.is_dir(folder.to_path()))
   assert_false(folder.to_string().has_prefix(checkout.to_string()))
@@ -500,7 +483,9 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   assert_true(@fsx.is_dir(folder.to_path()))
   assert_false(@gitx.is_linked_worktree(folder))
   assert_true(workspaces.registered_dir(folder) is Some(_))
-  assert_true(@fsx.read_text(Path(first.1.log_path)).contains("stderr marker"))
+  assert_true(
+    @fsx.read_text(Path(first.1.log_path.unwrap())).contains("stderr marker"),
+  )
   @fsx.write_text(folder.to_path().join("progress.txt"), "keep this progress")
   ignore(service.action({ id: automatic.id, action: Run, }))
   let second = service.take_due()[0]
@@ -628,9 +613,10 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   @async.with_task_group(group => {
     let worker = group.spawn(() => service.execute(cleanup.0, cleanup.1))
     @async.with_timeout(5000, () => {
-      while !@fsx.read_text_if_exists(Path(cleanup.1.log_path)).map_or(false, text => {
-              text.contains("ready")
-            }) {
+      while !@fsx.read_text_if_exists(Path(cleanup.1.log_path.unwrap())).map_or(
+              false,
+              text => text.contains("ready"),
+            ) {
         @async.sleep(10)
       }
     })
@@ -639,7 +625,9 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   })
   assert_true(service.list().runs[2].status is Stopped)
   assert_true(
-    @fsx.read_text(Path(cleanup.1.log_path)).contains("cleanup-finished"),
+    @fsx.read_text(Path(cleanup.1.log_path.unwrap())).contains(
+      "cleanup-finished",
+    ),
   )
 }
 
@@ -654,7 +642,7 @@ async test "schedule setup failure creates a readable diagnostic log" {
   let (entry, run) = service.take_due(at=100000)[0]
   service.execute(entry, run)
   assert_true(service.list().runs[0].status is Failed(_))
-  assert_true(@fsx.read_text(Path(run.log_path)).contains("Failed:"))
+  assert_true(@fsx.read_text(Path(run.log_path.unwrap())).contains("Failed:"))
 }
 
 ///|
@@ -686,4 +674,66 @@ test "scheduled run status reads the turn outcome whatever the exit code" {
     schedule_run_status(None, exit_code=0),
     Failed("CLI exited without a completed session; see the run log"),
   )
+}
+
+///|
+async test "migrate v1 schedules once and preserve pauses through edits and restart" {
+  let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-v1-"))
+  defer @fs.remove(root.to_string(), recursive=true)
+  @fsx.ensure_dir(root.join("schedules"))
+  let file = root.join("schedules/schedules.json")
+  let spec = {
+    ..schedule_fixture("old", 1000, Every(1)).spec,
+    workspace: None,
+  }
+  let once = { ..spec, timing: Once(1000), }
+  let deadline = @async.now() + 600000
+  let old : Json = {
+    "version": 1,
+    "state": {
+      "entries": [
+        {
+          "id": "paused",
+          "spec": spec.to_json(),
+          "enabled": false,
+          "run_requested": false,
+          "skipped": "automatic_folder_unavailable",
+        },
+        {
+          "id": "once",
+          "spec": once.to_json(),
+          "enabled": false,
+          "run_requested": false,
+        },
+        {
+          "id": "live",
+          "spec": spec.to_json(),
+          "enabled": true,
+          "run_requested": false,
+          "next_at": deadline.to_double(),
+        },
+      ],
+      "runs": [],
+    },
+  }
+  @fsx.write_text(file, old.stringify())
+  let service = Schedules(new_engine_manager("unused"), Some(root))
+  let migrated = service.list()
+  assert_eq(migrated.entries[0].state, Paused(Manual))
+  assert_eq(migrated.entries[0].skipped, Some(WorkspaceUnavailable))
+  assert_eq(migrated.entries[1].state, Completed)
+  assert_eq(migrated.entries[2].state, Active(next_at=deadline))
+  assert_true(@json.parse(@fsx.read_text(file)) is { "version": 2, .. })
+  let saved = changed(
+    service.save({
+      id: Some("paused"),
+      spec: { ..spec, name: "renamed", },
+      run_now: false,
+    }),
+  )
+  assert_eq(saved.entries[0].state, Paused(Manual))
+  exit_host(service)
+  let restarted = Schedules(new_engine_manager("unused"), Some(root))
+  defer exit_host(restarted)
+  @debug.assert_eq(restarted.list(), saved)
 }

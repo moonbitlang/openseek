@@ -516,7 +516,9 @@ fn update_schedules(
             { ..model, schedules: { ..page, log: Some((path, text)), }, },
           )
         Err(error) =>
-          if page.snapshot.runs.iter().find_first(run => run.log_path == path)
+          if page.snapshot.runs
+            .iter()
+            .find_first(run => run.log_path == Some(path))
             is Some(run) &&
             run.status is Failed(message) {
             (
@@ -601,4 +603,25 @@ fn Model::wants_schedule_updates(self : Model) -> Bool {
     self.active_conversation() is Some(conv) &&
     self.scheduled_session_read_only(conv)
   )
+}
+
+///|
+fn schedule_state_text(
+  locale : @i18n.Locale,
+  entry : @protocol.ScheduleEntry,
+) -> String {
+  if entry.run_requested {
+    return ui(locale, QueuedLabel)
+  }
+  match entry.state {
+    Active(next_at~) => ui(locale, NextLabel) + schedule_time(locale~, next_at)
+    Paused(Manual) => ui(locale, PausedStatus)
+    Paused(InsufficientCredits) => ui(locale, CreditPauseStatus)
+    Completed => ui(locale, FinishedStatus)
+  }
+}
+
+///|
+fn schedule_can_resume(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
+  entry.state is Paused(_) && !(entry.spec.timing is Once(at) && at <= now)
 }

@@ -213,6 +213,18 @@ pub fn root_command() -> @argparse.Command {
         ],
       ),
       Command(
+        "schedules",
+        about="Evaluate schedule state transitions.",
+        subcommand_required=true,
+        disable_help_subcommand=true,
+        subcommands=[
+          Command(
+            "apply",
+            about="Read one schedule request from stdin and write a JSON decision.",
+          ),
+        ],
+      ),
+      Command(
         "sessions",
         about="Manage durable sessions.",
         subcommand_required=true,

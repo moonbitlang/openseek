@@ -21,13 +21,6 @@ fn schedule_status(
 }
 
 ///|
-/// Whether a one-time schedule's time has passed with nothing left to run.
-/// Resume cannot revive it; a new time or Run now can.
-fn schedule_finished(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
-  !entry.enabled && entry.spec.timing is Once(at) && at <= now
-}
-
-///|
 fn schedule_scroll_attrs() -> @html.Attrs {
   @html.Attrs::build().on_scroll(event => {
     if event.current_target().to_option() is Some(target) &&
@@ -223,27 +216,18 @@ fn schedule_entry_row(
   let running = page.snapshot.runs.any(run => {
     run.schedule_id == entry.id && run.status is Running
   })
-  let finished = schedule_finished(entry, now)
   let confirming = page.confirm_delete == Some(entry.id)
   let timing = match entry.spec.timing {
     Every(minutes) => schedule_interval_text(locale, minutes)
     Once(at) => "\{ui(locale, OnceLabel)}\{schedule_time(locale~, at)}"
   }
+  let label = schedule_state_text(locale, entry)
   let state = if entry.run_requested {
-    @rui.badge(ui(locale, QueuedLabel))
+    @rui.badge(label)
+  } else if entry.state is Active(..) {
+    @html.text(label)
   } else {
-    match entry.next_at {
-      Some(at) =>
-        @html.text("\{ui(locale, NextLabel)}\{schedule_time(locale~, at)}")
-      None =>
-        if entry.enabled {
-          @rui.badge(variant=Secondary, ui(locale, WaitingLabel))
-        } else if finished {
-          @rui.badge(variant=Outline, ui(locale, FinishedStatus))
-        } else {
-          @rui.badge(variant=Outline, ui(locale, PausedStatus))
-        }
-    }
+    @rui.badge(variant=Outline, label)
   }
   let workspace_label = entry.spec.workspace.unwrap_or(
     ui(locale, AutomaticDirectory),
@@ -274,23 +258,22 @@ fn schedule_entry_row(
         on_click=emit(Action(entry.id, Run)),
         [@icons.icon(@icons.icon_play), @html.span(ui(locale, RunNow))],
       ),
-      if entry.enabled {
+      if entry.state is Active(..) {
         @rui.button(
           variant=Ghost,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Pause)),
           ui(locale, PauseLabel),
         )
-      } else if finished {
-        // A passed one-time schedule resumes only through a new time.
-        @html.nothing
-      } else {
+      } else if schedule_can_resume(entry, now) {
         @rui.button(
           variant=Ghost,
           disabled=page.changing(),
           on_click=emit(Action(entry.id, Resume)),
           ui(locale, ResumeLabel),
         )
+      } else {
+        @html.nothing
       },
       @rui.button(
         variant=Ghost,
@@ -367,7 +350,7 @@ fn schedule_run_row(
   // The log opens inside the run that asked for it, not at the top of the
   // page, where a run far down the history would show nothing happening.
   let log = match page.log {
-    Some((path, text)) if path == run.log_path => Some(text)
+    Some((path, _)) if Some(path) == run.log_path => page.log
     _ => None
   }
   @html.div(class="schedule-row schedule-run", [
@@ -404,17 +387,19 @@ fn schedule_run_row(
             on_click=emit(CloseLog),
             ui(locale, CloseLog),
           )
-        } else {
+        } else if run.log_path is Some(path) {
           @rui.button(
             variant=Ghost,
-            on_click=emit(Log(run.log_path)),
+            on_click=emit(Log(path)),
             ui(locale, ViewLog),
           )
+        } else {
+          @html.nothing
         },
       ]),
     ]),
     match log {
-      Some(text) =>
+      Some((path, text)) =>
         @html.div(
           class="schedule-log",
           attrs=@html.Attrs::build()
@@ -423,7 +408,7 @@ fn schedule_run_row(
           [
             @html.div(
               class="schedule-log-path",
-              "\{ui(locale, LogLabel)}\{run.log_path}",
+              "\{ui(locale, LogLabel)}\{path}",
             ),
             @html.pre(class="schedule-log-content", text),
           ],

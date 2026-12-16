@@ -115,26 +115,11 @@ fn SchedulePage::native_form(
   for entry in entries {
     let id = entry.id
     let active = running.any(run => run.schedule_id == id)
-    let finished = schedule_finished(entry, now)
     let timing = match entry.spec.timing {
       Every(minutes) => schedule_interval_text(locale, minutes)
       Once(at) => text(OnceLabel) + schedule_time(locale~, at)
     }
-    let state = if entry.run_requested {
-      text(QueuedLabel)
-    } else if entry.next_at is Some(at) {
-      text(NextLabel) + schedule_time(locale~, at)
-    } else {
-      text(
-        if entry.enabled {
-          WaitingLabel
-        } else if finished {
-          FinishedStatus
-        } else {
-          PausedStatus
-        },
-      )
-    }
+    let state = schedule_state_text(locale, entry)
     form.section(entry.spec.name)
     let meta = [
       timing + " · " + state,
@@ -142,6 +127,9 @@ fn SchedulePage::native_form(
     ]
     if entry.spec.model is Some(model) {
       meta.push(model)
+    }
+    if entry.skipped is Some(reason) {
+      meta.push(schedule_skip_text(locale, reason))
     }
     form.text(entry.spec.task, detail=meta.join("\n"))
     if self.confirm_delete == Some(id) {
@@ -162,14 +150,14 @@ fn SchedulePage::native_form(
       SchedulePage(Action(id, Run)),
       enabled=enabled && !active && !entry.run_requested,
     )
-    if entry.enabled {
+    if entry.state is Active(..) {
       form.button(
         "pause:" + id,
         text(PauseLabel),
         SchedulePage(Action(id, Pause)),
         enabled~,
       )
-    } else if !finished {
+    } else if schedule_can_resume(entry, now) {
       form.button(
         "resume:" + id,
         text(ResumeLabel),
@@ -237,14 +225,11 @@ fn SchedulePage::native_run(
     )
   }
   form.button("open:" + key, ui(locale, OpenSession), SchedulePage(Open(run)))
-  if self.log is Some((path, text)) && path == run.log_path {
+  guard run.log_path is Some(log_path) else { return }
+  if self.log is Some((path, text)) && path == log_path {
     form.button("closeLog", ui(locale, CloseLog), SchedulePage(CloseLog))
-    form.text(ui(locale, LogLabel) + run.log_path, detail=text)
+    form.text(ui(locale, LogLabel) + log_path, detail=text)
   } else {
-    form.button(
-      "log:" + key,
-      ui(locale, ViewLog),
-      SchedulePage(Log(run.log_path)),
-    )
+    form.button("log:" + key, ui(locale, ViewLog), SchedulePage(Log(log_path)))
   }
 }

@@ -32,10 +32,8 @@
 /// fields, so their absence means the line is not what it claims to be.
 /// Guessing there would hide a real wire break behind a fabricated value.
 ///
-/// Four fields qualify today, all under (1), each verified against `git log -S`
-/// for the field versus its event's introducing commit — the check to run
-/// before adding a fourth, and the one that catches a field wrongly made
-/// required, as `workspace_root` was:
+/// These fields qualify under (1). Check `git log -S` for the field and its
+/// event before adding another default.
 ///
 /// - `steer_applied`'s `kind` — added 9b2f6c43 (2026-06-25) to an event from
 ///   56140618.
@@ -45,6 +43,8 @@
 /// - `subrun_finished`'s `unaccounted` — added with the result-file transport
 ///   (openseek#1767) to an event from the process-based sub-runs; absent
 ///   means the counts are the child's own account.
+/// - `turn_failed`'s `http_status` and `error_code` were added after the
+///   original text-only event from 7b2877efe.
 pub fn parse(line : Json) -> Event? {
   guard line is Object(fields) else { return None }
   guard text(fields, "event") is Some(name) else { return None }
@@ -114,7 +114,17 @@ pub fn parse(line : Json) -> Event? {
     "agent_finished" =>
       text(fields, "answer").map(answer => AgentFinished(answer~))
     "max_steps_exhausted" => Some(MaxStepsExhausted)
-    "turn_failed" => text(fields, "error").map(error => TurnFailed(error~))
+    "turn_failed" => {
+      guard text(fields, "error") is Some(error) else { return None }
+      let http_status = int(fields, "http_status")
+      let error_code = text(fields, "error_code")
+      if (http_status is Some(code) && (code < 100 || code > 599)) ||
+        (http_status is None && fields.contains("http_status")) ||
+        (error_code is None && fields.contains("error_code")) {
+        return None
+      }
+      Some(TurnFailed(error~, http_status~, error_code~))
+    }
     "assistant_delta" =>
       text(fields, "content").map(content => AssistantDelta(content~))
     "reasoning_delta" =>
