@@ -86,15 +86,16 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
   @async.with_task_group(group => {
     state.start_services(group)
     let grant = server.grant("one")
-    let connection = @streamhttp.connect(
-      group,
-      url=server.url(),
-      headers={ "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap() },
-      client_name="test",
-      client_version="test",
-    )
-    defer connection.shutdown()
-    let client = connection.client()
+    let client = @streamhttp.connect(
+        group,
+        url=server.url(),
+        headers={
+          "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap(),
+        },
+        client_name="test",
+        client_version="test",
+      ).client
+    defer client.close()
     let first : Json = {
       "type": "pull_request",
       "url": "https://github.com/o/r/pull/1",
