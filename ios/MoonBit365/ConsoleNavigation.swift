@@ -244,8 +244,12 @@ import WebKit
             presentation = next
             updatePresentation()
         default:
-            let scope = (payload as? [String: Any])?["presentationId"] as? String
-            receivePresentationState(domain, scope != nil && scope == presentation?.presentationId ? payload : nil)
+            if let scope = (payload as? [String: Any])?["presentationId"] as? String {
+                guard scope == presentation?.presentationId else { return }
+                receivePresentationState(domain, payload)
+            } else {
+                receivePresentationState(domain, nil)
+            }
         }
     }
 

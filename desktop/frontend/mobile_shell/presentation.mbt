@@ -157,6 +157,30 @@ pub fn present(
   }
   foreground.val = Some(layer)
   if new_presentation {
+    if session.val is Some(current) {
+      let pending = current.undelivered
+      let account_changed = previous is Some(old) &&
+        old.account_epoch != account_epoch
+      if pending.get(Composer) is Some(Object(_) as editor) {
+        // Moving between covering pages won't trigger another visibility callback.
+        // Keep the hide, but never carry an old account's draft into the new one.
+        if layer.visible(Composer) || !(editor is { "covered": True, .. }) {
+          pending.remove(Composer)
+        } else if account_changed {
+          pending[Composer] = Json::null()
+        }
+      }
+      pending.retain((domain, data) => {
+        if data is { "presentationId": _, .. } ||
+          (domain == ComposerControls && data is Object(_)) {
+          return false
+        }
+        if account_changed {
+          return !(domain is (Account | CloudHistory | Sidebar | Workspaces))
+        }
+        true
+      })
+    }
     let snapshot : Map[String, Json] = {
       "kind": kind,
       "presentationId": id,
