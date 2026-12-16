@@ -1,6 +1,6 @@
 ///|
 test "host snapshots update committed prompts without discarding unsaved text" {
-  let model = Model::new().receive("custom", "saved")
+  let model = @prompt.Model::new().receive("custom", "saved")
   let (_, edited) = model.update(Edited("  unsaved\n中文\n"))
   assert_eq(edited.text(Deepseek(V4Flash)), model.text(Deepseek(V4Flash)))
   let remote = edited.receive("builtin_moonbit_guide", "another client")
