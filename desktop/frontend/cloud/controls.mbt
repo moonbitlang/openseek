@@ -375,6 +375,7 @@ fn Conversation::steer_receipt(
   if dropped {
     next.reject_control(input.key, Some(AdditionalInputNotApplied))
   } else {
+    let next = next.admit_steer(task, input)
     {
       ..next,
       control_inputs: next.control_inputs.filter(value => value.key != input.key),
@@ -422,7 +423,9 @@ fn Conversation::control_snapshot(
       is Some(receipt) {
       match receipt.status {
         Applied => {
-          next = next.acknowledge_control(input.key)
+          next = next
+            .acknowledge_control(input.key)
+            .admit_steer(input.task_id, input)
           next = {
             ..next,
             control_inputs: next.control_inputs.filter(value => {

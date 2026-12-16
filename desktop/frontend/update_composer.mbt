@@ -283,14 +283,23 @@ fn update_cloud_composer_action(
         @cloud.ControlAction(identity.owner, action),
         model,
       )
-    @composer.DraftSubmitted(identity~, draft~) =>
-      update_cloud(dispatch, @cloud.Submit(identity.owner, draft), model)
-    @composer.DraftAttachmentsSubmitted(identity~, draft~, attachments~) =>
-      update_cloud(
-        dispatch,
-        @cloud.SubmitAttachments(identity.owner, draft, attachments),
-        model,
+    @composer.DraftSubmitted(identity~, draft~)
+    | @composer.DraftAttachmentsSubmitted(identity~, draft~, ..) => {
+      let msg = match action {
+        @composer.DraftAttachmentsSubmitted(attachments~, ..) =>
+          @cloud.SubmitAttachments(identity.owner, draft, attachments)
+        _ => @cloud.Submit(identity.owner, draft)
+      }
+      let (command, next) = update_cloud(dispatch, msg, model)
+      (
+        if selected {
+          @cmd.batch([command, @transcript_component.scroll_to_latest()])
+        } else {
+          command
+        },
+        next,
       )
+    }
     @composer.MentionOpened(identity~, mention~) => {
       if mention.ref_ is @mention_context.SemanticSearch(_) &&
         model.cloud_identity() == Some(identity.owner) {
@@ -1054,9 +1063,8 @@ fn start_new_turn(
     images: conv.images,
   }
   let next = {
-    ..conv,
+    ..conv.with_provisional_prompt(prompt),
     pending_prompt: Some(prompt),
-    prompt_preview: Some(prompt),
     task: "",
     images: [],
     mentions: [],

@@ -280,7 +280,7 @@ enum ComposerInput {
         }
         let pending = state.sending && !editor.isFirstResponder
         placeholder.font = font
-        placeholder.text = pending ? String(localized: "Sending…") : state.placeholder
+        placeholder.text = state.placeholder
         placeholder.isHidden = !pending && !editor.text.isEmpty
         editor.textColor = pending ? .clear : state.disabled ? .secondaryLabel : .label
         editor.accessibilityLabel = state.placeholder

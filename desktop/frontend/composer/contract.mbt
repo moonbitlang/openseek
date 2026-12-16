@@ -273,6 +273,9 @@ pub(all) struct Input {
   installed_skills : Array[@skills.InstalledItem]
   context_generation : Int32
   submission_sequence : Int32
+  // Detach an unacknowledged prompt from the live editor while its async
+  // transport is in flight, before `submission_sequence` advances.
+  detach_pending_submission : Bool
   entry_changes : Array[EntryChange]
   file_candidates : Array[@pathx.Relative]
   open_files : Array[@pathx.Relative]

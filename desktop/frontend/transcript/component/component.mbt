@@ -587,7 +587,7 @@ pub fn component(
               )
             )
           input.run.bind(run => {
-            if streaming_prose && run.stage is (Starting | Thinking | Working) {
+            if streaming_prose && run.stage is (Thinking | Working) {
               None
             } else {
               Some(run_status_row(input.locale, run, clock_ms))

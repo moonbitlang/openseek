@@ -1200,10 +1200,35 @@ fn apply_engine_event(
     SteerApplied(content~, submission_id~) => {
       ignore(content)
       if submission_id is Some(submission_id) {
+        let matched_steer = conv.pending_steers
+          .iter()
+          .find_first(input => {
+            input.matches_receipt(submission_id, event_run_id)
+          })
         let (next, _) = conv.acknowledge_steer(submission_id, event_run_id)
         // A queued row can receive its steer receipt before the direct queue
         // RPC reply. The receipt is stronger: the text was consumed.
+        let matched_queued = next.queued_inputs
+          .iter()
+          .find_first(item => item.id == submission_id)
         let (next, _) = next.remove_queued_input(submission_id)
+        let next = match (matched_steer, matched_queued) {
+          (Some(steer), _) =>
+            next.with_provisional_prompt({
+              submission_id,
+              draft: steer.draft,
+              mentions: steer.mentions,
+              images: steer.images,
+            })
+          (None, Some(queued)) =>
+            next.with_provisional_prompt({
+              submission_id,
+              draft: queued.content,
+              mentions: [],
+              images: queued.images,
+            })
+          (None, None) => next
+        }
         (None, next)
       } else {
         // Legacy receipt: lifecycle information only. Text is not ownership
@@ -6872,14 +6897,22 @@ fn update_device_msg(
         None => existing
       }
       // An automatically promoted follow-up is still transient until this
-      // ordinary Started boundary. Retire its in-memory queue row here; the
-      // corresponding User commit is the first durable representation of it.
+      // ordinary Started boundary. Retire its in-memory queue row here and
+      // keep a provisional transcript copy until the corresponding User commit
+      // arrives.
       let existing = if submission_id is Some(id) &&
-        existing.queued_inputs.any(item => item.id == id) {
+        existing.queued_inputs.search_by(item => item.id == id) is Some(index) {
+        let promoted = existing.queued_inputs[index]
         let (without_queue, _) = existing.remove_queued_input(id)
+        let with_preview = without_queue.with_provisional_prompt({
+          submission_id: id,
+          draft: promoted.content,
+          mentions: [],
+          images: promoted.images,
+        })
         {
-          ..without_queue,
-          pending_steers: without_queue.pending_steers.filter(input => {
+          ..with_preview,
+          pending_steers: with_preview.pending_steers.filter(input => {
             input.submission_id != id
           }),
         }
@@ -7213,6 +7246,7 @@ fn update_device_msg(
                 // transcript, not a local notice, says what the run recorded.
                 {
                   ..conv.clear_streams().forget_steers_for_run(run_id),
+                  prompt_previews: [],
                   run: NoRun(ended=None),
                   last_run_id: Some(run_id),
                 }
@@ -7229,7 +7263,11 @@ fn update_device_msg(
                 // opened a run. Close the local lifecycle and let the entry
                 // go with it.
                 let (settled, _) = conv.settle_pending_prompt(submission_id)
-                { ..settled.clear_streams(), run: NoRun(ended=None), }
+                {
+                  ..settled.clear_streams(),
+                  prompt_previews: [],
+                  run: NoRun(ended=None),
+                }
               }
               _ => conv
             }
@@ -8419,7 +8457,7 @@ fn with_pending_prompt(
     mentions: [],
     images: [],
   }
-  { ..conv, pending_prompt: Some(prompt), prompt_preview: Some(prompt), }
+  { ..conv.with_provisional_prompt(prompt), pending_prompt: Some(prompt), }
 }
 
 ///|
@@ -9003,11 +9041,11 @@ test "the run heartbeat projects the phase it is derived from" {
     }),
     Some(Stopping),
   )
-  // The send is accepted but no run id exists yet: still worth a row, or the
-  // gap between submitting and `started` reads as a dropped prompt.
+  // The send is accepted but no run id exists yet: use the active Working
+  // stage right away instead of exposing engine startup as a separate label.
   assert_eq(
     stage_of({ ..test_conversation(), run: Starting(submission_id="sub-1"), }),
-    Some(Starting),
+    Some(Working),
   )
   // A finished run leaves nothing behind — the answer is the status.
   assert_eq(
@@ -9374,7 +9412,7 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     fail("the older snapshot did not hand off to one fresh generation")
   }
   assert_true(
-    followed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+    followed.active().prompt_previews is [{ submission_id: "sent", .. }],
   )
   let (_, final_read) = update_dev(
     dispatch,
@@ -9391,7 +9429,7 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     followed,
   )
   assert_true(final_read.active().sync is Synced)
-  assert_true(final_read.active().prompt_preview is None)
+  assert_true(final_read.active().prompt_previews.is_empty())
 }
 
 ///|
@@ -12329,8 +12367,7 @@ test "an accepted start response opens the run without Started" {
   assert_true(responded.active().last_run_id is Some("r-response"))
   assert_true(responded.active().pending_prompt is None)
   assert_true(
-    responded.active().prompt_preview
-    is Some({ submission_id: "prompt-id", .. }),
+    responded.active().prompt_previews is [{ submission_id: "prompt-id", .. }],
   )
   inspect(responded.active().pending_steers.length(), content="0")
   assert_true(responded.active().sync is Reloading(generation=1, ..))
@@ -12387,7 +12424,7 @@ test "an accepted start response opens the run without Started" {
     started,
   )
   assert_true(loaded.active().sync is Synced)
-  assert_true(loaded.active().prompt_preview is None)
+  assert_true(loaded.active().prompt_previews.is_empty())
   inspect(loaded.active().pending_steers.length(), content="0")
 }
 
@@ -19827,7 +19864,7 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     next,
   )
   assert_true(
-    failed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+    failed.active().prompt_previews is [{ submission_id: "sent", .. }],
   )
   let (_, filled) = update_dev(
     dispatch,
@@ -19844,7 +19881,7 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     failed,
   )
   assert_true(filled.active().sync is Synced)
-  assert_true(filled.active().prompt_preview is None)
+  assert_true(filled.active().prompt_previews.is_empty())
   assert_eq(filled.active().messages.map(item => item.text()), [Some("far")])
 }
 

@@ -110,7 +110,7 @@ test "a second identical prompt survives pagination until its own Cloud history 
     records: [previous],
   }
   fn copies(conversation : @cloud.Conversation) -> Int32 {
-    cloud_transcript_rows(Some(conversation), conversation.items(English), true)
+    cloud_transcript_rows(Some(conversation), English)
     .filter(row => row.item.kind is User(content~) && content.text() == text)
     .length()
   }

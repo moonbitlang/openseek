@@ -417,7 +417,13 @@ test('PDF element hover and a slightly moving click attach text, page and screen
   expect(JSON.stringify(params)).toContain('data:image/png;base64,');
   const event = {
     sequence: app.sessionEvents.at(-1).sequence + 1,
-    item: { kind: 'user', payload: { content: params.task } },
+    item: {
+      kind: 'user',
+      payload: {
+        content: params.task,
+        submission_id: params.submission_id,
+      },
+    },
   };
   app.sessionEvents.push(event);
   app.notify('session.event', {

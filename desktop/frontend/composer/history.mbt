@@ -45,12 +45,17 @@ fn Entry::history_moved(self : Entry, input : Input, delta : Int32) -> Entry? {
   if back > count {
     return None
   }
+  let pending_submission = if self.detached_submission is Some(_) {
+    self.pending_submission
+  } else {
+    None
+  }
   if back < 1 {
     return Some({
       ..self,
       draft: { task: "", mentions: [], images: [], },
       completion: None,
-      pending_submission: None,
+      pending_submission,
       history_back: None,
     })
   }
@@ -60,7 +65,7 @@ fn Entry::history_moved(self : Entry, input : Input, delta : Int32) -> Entry? {
       @deepseek.Content([Text(input.history[count - back])]),
     ).unwrap(),
     completion: None,
-    pending_submission: None,
+    pending_submission,
     history_back: Some(back),
   })
 }

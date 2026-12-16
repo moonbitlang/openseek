@@ -20,5 +20,7 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   await expect(page.locator('#task')).toHaveValue('Keep this project draft');
   await page.locator('#send').click();
   await expect.poll(() => cloud.hostRequests.find(request => request.method === 'agent.start')?.params.task).toBe('Keep this project draft');
+  await expect(page.locator('#task')).toHaveValue('');
+  await expect(page.getByText('Keep this project draft', { exact: true })).toBeVisible();
   expect(cloud.requests.some(request => request.method === 'POST' && request.path.endsWith('/commands'))).toBe(false);
 });

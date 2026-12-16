@@ -1123,10 +1123,7 @@ fn main {
           match slot {
             None => @rabbita.Val::constant(@html.nothing)
             Some(slot) => {
-              let show_submissions = native_composer || mobile
-              let input = state.map(model => {
-                model.transcript_input(show_submissions~)
-              })
+              let input = state.map(model => model.transcript_input())
               @transcript_component.component(
                 input,
                 transcript_actions(slot),

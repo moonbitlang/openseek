@@ -187,7 +187,9 @@ fn Entry::action_buttons(
       if feedback_button is Some(button) {
         return [button]
       }
-      guard !self.draft.is_blank() || !self.attachment_requests.is_empty() else {
+      guard !self.draft.is_blank() ||
+        !self.attachment_requests.is_empty() ||
+        self.detached_submission is Some(_) else {
         return []
       }
       let label = if input.presentation.primary_action is SaveQueuedInput(..) {
@@ -206,6 +208,7 @@ fn Entry::action_buttons(
           },
           title: ui(locale, label),
           disabled: !available ||
+          self.detached_submission is Some(_) ||
           self.image_reads > 0 ||
           !self.attachment_requests.all(request => {
             request.phase is AttachmentStaged(_)

@@ -976,6 +976,16 @@ pub fn update(
           let (conversation, admitted) = conversation.admit_prompt(
             snapshot.task_id,
           )
+          let (state, conversation, promoted) = match
+            (admitted, snapshot.task_id) {
+            (false, Some(new_task)) if conversation.task != Some(new_task) =>
+              state.promote_queued_task(
+                conversation,
+                new_task,
+                next_queue=snapshot.data.queue,
+              )
+            _ => (state, conversation, false)
+          }
           let refresh_history = baseline &&
             conversation.history_resume_baseline is Some((task, seq)) &&
             (snapshot.task_id != task || seq != Some(snapshot.seq))
@@ -1021,6 +1031,7 @@ pub fn update(
             return (next, command, None)
           }
           if admitted ||
+            promoted ||
             (baseline && conversation.watch_status == Reconnecting) ||
             refresh_history {
             let (next, command) = next.load(id, token, emit)
@@ -1549,33 +1560,61 @@ pub fn update(
           None,
         )
       }
-      let conversation = if event.kind == "task_started" {
-        let (conversation, _) = conversation.admit_prompt(Some(event.task_id))
-        {
-          ..conversation.clear_streams(),
-          reasoning_frontier: conversation.durable_frontier(),
-          notification_answer: None,
-          heartbeat: Some({
-            stage: @transcript.Working,
-            step: None,
-            started_ms: None,
-            tokens: 0,
-          }),
-          retrying: None,
+      let promoted_id = if event.kind == "task_started" {
+        match event.data {
+          { "submission_id": String(sub_id), .. } => Some(sub_id)
+          _ => None
         }
-      } else if event.kind == "task_finished" {
-        conversation.clear_progress()
       } else {
-        conversation
+        None
+      }
+      let (state, conversation) = if event.kind == "task_started" {
+        let (conversation, admitted) = conversation.admit_prompt(
+          Some(event.task_id),
+        )
+        let (state, conversation, _) = if !admitted &&
+          promoted_id is Some(sub_id) {
+          state.promote_queued_task(
+            conversation,
+            event.task_id,
+            submission_id=sub_id,
+          )
+        } else {
+          (state, conversation, false)
+        }
+        (
+          state,
+          {
+            ..conversation.clear_streams(),
+            reasoning_frontier: conversation.durable_frontier(),
+            notification_answer: None,
+            heartbeat: Some({
+              stage: @transcript.Working,
+              step: None,
+              started_ms: None,
+              tokens: 0,
+            }),
+            retrying: None,
+          },
+        )
+      } else if event.kind == "task_finished" {
+        (state, conversation.clear_progress())
+      } else {
+        (state, conversation)
       }
       let conversation = conversation.control_receipt(event)
       let control = conversation.control.map(control => {
         if event.kind == "task_started" {
+          let queue = match promoted_id {
+            Some(sub_id) => control.queue.filter(item => item.id != sub_id)
+            None => control.queue
+          }
           {
             ..control,
             active_task_id: Some(event.task_id),
             status: Running,
             paused: false,
+            queue,
             steers: [],
           }
         } else if event.kind == "task_finished" {
@@ -1729,6 +1768,28 @@ pub fn update(
   }
   let (next, history) = next.load(id, token, emit)
   (next, @cmd.batch([command, history]), select)
+}
+
+///|
+fn State::promote_queued_task(
+  self : State,
+  conversation : Conversation,
+  task : String,
+  submission_id? : String,
+  next_queue? : Array[QueueEntry],
+) -> (State, Conversation, Bool) {
+  let (conversation, promoted) = conversation.promote_queued_prompt(
+    task,
+    self.sequence + 1,
+    submission_id?,
+    next_queue?,
+  )
+  let next = if promoted {
+    { ..self, sequence: self.sequence + 1, }
+  } else {
+    self
+  }
+  (next, conversation, promoted)
 }
 
 ///|

@@ -75,7 +75,7 @@ test('large semantic selection retries and sends its original draft while later 
   await app.goto();
   await app.openSession();
   await selectWholePattern(page);
-  const chips = page.locator('.mention-chip');
+  const chips = page.getByRole('button', { name: /Semantic search · / });
   await expect(chips).toContainText('101 matches');
   expect(app.requests.filter(request => request.method === method)).toHaveLength(0);
 

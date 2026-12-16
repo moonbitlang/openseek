@@ -30,14 +30,12 @@ fn unlisted_conversation_label(
   // before the durable User event can make the round trip from the engine.
   // Use the exact recoverable submission during that interval so the new row
   // never flashes a generic product name.
-  if conv.pending_prompt is Some(pending) {
-    let title = user_display_text(
-        @composer.Draft::{
-          images: [],
-          task: pending.draft,
-          mentions: pending.mentions,
-        }.prompt(),
-      )
+  let provisional_prompt = match conv.pending_prompt {
+    Some(_) => conv.pending_prompt
+    None => conv.prompt_previews.get(0)
+  }
+  if provisional_prompt is Some(prompt) {
+    let title = user_display_text(prompt.composer_draft().prompt())
       .trim()
       .to_owned()
     if !title.is_empty() {
@@ -489,7 +487,8 @@ fn Conversation::same_workspace_row(
     physical_equal(self.messages, previous.messages) &&
     self.task == previous.task &&
     self.composer_draft_present == previous.composer_draft_present &&
-    physical_equal(self.pending_prompt, previous.pending_prompt)
+    physical_equal(self.pending_prompt, previous.pending_prompt) &&
+    physical_equal(self.prompt_previews, previous.prompt_previews)
   )
 }
 
@@ -2065,7 +2064,7 @@ fn web_topbar(
       if model.cloud_selected() && model.cloud_display_status() is Some(status) {
         run_indicator(
           status,
-          status is (Starting | Running | Step(_)),
+          status is (Running | Step(_)),
           locale=model.locale,
         )
       } else {
