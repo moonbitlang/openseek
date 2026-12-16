@@ -27,7 +27,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -83,7 +82,6 @@ internal fun CloudComposer(
         val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
         val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
         val themeColors = ConsoleTheme.colors
-        val shadow = themeColors.composerShadow
         val borderColor = if (fieldFocused) MaterialTheme.colorScheme.outline else themeColors.composerBorder
         val fadeBrush = remember(canvasColor) {
             Brush.verticalGradient(
@@ -99,10 +97,10 @@ internal fun CloudComposer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(fadeBrush)
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 Surface(
-                    modifier = Modifier.shadow(2.dp, ComposerShape, clip = false, ambientColor = shadow, spotColor = shadow),
+                    modifier = Modifier.consoleFloatingShadow(ComposerShape),
                     shape = ComposerShape,
                     color = themeColors.composerSurface,
                     border = BorderStroke(1.dp, borderColor),

@@ -295,13 +295,13 @@ internal fun WelcomeScreen(
                         modifier = Modifier
                             .size(68.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(ConsoleTheme.colors.brandMark),
+                            .background(MaterialTheme.colorScheme.onBackground),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_launch_rabbit),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.background,
                             modifier = Modifier.size(width = 30.dp, height = 45.dp),
                         )
                     }
@@ -420,7 +420,7 @@ internal fun JumpToLatestButton(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.size(48.dp),
+        modifier = modifier.size(56.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -429,8 +429,10 @@ internal fun JumpToLatestButton(
             color = ConsoleTheme.colors.composerSurface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(40.dp),
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .size(40.dp)
+                .consoleFloatingShadow(CircleShape),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -462,7 +464,8 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
             onDismissRequest = { expanded = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.medium,
-            shadowElevation = 6.dp,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             actions.forEach { action ->
                 DropdownMenuItem(
@@ -527,24 +530,9 @@ internal fun SidebarDrawerPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ConsoleTheme.colors.brandMark),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_launch_rabbit),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(width = 13.dp, height = 19.dp),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,

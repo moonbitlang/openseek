@@ -341,7 +341,7 @@ class MainActivity : ComponentActivity() {
             val drawerAllowed = currentCatalog != null && !welcomeVisible && !loadingCoverVisible &&
                 !workspacesOpen && activePanel == null && presentation == "none"
             val drawerGesturesEnabled = drawerAllowed &&
-                (!currentCatalog.inWorkspace || drawerOpen || drawerState.isOpen)
+                (drawerOpen || drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)
 
             LaunchedEffect(drawerOpen, currentCatalog != null) {
                 if (drawerOpen && currentCatalog != null) {

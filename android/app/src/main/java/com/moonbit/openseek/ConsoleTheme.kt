@@ -12,7 +12,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,9 +25,6 @@ import androidx.compose.ui.unit.sp
 
 // Aligned with desktop/styles/palette-light.css and palette-dark.css.
 internal object MoonBitColors {
-    val BrandBlue = Color(0xFF3B6EF5)
-    val AccentLight = Color(0xFF315FE5)
-    val AccentDark = Color(0xFF257DDF)
     val OnlineGreen = Color(0xFF176B46)
     val OnlineGreenDark = Color(0xFF3FD089)
     val WarningLight = Color(0xFF9A6700)
@@ -65,8 +65,8 @@ internal data class ConsoleColors(
     val composerSurface: Color,
     val composerBorder: Color,
     val composerPlaceholder: Color,
-    val composerShadow: Color,
-    val brandMark: Color,
+    val shadowAmbient: Color,
+    val shadowSpot: Color,
     val success: Color,
     val warning: Color,
     val scrim: Color,
@@ -78,8 +78,8 @@ private val LightConsoleColors = ConsoleColors(
     composerSurface = MoonBitColors.LightCanvas,
     composerBorder = MoonBitColors.LightOutline,
     composerPlaceholder = Color(0xFF8E95A0),
-    composerShadow = Color(0x1F14171A),
-    brandMark = MoonBitColors.BrandBlue,
+    shadowAmbient = Color(0x4D000000),
+    shadowSpot = Color(0x66000000),
     success = MoonBitColors.OnlineGreen,
     warning = MoonBitColors.WarningLight,
     scrim = Color(0x52000000),
@@ -91,8 +91,8 @@ private val DarkConsoleColors = ConsoleColors(
     composerSurface = Color(0xFF303030),
     composerBorder = Color(0xFF434343),
     composerPlaceholder = Color(0xFF979797),
-    composerShadow = Color(0x66000000),
-    brandMark = MoonBitColors.BrandBlue,
+    shadowAmbient = Color(0x80000000),
+    shadowSpot = Color(0xCC000000),
     success = MoonBitColors.OnlineGreenDark,
     warning = MoonBitColors.WarningDark,
     scrim = Color(0x80000000),
@@ -107,15 +107,27 @@ internal object ConsoleTheme {
         get() = LocalConsoleColors.current
 }
 
+@Composable
+internal fun Modifier.consoleFloatingShadow(shape: Shape): Modifier {
+    val colors = ConsoleTheme.colors
+    return shadow(
+        elevation = 8.dp,
+        shape = shape,
+        clip = false,
+        ambientColor = colors.shadowAmbient,
+        spotColor = colors.shadowSpot,
+    )
+}
+
 private val LightColorScheme = lightColorScheme(
-    primary = MoonBitColors.AccentLight,
+    primary = MoonBitColors.LightTextPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEEF2FE),
-    onPrimaryContainer = Color(0xFF1C3AA9),
-    secondary = Color(0xFF3F444D),
+    primaryContainer = MoonBitColors.LightSurfaceContainerHigh,
+    onPrimaryContainer = MoonBitColors.LightTextPrimary,
+    secondary = MoonBitColors.LightTextSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE8EEFD),
-    onSecondaryContainer = Color(0xFF1E3A8A),
+    secondaryContainer = Color(0xFFE6E6EA),
+    onSecondaryContainer = MoonBitColors.LightTextPrimary,
     background = MoonBitColors.LightCanvas,
     onBackground = MoonBitColors.LightTextPrimary,
     surface = MoonBitColors.LightCanvas,
@@ -138,14 +150,14 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = MoonBitColors.AccentDark,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF1E2740),
-    onPrimaryContainer = Color(0xFFD6E0FD),
-    secondary = Color(0xFFA3A3A3),
-    onSecondary = Color(0xFF191919),
-    secondaryContainer = Color(0xFF21314D),
-    onSecondaryContainer = Color(0xFFD6E5FD),
+    primary = MoonBitColors.DarkTextPrimary,
+    onPrimary = MoonBitColors.DarkCanvas,
+    primaryContainer = Color(0xFF333336),
+    onPrimaryContainer = MoonBitColors.DarkTextPrimary,
+    secondary = MoonBitColors.DarkTextSecondary,
+    onSecondary = MoonBitColors.DarkCanvas,
+    secondaryContainer = Color(0xFF343438),
+    onSecondaryContainer = MoonBitColors.DarkTextPrimary,
     background = MoonBitColors.DarkCanvas,
     onBackground = MoonBitColors.DarkTextPrimary,
     surface = MoonBitColors.DarkCanvas,

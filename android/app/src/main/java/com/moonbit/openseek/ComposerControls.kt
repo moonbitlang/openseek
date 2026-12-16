@@ -143,15 +143,15 @@ internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -
             .fillMaxWidth()
             .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (row in cards) key(row.id) {
             Surface(
+                modifier = Modifier.consoleFloatingShadow(MaterialTheme.shapes.large),
                 shape = MaterialTheme.shapes.large,
                 color = ConsoleTheme.colors.cardSurface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 2.dp,
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -436,7 +436,7 @@ private fun FollowupMenu(row: ComposerPanel.Row, snapshot: String, send: (String
             color = ConsoleTheme.colors.cardSurface,
             contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 1.dp,
+            modifier = Modifier.consoleFloatingShadow(CircleShape),
         ) {
             Row(
                 modifier = Modifier.height(36.dp).padding(horizontal = 12.dp),
@@ -461,7 +461,8 @@ private fun FollowupMenu(row: ComposerPanel.Row, snapshot: String, send: (String
             onDismissRequest = { expanded = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.medium,
-            shadowElevation = 6.dp,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
