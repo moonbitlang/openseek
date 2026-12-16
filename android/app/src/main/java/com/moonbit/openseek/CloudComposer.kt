@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val ExpansionMillis = 220
+private val ComposerRadius = 24.dp
+private val ComposerInset = 5.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +80,7 @@ internal fun CloudComposer(
         val separate = transition.currentState && transition.targetState
         val start = if (!separate && attach != null) 40.dp else 6.dp
         val end = if (!separate && actions.isNotEmpty()) 36.dp * actions.size + 4.dp else 6.dp
-        val shape = RoundedCornerShape(15.dp)
+        val shape = RoundedCornerShape(ComposerRadius)
         val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
             .padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -91,7 +93,7 @@ internal fun CloudComposer(
             ) {
                 Column {
                     ComposerTray(panel, session::control)
-                    Box(Modifier.fillMaxWidth().padding(5.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(ComposerInset)) {
                         Column {
                             MessageField(session, editor, files, darkTheme, Modifier.padding(start = start, end = end)
                                 .offset { IntOffset(((6.dp - start) * expansion.value).roundToPx(), 0) }
@@ -164,7 +166,10 @@ private fun ComposerButton(
         else -> colors.secondary
     }
     Box(modifier.size(36.dp)
-        .background(if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent, RoundedCornerShape(10.dp))
+        .background(
+            if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent,
+            RoundedCornerShape(ComposerRadius - ComposerInset),
+        )
         .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = activate),
         contentAlignment = Alignment.Center) {
         val icon = Modifier.size(16.dp).clearAndSetSemantics { contentDescription = action.label }
