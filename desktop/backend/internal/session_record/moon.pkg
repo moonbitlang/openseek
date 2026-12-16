@@ -1,5 +1,5 @@
 import {
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
@@ -12,7 +12,7 @@ import {
 
 import {
   "openseek_desktop/backend/internal/fsx",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
 } for "test"
