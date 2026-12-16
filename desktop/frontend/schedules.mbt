@@ -737,7 +737,7 @@ fn Model::scheduled_cloud_run(self : Model) -> Bool {
   self.screen is Chat &&
   self.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
   self.cloud_account() == Some(account) &&
-  self.cloud.sessions.any(item => item.id == session && item.scheduled)
+  self.cloud.is_scheduled(session)
 }
 
 ///|

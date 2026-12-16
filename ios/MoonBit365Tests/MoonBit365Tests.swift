@@ -795,23 +795,21 @@ private let pageFixtureHTML = """
         let urls = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png") }
         defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
         for url in urls { try png.write(to: url) }
-        func attachedImages(_ count: Int) async throws -> [[String: String]] {
+        func pendingAttachments(_ count: Int) async throws -> [String] {
             let until = ContinuousClock.now + .seconds(8)
             while ContinuousClock.now < until {
-                if let panel = composer.controls, let images = panel.images, images.count == count {
-                    return panel.items.compactMap { item in
-                        guard let index = item.image, images.indices.contains(index) else { return nil }
-                        return ["name": item.title, "src": images[index]]
-                    }
+                if let panel = composer.controls {
+                    let names = panel.items.filter { $0.id.hasPrefix("attachment:") }.map(\.title)
+                    if names.count == count { return names }
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            XCTFail("Expected \(count) attached images, got \(composer.controls?.images?.count ?? 0)")
+            XCTFail("Expected \(count) pending attachments")
             return []
         }
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
-        let selected = try await attachedImages(2)
-        XCTAssertEqual(selected, urls.map { ["name": $0.lastPathComponent, "src": "data:image/png;base64," + png.base64EncodedString()] })
+        let selected = try await pendingAttachments(2)
+        XCTAssertEqual(selected, urls.map(\.lastPathComponent))
         await waitUntil { controller.presentedViewController == nil }
 
         let editor = composer.editor
@@ -862,13 +860,13 @@ private let pageFixtureHTML = """
         }
         provider.suggestedName = "sample.tiff"
         editor.paste(itemProviders: [provider])
-        let pasted = try await attachedImages(3)
-        XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
+        let pasted = try await pendingAttachments(3)
+        XCTAssertEqual(pasted.last, "sample.png")
         let panel = try XCTUnwrap(composer.controls)
-        let remove = try XCTUnwrap(panel.items.first { $0.image == 0 }?.remove)
+        let cancel = try XCTUnwrap(panel.items.first { $0.id.hasPrefix("attachment:") }?.actions?.last)
         let currentText = editor.text
-        composer.activateControl(remove.id, snapshot: panel.token)
-        let remaining = try await attachedImages(2)
+        composer.activateControl(cancel.id, snapshot: panel.token)
+        let remaining = try await pendingAttachments(2)
         XCTAssertEqual(remaining, Array(pasted.dropFirst()))
         XCTAssertEqual(editor.text, currentText)
         dismiss.sendActions(for: .primaryActionTriggered)
@@ -1706,7 +1704,8 @@ private let pageFixtureHTML = """
         XCTAssertEqual(fixture.composer.data.text, "你好")
         XCTAssertEqual(fixture.composer.data.actions.first { $0.id == "send" }?.intent, "send")
         let policy = try XCTUnwrap(fixture.composer.data.attachments)
-        XCTAssertTrue(policy.types.contains(.pdf))
+        XCTAssertTrue(policy.acceptsAny)
+        XCTAssertEqual(policy.types, [.item])
         XCTAssertGreaterThan(policy.maxBytes, 0)
         XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
     }

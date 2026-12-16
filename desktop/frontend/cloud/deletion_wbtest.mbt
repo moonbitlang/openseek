@@ -74,7 +74,7 @@ test "deletion retires history and late list or poll responses" {
       2,
       removed.list_request,
       initial.sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),
@@ -222,7 +222,7 @@ test "delete failures preserve the conversation and only 401 expires credentials
 }
 
 ///|
-test "history 404 and authoritative list absence converge on retirement" {
+test "history 404 retires a conversation but list absence only removes its row" {
   let state = deletion_state()
   let request = state.conversations["a"].request
   let (missing, _, _) = update(
@@ -237,12 +237,21 @@ test "history 404 and authoritative list absence converge on retirement" {
   assert_false(missing.needs_sign_in)
   let (refreshed, _, _) = update(
     state,
-    Listed(2, state.list_request, [], allow_shell=false, etag=None, at_ms=0.0),
+    Listed(
+      2,
+      state.list_request,
+      [],
+      allow_shell=Some(false),
+      etag=None,
+      at_ms=0.0,
+    ),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
   )
-  assert_true(refreshed.retired == ["a"])
+  assert_true(refreshed.retired.is_empty())
+  assert_true(refreshed.sessions.is_empty())
+  assert_true(refreshed.conversations == state.conversations)
   let (failed, _, _) = update(
     state,
     LoadFailed(2, "a", request, Http(503)),
@@ -290,7 +299,7 @@ test "a newly accepted generating list disables deletion despite earlier idle hi
       2,
       state.list_request,
       [{ ..state.sessions[0], generating: true, }],
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),

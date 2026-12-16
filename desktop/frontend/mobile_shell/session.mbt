@@ -8,6 +8,7 @@ priv struct Binding {
 priv struct Session {
   id : String
   capabilities : Array[Domain]
+  composer_cloud_only : Bool
   post : (Json) -> Bool
   bindings : Map[Domain, Binding]
   snapshots : Map[Domain, Json]
@@ -26,10 +27,12 @@ fn Session::new(
   id : String,
   capabilities : Array[Domain],
   post : (Json) -> Bool,
+  composer_cloud_only~ : Bool = false,
 ) -> Session {
   {
     id,
     capabilities,
+    composer_cloud_only,
     post,
     bindings: {},
     snapshots: {},
@@ -39,6 +42,11 @@ fn Session::new(
     pending: {},
     retired: false,
   }
+}
+
+///|
+pub fn composer_cloud_only() -> Bool {
+  session.val is Some({ composer_cloud_only: true, .. })
 }
 
 ///|

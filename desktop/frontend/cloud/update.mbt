@@ -308,10 +308,12 @@ pub fn State::can_delete(self : State, id : String) -> Bool {
 pub fn State::can_edit(self : State, id : String, edit : SessionEdit) -> Bool {
   guard !self.retired.contains(id) &&
     !self.deletions.contains(id) &&
-    !self.metadata_saves.contains(id) &&
-    self.sessions.iter().find_first(session => session.id == id)
-    is Some(session) else {
+    !self.metadata_saves.contains(id) else {
     return false
+  }
+  guard self.sessions.iter().find_first(session => session.id == id)
+    is Some(session) else {
+    return edit is Archive(false) && self.unlisted_archives.contains(id)
   }
   match edit {
     Rename(_) => !session.archived
@@ -353,17 +355,30 @@ pub fn State::can_choose_settings(self : State, id : String) -> Bool {
 }
 
 ///|
+fn State::known_archives(self : State) -> Set[String] {
+  let ids = self.unlisted_archives.copy()
+  for item in self.sessions {
+    if item.archived {
+      ids.insert(item.id)
+    }
+  }
+  ids
+}
+
+///|
 pub fn State::is_archived(self : State, id : String) -> Bool {
+  self.unlisted_archives.contains(id) ||
   self.sessions.any(session => session.id == id && session.archived)
 }
 
 ///|
-/// Direct links can load history before the catalog confirms editability.
+pub fn State::is_scheduled(self : State, id : String) -> Bool {
+  self.sessions.any(session => session.id == id && session.scheduled)
+}
+
+///|
 pub fn State::can_compose(self : State, id : String) -> Bool {
-  self.is_draft(id) ||
-  self.sessions.any(session => {
-    session.id == id && !session.archived && !session.scheduled
-  })
+  !self.is_archived(id) && !self.is_scheduled(id)
 }
 
 ///|
@@ -395,9 +410,12 @@ fn State::forget(self : State, id : String) -> State {
   deletions.remove(id)
   let metadata_saves = self.metadata_saves.copy()
   metadata_saves.remove(id)
+  let unlisted_archives = self.unlisted_archives.copy()
+  unlisted_archives.remove(id)
   {
     ..self,
     sessions: self.sessions.filter(session => session.id != id),
+    unlisted_archives,
     list_etag: None,
     cached_sessions: self.cached_sessions.filter(session => session.id != id),
     conversations,
@@ -468,8 +486,19 @@ pub fn update(
     }
     AccountChanged(user_id) => {
       let cache_catalog = user_id is Some(_) && token is Some(_)
+      let same_account = user_id is Some(_) && user_id == state.user_id
       let next = {
         ..State::empty(),
+        allow_shell: if same_account {
+          state.allow_shell
+        } else {
+          None
+        },
+        unlisted_archives: if same_account {
+          state.known_archives()
+        } else {
+          Set([])
+        },
         history_view: state.history_view,
         client_tools,
         client_id,
@@ -512,7 +541,7 @@ pub fn update(
       })
       guard state.list_status is Idle &&
         state.deletions.is_empty() &&
-        state.metadata_saves.is_empty() &&
+        state.metadata_saves.values().all(save => save.confirming) &&
         !state.creating_session() &&
         !cooling else {
         return (state, @cmd.none, None)
@@ -527,57 +556,69 @@ pub fn update(
         token is Some(_) else {
         return (state, @cmd.none, None)
       }
-      // A 304 also confirms that an uncertain settings write left the
-      // previously listed options in effect.
       let metadata_saves = state.metadata_saves.copy()
-      for id, save in state.metadata_saves {
-        if save.confirming && request > save.request {
-          metadata_saves.remove(id)
-        }
-      }
       let mut next = {
         ..state,
         metadata_saves,
         list_status: Idle,
         list_listed_at_ms: Some(at_ms),
       }
-      guard msg is Listed(_, _, sessions, allow_shell~, etag~, ..) else {
+      guard msg is Listed(_, _, rows, allow_shell~, etag~, ..) else {
+        // A 304 confirms the saved options only for previously listed sessions.
+        for item in state.sessions {
+          if metadata_saves.get(item.id) is Some(save) &&
+            save.confirming &&
+            request > save.request {
+            metadata_saves.remove(item.id)
+          }
+        }
         return (next, @cmd.none, None)
       }
-      for item in state.sessions {
-        if !sessions.any(session => session.id == item.id) {
-          next = next.forget(item.id)
+      // A missing row neither deletes a conversation nor restores an archive.
+      let unlisted_archives = state.known_archives()
+      let history = []
+      let sessions = []
+      let mut list_etag = etag
+      for item in rows {
+        guard !state.retired.contains(item.id) else { continue }
+        let was_archived = unlisted_archives.remove_and_check(item.id)
+        match metadata_saves.get(item.id) {
+          Some({ edit: Archive(false), .. }) => {
+            // A 304 must not preserve a local override if the restore fails.
+            list_etag = None
+            sessions.push({ ..item, archived: true, generating: false, })
+            continue
+          }
+          Some(save) if save.confirming && request > save.request =>
+            metadata_saves.remove(item.id)
+          _ => ()
+        }
+        sessions.push(item)
+        if item.archived &&
+          !was_archived &&
+          next.conversations.contains(item.id) {
+          let (archived, command) = next.fence_archived_history(
+            item.id,
+            request,
+            token,
+            emit,
+          )
+          next = archived
+          history.push(command)
         }
       }
-      let sessions = sessions.filter(item => !next.retired.contains(item.id))
-      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
-      if !next.conversations.is_empty() {
-        let previously_archived : Set[String] = Set([])
-        for item in state.sessions {
-          if item.archived {
-            previously_archived.insert(item.id)
-          }
-        }
-        for session in sessions {
-          guard next.conversations.contains(session.id) else { continue }
-          if session.archived && !previously_archived.contains(session.id) {
-            let (archived, command) = next.fence_archived_history(
-              session.id,
-              request,
-              token,
-              emit,
-            )
-            next = archived
-            history.push(command)
-          }
-        }
-      }
+      history.push(next.cache_titles(token, sessions))
       (
         {
           ..next,
           sessions,
-          allow_shell,
-          list_etag: etag,
+          unlisted_archives,
+          allow_shell: if allow_shell is None {
+            state.allow_shell
+          } else {
+            allow_shell
+          },
+          list_etag,
           cached_sessions: [],
           cached_catalog_pending: false,
         },
@@ -620,7 +661,7 @@ pub fn update(
             scheduled: false,
             pull_requests: [],
             generating: false,
-            archived: false,
+            archived: state.unlisted_archives.contains(entry.session),
             approval: "ask",
             model: V4Flash,
             thinking: ThinkingHigh,
@@ -836,6 +877,18 @@ pub fn update(
       // The new list request fences every inventory that began before the
       // completed PATCH, including reads issued while the save was pending.
       let next = { ..state, sessions, list_etag: None, metadata_saves, }
+      let next = if save.edit is Archive(archived) &&
+        !sessions.any(item => item.id == id) {
+        let unlisted_archives = state.unlisted_archives.copy()
+        if archived {
+          unlisted_archives.insert(id)
+        } else {
+          unlisted_archives.remove(id)
+        }
+        { ..next, unlisted_archives, }
+      } else {
+        next
+      }
       let (next, history) = if save.edit is Archive(true) {
         next.fence_archived_history(id, request, token, emit)
       } else {

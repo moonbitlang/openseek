@@ -284,6 +284,9 @@ test "a cloud reservation blocks interaction before generation starts" {
   }
   let reserved = { ..model, cloud, }
   assert_true(reserved.scheduled_cloud_run())
+  assert_true(reserved.cloud_composer_input() is None)
+  assert_true(reserved.quote_screen() is None)
+  assert_true(reserved.native_editor_presentation() is Hidden)
   assert_false(cloud.can_compose("cloud-a"))
   assert_false(cloud.can_delete("cloud-a"))
   assert_false(cloud.can_choose_settings("cloud-a"))

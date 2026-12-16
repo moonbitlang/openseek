@@ -107,7 +107,6 @@ pub(all) enum AttachmentFailure {
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
   WorkspaceRequired
-  ImagesUnsupported
 }
 
 pub(all) enum CommandResult {

@@ -211,7 +211,6 @@ fn State::update_annotation(
   desired : Int32?,
   is_desktop : Bool,
   owner : @interop.ConversationIdentity?,
-  can_compose : Bool,
 ) -> (@cmd.Cmd, State, Effect?) {
   match msg {
     Start => {
@@ -221,7 +220,7 @@ fn State::update_annotation(
         page.url is Some(_) else {
         return (@cmd.none, self, None)
       }
-      guard owner is Some(owner) && can_compose else {
+      guard owner is Some(owner) else {
         return (
           @cmd.none,
           self,
@@ -288,7 +287,6 @@ pub fn State::update(
   is_desktop~ : Bool = false,
   dark~ : Bool = false,
   owner? : @interop.ConversationIdentity,
-  can_compose~ : Bool = false,
 ) -> (@cmd.Cmd, State, @preview.State, Effect?) {
   let on_error = dispatch.map(message => HostError(message))
   match msg {
@@ -380,7 +378,7 @@ pub fn State::update(
     }
     Annotation(msg) => {
       let (cmd, next, effect) = self.update_annotation(
-        dispatch, msg, preview, active_browser, desired, is_desktop, owner, can_compose,
+        dispatch, msg, preview, active_browser, desired, is_desktop, owner,
       )
       (cmd, next, preview, effect)
     }

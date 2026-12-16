@@ -502,7 +502,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
       2,
       fenced.list_request,
       initial.sessions,
-      allow_shell=true,
+      allow_shell=Some(true),
       etag=Some("initial"),
       at_ms=10_000.0,
     ),
@@ -534,13 +534,13 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   assert_true(validated.list_status is Idle)
   assert_eq(validated.list_listed_at_ms, Some(16_000.0))
   assert_eq(validated.list_etag, Some("initial"))
-  assert_true(validated.allow_shell)
+  assert_eq(validated.allow_shell, Some(true))
   assert_true(physical_equal(validated.sessions, listed.sessions))
   let newer = metadata_update(elapsed, Refresh)
   assert_true(metadata_update(newer, unchanged) == newer)
   let switched = metadata_update(elapsed, AccountChanged(Some("other")))
   assert_eq(switched.list_etag, None)
-  assert_false(switched.allow_shell)
+  assert_eq(switched.allow_shell, None)
   assert_true(metadata_update(switched, unchanged) == switched)
   let (rewound, _, _) = update(
     listed,
@@ -653,7 +653,14 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   assert_true(fenced_delete.list_status is Idle)
   let (ignored_stale, _, _) = update(
     fenced_delete,
-    Listed(2, pre_delete_req, [], allow_shell=false, etag=None, at_ms=20_000.0),
+    Listed(
+      2,
+      pre_delete_req,
+      [],
+      allow_shell=Some(false),
+      etag=None,
+      at_ms=20_000.0,
+    ),
     emit,
     token="ts_fixture",
     navigation=0,
@@ -724,7 +731,7 @@ test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
       updated.epoch,
       fg_req,
       base.sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=10_100.0,
     ),

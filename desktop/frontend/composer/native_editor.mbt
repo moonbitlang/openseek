@@ -41,8 +41,8 @@ impl ToJson for NativeEditor with fn to_json(self) {
       "enabled": true,
     })
     {
-      "accept": @image_input.picker_accept(allow_images=editor.allow_images),
-      "maxBytes": @image_input.MaxDocumentBytes.max(@protocol.MaxImageBytes),
+      "accept": @image_input.picker_accept(),
+      "maxBytes": @image_input.MaxDocumentBytes,
     }
   } else {
     Json::null()
@@ -141,11 +141,7 @@ fn Entry::native_editor_subscription(
           guard editor.can_attach else { return accepted(false) }
           scheduler.add(
             @cmd.batch([
-              @image_input.read_files(
-                files,
-                allow_images=editor.allow_images,
-                editor.image_events(emit),
-              ),
+              @image_input.read_files(files, editor.image_events(emit)),
               @cmd.custom_cmd(_ => accepted(true), kind=@cmd.after_render),
             ]),
           )

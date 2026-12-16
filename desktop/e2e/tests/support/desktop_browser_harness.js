@@ -1267,8 +1267,22 @@ export class DesktopBrowserHarness {
           docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          png: 'image/png',
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          webp: 'image/webp',
+          gif: 'image/gif',
         }[extension];
-        this.officeFiles[path] = { data_base64: source.data_base64, media_type, sig: `upload:${id}` };
+        if (media_type) {
+          this.officeFiles[path] = { data_base64: source.data_base64, media_type, sig: `upload:${id}` };
+        } else {
+          const bytes = Buffer.from(source.data_base64, 'base64');
+          if (!bytes.includes(0)) {
+            try {
+              this.workingFiles[path] = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            } catch {}
+          }
+        }
         return { path };
       }
       case 'fs.stage_attachments':
