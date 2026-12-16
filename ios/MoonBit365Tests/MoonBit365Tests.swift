@@ -795,22 +795,28 @@ private let pageFixtureHTML = """
         let urls = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png") }
         defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
         for url in urls { try png.write(to: url) }
-        func pendingAttachments(_ count: Int) async throws -> [String] {
-            let until = ContinuousClock.now + .seconds(8)
-            while ContinuousClock.now < until {
-                if let panel = composer.controls {
-                    let names = panel.items.filter { $0.id.hasPrefix("attachment:") }.map(\.title)
-                    if names.count == count { return names }
-                }
-                try await Task.sleep(for: .milliseconds(50))
+        func attachments(_ count: Int, line: UInt = #line) async throws -> [ComposerControls.Item] {
+            func current() -> [ComposerControls.Item]? {
+                let items = composer.controls?.items.filter { $0.id.hasPrefix("attachment:") }
+                return items?.count == count ? items : nil
             }
-            XCTFail("Expected \(count) pending attachments")
-            return []
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in current() != nil }, object: nil)
+            _ = await XCTWaiter.fulfillment(of: [ready], timeout: 8)
+            return try XCTUnwrap(current(), "Expected \(count) attachments", line: line)
         }
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
-        let selected = try await pendingAttachments(2)
-        XCTAssertEqual(selected, urls.map(\.lastPathComponent))
+        let selected = try await attachments(2)
+        XCTAssertEqual(selected.map(\.title), urls.map(\.lastPathComponent))
         await waitUntil { controller.presentedViewController == nil }
+
+        // Send stays disabled until every file is confirmed. Each confirmation replaces the panel token.
+        for file in selected {
+            let panel = try XCTUnwrap(composer.controls)
+            let item = try XCTUnwrap(panel.items.first { $0.id == file.id })
+            let confirm = try XCTUnwrap(item.actions?.first { $0.id == file.id + ":upload" && $0.enabled })
+            composer.activateControl(confirm.id, snapshot: panel.token)
+            await waitUntil { composer.controls?.items.contains { $0.id == file.id && $0.kind == .chip } == true }
+        }
 
         let editor = composer.editor
         func canTapAboveKeyboard(_ control: UIView) -> Bool {
@@ -821,6 +827,18 @@ private let pageFixtureHTML = """
         }
         let dismiss = try XCTUnwrap(composer.buttons["dismissKeyboard"])
         let send = try XCTUnwrap(composer.buttons["send"])
+        func dismissKeyboard() async -> Bool {
+            dismiss.sendActions(for: .primaryActionTriggered)
+            // Resigning is usually synchronous. Don't depend on another predicate
+            // callback while the simulator is busy tearing down the input view.
+            if editor.isFirstResponder {
+                let resigned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    !editor.isFirstResponder
+                }, object: nil)
+                _ = await XCTWaiter.fulfillment(of: [resigned], timeout: 30)
+            }
+            return !editor.isFirstResponder
+        }
         XCTAssertTrue(editor.becomeFirstResponder())
         editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
         await waitUntil { editor.markedTextRange != nil && composer.buttons["send"]?.isHidden == false }
@@ -831,8 +849,7 @@ private let pageFixtureHTML = """
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
         let draft = "你好 🌙\n这是第二行。"
         XCTAssertEqual(editor.text, draft)
-        dismiss.sendActions(for: .primaryActionTriggered)
-        await waitUntil { !editor.isFirstResponder }
+        guard await dismissKeyboard() else { return XCTFail("Keyboard dismissal left the editor focused after text input") }
         let original = UIInterfaceOrientationMask(rawValue: 1 << scene.interfaceOrientation.rawValue)
         defer { scene.requestGeometryUpdate(.iOS(interfaceOrientations: original)) }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -860,17 +877,16 @@ private let pageFixtureHTML = """
         }
         provider.suggestedName = "sample.tiff"
         editor.paste(itemProviders: [provider])
-        let pasted = try await pendingAttachments(3)
-        XCTAssertEqual(pasted.last, "sample.png")
+        let pasted = try await attachments(3)
+        XCTAssertEqual(pasted.last?.title, "sample.png")
         let panel = try XCTUnwrap(composer.controls)
-        let cancel = try XCTUnwrap(panel.items.first { $0.id.hasPrefix("attachment:") }?.actions?.last)
+        let cancel = try XCTUnwrap(pasted.last?.actions?.first { $0.id.hasSuffix(":cancel") && $0.enabled })
         let currentText = editor.text
         composer.activateControl(cancel.id, snapshot: panel.token)
-        let remaining = try await pendingAttachments(2)
-        XCTAssertEqual(remaining, Array(pasted.dropFirst()))
+        let remaining = try await attachments(2)
+        XCTAssertEqual(remaining.map(\.title), selected.map(\.title))
         XCTAssertEqual(editor.text, currentText)
-        dismiss.sendActions(for: .primaryActionTriggered)
-        await waitUntil { !editor.isFirstResponder }
+        guard await dismissKeyboard() else { return XCTFail("Keyboard dismissal left the editor focused after attachment removal") }
     }
 
     func testPackagedAppearanceUpdatesNativeKeyboard() async throws {
@@ -1504,17 +1520,28 @@ private let pageFixtureHTML = """
         XCTAssertEqual(assetsLoaded as? Bool, true)
     }
 
-    private func waitForFrontend(_ web: WKWebView, at url: URL) async throws {
-        let deadline = ContinuousClock.now + .seconds(25)
-        while ContinuousClock.now < deadline {
-            if !web.isLoading, web.url == url,
-               (try? await web.evaluateJavaScript("!window.beforeReload && document.querySelector('#app')?.childElementCount > 0 && document.styleSheets.length > 0")) as? Bool == true {
-                return
+    private func waitForFrontend(
+        _ web: WKWebView, at url: URL, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        // A cold WebContent process can take over 40 seconds to start on a CI simulator.
+        let firstLoad = web.url == nil || web.url?.absoluteString == "about:blank"
+        let rendered = XCTestExpectation(description: "Render \(url)")
+        let probe = Task {
+            while !Task.isCancelled {
+                if !web.isLoading, web.url == url,
+                   (try? await web.evaluateJavaScript("!window.beforeReload && document.querySelector('#app')?.childElementCount > 0 && document.styleSheets.length > 0")) as? Bool == true {
+                    rendered.fulfill()
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
             }
-            try await Task.sleep(for: .milliseconds(100))
         }
-        let state = try? await web.evaluateJavaScript("[location.href, document.readyState, document.body?.innerText?.slice(0, 150), window.beforeReload ?? false]")
-        XCTFail("Packaged frontend did not render at \(url): \(String(describing: state))")
+        defer { probe.cancel() }
+        // Bound the wait even if WebKit stops answering JavaScript calls.
+        let result = await XCTWaiter.fulfillment(of: [rendered], timeout: firstLoad ? 60 : 25)
+        _ = try XCTUnwrap(result == .completed ? web.url : nil,
+            "Packaged frontend did not render at \(url) (current: \(web.url?.absoluteString ?? "nil"), loading: \(web.isLoading))",
+            file: file, line: line)
     }
 
     func testAttachmentCameraPurposeIsInAppBundle() throws {
