@@ -238,6 +238,13 @@ fn native_editor_sink(
         replace_owner()
       }
       editor = Some(next)
+      // The edit callback publishes the rendered draft with its acknowledged
+      // revision before resolving commands waiting on that revision.
+      if pending is Some(p) &&
+        !next.controls.disabled &&
+        p.draft.text == next.controls.value {
+        return
+      }
       publish()
     },
     close: () => {
