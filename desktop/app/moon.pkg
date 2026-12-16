@@ -16,7 +16,7 @@ import {
   "openseek_desktop/app/internal/extension",
   "openseek_desktop/backend/host",
   "openseek_desktop/backend/mcp",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/remote",
   "openseek_desktop/backend/resources",
   "openseek_desktop/backend/shellenv",

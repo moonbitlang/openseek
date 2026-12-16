@@ -3,7 +3,7 @@ import {
   "openseek_desktop/backend/internal/browser_signin",
   "openseek_desktop/backend/internal/fsx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/platform",
   "openseek_desktop/protocol",
   "openseek_desktop/uri",
