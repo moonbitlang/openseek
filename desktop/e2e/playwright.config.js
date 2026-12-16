@@ -27,12 +27,14 @@ export default defineConfig({
   // CI runners have four cores. Local machines usually have more.
   workers: isCI ? 4 : '50%',
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit-indexeddb', testMatch: '**/indexeddb.spec.js', use: { browserName: 'webkit' } },
     // WebKit covers the phone layout; transport and keyboard behavior is engine-neutral.
-    // Run sequentially on one worker so headless Linux WebKit software rendering
-    // (including iPhone backdrop-filter surfaces) does not starve requestAnimationFrame
-    // across four cold-started workers on 4-core CI runners.
+    // Schedule it before Chromium so its serialized spec files (notably
+    // mobile_browser.spec.js) overlap with Chromium workers instead of pinning a
+    // single worker at the tail of the run. Keep fullyParallel disabled (and keep
+    // webkit-indexeddb after Chromium) so headless Linux WebKit software rendering
+    // (including iPhone backdrop-filter surfaces) does not starve
+    // requestAnimationFrame across four cold-started WebKit workers on 4-core CI
+    // runners.
     {
       name: 'webkit-mobile',
       testMatch: ['**/mobile_browser.spec.js', '**/mobile_drawer.spec.js', '**/mobile_presentation.spec.js'],
@@ -41,6 +43,8 @@ export default defineConfig({
       expect: { timeout: 10_000 },
       use: { browserName: 'webkit' },
     },
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'webkit-indexeddb', testMatch: '**/indexeddb.spec.js', use: { browserName: 'webkit' } },
   ],
   reporter: [
     ['list'],
