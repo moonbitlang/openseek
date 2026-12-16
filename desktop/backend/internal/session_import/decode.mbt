@@ -63,11 +63,66 @@ fn is_absolute_or_uri(path : String) -> Bool {
 }
 
 ///|
+fn is_windows_reserved_device_name(segment : String) -> Bool {
+  let stem = match segment.find(".") {
+    Some(index) => segment.exact_view(end=index).to_owned()
+    None => segment
+  }
+  let upper = StringBuilder()
+  for ch in stem {
+    if ch >= 'a' && ch <= 'z' {
+      upper.write_char((ch.to_int() - 32).unsafe_to_char())
+    } else {
+      upper.write_char(ch)
+    }
+  }
+  upper.to_string()
+  is ("CON"
+  | "PRN"
+  | "AUX"
+  | "NUL"
+  | "COM1"
+  | "COM2"
+  | "COM3"
+  | "COM4"
+  | "COM5"
+  | "COM6"
+  | "COM7"
+  | "COM8"
+  | "COM9"
+  | "LPT1"
+  | "LPT2"
+  | "LPT3"
+  | "LPT4"
+  | "LPT5"
+  | "LPT6"
+  | "LPT7"
+  | "LPT8"
+  | "LPT9")
+}
+
+///|
+fn has_unsafe_segment_chars(segment : String) -> Bool {
+  if segment.has_suffix(".") || segment.has_suffix(" ") {
+    return true
+  }
+  for ch in segment {
+    let code = ch.to_int()
+    if code < 0x20 || ch is (':' | '<' | '>' | '"' | '|' | '?' | '*') {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn skipped_entry_name(segment : String) -> Bool {
   segment.is_empty() ||
   segment == "." ||
   segment == ".." ||
   @utf8.encode(segment).length() > MaxImportSegmentBytes ||
+  has_unsafe_segment_chars(segment) ||
+  is_windows_reserved_device_name(segment) ||
   segment.has_prefix(".sync-tmp-") ||
   segment
   is (".git"

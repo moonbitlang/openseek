@@ -118,16 +118,28 @@ async test "import restores session-scoped scratch artifacts and preserves them 
       .join("scratch")
       .join("artifact")
     let demo_html = "<!doctype html><title>Demo</title><p>Interactive</p>"
+    let second_html = "<!doctype html><title>Second</title><p>Sibling</p>"
     let nested_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
-    @fs.mkdir(source_artifact_dir.join("nested").to_string(), recursive=true)
+    let nested_extra = "<!doctype html><title>Nested</title><p>Sibling2</p>"
+    @fsx.ensure_dir(source_artifact_dir.join("nested").to_path())
     @fs.write_text(
       source_artifact_dir.join("demo.html").to_string(),
       demo_html,
       create_mode=CreateOrTruncate,
     )
     @fs.write_text(
+      source_artifact_dir.join("second.html").to_string(),
+      second_html,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
       source_artifact_dir.join("nested").join("chart.svg").to_string(),
       nested_svg,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      source_artifact_dir.join("nested").join("extra.html").to_string(),
+      nested_extra,
       create_mode=CreateOrTruncate,
     )
     let saved = store.load(SessionId("s-src"))
@@ -136,7 +148,7 @@ async test "import restores session-scoped scratch artifacts and preserves them 
         saved,
         Assistant(
           AssistantMessage(
-            "Here are both artifacts:\n\n```openseek-file artifact\nscratch/artifact/demo.html\n```\n\n```openseek-file artifact\nscratch/artifact/nested/chart.svg\n```",
+            "Here are all four artifacts:\n\n```openseek-file artifact\nscratch/artifact/demo.html\n```\n\n```openseek-file artifact\nscratch/artifact/second.html\n```\n\n```openseek-file artifact\nscratch/artifact/nested/chart.svg\n```\n\n```openseek-file artifact\nscratch/artifact/nested/extra.html\n```",
           ),
         ),
       ),
@@ -163,19 +175,21 @@ async test "import restores session-scoped scratch artifacts and preserves them 
       .join("sessions")
       .join(imported_id)
       .resource_path()
-    let read_demo = @files.read_file({
-      root: Some(imported_session_root),
-      path: "scratch/artifact/demo.html",
-      max_bytes: Some(8 * 1024 * 1024),
-    })
-    assert_true(read_demo is Content(content~, ..) && content == demo_html)
-    let read_svg = @files.read_file({
-      root: Some(imported_session_root),
-      path: "scratch/artifact/nested/chart.svg",
-      max_bytes: Some(8 * 1024 * 1024),
-    })
-    assert_true(read_svg is Content(content~, ..) && content == nested_svg)
-    // Re-exporting the imported session still embeds both restored artifacts.
+    for
+      (rel, expected) in [
+        ("scratch/artifact/demo.html", demo_html),
+        ("scratch/artifact/second.html", second_html),
+        ("scratch/artifact/nested/chart.svg", nested_svg),
+        ("scratch/artifact/nested/extra.html", nested_extra),
+      ] {
+      let read_reply = @files.read_file({
+        root: Some(imported_session_root),
+        path: rel,
+        max_bytes: Some(8 * 1024 * 1024),
+      })
+      assert_true(read_reply is Content(content~, ..) && content == expected)
+    }
+    // Re-exporting the imported session still embeds all restored artifacts.
     let reexported = ConversationExport::capture(
       manager,
       {
@@ -189,5 +203,6 @@ async test "import restores session-scoped scratch artifacts and preserves them 
     )
     assert_true(reexported.json.contains("/api/artifacts/" + imported_id))
     assert_true(reexported.json.contains("Interactive"))
+    assert_true(reexported.json.contains("Sibling2"))
   })
 }

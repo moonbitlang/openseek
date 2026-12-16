@@ -247,6 +247,36 @@ async test "JSON import decodes session-scoped artifacts, skips workspace previe
         ("scratch/artifact/sub/page.html", "nested"),
       ]),
     ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/demo.html:hidden", "ads")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/NUL.html", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/con", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/COM1.svg", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/lpt9.html", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/a?b.html", "illegal")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/a|b.html", "illegal")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/a\u{1}b.html", "ctrl")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/demo.html.", "trailing-dot")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/demo.html ", "trailing-space")]),
+    ),
   ]
   for text in bad_payloads {
     let refused = try {

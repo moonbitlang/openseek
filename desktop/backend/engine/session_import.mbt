@@ -22,8 +22,8 @@ async fn write_imported_artifacts(
       }
       target = target.join(segment)
     }
-    @fs.mkdir(parent.to_string(), recursive=true)
-    @fs.write_text(target.to_string(), content, create_mode=CreateOrTruncate)
+    @fsx.ensure_dir(parent.to_path())
+    @fs.write_text(target.to_string(), content, create_mode=CreateNew)
   }
 }
 
