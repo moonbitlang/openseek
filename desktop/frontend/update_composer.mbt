@@ -628,13 +628,19 @@ fn update_host_composer_action(
         return (@cmd.none, model)
       }
       let item = conv.queued_inputs[index]
+      let (task, mentions) : (String, Array[@composer.Mention]) = match
+        @mention_context.parse(item.content) {
+        Some(parsed) =>
+          (parsed.task, parsed.mentions.map(ref_ => { ref_, range: None, }))
+        None => (editable_text(item.content), [])
+      }
       (
         @cmd.none,
         model.replace_conversation({
           ..conv,
-          task: editable_text(item.content),
+          task,
           images: item.images,
-          mentions: [],
+          mentions,
           composer_draft_present: true,
           queue_edit: Some(Editing(id~)),
         }),
@@ -649,12 +655,18 @@ fn update_host_composer_action(
         return (@cmd.none, model)
       }
       let item = conv.queued_inputs[index]
+      let (raw_task, mentions) : (String, Array[@composer.Mention]) = match
+        @mention_context.parse(item.content) {
+        Some(parsed) =>
+          (parsed.task, parsed.mentions.map(ref_ => { ref_, range: None, }))
+        None => (editable_text(item.content), [])
+      }
       let conv = conv.enqueue_steer(
         id,
         Some(run_id),
         item.content,
-        editable_text(item.content),
-        [],
+        raw_task,
+        mentions,
         FollowupSteer,
         images=item.images,
       )

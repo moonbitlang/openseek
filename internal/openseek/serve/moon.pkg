@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/json",
   "moonbitlang/core/encoding/hex",
   "moonbitlang/openseek/agent_session/prediction",
   "moonbitlang/openseek/agent_session/title" @session_title,

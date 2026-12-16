@@ -45,7 +45,7 @@ priv enum UiMessage {
   EmptySchedules
   OnceLabel
   NextLabel
-  WaitingLabel
+  CreditPauseStatus
   PausedStatus
   FinishedStatus
   QueuedLabel
@@ -65,7 +65,7 @@ priv enum UiMessage {
   SkippedPreviousRunActive
   SkippedCapacityFull
   SkippedMissedTime
-  SkippedAutomaticFolderUnavailable
+  SkippedWorkspaceUnavailable
   RefusedForeignOwner
   RefusedMissing
   RefusedUnattachedProject
@@ -330,11 +330,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, NextLabel) => "下次："
     (TraditionalChinese, NextLabel) => "下次："
     (Japanese, NextLabel) => "次回："
-    (English, WaitingLabel) => "Waiting"
-    (Spanish, WaitingLabel) => "En espera"
-    (SimplifiedChinese, WaitingLabel) => "等待中"
-    (TraditionalChinese, WaitingLabel) => "等待中"
-    (Japanese, WaitingLabel) => "待機中"
+    (English, CreditPauseStatus) => "Paused · Insufficient credits"
+    (Spanish, CreditPauseStatus) => "En pausa · Saldo insuficiente"
+    (SimplifiedChinese, CreditPauseStatus) => "已暂停 · 额度不足"
+    (TraditionalChinese, CreditPauseStatus) => "已暫停 · 額度不足"
+    (Japanese, CreditPauseStatus) => "一時停止中 · 残高不足"
     (English, PausedStatus) => "Paused"
     (Spanish, PausedStatus) => "En pausa"
     (SimplifiedChinese, PausedStatus) => "已暂停"
@@ -446,16 +446,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "已略過：主機錯過了計劃時間"
     (Japanese, SkippedMissedTime) =>
       "スキップ：ホストが予定時刻に間に合いませんでした"
-    (English, SkippedAutomaticFolderUnavailable) =>
-      "Skipped: the host could not prepare this task's automatic folder"
-    (Spanish, SkippedAutomaticFolderUnavailable) =>
-      "Omitido: el host no pudo preparar el directorio de trabajo creado automáticamente para esta tarea"
-    (SimplifiedChinese, SkippedAutomaticFolderUnavailable) =>
-      "已跳过：主机无法为此任务准备自动工作目录"
-    (TraditionalChinese, SkippedAutomaticFolderUnavailable) =>
-      "已略過：主機無法為此任務準備自動工作目錄"
-    (Japanese, SkippedAutomaticFolderUnavailable) =>
-      "スキップ：ホストがこのタスク用の自動作業ディレクトリを準備できませんでした"
+    (English, SkippedWorkspaceUnavailable) =>
+      "Skipped · Working directory unavailable"
+    (Spanish, SkippedWorkspaceUnavailable) =>
+      "Omitido · Directorio de trabajo no disponible"
+    (SimplifiedChinese, SkippedWorkspaceUnavailable) =>
+      "已跳过 · 工作目录不可用"
+    (TraditionalChinese, SkippedWorkspaceUnavailable) =>
+      "已略過 · 工作目錄無法使用"
+    (Japanese, SkippedWorkspaceUnavailable) =>
+      "スキップ · 作業ディレクトリが利用できません"
     (English, RefusedForeignOwner) =>
       "Schedules are run by another MoonBit 365 open on this computer; change them there"
     (Spanish, RefusedForeignOwner) =>
@@ -533,7 +533,7 @@ fn schedule_skip_text(
       PreviousRunActive => SkippedPreviousRunActive
       CapacityFull => SkippedCapacityFull
       MissedTime => SkippedMissedTime
-      AutomaticFolderUnavailable => SkippedAutomaticFolderUnavailable
+      WorkspaceUnavailable => SkippedWorkspaceUnavailable
     },
   )
 }

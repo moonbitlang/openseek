@@ -11,6 +11,16 @@ final class ComposerAttachmentTests: XCTestCase {
         XCTAssertTrue(ComposerAttachmentPolicy(accept: ".pdf,image/png", maxBytes: 100).allowsImages)
     }
 
+    func testUnrestrictedFilesStillRequirePhotoConversionForHEIC() {
+        for accept in ["", "*/*"] {
+            let policy = ComposerAttachmentPolicy(accept: accept, maxBytes: 100)
+            XCTAssertEqual(policy.types, [.item])
+            XCTAssertTrue(policy.allowsImages)
+            XCTAssertTrue(policy.acceptsPhotoDirectly(.jpeg))
+            XCTAssertFalse(policy.acceptsPhotoDirectly(.heic))
+        }
+    }
+
     func testAttachmentLimitAppliesToRawBytesBeforeBase64() throws {
         let data = Data("Hi".utf8)
         let file = try ComposerAttachment.encode(data, name: "note.txt", type: "text/plain", limit: data.count)

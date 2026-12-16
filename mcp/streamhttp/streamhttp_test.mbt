@@ -136,9 +136,9 @@ async test "http connect handshakes, lists tools over SSE, and echoes session he
       ("mCp-SeSsIoN-iD", "forged"),
     ])
     let conn = connect_or_fail(group, url, headers~)
-    assert_eq(conn.init().server_name, Some("http-mock"))
-    assert_eq(conn.init().protocol_version, "2025-11-25")
-    let tools = conn.client().list_tools()
+    assert_eq(conn.init.server_name, Some("http-mock"))
+    assert_eq(conn.init.protocol_version, "2025-11-25")
+    let tools = conn.client.list_tools()
     assert_eq(tools.length(), 1)
     assert_eq(tools[0].name, "fetch")
     // The post-initialize request carried the session and version headers.
@@ -148,7 +148,7 @@ async test "http connect handshakes, lists tools over SSE, and echoes session he
     // The configured non-reserved extra reached the POST, and the reserved one
     // did not displace the session id the server assigned.
     assert_eq(seen.post_authorization, Some("Bearer test-token"))
-    conn.shutdown()
+    conn.client.close()
     // Mutating the caller's map after shutdown must not affect teardown DELETE.
     headers.clear()
     // Shutdown releases the server session with a best-effort DELETE.
@@ -242,12 +242,12 @@ async test "a server ping mid-stream is answered while the stream is open" {
       group,
       "http://127.0.0.1:\{server.local_addr().port}/mcp",
     )
-    let tools = @async.with_timeout_opt(10000, () => conn.client().list_tools())
+    let tools = @async.with_timeout_opt(10000, () => conn.client.list_tools())
     guard tools is Some(tools) else {
       fail("tools/list deadlocked behind the mid-stream ping")
     }
     assert_eq(tools[0].name, "late")
-    conn.shutdown()
+    conn.client.close()
   }
 }
 
@@ -288,7 +288,7 @@ async test "an http error fails the request fast" {
     // Bounded well below any outer timeout: the failure must arrive promptly.
     let outcome = @async.with_timeout_opt(5000, () => {
       try {
-        conn.client().list_tools() |> ignore
+        conn.client.list_tools() |> ignore
         "no error raised"
       } catch {
         @jsonrpc.Failed(code~, message~, data=_) => "failed \{code}: \{message}"
@@ -298,7 +298,7 @@ async test "an http error fails the request fast" {
     guard outcome is Some(outcome) else { fail("request did not fail fast") }
     assert_true(outcome.contains("failed -32000"))
     assert_true(outcome.contains("HTTP 500"))
-    conn.shutdown()
+    conn.client.close()
   }
 }
 
@@ -350,7 +350,7 @@ async test "an expired legacy session fails the request and ends the connection"
       group,
       "http://127.0.0.1:\{server.local_addr().port}/mcp",
     )
-    let client = conn.client()
+    let client = conn.client
     let outcome = @async.with_timeout_opt(5000, () => {
       try {
         client.list_tools() |> ignore
@@ -365,7 +365,7 @@ async test "an expired legacy session fails the request and ends the connection"
     @async.with_timeout(5000, () => client.wait_closed())
     assert_true(client.is_closed())
     assert_false(deleted)
-    conn.shutdown()
+    client.close()
   }
 }
 
@@ -420,10 +420,10 @@ async test "tools/list waits for the initialized notification to complete" {
       group,
       "http://127.0.0.1:\{server.local_addr().port}/mcp",
     )
-    let tools = conn.client().list_tools()
+    let tools = conn.client.list_tools()
     assert_eq(tools[0].name, "ordered")
     assert_true(list_saw_initialized)
-    conn.shutdown()
+    conn.client.close()
   }
 }
 
@@ -435,7 +435,7 @@ async fn connect_or_fail(
   group : @async.TaskGroup,
   url : String,
   headers~ : Map[String, String] = Map([]),
-) -> @streamhttp.HttpConnection {
+) -> @mcp.Connection {
   @streamhttp.connect(
     group,
     url~,

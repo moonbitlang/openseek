@@ -338,13 +338,15 @@ pub(all) struct State {
   epoch : Int32
   needs_sign_in : Bool
   sessions : Array[Session]
+  unlisted_archives : Set[String]
   cached_sessions : Array[Session]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  list_etag : String?
   list_listed_at_ms : Double?
-  allow_shell : Bool
+  allow_shell : Bool?
   list_status : SessionListStatus
   deletions : Map[String, Int32]
   metadata_saves : Map[String, MetadataSave]
@@ -363,13 +365,15 @@ pub fn State::empty() -> State {
     epoch: 0,
     needs_sign_in: false,
     sessions: [],
+    unlisted_archives: Set([]),
     cached_sessions: [],
     cached_catalog_pending: false,
     conversations: Map([]),
     sequence: 0,
     list_request: 0,
+    list_etag: None,
     list_listed_at_ms: None,
-    allow_shell: false,
+    allow_shell: None,
     list_status: Idle,
     deletions: {},
     metadata_saves: {},
@@ -404,7 +408,15 @@ pub(all) enum Msg {
     @composer.Draft,
     Array[@protocol.AttachmentSource],
   )
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool, at_ms~ : Double)
+  Listed(
+    Int32,
+    Int32,
+    Array[Session],
+    allow_shell~ : Bool?,
+    etag~ : String?,
+    at_ms~ : Double,
+  )
+  ListUnchanged(Int32, Int32, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, Failure)
   Created(Int32, Int32, String)

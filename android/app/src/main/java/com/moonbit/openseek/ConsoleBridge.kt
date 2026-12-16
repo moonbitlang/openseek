@@ -3,10 +3,15 @@ package com.moonbit.openseek
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class ConsoleBridge(
     private val webView: WebView,
+    scope: CoroutineScope,
     onEvent: (ConsoleBridgeEvent) -> Unit,
 ) {
     val shell = MobileShellSession(
@@ -14,7 +19,15 @@ internal class ConsoleBridge(
             evaluateAction("window.consoleMobileShellV2?.documentId === ${JSONObject.quote(id)}", result)
         },
         send = { envelope, result ->
-            evaluateAction("window.consoleMobileShellV2?.dispatch($envelope)", result)
+            fun script() = "Boolean(window.consoleMobileShellV2?.dispatch($envelope))"
+            // Only file payloads need background serialization. Keep edits and actions in dispatch order.
+            when (envelope.getString("action")) {
+                "pickFile", "paste" -> scope.launch {
+                    val body = withContext(Dispatchers.Default) { script() }
+                    evaluateAction(body, result)
+                }
+                else -> evaluateAction(script(), result)
+            }
         },
         update = onEvent,
         scheduleTimeout = { expire ->
@@ -43,7 +56,7 @@ internal class ConsoleBridge(
             onResult(false)
             return
         }
-        webView.evaluateJavascript("Boolean($script)") { raw ->
+        webView.evaluateJavascript(script) { raw ->
             onResult(raw == "true")
         }
     }

@@ -1,4 +1,21 @@
 ///|
+async fn signed_in_store(dir : @pathx.Path) -> @auth.AuthStore {
+  let account : @protocol.AccountSession = {
+    token: "ts_current",
+    user: { user_id: "123", login: "test", avatar_url: "", },
+  }
+  let fixture : Json = {
+    "version": 2,
+    "server_url": @auth.AccountOrigin,
+    "account": account.to_json(),
+  }
+  @fs.write_text(dir.join("auth.json").to_string(), fixture.stringify())
+  let store = @auth.AuthStore::load(runtime_dir=dir)
+  assert_true(store.account() == Some(account))
+  store
+}
+
+///|
 async fn invoke_shared(
   state : @api.ApiState,
   name : String,

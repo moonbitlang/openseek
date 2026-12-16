@@ -19,6 +19,8 @@ pub let cloud_history : Endpoint[CloudChatId]
 
 pub let composer : Endpoint[ComposerCommand]
 
+pub fn composer_cloud_only() -> Bool
+
 pub let context_menu : Endpoint[Control]
 
 pub fn conversation_exposed() -> Bool

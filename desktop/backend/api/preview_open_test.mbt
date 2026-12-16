@@ -34,18 +34,17 @@ async test "Local preview tool uses its caller's workspace and only acknowledges
   @async.with_task_group(group => {
     state.start_services(group)
     let grant = server.grant("caller")
-    let connection = @streamhttp.connect(
-      group,
-      url=server.url(),
-      headers={
-        "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap(),
-        "X-SeekMoon-Tool-Groups": "preview",
-      },
-      client_name="test",
-      client_version="test",
-    )
-    defer connection.shutdown()
-    let client = connection.client()
+    let client = @streamhttp.connect(
+        group,
+        url=server.url(),
+        headers={
+          "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap(),
+          "X-SeekMoon-Tool-Groups": "preview",
+        },
+        client_name="test",
+        client_version="test",
+      ).client
+    defer client.close()
     assert_eq(client.list_tools().map(tool => tool.name), ["preview_open"])
     for
       path in [

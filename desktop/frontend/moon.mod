@@ -4,7 +4,7 @@ version = "0.1.5"
 
 import {
   "moonbitlang/github_workspace@0.1.3",
-  "moonbitlang/openseek_protocol@0.6.0",
+  "moonbitlang/openseek_protocol@0.7.0",
   "moonbit-community/cmark@0.4.20",
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/rabbita@0.18.0",
@@ -12,7 +12,7 @@ import {
   "moonbit-community/office-viewer@0.3.3",
   "moonbitlang/editor@0.4.6",
   "moonbitlang/x@0.5.10",
-  "moonbitlang/openseek@0.9.2",
+  "moonbitlang/openseek@0.9.3",
   "openseek_desktop/backend@0.1.5",
   "openseek_desktop@0.1.5",
   "moonbitlang/async@0.22.11",

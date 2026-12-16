@@ -2297,14 +2297,15 @@ fn view(
       content_class += " terminal-maximized"
     }
   }
+  let editing = native_editor &&
+    page is Chat &&
+    model.native_editor_presentation() is Editing(..)
   let page_layout = native_page.bind(lifecycle => {
     lifecycle.present(
       page,
       chat_visible=!file_panel_visible &&
         !(terminal_panel_visible && model.terminal.is_maximized()),
-      editor=native_editor &&
-        page is Chat &&
-        model.native_editor_presentation() is Editing(..),
+      editor=editing,
     )
   })
   let page_content = if hosted_header || hosted_access is Some(_) {
@@ -2357,7 +2358,14 @@ fn view(
           model.chat_panel_toggle().button(model.locale, dispatch)
         },
         if hosted_header {
-          @html.main_(class="mobile-chat-content", page_content)
+          @html.main_(
+            class=if editing {
+              "mobile-chat-content native-composer"
+            } else {
+              "mobile-chat-content"
+            },
+            page_content,
+          )
         } else {
           @html.main_(page_content)
         },

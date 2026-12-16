@@ -29,49 +29,48 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 /** Remote client only. No native command bridge or local agent runtime. */
 class MainActivity : ComponentActivity() {
@@ -99,6 +98,9 @@ class MainActivity : ComponentActivity() {
     private val presentation get() = sharedPresentation?.kind ?: "web"
     private var sharedHeader by mutableStateOf<MobileShellPanels.Header?>(null)
     private var sharedJump by mutableStateOf<MobileShellPanels.Jump?>(null)
+    private val composer = ComposerSession { command, done -> bridge.shell.command(command, done) }
+    private val composerControls = ComposerControls()
+    private var focusToken by mutableStateOf<String?>(null)
     private var sharedSkills: ConsolePanel.Skills? = null
     private var sharedNavigation: MobileShellPanels.Navigation? = null
     private var sharedDevices: MobileShellPanels.Form? = null
@@ -189,7 +191,7 @@ class MainActivity : ComponentActivity() {
 
         val downloads = BlobDownloads(this, webView)
         val deviceLocation = DeviceLocationBridge(this, webView)
-        bridge = ConsoleBridge(webView) { event ->
+        bridge = ConsoleBridge(webView, lifecycleScope) { event ->
             runOnUiThread { handleBridgeEvent(event) }
         }
 
@@ -316,6 +318,7 @@ class MainActivity : ComponentActivity() {
         LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun ConsoleShellContent() {
         val darkTheme = isConsoleDarkTheme(themeOverride)
@@ -331,52 +334,157 @@ class MainActivity : ComponentActivity() {
 
         MoonBitTheme(darkTheme = darkTheme) {
             val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
+            val currentCatalog = catalog
+            val drawerAllowed = currentCatalog != null && !welcomeVisible && !loadingCoverVisible &&
+                !workspacesOpen && activePanel == null && presentation == "none"
+            val drawerGesturesEnabled = drawerAllowed &&
+                (drawerOpen || drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)
+
+            LaunchedEffect(drawerOpen, currentCatalog != null) {
+                if (drawerOpen && currentCatalog != null) {
+                    if (!drawerState.isOpen) {
+                        hideKeyboard()
+                        drawerState.open()
+                    }
+                } else if (!drawerOpen && drawerState.isOpen) {
+                    drawerState.close()
+                }
+            }
+            LaunchedEffect(drawerState) {
+                snapshotFlow { drawerState.currentValue to drawerState.isAnimationRunning }
+                    .collect { (value, animating) ->
+                        if (!animating) {
+                            val settledOpen = value == DrawerValue.Open
+                            if (drawerOpen != settledOpen) {
+                                if (settledOpen) hideKeyboard()
+                                drawerOpen = settledOpen
+                            }
+                        }
+                    }
+            }
+
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = backgroundColor,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent WebView inset cleanly for system bars, display cutouts, and smooth IME animations.
-                    val webInsets = WindowInsets.systemBars
-                        .union(WindowInsets.displayCutout)
-                        .union(WindowInsets.ime)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(webInsets),
-                    ) {
-                        val nativeToolbar = catalog?.owner != null && !welcomeVisible && activePanel == null && presentation == "none"
-                        val topInset = when (val panel = activePanel) {
-                            is ConsolePanel.Skills -> if (panel.page.tabs.isEmpty()) 56.dp else 104.dp
-                            is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
-                            null -> if (nativeToolbar) 52.dp else 0.dp
-                        }
-                        AndroidView(
-                            factory = { webView },
-                            modifier = Modifier.fillMaxSize().padding(top = topInset),
-                        )
+                    val panelSnapshot = activePanel
+                    val mainContentCovered = drawerOpen || drawerState.isOpen || workspacesOpen ||
+                        welcomeVisible || loadingCoverVisible ||
+                        (panelSnapshot is ConsolePanel.Settings && !panelSnapshot.page.showsWebContent)
 
-                        if (nativeToolbar && !drawerOpen && !workspacesOpen && !loadingCoverVisible) {
-                            FloatingMenuButton(
-                                onClick = ::openNavigation,
-                                modifier = Modifier.offset(x = 8.dp, y = 4.dp),
-                            )
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        gesturesEnabled = drawerGesturesEnabled,
+                        scrimColor = ConsoleTheme.colors.scrim,
+                        drawerContent = {
+                            if (currentCatalog != null && !welcomeVisible) {
+                                SidebarDrawerPanel(
+                                    catalog = currentCatalog,
+                                    recentChats = cloudHistory,
+                                    onOpenChat = ::openRecentChat,
+                                    onAction = { performAction(it, currentCatalog) },
+                                    onOpenWorkspaces = {
+                                        drawerOpen = false
+                                        workspacesOpen = true
+                                    },
+                                    onClose = { drawerOpen = false },
+                                )
+                            }
+                        },
+                    ) {
+                        val showComposer = composer.editor?.covered == false && presentation == "none" &&
+                            !welcomeVisible && !loadingCoverVisible && !drawerOpen && !workspacesOpen
+                        val composerIme = showComposer && WindowInsets.isImeVisible
+                        LaunchedEffect(composerIme) {
+                            if (ConsoleOrigin.contains(webView.url)) {
+                                webView.evaluateJavascript(
+                                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme);" +
+                                        "requestAnimationFrame(()=>{const t=document.getElementById('transcript');" +
+                                        "if(t)t.dispatchEvent(new Event('scroll'));});",
+                                    null,
+                                )
+                            }
                         }
-                        val jump = sharedJump
-                        val header = sharedHeader
-                        if ((header != null || jump != null) && presentation == "none" && !drawerOpen && !workspacesOpen &&
-                            activePanel == null && !welcomeVisible && !loadingCoverVisible) {
-                            Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp)) {
-                                if (jump != null) TextButton(onClick = {
-                                    if (sharedJump == jump && presentation == "none") {
-                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
-                                    }
-                                }) { Text(jump.label) }
-                                if (header != null && header.actions.isNotEmpty()) ChatActionsMenu(header.actions) { id ->
-                                    if (sharedHeader == header && presentation == "none") {
-                                        bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
+                        val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(safeInsets)
+                                .then(if (mainContentCovered) Modifier.clearAndSetSemantics {} else Modifier),
+                        ) {
+                            val nativeToolbar = catalog?.owner != null && !welcomeVisible &&
+                                activePanel == null && presentation == "none"
+                            val header = sharedHeader
+                            val headerActions = header?.actions.orEmpty()
+                            val showChatHeader = (nativeToolbar || (headerActions.isNotEmpty() &&
+                                !welcomeVisible && activePanel == null && presentation == "none"))
+                            val topInset = when (val panel = activePanel) {
+                                is ConsolePanel.Skills -> if (panel.page.tabs.isEmpty()) 56.dp else 104.dp
+                                is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
+                                null -> if (showChatHeader) 56.dp else 0.dp
+                            }
+                            Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                                val jump = sharedJump
+                                var lastJumpLabel by remember { mutableStateOf("") }
+                                if (jump != null) lastJumpLabel = jump.label
+                                val showJump = jump != null && presentation == "none" &&
+                                    !drawerOpen && !workspacesOpen && activePanel == null &&
+                                    !welcomeVisible && !loadingCoverVisible
+                                Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = showJump,
+                                            enter = fadeIn(tween(150)),
+                                            exit = fadeOut(tween(120)),
+                                            modifier = Modifier.zIndex(1f),
+                                        ) {
+                                            JumpToLatestButton(
+                                                label = jump?.label ?: lastJumpLabel,
+                                                onClick = {
+                                                    if (jump != null && sharedJump == jump && presentation == "none") {
+                                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
+                                                    }
+                                                },
+                                                modifier = Modifier.padding(bottom = if (showComposer) 4.dp else 76.dp),
+                                            )
+                                        }
+                                        CloudComposer(
+                                            composer, composerControls,
+                                            visible = showComposer,
+                                            darkTheme = darkTheme,
+                                            canvasColor = backgroundColor,
+                                            focusToken = focusToken,
+                                            consumeFocus = { focusToken = null },
+                                        )
                                     }
                                 }
+                            }
+
+                            if (showChatHeader && !loadingCoverVisible) {
+                                val currentChatTitle = cloudHistory.firstOrNull { it.current }?.title
+                                    ?: currentCatalog?.remote?.projects?.asSequence()
+                                        ?.flatMap { it.chats.asSequence() }
+                                        ?.firstOrNull { it.current }?.title
+                                    ?: stringResource(R.string.app_name)
+                                ChatTopBar(
+                                    title = currentChatTitle,
+                                    backgroundColor = backgroundColor,
+                                    showNavigation = nativeToolbar,
+                                    onOpenNavigation = ::openNavigation,
+                                    actions = if (presentation == "none") headerActions else emptyList(),
+                                    onAction = { id ->
+                                        if (header != null && sharedHeader == header && presentation == "none") {
+                                            bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.TopStart),
+                                )
                             }
                         }
                     }
@@ -403,7 +511,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Full-screen Remote Workspaces browser.
-                    val currentCatalog = catalog
                     AnimatedVisibility(
                         visible = workspacesOpen && currentCatalog != null && !welcomeVisible,
                         enter = fadeIn(),
@@ -421,62 +528,6 @@ class MainActivity : ComponentActivity() {
                                     drawerOpen = true
                                 },
                                 onClose = { workspacesOpen = false },
-                            )
-                        }
-                    }
-
-                    // Native slide-over Sidebar Drawer with scrim and swipe-to-close.
-                    AnimatedVisibility(
-                        visible = drawerOpen && currentCatalog != null && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.36f))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { drawerOpen = false },
-                                ),
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = drawerOpen && currentCatalog != null && !welcomeVisible,
-                        enter = slideInHorizontally(initialOffsetX = { -it }),
-                        exit = slideOutHorizontally(targetOffsetX = { -it }),
-                    ) {
-                        if (currentCatalog != null) {
-                            var dragOffsetX by remember { mutableFloatStateOf(0f) }
-                            val dismissThresholdPx = with(LocalDensity.current) { 88.dp.toPx() }
-                            SidebarDrawerPanel(
-                                catalog = currentCatalog,
-                                recentChats = cloudHistory,
-                                onOpenChat = ::openRecentChat,
-                                onAction = { performAction(it, currentCatalog) },
-                                onOpenWorkspaces = {
-                                    drawerOpen = false
-                                    workspacesOpen = true
-                                },
-                                onClose = { drawerOpen = false },
-                                modifier = Modifier
-                                    .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
-                                    .pointerInput(Unit) {
-                                        detectHorizontalDragGestures(
-                                            onDragEnd = {
-                                                if (dragOffsetX <= -dismissThresholdPx) {
-                                                    drawerOpen = false
-                                                }
-                                                dragOffsetX = 0f
-                                            },
-                                            onDragCancel = { dragOffsetX = 0f },
-                                            onHorizontalDrag = { _, dragAmount ->
-                                                dragOffsetX = (dragOffsetX + dragAmount).coerceAtMost(0f)
-                                            },
-                                        )
-                                    },
                             )
                         }
                     }
@@ -626,10 +677,18 @@ class MainActivity : ComponentActivity() {
                     sharedMCP = MobileShellPanels.connectors(scopedControls(event.data))
                     updateSharedPanel()
                 }
+                "composer" -> {
+                    composer.update(event.data)
+                    if (composer.editor?.token != focusToken) focusToken = null
+                }
+                "composerControls" -> composerControls.update(event.data)
                 "chatHeader" -> sharedHeader = MobileShellPanels.header(scopedControls(event.data))
                 "transcript" -> sharedJump = MobileShellPanels.jump(scopedControls(event.data))
             }
             is ConsoleBridgeEvent.ShellEvent -> {
+                if (event.domain == "composer" && event.data.opt("event") == "focus" && !drawerOpen && !workspacesOpen) {
+                    focusToken = composer.editor?.token?.takeIf { it == event.data.opt("token") }
+                }
                 if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
                     presentation == "none" && catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
                 if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
@@ -650,6 +709,9 @@ class MainActivity : ComponentActivity() {
         sharedPresentation = null
         sharedHeader = null
         sharedJump = null
+        composer.update(null)
+        composerControls.clear()
+        focusToken = null
         sharedSkills = null
         sharedNavigation = null
         sharedDevices = null

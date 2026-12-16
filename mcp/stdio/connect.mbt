@@ -12,34 +12,6 @@ const DefaultHandshakeTimeoutMs : Int32 = 30000
 const StdinEofGraceMs : Int32 = 2000
 
 ///|
-/// A live stdio MCP connection: the initialized client. Its reader/writer tasks
-/// run on the task group passed to `connect`; the connection is torn down when
-/// that group ends, or eagerly via `shutdown`.
-struct StdioConnection {
-  client : @mcp.McpClient
-  init : @mcp.InitializeResult
-}
-
-///|
-/// The initialized MCP client to issue `list_tools` / `call_tool` against.
-pub fn StdioConnection::client(self : StdioConnection) -> @mcp.McpClient {
-  self.client
-}
-
-///|
-/// What discovery or legacy initialization reported.
-pub fn StdioConnection::init(self : StdioConnection) -> @mcp.InitializeResult {
-  self.init
-}
-
-///|
-/// Tear the connection down eagerly: cancel the reader/writer tasks, close the
-/// pipes (the child sees stdin EOF), and terminate the process. Idempotent.
-pub fn StdioConnection::shutdown(self : StdioConnection) -> Unit {
-  self.client.close()
-}
-
-///|
 /// Spawn `command args...` as an MCP server, wire an NDJSON transport to a
 /// JSON-RPC client (with its reader and writer tasks on `group`), run the MCP
 /// discovery probe, falling back on non-modern peer errors or probe timeout to
@@ -58,7 +30,7 @@ pub async fn connect(
   client_name~ : String,
   client_version~ : String,
   handshake_timeout_ms~ : Int32 = DefaultHandshakeTimeoutMs,
-) -> StdioConnection {
+) -> @mcp.Connection {
   // `FeedFromParent` and `Collect` give the parent its pipe ends on the
   // process handle; `spawn` owns and closes the child ends. `no_wait`: the group
   // terminates the server at teardown rather than waiting for an exit that only
@@ -125,5 +97,5 @@ pub async fn connect(
       None => mcp_client.initialize(client_name~, client_version~)
     }
   }
-  { client: mcp_client, init, }
+  Connection(client=mcp_client, init~)
 }

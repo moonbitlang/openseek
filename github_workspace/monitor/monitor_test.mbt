@@ -1,6 +1,6 @@
 ///|
 test "a pending receipt never blocks another PR and generations survive reattachment" {
-  let m = Monitor()
+  let m = @monitor.Monitor()
   let a = "https://github.com/example/project/pull/1"
   let b = "https://github.com/example/project/pull/2"
   m.set_urls([a, b])
@@ -30,7 +30,7 @@ test "a pending receipt never blocks another PR and generations survive reattach
 
 ///|
 test "a retry or skipped round restarts green stabilization" {
-  let m = Monitor()
+  let m = @monitor.Monitor()
   m.set_urls(["https://github.com/example/project/pull/1"])
   let mut now = 0L
   let sample = snapshot => {

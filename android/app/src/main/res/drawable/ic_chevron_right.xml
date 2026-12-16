@@ -6,6 +6,9 @@
     android:viewportHeight="24"
     android:autoMirrored="true">
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z" />
+        android:pathData="M9.5,6L15.5,12L9.5,18"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.85"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

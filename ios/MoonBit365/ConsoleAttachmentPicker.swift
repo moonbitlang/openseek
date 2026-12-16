@@ -30,7 +30,7 @@ enum ComposerPickedFile {
                     do {
                         guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
                         let type = Self.type(of: url)
-                        if policy.types.contains(type) {
+                        if policy.acceptsPhotoDirectly(type) {
                             continuation.resume(returning: try Self.read(url, policy: policy, suggestedName: name))
                         } else {
                             // A library can vend HEIC even when a compatible representation was requested.

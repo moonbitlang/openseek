@@ -891,7 +891,7 @@ test('composer controls recover after both posts fail without another edit', {ta
   await expect.poll(async () => selected(await panel())).toBe(selected(initial));
 });
 
-test('iPhone composer updates image previews and removes only the tapped attachment', { tag: '@webkit-layout' }, async ({ page }) => {
+test('iPhone composer stages picked files and removes or uploads only the tapped attachment', { tag: '@webkit-layout' }, async ({ page }) => {
   await installIPhoneConsole(page, {composerControls: true});
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   const editor = () => shellState(page, 'composer');
@@ -899,22 +899,25 @@ test('iPhone composer updates image previews and removes only the tapped attachm
   await expect.poll(editor).toMatchObject({disabled: false, attachments: expect.any(Object)});
   const {token} = await editor();
   const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII=';
-  for (const name of ['one.png', 'two.png']) {
-    const file = {name, type: 'image/png', base64};
-    expect(await editCommand(page, token, 'pickFile', {batch: 'images', last: name === 'two.png', file})).toBe(true);
+  for (const name of ['one.png', 'two.md']) {
+    const file = {name, type: name.endsWith('.png') ? 'image/png' : 'text/markdown', base64};
+    expect(await editCommand(page, token, 'pickFile', {batch: 'files', last: name === 'two.md', file})).toBe(true);
   }
-  const src = 'data:image/png;base64,' + base64;
-  await expect.poll(controls).toMatchObject({images: [src, src]});
+  const pending = state => state?.items.filter(item => item.id.startsWith('attachment:')) ?? [];
+  await expect.poll(async () => pending(await controls()).map(item => item.title)).toEqual(['one.png', 'two.md']);
   const panel = await controls();
-  expect(panel.items.filter(item => item.kind === 'chip')).toMatchObject([{image: 0}, {image: 1}]);
-  const first = panel.items.find(item => item.image === 0);
+  const first = pending(panel)[0];
   expect(first.title).toBe('one.png');
-  const remove = {id: first.remove.id, snapshot: panel.token, revision: 1, text: 'Keep this draft'};
-  expect(await editCommand(page, token, 'control', remove)).toBe(true);
-  await expect.poll(controls).toMatchObject({images: [src]});
-  expect((await controls()).items.find(item => item.image === 0).title).toBe('two.png');
-  expect(await editCommand(page, token, 'control', remove)).toBe(false);
+  const cancel = {id: first.actions.at(-1).id, snapshot: panel.token, revision: 1, text: 'Keep this draft'};
+  expect(await editCommand(page, token, 'control', cancel)).toBe(true);
+  await expect.poll(async () => pending(await controls()).map(item => item.title)).toEqual(['two.md']);
+  expect(await editCommand(page, token, 'control', cancel)).toBe(false);
   expect((await editor()).text).toBe('Keep this draft');
+  const next = await controls();
+  const upload = {id: pending(next)[0].actions[0].id, snapshot: next.token, revision: 1, text: 'Keep this draft'};
+  expect(await editCommand(page, token, 'control', upload)).toBe(true);
+  await expect.poll(async () => (await controls())?.items.find(item => item.id === 'mention:0')?.title)
+    .toBe('.openseek/attachments/upload-1/two.md');
 });
 
 test('native questions retain a draft across navigation and submit once to the active Cloud task', {tag: '@webkit-layout'}, async ({page}) => {
@@ -1163,12 +1166,16 @@ test('iPhone previews a workspace send and can retry the rejected text and image
   const {token} = await current();
   const image = {name: 'sample.png', type: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfoAAAAASUVORK5CYII='};
   expect(await editCommand(page, token, 'paste', image)).toBe(true);
-  await expect(page.locator('.composer-image img')).toBeVisible();
+  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
+  await expect(page.locator('.mention-chip').filter({ hasText: 'sample.png' })).toBeVisible();
   const text = '检查这张图';
   expect(await editCommand(page, token, 'edit', {text, revision: 1})).toBe(true);
   expect(await editCommand(page, token, 'key', {text, revision: 1, key: 'Enter'})).toBe(true);
   const requests = () => cloud.device.requests.filter(r => r.method === 'agent.start').map(r => r.params);
-  const sent = expect.objectContaining({task: text, images: ['data:image/png;base64,' + image.base64]});
+  const sent = expect.objectContaining({
+    task: `${text}\n\n<user_mentions>\n<file path=".openseek/attachments/upload-1/sample.png"/>\n</user_mentions>`,
+    images: [],
+  });
   const bubbles = page.locator('#transcript .msg.user').filter({hasText: text});
   try {
     await expect.poll(requests).toEqual([sent]);
@@ -1179,7 +1186,7 @@ test('iPhone previews a workspace send and can retry the rejected text and image
     remove();
   }
   await expect.poll(current).toMatchObject({text, sending: false});
-  await expect(page.locator('.composer-image img')).toBeVisible();
+  await expect(page.locator('.mention-chip').filter({ hasText: 'sample.png' })).toBeVisible();
   await expect(bubbles).toHaveCount(0);
   const editor = await current();
   expect(await editCommand(page, editor.token, 'send', {

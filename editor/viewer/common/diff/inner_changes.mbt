@@ -253,3 +253,16 @@ fn compute_inner_changes(
     }),
   )
 }
+
+///|
+test "oversized character refinement falls back to line changes" {
+  let original = "a".repeat(MaxInnerDiffCodeUnits + 1)
+  let modified = "b".repeat(MaxInnerDiffCodeUnits + 1)
+  let result = get_line_document_diff_provider().compute_diff(
+    TextSnapshot(original),
+    TextSnapshot(modified),
+    { ignore_trim_whitespace: false, },
+  )
+  assert_eq(result.changes.length(), 1)
+  assert_true(result.changes[0].mapping.get_inner_changes() is None)
+}

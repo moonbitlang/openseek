@@ -5,9 +5,58 @@ pub using @cloud_client {cloud_origin}
 using @cloud_client {check_status, request}
 
 ///|
-async fn list_sessions(token : String) -> (Array[Session], Bool) {
-  let reply = request(cloud_origin, "/v1/sessions", Get, token~)
-  (decode_sessions(reply), reply is { "allow_shell": True, .. })
+priv enum ConditionalJson {
+  Changed(Json, String?)
+  Unchanged(String)
+}
+
+///|
+async fn conditional_get(
+  path : String,
+  token : String,
+  etag : String?,
+) -> ConditionalJson {
+  let headers : @http.Headers = { "Authorization": "Bearer " + token }
+  if etag is Some(etag) {
+    headers["If-None-Match"] = etag
+  }
+  let (response, body) = @http.get(path, headers~) catch {
+    _ => raise @cloud_client.RequestError(Unreachable)
+  }
+  let validator = response.headers.get("ETag")
+  if response.code == 304 && etag is Some(sent) {
+    return Unchanged(validator.unwrap_or(sent))
+  }
+  check_status(response.code)
+  let json = body.json() catch {
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+  Changed(json, validator)
+}
+
+///|
+async fn list_sessions(
+  token : String,
+  etag : String?,
+  epoch : Int32,
+  request : Int32,
+) -> Msg {
+  match conditional_get(cloud_origin + "/v1/sessions", token, etag) {
+    Changed(reply, etag) =>
+      Listed(
+        epoch,
+        request,
+        decode_sessions(reply),
+        allow_shell=match reply {
+          { "allow_shell": True, .. } => Some(true)
+          { "allow_shell": False, .. } => Some(false)
+          _ => None
+        },
+        etag~,
+        at_ms=@interop.now_ms(),
+      )
+    Unchanged(_) => ListUnchanged(epoch, request, at_ms=@interop.now_ms())
+  }
 }
 
 ///|
@@ -45,25 +94,13 @@ async fn load_history(
   etag : String?,
   offset? : Int32,
 ) -> LatestHistory {
-  let headers : @http.Headers = { "Authorization": "Bearer " + token }
-  if etag is Some(etag) {
-    headers["If-None-Match"] = etag
-  }
   let path = cloud_origin +
     "/v1/sessions/\{@uri.encode_component(session)}/messages?view=\{view.wire_name()}&limit=\{HistoryPageSize}"
   let path = offset.map_or(path, offset => path + "&offset=\{offset}")
-  let (response, body) = @http.get(path, headers~) catch {
-    _ => raise @cloud_client.RequestError(Unreachable)
+  match conditional_get(path, token, etag) {
+    Changed(json, etag) => Changed({ ..decode_history(json), etag, })
+    Unchanged(etag) => Unchanged(etag)
   }
-  let validator = response.headers.get("ETag")
-  if response.code == 304 && etag is Some(sent) {
-    return Unchanged(validator.unwrap_or(sent))
-  }
-  check_status(response.code)
-  let json = body.json() catch {
-    _ => raise @cloud_client.RequestError(Malformed)
-  }
-  Changed({ ..decode_history(json), etag: validator, })
 }
 
 ///|

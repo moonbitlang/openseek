@@ -27,14 +27,12 @@ body,
   overflow: clip;
 }
 
-/* Mobile browsers grow and shrink the viewport as their toolbars
-   collapse; the dynamic unit tracks the real visible height so the
-   composer stays glued to the bottom instead of floating mid-page. */
+/* Browsers need the dynamic viewport for collapsing toolbars. Native
+   shells already resize the WebView, so the percentage heights suffice. */
 @supports (height: 100dvh) {
-
-  html,
-  body,
-  #app {
+  html:not([data-seekmoon-mobile-shell]),
+  html:not([data-seekmoon-mobile-shell]) body,
+  html:not([data-seekmoon-mobile-shell]) #app {
     height: 100dvh;
   }
 }

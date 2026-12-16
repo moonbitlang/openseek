@@ -4,8 +4,8 @@ import { CloudHarness, authOrigin, sessionA, sessionC } from './support/cloud_ha
 
 const bytes = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url));
 const png = bytes.toString('base64');
-const imageURL = `data:image/png;base64,${png}`;
 const image = { name: 'two-colors.png', mimeType: 'image/png', buffer: bytes };
+const markdown = { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\nfixture') };
 const document = { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nfixture') };
 
 class AttachmentHarness extends CloudHarness {
@@ -50,13 +50,16 @@ async function select(page, files) {
 const creations = cloud => cloud.requests.filter(request => request.path === '/v1/sessions' && request.method === 'POST');
 const messages = cloud => cloud.requests.filter(request => request.path.endsWith('/commands') && request.method === 'POST');
 
-test('blank Cloud keeps confirmed files and image bytes in memory until first Send, then restores immutable history', async ({ page }) => {
+test('blank Cloud keeps confirmed files and images in memory until first Send, then sends workspace file links', async ({ page }) => {
   const cloud = new AttachmentHarness(page);
   await cloud.install(); await cloud.goto(); await cloud.create();
-  await select(page, [document, image]);
-  await expect(page.locator('.composer-image img')).toHaveAttribute('src', imageURL);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.composer .mention-chip')).toContainText('report.pdf');
+  await select(page, [document, markdown, image]);
+  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(3);
+  for (const name of ['report.pdf', 'notes.md', 'two-colors.png']) {
+    await page.locator('.composer-attachment-confirm').filter({ hasText: name })
+      .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
+  }
+  await expect(page.locator('.composer .mention-chip')).toHaveCount(3);
   expect(creations(cloud)).toHaveLength(0);
   expect(cloud.imports).toEqual([]);
   expect(cloud.prepares).toEqual([]);
@@ -65,19 +68,19 @@ test('blank Cloud keeps confirmed files and image bytes in memory until first Se
   await expect.poll(() => messages(cloud).length).toBe(1);
   await expect(page.locator('#task')).toHaveValue('');
   expect(creations(cloud)).toHaveLength(1);
-  expect(cloud.imports.map(upload => upload.session)).toEqual([sessionC, sessionC]);
-  expect(cloud.imports.map(upload => upload.source.name)).toEqual(['report.pdf', 'two-colors.png']);
-  expect(cloud.imports[1].source.data_base64).toBe(png);
+  expect(cloud.imports.map(upload => upload.session)).toEqual([sessionC, sessionC, sessionC]);
+  expect(cloud.imports.map(upload => upload.source.name)).toEqual(['report.pdf', 'notes.md', 'two-colors.png']);
+  expect(cloud.imports[2].source.data_base64).toBe(png);
   const content = JSON.parse(messages(cloud)[0].body).command.content;
-  expect(content[0]).toMatchObject({ type: 'text' });
-  expect(content[0].text).toContain('.openseek/attachments/fixture-1/report.pdf');
-  expect(content[0].text).toContain('Inspect the attachments');
-  expect(content[1]).toEqual({ type: 'image', media_type: 'image/png', data: png });
-  await expect(page.locator('.composer-image')).toHaveCount(0);
+  expect(typeof content).toBe('string');
+  expect(content).toContain('.openseek/attachments/fixture-1/report.pdf');
+  expect(content).toContain('.openseek/attachments/fixture-2/notes.md');
+  expect(content).toContain('.openseek/attachments/fixture-3/two-colors.png');
+  expect(content).toContain('Inspect the attachments');
   await expect(page.locator('.composer .mention-chip')).toHaveCount(0);
-  await expect(page.locator('#transcript .user-image')).toHaveAttribute('src', imageURL);
+  await expect(page.locator('#transcript .mention-chip').filter({ hasText: 'notes.md' })).toBeVisible();
   await page.reload(); await cloud.open(sessionC);
-  await expect(page.locator('#transcript .user-image')).toHaveAttribute('src', imageURL);
+  await expect(page.locator('#transcript .mention-chip').filter({ hasText: 'two-colors.png' })).toBeVisible();
   expect(cloud.imports.every(upload => /^Bearer ts_fixture-/.test(upload.headers.authorization))).toBe(true);
   expect(cloud.imports.every(upload => upload.headers.cookie === undefined)).toBe(true);
 });

@@ -4,6 +4,7 @@ fn Model::native_editor_presentation(
 ) -> @composer.NativeEditorPresentation {
   guard self.screen is Chat &&
     self.navigation.phase is Active &&
+    (!@mobile_shell.composer_cloud_only() || self.cloud_selected()) &&
     !self.sidebar_open() &&
     !self.file_panel_visible() &&
     !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&

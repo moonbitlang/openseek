@@ -19,11 +19,9 @@ pub(all) struct ConnectorConfig {
 /// Load the persisted sign-in (when there is a runtime dir to read from).
 /// The environment override controls only the relay, independently of the
 /// persisted account session. The override itself is never persisted.
-/// Exported for two consumers the analyzer cannot see as uses of a public
-/// API: the window host `desktop/app` (a separate module, which loads the
-/// store at startup in `desktop/app/main.mbt`), and the test seam the
-/// `desktop/backend/api` whitebox tests use to open a store rooted at a temp
-/// runtime dir (`session_share_wbtest.mbt`, `file_share_wbtest.mbt`).
+/// The window host loads the store at startup in `desktop/app/main.mbt`,
+/// outside this workspace. The `desktop/backend/api` tests also use this
+/// entry point to load a signed-in account from a temporary runtime directory.
 pub async fn AuthStore::load(
   runtime_dir? : @pathx.Path,
   cloud_history_runtime? : @pathx.Path,
