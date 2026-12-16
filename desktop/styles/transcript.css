@@ -77,11 +77,11 @@
 /* The Android composer overlays the transcript. Margin extends the scroll
    range without resizing either box watched by the transcript observer. */
 html[data-seekmoon-mobile-platform="android"] .native-composer #stream:has(> :not(.empty)) {
-  margin-bottom: 15vh;
+  margin-bottom: 10vh;
 }
 
 html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
-  margin-bottom: 55vh;
+  margin-bottom: 50vh;
 }
 
 /* `.stream` reads `--conversation-left` for centering; stop the animated value
