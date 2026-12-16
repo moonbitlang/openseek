@@ -2,10 +2,9 @@
 async test "Cloud MCP discovers only client tools without loading Local history" {
   let dir : @pathx.Path = Path(@fs.tmpdir(prefix="seekmoon-cloud-mcp-"))
   defer @fs.remove(dir.to_string(), recursive=true)
-  @fs.write_text(dir.join("auth.json").to_string(), share_account_fixture())
-  let store = @auth.AuthStore::load(runtime_dir=dir)
+  let store = signed_in_store(dir)
   let opened : Array[String] = []
-  let state = ApiState(engine="must-not-launch", auth=store, cloud_browser=_ => {
+  let state = @api.ApiState(engine="must-not-launch", auth=store, cloud_browser=_ => {
     name: "browser_open",
     description: "Test browser",
     input_schema: Json::empty_object(),
@@ -14,7 +13,7 @@ async test "Cloud MCP discovers only client tools without loading Local history"
       [Text("opened")]
     },
   })
-  let catalog = endpoints(state, HostConnection())
+  let catalog = @api.endpoints(state, HostConnection())
   guard catalog.iter().find_first(endpoint => endpoint.name() == "cloud.mcp")
     is Some(endpoint) else {
     fail("missing Cloud MCP endpoint")
@@ -99,25 +98,25 @@ async test "Cloud MCP discovers only client tools without loading Local history"
     dispatch("cloud-a", "tools/call", { "name": "browser_navigate" })
     is { "error": { "code": -32602, .. }, .. },
   )
-  assert_true(state.hub.questions.snapshot().requests.is_empty())
-  let stale = try {
-    let _ = state.cloud_mcp(
-      Dispatch(account="other", session="cloud-a", message={}),
+  let questions : @protocol.UserQuestionSnapshot = @json.from_json(
+    invoke_shared(state, "user_questions.list", {}),
+  )
+  assert_true(questions.requests.is_empty())
+  async fn expect_rejected(account : String) -> Unit {
+    let request : @protocol.CloudMcpRequest = Dispatch(
+      account~,
+      session="cloud-a",
+      message={},
     )
-    false
-  } catch {
-    _ => true
+    try endpoint.invoke(request.to_json()) catch {
+      @host.HostError(_) => ()
+      error => raise error
+    } noraise {
+      _ => fail("Cloud MCP accepted a signed-out account")
+    }
   }
-  assert_true(stale)
+  expect_rejected("other")
   // Retiring the native account also fences the already-created dispatcher.
   store.expire_account("ts_current")
-  let retired = try {
-    let _ = state.cloud_mcp(
-      Dispatch(account="123", session="cloud-a", message={}),
-    )
-    false
-  } catch {
-    _ => true
-  }
-  assert_true(retired)
+  expect_rejected("123")
 }
