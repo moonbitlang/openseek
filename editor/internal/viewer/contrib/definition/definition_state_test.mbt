@@ -16,7 +16,9 @@ test "definition locations preserve provider order and remove exact duplicates" 
   let first = test_location("file:///first.mbt", 2, 3)
   let duplicate = test_location("file:///first.mbt", 2, 3)
   let second = test_location("file:///second.mbt", 4, 5)
-  let normalized = normalize_definition_locations([first, duplicate, second])
+  let normalized = @definition.normalize_definition_locations([
+    first, duplicate, second,
+  ])
   assert_eq(normalized.length(), 2)
   assert_eq(normalized[0].uri.to_string(), "file:///first.mbt")
   assert_eq(normalized[1].uri.to_string(), "file:///second.mbt")
@@ -34,8 +36,10 @@ test "definition target freshness includes model identity version and generation
   )
   let position = @base_common.Position(1, 6)
   let word = model.get_word_at_position(position).unwrap()
-  let target = DefinitionTargetFingerprint::from_model(model, 7, position, word)
-  let same_word = DefinitionTargetFingerprint::from_model(
+  let target = @definition.DefinitionTargetFingerprint::from_model(
+    model, 7, position, word,
+  )
+  let same_word = @definition.DefinitionTargetFingerprint::from_model(
     model,
     7,
     Position(1, 9),
