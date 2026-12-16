@@ -1,6 +1,6 @@
 import {
   "moonbitlang/openseek/env" @executable,
-  "moonbitlang/core/path",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/api",
   "openseek_desktop/backend/mcp",
   "openseek_desktop/backend/remote",
