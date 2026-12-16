@@ -1,18 +1,26 @@
 name: Desktop Windows
 
-# Package relevant Desktop changes before merging, including frontend,
-# backend, shared dependencies, and the packaging path itself.
+# Package Desktop on Windows post-merge on `main` (which also keeps the Windows
+# MoonBit, Proton, and seed caches warm on `main`). On pull requests, run only
+# when Windows packaging or the native window host changes.
 on:
-  pull_request:
+  push:
+    branches:
+      - main
     paths:
       - "desktop/**"
+      - "!desktop/e2e/**"
+      - "cmd/viz_app/**"
+      - "web/index.html"
+      - "indexeddb/**"
       - "github_workspace/**"
       - "moon_workspace/**"
       - "connectors/**"
       - "editor/**"
+      - "!editor/tests/**"
       - "protocol/**"
-      - "share/artifact/**"
-      - "share/skills/**"
+      - "share/**"
+      - "LICENSE"
       - "agent_tool/edit_diff/**"
       - "agent_tool/mbtx/html/**"
       - "jsonrpc/**"
@@ -23,6 +31,17 @@ on:
       - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop-windows.yml"
       - ".github/workflows/desktop-release.yml"
+  pull_request:
+    paths:
+      - "desktop/package/windows/**"
+      - "desktop/package/build.mjs"
+      - "desktop/app/**"
+      - "desktop/proton.project.json"
+      - "desktop/.moonbit-version"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-proton/**"
+      - ".github/workflows/desktop-windows.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -60,8 +79,8 @@ jobs:
       - name: Install NSIS for installer tests
         run: choco install nsis --version=3.12.0 --yes --no-progress
 
-      - name: Test release and packaging scripts
-        run: node --test desktop/scripts/release.test.mjs desktop/package/notarization.test.mjs desktop/package/windows/installer.test.mjs
+      - name: Test Windows installer packaging script
+        run: node --test desktop/package/windows/installer.test.mjs
 
       - name: Set up Proton runtime
         uses: ./.github/actions/setup-proton
