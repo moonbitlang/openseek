@@ -84,11 +84,15 @@ pub fn start() -> Unit {
   guard session.val is None && get_host().to_option() is Some(host) else {
     return
   }
-  let capabilities = negotiate(host.capabilities())
+  let offered = host.capabilities()
+  let capabilities = negotiate(offered)
   guard !capabilities.is_empty() else { return }
-  let current = Session::new(@uuid.mint(), capabilities, value => {
-    host.send(value)
-  })
+  let current = Session::new(
+    @uuid.mint(),
+    capabilities,
+    value => host.send(value),
+    composer_cloud_only=offered.contains("composerCloudOnly"),
+  )
   session.val = Some(current)
   let uninstall = install(
     current.id,

@@ -38,6 +38,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -99,6 +101,9 @@ class MainActivity : ComponentActivity() {
     private val presentation get() = sharedPresentation?.kind ?: "web"
     private var sharedHeader by mutableStateOf<MobileShellPanels.Header?>(null)
     private var sharedJump by mutableStateOf<MobileShellPanels.Jump?>(null)
+    private val composer = ComposerSession { command, done -> bridge.shell.command(command, done) }
+    private val composerControls = ComposerControls()
+    private var focusToken by mutableStateOf<String?>(null)
     private var sharedSkills: ConsolePanel.Skills? = null
     private var sharedNavigation: MobileShellPanels.Navigation? = null
     private var sharedDevices: MobileShellPanels.Form? = null
@@ -189,7 +194,7 @@ class MainActivity : ComponentActivity() {
 
         val downloads = BlobDownloads(this, webView)
         val deviceLocation = DeviceLocationBridge(this, webView)
-        bridge = ConsoleBridge(webView) { event ->
+        bridge = ConsoleBridge(webView, lifecycleScope) { event ->
             runOnUiThread { handleBridgeEvent(event) }
         }
 
@@ -351,10 +356,16 @@ class MainActivity : ComponentActivity() {
                             is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
                             null -> if (nativeToolbar) 52.dp else 0.dp
                         }
-                        AndroidView(
-                            factory = { webView },
-                            modifier = Modifier.fillMaxSize().padding(top = topInset),
-                        )
+                        Column(Modifier.fillMaxSize().padding(top = topInset)) {
+                            AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize().weight(1f))
+                            CloudComposer(
+                                composer, composerControls,
+                                visible = presentation == "none" && !welcomeVisible && !loadingCoverVisible &&
+                                    !drawerOpen && !workspacesOpen,
+                                focusToken = focusToken,
+                                consumeFocus = { focusToken = null },
+                            )
+                        }
 
                         if (nativeToolbar && !drawerOpen && !workspacesOpen && !loadingCoverVisible) {
                             FloatingMenuButton(
@@ -626,10 +637,18 @@ class MainActivity : ComponentActivity() {
                     sharedMCP = MobileShellPanels.connectors(scopedControls(event.data))
                     updateSharedPanel()
                 }
+                "composer" -> {
+                    composer.update(event.data)
+                    if (composer.editor?.token != focusToken) focusToken = null
+                }
+                "composerControls" -> composerControls.update(event.data)
                 "chatHeader" -> sharedHeader = MobileShellPanels.header(scopedControls(event.data))
                 "transcript" -> sharedJump = MobileShellPanels.jump(scopedControls(event.data))
             }
             is ConsoleBridgeEvent.ShellEvent -> {
+                if (event.domain == "composer" && event.data.opt("event") == "focus" && !drawerOpen && !workspacesOpen) {
+                    focusToken = composer.editor?.token?.takeIf { it == event.data.opt("token") }
+                }
                 if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
                     presentation == "none" && catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
                 if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
@@ -650,6 +669,9 @@ class MainActivity : ComponentActivity() {
         sharedPresentation = null
         sharedHeader = null
         sharedJump = null
+        composer.update(null)
+        composerControls.clear()
+        focusToken = null
         sharedSkills = null
         sharedNavigation = null
         sharedDevices = null

@@ -156,7 +156,8 @@ pub fn focus_message_end() -> @cmd.Cmd {
     _ => {
       if shell_editor_focus.val is Some(focus) {
         focus()
-      } else if !@mobile_shell.owns(Composer) {
+      } else if !@mobile_shell.owns(Composer) ||
+        @mobile_shell.composer_cloud_only() {
         reveal_message_end(MessageInputId)
       }
     },

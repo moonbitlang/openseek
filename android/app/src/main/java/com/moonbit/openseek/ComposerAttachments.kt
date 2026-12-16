@@ -1,0 +1,186 @@
+package com.moonbit.openseek
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.util.Base64OutputStream
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+internal class ComposerAttachments(
+    private val launchPicker: () -> Unit,
+    val modifier: Modifier,
+    val clipboard: ClipboardManager,
+    val reading: Boolean = false,
+) {
+    fun pick() = launchPicker()
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun rememberComposerAttachments(session: ComposerSession): ComposerAttachments {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val editor = session.editor
+    val policy = editor?.attachments
+    if (editor == null || policy == null || editor.covered || editor.disabled) {
+        return ComposerAttachments({}, Modifier, clipboard)
+    }
+    val token = editor.token
+    // A picker result belongs to the launcher that opened it, not the next editor.
+    return key(session, token, policy) {
+        val scope = rememberCoroutineScope()
+        var reads by remember { mutableIntStateOf(0) }
+        val types = remember(policy) {
+            policy.accept.split(',').mapNotNull { entry ->
+                val type = entry.trim().lowercase()
+                if (type.startsWith('.')) MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.drop(1))
+                else type
+            }.toTypedArray()
+        }
+        fun failed() = Toast.makeText(context, R.string.composer_attach_failed, Toast.LENGTH_SHORT).show()
+
+        fun receive(uris: List<Uri>, paste: Boolean) {
+            if (uris.isEmpty() || session.editor?.token != token) return
+            scope.launch {
+                val batch = if (paste) null else UUID.randomUUID().toString()
+                var completed = false
+                reads++
+                try {
+                    for ((index, uri) in uris.withIndex()) {
+                        val file = withContext(Dispatchers.IO) {
+                            context.contentResolver.readAttachment(uri, policy.maxBytes, types, paste)
+                        }
+                        if (session.editor?.token != token) return@launch
+                        val command = if (batch == null) {
+                            MobileCommand.composer("paste", file.put("token", token))
+                        } else {
+                            MobileCommand.composer("pickFile", JSONObject().put("token", token)
+                                .put("batch", batch).put("file", file).put("last", index == uris.lastIndex))
+                        }
+                        val accepted = suspendCancellableCoroutine<Boolean> { pending ->
+                            session.send(command) { pending.resume(it) }
+                        }
+                        if (!accepted) {
+                            if (session.editor?.token == token) failed()
+                            return@launch
+                        }
+                    }
+                    completed = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (session.editor?.token == token) failed()
+                } finally {
+                    reads--
+                    if (!completed && batch != null && session.editor?.token == token) {
+                        session.send(MobileCommand.composer("discardFiles", JSONObject()
+                            .put("token", token).put("batch", batch)), null)
+                    }
+                }
+            }
+        }
+
+        val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { receive(it, paste = false) }
+        val imagesAllowed = types.any { it.startsWith("image/") }
+        // Compose 1.7's TextFieldValue overload reads only getText(), even for toolbar paste.
+        val fieldClipboard = if (!imagesAllowed) clipboard else object : ClipboardManager by clipboard {
+            override fun hasText() = clipboard.hasText() ||
+                clipboard.nativeClipboard.primaryClipDescription?.hasMimeType("image/*") == true
+
+            override fun getText(): AnnotatedString? {
+                val clip = clipboard.getClip()?.clipData
+                if (clip != null && clip.description.hasMimeType("image/*")) {
+                    val images = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                        .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+                    if (images.isNotEmpty()) {
+                        receive(images, paste = true)
+                        return null
+                    }
+                }
+                return clipboard.getText()
+            }
+        }
+        val modifier = if (!imagesAllowed) Modifier else Modifier.contentReceiver { content ->
+            if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
+            val images = mutableListOf<Uri>()
+            val remainder = content.consume { item ->
+                val uri = item.uri
+                uri?.scheme == ContentResolver.SCHEME_CONTENT && images.add(uri)
+            }
+            receive(images, paste = true)
+            remainder
+        }
+        ComposerAttachments({
+            try {
+                picker.launch(types)
+            } catch (_: android.content.ActivityNotFoundException) {
+                failed()
+            }
+        }, modifier, fieldClipboard, reading = reads > 0)
+    }
+}
+
+private suspend fun ContentResolver.readAttachment(
+    uri: Uri, limit: Int, types: Array<String>, paste: Boolean,
+): JSONObject {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+    val name = query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+        if (!it.moveToFirst()) return@use null
+        val size = it.getColumnIndex(OpenableColumns.SIZE)
+        if (size >= 0 && !it.isNull(size)) require(it.getLong(size) <= limit)
+        it.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { index -> index >= 0 }?.let(it::getString)
+    }
+    val mime = MimeTypeMap.getSingleton()
+    val type = mime.getMimeTypeFromExtension(name?.substringAfterLast('.', "")?.lowercase().orEmpty())
+        ?.takeIf { it in types } ?: getType(uri)
+    require(type != null && type in types && (!paste || type.startsWith("image/")))
+    val encoded = ByteArrayOutputStream()
+    requireNotNull(openInputStream(uri)).use { input ->
+        Base64OutputStream(encoded, Base64.NO_WRAP).use { output ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var remaining = limit
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(count <= remaining)
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+        }
+    }
+    return JSONObject().put("name", name ?: "Attachment.${mime.getExtensionFromMimeType(type)}")
+        .put("type", type).put("base64", encoded.toString("US-ASCII"))
+}
