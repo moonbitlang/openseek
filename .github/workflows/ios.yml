@@ -1,5 +1,6 @@
 name: iOS
 
+# Xcode packages the browser release through ios/package-browser.py.
 # Frontend changes are covered by Desktop CI.
 on:
   pull_request:
@@ -40,22 +41,14 @@ jobs:
           "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict
           plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
 
+      - name: Run Swift unit tests on macOS
+        run: swift test --package-path ios
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - uses: ./.github/actions/setup-moonbit
-
-      - name: Build shared browser frontend
-        run: |
-          set -euo pipefail
-          staging="$RUNNER_TEMP/seekmoon-browser"
-          release="$(xcodebuild -project ios/MoonBit365.xcodeproj -target MoonBit365 \
-            -configuration Debug -showBuildSettings -json |
-            jq -er '.[0].buildSettings | "\(.MARKETING_VERSION) (\(.CURRENT_PROJECT_VERSION))"')"
-          SEEKMOON_BROWSER_RELEASE="$release" \
-            node desktop/package/build.mjs browser --release --staging-dir "$staging"
-          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
 
       - name: Build and package the simulator app
         run: |
@@ -65,31 +58,12 @@ jobs:
             -scheme MoonBit365 \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
-            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
+            -derivedDataPath "$RUNNER_TEMP/derived-sim"
 
           app="$RUNNER_TEMP/derived-sim/Build/Products/Debug-iphonesimulator/MoonBit365.app"
           test -s "$app/Console.webarchive"
           test -f "$app/PrivacyInfo.xcprivacy"
-          # Package before XCTest embeds its plug-in in the host app.
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/MoonBit365.app.zip"
-
-      - name: Run iOS unit tests
-        run: |
-          set -euo pipefail
-          sim_id="$(xcrun simctl list devices available --json | jq -er '
-            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
-             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
-             | .value[] | select(.name | startswith("iPhone")) | { $version, name, udid }]
-            | max_by(.version, .name).udid // error("No available iPhone simulator")
-          ')"
-          xcodebuild test \
-            -project ios/MoonBit365.xcodeproj \
-            -scheme MoonBit365 \
-            -destination "platform=iOS Simulator,id=$sim_id" \
-            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
-            -parallel-testing-enabled NO \
-            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
 
       - name: Upload simulator app
         uses: actions/upload-artifact@v4

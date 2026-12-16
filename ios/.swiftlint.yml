@@ -1,4 +1,5 @@
 included:
+  - Package.swift
   - MoonBit365
   - MoonBit365Tests
   - LiveSmoke

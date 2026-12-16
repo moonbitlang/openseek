@@ -88,7 +88,9 @@ Keep the authentication sheet in the foreground while signing in. A dedicated, s
 
 ## Check the prototype
 
-The [iOS pull request workflow](../.github/workflows/ios.yml) runs SwiftLint, validates property lists and localized strings, and runs the `MoonBit365` XCTest suite on an iPhone simulator. It packages the simulator app before XCTest adds its plug-in and uploads the ZIP only after the tests pass. `LiveSmoke` runs manually.
+The [iOS pull request workflow](../.github/workflows/ios.yml) lints Swift and resources, runs native unit tests on macOS, and packages the simulator app without booting a simulator. Run the unit tests from the repository root with `swift test --package-path ios`.
+
+Put logic that can run without the app host in [MoonBit365/Core](MoonBit365/Core) and its tests in [MoonBit365Tests/Core](MoonBit365Tests/Core). SwiftPM builds just these directories. Xcode includes the same files in the app and the full test suite. Both test environments use the [shared protocol fixture](../desktop/frontend/mobile_shell/fixtures/protocol.json).
 
 To reproduce the lint checks with SwiftLint 0.65.1, run these commands from `ios/`:
 
@@ -97,7 +99,7 @@ swiftlint lint --strict
 plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
 ```
 
-From the repository root, list installed devices with `xcrun simctl list devices available`. Substitute an installed iPhone name for `iPhone 17` if necessary:
+The [TestFlight workflow](../.github/workflows/ios-testflight.yml) runs the full suite, including UIKit and WKWebView integration tests, before archiving. To run it manually on GitHub, uncheck `upload`. To run locally, list installed devices with `xcrun simctl list devices available` and use an available iPhone name in this command from the repository root.
 
 ```sh
 xcodebuild -project ios/MoonBit365.xcodeproj -scheme MoonBit365 \
