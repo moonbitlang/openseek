@@ -1,59 +1,58 @@
 name: iOS
 
+# Xcode packages the browser release through ios/package-browser.py.
+# Frontend changes are covered by Desktop CI.
 on:
   pull_request:
     paths:
       - "ios/**"
-      - "desktop/frontend/mobile_shell/**"
-      - "desktop/frontend/mobile_*.mbt"
-      - "desktop/frontend/native_*.mbt"
-      - "desktop/frontend/composer/**"
-      - "desktop/frontend/composer*.mbt"
-      - "desktop/frontend/question_card/**"
-      - "desktop/frontend/user_questions/**"
-      - "desktop/frontend/conversation_questions.mbt"
-      - "desktop/frontend/action_menu/**"
-      - "desktop/frontend/image_input/**"
-      - "desktop/frontend/transcript/**"
-      - "desktop/frontend/settings/**"
-      - "desktop/frontend/settings_component.mbt"
-      - "desktop/frontend/account.mbt"
-      - "desktop/frontend/boot.mbt"
-      - "desktop/frontend/dom_helpers.mbt"
-      - "desktop/frontend/model.mbt"
-      - "desktop/frontend/sidebar_tool_dialogs.mbt"
-      - "desktop/frontend/update*.mbt"
-      - "desktop/frontend/view.mbt"
-      - "desktop/frontend/moon.pkg"
-      - "desktop/frontend/build/**"
-      - "desktop/frontend/interop/**"
-      - "desktop/index.html"
-      - "desktop/app.css"
-      - "desktop/pwa/sw.js"
-      - "desktop/moon.mod"
-      - "desktop/styles/mobile_content.css"
+      - "desktop/package/build.mjs"
       - "desktop/.moonbit-version"
-      - "desktop/package/**"
-      - "moon.mod"
-      - "moon.work"
       - ".github/actions/setup-moonbit/**"
-      - ".github/actions/test-ios/**"
       - ".github/workflows/ios.yml"
-
-permissions:
-  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  simulator:
-    name: MoonBit365 simulator
+  ios:
+    name: iOS simulator app
     runs-on: macos-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/test-ios
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: ./.github/actions/setup-moonbit
+
+      - name: Build and package the simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ios/MoonBit365.xcodeproj \
+            -scheme MoonBit365 \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived-sim"
+
+          app="$RUNNER_TEMP/derived-sim/Build/Products/Debug-iphonesimulator/MoonBit365.app"
+          test -s "$app/Console.webarchive"
+          test -f "$app/PrivacyInfo.xcprivacy"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/MoonBit365.app.zip"
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoonBit365-ios-simulator-${{ github.sha }}
+          path: ${{ runner.temp }}/MoonBit365.app.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

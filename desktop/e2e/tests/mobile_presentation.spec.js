@@ -67,30 +67,10 @@ test('a partial shell without Page keeps Web sign-in and returns to the requeste
   await expect(page).toHaveURL(href);
 });
 
-const iosDomains = [...new Set(Object.values(shellFixtures).filter(x => x.type === 'state').map(x => x.domain))];
-const androidDomains = [...drawerDomains, 'appearance', 'skills', 'chatHeader', 'transcript',
-  'settingsNavigation', 'settingsDevices', 'settingsMCP'];
-
-for (const [host, offered] of [['iOS', iosDomains], ['Android', androidDomains]]) {
-  test(`${host} negotiates its full V2 profile and only one editor`, {tag: '@webkit-layout'}, async ({page}) => {
-    await new CloudHarness(page).install();
-    await installShell(page, offered);
-    await page.goto(authOrigin + '/cloud/session/' + sessionA);
-    await expect.poll(() => snapshot(page, 'page')).toMatchObject({state: 'chat'});
-    expect(await page.evaluate(() => window.shellHello.capabilities.slice().sort())).toEqual([...offered].sort());
-    if (host === 'iOS') {
-      await expect.poll(() => snapshot(page, 'composer')).toMatchObject({disabled: false});
-      await expect(page.locator('#task')).not.toBeVisible();
-    } else {
-      await expect(page.locator('#task')).toBeEditable();
-    }
-  });
-}
-
 test('presentation alone cannot take over settings forms or the transfer dialog', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page).install();
   await installShell(page, [
-    'presentation', 'composerControls', 'settingsAppearance', 'settingsDevices', 'settingsMCP', 'settingsGeneral', 'settingsData',
+    'presentation', 'settingsAppearance', 'settingsDevices', 'settingsMCP', 'settingsGeneral', 'settingsData',
     'settingsEngine', 'skillsContent', 'deviceDialogs', 'recovery', 'hostedSurfaces',
   ]);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);

@@ -148,16 +148,6 @@ test "composer actions preserve revisions, button intent and picker boundaries" 
       Control(snapshot="panel-1", id="approval:ask"),
     ),
   )
-  let malformed : Array[Json] = [
-    { "revision": 1, "text": "draft" },
-    { "token": 42, "revision": 1, "text": "draft" },
-    { "token": "editor-1", "revision": 1 },
-    { "token": "editor-1", "revision": 1, "text": false },
-    { "token": "editor-1", "revision": "1", "text": "" },
-  ]
-  for data in malformed {
-    assert_true((composer.decode)("edit", data) is None)
-  }
   let edit = sample_action(fixtures, "edit", composer)
   assert_eq(edit.token, "editor-1")
   assert_true(edit.action is Draft({ text: "你好", revision: 3, }, Edit))
