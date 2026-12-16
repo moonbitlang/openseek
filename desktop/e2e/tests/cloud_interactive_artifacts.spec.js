@@ -48,7 +48,10 @@ class CloudArtifactHarness extends CloudHarness {
   constructor(page, options) {
     super(page, options);
     this.fileRequests = [];
+    this.downloadRequests = [];
+    this.shareRequests = [];
     this.contents = new Map();
+    this.artifactContents = new Map();
     this.fileStatus = 200;
     this.holdFileRead = null;
     this.promptStatus = 202;
@@ -59,12 +62,12 @@ class CloudArtifactHarness extends CloudHarness {
   async cloudRequest(route) {
     const request = route.request();
     const url = new URL(request.url());
-    const fileMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index)?$/);
+    const fileMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index|\/download|\/share)?$/);
     if (fileMatch) {
       const headers = {
         'Access-Control-Allow-Origin': authOrigin,
         'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
-        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
         'Access-Control-Expose-Headers': 'ETag',
         'Cache-Control': 'no-store',
       };
@@ -77,12 +80,35 @@ class CloudArtifactHarness extends CloudHarness {
       if (!fileMatch[2]) {
         return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ entries: [] }) });
       }
+      if (fileMatch[2] === '/share' && method === 'POST') {
+        const body = request.postDataJSON();
+        this.shareRequests.push({ session, ...body });
+        return route.fulfill({
+          status: 200,
+          headers,
+          contentType: 'application/json',
+          body: JSON.stringify({ url: `https://share.example/${session}/${body.scope || 'workspace'}/${body.path}` }),
+        });
+      }
+      if (fileMatch[2] === '/download' && method === 'GET') {
+        const path = url.searchParams.get('path') || '';
+        const scope = url.searchParams.get('scope');
+        this.downloadRequests.push({ session, path, scope });
+        const store = scope === 'artifact' ? this.artifactContents : this.contents;
+        const body = store.get(`${session}:${path}`);
+        if (!body || body.kind !== 'content') {
+          return route.fulfill({ status: 404, headers, contentType: 'text/plain', body: 'Not found' });
+        }
+        return route.fulfill({ status: 200, headers, contentType: 'application/octet-stream', body: body.content });
+      }
       const path = url.searchParams.get('path') || '';
       const allowLarge = url.searchParams.get('allow_large');
-      const status = typeof this.fileStatus === 'function' ? this.fileStatus({ session, path }) : this.fileStatus;
+      const scope = url.searchParams.get('scope');
+      const status = typeof this.fileStatus === 'function' ? this.fileStatus({ session, path, scope }) : this.fileStatus;
       const entry = {
         session,
         path,
+        scope,
         method,
         allowLarge,
         status,
@@ -91,14 +117,15 @@ class CloudArtifactHarness extends CloudHarness {
       this.fileRequests.push(entry);
       if (method === 'GET' && this.holdFileRead) {
         const blocker = typeof this.holdFileRead === 'function'
-          ? this.holdFileRead({ session, path })
+          ? this.holdFileRead({ session, path, scope })
           : this.holdFileRead;
         if (blocker) await blocker;
       }
       if (status !== 200) {
         return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify({ error: `HTTP ${status}` }) });
       }
-      const body = this.contents.get(`${session}:${path}`);
+      const store = scope === 'artifact' ? this.artifactContents : this.contents;
+      const body = store.get(`${session}:${path}`);
       if (!body) {
         return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
       }
@@ -154,9 +181,9 @@ test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, s
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionA}:scratch/artifact/speedup-v1.html`, {
+  cloud.artifactContents.set(`${sessionA}:speedup-v1.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/speedup-v1.html',
+    absolute: '/speedup-v1.html',
     sig: 'fixture',
     content: sampleArtifact,
   });
@@ -178,7 +205,8 @@ test('Cloud inline HTML artifact loads via allow_large, isolates Bearer token, s
   expect(cloud.fileRequests).toHaveLength(1);
   expect(cloud.fileRequests[0]).toMatchObject({
     session: sessionA,
-    path: 'scratch/artifact/speedup-v1.html',
+    path: 'speedup-v1.html',
+    scope: 'artifact',
     allowLarge: 'true',
   });
   expect(cloud.fileRequests[0].headers.authorization).toBe('Bearer ts_fixture-123');
@@ -250,9 +278,9 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionA}:scratch/artifact/speedup-v1.html`, {
+  cloud.artifactContents.set(`${sessionA}:speedup-v1.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/speedup-v1.html',
+    absolute: '/speedup-v1.html',
     sig: 'fixture',
     content: sampleArtifact,
   });
@@ -355,9 +383,9 @@ test('Archived Cloud chats render artifacts read-only, oversized payloads fail c
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionB}:scratch/artifact/speedup-v1.html`, {
+  cloud.artifactContents.set(`${sessionB}:speedup-v1.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/speedup-v1.html',
+    absolute: '/speedup-v1.html',
     sig: 'archived-sig',
     content: sampleArtifact,
   });
@@ -371,9 +399,9 @@ test('Archived Cloud chats render artifacts read-only, oversized payloads fail c
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionA}:scratch/artifact/huge.html`, {
+  cloud.artifactContents.set(`${sessionA}:huge.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/huge.html',
+    absolute: '/huge.html',
     sig: 'huge-sig',
     content: '<!doctype html><body>' + 'a'.repeat(8 * 1024 * 1024 + 64) + '</body>',
   });
@@ -402,7 +430,7 @@ test('Archived Cloud chats render artifacts read-only, oversized payloads fail c
   cloud.fileStatus = 401;
   await page.reload();
   await expect.poll(() =>
-    cloud.fileRequests.some(r => r.session === sessionA && r.path === 'scratch/artifact/huge.html' && r.allowLarge === 'true' && r.status === 401),
+    cloud.fileRequests.some(r => r.session === sessionA && r.path === 'huge.html' && r.scope === 'artifact' && r.allowLarge === 'true' && r.status === 401),
   ).toBe(true);
   await expect(page.getByRole('button', { name: /Sign in/i }).first()).toBeVisible();
 });
@@ -433,9 +461,9 @@ test('Upward pagination keeps the current reading turn anchored when a prepended
     ],
   };
   cloud.historyTurns.set(sessionA, [olderArtifactTurn, makeTextTurn(1, 'Current reading turn')]);
-  cloud.contents.set(`${sessionA}:scratch/artifact/tall.html`, {
+  cloud.artifactContents.set(`${sessionA}:tall.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/tall.html',
+    absolute: '/tall.html',
     sig: 'tall-sig',
     content: tallArtifact,
   });
@@ -485,9 +513,9 @@ test('Unsolicited follow-ups are blocked while mobile WebKit-style button clicks
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionA}:scratch/artifact/speedup-v1.html`, {
+  cloud.artifactContents.set(`${sessionA}:speedup-v1.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/speedup-v1.html',
+    absolute: '/speedup-v1.html',
     sig: 'sec-sig',
     content: sampleArtifact,
   });
@@ -564,9 +592,9 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionA}:scratch/artifact/slow-a.html`, {
+  cloud.artifactContents.set(`${sessionA}:slow-a.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/slow-a.html',
+    absolute: '/slow-a.html',
     sig: 'slow-sig',
     content: '<!doctype html><body><div id="slow-marker">Session A Slow Artifact</div></body>',
   });
@@ -578,16 +606,16 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
     ],
     generating: false,
   });
-  cloud.contents.set(`${sessionB}:scratch/artifact/speedup-v1.html`, {
+  cloud.artifactContents.set(`${sessionB}:speedup-v1.html`, {
     kind: 'content',
-    absolute: '/scratch/artifact/speedup-v1.html',
+    absolute: '/speedup-v1.html',
     sig: 'fast-sig',
     content: sampleArtifact,
   });
 
   let releaseSlow;
   const slowRead = new Promise(resolve => { releaseSlow = resolve; });
-  cloud.holdFileRead = ({ session, path }) => (session === sessionA && path.endsWith('slow-a.html') ? slowRead : null);
+  cloud.holdFileRead = ({ session, path, scope }) => (session === sessionA && scope === 'artifact' && path === 'slow-a.html' ? slowRead : null);
 
   await cloud.install();
   await cloud.goto();
@@ -595,7 +623,7 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
   try {
     await cloud.open(sessionA);
     await expect.poll(() =>
-      cloud.fileRequests.some(r => r.session === sessionA && r.path === 'scratch/artifact/slow-a.html'),
+      cloud.fileRequests.some(r => r.session === sessionA && r.path === 'slow-a.html' && r.scope === 'artifact'),
     ).toBe(true);
 
     // Switch live Cloud session while A's artifact read is still in flight.
@@ -640,20 +668,35 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
   await expect(draft).toHaveValue('Keep my queued draft');
 });
 
-test('Cloud non-scratch HTML and SVG artifacts load inline and fallback cards open the Cloud file panel', async ({ page }) => {
+test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope across inline render, editor open, download, and share', async ({ page }) => {
   const cloud = new CloudArtifactHarness(page);
   const answer = [
+    fence('isolated.html'),
+    '```openseek-file\nscratch/artifact/isolated.html\n```',
     pathFence('reports/demo.html'),
     pathFence('diagrams/arch.svg'),
     pathFence('data/metrics.csv'),
   ].join('\n\n');
   cloud.histories.set(sessionA, {
     messages: [
-      { task_id: 't1', kind: 'user', created_at: 100, data: { content: 'Show report, SVG, and CSV.' } },
+      { task_id: 't1', kind: 'user', created_at: 100, data: { content: 'Show session artifact, workspace HTML/SVG, and CSV.' } },
       { task_id: 't1', kind: 'assistant_message', created_at: 101, data: { content: answer } },
       { task_id: 't1', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer } } } },
     ],
     generating: false,
+  });
+  // Colliding filename in workspace must never shadow the session artifact store.
+  cloud.contents.set(`${sessionA}:isolated.html`, {
+    kind: 'content',
+    absolute: '/isolated.html',
+    sig: 'ws-collision-sig',
+    content: '<!doctype html><body><main id="isolated-body">Workspace Shadow</main></body>',
+  });
+  cloud.artifactContents.set(`${sessionA}:isolated.html`, {
+    kind: 'content',
+    absolute: '/isolated.html',
+    sig: 'artifact-sig',
+    content: '<!doctype html><body><main id="isolated-body">Session Artifact Copy</main></body>',
   });
   cloud.contents.set(`${sessionA}:reports/demo.html`, {
     kind: 'content',
@@ -678,14 +721,38 @@ test('Cloud non-scratch HTML and SVG artifacts load inline and fallback cards op
   await cloud.goto();
   await cloud.open(sessionA);
 
+  const isolatedFrame = page.frameLocator('#transcript [data-transcript-artifact="scratch/artifact/isolated.html"] .chat-artifact-frame');
+  await expect(isolatedFrame.locator('#isolated-body')).toHaveText('Session Artifact Copy');
   const htmlFrame = page.frameLocator('#transcript [data-transcript-artifact="reports/demo.html"] .chat-artifact-frame');
   await expect(htmlFrame.locator('#report-body')).toHaveText('Quarterly Report');
   const svgFrame = page.frameLocator('#transcript [data-transcript-artifact="diagrams/arch.svg"] .chat-artifact-frame');
   await expect(svgFrame.locator('svg text')).toHaveText('Architecture Diagram');
 
-  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'reports/demo.html' && r.allowLarge === 'true')).toBe(true);
-  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'diagrams/arch.svg' && r.allowLarge === 'true')).toBe(true);
+  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'isolated.html' && r.scope === 'artifact' && r.allowLarge === 'true')).toBe(true);
+  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'reports/demo.html' && r.scope === null && r.allowLarge === 'true')).toBe(true);
+  expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'diagrams/arch.svg' && r.scope === null && r.allowLarge === 'true')).toBe(true);
 
+  // Opening a session artifact card reads with scope=artifact, shows its scratch/artifact path,
+  // hides the workspace HTML Preview button, and shares/downloads via scope=artifact.
+  const openArtifact = page.getByRole('button', { name: 'Open scratch/artifact/isolated.html', exact: true });
+  await expect(openArtifact).toBeVisible();
+  await openArtifact.click();
+  await expect(page.locator('#viewer-host')).toContainText('Session Artifact Copy');
+  await expect(page.locator('.viewer-breadcrumb .crumb-file')).toHaveText('scratch/artifact/isolated.html');
+  await expect(page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
+
+  await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Download to local', exact: true }).click();
+  await expect.poll(() =>
+    cloud.fileRequests.some(r => r.method === 'HEAD' && r.path === 'isolated.html' && r.scope === 'artifact'),
+  ).toBe(true);
+
+  await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(() =>
+    cloud.shareRequests.some(r => r.session === sessionA && r.path === 'isolated.html' && r.scope === 'artifact'),
+  ).toBe(true);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Ordinary workspace files still open via default workspace scope.
   const openCsv = page.getByRole('button', { name: 'Open metrics.csv', exact: true });
   await expect(openCsv).toBeVisible();
   await openCsv.click();

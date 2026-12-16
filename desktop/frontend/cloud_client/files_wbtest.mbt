@@ -332,3 +332,19 @@ async test "read_file enforces streaming max_wire_bytes, cancels non-2xx bodies,
   assert_false(caught_request_error.val)
   assert_true(observed_cancelled.val)
 }
+
+///|
+test "file_content_path includes scope=artifact only for session artifact reads" {
+  assert_eq(
+    file_content_path("sess", "reports/demo.html", false),
+    "/v1/sessions/sess/files/content?path=reports%2Fdemo.html",
+  )
+  assert_eq(
+    file_content_path("sess", "reports/demo.html", true, scope=Workspace),
+    "/v1/sessions/sess/files/content?path=reports%2Fdemo.html&allow_large=true",
+  )
+  assert_eq(
+    file_content_path("sess", "speedup-v1.html", true, scope=Artifact),
+    "/v1/sessions/sess/files/content?path=speedup-v1.html&allow_large=true&scope=artifact",
+  )
+}

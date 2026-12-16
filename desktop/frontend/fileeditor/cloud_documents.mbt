@@ -73,6 +73,14 @@ pub fn forget_cloud_files(
         is Some(root) {
         commands.push(forget_cloud_view_states(root))
       }
+      if @resource.cloud_artifact_root(
+          @cloud.cloud_origin,
+          account,
+          owner.session(),
+        )
+        is Some(root) {
+        commands.push(forget_cloud_view_states(root))
+      }
     }
   }
   let active = state.owner.map_or(false, matches)
@@ -80,6 +88,16 @@ pub fn forget_cloud_files(
     commands.push(clear_document())
     if state.owner.bind(owner => {
         @resource.cloud_root(@cloud.cloud_origin, account, owner.session())
+      })
+      is Some(root) {
+      commands.push(forget_cloud_view_states(root))
+    }
+    if state.owner.bind(owner => {
+        @resource.cloud_artifact_root(
+          @cloud.cloud_origin,
+          account,
+          owner.session(),
+        )
       })
       is Some(root) {
       commands.push(forget_cloud_view_states(root))

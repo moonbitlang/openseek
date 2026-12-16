@@ -954,6 +954,35 @@ pub fn Ctx::root(self : Ctx) -> @common.Uri? {
 }
 
 ///|
+/// The separate read-only root for session-scoped Cloud artifacts.
+fn Ctx::cloud_artifact_root(self : Ctx) -> @common.Uri? {
+  match self.owner {
+    Host(_) => None
+    Cloud(account~, session~) =>
+      self.cloud_files.bind(_ => {
+        @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
+      })
+  }
+}
+
+///|
+/// Resolve a Cloud document URI to its explicit server scope and relative path.
+fn Ctx::cloud_file_target(
+  self : Ctx,
+  path : @common.Uri,
+) -> (@protocol.CloudFileScope, @pathx.Relative)? {
+  if self.relative(path) is Some(relative) && !relative.is_root() {
+    return Some((Workspace, relative))
+  }
+  if self.cloud_artifact_root() is Some(root) &&
+    @resource.relative_to(path, root) is Some(relative) &&
+    !relative.is_root() {
+    return Some((Artifact, relative))
+  }
+  None
+}
+
+///|
 fn Ctx::search_input(self : Ctx) -> @grep_search.Input? {
   match self.owner {
     Host(owner) =>

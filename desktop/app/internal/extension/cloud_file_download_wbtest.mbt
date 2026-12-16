@@ -56,6 +56,7 @@ async test "Cloud downloads validate cached bytes and fetch changed originals wi
             account: current.user.user_id,
             session: "session",
             path: "dir/file #.bin",
+            scope: Workspace,
             cached: Some({
               etag: "W/\"version\"",
               data_base64: @base64.encode(original),
@@ -118,6 +119,7 @@ async test "downloads without preview bytes use the raw endpoint and fence accou
             account: "account-a",
             session: "session",
             path: "unsupported.bin",
+            scope: Workspace,
             cached: None,
           },
           () => account.val,
@@ -158,6 +160,7 @@ async test "download failures create no saved file and never reveal a partial do
             account: "account-a",
             session: "session",
             path: "file.bin",
+            scope: Workspace,
             cached: None,
           },
           () => Some(download_account()),
@@ -214,12 +217,67 @@ async test "concurrent downloads number collisions without overwriting existing 
       account: "other-account",
       session: "session",
       path: "report.txt",
+      scope: Workspace,
       cached: None,
     },
     () => Some(download_account()),
     directory,
   )
   assert_true(failed is Failed(..))
+}
+
+///|
+async test "Cloud artifact downloads pass scope=artifact to both validation and download endpoints" {
+  @async.with_timeout(5000, () => {
+    let directory = @fs.tmpdir(prefix="seekmoon-artifact-download-")
+    defer @fs.rmdir(directory, recursive=true)
+    let current = download_account()
+    let fresh = b"<!doctype html><h1>v2</h1>"
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      group.spawn_bg(() => {
+        let (conn, request) = accept_request(server)
+        defer conn.close()
+        assert_true(request.meth is Head)
+        assert_eq(
+          request.path,
+          "/v1/sessions/session/files/content?path=speedup-v1.html&allow_large=true&scope=artifact",
+        )
+        conn..send_response(200, "OK").end_response()
+        let (conn, request) = accept_request(server)
+        defer conn.close()
+        assert_true(request.meth is Get)
+        assert_eq(
+          request.path,
+          "/v1/sessions/session/files/download?path=speedup-v1.html&scope=artifact",
+        )
+        conn..send_response(200, "OK")..write(fresh).end_response()
+      })
+      let reply = download_cloud_file(
+        {
+          account: current.user.user_id,
+          session: "session",
+          path: "speedup-v1.html",
+          scope: Artifact,
+          cached: Some({
+            etag: "W/\"stale\"",
+            data_base64: @base64.encode(b"stale"),
+          }),
+        },
+        () => Some(current),
+        directory,
+        origin~,
+        reveal=_ => 0,
+      )
+      guard reply is Saved(path~, revealed=true) else {
+        fail("artifact download failed: \{Repr(reply)}")
+      }
+      assert_eq(@pathx.Path(path).basename().to_owned(), "speedup-v1.html")
+      assert_eq(@fs.read_file(path).binary(), fresh)
+    })
+  })
 }
 
 ///|

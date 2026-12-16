@@ -457,21 +457,59 @@ test "Cloud interactive follow-ups submit with preserved draft and close when ar
   )
   assert_true(mismatched_account.transcript_input() != model.transcript_input())
 
-  // Backslash workspace paths normalize identically in OpenFile and workspace_file on Cloud.
-  let expected = @resource.join_relative(
-    file_ctx(model).root().unwrap(),
-    Relative("scratch/artifact/page.html"),
+  // Session artifact paths resolve under openseek-cloud-artifact:// and keep workspace paths distinct.
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let expected_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("page.html"),
   )
   assert_eq(
     model.workspace_file("scratch\\artifact\\page.html"),
-    Some(expected),
+    Some(expected_artifact),
+  )
+  assert_eq(
+    model.workspace_file(expected_artifact.to_string()),
+    Some(expected_artifact),
   )
   let (_, opened_file) = update(
     test_dispatch(),
     OpenFile("scratch\\artifact\\page.html"),
     model,
   )
-  assert_eq(@dock.active_file(opened_file.dock_state()), Some(expected))
+  assert_eq(
+    @dock.active_file(opened_file.dock_state()),
+    Some(expected_artifact),
+  )
+  // Cloud artifact downloads and shares accept both markdown paths and artifact URIs.
+  let (_, downloading) = update(
+    test_dispatch(),
+    DownloadFile("scratch/artifact/page.html"),
+    model,
+  )
+  assert_eq(downloading.file_panel.download, Some(expected_artifact))
+  let (_, sharing) = update(
+    test_dispatch(),
+    ShareFile(expected_artifact.to_string()),
+    model,
+  )
+  assert_true(sharing.file_share_dialog.is_open())
+  // Workspace HTML preview does not apply to Cloud session artifacts.
+  let workspace_root = file_ctx(model).root().unwrap()
+  assert_true(@resource.relative_to(expected_artifact, workspace_root) is None)
+  let expected_workspace = @resource.join_relative(
+    workspace_root,
+    Relative("reports/page.html"),
+  )
+  assert_eq(
+    @resource.relative_to(expected_workspace, workspace_root),
+    Some(@pathx.Relative("reports/page.html")),
+  )
+  assert_eq(
+    model.workspace_file("reports\\page.html"),
+    Some(expected_workspace),
+  )
 }
 
 ///|

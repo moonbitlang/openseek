@@ -285,7 +285,14 @@ fn context_definition(
         ),
       )
       let lower = path.to_lower()
+      let cloud_artifact = input.download_files &&
+        workspace_file.map_or(false, file => {
+          let normalized = file.replace_all(old="\\", new="/")
+          normalized.has_prefix("scratch/artifact/") ||
+          file.has_prefix("openseek-cloud-artifact:")
+        })
       if input.preview_files &&
+        !cloud_artifact &&
         workspace_file is Some(file) &&
         (lower.has_suffix(".html") || lower.has_suffix(".htm")) {
         navigation.push(

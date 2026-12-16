@@ -402,9 +402,13 @@ fn ArtifactFileCache::begin_read(
         files[reference] = FailedArtifact(Unavailable)
         return (ArtifactFileCache(files), @cmd.none, false)
       }
-      let path = match file.artifact_path() {
-        Some(relative) => "scratch/artifact/\{relative}"
-        None => file.path.replace_all(old="\\", new="/")
+      let (path, scope) = match file.artifact_path() {
+        Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
+        None =>
+          (
+            file.path.replace_all(old="\\", new="/"),
+            @protocol.CloudFileScope::Workspace,
+          )
       }
       files[reference] = LoadingArtifact(request_id)
       let command = @cmd.custom_cmd(scheduler => {
@@ -423,6 +427,7 @@ fn ArtifactFileCache::begin_read(
                 path,
                 allow_large=true,
                 max_wire_bytes=ArtifactMaxWireBytes,
+                scope~,
               ),
             ) catch {
               err =>

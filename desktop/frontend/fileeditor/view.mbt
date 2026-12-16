@@ -2316,6 +2316,12 @@ pub fn breadcrumb_view(
             )
           }
         }
+      } else if ctx.cloud_artifact_root() is Some(artifact_root) &&
+        @resource.relative_to(file, artifact_root) is Some(path) &&
+        !path.is_root() {
+        crumbs.push(
+          @html.span(class="crumb crumb-file", "scratch/artifact/\{path.0}"),
+        )
       } else {
         crumbs.push(@html.span(class="crumb crumb-file", file.path))
       }
@@ -2330,7 +2336,8 @@ pub fn breadcrumb_view(
     @html.span(
       if preview is Some(command) &&
         ctx.active_file is Some(path) &&
-        is_html_file(path.path) {
+        is_html_file(path.path) &&
+        (!(ctx.owner is @interop.Cloud(..)) || ctx.relative(path) is Some(_)) {
         let label = ui(locale, PreviewHtml)
         @html.button(
           type_="button",
@@ -2367,8 +2374,12 @@ pub fn breadcrumb_view(
   path_row.push(
     @html.span(
       if share is Some(command) &&
-        ctx.active_file is Some(_) &&
-        ctx.root() is Some(_) {
+        ctx.active_file is Some(path) &&
+        ctx.root() is Some(_) &&
+        (
+          !(ctx.owner is @interop.Cloud(..)) ||
+          ctx.cloud_file_target(path) is Some(_)
+        ) {
         let label = ui(locale, ShareFile)
         @html.button(
           type_="button",
@@ -2383,7 +2394,9 @@ pub fn breadcrumb_view(
       },
     ),
   )
-  if ctx.owner is @interop.Cloud(..) && ctx.active_file is Some(path) {
+  if ctx.owner is @interop.Cloud(..) &&
+    ctx.active_file is Some(path) &&
+    ctx.cloud_file_target(path) is Some(_) {
     path_row.push(download_button(locale~, dispatch, state, path, desktop~))
   } else if reveal is Some((label, command)) {
     path_row.push(

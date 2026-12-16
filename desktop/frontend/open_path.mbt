@@ -12,11 +12,12 @@ fn open_cloud_file(
   let ctx = file_ctx(model)
   let office = @office_location.parse(path)
   let target_path = office.map(reference => reference.path).unwrap_or(path)
-  guard model.cloud_identity() == Some(owner) &&
+  guard owner is @interop.Cloud(account~, session~) &&
+    model.cloud_identity() == Some(owner) &&
     !target_path.contains("://") &&
     ctx.owner == owner &&
     ctx.cloud_files is Some(_) &&
-    ctx.root() is Some(root) &&
+    ctx.root() is Some(workspace_root) &&
     @workspace_file_ref.parse(
       @workspace_file_ref.FenceLanguage,
       target_path,
@@ -25,11 +26,25 @@ fn open_cloud_file(
     is Some(reference) else {
     return (@cmd.none, model)
   }
+  let (root, relative) = match reference.artifact_path() {
+    Some(relative) => {
+      guard @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
+        is Some(artifact_root) else {
+        return (@cmd.none, model)
+      }
+      (artifact_root, @pathx.Relative(relative))
+    }
+    None =>
+      (
+        workspace_root,
+        @pathx.Relative(reference.path.replace_all(old="\\", new="/")),
+      )
+  }
   open_cloud_relative(
     dispatch,
     model,
     root,
-    Relative(reference.path.replace_all(old="\\", new="/")),
+    relative,
     range,
     annotation?,
     office_target?=office.map(reference => reference.target),

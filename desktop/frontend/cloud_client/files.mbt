@@ -62,13 +62,23 @@ pub async fn create_preview(
 }
 
 ///|
+fn file_scope_query(scope : @protocol.CloudFileScope) -> String {
+  match scope {
+    Workspace => ""
+    Artifact => "&scope=artifact"
+  }
+}
+
+///|
 fn file_content_path(
   session : String,
   path : String,
   allow_large : Bool,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> String {
   let query = if allow_large { "&allow_large=true" } else { "" }
-  "/v1/sessions/\{@uri.encode_component(session)}/files/content?path=\{@uri.encode_component(path)}\{query}"
+  let scope_query = file_scope_query(scope)
+  "/v1/sessions/\{@uri.encode_component(session)}/files/content?path=\{@uri.encode_component(path)}\{query}\{scope_query}"
 }
 
 ///|
@@ -223,10 +233,11 @@ pub async fn read_file(
   path : String,
   allow_large~ : Bool = false,
   max_wire_bytes~ : Int32 = 0,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> @protocol.ReadFileReply {
   let raw = @js_async.run_promise(signal => {
     fetch_raw_file(
-      cloud_origin + file_content_path(session, path, allow_large),
+      cloud_origin + file_content_path(session, path, allow_large, scope~),
       "Bearer " + token,
       signal,
       max_wire_bytes,
@@ -281,6 +292,7 @@ pub async fn file_signature(
   session : String,
   path : String,
   cached? : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> @protocol.FileSignature {
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Authorization": "Bearer " + token,
@@ -289,7 +301,7 @@ pub async fn file_signature(
     headers["If-None-Match"] = sig
   }
   let (response, _) = @http.request(
-    cloud_origin + file_content_path(session, path, true),
+    cloud_origin + file_content_path(session, path, true, scope~),
     Head,
     headers,
     "",
@@ -317,8 +329,9 @@ pub async fn file_unchanged(
   session : String,
   path : String,
   etag : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> Bool {
-  match file_signature(token, session, path, cached=etag) {
+  match file_signature(token, session, path, cached=etag, scope~) {
     Present(sig) => sig == etag
     Missing => raise RequestError(Http(404))
     Failed(_) => raise RequestError(Malformed)
@@ -360,10 +373,11 @@ pub async fn download_file(
   token : String,
   session : String,
   path : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> Bytes {
   let (response, data) = @http.get(
     cloud_origin +
-    "/v1/sessions/\{@uri.encode_component(session)}/files/download?path=\{@uri.encode_component(path)}",
+    "/v1/sessions/\{@uri.encode_component(session)}/files/download?path=\{@uri.encode_component(path)}\{file_scope_query(scope)}",
     headers={ "Authorization": "Bearer " + token },
   ) catch {
     _ => raise RequestError(Unreachable)
