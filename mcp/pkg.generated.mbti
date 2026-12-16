@@ -25,6 +25,12 @@ pub struct CallToolResult {
 pub fn CallToolResult::render(Self) -> RenderedResult
 pub fn CallToolResult::render_text(Self) -> String
 
+pub struct Connection {
+  client : McpClient
+  init : InitializeResult
+}
+pub fn Connection::Connection(client~ : McpClient, init~ : InitializeResult) -> Self
+
 #derive(Eq, @debug.Debug)
 pub enum ContentBlock {
   Text(String)

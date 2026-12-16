@@ -5,35 +5,6 @@
 const DefaultHandshakeTimeoutMs : Int32 = 30000
 
 ///|
-/// A live Streamable HTTP MCP connection: the initialized client. Its
-/// reader/writer tasks run on the task group passed to `connect`; the
-/// connection is torn down when that group ends, or eagerly via `shutdown`.
-struct HttpConnection {
-  client : @mcp.McpClient
-  init : @mcp.InitializeResult
-}
-
-///|
-/// The initialized MCP client to issue `list_tools` / `call_tool` against.
-pub fn HttpConnection::client(self : HttpConnection) -> @mcp.McpClient {
-  self.client
-}
-
-///|
-/// What discovery or legacy initialization reported.
-pub fn HttpConnection::init(self : HttpConnection) -> @mcp.InitializeResult {
-  self.init
-}
-
-///|
-/// Tear the connection down eagerly: close the client and its transport
-/// (cancelling any in-flight exchange); the reader/writer tasks end on their
-/// own once their queues close. Idempotent.
-pub fn HttpConnection::shutdown(self : HttpConnection) -> Unit {
-  self.client.close()
-}
-
-///|
 /// Wire a Streamable HTTP transport for the MCP endpoint at `url` to a JSON-RPC
 /// client (reader and writer tasks on `group`), prefer stateless discovery and
 /// fall back only when the endpoint identifies itself as legacy, under
@@ -48,7 +19,7 @@ pub async fn connect(
   client_name~ : String,
   client_version~ : String,
   handshake_timeout_ms~ : Int32 = DefaultHandshakeTimeoutMs,
-) -> HttpConnection {
+) -> @mcp.Connection {
   let transport = HttpTransport::HttpTransport(url, extra_headers=headers)
   let client = @jsonrpc.Client(transport)
   // `client.run()` drives `transport.run_forever()` alongside its reader and
@@ -72,5 +43,5 @@ pub async fn connect(
       error => raise error
     }
   })
-  { client: mcp_client, init, }
+  Connection(client=mcp_client, init~)
 }

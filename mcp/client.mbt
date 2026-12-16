@@ -12,6 +12,24 @@ struct McpClient {
 }
 
 ///|
+/// A live, initialized MCP connection over any transport (`stdio` or Streamable
+/// HTTP). Its transport tasks run on the task group passed to `connect`; close
+/// the connection eagerly via `client.close()`.
+pub struct Connection {
+  client : McpClient
+  init : InitializeResult
+}
+
+///|
+/// Pair an initialized `McpClient` with its handshake result.
+pub fn Connection::Connection(
+  client~ : McpClient,
+  init~ : InitializeResult,
+) -> Connection {
+  { client, init, }
+}
+
+///|
 /// Wrap a connected JSON-RPC client. Its message pump must already be running
 /// (spawned by the transport/connect layer) so replies are routed.
 /// HTTP transports enable `list_before_call` to obtain header annotations before
