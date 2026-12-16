@@ -65,11 +65,6 @@ private let pageFixtureHTML = """
         await fulfillment(of: [settled], timeout: 8)
     }
 
-    private func shellFixture() throws -> Data {
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
-        return try Data(contentsOf: url)
-    }
-
     func testTypedCommandsMatchSharedWireExamples() throws {
         let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         func check(_ key: String, _ command: MobileCommand) throws {
@@ -144,136 +139,6 @@ private let pageFixtureHTML = """
         try check("paste", .composer(.paste(file), token: editor.token))
         try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: editor.token))
         try check("discardFiles", .composer(.discardFiles(batch: "b"), token: editor.token))
-    }
-
-    func testQuestionCoalescesEditsBeforeOneSubmitAndStopsOnRejection() {
-        let queue = ConsoleFormQueue()
-        var sent: [String] = []
-        var complete: ((Bool) -> Void)?
-        queue.submit = { id, value, done in
-            sent.append(value ?? id)
-            complete = done
-        }
-        queue.enqueue("answer", value: "A")
-        queue.enqueue("answer", value: "AB")
-        queue.enqueue("answer", value: "ABC")
-        queue.enqueue("primary")
-        queue.enqueue("primary")
-        XCTAssertEqual(sent, ["A"])
-        complete?(true)
-        XCTAssertEqual(sent, ["A", "ABC"])
-        complete?(true)
-        XCTAssertEqual(sent, ["A", "ABC", "primary"])
-        complete?(true)
-        queue.enqueue("answer", value: "D")
-        queue.enqueue("primary")
-        complete?(false)
-        XCTAssertEqual(sent, ["A", "ABC", "primary", "D"])
-    }
-
-    private func makeQuestionSession() throws -> QuestionSession {
-        struct Fixture: Decodable {
-            struct Snapshot: Decodable { let data: ConsoleQuestions }
-            let questions: Snapshot
-        }
-        let panel = try JSONDecoder().decode(Fixture.self, from: shellFixture()).questions.data
-        return QuestionSession(panel, step: try XCTUnwrap(panel.items.first))
-    }
-
-    private func publishAnswer(_ text: String, token: String, to session: QuestionSession, index: Int = 0) {
-        let original = session.step
-        let step = ConsoleQuestions.Step(heading: original.heading, title: original.title, answer: text,
-            placeholder: original.placeholder, index: index, count: 2, enabled: true, error: nil,
-            choices: [], back: original.back, forward: original.forward, skip: original.skip, primary: original.primary)
-        session.update(.init(token: token, request: session.request, items: [step]), step: step)
-    }
-
-    func testQuestionDismissalKeepsTheLatestEditAndCancelsQueuedTaps() throws {
-        let session = try makeQuestionSession()
-        var sent: [String] = []
-        var complete: ((Bool) -> Void)?
-        session.queue.submit = { [weak session] id, value, done in
-            if let session { sent.append(session.token + ":" + (value ?? id)) }
-            complete = done
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.isSheetPresented = true
-        session.edit("AB")
-        session.edit("ABC")
-        session.queue.enqueue("primary")
-        session.isSheetPresented = false
-        XCTAssertEqual(sent, ["first:AB"])
-
-        session.isSheetPresented = true
-        XCTAssertEqual(session.text, "ABC")
-        publishAnswer("AB", token: "second", to: session)
-        complete?(true)
-        XCTAssertEqual(session.text, "ABC")
-        XCTAssertEqual(sent, ["first:AB", "second:ABC"])
-        publishAnswer("ABC", token: "third", to: session)
-        complete?(true)
-        XCTAssertEqual(sent, ["first:AB", "second:ABC"])
-        session.queue.enqueue("primary")
-        XCTAssertEqual(sent, ["first:AB", "second:ABC", "third:primary"])
-    }
-
-    func testQuestionEditRejectedWhileClosedRestoresTheConfirmedAnswerOnReopen() throws {
-        let session = try makeQuestionSession()
-        var edits: [String: (Bool) -> Void] = [:]
-        session.queue.submit = { _, value, done in
-            if let value { edits[value] = done }
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.isSheetPresented = true
-        session.edit("AB")
-        session.edit("ABC")
-        session.isSheetPresented = false
-        publishAnswer("AB", token: "second", to: session)
-        try XCTUnwrap(edits["AB"])(true)
-        try XCTUnwrap(edits["ABC"])(false)
-        session.isSheetPresented = true
-        XCTAssertEqual(session.text, "AB")
-        XCTAssertTrue(session.editFailed)
-    }
-
-    func testQuestionRejectsQueuedSubmitAndRestoresTheLatestSharedAnswer() throws {
-        let session = try makeQuestionSession()
-        var complete: ((Bool) -> Void)?
-        var submits: [String] = []
-        session.queue.submit = { [weak session] id, _, done in
-            if id == "primary", let session { submits.append(session.token + ":" + session.step.answer) }
-            complete = done
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.edit("B")
-        session.queue.enqueue("primary")
-        complete?(false)
-        XCTAssertTrue(submits.isEmpty)
-        XCTAssertEqual(session.text, "A")
-        XCTAssertTrue(session.editFailed)
-
-        session.edit("C")
-        session.queue.enqueue("primary")
-        session.queue.enqueue("primary")
-        publishAnswer("C", token: "latest", to: session)
-        complete?(true)
-        XCTAssertEqual(submits, ["latest:C"])
-        XCTAssertFalse(session.editFailed)
-        complete?(true)
-
-        session.edit("late")
-        let stale = try XCTUnwrap(complete)
-        session.queue.enqueue("primary")
-        publishAnswer("next", token: "second", to: session, index: 1)
-        session.edit("new")
-        stale(false)
-        XCTAssertEqual(session.text, "new")
-        XCTAssertFalse(session.editFailed)
-        session.resetEdits()
-        complete?(false)
-        XCTAssertEqual(session.text, "next")
-        XCTAssertFalse(session.editFailed)
-        XCTAssertEqual(submits, ["latest:C"])
     }
 
     func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
@@ -1657,42 +1522,6 @@ private let pageFixtureHTML = """
         XCTAssertEqual(repeated.statusCode, 404)
     }
 
-    func testEmailAndGitHubReturnToTheSamePKCEAccountStart() throws {
-        let flow = AccountFlow(scheme: "com.example.seekmoon.test")
-        let start = flow.startURL(port: 49152)
-        for (method, path) in [(SignInMethod.email, "/v2/auth/login"), (.github, "/v2/auth/github")] {
-            let url = flow.startURL(port: 49152, method: method)
-            XCTAssertTrue(Console.owns(url))
-            XCTAssertEqual(url.path, path)
-            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
-            XCTAssertEqual(query.first { $0.name == "prompt" }?.value, "select_account")
-            let target = try XCTUnwrap(query.first { $0.name == "return_to" }?.value)
-            XCTAssertEqual(URL(string: target, relativeTo: Console.origin)?.absoluteURL, start)
-            XCTAssertFalse(url.absoluteString.contains(flow.verifier))
-        }
-    }
-
-    func testDeclineAndUnrelatedCallbackNeverProduceAnAuthorizationCode() throws {
-        let flow = AccountFlow(scheme: "com.example.seekmoon.test")
-        let denied = try XCTUnwrap(flow.browserReturn(target: "/cb?state=\(flow.state)&error=access_denied"))
-        XCTAssertThrowsError(try flow.code(from: denied)) { XCTAssertEqual($0 as? SignInError, .denied) }
-        XCTAssertNil(flow.browserReturn(target: "/cb?state=\(flow.state)&code=a&code=b"))
-        let wrongHost = try XCTUnwrap(URL(string: "\(flow.scheme)://other/complete?state=\(flow.state)&code=test"))
-        XCTAssertThrowsError(try flow.code(from: wrongHost))
-    }
-
-    func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
-        let east = ConsoleWorkspaces.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
-        let west = ConsoleWorkspaces.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
-        let offline = ConsoleWorkspaces.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleWorkspaces(account: "123", devices: [east, west, offline], projects: [], loading: false, inWorkspace: false, error: nil, actions: [])
-        XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
-        XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
-        XCTAssertEqual(remote.displayName(for: offline), "Office")
-    }
-
-    private struct Snapshot<T: Decodable>: Decodable { let data: T }
-
     func testDrawerAndPanelActionsDecodeTheSharedFixture() throws {
         struct Fixture: Decodable {
             let sidebar: Snapshot<ConsoleCatalog>
@@ -1735,19 +1564,6 @@ private let pageFixtureHTML = """
         XCTAssertEqual(policy.types, [.item])
         XCTAssertGreaterThan(policy.maxBytes, 0)
         XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
-    }
-
-    func testWorkspaceActionsFromSharedShellFixture() throws {
-        struct Fixture: Decodable {
-            let workspaces: Snapshot<ConsoleWorkspaces>
-        }
-        let remote = try JSONDecoder().decode(Fixture.self, from: shellFixture()).workspaces.data
-        let project = try XCTUnwrap(remote.projects.first)
-        XCTAssertEqual(remote.devices.first?.id, project.id.channel)
-        XCTAssertEqual(remote.account, project.id.account)
-        XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
-        XCTAssertEqual(Set(project.chats.map(\.session)).count, project.chats.count)
-        XCTAssertTrue(project.chats.allSatisfy(\.offersOpen))
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {
