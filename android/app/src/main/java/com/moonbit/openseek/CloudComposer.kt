@@ -29,15 +29,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,15 +74,16 @@ internal fun CloudComposer(
         // Current visibility can stay true until the keyboard finishes sliding out.
         val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
         val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
-        val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
+        val themeColors = ConsoleTheme.colors
+        val shadow = themeColors.composerShadow
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
             .padding(horizontal = 12.dp, vertical = 8.dp)) {
             ComposerContext(panel, session::control)
             Surface(
                 modifier = Modifier.shadow(4.dp, ComposerShape, clip = false, ambientColor = shadow, spotColor = shadow),
                 shape = ComposerShape,
-                color = if (darkTheme) Color(0xFF303030) else MoonBitColors.LightCanvas,
-                border = BorderStroke(1.dp, if (darkTheme) Color(0xFF434343) else MoonBitColors.LightOutline),
+                color = themeColors.composerSurface,
+                border = BorderStroke(1.dp, themeColors.composerBorder),
             ) {
                 Column {
                     ComposerTray(panel, session::control)
@@ -169,7 +167,7 @@ private fun MessageField(
                 Box(Modifier.fillMaxWidth().heightIn(min = ButtonSize).padding(vertical = 5.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (session.value.text.isEmpty()) Text(editor.placeholder, style = style,
-                        color = if (darkTheme) Color(0xFF979797) else Color(0xFFABAEB4), maxLines = 1)
+                        color = ConsoleTheme.colors.composerPlaceholder, maxLines = 1)
                     field()
                 }
             },
@@ -197,22 +195,17 @@ private fun ComposerButton(
         .background(if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent, ButtonShape)
         .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = activate),
         contentAlignment = Alignment.Center) {
-        val icon = Modifier.size(16.dp).clearAndSetSemantics { contentDescription = action.label }
-        val glyph = when (action.command) {
-            ComposerCommand.Attach -> "\uEA60"
-            ComposerCommand.Stop -> "\uEBA5"
-            ComposerCommand.Goal -> "\uEBF8"
-            ComposerCommand.Send -> if (action.intent == "saveQueue") "\uEB4B" else null
+        val icon = Modifier.size(18.dp).clearAndSetSemantics { contentDescription = action.label }
+        val iconRes = when (action.command) {
+            ComposerCommand.Attach -> R.drawable.ic_add
+            ComposerCommand.Stop -> R.drawable.ic_stop
+            ComposerCommand.Goal -> R.drawable.ic_goal
+            ComposerCommand.Send -> if (action.intent == "saveQueue") R.drawable.ic_check else R.drawable.ic_send
         }
-        when {
-            action.command == ComposerCommand.Attach && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
-            glyph == null -> Icon(painterResource(R.drawable.ic_composer_return), null, icon, tint = tint)
-            else -> {
-                val assets = LocalContext.current.assets
-                val codicons = remember(assets) { FontFamily(Font("assets/codicon.ttf", assets)) }
-                val size = with(LocalDensity.current) { 16.dp.toSp() }
-                Text(glyph, icon, color = tint, fontFamily = codicons, fontSize = size, lineHeight = size, letterSpacing = 0.sp)
-            }
+        if (action.command == ComposerCommand.Attach && reading) {
+            CircularProgressIndicator(icon, strokeWidth = 2.dp)
+        } else {
+            Icon(painterResource(iconRes), null, icon, tint = tint)
         }
     }
 }

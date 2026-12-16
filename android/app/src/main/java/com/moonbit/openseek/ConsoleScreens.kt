@@ -291,7 +291,7 @@ internal fun WelcomeScreen(
                         modifier = Modifier
                             .size(68.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF3B6EF5)),
+                            .background(ConsoleTheme.colors.brandMark),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -388,7 +388,11 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_more_vertical), stringResource(R.string.conversation_actions))
+            Icon(
+                painter = painterResource(R.drawable.ic_more_vertical),
+                contentDescription = stringResource(R.string.conversation_actions),
+                modifier = Modifier.size(20.dp),
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             actions.forEach { action ->
@@ -432,7 +436,6 @@ internal fun SidebarDrawerPanel(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        tonalElevation = 2.dp,
         shadowElevation = 8.dp,
     ) {
         Column(

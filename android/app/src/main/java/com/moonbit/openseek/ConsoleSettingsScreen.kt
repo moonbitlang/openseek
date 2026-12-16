@@ -57,7 +57,7 @@ internal fun ConsoleSettingsOverlay(
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val groupedBg = if (darkTheme) MoonBitColors.DarkGroupedBackground else MoonBitColors.LightGroupedBackground
+    val groupedBg = ConsoleTheme.colors.groupedBackground
 
     if (page.showsWebContent) {
         Surface(
@@ -278,7 +278,7 @@ private fun SettingsFormContent(
     darkTheme: Boolean,
     onAction: (String) -> Unit,
 ) {
-    val successColor = if (darkTheme) MoonBitColors.OnlineGreenDark else MoonBitColors.OnlineGreen
+    val successColor = ConsoleTheme.colors.success
 
     if (page.heading != null) {
         Row(
@@ -397,13 +397,22 @@ private fun SettingsControlsRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         controls.forEach { control ->
+            val isDestructive = control.kind == "destructive"
             FilledTonalButton(
                 onClick = { onAction(control.id) },
                 enabled = !control.disabled,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    containerColor = if (isDestructive) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (isDestructive) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 modifier = Modifier.heightIn(min = 44.dp),
@@ -430,8 +439,8 @@ private fun SettingsControlsRow(
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+        color = ConsoleTheme.colors.cardSurface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),

@@ -460,7 +460,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.36f))
+                                .background(ConsoleTheme.colors.scrim)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,

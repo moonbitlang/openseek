@@ -1,94 +1,170 @@
 package com.moonbit.openseek
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // Aligned with desktop/styles/palette-light.css and palette-dark.css.
 internal object MoonBitColors {
-    val Accent = Color(0xFF315FE5)
+    val BrandBlue = Color(0xFF3B6EF5)
+    val AccentLight = Color(0xFF315FE5)
+    val AccentDark = Color(0xFF257DDF)
     val OnlineGreen = Color(0xFF176B46)
     val OnlineGreenDark = Color(0xFF3FD089)
-    val WarningAmber = Color(0xFFD97706)
+    val WarningLight = Color(0xFF9A6700)
+    val WarningDark = Color(0xFFE3B341)
 
     val LightCanvas = Color(0xFFFFFFFF)
     val LightSurface = Color(0xFFFAFAFA)
-    val LightSurfaceContainer = Color(0xFFF2F2F2)
-    val LightSurfaceContainerHigh = Color(0xFFEBEBEB)
-    val LightGroupedBackground = Color(0xFFF4F4F6)
+    val LightGroupedBackground = Color(0xFFF5F5F7)
+    val LightSurfaceContainer = Color(0xFFF4F4F5)
+    val LightSurfaceContainerHigh = Color(0xFFECECEF)
+    val LightSurfaceContainerHighest = Color(0xFFE4E4E7)
     val LightTextPrimary = Color(0xFF191919)
     val LightTextSecondary = Color(0xFF565D68)
     val LightOutline = Color(0xFFE5E5E5)
+    val LightOutlineStrong = Color(0xFFD1D5DB)
     val LightDanger = Color(0xFFC0453B)
+    val LightDangerSoft = Color(0xFFFCEFED)
 
+    val DarkGroupedBackground = Color(0xFF121212)
     val DarkCanvas = Color(0xFF191919)
     val DarkSurface = Color(0xFF1F1F1F)
-    val DarkSurfaceContainer = Color(0xFF252525)
-    val DarkSurfaceContainerHigh = Color(0xFF2E2E2E)
-    val DarkGroupedBackground = Color(0xFF141414)
+    val DarkCardSurface = Color(0xFF222222)
+    val DarkSurfaceContainer = Color(0xFF262626)
+    val DarkSurfaceContainerHigh = Color(0xFF303030)
+    val DarkSurfaceContainerHighest = Color(0xFF3A3A3A)
     val DarkTextPrimary = Color(0xFFF1F1F1)
     val DarkTextSecondary = Color(0xFFA3A3A3)
     val DarkOutline = Color(0xFF303030)
+    val DarkOutlineStrong = Color(0xFF454545)
     val DarkDanger = Color(0xFFFF8A80)
+    val DarkDangerSoft = Color(0xFF331D1D)
+}
+
+@Immutable
+internal data class ConsoleColors(
+    val groupedBackground: Color,
+    val cardSurface: Color,
+    val composerSurface: Color,
+    val composerBorder: Color,
+    val composerPlaceholder: Color,
+    val composerShadow: Color,
+    val brandMark: Color,
+    val success: Color,
+    val warning: Color,
+    val scrim: Color,
+)
+
+private val LightConsoleColors = ConsoleColors(
+    groupedBackground = MoonBitColors.LightGroupedBackground,
+    cardSurface = MoonBitColors.LightCanvas,
+    composerSurface = MoonBitColors.LightCanvas,
+    composerBorder = MoonBitColors.LightOutline,
+    composerPlaceholder = Color(0xFF8E95A0),
+    composerShadow = Color(0x1F14171A),
+    brandMark = MoonBitColors.BrandBlue,
+    success = MoonBitColors.OnlineGreen,
+    warning = MoonBitColors.WarningLight,
+    scrim = Color(0x52000000),
+)
+
+private val DarkConsoleColors = ConsoleColors(
+    groupedBackground = MoonBitColors.DarkGroupedBackground,
+    cardSurface = MoonBitColors.DarkCardSurface,
+    composerSurface = Color(0xFF303030),
+    composerBorder = Color(0xFF434343),
+    composerPlaceholder = Color(0xFF979797),
+    composerShadow = Color(0x66000000),
+    brandMark = MoonBitColors.BrandBlue,
+    success = MoonBitColors.OnlineGreenDark,
+    warning = MoonBitColors.WarningDark,
+    scrim = Color(0x80000000),
+)
+
+private val LocalConsoleColors = staticCompositionLocalOf { LightConsoleColors }
+
+internal object ConsoleTheme {
+    val colors: ConsoleColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalConsoleColors.current
 }
 
 private val LightColorScheme = lightColorScheme(
-    primary = MoonBitColors.Accent,
+    primary = MoonBitColors.AccentLight,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFEEF2FE),
     onPrimaryContainer = Color(0xFF1C3AA9),
     secondary = Color(0xFF3F444D),
     onSecondary = Color.White,
-    secondaryContainer = MoonBitColors.LightSurfaceContainer,
-    onSecondaryContainer = MoonBitColors.LightTextPrimary,
+    secondaryContainer = Color(0xFFE8EEFD),
+    onSecondaryContainer = Color(0xFF1E3A8A),
     background = MoonBitColors.LightCanvas,
     onBackground = MoonBitColors.LightTextPrimary,
     surface = MoonBitColors.LightCanvas,
     onSurface = MoonBitColors.LightTextPrimary,
     surfaceVariant = MoonBitColors.LightSurfaceContainer,
     onSurfaceVariant = MoonBitColors.LightTextSecondary,
+    surfaceTint = Color.Transparent,
     surfaceContainerLowest = MoonBitColors.LightCanvas,
     surfaceContainerLow = MoonBitColors.LightSurface,
     surfaceContainer = MoonBitColors.LightSurfaceContainer,
     surfaceContainerHigh = MoonBitColors.LightSurfaceContainerHigh,
-    surfaceContainerHighest = Color(0xFFE4E4E7),
-    outline = Color(0xFFD4D4D8),
+    surfaceContainerHighest = MoonBitColors.LightSurfaceContainerHighest,
+    outline = MoonBitColors.LightOutlineStrong,
     outlineVariant = MoonBitColors.LightOutline,
     error = MoonBitColors.LightDanger,
     onError = Color.White,
+    errorContainer = MoonBitColors.LightDangerSoft,
+    onErrorContainer = MoonBitColors.LightDanger,
+    scrim = LightConsoleColors.scrim,
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = MoonBitColors.Accent,
+    primary = MoonBitColors.AccentDark,
     onPrimary = Color.White,
     primaryContainer = Color(0xFF1E2740),
     onPrimaryContainer = Color(0xFFD6E0FD),
     secondary = Color(0xFFA3A3A3),
     onSecondary = Color(0xFF191919),
-    secondaryContainer = MoonBitColors.DarkSurfaceContainerHigh,
-    onSecondaryContainer = MoonBitColors.DarkTextPrimary,
+    secondaryContainer = Color(0xFF21314D),
+    onSecondaryContainer = Color(0xFFD6E5FD),
     background = MoonBitColors.DarkCanvas,
     onBackground = MoonBitColors.DarkTextPrimary,
     surface = MoonBitColors.DarkCanvas,
     onSurface = MoonBitColors.DarkTextPrimary,
     surfaceVariant = MoonBitColors.DarkSurfaceContainer,
     onSurfaceVariant = MoonBitColors.DarkTextSecondary,
-    surfaceContainerLowest = Color(0xFF121212),
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = MoonBitColors.DarkGroupedBackground,
     surfaceContainerLow = MoonBitColors.DarkSurface,
     surfaceContainer = MoonBitColors.DarkSurfaceContainer,
     surfaceContainerHigh = MoonBitColors.DarkSurfaceContainerHigh,
-    surfaceContainerHighest = Color(0xFF363636),
-    outline = Color(0xFF444444),
+    surfaceContainerHighest = MoonBitColors.DarkSurfaceContainerHighest,
+    outline = MoonBitColors.DarkOutlineStrong,
     outlineVariant = MoonBitColors.DarkOutline,
     error = MoonBitColors.DarkDanger,
     onError = Color(0xFF2A1B1B),
+    errorContainer = MoonBitColors.DarkDangerSoft,
+    onErrorContainer = MoonBitColors.DarkDanger,
+    scrim = DarkConsoleColors.scrim,
 )
 
 private val CenteredPlatformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -108,17 +184,80 @@ private val MoonBitTypography = Typography(
     displayMedium = DefaultTypography.displayMedium.centered(),
     displaySmall = DefaultTypography.displaySmall.centered(),
     headlineLarge = DefaultTypography.headlineLarge.centered(),
-    headlineMedium = DefaultTypography.headlineMedium.centered(),
-    headlineSmall = DefaultTypography.headlineSmall.centered(),
-    titleLarge = DefaultTypography.titleLarge.centered(),
-    titleMedium = DefaultTypography.titleMedium.centered(),
-    titleSmall = DefaultTypography.titleSmall.centered(),
-    bodyLarge = DefaultTypography.bodyLarge.centered(),
-    bodyMedium = DefaultTypography.bodyMedium.centered(),
-    bodySmall = DefaultTypography.bodySmall.centered(),
-    labelLarge = DefaultTypography.labelLarge.centered(),
-    labelMedium = DefaultTypography.labelMedium.centered(),
-    labelSmall = DefaultTypography.labelSmall.centered(),
+    headlineMedium = DefaultTypography.headlineMedium.copy(
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.4).sp,
+    ).centered(),
+    headlineSmall = DefaultTypography.headlineSmall.copy(
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.25).sp,
+    ).centered(),
+    titleLarge = DefaultTypography.titleLarge.copy(
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp,
+    ).centered(),
+    titleMedium = DefaultTypography.titleMedium.copy(
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp,
+    ).centered(),
+    titleSmall = DefaultTypography.titleSmall.copy(
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.sp,
+    ).centered(),
+    bodyLarge = DefaultTypography.bodyLarge.copy(
+        fontSize = 15.5.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+    ).centered(),
+    bodyMedium = DefaultTypography.bodyMedium.copy(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+    ).centered(),
+    bodySmall = DefaultTypography.bodySmall.copy(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.sp,
+    ).centered(),
+    labelLarge = DefaultTypography.labelLarge.copy(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp,
+    ).centered(),
+    labelMedium = DefaultTypography.labelMedium.copy(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.15.sp,
+    ).centered(),
+    labelSmall = DefaultTypography.labelSmall.copy(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.2.sp,
+    ).centered(),
+)
+
+private val MoonBitShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 @Composable
@@ -133,9 +272,13 @@ internal fun MoonBitTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = MoonBitTypography,
-        content = content,
-    )
+    val consoleColors = if (darkTheme) DarkConsoleColors else LightConsoleColors
+    CompositionLocalProvider(LocalConsoleColors provides consoleColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+            typography = MoonBitTypography,
+            shapes = MoonBitShapes,
+            content = content,
+        )
+    }
 }
