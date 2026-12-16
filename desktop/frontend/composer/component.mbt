@@ -101,11 +101,9 @@ priv struct Entry {
   followup_menu_open : Bool
   image_reads : Int32
   image_error : AttachmentFailure?
-  image_warning_id : String?
   feedback : FeedbackStatus?
   attachment_requests : Array[AttachmentRequest]
   attachment_sequence : Int32
-  images_enabled : Bool
   pending_submission : PendingSubmission?
   detached_submission : DetachedSubmission?
   results : Array[ResultSubmission]
@@ -140,7 +138,6 @@ fn Entry::Entry(input : Input) -> Entry {
     followup_menu_open: false,
     image_reads: 0,
     image_error: None,
-    image_warning_id: None,
     feedback: None,
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
@@ -150,7 +147,6 @@ fn Entry::Entry(input : Input) -> Entry {
       phase: AttachmentStaged(name=attachment_name(source)),
     }),
     attachment_sequence: input.staged_attachments.length(),
-    images_enabled: input.presentation.images_enabled,
     pending_submission: None,
     detached_submission: None,
     results: [],
@@ -343,7 +339,6 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
           !sent_attachments.contains(request.id)
         })
       },
-      images_enabled: input.presentation.images_enabled,
       installed_skills: input.installed_skills,
       context_generation: input.context_generation,
       followup_choice: match self.pending_submission {
@@ -507,7 +502,6 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     } else {
       self.attachment_requests
     },
-    images_enabled: input.presentation.images_enabled,
     installed_skills: input.installed_skills,
     context_generation: input.context_generation,
     pending_submission,
@@ -950,20 +944,6 @@ fn Model::update(
   let self = self.with_entry_changes_applied(input)
   let entry = self.active(input)
   let self = self.with_entry(entry)
-  fn reject_image(previous : Entry, next : Entry) -> (Model, @cmd.Cmd) {
-    let id = @uuid.mint()
-    let next = {
-      ..next,
-      image_error: Some(ImagesUnsupported),
-      image_warning_id: Some(id),
-    }
-    self.commit_entry_change(
-      previous,
-      next,
-      expire_notice(emit, id),
-      action_emit,
-    )
-  }
   match msg {
     NativeAction(action) => (self, action_emit(action(entry.draft)))
     NativeControl(owner, goal~, event) => {
@@ -989,18 +969,8 @@ fn Model::update(
       self.command_result(result, emit, action_emit)
     NoticeExpired(id) => {
       for target in self.entries {
-        let next = if target.feedback == Some(Submitted(id)) {
-          { ..target, feedback: None, }
-        } else if target.image_warning_id == Some(id) {
-          let image_error = match target.image_error {
-            Some(ImagesUnsupported) => None
-            other => other
-          }
-          { ..target, image_error, image_warning_id: None, }
-        } else {
-          continue
-        }
-        return (self.with_entry(next), @cmd.none)
+        guard target.feedback == Some(Submitted(id)) else { continue }
+        return (self.with_entry({ ..target, feedback: None, }), @cmd.none)
       }
       (self, @cmd.none)
     }
@@ -1017,76 +987,64 @@ fn Model::update(
       guard self.callback_entry(input, identity, root) is Some(target) else {
         return (self, @cmd.none)
       }
-      if event is @image_input.DocumentsReady(images~, documents~) {
-        guard target.image_reads > 0 else { return (self, @cmd.none) }
-        let settled = {
-          ..target,
-          image_reads: target.image_reads - 1,
-          draft: {
-            ..target.draft,
-            images: [
-              ..target.draft.images,
-              ..images.map(image => { name: image.0, url: image.1, }),
-            ],
-          },
-        }
-        let sources = documents.map(document => {
-          if identity.owner
-            .host()
-            .map_or(false, key => key.channel == @interop.Local) &&
-            document.native_path is Some(path) {
-            @protocol.AttachmentPath(path)
-          } else {
-            @protocol.AttachmentBytes(
-              name=document.name,
-              data_base64=document.data_base64,
-            )
-          }
-        })
-        let (next, command) = settled.prepare_attachments(sources, emit)
-        return self.commit_entry_change(target, next, command, action_emit)
-      }
-      if event is @image_input.NativePicked(result) {
-        let (next, command) = match result {
-          Ok(None) => return (self, @cmd.none)
-          Ok(Some(path)) =>
-            { ..target, image_error: None, }.prepare_attachments(
-              [@protocol.AttachmentPath(path)],
-              emit,
-            )
-          Err(message) =>
-            ({ ..target, image_error: Some(Image(message)), }, @cmd.none)
-        }
-        return self.commit_entry_change(target, next, command, action_emit)
-      }
-      let next = match event {
+      match event {
         @image_input.Reading =>
-          { ..target, image_reads: target.image_reads + 1, image_error: None, }
-        @image_input.Ready(images) => {
-          guard target.image_reads > 0 else { return (self, @cmd.none) }
-          {
-            ..target,
-            image_reads: target.image_reads - 1,
-            draft: {
-              ..target.draft,
-              images: [
-                ..target.draft.images,
-                ..images.map(image => { name: image.0, url: image.1, }),
-              ],
+          self.commit_entry_change(
+            target,
+            {
+              ..target,
+              image_reads: target.image_reads + 1,
+              image_error: None,
             },
+            @cmd.none,
+            action_emit,
+          )
+        @image_input.DocumentsReady(documents) => {
+          guard target.image_reads > 0 else { return (self, @cmd.none) }
+          let settled = { ..target, image_reads: target.image_reads - 1, }
+          let sources = documents.map(document => {
+            if identity.owner
+              .host()
+              .map_or(false, key => key.channel == @interop.Local) &&
+              document.native_path is Some(path) {
+              @protocol.AttachmentPath(path)
+            } else {
+              @protocol.AttachmentBytes(
+                name=document.name,
+                data_base64=document.data_base64,
+              )
+            }
+          })
+          let (next, command) = settled.prepare_attachments(sources, emit)
+          self.commit_entry_change(target, next, command, action_emit)
+        }
+        @image_input.NativePicked(result) => {
+          let (next, command) = match result {
+            Ok(None) => return (self, @cmd.none)
+            Ok(Some(path)) =>
+              { ..target, image_error: None, }.prepare_attachments(
+                [@protocol.AttachmentPath(path)],
+                emit,
+              )
+            Err(message) =>
+              ({ ..target, image_error: Some(Image(message)), }, @cmd.none)
           }
+          self.commit_entry_change(target, next, command, action_emit)
         }
         @image_input.Failed(message) => {
           guard target.image_reads > 0 else { return (self, @cmd.none) }
-          let next = { ..target, image_reads: target.image_reads - 1, }
-          if message is ImagesUnsupported {
-            return reject_image(target, next)
-          }
-          { ..next, image_error: Some(Image(message)), }
+          self.commit_entry_change(
+            target,
+            {
+              ..target,
+              image_reads: target.image_reads - 1,
+              image_error: Some(Image(message)),
+            },
+            @cmd.none,
+            action_emit,
+          )
         }
-        @image_input.DocumentsReady(..) | @image_input.NativePicked(_) => target
       }
-      self.commit_entry_change(target, next, @cmd.none, action_emit)
     }
     AttachmentPrepared(identity, root, id, result) => {
       guard self.callback_entry(input, identity, root) is Some(target) &&
@@ -1101,20 +1059,9 @@ fn Model::update(
       let next = match result {
         Ok(@protocol.WorkspaceAttachment(path~)) =>
           target.without_attachment(id).attachment_reference(path)
-        Ok(@protocol.AttachmentUploadRequired(name~)) =>
+        Ok(@protocol.AttachmentUploadRequired(name~))
+        | Ok(@protocol.AttachmentImage(name~, ..)) =>
           target.with_attachment_phase(id, AttachmentConfirming(name~))
-        Ok(@protocol.AttachmentImage(name~, url~)) =>
-          if target.images_enabled {
-            {
-              ..target.without_attachment(id),
-              draft: {
-                ..target.draft,
-                images: [..target.draft.images, { name, url, }],
-              },
-            }
-          } else {
-            return reject_image(target, target.without_attachment(id))
-          }
         Err(message) => target.attachment_failed(id, message)
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)

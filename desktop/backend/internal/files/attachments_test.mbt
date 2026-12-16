@@ -8,28 +8,36 @@ async fn attachment_test_workspace(session : String) -> @pathx.Absolute {
 }
 
 ///|
-async test "workspace documents become references without creating an upload" {
+async test "workspace files of any format or size become references without creating an upload" {
   let session = "attachment-inside"
   let root = attachment_test_workspace(session)
   defer @fs.remove(root.to_string(), recursive=true)
   defer @async.protect_from_cancel(() => {
     @work_dir.revoke_host_workspace(session)
   })
-  let bytes = b"%PDF-1.7\noriginal document"
-  let source = root.join("report.pdf")
-  @fs.write_binary(source.to_string(), bytes)
-  let payload : @protocol.PrepareAttachmentPayload = {
-    session,
-    workspace: root.resource_path(),
-    source: AttachmentPath(source.resource_path()),
+  for
+    entry in [
+      ("report.pdf", b"%PDF-1.7\noriginal document"),
+      ("notes.md", b"# Design\n\nUnified file links."),
+      ("empty.txt", b""),
+      ("diagram.png", b"\x89PNG\r\n\x1a\npixels"),
+    ] {
+    let (name, bytes) = entry
+    let source = root.join(name)
+    @fs.write_binary(source.to_string(), bytes)
+    let payload : @protocol.PrepareAttachmentPayload = {
+      session,
+      workspace: root.resource_path(),
+      source: AttachmentPath(source.resource_path()),
+    }
+    assert_eq(
+      @files.prepare_attachment(payload),
+      WorkspaceAttachment(path=name),
+    )
+    assert_eq(@files.import_attachment(payload).path, name)
+    assert_eq(@fs.read_binary(source.to_string()), bytes)
   }
-  assert_eq(
-    @files.prepare_attachment(payload),
-    WorkspaceAttachment(path="report.pdf"),
-  )
-  assert_eq(@files.import_attachment(payload).path, "report.pdf")
   assert_false(@fs.exists(root.join(".openseek").to_string()))
-  assert_eq(@fs.read_binary(source.to_string()), bytes)
 }
 
 ///|
@@ -70,15 +78,19 @@ async test "external imports require preparation and preserve original bytes and
 }
 
 ///|
-async test "browser document bytes import one original file and reject traversal" {
+async test "browser attachment bytes of any format import one original file and reject traversal" {
   let session = "attachment-browser"
   let root = attachment_test_workspace(session)
   defer @fs.remove(root.to_string(), recursive=true)
   defer @async.protect_from_cancel(() => {
     @work_dir.revoke_host_workspace(session)
   })
-  let bytes = b"PK office bytes"
-  for name in ["Report.DOCX", "table.xlsx", "slides.PPTX"] {
+  let bytes = b"raw attachment bytes"
+  for
+    name in [
+      "README.md", "guide.markdown", "two-colors.png", "Report.DOCX", "table.xlsx",
+      "slides.PPTX", "archive.tar.gz", "Makefile",
+    ] {
     let payload : @protocol.PrepareAttachmentPayload = {
       session,
       workspace: root.resource_path(),
@@ -199,14 +211,11 @@ async test "imported originals reach a newly bound worktree and remain available
   defer @async.protect_from_cancel(() => {
     @work_dir.revoke_host_workspace(session)
   })
-  let bytes = b"%PDF-worktree original"
+  let bytes = b"# Worktree markdown original\n"
   let imported = @files.import_attachment({
     session,
     workspace: source.resource_path(),
-    source: AttachmentBytes(
-      name="report.pdf",
-      data_base64=@base64.encode(bytes),
-    ),
+    source: AttachmentBytes(name="notes.md", data_base64=@base64.encode(bytes)),
   })
   @work_dir.authorize_host_workspace(session, checkout.to_string())
   let payload : @protocol.StageAttachmentsPayload = {
@@ -218,15 +227,15 @@ async test "imported originals reach a newly bound worktree and remain available
   ignore(@files.stage_attachments(payload))
   let target = checkout.join((imported.path : @pathx.Relative))
   assert_eq(@fs.read_binary(target.to_string()), bytes)
-  assert_eq(@fs.readdir(target.to_path().dirname().to_string()), ["report.pdf"])
+  assert_eq(@fs.readdir(target.to_path().dirname().to_string()), ["notes.md"])
   assert_eq(
     @fs.read_binary(source.join((imported.path : @pathx.Relative)).to_string()),
     bytes,
   )
   // A user's later edit is retained when the same pending message is retried.
-  @fs.write_binary(target.to_string(), b"%PDF-user edit")
+  @fs.write_binary(target.to_string(), b"# User edit\n")
   ignore(@files.stage_attachments(payload))
-  assert_eq(@fs.read_binary(target.to_string()), b"%PDF-user edit")
+  assert_eq(@fs.read_binary(target.to_string()), b"# User edit\n")
 }
 
 ///|

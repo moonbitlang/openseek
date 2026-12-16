@@ -414,9 +414,22 @@ enum ComposerInput {
         guard let state, let policy = state.attachments, acceptsAttachments(state.token, policy)
         else { item.setDefaultResult(); return }
         let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-        // Let the shared loader report an unsupported image if no accepted representation exists.
-        guard let type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
-        else { item.setDefaultResult(); return }
+        if provider.suggestedName == nil,
+           offered.contains(where: { $0.conforms(to: .plainText) }),
+           !offered.contains(where: { $0.conforms(to: .image) || $0 == .fileURL }) {
+            item.setDefaultResult()
+            return
+        }
+        let type: UTType?
+        if policy.acceptsAny {
+            type = offered.first(where: ComposerAttachmentPolicy.preferredImages.contains)
+                ?? offered.first(where: { $0.conforms(to: .image) })
+                ?? offered.first(where: { $0 != .fileURL && !$0.conforms(to: .plainText) })
+                ?? offered.first(where: { $0 != .fileURL })
+        } else {
+            type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
+        }
+        guard let type else { item.setDefaultResult(); return }
         let token = state.token
         let name = provider.suggestedName ?? "Attachment"
         readingAttachments += 1

@@ -1025,12 +1025,8 @@ fn View::render(
   let attrs = if self.editor.can_attach {
     let emit = self.editor.image_events(emit)
     attrs
-    .on_paste(event => {
-      @image_input.pasted(allow_images=self.editor.allow_images, event, emit)
-    })
-    .on_drop(event => {
-      @image_input.dropped(allow_images=self.editor.allow_images, event, emit)
-    })
+    .on_paste(event => @image_input.pasted(event, emit))
+    .on_drop(event => @image_input.dropped(event, emit))
     .on_dragover(event => @image_input.dragged(event))
   } else {
     attrs
