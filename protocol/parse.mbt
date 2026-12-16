@@ -114,7 +114,14 @@ pub fn parse(line : Json) -> Event? {
     "agent_finished" =>
       text(fields, "answer").map(answer => AgentFinished(answer~))
     "max_steps_exhausted" => Some(MaxStepsExhausted)
-    "turn_failed" => text(fields, "error").map(error => TurnFailed(error~))
+    "turn_failed" =>
+      text(fields, "error").map(error => {
+        TurnFailed(
+          error~,
+          http_status=int(fields, "http_status"),
+          error_code=text(fields, "error_code"),
+        )
+      })
     "assistant_delta" =>
       text(fields, "content").map(content => AssistantDelta(content~))
     "reasoning_delta" =>

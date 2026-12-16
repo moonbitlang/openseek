@@ -367,7 +367,7 @@ fn schedule_run_row(
   // The log opens inside the run that asked for it, not at the top of the
   // page, where a run far down the history would show nothing happening.
   let log = match page.log {
-    Some((path, text)) if path == run.log_path => Some(text)
+    Some((path, _)) if Some(path) == run.log_path => page.log
     _ => None
   }
   @html.div(class="schedule-row schedule-run", [
@@ -404,17 +404,19 @@ fn schedule_run_row(
             on_click=emit(CloseLog),
             ui(locale, CloseLog),
           )
-        } else {
+        } else if run.log_path is Some(path) {
           @rui.button(
             variant=Ghost,
-            on_click=emit(Log(run.log_path)),
+            on_click=emit(Log(path)),
             ui(locale, ViewLog),
           )
+        } else {
+          @html.nothing
         },
       ]),
     ]),
     match log {
-      Some(text) =>
+      Some((path, text)) =>
         @html.div(
           class="schedule-log",
           attrs=@html.Attrs::build()
@@ -423,7 +425,7 @@ fn schedule_run_row(
           [
             @html.div(
               class="schedule-log-path",
-              "\{ui(locale, LogLabel)}\{run.log_path}",
+              "\{ui(locale, LogLabel)}\{path}",
             ),
             @html.pre(class="schedule-log-content", text),
           ],

@@ -65,40 +65,12 @@ async test "a scheduled run that left no session reports its exit code" {
     started_at: 1000,
     finished_at: None,
     status: Running,
-    log_path: "/runtime/r.log",
+    log_path: Some("/runtime/r.log"),
   }
   assert_eq(
     scheduled_session_result(run, exit_code=3),
     Failed("CLI exited with code 3; see the run log"),
   )
-}
-
-///|
-test "schedule recovery skips downtime without delaying a future deadline" {
-  let future = schedule_fixture("future", 180000, Every(1))
-  let missed = schedule_fixture("missed", 1000, Every(1))
-  let once = schedule_fixture("once", 1000, Once(1000))
-  let run : @protocol.ScheduleRun = {
-    id: "r",
-    schedule_id: "missed",
-    name: "missed",
-    workspace: "/workspace",
-    session: "scheduled-r",
-    started_at: 1000,
-    finished_at: None,
-    status: Running,
-    log_path: "/runtime/r.log",
-  }
-  let state = recover_schedules(
-    { entries: [future, missed, once], runs: [run], },
-    120000,
-  )
-  assert_eq(state.entries[0].next_at, Some(180000))
-  assert_eq(state.entries[1].next_at, Some(180000))
-  assert_eq(state.entries[2].next_at, None)
-  assert_false(state.entries[2].enabled)
-  assert_true(state.runs[0].status is Interrupted)
-  assert_eq(state.runs[0].finished_at, Some(120000))
 }
 
 ///|
@@ -456,7 +428,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   let run = service.list().runs[0]
   assert_true(run.status is Succeeded)
   assert_true(run.finished_at is Some(_))
-  let log = @fsx.read_text(Path(run.log_path))
+  let log = @fsx.read_text(Path(run.log_path.unwrap()))
   // The CLI's output follows the run's header instead of replacing it.
   assert_true(
     log.has_prefix("Starting scheduled task\nrun\n--session=scheduled-"),
@@ -500,7 +472,9 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   assert_true(@fsx.is_dir(folder.to_path()))
   assert_false(@gitx.is_linked_worktree(folder))
   assert_true(workspaces.registered_dir(folder) is Some(_))
-  assert_true(@fsx.read_text(Path(first.1.log_path)).contains("stderr marker"))
+  assert_true(
+    @fsx.read_text(Path(first.1.log_path.unwrap())).contains("stderr marker"),
+  )
   @fsx.write_text(folder.to_path().join("progress.txt"), "keep this progress")
   ignore(service.action({ id: automatic.id, action: Run, }))
   let second = service.take_due()[0]
@@ -628,9 +602,10 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   @async.with_task_group(group => {
     let worker = group.spawn(() => service.execute(cleanup.0, cleanup.1))
     @async.with_timeout(5000, () => {
-      while !@fsx.read_text_if_exists(Path(cleanup.1.log_path)).map_or(false, text => {
-              text.contains("ready")
-            }) {
+      while !@fsx.read_text_if_exists(Path(cleanup.1.log_path.unwrap())).map_or(
+              false,
+              text => text.contains("ready"),
+            ) {
         @async.sleep(10)
       }
     })
@@ -639,7 +614,9 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   })
   assert_true(service.list().runs[2].status is Stopped)
   assert_true(
-    @fsx.read_text(Path(cleanup.1.log_path)).contains("cleanup-finished"),
+    @fsx.read_text(Path(cleanup.1.log_path.unwrap())).contains(
+      "cleanup-finished",
+    ),
   )
 }
 
@@ -654,7 +631,7 @@ async test "schedule setup failure creates a readable diagnostic log" {
   let (entry, run) = service.take_due(at=100000)[0]
   service.execute(entry, run)
   assert_true(service.list().runs[0].status is Failed(_))
-  assert_true(@fsx.read_text(Path(run.log_path)).contains("Failed:"))
+  assert_true(@fsx.read_text(Path(run.log_path.unwrap())).contains("Failed:"))
 }
 
 ///|

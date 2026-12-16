@@ -1212,7 +1212,7 @@ fn close_run_from_stream(
       emit_finished(sink, run_id, Failed)
       true
     }
-    TurnFailed(error~) => {
+    TurnFailed(error~, ..) => {
       emit_error(sink, "turn failed: \{error}", run_id~)
       emit_finished(sink, run_id, Failed)
       true
@@ -2726,7 +2726,11 @@ test "terminal failures are normalized by the host" {
   assert_true(host_reports_terminal_error(AgentAborted(reason="interrupted")))
   assert_true(host_reports_terminal_error(MaxStepsExhausted))
   assert_true(host_reports_terminal_error(AgentSetupFailed(error="boom")))
-  assert_true(host_reports_terminal_error(TurnFailed(error="boom")))
+  assert_true(
+    host_reports_terminal_error(
+      TurnFailed(error="boom", http_status=None, error_code=None),
+    ),
+  )
 }
 
 ///|
@@ -2805,7 +2809,9 @@ async test "a run's close spares the commands queued to outlive its turn" {
 ///|
 test "a turn that died stops accepting commands for that child" {
   assert_true(turn_died(AgentSetupFailed(error="e")))
-  assert_true(turn_died(TurnFailed(error="e")))
+  assert_true(
+    turn_died(TurnFailed(error="e", http_status=None, error_code=None)),
+  )
   assert_true(turn_died(AgentAborted(reason="r")))
   assert_false(turn_died(AgentFinished(answer="done")))
   assert_false(turn_died(MaxStepsExhausted))
@@ -2854,7 +2860,7 @@ test "a terminal stream event closes its run with the event's outcome" {
   }
   assert_eq(setup_failure.message, Some("agent setup failed: boom"))
   assert_eq(setup_finished.status, "failed")
-  guard closed(TurnFailed(error="boom"))
+  guard closed(TurnFailed(error="boom", http_status=None, error_code=None))
     is (true, [Error(failure), Finished(failed)]) else {
     fail("expected an error and a finished event")
   }

@@ -237,14 +237,11 @@ fn SchedulePage::native_run(
     )
   }
   form.button("open:" + key, ui(locale, OpenSession), SchedulePage(Open(run)))
-  if self.log is Some((path, text)) && path == run.log_path {
+  guard run.log_path is Some(log_path) else { return }
+  if self.log is Some((path, text)) && path == log_path {
     form.button("closeLog", ui(locale, CloseLog), SchedulePage(CloseLog))
-    form.text(ui(locale, LogLabel) + run.log_path, detail=text)
+    form.text(ui(locale, LogLabel) + log_path, detail=text)
   } else {
-    form.button(
-      "log:" + key,
-      ui(locale, ViewLog),
-      SchedulePage(Log(run.log_path)),
-    )
+    form.button("log:" + key, ui(locale, ViewLog), SchedulePage(Log(log_path)))
   }
 }

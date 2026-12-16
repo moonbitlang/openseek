@@ -11,9 +11,6 @@
 // saved and refuses changes, and takes over when the owner is gone.
 
 ///|
-const ScheduleConcurrency = 4
-
-///|
 struct Schedules {
   manager : EngineManager
   directory : @pathx.Path?
@@ -43,41 +40,6 @@ pub fn Schedules::Schedules(
     state: None,
     processes: Map([]),
     stopped: Set([]),
-  }
-}
-
-///|
-fn schedule_next(timing : @protocol.ScheduleTiming, now : Int64) -> Int64? {
-  match timing {
-    Once(at) => if at > now { Some(at) } else { None }
-    Every(minutes) => Some(now + minutes.to_int64() * 60000)
-  }
-}
-
-///|
-fn recover_schedules(
-  state : @protocol.SchedulesReply,
-  now : Int64,
-) -> @protocol.SchedulesReply {
-  {
-    entries: state.entries.map(entry => {
-      if entry.enabled {
-        let next_at = match entry.next_at {
-          Some(at) if at > now => Some(at)
-          _ => schedule_next(entry.spec.timing, now)
-        }
-        { ..entry, next_at, run_requested: false, enabled: next_at is Some(_), }
-      } else {
-        { ..entry, run_requested: false, }
-      }
-    }),
-    runs: state.runs.map(run => {
-      if run.status is Running {
-        { ..run, status: Interrupted, finished_at: Some(now), }
-      } else {
-        run
-      }
-    }),
   }
 }
 
@@ -142,7 +104,7 @@ async fn Schedules::load(self : Schedules) -> @protocol.SchedulesReply {
   if self.state is Some(state) {
     return state
   }
-  let recovered = recover_schedules(self.read(), @async.now())
+  let recovered = @schedules.recover(self.read(), @async.now())
   self.commit(recovered)
   recovered
 }
@@ -195,54 +157,12 @@ pub async fn Schedules::save(
         return Refused(UnattachedProject)
       }
     }
-    let previous = match payload.id {
-      Some(id) => {
-        guard state.entries.search_by(entry => entry.id == id) is Some(index) else {
-          return Refused(Missing)
-        }
-        Some(state.entries[index])
-      }
-      None => None
+    let result = @schedules.save(state, payload, @async.now(), @uuid.mint)
+    if result is Changed(next) {
+      self.commit(next)
     }
-    let now = @async.now()
-    // An edit that leaves the timing alone keeps the pending deadline:
-    // renaming an hourly task must not push its next run an hour away.
-    let next_at = match previous {
-      Some(entry) if entry.spec.timing == spec.timing &&
-        entry.next_at is Some(at) &&
-        at > now => Some(at)
-      _ => schedule_next(spec.timing, now)
-    }
-    guard next_at is Some(_) else { return Refused(PastTime) }
-    let id = match previous {
-      Some(entry) => entry.id
-      None => @uuid.mint()
-    }
-    guard !payload.run_now || !schedule_running(state, id) else {
-      return Refused(AlreadyRunning)
-    }
-    let entry : @protocol.ScheduleEntry = {
-      id,
-      spec,
-      enabled: true,
-      run_requested: payload.run_now,
-      skipped: None,
-      next_at,
-    }
-    let entries = state.entries.copy()
-    match entries.search_by(entry => entry.id == id) {
-      Some(index) => entries[index] = entry
-      None => entries.push(entry)
-    }
-    let next = { ..state, entries, }
-    self.commit(next)
-    Changed(next)
+    result
   })
-}
-
-///|
-fn schedule_running(state : @protocol.SchedulesReply, id : String) -> Bool {
-  state.runs.any(run => run.schedule_id == id && run.status is Running)
 }
 
 ///|
@@ -257,51 +177,20 @@ pub async fn Schedules::action(
     defer self.lock.release()
     guard self.owns() else { return Refused(ForeignOwner) }
     let state = self.load()
-    guard state.entries.search_by(entry => entry.id == payload.id)
-      is Some(index) else {
-      return Refused(Missing)
-    }
-    let entry = state.entries[index]
-    let entries = state.entries.copy()
-    match payload.action {
-      Pause =>
-        entries[index] = {
-          ..entry,
-          enabled: false,
-          run_requested: false,
-          next_at: None,
+    let stopped : Array[String] = []
+    let result = @schedules.action(state, payload, @async.now(), id => {
+      stopped.push(id)
+    })
+    if result is Changed(next) {
+      self.commit(next)
+      for id in stopped {
+        self.stopped.insert(id)
+        if self.processes.get(id) is Some(process) {
+          process.cancel()
         }
-      Resume => {
-        let next_at = schedule_next(entry.spec.timing, @async.now())
-        guard next_at is Some(_) else { return Refused(PastTime) }
-        entries[index] = { ..entry, enabled: true, next_at, }
-      }
-      Run => {
-        guard !schedule_running(state, entry.id) else {
-          return Refused(AlreadyRunning)
-        }
-        guard !entry.run_requested else { return Refused(AlreadyQueued) }
-        entries[index] = { ..entry, run_requested: true, }
-      }
-      Stop =>
-        for run in state.runs {
-          if run.schedule_id == entry.id && run.status is Running {
-            self.stopped.insert(run.id)
-            if self.processes.get(run.id) is Some(process) {
-              process.cancel()
-            }
-          }
-        }
-      Delete => {
-        guard !schedule_running(state, entry.id) else {
-          return Refused(StopBeforeDelete)
-        }
-        ignore(entries.remove(index))
       }
     }
-    let next = { ..state, entries, }
-    self.commit(next)
-    Changed(next)
+    result
   })
 }
 
@@ -347,12 +236,6 @@ pub async fn Schedules::run(
 }
 
 ///|
-/// Whether `entry`'s own timing has come due by `now`.
-fn schedule_due(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
-  entry.enabled && entry.next_at is Some(at) && at <= now
-}
-
-///|
 async fn Schedules::take_due(
   self : Schedules,
   at? : Int64,
@@ -366,52 +249,8 @@ async fn Schedules::take_due(
     guard self.owns() else { return [] }
     let state = self.load()
     let now = at.unwrap_or_else(@async.now)
-    // Most ticks find nothing to start; skip the copies below for them.
-    guard state.entries.any(entry => {
-      entry.run_requested || schedule_due(entry, now)
-    }) else {
-      return []
-    }
-    let entries = state.entries.copy()
-    let runs = state.runs.copy()
     let launches : Array[(@protocol.ScheduleEntry, @protocol.ScheduleRun)] = []
-    let mut active = runs.count_if(run => run.status is Running)
-    let mut changed = false
-    for index, entry in entries {
-      let due = schedule_due(entry, now)
-      guard entry.run_requested || due else { continue }
-      let running = schedule_running(state, entry.id)
-      // Explicit Run now waits for capacity. Periodic ticks never build a backlog.
-      if entry.run_requested && (running || active >= ScheduleConcurrency) {
-        continue
-      }
-      let next_at = if due {
-        schedule_next(entry.spec.timing, now)
-      } else {
-        entry.next_at
-      }
-      entries[index] = {
-        ..entry,
-        next_at,
-        run_requested: false,
-        enabled: entry.enabled && next_at is Some(_),
-      }
-      changed = true
-      let skipped : @protocol.ScheduleSkip? = if running {
-        Some(PreviousRunActive)
-      } else if active >= ScheduleConcurrency {
-        Some(CapacityFull)
-      } else if !entry.run_requested &&
-        entry.next_at is Some(at) &&
-        now - at > 60000 {
-        Some(MissedTime)
-      } else {
-        None
-      }
-      entries[index] = { ..entries[index], skipped, }
-      guard skipped is None else { continue }
-      // A schedule that cannot start is skipped on its own; the others
-      // still launch on this tick.
+    let next = @schedules.take_due(state, now, entry => {
       let workspace = try {
         match resolve_workspace {
           Some(resolve) => resolve(entry)
@@ -429,11 +268,7 @@ async fn Schedules::take_due(
             ..write_object_field("message", "\{error}")
             .write_object_end()
           }
-          entries[index] = {
-            ..entries[index],
-            skipped: Some(AutomaticFolderUnavailable),
-          }
-          continue
+          return false
         }
       }
       let id = @uuid.mint()
@@ -446,14 +281,16 @@ async fn Schedules::take_due(
         started_at: now,
         finished_at: None,
         status: Running,
-        log_path: self.directory().join("\{id}.log").to_string(),
+        log_path: Some(self.directory().join("\{id}.log").to_string()),
       }
-      runs.push(run)
       launches.push((entry, run))
-      active += 1
-    }
-    if changed {
-      self.commit({ entries, runs, })
+      true
+    })
+    if next is Some(updated) {
+      self.commit({
+        ..updated,
+        runs: [..state.runs, ..launches.map(pair => pair.1)],
+      })
     }
     launches
   })

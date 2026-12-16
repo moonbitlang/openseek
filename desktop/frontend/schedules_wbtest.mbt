@@ -11,7 +11,7 @@ test "scheduled session blocks direct send until the host reports completion" {
     started_at: 1,
     finished_at: None,
     status: Running,
-    log_path: "/run.log",
+    log_path: Some("/run.log"),
   }
   let model = {
     ..base.replace_conversation(conv),

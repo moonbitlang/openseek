@@ -516,7 +516,9 @@ fn update_schedules(
             { ..model, schedules: { ..page, log: Some((path, text)), }, },
           )
         Err(error) =>
-          if page.snapshot.runs.iter().find_first(run => run.log_path == path)
+          if page.snapshot.runs
+            .iter()
+            .find_first(run => run.log_path == Some(path))
             is Some(run) &&
             run.status is Failed(message) {
             (

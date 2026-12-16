@@ -5,7 +5,7 @@ builds the native executable packages first, then exposes their executables
 on `PATH` as `openseek.exe`.
 
 `openseek` is the headless automation CLI: a subcommand tree under `run`,
-`serve`, `mcp`, and `sessions` (the interactive terminal UI
+`serve`, `mcp`, `schedules`, and `sessions` (the interactive terminal UI
 is the separate `openseek_tui` binary, maintained in its own repository). Every
 command here is offline: it either prints help or fails argument validation
 before the agent contacts DeepSeek, so the suite needs no API key and makes no
@@ -25,12 +25,13 @@ Usage: openseek [options] <command>
 DeepSeek-backed MoonBit coding agent (headless automation CLI).
 
 Commands:
-  setup     Install bundled rg and missing dependencies in ~/.moon and ~/.openseek.
-  run       Run one task headlessly; print its answer on stdout and its progress on stderr.
-  serve     Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
-  mcp       List configured MCP servers and the tools they expose.
-  auth      Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
-  sessions  Manage durable sessions.
+  setup      Install bundled rg and missing dependencies in ~/.moon and ~/.openseek.
+  run        Run one task headlessly; print its answer on stdout and its progress on stderr.
+  serve      Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
+  mcp        List configured MCP servers and the tools they expose.
+  auth       Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
+  schedules  Evaluate schedule state transitions.
+  sessions   Manage durable sessions.
 
 Options:
   -h, --help                                               Show help information.
@@ -695,4 +696,16 @@ $ sh <<'EOF'
 > rm -rf "$d"
 > EOF
 first.json, second.json: no servers configured
+```
+
+## Evaluate schedules without running an agent
+
+`schedules apply` reads one versioned JSON object through EOF. The host
+supplies the current Unix time in milliseconds and the snapshot of one
+owner. It commits the decision and the reservations together before starting
+any work. A start names a schedule. A stop names an existing execution.
+
+```mooncram
+$ echo '{"version":1,"op":"tick","now":1000,"state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"enabled":true,"run_requested":false,"next_at":1000}],"runs":[]}}' | openseek.exe schedules apply
+{"version":1,"change":{"status":"changed","state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"enabled":false,"run_requested":false}],"runs":[]}},"start":[{"schedule_id":"daily","approval":"never","max_steps":1000,"timeout_minutes":10}],"stop":[]}
 ```

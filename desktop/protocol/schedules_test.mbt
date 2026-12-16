@@ -75,7 +75,7 @@ test "one-time schedule roundtrips millisecond timestamps" {
         started_at: 1770000000000L,
         finished_at: Some(1770000005000L),
         status: Succeeded,
-        log_path: "/runtime/r.log",
+        log_path: Some("/runtime/r.log"),
       },
     ],
   }

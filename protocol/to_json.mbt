@@ -56,7 +56,19 @@ pub fn Event::to_json(self : Event) -> Json {
     AgentAborted(reason~) => { "event": "agent_aborted", "reason": reason }
     AgentFinished(answer~) => { "event": "agent_finished", "answer": answer }
     MaxStepsExhausted => { "event": "max_steps_exhausted" }
-    TurnFailed(error~) => { "event": "turn_failed", "error": error }
+    TurnFailed(error~, http_status~, error_code~) => {
+      let fields : Map[String, Json] = {
+        "event": "turn_failed",
+        "error": error,
+      }
+      if http_status is Some(status) {
+        fields["http_status"] = Json(status)
+      }
+      if error_code is Some(code) {
+        fields["error_code"] = Json(code)
+      }
+      Json(fields)
+    }
     AssistantDelta(content~) =>
       { "event": "assistant_delta", "content": content }
     ReasoningDelta(content~) =>

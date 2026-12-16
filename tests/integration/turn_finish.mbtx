@@ -20,6 +20,7 @@ import {
 enum Scenario {
   Run
   Serve
+  OutOfCredits
   Controls
   Read
 }
@@ -100,7 +101,7 @@ async fn run_case(
   let release = directory + "/release"
   let store_root = directory + "/store"
   let session_id = "job-control-session"
-  let serve = scenario is (Serve | Controls)
+  let serve = scenario is (Serve | Controls | OutOfCredits)
   let controls = scenario == Controls
   let read = scenario == Read
   let prefix = if controls {
@@ -162,6 +163,22 @@ async fn run_case(
               return
             }
             requests += 1
+            if scenario == OutOfCredits {
+              conn.send_response(402, "Payment Required", extra_headers={
+                "Content-Type": "application/json",
+              })
+              let denial : Json = {
+                "error": {
+                  "message": "Balance exhausted",
+                  "type": "insufficient_quota",
+                  "code": "insufficient_credits",
+                },
+              }
+              conn.write(denial.stringify())
+              conn.end_response()
+              conn.close()
+              return
+            }
             let step = requests
             let messages = field(request, "messages").stringify()
             let delta = if read {
@@ -343,6 +360,14 @@ async fn run_case(
         }
         let event = @json.parse(line)
         events.push(event)
+        if scenario == OutOfCredits && has_event(event, "turn_failed") {
+          assert_true(
+            event
+            is { "http_status": 402, "error_code": "insufficient_credits", .. },
+            msg=event.stringify(),
+          )
+          writer.close()
+        }
         if controls &&
           event is { "event": "job_changed", "kind": "started", "job": job, .. } {
           let generation = string_field(job, "generation")
@@ -450,6 +475,11 @@ async fn run_case(
           "CLI exit \{code}: \{diagnostics}\n\{Json(events).stringify()}",
         )
       }
+      if scenario == OutOfCredits {
+        assert_eq(requests, 1)
+        assert_true(events.any(e => has_event(e, "turn_failed")))
+        return
+      }
       assert_eq(requests, if read { 2 } else if serve { 4 } else { 5 })
       if controls {
         guard retained is Some((path, generation)) && job_id is Some(id) else {
@@ -501,6 +531,12 @@ async fn run_case(
       }
     })
   })
+  if scenario == OutOfCredits {
+    println(
+      "PASS: serve preserves the structured balance error in the terminal event",
+    )
+    return None
+  }
   let answer = if read {
     "checked the read workflow"
   } else {
@@ -541,6 +577,7 @@ fn main {
   let executable = @fs.realpath(executable)
   let root = @fs.realpath(".")
   let ids : Array[String] = []
+  ignore(run_case(executable, root, OutOfCredits))
   for scenario in [Run, Serve, Controls] {
     guard run_case(executable, root, scenario) is Some(id) else {
       fail("Missing background job ID")
