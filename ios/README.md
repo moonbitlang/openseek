@@ -88,6 +88,15 @@ Keep the authentication sheet in the foreground while signing in. A dedicated, s
 
 ## Check the prototype
 
+The [iOS pull request workflow](../.github/workflows/ios.yml) runs SwiftLint, validates property lists and localized strings, and runs the `MoonBit365` XCTest suite on an iPhone simulator. It packages the simulator app before XCTest adds its plug-in and uploads the ZIP only after the tests pass. `LiveSmoke` runs manually.
+
+To reproduce the lint checks with SwiftLint 0.65.1, run these commands from `ios/`:
+
+```sh
+swiftlint lint --strict
+plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
+```
+
 From the repository root, list installed devices with `xcrun simctl list devices available`. Substitute an installed iPhone name for `iPhone 17` if necessary:
 
 ```sh

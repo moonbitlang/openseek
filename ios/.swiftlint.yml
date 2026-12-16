@@ -1,0 +1,29 @@
+included:
+  - MoonBit365
+  - MoonBit365Tests
+  - LiveSmoke
+
+# Keep CI focused on correctness, including issues in the tests themselves.
+only_rules:
+  - balanced_xctest_lifecycle
+  - capture_variable
+  - class_delegate_protocol
+  - discarded_notification_center_observer
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicate_imports
+  - duplicated_key_in_dictionary_literal
+  - empty_xctest_method
+  - force_cast
+  - identical_operands
+  - incompatible_concurrency_annotation
+  - notification_center_detachment
+  - private_unit_test
+  - self_in_property_initialization
+  - unhandled_throwing_task
+  - unowned_variable_capture
+  - unused_closure_parameter
+  - unused_control_flow_label
+  - unused_enumerated
+  - unused_setter_value
+  - weak_delegate
