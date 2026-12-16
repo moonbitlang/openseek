@@ -298,12 +298,17 @@ fn update_cloud(
     changes = refreshed
     file_commands.push(cmd)
   }
-  if message is @cloud.Listed(epoch, request, _, ..) &&
+  // A list ETag covers PR URLs, not their GitHub status. Mandatory reads
+  // still refresh badges on 304. Foreground reads only check new URLs.
+  let foreground = before.list_status is @cloud.ForegroundRefreshing
+  if message
+    is (@cloud.Listed(epoch, request, _, ..)
+    | @cloud.ListUnchanged(epoch, request, ..)) &&
+    !(foreground && message is @cloud.ListUnchanged(_, _, ..)) &&
     epoch == cloud.epoch &&
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
-    let foreground = before.list_status is @cloud.ForegroundRefreshing
     let previous_sessions : Map[String, @cloud.Session] = if foreground {
       let map : Map[String, @cloud.Session] = Map(
         [],

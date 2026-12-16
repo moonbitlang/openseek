@@ -28,8 +28,13 @@ test('browser creates Cloud on first send through the existing composer and unif
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.cloud.token.v1'))).toBeNull();
 });
 
-test('Cloud refreshes renamed chats and keeps the validated list on a 304 retry', async ({ page }) => {
+test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async ({ page }) => {
   const cloud = new CloudHarness(page);
+  const pr = {
+    url: 'https://github.com/moonbitlang/openseek/pull/42', number: 42, title: 'Attached PR',
+    state: 'open', draft: false, base: 'main', additions: 12, deletions: 4, changed_files: 2,
+  };
+  cloud.device.githubPullRequestSummaries[pr.url] = pr;
   await cloud.install();
   const url = cloudOrigin + '/v1/sessions';
   let etag = 'W/"list-1"';
@@ -47,12 +52,15 @@ test('Cloud refreshes renamed chats and keeps the validated list on a 304 retry'
     if (await request.headerValue('If-None-Match') === etag) {
       return route.fulfill({ status: 304, headers });
     }
-    return route.fulfill({ headers, json: { sessions: [{ id: sessionA, title, updated_at: 1, generating: false }] } });
+    const session = { id: sessionA, title, updated_at: 1, generating: false, pull_requests: [pr.url] };
+    return route.fulfill({ headers, json: { sessions: [session] } });
   });
   let now = Date.now();
   await page.clock.setFixedTime(now);
   await cloud.goto();
   await expect(cloud.row(sessionA)).toContainText(title);
+  const row = cloud.rowContainer(sessionA);
+  await expect(row.getByLabel('Open pull request', { exact: true })).toHaveCount(1);
 
   async function returnToTab() {
     now += 10_000;
@@ -79,12 +87,15 @@ test('Cloud refreshes renamed chats and keeps the validated list on a 304 retry'
   await returnToTab();
   const retry = page.locator('aside').getByRole('button', { name: 'Retry', exact: true });
   await expect(retry).toBeVisible();
+  // The attached URL is unchanged, but GitHub can report a different state.
+  cloud.device.githubPullRequestSummaries[pr.url] = { ...pr, state: 'merged' };
   cloud.listOffline = false;
   const unchanged = listResponse();
   await retry.click();
   expect((await unchanged).status()).toBe(304);
   await expect(retry).toHaveCount(0);
   await expect(cloud.row(sessionA)).toContainText(title);
+  await expect(row.getByLabel('Merged pull request', { exact: true })).toHaveCount(1);
 });
 
 test('Cloud list retry recovers after a network failure without resending or losing the draft', async ({ page }) => {
