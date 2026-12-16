@@ -423,6 +423,7 @@ class Build {
     for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
       await cp(join(generated, name), join(output, name));
     }
+    await cp(join(this.desktop, "styles/skills-compact.css"), join(output, "skills-compact.css"));
     await cp(join(this.repo, "editor/viewer/browser/view/codicon/codicon.ttf"), join(output, "codicon.ttf"));
     const fonts = join(generated, "fonts");
     if (!OfficeFontFiles.every(name => existsSync(join(fonts, name)))) {

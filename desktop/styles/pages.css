@@ -579,20 +579,6 @@ button.archived-chat-open:hover .archived-chat-title {
   }
 }
 
-@media (max-height: 480px) {
-  .skills-page {
-    overflow: auto;
-    grid-template-rows: auto auto auto;
-    align-content: start;
-  }
-
-  .skills-results-region,
-  .skills-results {
-    display: block;
-    overflow: visible;
-  }
-}
-
 .skill-row {
   position: relative;
   display: grid;
