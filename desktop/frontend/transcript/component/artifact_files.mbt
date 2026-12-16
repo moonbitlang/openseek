@@ -269,13 +269,10 @@ fn artifact_file_view(
   if !(file.extension is Some("html" | "htm" | "svg")) {
     return card
   }
-  @html.div(
-    class="chat-artifact-file",
-    attrs=@html.Attrs::build()
-      .data_set("transcript-artifact", file.path)
-      .data_set("artifact-name", file.name)
-      .data_set("artifact-owner", owner.key()),
-    [
+  let owner_key = owner.key()
+  let children : Map[String, @html.Html] = Map([
+    (
+      "fallback",
       @html.div(
         style=["display:none"],
         attrs=@html.Attrs::build().data_set("artifact-fallback", ""),
@@ -303,6 +300,9 @@ fn artifact_file_view(
           ]),
         ],
       ),
+    ),
+    (
+      "frame:\{owner_key}",
       @html.iframe(
         class="chat-artifact-frame",
         title=file.name,
@@ -313,6 +313,9 @@ fn artifact_file_view(
         ],
         attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
       ),
+    ),
+    (
+      "context",
       @html.button(
         type_="button",
         class="chat-artifact-context",
@@ -320,7 +323,15 @@ fn artifact_file_view(
         disabled=owner.archived,
         ui(locale, AskWithCurrentSettings),
       ),
-    ],
+    ),
+  ])
+  @html.div(
+    class="chat-artifact-file",
+    attrs=@html.Attrs::build()
+      .data_set("transcript-artifact", file.path)
+      .data_set("artifact-name", file.name)
+      .data_set("artifact-owner", owner_key),
+    children,
   )
 }
 

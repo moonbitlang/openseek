@@ -132,6 +132,7 @@ fn Msg::opens_file_before_panel_reconciliation(
     self
     is (OpenFile(_)
     | OpenWorkspaceFile(_)
+    | CloudSubagentLink(_)
     | TranscriptLinkOpened(..)
     | TranscriptLocationOpened(_, ..)
     | ComposerAction(@composer.MentionOpened(..))

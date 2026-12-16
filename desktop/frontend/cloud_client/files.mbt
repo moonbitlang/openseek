@@ -331,11 +331,29 @@ pub async fn file_unchanged(
   etag : String,
   scope~ : @protocol.CloudFileScope = Workspace,
 ) -> Bool {
-  match file_signature(token, session, path, cached=etag, scope~) {
-    Present(sig) => sig == etag
-    Missing => raise RequestError(Http(404))
-    Failed(_) => raise RequestError(Malformed)
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Authorization": "Bearer " + token,
+    "If-None-Match": etag,
   }
+  let (response, _) = @http.request(
+    cloud_origin + file_content_path(session, path, true, scope~),
+    Head,
+    headers,
+    "",
+  ) catch {
+    _ => raise RequestError(Unreachable)
+  }
+  if response.code == 304 {
+    return true
+  }
+  if response.code == 404 {
+    raise RequestError(Http(404))
+  }
+  check_status(response.code)
+  // A 200 OK without ETag occurs when the file grew past the server's
+  // HEAD read limit (64 MiB); treat it as changed so callers fall back to
+  // `/files/download`.
+  response.headers.get("ETag") == Some(etag)
 }
 
 ///|

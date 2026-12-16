@@ -2994,12 +2994,13 @@ fn update_msg(
         guard model.cloud_identity() is Some(owner) else {
           return (@cmd.none, model)
         }
-        return open_cloud_file(
+        return open_cloud_workspace_file(
           dispatch,
           model,
           owner,
           target.file,
           target.range,
+          annotation?=target.annotation,
         )
       }
       update_msg(

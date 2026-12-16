@@ -53,6 +53,7 @@ class CloudArtifactHarness extends CloudHarness {
     this.contents = new Map();
     this.artifactContents = new Map();
     this.fileStatus = 200;
+    this.omitHeadEtag = false;
     this.holdFileRead = null;
     this.promptStatus = 202;
     this.commandEnvelopes = [];
@@ -139,7 +140,7 @@ class CloudArtifactHarness extends CloudHarness {
       }
       const payload = JSON.stringify(body);
       let replyStatus = 200;
-      if (['content', 'binary_content'].includes(body.kind)) {
+      if (['content', 'binary_content'].includes(body.kind) && !(method === 'HEAD' && this.omitHeadEtag)) {
         headers.ETag = `W/"content-v1-${createHash('sha256').update(payload).digest('hex')}"`;
         if (method === 'HEAD' && entry.headers['if-none-match'] === headers.ETag) replyStatus = 304;
       }
@@ -795,6 +796,16 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
   await expect.poll(() =>
     cloud.fileRequests.some(r => r.method === 'HEAD' && r.path === 'isolated.html' && r.scope === 'artifact'),
   ).toBe(true);
+
+  // When a previously cached file grows past HEAD's 64 MiB ETag limit (200 OK without ETag),
+  // Web download falls back cleanly to GET /files/download?scope=artifact instead of failing.
+  cloud.omitHeadEtag = true;
+  const downloadsBefore = cloud.downloadRequests.length;
+  await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Download to local', exact: true }).click();
+  await expect.poll(() =>
+    cloud.downloadRequests.slice(downloadsBefore).some(r => r.session === sessionA && r.path === 'isolated.html' && r.scope === 'artifact'),
+  ).toBe(true);
+  cloud.omitHeadEtag = false;
 
   await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
   await expect.poll(() =>

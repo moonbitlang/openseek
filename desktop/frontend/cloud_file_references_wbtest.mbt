@@ -592,6 +592,7 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
   let cloud_open_msgs : Array[Msg] = [
     OpenFile("scratch/artifact/demo.html"),
     OpenWorkspaceFile(workspace_uri.to_string()),
+    CloudSubagentLink("scratch/artifact/demo.html"),
     TranscriptLinkOpened(slot~, path="scratch/artifact/demo.html"),
     TranscriptLocationOpened(
       slot~,
@@ -706,8 +707,10 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
     Relative("demo.html"),
   )
   let range = @common.Range(2, 1, 2, 10)
+  let slot = model.transcript_slot().unwrap().key()
 
-  // SearchMatchSelected, MentionOpened, and OpenWorkspaceFile strictly target workspace/.
+  // SearchMatchSelected, MentionOpened, TranscriptLocationOpened (sent chips),
+  // and OpenWorkspaceFile strictly target workspace/.
   let workspace_msgs : Array[Msg] = [
     FileEditor(
       @fileeditor.SearchMatchSelected(path="scratch/artifact/demo.html", range~),
@@ -717,6 +720,19 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
         ref_: File(path="scratch/artifact/demo.html"),
         range: None,
       }),
+    ),
+    TranscriptLocationOpened(
+      slot~,
+      @mention_context.target(
+        Annotation(
+          file="scratch/artifact/demo.html",
+          start_line=2,
+          end_line=2,
+          quote="demo",
+          comment="Inspect workspace copy",
+          side=WorkingRevision,
+        ),
+      ).unwrap(),
     ),
     OpenWorkspaceFile(expected_workspace.to_string()),
   ]

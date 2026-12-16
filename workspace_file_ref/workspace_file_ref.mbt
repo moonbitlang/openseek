@@ -180,6 +180,9 @@ fn closing_fence(
   start : Int32,
   minimum : Int32,
 ) -> Int32? {
+  // Valid file fences contain at most one non-empty line; aborting on a second
+  // non-empty line keeps scanning strictly linear on malformed inputs.
+  let mut saw_content = false
   for index in start..<lines.length() {
     let candidate = lines[index].trim()
     if candidate.length() >= minimum && candidate.has_prefix("```") {
@@ -190,6 +193,12 @@ fn closing_fence(
       if count >= minimum && candidate[count:].is_blank() {
         return Some(index)
       }
+    }
+    if !candidate.is_empty() {
+      if saw_content {
+        return None
+      }
+      saw_content = true
     }
   }
   None
@@ -415,4 +424,12 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
     ] {
     assert_true(parse(FenceLanguage, rejected, closed=true) is None)
   }
+
+  // Repeated opening fences followed by one valid block stay linear and parse cleanly.
+  let repeated = "```openseek-file artifact\n".repeat(2000) +
+    "scratch/artifact/real.html\n```"
+  let parts = markdown_parts(repeated)
+  assert_true(
+    parts.last() is Some(File({ path: "scratch/artifact/real.html", .. })),
+  )
 }
