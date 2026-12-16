@@ -555,12 +555,7 @@ fn reconcile_right_panel_and_github(
   // still take the generic path so an older active document is restored.
   let file_opened_with_panel = !previous.right_panel_open &&
     model.right_panel_open &&
-    (
-      preview_file_opened ||
-      msg.opens_file_before_panel_reconciliation(model) ||
-      model.file_panel.file_link_generation !=
-      previous.file_panel.file_link_generation
-    ) &&
+    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
     model.file_panel.error is None &&
     @dock.active_file(model.dock_state()) is Some(_)
   let (panel_visibility_cmd, model) = if panel_visibility_changed &&

@@ -629,6 +629,64 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     assert_false(msg.opens_file_before_panel_reconciliation(host))
   }
   assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(cloud))
+
+  // ToggleRightPanel (closed -> open) with an active file tab in TabReadFailed must
+  // still run panel_toggle_cmds(opening=true) and retry loading on both Cloud and Host.
+  let (_, cloud_opened) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(workspace_uri.to_string()),
+    cloud,
+  )
+  let cloud_failed_docs = cloud_opened.file_panel.docs.copy()
+  cloud_failed_docs[workspace_uri] = {
+    ..cloud_failed_docs[workspace_uri],
+    state: TabReadFailed(@fileeditor.Cloud(Unreachable)),
+    stale: true,
+  }
+  let (_, cloud_closed) = update(test_dispatch(), ToggleRightPanel, {
+    ..cloud_opened,
+    file_panel: { ..cloud_opened.file_panel, docs: cloud_failed_docs, },
+  })
+  assert_false(cloud_closed.right_panel_open)
+  assert_true(
+    cloud_closed.file_panel.docs[workspace_uri].state is TabReadFailed(_),
+  )
+  let (_, cloud_reopened) = update(
+    test_dispatch(),
+    ToggleRightPanel,
+    cloud_closed,
+  )
+  assert_true(cloud_reopened.right_panel_open)
+  assert_true(cloud_reopened.file_panel.docs[workspace_uri].state is TabLoading)
+  assert_false(cloud_reopened.file_panel.docs[workspace_uri].stale)
+
+  let (_, host_pending) = update(
+    test_dispatch(),
+    OpenFile("src/main.mbt"),
+    host,
+  )
+  let host_opened = host_pending.test_resolve_editor("src/main.mbt")
+  let host_file = host.test_file("src/main.mbt")
+  let host_failed_docs = host_opened.file_panel.docs.copy()
+  host_failed_docs[host_file] = {
+    ..host_failed_docs[host_file],
+    state: TabReadFailed(@fileeditor.Cloud(Unreachable)),
+    stale: true,
+  }
+  let (_, host_closed) = update(test_dispatch(), ToggleRightPanel, {
+    ..host_opened,
+    file_panel: { ..host_opened.file_panel, docs: host_failed_docs, },
+  })
+  assert_false(host_closed.right_panel_open)
+  assert_true(host_closed.file_panel.docs[host_file].state is TabReadFailed(_))
+  let (_, host_reopened) = update(
+    test_dispatch(),
+    ToggleRightPanel,
+    host_closed,
+  )
+  assert_true(host_reopened.right_panel_open)
+  assert_true(host_reopened.file_panel.docs[host_file].state is TabLoading)
+  assert_false(host_reopened.file_panel.docs[host_file].stale)
 }
 
 ///|
