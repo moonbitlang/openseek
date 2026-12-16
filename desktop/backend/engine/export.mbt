@@ -55,6 +55,44 @@ fn SessionExport::includes(self : SessionExport, candidate : String) -> Bool {
 }
 
 ///|
+const ExportJsonArtifactCap : Int32 = 15 * 1024 * 1024
+
+///|
+priv struct ExportArtifactBudget {
+  mut restored_files : Int32
+  mut restored_bytes : Int32
+  mut workspace_files : Int32
+  mut workspace_bytes : Int32
+  mut json_bytes_remaining : Int32
+}
+
+///|
+fn ExportArtifactBudget::new(events_bytes : Int32) -> ExportArtifactBudget {
+  let remaining = ExportJsonArtifactCap - events_bytes
+  {
+    restored_files: 0,
+    restored_bytes: 0,
+    workspace_files: 0,
+    workspace_bytes: 0,
+    json_bytes_remaining: if remaining > 0 {
+      remaining
+    } else {
+      0
+    },
+  }
+}
+
+///|
+fn ExportArtifactBudget::double_json_entry_bytes(
+  key : String,
+  content : String,
+) -> Int32 {
+  let escaped_key = Json::string(Json::string(key).stringify()).stringify()
+  let escaped_val = Json::string(Json::string(content).stringify()).stringify()
+  @utf8.encode(escaped_key).length() + @utf8.encode(escaped_val).length() + 16
+}
+
+///|
 /// Freeze this conversation and its direct subruns into the visualizer's
 /// standalone data entries. Record movement is blocked only while the files
 /// are read; the native save dialog opens after this method returns.
@@ -66,7 +104,8 @@ async fn SessionExport::sessions(
   let family = @session_store.family_in(self.root, self.session) catch {
     error => raise EngineError("session export failed: \{error}")
   }
-  let sessions : Array[@viz_export.Session] = []
+  let entries : Array[(String, String)] = []
+  let mut events_bytes = 0
   for entry_id in family {
     if !self.includes(entry_id) {
       continue
@@ -74,6 +113,15 @@ async fn SessionExport::sessions(
     let events = @session_record.read_text(self.root, entry_id) catch {
       error => raise EngineError("session export failed: \{error}")
     }
+    events_bytes += @utf8.encode(
+      Json::string(Json::string(events).stringify()).stringify(),
+    ).length()
+    entries.push((entry_id, events))
+  }
+  let budget = ExportArtifactBudget::new(events_bytes)
+  let sessions : Array[@viz_export.Session] = []
+  for entry in entries {
+    let (entry_id, events) = entry
     let key = "session-\{sessions.length()}"
     sessions.push(
       Session(
@@ -88,7 +136,7 @@ async fn SessionExport::sessions(
         last_active=None,
         first_prompt=if entry_id == self.session { self.title } else { "" },
         events~,
-        artifacts=self.artifacts(entry_id, events),
+        artifacts=self.artifacts(entry_id, events, budget),
       ),
     )
   }
@@ -100,8 +148,13 @@ async fn SessionExport::artifacts(
   self : SessionExport,
   session : String,
   events : String,
+  budget : ExportArtifactBudget,
 ) -> Map[String, String] {
   let files : Map[String, String] = Map([])
+  let restored_by_canonical : Map[String, String] = Map([])
+  let restored_folded_files : Map[String, String] = Map([])
+  let restored_folded_dirs : Map[String, Unit] = Map([])
+  let workspace_by_canonical : Map[String, String] = Map([])
   let checkout = Some(@worktree.run_dir(self.workspace, self.session)) catch {
     _ => None
   }
@@ -117,7 +170,75 @@ async fn SessionExport::artifacts(
           reference.artifact &&
           reference.extension is Some("html" | "htm" | "svg") &&
           !files.contains(reference.path) {
-          let root = if reference.artifact_path() is Some(_) {
+          let normalized = reference.normalized_path()
+          let is_session_artifact = reference.artifact_path() is Some(_)
+          let artifact_rel = if is_session_artifact {
+            match @session_import.valid_session_artifact_rel(normalized) {
+              Some(rel) => Some(rel)
+              None => continue
+            }
+          } else {
+            None
+          }
+          if artifact_rel is Some(rel) {
+            if restored_by_canonical.get(rel) is Some(existing) {
+              let entry_cost = ExportArtifactBudget::double_json_entry_bytes(
+                reference.path,
+                existing,
+              )
+              if entry_cost <= budget.json_bytes_remaining {
+                budget.json_bytes_remaining -= entry_cost
+                files[reference.path] = existing
+              }
+              continue
+            }
+            let folded = @session_import.ascii_lower_path(rel)
+            if (
+                restored_folded_files.get(folded) is Some(other) && other != rel
+              ) ||
+              restored_folded_dirs.contains(folded) {
+              continue
+            }
+            let parts = rel.split("/").collect()
+            let mut prefix = ""
+            let mut conflict = false
+            for i in 0..<(parts.length() - 1) {
+              let segment = @session_import.ascii_lower_path(
+                parts[i].to_owned(),
+              )
+              prefix = if prefix.is_empty() {
+                segment
+              } else {
+                "\{prefix}/\{segment}"
+              }
+              if restored_folded_files.contains(prefix) {
+                conflict = true
+                break
+              }
+            }
+            if conflict {
+              continue
+            }
+            if budget.restored_files >= @session_import.MaxArtifactFiles {
+              continue
+            }
+          } else {
+            if workspace_by_canonical.get(normalized) is Some(existing) {
+              let entry_cost = ExportArtifactBudget::double_json_entry_bytes(
+                reference.path,
+                existing,
+              )
+              if entry_cost <= budget.json_bytes_remaining {
+                budget.json_bytes_remaining -= entry_cost
+                files[reference.path] = existing
+              }
+              continue
+            }
+            if budget.workspace_files >= @session_import.MaxArtifactFiles {
+              continue
+            }
+          }
+          let root = if is_session_artifact {
             Some(self.root.join("sessions").join(session).resource_path())
           } else {
             checkout.map(path => path.resource_path())
@@ -125,12 +246,58 @@ async fn SessionExport::artifacts(
           guard root is Some(root) else { continue }
           let reply = @files.read_file({
             root: Some(root),
-            path: reference.normalized_path(),
-            max_bytes: Some(8 * 1024 * 1024),
+            path: normalized,
+            max_bytes: Some(@session_import.MaxArtifactBytes),
           }) catch {
             _ => continue
           }
           if reply is Content(content~, ..) {
+            if content.contains_char('\u{0}') {
+              continue
+            }
+            let byte_len = @utf8.encode(content).length()
+            if byte_len > @session_import.MaxArtifactBytes {
+              continue
+            }
+            let entry_cost = ExportArtifactBudget::double_json_entry_bytes(
+              reference.path,
+              content,
+            )
+            if entry_cost > budget.json_bytes_remaining {
+              continue
+            }
+            if artifact_rel is Some(rel) {
+              if budget.restored_bytes + byte_len >
+                @session_import.MaxArtifactsTotalBytes {
+                continue
+              }
+              let parts = rel.split("/").collect()
+              let mut prefix = ""
+              for i in 0..<(parts.length() - 1) {
+                let segment = @session_import.ascii_lower_path(
+                  parts[i].to_owned(),
+                )
+                prefix = if prefix.is_empty() {
+                  segment
+                } else {
+                  "\{prefix}/\{segment}"
+                }
+                restored_folded_dirs[prefix] = ()
+              }
+              restored_folded_files[@session_import.ascii_lower_path(rel)] = rel
+              restored_by_canonical[rel] = content
+              budget.restored_files += 1
+              budget.restored_bytes += byte_len
+            } else {
+              if budget.workspace_bytes + byte_len >
+                @session_import.MaxArtifactsTotalBytes {
+                continue
+              }
+              workspace_by_canonical[normalized] = content
+              budget.workspace_files += 1
+              budget.workspace_bytes += byte_len
+            }
+            budget.json_bytes_remaining -= entry_cost
             files[reference.path] = content
           }
         }

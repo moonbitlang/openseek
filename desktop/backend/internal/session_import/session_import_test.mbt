@@ -254,6 +254,24 @@ async test "JSON import decodes session-scoped artifacts, skips workspace previe
       parent_artifacts=Map([("scratch/artifact/NUL.html", "device")]),
     ),
     dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/NUL .html", "device-space")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/CON .html", "device-space")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/CONIN$.html", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/CONOUT$.svg", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/COM¹.html", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/LPT³.html", "device")]),
+    ),
+    dataset_with_artifacts(
       parent_artifacts=Map([("scratch/artifact/con", "device")]),
     ),
     dataset_with_artifacts(

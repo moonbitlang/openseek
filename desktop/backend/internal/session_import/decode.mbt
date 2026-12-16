@@ -2,13 +2,13 @@
 const ArtifactPrefix = "scratch/artifact/"
 
 ///|
-const MaxImportArtifactBytes = 8_388_608
+pub const MaxArtifactBytes : Int32 = 8_388_608
 
 ///|
-const MaxImportArtifactsTotalBytes = 16_777_216
+pub const MaxArtifactsTotalBytes : Int32 = 16_777_216
 
 ///|
-const MaxImportArtifactFiles = 64
+pub const MaxArtifactFiles : Int32 = 64
 
 ///|
 const MaxImportArtifactDepth = 8
@@ -64,10 +64,15 @@ fn is_absolute_or_uri(path : String) -> Bool {
 
 ///|
 fn is_windows_reserved_device_name(segment : String) -> Bool {
-  let stem = match segment.find(".") {
+  let raw_stem = match segment.find(".") {
     Some(index) => segment.exact_view(end=index).to_owned()
     None => segment
   }
+  let mut end = raw_stem.length()
+  while end > 0 && raw_stem[end - 1] == ' ' {
+    end -= 1
+  }
+  let stem = raw_stem.exact_view(end~).to_owned()
   let upper = StringBuilder()
   for ch in stem {
     if ch >= 'a' && ch <= 'z' {
@@ -81,6 +86,8 @@ fn is_windows_reserved_device_name(segment : String) -> Bool {
   | "PRN"
   | "AUX"
   | "NUL"
+  | "CONIN$"
+  | "CONOUT$"
   | "COM1"
   | "COM2"
   | "COM3"
@@ -90,6 +97,9 @@ fn is_windows_reserved_device_name(segment : String) -> Bool {
   | "COM7"
   | "COM8"
   | "COM9"
+  | "COM¹"
+  | "COM²"
+  | "COM³"
   | "LPT1"
   | "LPT2"
   | "LPT3"
@@ -98,7 +108,10 @@ fn is_windows_reserved_device_name(segment : String) -> Bool {
   | "LPT6"
   | "LPT7"
   | "LPT8"
-  | "LPT9")
+  | "LPT9"
+  | "LPT¹"
+  | "LPT²"
+  | "LPT³")
 }
 
 ///|
@@ -194,6 +207,21 @@ fn classify_export_artifact_path(raw : String) -> String? raise {
 }
 
 ///|
+/// Return the validated relative path under `scratch/artifact/` when `raw` is a
+/// portable, import-safe session artifact path, or `None` otherwise. Shared
+/// with local export so exported datasets stay within import validation rules.
+pub fn valid_session_artifact_rel(raw : String) -> String? {
+  classify_export_artifact_path(raw) catch {
+    _ => None
+  }
+}
+
+///|
+pub fn ascii_lower_path(value : String) -> String {
+  ascii_lower(value)
+}
+
+///|
 fn decode_artifacts(
   dataset : Map[String, Json],
   source_ids : Map[String, Bool],
@@ -271,9 +299,9 @@ fn decode_artifacts(
             }
             dir_prefixes[prefix] = ()
           }
-          guard restored_files < MaxImportArtifactFiles &&
-            byte_len <= MaxImportArtifactBytes &&
-            restored_bytes + byte_len <= MaxImportArtifactsTotalBytes else {
+          guard restored_files < MaxArtifactFiles &&
+            byte_len <= MaxArtifactBytes &&
+            restored_bytes + byte_len <= MaxArtifactsTotalBytes else {
             raise SessionImportError(
               "The export contains artifacts that exceed the import size limit.",
             )
@@ -296,9 +324,9 @@ fn decode_artifacts(
             }
             None => ()
           }
-          guard non_restored_files < MaxImportArtifactFiles &&
-            byte_len <= MaxImportArtifactBytes &&
-            non_restored_bytes + byte_len <= MaxImportArtifactsTotalBytes else {
+          guard non_restored_files < MaxArtifactFiles &&
+            byte_len <= MaxArtifactBytes &&
+            non_restored_bytes + byte_len <= MaxArtifactsTotalBytes else {
             raise SessionImportError(
               "The export contains artifacts that exceed the import size limit.",
             )
