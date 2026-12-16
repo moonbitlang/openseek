@@ -149,3 +149,128 @@ async test "share download is anonymous and expiry leaves no imported record" {
     receiver.wait()
   })
 }
+
+///|
+fn dataset_with_artifacts(
+  parent_artifacts~ : Map[String, String] = Map([]),
+  child_artifacts~ : Map[String, String] = Map([]),
+) -> String {
+  let session = @agent_session.Session(
+    SessionId("original"),
+    system_prompt="old workspace",
+  ).append(User(UserMessage(Content([Text("Hello from imported history")]))))
+  let header : @log.SessionFileHeader = {
+    id: "original",
+    system_prompt: "old workspace",
+  }
+  let text = StringBuilder()
+  text.write_string(ToJson::to_json(header).stringify() + "\n")
+  for event in session.events() {
+    text.write_string(ToJson::to_json(event).stringify() + "\n")
+  }
+  let events = text.to_string()
+  @viz_export.StandaloneExport("", "").json([
+    @viz_export.Session(
+      key="session-0",
+      id="original",
+      root="cloud://original",
+      root_label="Cloud",
+      is_marker=true,
+      last_active=None,
+      first_prompt="Imported with artifacts",
+      events~,
+      artifacts=parent_artifacts,
+    ),
+    @viz_export.Session(
+      key="session-1",
+      id="original-sr-1",
+      root="cloud://original",
+      root_label="Cloud",
+      is_marker=true,
+      last_active=None,
+      first_prompt="Child",
+      events=events.replace_all(old="original", new="original-sr-1"),
+      artifacts=child_artifacts,
+    ),
+  ])
+}
+
+///|
+async test "JSON import decodes session-scoped artifacts, skips workspace previews, and rejects unsafe or conflicting entries" {
+  let valid = dataset_with_artifacts(
+    parent_artifacts=Map([
+      ("scratch/artifact/demo.html", "<h1>demo</h1>"),
+      ("./scratch/artifact/demo.html", "<h1>demo</h1>"),
+      ("scratch\\artifact\\sub\\chart.svg", "<svg/>"),
+      ("reports/summary.html", "<h1>workspace preview only</h1>"),
+    ]),
+    child_artifacts=Map([("scratch/artifact/child.html", "<div>child</div>")]),
+  )
+  let records = @session_import.prepare(JsonFile(text=valid))
+  assert_eq(records.length(), 2)
+  assert_eq(records[0].artifacts.length(), 2)
+  assert_eq(records[0].artifacts.get("demo.html"), Some("<h1>demo</h1>"))
+  assert_eq(records[0].artifacts.get("sub/chart.svg"), Some("<svg/>"))
+  assert_eq(records[1].artifacts.length(), 1)
+  assert_eq(records[1].artifacts.get("child.html"), Some("<div>child</div>"))
+
+  // Reject unsafe paths, unknown artifact owners, NUL content, and collisions.
+  let bad_payloads : Array[String] = [
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/../escape.html", "bad")]),
+    ),
+    dataset_with_artifacts(parent_artifacts=Map([("/etc/passwd", "bad")])),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("file:///tmp/a.html", "bad")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/.git/config", "bad")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/nul.html", "a\u{0}b")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([
+        ("scratch/artifact/demo.html", "one"),
+        ("./scratch/artifact/demo.html", "two"),
+      ]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([
+        ("scratch/artifact/Demo.html", "one"),
+        ("scratch/artifact/demo.html", "one"),
+      ]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([
+        ("scratch/artifact/sub", "file"),
+        ("scratch/artifact/sub/page.html", "nested"),
+      ]),
+    ),
+  ]
+  for text in bad_payloads {
+    let refused = try {
+      ignore(@session_import.prepare(JsonFile(text~)))
+      false
+    } catch {
+      @session_import.SessionImportError(_) => true
+      error => raise error
+    }
+    assert_true(refused)
+  }
+  // Unknown `/api/artifacts/<owner>` entry is rejected.
+  guard @json.parse(valid) is Object(obj) else { fail("expected object") }
+  obj["/api/artifacts/foreign-session"] = Json::string(
+    Json::object({ "scratch/artifact/a.html": Json::string("x") }).stringify(),
+  )
+  let unknown_owner_refused = try {
+    ignore(
+      @session_import.prepare(JsonFile(text=Json::object(obj).stringify())),
+    )
+    false
+  } catch {
+    @session_import.SessionImportError(_) => true
+    error => raise error
+  }
+  assert_true(unknown_owner_refused)
+}

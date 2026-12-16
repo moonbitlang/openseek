@@ -289,12 +289,9 @@ fn sync_artifact_frame_errors(
       set_text_content(note, error)
     }
     if node.query_selector("[data-artifact-retry]") is Some(retry) {
-      let label = ui(locale, ArtifactRetry)
-      set_text_content(retry, label)
-      if node.get_attribute("data-artifact-name") is Some(name) &&
-        !name.is_empty() {
-        retry.set_attribute("aria-label", "\{label} \{name}")
-      }
+      // VDOM owns `[data-artifact-retry]`'s text child and `aria-label` so
+      // locale switches update it in place without detaching Rabbita's text
+      // node. Only manage disabled/visibility state here.
       retry.remove_attribute("disabled")
       set_display(retry, if failure.is_retryable() { "" } else { "none" })
     }
@@ -417,12 +414,6 @@ fn settle_artifact_frames(
           }
         }
         if retry_button is Some(retry) {
-          let label = ui(locale, ArtifactRetry)
-          set_text_content(retry, label)
-          if node.get_attribute("data-artifact-name") is Some(name) &&
-            !name.is_empty() {
-            retry.set_attribute("aria-label", "\{label} \{name}")
-          }
           retry.remove_attribute("disabled")
           set_display(retry, if failure.is_retryable() { "" } else { "none" })
         }

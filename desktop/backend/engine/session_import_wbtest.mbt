@@ -105,3 +105,89 @@ async test "import loads through the normal session API and joins the selected w
     assert_true(fresh.record_guards.is_empty())
   })
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "import restores session-scoped scratch artifacts and preserves them on re-export" {
+  with_worktree_fork_fixture((manager, repo, store, _checkout) => {
+    let workspace = repo.resource_path()
+    let root = @workspaces.store_root(repo)
+    let source_artifact_dir = root
+      .join("sessions")
+      .join("s-src")
+      .join("scratch")
+      .join("artifact")
+    let demo_html = "<!doctype html><title>Demo</title><p>Interactive</p>"
+    let nested_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+    @fs.mkdir(source_artifact_dir.join("nested").to_string(), recursive=true)
+    @fs.write_text(
+      source_artifact_dir.join("demo.html").to_string(),
+      demo_html,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      source_artifact_dir.join("nested").join("chart.svg").to_string(),
+      nested_svg,
+      create_mode=CreateOrTruncate,
+    )
+    let saved = store.load(SessionId("s-src"))
+    ignore(
+      store.append(
+        saved,
+        Assistant(
+          AssistantMessage(
+            "Here are both artifacts:\n\n```openseek-file artifact\nscratch/artifact/demo.html\n```\n\n```openseek-file artifact\nscratch/artifact/nested/chart.svg\n```",
+          ),
+        ),
+      ),
+    )
+    let exported = ConversationExport::capture(
+      manager,
+      {
+        session: "s-src",
+        workspace,
+        title: "Artifact source",
+        archived: false,
+      },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    assert_true(exported.json.contains("/api/artifacts/s-src"))
+    let imported_id = import_session(
+      manager,
+      { source: JsonFile(text=exported.json), workspace, worktree_of: None, },
+      on_created=_ => (),
+      on_worktree_changed=(_, _) => (),
+    )
+    let imported_session_root = root
+      .join("sessions")
+      .join(imported_id)
+      .resource_path()
+    let read_demo = @files.read_file({
+      root: Some(imported_session_root),
+      path: "scratch/artifact/demo.html",
+      max_bytes: Some(8 * 1024 * 1024),
+    })
+    assert_true(read_demo is Content(content~, ..) && content == demo_html)
+    let read_svg = @files.read_file({
+      root: Some(imported_session_root),
+      path: "scratch/artifact/nested/chart.svg",
+      max_bytes: Some(8 * 1024 * 1024),
+    })
+    assert_true(read_svg is Content(content~, ..) && content == nested_svg)
+    // Re-exporting the imported session still embeds both restored artifacts.
+    let reexported = ConversationExport::capture(
+      manager,
+      {
+        session: imported_id,
+        workspace,
+        title: "Artifact source",
+        archived: false,
+      },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    assert_true(reexported.json.contains("/api/artifacts/" + imported_id))
+    assert_true(reexported.json.contains("Interactive"))
+  })
+}

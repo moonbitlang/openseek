@@ -380,10 +380,10 @@ async fn check_native_command_requests() -> Unit {
     )
     assert_eq(requests.length(), 2)
     for request in requests {
-      let query = if command is @wire.Prompt(..) {
-        "?session_questions=true&inline_artifacts=true"
-      } else {
-        ""
+      let query = match command {
+        @wire.Prompt(..) => "?session_questions=true&inline_artifacts=true"
+        @wire.GoalSet(..) | @wire.GoalClear => "?inline_artifacts=true"
+        _ => ""
       }
       assert_eq(
         request.0,

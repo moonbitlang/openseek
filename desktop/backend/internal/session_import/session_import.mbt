@@ -16,6 +16,9 @@ const MaxBytes : Int32 = 16 * 1024 * 1024
 pub struct Record {
   title : String
   session : @agent_session.Session
+  /// Session-scoped `scratch/artifact/<rel>` files keyed by validated relative
+  /// path `<rel>` beneath `scratch/artifact/`.
+  artifacts : Map[String, String]
 }
 
 ///|

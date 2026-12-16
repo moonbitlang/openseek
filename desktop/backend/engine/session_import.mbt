@@ -1,4 +1,33 @@
 ///|
+async fn write_imported_artifacts(
+  session_dir : @pathx.Absolute,
+  artifacts : Map[String, String],
+) -> Unit {
+  guard !artifacts.is_empty() else { return }
+  let artifact_root = session_dir.join("scratch").join("artifact")
+  for rel, content in artifacts {
+    let mut target = artifact_root
+    let mut parent = artifact_root
+    let parts = rel.split("/").collect()
+    guard !parts.is_empty() else {
+      raise EngineError("invalid imported artifact path")
+    }
+    for i, part in parts {
+      let segment = part.to_owned()
+      guard !segment.is_empty() && segment != "." && segment != ".." else {
+        raise EngineError("invalid imported artifact path")
+      }
+      if i + 1 < parts.length() {
+        parent = parent.join(segment)
+      }
+      target = target.join(segment)
+    }
+    @fs.mkdir(parent.to_string(), recursive=true)
+    @fs.write_text(target.to_string(), content, create_mode=CreateOrTruncate)
+  }
+}
+
+///|
 pub async fn import_session(
   manager : EngineManager,
   payload : @protocol.SessionImportPayload,
@@ -18,7 +47,9 @@ pub async fn import_session(
   // Fresh ids belong to this import alone. Validate the whole family before
   // writing, then publish the parent last so a failed import can be removed.
   for record in records {
-    guard !store.exists(record.session.id()) else {
+    let session_dir = root.join("sessions").join(record.session.id().value())
+    guard !store.exists(record.session.id()) &&
+      !@fs.exists(session_dir.to_string()) else {
       raise EngineError("import session id already exists")
     }
   }
@@ -40,6 +71,10 @@ pub async fn import_session(
     worktree_of=payload.worktree_of.unwrap_or(""),
     _ => {
       for record in records.rev_iter() {
+        let session_dir = root
+          .join("sessions")
+          .join(record.session.id().value())
+        write_imported_artifacts(session_dir, record.artifacts)
         store.create(record.session)
         ignore(store.set_title(record.session.id(), record.title)) catch {
           error =>
