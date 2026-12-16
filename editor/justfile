@@ -78,10 +78,16 @@ dev: build
       BROWSE_ROOT='{{ BROWSE_ROOT }}' \
       HOST='{{ if HOST == '' { '0.0.0.0' } else { HOST } }}' serve
 
+# macOS CI runners have 3 cores; local machines default to half their cores.
+BROWSER_WORKERS := if env_var_or_default("CI", "") != "" { "3" } else { "50%" }
+
 test-browser: test-browser-smoke
 
+# Run stateless component/static-page specs in parallel, then serialize the
+# workspace-backed smoke specs that share server root and fixture files on disk.
 test-browser-smoke: build build-browser-tests
-    node node_modules/@playwright/test/cli.js test tests/browser/smoke tests/browser/component
+    node node_modules/@playwright/test/cli.js test --project=stateless --workers='{{ BROWSER_WORKERS }}'
+    node node_modules/@playwright/test/cli.js test --project=smoke-workspace --workers=1
 
 test-browser-component: build build-browser-tests
-    node node_modules/@playwright/test/cli.js test tests/browser/component
+    node node_modules/@playwright/test/cli.js test --project=stateless --workers='{{ BROWSER_WORKERS }}' tests/browser/component
