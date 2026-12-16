@@ -33,6 +33,7 @@ test "the production command and result codecs use the shared host fixture" {
 test "the shared examples cover every negotiated state domain" {
   let fixtures = shell_fixtures()
   let covered : Set[String] = Set([])
+  let scoped : Set[String] = Set([])
   for key, sample in fixtures {
     guard sample is { "type": String("state"), .. } else { continue }
     guard sample
@@ -47,11 +48,49 @@ test "the shared examples cover every negotiated state domain" {
       fail("invalid state example " + key)
     }
     covered.insert(name)
+    if sample is { "data": { "presentationId": String(_), .. }, .. } {
+      scoped.insert(name)
+    }
   }
   for domain in domains {
     assert_true(covered.contains(domain.name()), msg=domain.name())
+    assert_eq(
+      scoped.contains(domain.name()),
+      domain == Presentation || domain.presentation_scoped(),
+      msg=domain.name(),
+    )
   }
   assert_eq(covered.length(), domains.length())
+}
+
+///|
+test "negotiation is independent of offer order and checks all prerequisites" {
+  let all = FixedArray::makei(domains.length(), i => {
+    domains[domains.length() - 1 - i].name()
+  })
+  assert_true(negotiate(all) == domains)
+  for spec in registry {
+    for missing in spec.requires {
+      let partial = domains.filter(d => d != missing)
+      let offer = FixedArray::makei(partial.length(), i => partial[i].name())
+      assert_false(negotiate(offer).contains(spec.domain), msg=spec.wire)
+    }
+  }
+  assert_true(
+    negotiate(["composerControls", "presentation", "unknown", "presentation"]) ==
+    [Presentation],
+  )
+  assert_true(
+    negotiate(["presentation", "composer"]) == [Presentation, Composer],
+  )
+  assert_true(
+    negotiate(["presentation", "settingsNavigation", "settingsMCP"]) ==
+    [Presentation, SettingsNavigation, SettingsMCP],
+  )
+  assert_true(
+    negotiate(["presentation", "transcript", "hostedSurfaces"]) ==
+    [Presentation, Transcript, HostedSurfaces],
+  )
 }
 
 ///|
