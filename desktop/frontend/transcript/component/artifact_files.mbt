@@ -404,11 +404,7 @@ fn ArtifactFileCache::begin_read(
       }
       let (path, scope) = match file.artifact_path() {
         Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
-        None =>
-          (
-            file.path.replace_all(old="\\", new="/"),
-            @protocol.CloudFileScope::Workspace,
-          )
+        None => (file.normalized_path(), @protocol.CloudFileScope::Workspace)
       }
       files[reference] = LoadingArtifact(request_id)
       let command = @cmd.custom_cmd(scheduler => {

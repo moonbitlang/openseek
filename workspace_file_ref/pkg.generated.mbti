@@ -53,6 +53,7 @@ pub struct WorkspaceFileRef {
   artifact : Bool
 }
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
+pub fn WorkspaceFileRef::normalized_path(Self) -> String
 
 // Type aliases
 

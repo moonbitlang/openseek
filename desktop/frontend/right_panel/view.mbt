@@ -17,7 +17,17 @@ fn panel_view(
           Some(doc) => (doc.name, doc.state is TabDeleted)
           None => (@resource.label(path), false)
         }
-        { tab, label, title: path.path, missing, }
+        let title = if path.scheme == "openseek-cloud-artifact" {
+          let rel = path.path.strip_prefix("/").unwrap_or(path.path).to_owned()
+          if rel.is_empty() {
+            path.path
+          } else {
+            "scratch/artifact/\{rel}"
+          }
+        } else {
+          path.path
+        }
+        { tab, label, title, missing, }
       }
       GitDiff(diff~) => {
         let short = @fileeditor.short_commit(diff.commit)

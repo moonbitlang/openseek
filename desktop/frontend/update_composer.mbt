@@ -300,7 +300,7 @@ fn update_cloud_composer_action(
         @mention_context.target(mention.ref_) is Some(target) else {
         return (@cmd.none, model)
       }
-      open_cloud_file(
+      open_cloud_workspace_file(
         dispatch,
         model,
         identity.owner,

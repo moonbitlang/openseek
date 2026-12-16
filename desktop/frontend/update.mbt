@@ -3855,6 +3855,25 @@ fn update_msg(
       }
       request_open_path(dispatch, model, path, None)
     }
+    OpenWorkspaceFile(uri) => {
+      guard model.cloud_selected() && model.cloud_identity() is Some(owner) else {
+        return (@cmd.none, model)
+      }
+      let ctx = file_ctx(model)
+      guard ctx.owner == owner &&
+        ctx.cloud_files is Some(_) &&
+        ctx.root() is Some(workspace_root) else {
+        return (@cmd.none, model)
+      }
+      let parsed = @common.Uri::parse(uri) catch {
+        _ => return (@cmd.none, model)
+      }
+      guard @resource.relative_to(parsed, workspace_root) is Some(relative) &&
+        !relative.is_root() else {
+        return (@cmd.none, model)
+      }
+      open_cloud_relative(dispatch, model, workspace_root, relative, None)
+    }
     RevealFile(path) => {
       guard model.is_desktop &&
         model.active_checkout() is Some(active) &&

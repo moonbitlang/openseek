@@ -98,7 +98,7 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
       @resource.join_relative(artifact_root, Relative(relative))
     } else {
       let normalized = if ctx.owner is @interop.Cloud(..) {
-        reference.path.replace_all(old="\\", new="/")
+        reference.normalized_path()
       } else {
         reference.path
       }

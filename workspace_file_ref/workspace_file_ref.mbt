@@ -91,27 +91,32 @@ pub fn parse(
   guard !is_absolute_or_uri(path) && !path.contains("://") else { return None }
   let normalized = path.replace_all(old="\\", new="/")
   guard !normalized.has_suffix("/") else { return None }
-  let components = normalized.split("/").collect()
-  guard !components.is_empty() && components.any(part => !part.is_empty()) else {
-    return None
-  }
-  guard !components.contains("..") else { return None }
-  let name = match normalized.rev_split_once("/") {
-    Some((_, name)) => name.to_owned()
-    None => normalized
-  }
-  guard !name.is_empty() && name != "." && name != ".." else { return None }
+  guard normalize_segments(normalized) is Some(segments) else { return None }
+  let name = segments[segments.length() - 1]
   let extension = extension_of(name)
   let kind = file_kind(name)
   Some({ path, name, extension, kind, artifact, })
 }
 
 ///|
+/// Return the canonical POSIX relative path with `\` converted to `/` and
+/// redundant empty or `.` segments removed.
+pub fn WorkspaceFileRef::normalized_path(self : WorkspaceFileRef) -> String {
+  let replaced = self.path.replace_all(old="\\", new="/")
+  match normalize_segments(replaced) {
+    Some(segments) => segments.join("/")
+    None => replaced
+  }
+}
+
+///|
 /// Decode the path inside the session's scratch/artifact directory.
 /// The presentation flag is independent of this storage location.
 pub fn WorkspaceFileRef::artifact_path(self : WorkspaceFileRef) -> String? {
-  let path = self.path.replace_all(old="\\", new="/")
-  path.strip_prefix("scratch/artifact/").map(rest => rest.to_owned())
+  self
+  .normalized_path()
+  .strip_prefix("scratch/artifact/")
+  .map(rest => rest.to_owned())
 }
 
 ///|
@@ -191,6 +196,28 @@ fn closing_fence(
 }
 
 ///|
+fn is_ascii_alpha(unit : UInt16) -> Bool {
+  (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z')
+}
+
+///|
+fn normalize_segments(normalized : String) -> Array[String]? {
+  let segments : Array[String] = []
+  for part in normalized.split("/") {
+    let segment = part.to_owned()
+    if segment == ".." {
+      return None
+    }
+    if segment.is_empty() || segment == "." {
+      continue
+    }
+    segments.push(segment)
+  }
+  guard !segments.is_empty() else { return None }
+  Some(segments)
+}
+
+///|
 fn is_absolute_or_uri(path : String) -> Bool {
   path.has_prefix("/") ||
   path.has_prefix("\\") ||
@@ -198,7 +225,7 @@ fn is_absolute_or_uri(path : String) -> Bool {
   path.has_prefix("~/") ||
   path.has_prefix("~\\") ||
   has_ascii_prefix_ignore_case(path, "file:") ||
-  (path.length() >= 2 && path[1] == ':')
+  (path.length() >= 2 && is_ascii_alpha(path[0]) && path[1] == ':')
 }
 
 ///|
@@ -346,4 +373,46 @@ test "markdown parts replace only closed valid file fences" {
   let unfinished = markdown_parts("```openseek-file\nreports/a.txt")
   assert_eq(unfinished.length(), 1)
   assert_true(unfinished[0] is Text(text) && text.contains("openseek-file"))
+}
+
+///|
+test "workspace file references canonicalize dot, slash, backslash, and unicode colon paths" {
+  for
+    case in [
+      ("scratch/artifact//a.html", "scratch/artifact/a.html", Some("a.html")),
+      ("scratch/artifact/./a.html", "scratch/artifact/a.html", Some("a.html")),
+      ("./scratch/artifact/a.html", "scratch/artifact/a.html", Some("a.html")),
+      (
+        "scratch\\artifact\\sub\\a.html",
+        "scratch/artifact/sub/a.html",
+        Some("sub/a.html"),
+      ),
+      (
+        "./scratch/artifact/./nested//view.html",
+        "scratch/artifact/nested/view.html",
+        Some("nested/view.html"),
+      ),
+      ("中:chart.html", "中:chart.html", None),
+      ("reports/./sub//中:chart.html", "reports/sub/中:chart.html", None),
+    ] {
+    let (raw, expected_norm, expected_artifact) = case
+    let reference = parse(ArtifactFenceLanguage, raw, closed=true).unwrap()
+    assert_eq(reference.path, raw)
+    assert_eq(reference.normalized_path(), expected_norm)
+    assert_eq(reference.artifact_path(), expected_artifact)
+  }
+
+  // Bare dotfiles have no extension so they are never treated as HTML/SVG inline artifacts.
+  let dotfile = parse(ArtifactFenceLanguage, ".html", closed=true).unwrap()
+  assert_eq(dotfile.name, ".html")
+  assert_eq(dotfile.extension, None)
+
+  // ASCII drive prefixes and case-insensitive file: URIs remain rejected.
+  for
+    rejected in [
+      "C:\\secret.txt", "c:/secret.txt", "FILE:secret.html", "file:secret.html",
+      ".", "./.", "./..", "scratch/artifact/../escape.html",
+    ] {
+    assert_true(parse(FenceLanguage, rejected, closed=true) is None)
+  }
 }

@@ -31,5 +31,5 @@ pub fn file_target(
       (root, "\{store}/sessions/\{session}/scratch/artifact/\{relative}"),
     )
   }
-  checkout.map(root => (root, file.path))
+  checkout.map(root => (root, file.normalized_path()))
 }

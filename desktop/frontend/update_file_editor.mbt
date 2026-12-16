@@ -299,7 +299,7 @@ fn update_file_editor(
     @fileeditor.SearchMatchSelected(path~, range~) =>
       match model.cloud_identity() {
         Some(owner) =>
-          open_cloud_file(dispatch, model, owner, path, Some(range))
+          open_cloud_workspace_file(dispatch, model, owner, path, Some(range))
         None => request_open_path(dispatch, model, path, Some(range))
       }
     @fileeditor.FileSelected(path~, ..) =>

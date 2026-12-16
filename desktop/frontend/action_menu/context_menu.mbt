@@ -32,6 +32,7 @@ pub(all) struct ContextActions {
   open_link : (String) -> @cmd.Cmd
   open_external_link : (String) -> @cmd.Cmd
   open_file : (String) -> @cmd.Cmd
+  open_workspace_file : (String) -> @cmd.Cmd
   reveal_file : (String) -> @cmd.Cmd
   share_file : (String) -> @cmd.Cmd
   preview_file : (String) -> @cmd.Cmd
@@ -276,20 +277,32 @@ fn context_definition(
       (ui(locale, CopyEmail), ui(locale, CopyEmailHint), address)
     }
     FileLink(path, workspace_file~) => {
+      let open_command = match workspace_file {
+        Some(uri) if uri.has_prefix("openseek-cloud://") =>
+          (actions.open_workspace_file)(uri)
+        _ => (actions.open_file)(path)
+      }
       navigation.push(
         context_item(
           ui(locale, OpenLabel),
           ui(locale, OpenFile),
           @icons.icon_file(),
-          (actions.open_file)(path),
+          open_command,
         ),
       )
       let lower = path.to_lower()
       let cloud_artifact = input.download_files &&
         workspace_file.map_or(false, file => {
-          let normalized = file.replace_all(old="\\", new="/")
-          normalized.has_prefix("scratch/artifact/") ||
-          file.has_prefix("openseek-cloud-artifact:")
+          file.has_prefix("openseek-cloud-artifact:") ||
+          (
+            @workspace_file_ref.parse(
+              @workspace_file_ref.FenceLanguage,
+              file,
+              closed=true,
+            )
+            is Some(reference) &&
+            reference.artifact_path() is Some(_)
+          )
         })
       if input.preview_files &&
         !cloud_artifact &&

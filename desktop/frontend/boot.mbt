@@ -1430,6 +1430,7 @@ fn main {
         open_link: url => emit(ExternalLinkClicked(url)),
         open_external_link: url => open_external_link(emit, url),
         open_file: path => emit(OpenFile(path)),
+        open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
         reveal_file: path => emit(RevealFile(path)),
         share_file: path => emit(ShareFile(path)),
         download_file: path => emit(DownloadFile(path)),

@@ -119,14 +119,29 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 
 ///|
 /// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
+/// resolved editor reply opens a document during this transition. Cloud file
+/// opens resolve directly into `show_editor_resource` synchronously and must
+/// not trigger a second untagged read during panel reconciliation.
 fn Msg::opens_file_before_panel_reconciliation(
   self : Msg,
   model : Model,
 ) -> Bool {
   self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (
+    model.cloud_selected() &&
+    self
+    is (OpenFile(_)
+    | OpenWorkspaceFile(_)
+    | TranscriptLinkOpened(..)
+    | TranscriptLocationOpened(_, ..)
+    | ComposerAction(@composer.MentionOpened(..))
+    | FileEditor(
+      @fileeditor.SearchMatchSelected(..)
+      | @fileeditor.FileSelected(..)
+      | @fileeditor.OpenNavigationLocation(..),
+    )
+    | QuickOpen(@quick_open.Pick(_)))
+  )
 }
 
 ///|
@@ -540,7 +555,12 @@ fn reconcile_right_panel_and_github(
   // still take the generic path so an older active document is restored.
   let file_opened_with_panel = !previous.right_panel_open &&
     model.right_panel_open &&
-    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
+    (
+      preview_file_opened ||
+      msg.opens_file_before_panel_reconciliation(model) ||
+      model.file_panel.file_link_generation !=
+      previous.file_panel.file_link_generation
+    ) &&
     model.file_panel.error is None &&
     @dock.active_file(model.dock_state()) is Some(_)
   let (panel_visibility_cmd, model) = if panel_visibility_changed &&

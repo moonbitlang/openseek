@@ -34,17 +34,54 @@ fn open_cloud_file(
       }
       (artifact_root, @pathx.Relative(relative))
     }
-    None =>
-      (
-        workspace_root,
-        @pathx.Relative(reference.path.replace_all(old="\\", new="/")),
-      )
+    None => (workspace_root, @pathx.Relative(reference.normalized_path()))
   }
   open_cloud_relative(
     dispatch,
     model,
     root,
     relative,
+    range,
+    annotation?,
+    office_target?=office.map(reference => reference.target),
+  )
+}
+
+///|
+/// Open a Cloud workspace file strictly under the workspace root without
+/// rerouting `scratch/artifact/` paths to the session artifact store.
+/// Used by workspace-indexed surfaces (search matches, `@`-mentions, and
+/// editor annotations) whose paths always name workspace entries.
+fn open_cloud_workspace_file(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationIdentity,
+  path : String,
+  range : @common.Range?,
+  annotation? : String,
+) -> (@cmd.Cmd, Model) {
+  let ctx = file_ctx(model)
+  let office = @office_location.parse(path)
+  let target_path = office.map(reference => reference.path).unwrap_or(path)
+  guard owner is @interop.Cloud(..) &&
+    model.cloud_identity() == Some(owner) &&
+    !target_path.contains("://") &&
+    ctx.owner == owner &&
+    ctx.cloud_files is Some(_) &&
+    ctx.root() is Some(workspace_root) &&
+    @workspace_file_ref.parse(
+      @workspace_file_ref.FenceLanguage,
+      target_path,
+      closed=true,
+    )
+    is Some(reference) else {
+    return (@cmd.none, model)
+  }
+  open_cloud_relative(
+    dispatch,
+    model,
+    workspace_root,
+    @pathx.Relative(reference.normalized_path()),
     range,
     annotation?,
     office_target?=office.map(reference => reference.target),

@@ -129,6 +129,14 @@ class CloudArtifactHarness extends CloudHarness {
       if (!body) {
         return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) });
       }
+      if (body.kind === 'content' && allowLarge !== 'true' && Buffer.byteLength(body.content, 'utf8') > 1024 * 1024) {
+        return route.fulfill({
+          status: 200,
+          headers,
+          contentType: 'application/json',
+          ...(method === 'HEAD' ? {} : { body: JSON.stringify({ kind: 'oversized' }) }),
+        });
+      }
       const payload = JSON.stringify(body);
       let replyStatus = 200;
       if (['content', 'binary_content'].includes(body.kind)) {
@@ -673,6 +681,8 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
   const answer = [
     fence('isolated.html'),
     '```openseek-file\nscratch/artifact/isolated.html\n```',
+    '```openseek-file\nisolated.html\n```',
+    '```openseek-file\nscratch/artifact/uncached.html\n```',
     pathFence('reports/demo.html'),
     pathFence('diagrams/arch.svg'),
     pathFence('data/metrics.csv'),
@@ -697,6 +707,12 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
     absolute: '/isolated.html',
     sig: 'artifact-sig',
     content: '<!doctype html><body><main id="isolated-body">Session Artifact Copy</main></body>',
+  });
+  cloud.artifactContents.set(`${sessionA}:uncached.html`, {
+    kind: 'content',
+    absolute: '/uncached.html',
+    sig: 'uncached-sig',
+    content: '<!doctype html><body><main>Uncached Artifact</main></body>',
   });
   cloud.contents.set(`${sessionA}:reports/demo.html`, {
     kind: 'content',
@@ -732,14 +748,48 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
   expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'reports/demo.html' && r.scope === null && r.allowLarge === 'true')).toBe(true);
   expect(cloud.fileRequests.some(r => r.session === sessionA && r.path === 'diagrams/arch.svg' && r.scope === null && r.allowLarge === 'true')).toBe(true);
 
-  // Opening a session artifact card reads with scope=artifact, shows its scratch/artifact path,
-  // hides the workspace HTML Preview button, and shares/downloads via scope=artifact.
+  // Right-click context menu hides Preview on Cloud artifact cards and shows it on workspace HTML cards,
+  // and downloading an unopened artifact exercises GET /files/download?scope=artifact.
   const openArtifact = page.getByRole('button', { name: 'Open scratch/artifact/isolated.html', exact: true });
+  const openWorkspaceHtml = page.getByRole('button', { name: 'Open isolated.html', exact: true });
+  const openUncachedArtifact = page.getByRole('button', { name: 'Open scratch/artifact/uncached.html', exact: true });
   await expect(openArtifact).toBeVisible();
+  await openArtifact.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Download to local', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Preview', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await openWorkspaceHtml.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Preview', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await openUncachedArtifact.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Download to local', exact: true }).click();
+  await expect.poll(() =>
+    cloud.downloadRequests.some(r => r.session === sessionA && r.path === 'uncached.html' && r.scope === 'artifact'),
+  ).toBe(true);
+
+  // Opening a session artifact card from a closed right panel sends exactly one GET /files/content?scope=artifact,
+  // shows its scratch/artifact path and hover title, hides Preview, and shares/downloads via scope=artifact.
+  cloud.fileRequests.length = 0;
   await openArtifact.click();
   await expect(page.locator('#viewer-host')).toContainText('Session Artifact Copy');
   await expect(page.locator('.viewer-breadcrumb .crumb-file')).toHaveText('scratch/artifact/isolated.html');
   await expect(page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
+  expect(
+    cloud.fileRequests.filter(r => r.method === 'GET' && r.path === 'isolated.html' && r.scope === 'artifact'),
+  ).toHaveLength(1);
+
+  // Open colliding workspace isolated.html simultaneously: tabs stay distinct by title and content.
+  await openWorkspaceHtml.click();
+  await expect(page.locator('#viewer-host')).toContainText('Workspace Shadow');
+  const artifactTab = page.getByTitle('scratch/artifact/isolated.html', { exact: true });
+  const workspaceTab = page.getByTitle('/isolated.html', { exact: true });
+  await expect(artifactTab).toBeVisible();
+  await expect(workspaceTab).toBeVisible();
+
+  await artifactTab.click();
+  await expect(page.locator('#viewer-host')).toContainText('Session Artifact Copy');
 
   await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Download to local', exact: true }).click();
   await expect.poll(() =>
@@ -750,11 +800,81 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
   await expect.poll(() =>
     cloud.shareRequests.some(r => r.session === sessionA && r.path === 'isolated.html' && r.scope === 'artifact'),
   ).toBe(true);
-  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  const shareDialog = page.getByRole('dialog');
+  await expect(shareDialog).toContainText('scratch/artifact/isolated.html');
+  await expect(shareDialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(
+    `https://share.example/${sessionA}/artifact/isolated.html`,
+  );
+  await shareDialog.getByRole('button', { name: 'Close', exact: true }).click();
 
   // Ordinary workspace files still open via default workspace scope.
   const openCsv = page.getByRole('button', { name: 'Open metrics.csv', exact: true });
   await expect(openCsv).toBeVisible();
   await openCsv.click();
   await expect(page.locator('#viewer-host')).toContainText('week,revenue');
+});
+
+test('Cloud oversized artifact opens with a single GET, previews anyway cleanly, and canonicalizes dot/special paths', async ({ page }) => {
+  const cloud = new CloudArtifactHarness(page);
+  const largeHtml = '<!doctype html><body><main id="large-body">Large Artifact Loaded</main><!--' + 'x'.repeat(1024 * 1024 + 128) + '--></body>';
+  const answer = [
+    '```openseek-file\nscratch/artifact/large.html\n```',
+    pathFence('./scratch/artifact/./sub/a.html'),
+    pathFence('scratch/artifact/a #b.html'),
+  ].join('\n\n');
+  cloud.histories.set(sessionA, {
+    messages: [
+      { task_id: 't1', kind: 'user', created_at: 100, data: { content: 'Test oversized and normalized paths.' } },
+      { task_id: 't1', kind: 'assistant_message', created_at: 101, data: { content: answer } },
+      { task_id: 't1', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer } } } },
+    ],
+    generating: false,
+  });
+  cloud.artifactContents.set(`${sessionA}:large.html`, {
+    kind: 'content',
+    absolute: '/large.html',
+    sig: 'large-sig',
+    content: largeHtml,
+  });
+  cloud.artifactContents.set(`${sessionA}:sub/a.html`, {
+    kind: 'content',
+    absolute: '/sub/a.html',
+    sig: 'sub-sig',
+    content: '<!doctype html><body><div id="sub-body">Canonical Sub Artifact</div></body>',
+  });
+  cloud.artifactContents.set(`${sessionA}:a #b.html`, {
+    kind: 'content',
+    absolute: '/a #b.html',
+    sig: 'hash-sig',
+    content: '<!doctype html><body><div id="hash-body">Space And Hash Artifact</div></body>',
+  });
+
+  await cloud.install();
+  await cloud.goto();
+  await cloud.open(sessionA);
+
+  // Normalized and space/# artifact paths render inline using canonical scope=artifact paths.
+  const subFrame = page.frameLocator('#transcript [data-transcript-artifact="./scratch/artifact/./sub/a.html"] .chat-artifact-frame');
+  await expect(subFrame.locator('#sub-body')).toHaveText('Canonical Sub Artifact');
+  const hashFrame = page.frameLocator('#transcript [data-transcript-artifact="scratch/artifact/a #b.html"] .chat-artifact-frame');
+  await expect(hashFrame.locator('#hash-body')).toHaveText('Space And Hash Artifact');
+  expect(cloud.fileRequests.some(r => r.path === 'sub/a.html' && r.scope === 'artifact' && r.allowLarge === 'true')).toBe(true);
+  expect(cloud.fileRequests.some(r => r.path === 'a #b.html' && r.scope === 'artifact' && r.allowLarge === 'true')).toBe(true);
+
+  // Opening a >1 MiB artifact card from a closed right panel sends exactly one initial GET,
+  // shows "Preview anyway", and loads via allow_large=true without a competing read overwriting it.
+  cloud.fileRequests.length = 0;
+  await page.getByRole('button', { name: 'Open scratch/artifact/large.html', exact: true }).click();
+  const previewAnyway = page.getByRole('button', { name: 'Preview anyway', exact: true });
+  await expect(previewAnyway).toBeVisible();
+  expect(
+    cloud.fileRequests.filter(r => r.method === 'GET' && r.path === 'large.html' && r.scope === 'artifact' && r.allowLarge === null),
+  ).toHaveLength(1);
+
+  await previewAnyway.click();
+  await expect(page.locator('#viewer-host')).toContainText('Large Artifact Loaded');
+  await expect(previewAnyway).toHaveCount(0);
+  expect(
+    cloud.fileRequests.filter(r => r.method === 'GET' && r.path === 'large.html' && r.scope === 'artifact' && r.allowLarge === 'true'),
+  ).toHaveLength(1);
 });

@@ -576,3 +576,136 @@ test "Host FollowupQueue rejects artifact follow-ups while cancelling or unready
   )
   assert_true(rejected_new.artifact_followup is None)
 }
+
+///|
+test "Cloud synchronous file opens suppress duplicate panel reconciliation reads while Host stays async" {
+  let cloud = integrated_cloud_model()
+  let host = test_model()
+  let identity = cloud.composer_input().identity
+  let slot = cloud.transcript_slot().unwrap().key()
+  let workspace_root = file_ctx(cloud).root().unwrap()
+  let workspace_uri = @resource.join_relative(
+    workspace_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let range = @common.Range(1, 1, 1, 5)
+  let cloud_open_msgs : Array[Msg] = [
+    OpenFile("scratch/artifact/demo.html"),
+    OpenWorkspaceFile(workspace_uri.to_string()),
+    TranscriptLinkOpened(slot~, path="scratch/artifact/demo.html"),
+    TranscriptLocationOpened(
+      slot~,
+      @mention_context.target(
+        Symbol(name="chart", file="scratch/artifact/demo.html", line=1),
+      ).unwrap(),
+    ),
+    ComposerAction(
+      @composer.MentionOpened(identity~, mention={
+        ref_: File(path="scratch/artifact/demo.html"),
+        range: None,
+      }),
+    ),
+    FileEditor(
+      @fileeditor.SearchMatchSelected(path="scratch/artifact/demo.html", range~),
+    ),
+    FileEditor(
+      @fileeditor.FileSelected(
+        path=Relative("scratch/artifact/demo.html"),
+        name="demo.html",
+      ),
+    ),
+    FileEditor(
+      @fileeditor.OpenNavigationLocation(
+        owner=identity.owner,
+        path=workspace_uri,
+        range~,
+        cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
+      ),
+    ),
+    QuickOpen(@quick_open.Pick(0)),
+  ]
+  for msg in cloud_open_msgs {
+    assert_true(msg.opens_file_before_panel_reconciliation(cloud))
+    assert_false(msg.opens_file_before_panel_reconciliation(host))
+  }
+  assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(cloud))
+}
+
+///|
+test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Markdown links open session artifacts" {
+  let model = integrated_cloud_model()
+  let identity = model.composer_input().identity
+  let workspace_root = file_ctx(model).root().unwrap()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let expected_workspace = @resource.join_relative(
+    workspace_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let expected_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("demo.html"),
+  )
+  let range = @common.Range(2, 1, 2, 10)
+
+  // SearchMatchSelected, MentionOpened, and OpenWorkspaceFile strictly target workspace/.
+  let workspace_msgs : Array[Msg] = [
+    FileEditor(
+      @fileeditor.SearchMatchSelected(path="scratch/artifact/demo.html", range~),
+    ),
+    ComposerAction(
+      @composer.MentionOpened(identity~, mention={
+        ref_: File(path="scratch/artifact/demo.html"),
+        range: None,
+      }),
+    ),
+    OpenWorkspaceFile(expected_workspace.to_string()),
+  ]
+  for msg in workspace_msgs {
+    let (_, opened) = update(test_dispatch(), msg, model)
+    assert_eq(@dock.active_file(opened.dock_state()), Some(expected_workspace))
+    assert_true(opened.right_panel_open)
+    assert_true(opened.file_panel.docs.contains(expected_workspace))
+    assert_false(opened.file_panel.docs.contains(expected_artifact))
+  }
+
+  // Markdown OpenFile routes canonicalized scratch/artifact references to session artifacts.
+  for
+    markdown_path in [
+      "scratch/artifact/demo.html", "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
+    ] {
+    let (_, opened) = update(test_dispatch(), OpenFile(markdown_path), model)
+    assert_eq(@dock.active_file(opened.dock_state()), Some(expected_artifact))
+    assert_true(opened.file_panel.docs.contains(expected_artifact))
+    assert_false(opened.file_panel.docs.contains(expected_workspace))
+  }
+
+  // OpenFile still rejects explicit URIs, and OpenWorkspaceFile rejects foreign or artifact URIs.
+  let foreign_root = @resource.cloud_root(
+    @cloud.cloud_origin, "other-account", "cloud-a",
+  ).unwrap()
+  let foreign_uri = @resource.join_relative(
+    foreign_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let (_, ignored_open) = update(
+    test_dispatch(),
+    OpenFile(expected_workspace.to_string()),
+    model,
+  )
+  assert_true(ignored_open.docks == model.docks)
+  for
+    rejected_uri in [
+      foreign_uri.to_string(),
+      expected_artifact.to_string(),
+      workspace_root.to_string(),
+    ] {
+    let (_, ignored) = update(
+      test_dispatch(),
+      OpenWorkspaceFile(rejected_uri),
+      model,
+    )
+    assert_true(ignored.docks == model.docks)
+  }
+}

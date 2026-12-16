@@ -125,7 +125,7 @@ async fn SessionExport::artifacts(
           guard root is Some(root) else { continue }
           let reply = @files.read_file({
             root: Some(root),
-            path: reference.path,
+            path: reference.normalized_path(),
             max_bytes: Some(8 * 1024 * 1024),
           }) catch {
             _ => continue
