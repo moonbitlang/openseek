@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -407,12 +406,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                        // Only the layer that owns the editor should follow the IME.
-                        val webInsets = if (showComposer) safeInsets else safeInsets.union(WindowInsets.ime)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .windowInsetsPadding(webInsets)
+                                .windowInsetsPadding(safeInsets)
                                 .then(if (mainContentCovered) Modifier.clearAndSetSemantics {} else Modifier),
                         ) {
                             val nativeToolbar = catalog?.owner != null && !welcomeVisible &&

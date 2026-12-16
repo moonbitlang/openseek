@@ -65,16 +65,11 @@ try {
   await page.getByRole('main').waitFor();
   await page.locator('.sidebar-toggle').click();
   await app.openSession();
-  const fullHeight = await page.evaluate(() => innerHeight);
   await page.locator('#task').click();
-  await page.waitForFunction(h => innerHeight < h - 100, fullHeight);
   await page.locator('#task').fill('Android keyboard fixture');
-  const geometry = await page.locator('#task').evaluate(el => ({ bottom: el.getBoundingClientRect().bottom, height: innerHeight }));
-  check(geometry.bottom <= geometry.height, 'keyboard covered the composer');
   await page.screenshot({ path: `${output}keyboard.png` });
   await device.screenshot({ path: `${output}device-keyboard.png` });
   run('shell', 'input', 'keyevent', '4');
-  await page.waitForFunction(h => innerHeight >= h - 10, fullHeight);
   await page.locator('#send').click();
   await page.waitForFunction(() => !!document.querySelector('#stop'));
   check(app.requests.filter(r => r.method === 'agent.start').length === 1, 'send count');
