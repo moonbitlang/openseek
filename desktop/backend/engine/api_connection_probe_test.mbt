@@ -1,6 +1,6 @@
 ///|
 async test "test_api_connection surfaces structured HTTP error messages from upstream" {
-  with_settings_dir((_dir, manager) => {
+  with_test_settings(manager => {
     @async.with_task_group(group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
@@ -16,7 +16,7 @@ async test "test_api_connection surfaces structured HTTP error messages from ups
           conn.end_response()
         })
       })
-      let _ = update_settings(manager, {
+      let settings = @engine.update_settings(manager, {
         provider: Some("custom"),
         providers: Some({
           "custom": {
@@ -27,8 +27,8 @@ async test "test_api_connection surfaces structured HTTP error messages from ups
           },
         }),
       })
-      let reply = test_api_connection(manager, {
-        revision: manager.settings_revision,
+      let reply = @engine.test_api_connection(manager, {
+        revision: settings.revision,
         model: None,
       })
       assert_eq(reply.error, Some("HTTP 403: Access denied for this account"))

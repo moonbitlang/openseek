@@ -50,12 +50,14 @@ import {
 }
 
 import {
-  "moonbitlang/core/async/socket",
   "openseek_desktop/backend/internal/gitx",
   "openseek_desktop/backend/internal/work_dir",
 } for "wbtest"
 
 import {
+  "moonbitlang/core/async/socket",
+  "openseek_desktop/backend/internal/gitx",
+  "openseek_desktop/backend/internal/work_dir",
   "moonbitlang/openseek_protocol/command_context",
 } for "test"
 

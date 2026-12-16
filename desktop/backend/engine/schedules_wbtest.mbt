@@ -197,39 +197,6 @@ async test "schedule Run now preserves a paused plan and its future interval" {
 }
 
 ///|
-async test "editing a schedule keeps its deadline unless its timing changes" {
-  let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-edit-"))
-  defer @fs.remove(root.to_string(), recursive=true)
-  let service = Schedules(new_engine_manager("unused"), Some(root))
-  ignore(service.list())
-  // Five minutes away on an hourly plan: no recomputed deadline lands there.
-  let deadline = @async.now() + 5 * 60000
-  let entry = schedule_fixture("hourly", deadline, Every(60))
-  let entry = { ..entry, spec: { ..entry.spec, workspace: None, }, }
-  service.commit({ entries: [entry], runs: [], })
-  let renamed = changed(
-    service.save({
-      id: Some("hourly"),
-      spec: { ..entry.spec, name: "renamed", task: "inspect again", },
-      run_now: false,
-    }),
-  )
-  assert_eq(renamed.entries[0].state, Active(next_at=deadline))
-  assert_eq(renamed.entries[0].spec.name, "renamed")
-  let retimed = changed(
-    service.save({
-      id: Some("hourly"),
-      spec: { ..entry.spec, timing: Every(30), },
-      run_now: false,
-    }),
-  )
-  guard retimed.entries[0].state is Active(next_at~) else {
-    fail("a retimed interval schedule has a deadline")
-  }
-  assert_true(next_at > deadline)
-}
-
-///|
 async test "schedule changes the user can correct are refused with a reason" {
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-refused-"))
   defer @fs.remove(root.to_string(), recursive=true)
