@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   ios:
-    name: iOS simulator app
+    name: iOS App
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
