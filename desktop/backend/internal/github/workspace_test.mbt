@@ -54,7 +54,7 @@ test "desktop inline reviews preserve the pinned revision and GitHub diff side" 
 async test "invalid resource paths keep each Desktop operation's failure contract" {
   let cwd = "relative/workspace"
   let repository_url = "https://github.com/o/r"
-  let current = current_pull_request({
+  let current = @github.current_pull_request({
     session: "",
     cwd: Some(cwd),
     branch_hint: None,
@@ -62,25 +62,33 @@ async test "invalid resource paths keep each Desktop operation's failure contrac
   assert_true(
     current == { pull_request: None, compare_url: None, branch: None, },
   )
-  try list({ cwd, kind: AllOpen, limit: 10, }) catch {
+  try @github.list({ cwd, kind: AllOpen, limit: 10, }) catch {
     @pathx.InvalidResourcePath => ()
     error => raise error
   } noraise {
     _ => fail("expected invalid workspace path")
   }
   assert_true(
-    checkout({ cwd, repository_url, number: 1, changes: Ask, update: false, })
+    @github.checkout({
+      cwd,
+      repository_url,
+      number: 1,
+      changes: Ask,
+      update: false,
+    })
     is CheckoutFailure("path is not absolute", None),
   )
-  assert_true(review({ cwd, }) is ReviewLoadFailed("path is not absolute"))
   assert_true(
-    review_file({ cwd, path: "file", base: "base", head: "head", })
+    @github.review({ cwd, }) is ReviewLoadFailed("path is not absolute"),
+  )
+  assert_true(
+    @github.review_file({ cwd, path: "file", base: "base", head: "head", })
     is ReviewFileFailed(
       "Could not load this file at the GitHub PR revision. path is not absolute",
     ),
   )
   assert_true(
-    mutate_review({
+    @github.mutate_review({
       cwd,
       url: "https://github.com/o/r/pull/1",
       action: Delete(comment="1"),
