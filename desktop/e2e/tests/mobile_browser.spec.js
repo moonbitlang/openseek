@@ -1190,8 +1190,9 @@ test('iPhone workspace refresh picks up a restarted computer and rechecks a reje
 test('iPhone imports a Cloud conversation from JSON and shares a workspace file', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = await installIPhoneConsole(page);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(() => page.evaluate(() => window.iphone.sidebar?.canImport)).toBe(true);
-  expect(await performSidebar(page, 'importCloud')).toBe(true);
+  expect(await performSidebar(page, 'newCloud')).toBe(true);
+  await page.locator('#session-tray-project-trigger').click();
+  await page.getByRole('button', { name: 'Import conversation', exact: true }).click();
   const dialog = page.locator('#session-import-dialog:modal');
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', {name: 'Import JSON file'}).click();

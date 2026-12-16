@@ -1628,6 +1628,14 @@ fn render_editable_session_tray(
         }
     }
   }
+  let env_aria = tray_text(
+    locale,
+    "Choose environment, current environment " + env_label,
+    "选择环境，当前环境为 " + env_label,
+    "選擇環境，當前環境為 " + env_label,
+    "環境を選択、現在の環境：" + env_label,
+    "Elegir entorno, entorno actual " + env_label,
+  )
   let menu1_children : Array[@html.Html] = [
     @html.button(
       type_="button",
@@ -1637,7 +1645,9 @@ fn render_editable_session_tray(
       } else {
         "session-tray-pill primary"
       },
-      attrs=@html.Attrs::build().aria_expanded(env_open.to_string()),
+      attrs=@html.Attrs::build()
+        .aria_label(env_aria)
+        .aria_expanded(env_open.to_string()),
       on_click=emit(ToggleEnvironmentMenu),
       [
         @html.span(class="session-tray-pill-icon", @icons.icon(env_icon)),
@@ -1745,6 +1755,14 @@ fn render_editable_session_tray(
   let branch_open = model.select_menu is Some(TrayBranchMenu)
   if is_cloud {
     if model.cloud.draft_github_resource() is Some((_, branch)) {
+      let branch_aria = tray_text(
+        locale,
+        "Choose branch, current branch " + branch,
+        "选择分支，当前分支为 " + branch,
+        "選擇分支，當前分支為 " + branch,
+        "ブランチを選択、現在のブランチ：" + branch,
+        "Elegir rama, rama actual " + branch,
+      )
       let menu3_children : Array[@html.Html] = [
         @html.button(
           type_="button",
@@ -1754,7 +1772,9 @@ fn render_editable_session_tray(
           } else {
             "session-tray-pill"
           },
-          attrs=@html.Attrs::build().aria_expanded(branch_open.to_string()),
+          attrs=@html.Attrs::build()
+            .aria_label(branch_aria)
+            .aria_expanded(branch_open.to_string()),
           on_click=emit(ToggleBranchMenu),
           [
             @html.span(
@@ -1798,6 +1818,15 @@ fn render_editable_session_tray(
     } else {
       @icons.icon_repo
     }
+    let wt_aria = tray_text(
+      locale,
+      "Choose worktree or branch, current " + full_label,
+      "选择工作树或分支，当前为 " + full_label,
+      "選擇工作樹或分支，當前為 " + full_label,
+      "ワークツリーまたはブランチを選択、現在：" +
+      full_label,
+      "Elegir worktree o rama, actual " + full_label,
+    )
     let menu3_children : Array[@html.Html] = [
       @html.button(
         type_="button",
@@ -1807,7 +1836,9 @@ fn render_editable_session_tray(
         } else {
           "session-tray-pill"
         },
-        attrs=@html.Attrs::build().aria_expanded(branch_open.to_string()),
+        attrs=@html.Attrs::build()
+          .aria_label(wt_aria)
+          .aria_expanded(branch_open.to_string()),
         on_click=emit(ToggleBranchMenu),
         [
           @html.span(class="session-tray-pill-icon", @icons.icon(wt_icon)),

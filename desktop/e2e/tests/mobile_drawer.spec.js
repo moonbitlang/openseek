@@ -32,11 +32,11 @@ test('the native drawer opens a Web form and system Back dismisses it once', {ta
   await installShell(page, drawerDomains);
   await page.addInitScript(() => Object.defineProperty(HTMLDialogElement.prototype, 'requestClose', {value: undefined}));
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expect.poll(async () => (await snapshot(page, 'sidebar'))?.actions.map(row => row.id)).toContain('importCloud');
+  await expect.poll(async () => (await snapshot(page, 'sidebar'))?.actions.map(row => row.id)).toContain('skills');
   const {account, scope} = await snapshot(page, 'sidebar');
-  expect(await perform(page, 'sidebar', 'importCloud', {account, scope: 'retired-account'})).toBe(false);
-  expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
-  const dialog = page.getByRole('dialog', {name: 'Import conversation', exact: true});
+  expect(await perform(page, 'sidebar', 'skills', {account, scope: 'retired-account'})).toBe(false);
+  expect(await perform(page, 'sidebar', 'skills', {account, scope})).toBe(true);
+  const dialog = page.getByRole('dialog', {name: 'Skills', exact: true});
   await expect(dialog).toBeVisible();
   await page.evaluate(() => document.activeElement.blur());
   expect(await page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', {cancelable: true})))).toBe(true);
