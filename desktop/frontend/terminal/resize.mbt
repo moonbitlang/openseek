@@ -1,6 +1,7 @@
 // Drag-to-resize for the terminal's top seam. Writes `--terminal-height`
-// directly via CSSOM; the terminal host's ResizeObserver in host.mbt notices
-// each size change and re-fits the visible xterm instance.
+// directly onto `.content` via CSSOM so the non-inheriting custom property
+// updates only `.content`; the terminal host's ResizeObserver in host.mbt
+// notices each size change and re-fits the visible xterm instance.
 
 ///|
 fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {
@@ -11,6 +12,7 @@ fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {
         container=".content",
         edge=End,
         property="--terminal-height",
+        target=Container,
         min_px=180.0,
         reserve_px=180.0,
       ),

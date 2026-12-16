@@ -333,6 +333,14 @@ html {
   initial-value: 0;
 }
 
+/* Keep the dragged terminal height non-inheriting on .content so dragging the
+   seam does not invalidate styles across thousands of descendant elements. */
+@property --terminal-height {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 38%;
+}
+
 .resize-handle:is(:hover, [data-resizing]),
 .review-split-handle:focus-visible {
   background: linear-gradient(var(--color-accent), var(--color-accent)) center / var(--resize-handle-line-size, 2px 100%) no-repeat;

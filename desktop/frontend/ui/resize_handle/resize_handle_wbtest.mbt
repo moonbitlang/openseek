@@ -141,3 +141,26 @@ test "rem spec scales against root font size and respects max_px and reserve_px"
     "20rem",
   )
 }
+
+///|
+test "spec property target defaults to root and accepts container" {
+  let root_spec = Spec(
+    axis=Col,
+    container=".content",
+    edge=End,
+    property="--editor-width",
+    min_px=360.0,
+    reserve_px=240.0,
+  )
+  let container_spec = Spec(
+    axis=Row,
+    container=".content",
+    edge=End,
+    property="--terminal-height",
+    target=Container,
+    min_px=180.0,
+    reserve_px=180.0,
+  )
+  assert_eq(root_spec.target, Root)
+  assert_eq(container_spec.target, Container)
+}

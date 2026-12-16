@@ -13,12 +13,14 @@ test('terminal maximizes into the conversation and restores the saved split', as
   await page.locator('.content').evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   const panel = page.locator('.terminal-panel');
   const handle = page.locator('.terminal-resize-handle');
+  const initialHeight = await panel.evaluate(el => el.getBoundingClientRect().height);
   const seam = await handle.boundingBox();
   await page.mouse.move(seam.x + seam.width / 2, seam.y + seam.height / 2);
   await page.mouse.down();
   await page.mouse.move(seam.x + seam.width / 2, seam.y - 70);
   await page.mouse.up();
   const height = await panel.evaluate(el => el.getBoundingClientRect().height);
+  expect(height).toBeGreaterThan(initialHeight + 20);
   app.notify('terminal.output', { id: 'terminal-1', sequence: 1, data: Buffer.from('PRESERVED_TERMINAL\r\n').toString('base64') });
   await expect(page.locator('.terminal-instance:visible .xterm-rows')).toContainText('PRESERVED_TERMINAL');
   const emulator = await page.locator('.terminal-instance:visible .xterm').elementHandle();

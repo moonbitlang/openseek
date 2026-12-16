@@ -33,18 +33,25 @@ pub(all) enum LengthUnit {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PropertyTarget {
+  Root
+  Container
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Spec {
   axis : Axis
   container : String
   edge : Edge
   property : String
+  target : PropertyTarget
   min_px : Double
   max_px : Double?
   reserve_px : Double
   unit : LengthUnit
   keyboard_target : String?
 }
-pub fn Spec::Spec(axis~ : Axis, container~ : String, edge~ : Edge, property~ : String, min_px~ : Double, max_px? : Double, reserve_px~ : Double, unit? : LengthUnit, keyboard_target? : String) -> Self
+pub fn Spec::Spec(axis~ : Axis, container~ : String, edge~ : Edge, property~ : String, target? : PropertyTarget, min_px~ : Double, max_px? : Double, reserve_px~ : Double, unit? : LengthUnit, keyboard_target? : String) -> Self
 
 // Type aliases
 
