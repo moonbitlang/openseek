@@ -108,139 +108,170 @@ fn push_text(text : String) -> String {
 }
 
 ///|
-fn test_push_started(
-  run_id : String,
-  session : String,
-) -> @protocol.Notification {
-  AgentStarted({
-    run_id,
+test "a settled run pushes once with its session, and cancelling stays quiet" {
+  let notifier = PushNotifier({
+    approval_generation: 0,
+    runs: [],
+    settled: [],
+    approvals: [],
+  })
+  let started : @protocol.StartedPayload = {
+    run_id: "r1",
     submission_id: None,
     engine: None,
     model: None,
     max_steps: None,
-    session,
+    session: "s1",
     session_root: None,
-  })
-}
-
-///|
-fn test_push_finished(
-  run_id : String,
-  status : String,
-  answer? : String,
-) -> @protocol.Notification {
-  AgentFinished({ run_id, status, answer, exit_code: None, })
-}
-
-///|
-fn test_push_approval(
-  session : String,
-  id : String,
-  answered~ : Bool = false,
-) -> @protocol.PendingApprovalPayload {
-  {
-    answered,
-    id,
-    session,
-    run_id: Some("r-\{session}"),
-    tool_name: "mbtx",
-    detail: "run a snippet",
-    body: None,
   }
-}
-
-///|
-fn test_push_approvals(
-  generation : Int32,
-  items : Array[@protocol.PendingApprovalPayload],
-) -> @protocol.Notification {
-  AgentApprovals({ generation, approvals: items, })
-}
-
-///|
-fn test_push_empty_seed() -> @protocol.RunsReply {
-  { approval_generation: 0, runs: [], settled: [], approvals: [], }
-}
-
-///|
-test "a settled run pushes once with its session, and cancelling stays quiet" {
-  let notifier = PushNotifier(test_push_empty_seed())
-  assert_true(notifier.observe(test_push_started("r1", "s1")) is [])
+  fn finished(
+    run_id : String,
+    status : String,
+    answer : String?,
+  ) -> @protocol.Notification {
+    AgentFinished({ run_id, status, answer, exit_code: None, })
+  }
+  assert_true(notifier.observe(AgentStarted(started)) is [])
   assert_true(
-    notifier.observe(test_push_finished("r1", "finished", answer="  Done.  "))
+    notifier.observe(finished("r1", "finished", Some("  Done.  ")))
     is [Finished(session="s1", status="finished", answer=Some("Done."))],
   )
   // The hub can repeat a settlement; the run is already gone.
-  assert_true(notifier.observe(test_push_finished("r1", "finished")) is [])
-  notifier.observe(test_push_started("r2", "s1")) |> ignore
-  assert_true(notifier.observe(test_push_finished("r2", "cancelled")) is [])
-  notifier.observe(test_push_started("r3", "s1")) |> ignore
+  assert_true(notifier.observe(finished("r1", "finished", None)) is [])
+  notifier.observe(AgentStarted({ ..started, run_id: "r2", })) |> ignore
+  assert_true(notifier.observe(finished("r2", "cancelled", None)) is [])
+  notifier.observe(AgentStarted({ ..started, run_id: "r3", })) |> ignore
   assert_true(
-    notifier.observe(test_push_finished("r3", "failed", answer="   "))
+    notifier.observe(finished("r3", "failed", Some("   ")))
     is [Finished(status="failed", answer=None, ..)],
   )
 }
 
 ///|
 test "runs without a known session push nothing" {
-  let notifier = PushNotifier(test_push_empty_seed())
+  let notifier = PushNotifier({
+    approval_generation: 0,
+    runs: [],
+    settled: [],
+    approvals: [],
+  })
+  let finished : @protocol.FinishedPayload = {
+    run_id: "r-old",
+    status: "finished",
+    answer: None,
+    exit_code: None,
+  }
   // Started before this subscription and absent from its seed.
-  assert_true(notifier.observe(test_push_finished("r-old", "finished")) is [])
+  assert_true(notifier.observe(AgentFinished(finished)) is [])
   // Not a durable conversation.
-  notifier.observe(test_push_started("r-bare", "")) |> ignore
-  assert_true(notifier.observe(test_push_finished("r-bare", "finished")) is [])
+  notifier.observe(
+    AgentStarted({
+      run_id: "r-bare",
+      submission_id: None,
+      engine: None,
+      model: None,
+      max_steps: None,
+      session: "",
+      session_root: None,
+    }),
+  )
+  |> ignore
+  assert_true(
+    notifier.observe(AgentFinished({ ..finished, run_id: "r-bare", })) is [],
+  )
 }
 
 ///|
 test "the seed carries runs in flight and standing approvals" {
-  guard test_push_started("r1", "s1") is AgentStarted(run) else {
-    fail("not a start")
+  let standing : @protocol.PendingApprovalPayload = {
+    answered: false,
+    id: "ap-1",
+    session: "s1",
+    run_id: Some("r-s1"),
+    tool_name: "mbtx",
+    detail: "run a snippet",
+    body: None,
   }
   let notifier = PushNotifier({
-    ..test_push_empty_seed(),
-    runs: [run],
-    approvals: [test_push_approval("s1", "ap-1")],
+    approval_generation: 0,
+    runs: [
+      {
+        run_id: "r1",
+        submission_id: None,
+        engine: None,
+        model: None,
+        max_steps: None,
+        session: "s1",
+        session_root: None,
+      },
+    ],
+    settled: [],
+    approvals: [standing],
   })
   assert_true(
-    notifier.observe(test_push_finished("r1", "max_steps_exhausted"))
+    notifier.observe(
+      AgentFinished({
+        run_id: "r1",
+        status: "max_steps_exhausted",
+        answer: None,
+        exit_code: None,
+      }),
+    )
     is [Finished(session="s1", status="max_steps_exhausted", answer=None)],
   )
   // Standing at connect time: raised before this connection.
   assert_true(
-    notifier.observe(test_push_approvals(1, [test_push_approval("s1", "ap-1")]))
+    notifier.observe(AgentApprovals({ generation: 1, approvals: [standing], }))
     is [],
   )
 }
 
 ///|
 test "only approvals new to the snapshot and still unanswered push" {
-  let notifier = PushNotifier(test_push_empty_seed())
+  let notifier = PushNotifier({
+    approval_generation: 0,
+    runs: [],
+    settled: [],
+    approvals: [],
+  })
+  let first : @protocol.PendingApprovalPayload = {
+    answered: false,
+    id: "ap-1",
+    session: "s1",
+    run_id: Some("r-s1"),
+    tool_name: "mbtx",
+    detail: "run a snippet",
+    body: None,
+  }
+  fn snapshot(
+    generation : Int32,
+    approvals : Array[@protocol.PendingApprovalPayload],
+  ) -> @protocol.Notification {
+    AgentApprovals({ generation, approvals, })
+  }
   assert_true(
-    notifier.observe(test_push_approvals(1, [test_push_approval("s1", "ap-1")]))
+    notifier.observe(snapshot(1, [first]))
     is [Approval(session="s1", tool="mbtx", detail="run a snippet")],
   )
   // Republished with a second question: only that one is new.
+  let second = { ..first, session: "s2", run_id: Some("r-s2"), }
   assert_true(
-    notifier.observe(
-      test_push_approvals(2, [
-        test_push_approval("s1", "ap-1"),
-        test_push_approval("s2", "ap-1"),
-      ]),
-    )
+    notifier.observe(snapshot(2, [first, second]))
     is [Approval(session="s2", ..)],
   )
   // An accepted answer is not a question to announce.
-  assert_true(
-    notifier.observe(
-      test_push_approvals(3, [test_push_approval("s3", "ap-9", answered=true)]),
-    )
-    is [],
-  )
+  let answered = {
+    ..first,
+    session: "s3",
+    run_id: Some("r-s3"),
+    id: "ap-9",
+    answered: true,
+  }
+  assert_true(notifier.observe(snapshot(3, [answered])) is [])
   // Resolved and asked again later under the same id: new again.
-  notifier.observe(test_push_approvals(4, [])) |> ignore
+  notifier.observe(snapshot(4, [])) |> ignore
   assert_true(
-    notifier.observe(test_push_approvals(5, [test_push_approval("s1", "ap-1")]))
-    is [Approval(session="s1", ..)],
+    notifier.observe(snapshot(5, [first])) is [Approval(session="s1", ..)],
   )
 }
 
