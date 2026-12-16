@@ -9,6 +9,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,9 +43,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -291,13 +296,13 @@ internal fun WelcomeScreen(
                         modifier = Modifier
                             .size(68.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF3B6EF5)),
+                            .background(MaterialTheme.colorScheme.onBackground),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_launch_rabbit),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.background,
                             modifier = Modifier.size(width = 30.dp, height = 45.dp),
                         )
                     }
@@ -353,32 +358,88 @@ internal fun WelcomeScreen(
 }
 
 @Composable
-internal fun FloatingMenuButton(
+internal fun ChatTopBar(
+    title: String,
+    backgroundColor: Color,
+    showNavigation: Boolean,
+    onOpenNavigation: () -> Unit,
+    actions: List<CatalogTool>,
+    onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = backgroundColor,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showNavigation) {
+                IconButton(onClick = onOpenNavigation) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_menu_two_line),
+                        contentDescription = stringResource(R.string.navigation),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+            if (title.isNotEmpty()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (actions.isNotEmpty()) {
+                ChatActionsMenu(actions = actions, onAction = onAction)
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JumpToLatestButton(
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navDescription = stringResource(R.string.navigation)
-
-    Box(modifier = modifier) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 3.dp,
+    Box(
+        modifier = modifier.size(56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(40.dp)
+                .consoleFloatingShadow(CircleShape)
+                .background(ConsoleTheme.colors.composerSurface, CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 .clip(CircleShape)
-                .semantics { contentDescription = navDescription }
                 .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_menu_two_line),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_arrow_down),
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -388,14 +449,33 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_more_vertical), stringResource(R.string.conversation_actions))
+            Icon(
+                painter = painterResource(R.drawable.ic_more_vertical),
+                contentDescription = stringResource(R.string.conversation_actions),
+                modifier = Modifier.size(20.dp),
+            )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.medium,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
             actions.forEach { action ->
-                DropdownMenuItem(text = { Text(action.title) }, onClick = {
-                    expanded = false
-                    onAction(action.id)
-                })
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = action.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onAction(action.id)
+                    },
+                )
             }
         }
     }
@@ -417,23 +497,25 @@ internal fun SidebarDrawerPanel(
         if (query.isBlank()) recentChats
         else recentChats.filter { it.title.contains(query, ignoreCase = true) }
     }
-    val nonSettingsTools = remember(catalog.tools) {
-        catalog.tools.filter { it.id != "settings" && it.id != "retry" }
+    val newChatTool = remember(catalog.tools) {
+        catalog.tools.firstOrNull { it.id == "newCloud" }
+    }
+    val shortcutTools = remember(catalog.tools) {
+        catalog.tools.filter { it.id != "newCloud" && it.id != "settings" && it.id != "retry" }
     }
     val settingsTool = remember(catalog.tools) {
         catalog.tools.firstOrNull { it.id == "settings" }
     }
 
-    Surface(
+    ModalDrawerSheet(
         modifier = modifier
-            .fillMaxHeight()
-            .fillMaxWidth(0.82f)
-            .widthIn(min = 280.dp, max = 340.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        tonalElevation = 2.dp,
-        shadowElevation = 8.dp,
+            .fillMaxWidth(0.84f)
+            .widthIn(min = 288.dp, max = 340.dp),
+        drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
+        drawerTonalElevation = 0.dp,
+        windowInsets = WindowInsets(0),
     ) {
         Column(
             modifier = Modifier
@@ -444,12 +526,12 @@ internal fun SidebarDrawerPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -460,24 +542,53 @@ internal fun SidebarDrawerPanel(
                     Icon(
                         painter = painterResource(R.drawable.ic_sidebar_left),
                         contentDescription = stringResource(R.string.close_sidebar),
-                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            if (newChatTool != null && query.isEmpty()) {
+                Button(
+                    onClick = { onAction(newChatTool.id) },
+                    enabled = newChatTool.enabled,
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .padding(bottom = 8.dp)
+                        .heightIn(min = 44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit_square),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = newChatTool.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             // Search bar
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .heightIn(min = 46.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .heightIn(min = 42.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = if (query.isEmpty()) 14.dp else 4.dp),
+                        .padding(start = 12.dp, end = if (query.isEmpty()) 12.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -485,7 +596,7 @@ internal fun SidebarDrawerPanel(
                         painter = painterResource(R.drawable.ic_search),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                     val searchLabel = stringResource(R.string.search_recent_chats)
                     Box(
@@ -517,12 +628,15 @@ internal fun SidebarDrawerPanel(
                         )
                     }
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.size(34.dp),
+                        ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
                                 contentDescription = stringResource(R.string.clear_search),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -533,7 +647,7 @@ internal fun SidebarDrawerPanel(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (query.isEmpty()) {
@@ -546,9 +660,8 @@ internal fun SidebarDrawerPanel(
                             onClick = onOpenWorkspaces,
                         )
                     }
-                    items(nonSettingsTools, key = { "tool_${it.id}" }) { tool ->
+                    items(shortcutTools, key = { "tool_${it.id}" }) { tool ->
                         val iconRes = when (tool.id) {
-                            "newCloud" -> R.drawable.ic_edit_square
                             "importCloud", "importGithub" -> R.drawable.ic_download
                             "skills" -> R.drawable.ic_extension
                             "scheduled" -> R.drawable.ic_schedule
@@ -561,15 +674,21 @@ internal fun SidebarDrawerPanel(
                             onClick = { onAction(tool.id) },
                         )
                     }
+                    item(key = "shortcuts_divider") {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
                 }
 
                 item(key = "recent_header") {
                     Text(
                         text = stringResource(R.string.recent_chats),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp)
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)
                             .semantics { heading() },
                     )
                 }
@@ -612,18 +731,24 @@ internal fun SidebarDrawerPanel(
                 }
             }
 
-            // Footer account bar
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            // Footer account & settings bar
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            enabled = settingsTool?.enabled == true,
+                            role = Role.Button,
+                            onClick = { settingsTool?.let { onAction(it.id) } },
+                        )
+                        .alpha(if (settingsTool == null || settingsTool.enabled) 1f else 0.45f)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -631,25 +756,27 @@ internal fun SidebarDrawerPanel(
                         AccountAvatar(name = catalog.account, url = catalog.avatar, size = 34.dp)
                         Text(
                             text = catalog.account,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     } else {
-                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = settingsTool?.title ?: stringResource(R.string.settings),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     if (settingsTool != null) {
-                        IconButton(
-                            onClick = { onAction(settingsTool.id) },
-                            enabled = settingsTool.enabled,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_settings),
-                                contentDescription = settingsTool.title,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = settingsTool.title,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
@@ -668,7 +795,7 @@ private fun DrawerActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.45f)
@@ -679,8 +806,8 @@ private fun DrawerActionRow(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(19.dp),
         )
         Text(
             text = title,
@@ -706,23 +833,35 @@ private fun DrawerChatRow(
     onClick: () -> Unit,
 ) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(background)
             .semantics { selected = chat.current }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (chat.current) {
+            Box(
+                modifier = Modifier
+                    .size(width = 3.dp, height = 16.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
         Text(
             text = chat.title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (chat.current) FontWeight.Medium else FontWeight.Normal,
+            ),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }

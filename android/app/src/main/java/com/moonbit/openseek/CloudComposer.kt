@@ -1,20 +1,24 @@
 package com.moonbit.openseek
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -22,33 +26,31 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val ExpansionMillis = 220
+private const val ExpansionMillis = 200
 private val ComposerInset = 7.dp
 private val ComposerRadius = 24.dp
 private val ComposerShape = RoundedCornerShape(ComposerRadius)
-private val ButtonShape = RoundedCornerShape(ComposerRadius - ComposerInset)
-private val ButtonSize = 36.dp
-private val TextInset = 16.dp - ComposerInset
+private val ButtonShape = CircleShape
+private val ButtonSize = 38.dp
+private val TextInset = 10.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,6 +59,7 @@ internal fun CloudComposer(
     controls: ComposerControls,
     visible: Boolean,
     darkTheme: Boolean,
+    canvasColor: Color,
     focusToken: String?,
     consumeFocus: () -> Unit,
 ) {
@@ -67,6 +70,7 @@ internal fun CloudComposer(
         val panel = controls.forEditor(editor.token)
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
+        var fieldFocused by remember { mutableStateOf(false) }
         LaunchedEffect(focusToken) {
             if (focusToken == editor.token) {
                 focus.requestFocus()
@@ -77,19 +81,41 @@ internal fun CloudComposer(
         // Current visibility can stay true until the keyboard finishes sliding out.
         val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
         val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
-        val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
-            .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        val themeColors = ConsoleTheme.colors
+        val borderColor = if (fieldFocused) MaterialTheme.colorScheme.outline else themeColors.composerBorder
+        val fadeBrush = remember(canvasColor) {
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.35f to canvasColor.copy(alpha = 0.92f),
+                0.55f to canvasColor,
+                1f to canvasColor,
+            )
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
             ComposerContext(panel, session::control)
-            Surface(
-                modifier = Modifier.shadow(4.dp, ComposerShape, clip = false, ambientColor = shadow, spotColor = shadow),
-                shape = ComposerShape,
-                color = if (darkTheme) Color(0xFF303030) else MoonBitColors.LightCanvas,
-                border = BorderStroke(1.dp, if (darkTheme) Color(0xFF434343) else MoonBitColors.LightOutline),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(fadeBrush)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             ) {
-                Column {
-                    ComposerTray(panel, session::control)
-                    ComposerRows(session, editor, files, darkTheme, expanded, focus)
+                Surface(
+                    modifier = Modifier.consoleFloatingShadow(ComposerShape),
+                    shape = ComposerShape,
+                    color = themeColors.composerSurface,
+                    border = BorderStroke(1.dp, borderColor),
+                ) {
+                    Column {
+                        ComposerTray(panel, session::control)
+                        ComposerRows(
+                            session = session,
+                            editor = editor,
+                            files = files,
+                            expanded = expanded,
+                            focus = focus,
+                            onFocusChange = { fieldFocused = it },
+                        )
+                    }
                 }
             }
         }
@@ -98,50 +124,81 @@ internal fun CloudComposer(
 
 @Composable
 private fun ComposerRows(
-    session: ComposerSession, editor: ComposerEditor, files: ComposerAttachments,
-    darkTheme: Boolean, expanded: Boolean, focus: FocusRequester,
+    session: ComposerSession,
+    editor: ComposerEditor,
+    files: ComposerAttachments,
+    expanded: Boolean,
+    focus: FocusRequester,
+    onFocusChange: (Boolean) -> Unit,
 ) {
     val transition = updateTransition(expanded, label = "Composer")
-    // Only the buttons change rows. The field keeps its focus, selection and IME connection.
-    val inline = !expanded && !transition.currentState && !transition.isRunning
-    val slide by transition.animateDp({ tween(ExpansionMillis) }, label = "Text") {
-        if (it) 0.dp else ButtonSize - TextInset
-    }
 
     @Composable
     fun Attach() {
-        editor.attach?.let { ComposerButton(it, files.reading, darkTheme, files.pick) }
+        editor.attach?.let { ComposerButton(it, files.reading, files.pick) }
     }
 
     @Composable
     fun Actions() {
-        for (action in editor.actions) key(action.intent) {
-            ComposerButton(action, files.reading, darkTheme) { session.activate(action) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (action in editor.actions) key(action.intent) {
+                ComposerButton(action, files.reading) { session.activate(action) }
+            }
         }
     }
 
     Column(Modifier.padding(ComposerInset)) {
-        val leading = inline && editor.attach != null
-        val trailing = inline && editor.actions.isNotEmpty()
+        val showInlineLeading = !expanded && editor.attach != null
+        val showInlineTrailing = !expanded && editor.actions.isNotEmpty()
         Row(
-            Modifier.padding(start = if (leading) 0.dp else TextInset, end = if (trailing) 0.dp else TextInset),
+            Modifier.padding(
+                start = if (showInlineLeading) 0.dp else TextInset,
+                end = if (showInlineTrailing) 0.dp else TextInset,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (leading) Attach()
-            MessageField(session, editor, files, darkTheme, Modifier.weight(1f)
-                .offset { IntOffset(if (inline || editor.attach == null) 0 else slide.roundToPx(), 0) }
-                .focusRequester(focus))
-            if (trailing) {
-                Spacer(Modifier.width(ComposerInset))
-                Actions()
+            transition.AnimatedVisibility(
+                visible = { !it && editor.attach != null },
+                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.Start),
+                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.Start),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Attach()
+                    Spacer(Modifier.width(4.dp))
+                }
+            }
+            MessageField(
+                session = session,
+                editor = editor,
+                files = files,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focus)
+                    .onFocusChanged { onFocusChange(it.isFocused) },
+            )
+            transition.AnimatedVisibility(
+                visible = { !it && editor.actions.isNotEmpty() },
+                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.End),
+                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.End),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(ComposerInset))
+                    Actions()
+                }
             }
         }
         transition.AnimatedVisibility(
             visible = { it },
-            enter = expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-            exit = shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+            enter = fadeIn(tween(ExpansionMillis)) + expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+            exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
         ) {
-            Row(Modifier.padding(top = 6.dp).heightIn(min = ButtonSize)) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp).heightIn(min = ButtonSize),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Attach()
                 Spacer(Modifier.weight(1f))
                 Actions()
@@ -152,8 +209,10 @@ private fun ComposerRows(
 
 @Composable
 private fun MessageField(
-    session: ComposerSession, editor: ComposerEditor, files: ComposerAttachments,
-    darkTheme: Boolean, modifier: Modifier,
+    session: ComposerSession,
+    editor: ComposerEditor,
+    files: ComposerAttachments,
+    modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, lineHeight = 25.6.sp, letterSpacing = 0.sp)
@@ -166,10 +225,18 @@ private fun MessageField(
             cursorBrush = SolidColor(colors.primary),
             modifier = modifier.onPreviewKeyEvent { session.key(it, files.reading) }.then(files.modifier),
             decorationBox = { field ->
-                Box(Modifier.fillMaxWidth().heightIn(min = ButtonSize).padding(vertical = 5.dp),
-                    contentAlignment = Alignment.CenterStart) {
-                    if (session.value.text.isEmpty()) Text(editor.placeholder, style = style,
-                        color = if (darkTheme) Color(0xFF979797) else Color(0xFFABAEB4), maxLines = 1)
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = ButtonSize).padding(vertical = 5.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (session.value.text.isEmpty()) {
+                        Text(
+                            text = editor.placeholder,
+                            style = style,
+                            color = ConsoleTheme.colors.composerPlaceholder,
+                            maxLines = 1,
+                        )
+                    }
                     field()
                 }
             },
@@ -179,40 +246,53 @@ private fun MessageField(
 
 @Composable
 private fun ComposerButton(
-    action: ComposerAction, reading: Boolean, darkTheme: Boolean, activate: () -> Unit,
+    action: ComposerAction,
+    reading: Boolean,
+    activate: () -> Unit,
 ) {
     val enabled = action.enabled && (!reading || action.command == ComposerCommand.Stop)
+    val isPrimaryAction = action.command != ComposerCommand.Attach
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
-    val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
-    val highlighted = enabled && (hovered || pressed || focused)
     val colors = MaterialTheme.colorScheme
-    val tint = when {
-        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.5f)
-        darkTheme || highlighted -> colors.onSurface
-        else -> colors.secondary
+    val containerColor = when {
+        isPrimaryAction && enabled -> colors.onSurface
+        isPrimaryAction -> colors.surfaceContainerHigh
+        hovered || focused -> colors.onSurface.copy(alpha = 0.08f)
+        else -> Color.Transparent
     }
-    Box(Modifier.size(ButtonSize)
-        .background(if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent, ButtonShape)
-        .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = activate),
-        contentAlignment = Alignment.Center) {
-        val icon = Modifier.size(16.dp).clearAndSetSemantics { contentDescription = action.label }
-        val glyph = when (action.command) {
-            ComposerCommand.Attach -> "\uEA60"
-            ComposerCommand.Stop -> "\uEBA5"
-            ComposerCommand.Goal -> "\uEBF8"
-            ComposerCommand.Send -> if (action.intent == "saveQueue") "\uEB4B" else null
+    val tint = when {
+        isPrimaryAction && enabled -> colors.surface
+        isPrimaryAction -> colors.onSurfaceVariant.copy(alpha = 0.45f)
+        enabled -> colors.onSurfaceVariant
+        else -> colors.onSurfaceVariant.copy(alpha = 0.4f)
+    }
+    Box(
+        modifier = Modifier
+            .size(ButtonSize)
+            .clip(ButtonShape)
+            .background(containerColor, ButtonShape)
+            .clickable(
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = activate,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val icon = Modifier.size(18.dp).clearAndSetSemantics { contentDescription = action.label }
+        val iconRes = when (action.command) {
+            ComposerCommand.Attach -> R.drawable.ic_add
+            ComposerCommand.Stop -> R.drawable.ic_stop
+            ComposerCommand.Goal -> R.drawable.ic_goal
+            ComposerCommand.Send -> if (action.intent == "saveQueue") R.drawable.ic_check else R.drawable.ic_send
         }
-        when {
-            action.command == ComposerCommand.Attach && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
-            glyph == null -> Icon(painterResource(R.drawable.ic_composer_return), null, icon, tint = tint)
-            else -> {
-                val assets = LocalContext.current.assets
-                val codicons = remember(assets) { FontFamily(Font("assets/codicon.ttf", assets)) }
-                val size = with(LocalDensity.current) { 16.dp.toSp() }
-                Text(glyph, icon, color = tint, fontFamily = codicons, fontSize = size, lineHeight = size, letterSpacing = 0.sp)
-            }
+        if (action.command == ComposerCommand.Attach && reading) {
+            CircularProgressIndicator(icon, strokeWidth = 2.dp, color = tint)
+        } else {
+            Icon(painterResource(iconRes), null, icon, tint = tint)
         }
     }
 }

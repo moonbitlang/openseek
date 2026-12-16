@@ -88,7 +88,7 @@ internal fun RemoteWorkspacesScreen(
                 (projects.isEmpty() || notice.kind != ProjectNotice.Kind.LOADING)
         }
     }
-    val onlineColor = if (darkTheme) MoonBitColors.OnlineGreenDark else MoonBitColors.OnlineGreen
+    val onlineColor = ConsoleTheme.colors.success
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -115,7 +115,11 @@ internal fun RemoteWorkspacesScreen(
                     },
                     actions = {
                         if (remote.canRefresh) IconButton(onClick = onRefresh, enabled = !refreshing) {
-                            Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.refresh))
+                            Icon(
+                                painter = painterResource(R.drawable.ic_refresh),
+                                contentDescription = stringResource(R.string.refresh),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         IconButton(onClick = onClose) {
                             Icon(
@@ -167,7 +171,7 @@ internal fun RemoteWorkspacesScreen(
                                         Icon(
                                             painter = painterResource(R.drawable.ic_warning),
                                             contentDescription = null,
-                                            tint = MoonBitColors.WarningAmber,
+                                            tint = ConsoleTheme.colors.warning,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     } else {
