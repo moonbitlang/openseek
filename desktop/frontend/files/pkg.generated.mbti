@@ -6,8 +6,8 @@ import {
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/frontend/interop",
-  "openseek_desktop/frontend/pathx",
 }
 
 // Values

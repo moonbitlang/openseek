@@ -472,7 +472,7 @@ fn parse_check_output(
     let (start_line, start_col, end_line, end_col) = span.unwrap_or(
       (0, 0, 0, 0),
     )
-    let path = DiagnosticPath::from_output(path, root)
+    let path = DiagnosticPath(cli_output_path(path, root))
     by_file
     .get_or_init(path, () => [])
     .push({
@@ -489,16 +489,15 @@ fn parse_check_output(
 }
 
 ///|
-/// Parse the compiler's path spelling once at the output boundary.
-fn DiagnosticPath::from_output(
-  path : String,
-  root : @pathx.Absolute,
-) -> DiagnosticPath {
-  let absolute = match @pathx.Path(path).to_absolute() {
-    Some(absolute) => absolute
-    None => root.join(@pathx.Relative(path))
+/// Diagnostic and symbol paths use the CLI host's native separators.
+fn cli_output_path(raw : String, root : @pathx.Absolute) -> @pathx.Absolute {
+  let path = @pathx.Path(raw)
+  if path.to_absolute() is Some(absolute) {
+    absolute
+  } else {
+    // The two classifications use the same host absolute-path predicate.
+    root.join(path.to_relative().unwrap())
   }
-  DiagnosticPath(absolute)
 }
 
 ///|
@@ -818,10 +817,7 @@ async fn parse_symbol_rows(
     } else {
       None
     }
-    let absolute = match @pathx.Path(path).to_absolute() {
-      Some(absolute) => absolute
-      None => module_root.unwrap_or(workspace).join(@pathx.Relative(path))
-    }
+    let absolute = cli_output_path(path, module_root.unwrap_or(workspace))
     let display_path = absolute
       .relative_to(root=workspace)
       .map_or(absolute.to_string(), rel => rel.0)

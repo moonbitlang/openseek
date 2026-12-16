@@ -53,7 +53,7 @@ import {
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/internal/jsonx",
   "openseek_desktop/uri",
-  "openseek_desktop/frontend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/protocol/message_context",
   "openseek_desktop/commands",

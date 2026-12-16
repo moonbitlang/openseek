@@ -196,9 +196,12 @@ pub async fn resolve_in_workspace(
   guard root.to_absolute() is Some(root) else { return None }
   // The protocol supplies text. Reject a complete absolute spelling before
   // classifying the remainder as workspace-relative host state.
-  guard @pathx.Path(relative).to_absolute() is None else { return None }
-  let relative = @pathx.Relative(relative).normalize()
-  guard contained_path(root, relative) is Some(resolved) else { return None }
+  guard @pathx.Path(relative).to_relative() is Some(relative) else {
+    return None
+  }
+  guard contained_path(root, relative.normalize()) is Some(resolved) else {
+    return None
+  }
   // The lexical containment above stops `..` traversal but not a symlink inside
   // the workspace pointing outside it; reject one whose real target escapes.
   guard real_contains(root, resolved) else { return None }
