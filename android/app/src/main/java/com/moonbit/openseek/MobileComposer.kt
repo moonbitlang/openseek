@@ -18,28 +18,34 @@ import org.json.JSONObject
 
 internal data class ComposerPolicy(val accept: String, val maxBytes: Int)
 
+internal enum class ComposerIntent(val command: String, val wire: String) {
+    Attach("attach", "attach"), Stop("stop", "stop"), SetGoal("goal", "setGoal"),
+    Send("send", "send"), Shell("send", "shell"), Feedback("send", "feedback"),
+    Steer("send", "steer"), Queue("send", "queue"), SaveQueue("send", "saveQueue"),
+}
+
 internal data class ComposerAction(
-    val id: String, val label: String, val enabled: Boolean, val intent: String, val token: String,
+    val intent: ComposerIntent, val label: String, val enabled: Boolean, val token: String,
 )
 
 internal data class ComposerEditor(
     val token: String, val text: String, val revision: Int, val placeholder: String,
-    val covered: Boolean, val sending: Boolean,
-    val completion: Boolean, val history: Boolean, val prediction: Boolean, val goal: Boolean,
-    val actions: List<ComposerAction>, val attachments: ComposerPolicy?,
+    val covered: Boolean, val completion: Boolean, val history: Boolean, val prediction: Boolean, val goal: Boolean,
+    val attach: ComposerAction?, val actions: List<ComposerAction>, val attachments: ComposerPolicy?,
 ) {
     companion object {
         fun decode(obj: JSONObject): ComposerEditor? = runCatching {
             val token = obj.id("token")
+            val (attach, actions) = obj.objects("actions") { button ->
+                val command = button.id()
+                val wire = button.id("intent")
+                val intent = ComposerIntent.entries.first { it.command == command && it.wire == wire }
+                ComposerAction(intent, button.text("label"), button.bool("enabled"), token)
+            }.partition { it.intent == ComposerIntent.Attach }
             ComposerEditor(
                 token, obj.text("text"), (obj.get("revision") as Int).also { require(it >= 0) },
-                obj.text("placeholder"), obj.bool("covered"), obj.bool("sending"),
-                obj.bool("completion"), obj.bool("history"), obj.bool("prediction"), obj.bool("goal"),
-                obj.objects("actions") {
-                    val id = it.id()
-                    require(id == "attach" || id == "send" || id == "goal" || id == "stop")
-                    ComposerAction(id, it.text("label"), it.bool("enabled"), it.id("intent"), token)
-                },
+                obj.text("placeholder"), obj.bool("covered"), obj.bool("completion"), obj.bool("history"),
+                obj.bool("prediction"), obj.bool("goal"), attach.firstOrNull(), actions,
                 obj.optionalObject("attachments")?.let {
                     ComposerPolicy(it.text("accept"), it.get("maxBytes") as Int)
                 },
@@ -92,8 +98,8 @@ internal class ComposerSession(val send: (MobileCommand, ((Boolean) -> Unit)?) -
 
     fun activate(action: ComposerAction) {
         val current = editor ?: return
-        if (current.covered || !action.enabled || action.id == "attach" || action !in current.actions) return
-        draft(current, action.id) { put("intent", action.intent) }
+        if (current.covered || !action.enabled || action !in current.actions) return
+        draft(current, action.intent.command) { put("intent", action.intent.wire) }
     }
 
     fun control(snapshot: String, id: String) {

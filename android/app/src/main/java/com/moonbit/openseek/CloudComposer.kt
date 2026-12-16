@@ -1,8 +1,12 @@
 package com.moonbit.openseek
 
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val ExpansionMillis = 220
-private val ComposerRadius = 24.dp
 private val ComposerInset = 7.dp
-private val ComposerButtonSize = 36.dp
+private val ComposerRadius = 24.dp
+private val ComposerShape = RoundedCornerShape(ComposerRadius)
+private val ButtonShape = RoundedCornerShape(ComposerRadius - ComposerInset)
+private val ButtonSize = 36.dp
 private val TextInset = 16.dp - ComposerInset
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,43 +78,19 @@ internal fun CloudComposer(
         // Current visibility can stay true until the keyboard finishes sliding out.
         val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
         val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
-        val transition = updateTransition(expanded, label = "Composer")
-        val expansion = transition.animateFloat({ tween(ExpansionMillis) }, label = "Expansion") { if (it) 1f else 0f }
-        val attach = editor.actions.firstOrNull { it.id == "attach" }
-        val actions = editor.actions.filterNot { it.id == "attach" }
-        // Reserve button columns until the rows separate, without reflowing text on every frame.
-        val separate = transition.currentState && transition.targetState
-        val start = if (!separate && attach != null) ComposerButtonSize else TextInset
-        val end = if (!separate && actions.isNotEmpty()) ComposerButtonSize * actions.size + ComposerInset else TextInset
-        val shape = RoundedCornerShape(ComposerRadius)
         val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
             .padding(horizontal = 12.dp, vertical = 8.dp)) {
             ComposerContext(panel, session::control)
             Surface(
-                modifier = Modifier.shadow(4.dp, shape, clip = false, ambientColor = shadow, spotColor = shadow),
-                shape = shape,
+                modifier = Modifier.shadow(4.dp, ComposerShape, clip = false, ambientColor = shadow, spotColor = shadow),
+                shape = ComposerShape,
                 color = if (darkTheme) Color(0xFF303030) else MoonBitColors.LightCanvas,
                 border = BorderStroke(1.dp, if (darkTheme) Color(0xFF434343) else MoonBitColors.LightOutline),
             ) {
                 Column {
                     ComposerTray(panel, session::control)
-                    Box(Modifier.fillMaxWidth().padding(ComposerInset)) {
-                        Column {
-                            MessageField(session, editor, files, darkTheme, Modifier.padding(start = start, end = end)
-                                .offset { IntOffset(((TextInset - start) * expansion.value).roundToPx(), 0) }
-                                .focusRequester(focus))
-                            ActionSpace(expansion)
-                        }
-                        if (attach != null) {
-                            ComposerButton(attach, files.reading, darkTheme, Modifier.align(Alignment.BottomStart), files::pick)
-                        }
-                        Row(Modifier.align(Alignment.BottomEnd)) {
-                            for (action in actions) key(action.id) {
-                                ComposerButton(action, files.reading, darkTheme) { session.activate(action) }
-                            }
-                        }
-                    }
+                    ComposerRows(session, editor, files, darkTheme, expanded, focus)
                 }
             }
         }
@@ -116,11 +98,60 @@ internal fun CloudComposer(
 }
 
 @Composable
-private fun ActionSpace(expansion: State<Float>) {
-    Spacer(Modifier.height(42.dp * expansion.value))
+private fun ComposerRows(
+    session: ComposerSession, editor: ComposerEditor, files: ComposerAttachments,
+    darkTheme: Boolean, expanded: Boolean, focus: FocusRequester,
+) {
+    val state = remember { MutableTransitionState(expanded) }
+    state.targetState = expanded
+    val transition = rememberTransition(state, label = "Composer")
+    // Only the buttons change rows. The field keeps its focus, selection and IME connection.
+    val inline = state.isIdle && !state.currentState
+    val slide by transition.animateDp({ tween(ExpansionMillis) }, label = "Text") {
+        if (it) 0.dp else ButtonSize - TextInset
+    }
+
+    @Composable
+    fun Attach() {
+        editor.attach?.let { ComposerButton(it, files.reading, darkTheme, files::pick) }
+    }
+
+    @Composable
+    fun Actions() {
+        for (action in editor.actions) key(action.intent) {
+            ComposerButton(action, files.reading, darkTheme) { session.activate(action) }
+        }
+    }
+
+    Column(Modifier.padding(ComposerInset)) {
+        val leading = inline && editor.attach != null
+        val trailing = inline && editor.actions.isNotEmpty()
+        Row(
+            Modifier.padding(start = if (leading) 0.dp else TextInset, end = if (trailing) 0.dp else TextInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading) Attach()
+            MessageField(session, editor, files, darkTheme, Modifier.weight(1f)
+                .offset { IntOffset(if (inline || editor.attach == null) 0 else slide.roundToPx(), 0) }
+                .focusRequester(focus))
+            if (trailing) Row(Modifier.padding(start = ComposerInset)) { Actions() }
+        }
+        if (!inline) {
+            transition.AnimatedVisibility(
+                visible = { it },
+                enter = expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+                exit = shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+            ) {
+                Row(Modifier.padding(top = 6.dp).heightIn(min = ButtonSize)) {
+                    Attach()
+                    Spacer(Modifier.weight(1f))
+                    Actions()
+                }
+            }
+        }
+    }
 }
 
-// One field stays mounted across both layouts so expansion preserves the IME selection.
 @Composable
 private fun MessageField(
     session: ComposerSession, editor: ComposerEditor, files: ComposerAttachments,
@@ -135,9 +166,9 @@ private fun MessageField(
             maxLines = 6,
             textStyle = style,
             cursorBrush = SolidColor(colors.primary),
-            modifier = modifier.fillMaxWidth().onPreviewKeyEvent { session.key(it, files.reading) }.then(files.modifier),
+            modifier = modifier.onPreviewKeyEvent { session.key(it, files.reading) }.then(files.modifier),
             decorationBox = { field ->
-                Box(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 5.dp),
+                Box(Modifier.fillMaxWidth().heightIn(min = ButtonSize).padding(vertical = 5.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (session.value.text.isEmpty()) Text(editor.placeholder, style = style,
                         color = if (darkTheme) Color(0xFF979797) else Color(0xFFABAEB4), maxLines = 1)
@@ -150,9 +181,9 @@ private fun MessageField(
 
 @Composable
 private fun ComposerButton(
-    action: ComposerAction, reading: Boolean, darkTheme: Boolean, modifier: Modifier = Modifier, activate: () -> Unit,
+    action: ComposerAction, reading: Boolean, darkTheme: Boolean, activate: () -> Unit,
 ) {
-    val enabled = action.enabled && (!reading || action.id == "stop")
+    val enabled = action.enabled && (!reading || action.intent == ComposerIntent.Stop)
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
@@ -164,23 +195,20 @@ private fun ComposerButton(
         darkTheme || highlighted -> colors.onSurface
         else -> colors.secondary
     }
-    Box(modifier.size(ComposerButtonSize)
-        .background(
-            if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent,
-            RoundedCornerShape(ComposerRadius - ComposerInset),
-        )
+    Box(Modifier.size(ButtonSize)
+        .background(if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent, ButtonShape)
         .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = activate),
         contentAlignment = Alignment.Center) {
         val icon = Modifier.size(16.dp).clearAndSetSemantics { contentDescription = action.label }
         val glyph = when (action.intent) {
-            "attach" -> "\uEA60"
-            "stop" -> "\uEBA5"
-            "setGoal" -> "\uEBF8"
-            "saveQueue" -> "\uEB4B"
+            ComposerIntent.Attach -> "\uEA60"
+            ComposerIntent.Stop -> "\uEBA5"
+            ComposerIntent.SetGoal -> "\uEBF8"
+            ComposerIntent.SaveQueue -> "\uEB4B"
             else -> null
         }
         when {
-            action.id == "attach" && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
+            action.intent == ComposerIntent.Attach && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
             glyph == null -> Icon(painterResource(R.drawable.ic_composer_return), null, icon, tint = tint)
             else -> {
                 val assets = LocalContext.current.assets
