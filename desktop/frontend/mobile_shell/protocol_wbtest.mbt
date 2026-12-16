@@ -61,8 +61,10 @@ fn with_shell(
   post~ : (Json) -> Bool = _ => true,
 ) -> Unit raise {
   let previous = session.val
+  let previous_layer = foreground.val
   defer {
     session.val = previous
+    foreground.val = previous_layer
   }
   let messages : Array[Json] = []
   let current = Session::new("doc-a", capabilities, msg => {
@@ -71,6 +73,7 @@ fn with_shell(
     true
   })
   session.val = Some(current)
+  foreground.val = None
   defer current.stop_retry()
   run(current, messages)
 }
@@ -120,11 +123,51 @@ test "recovery restores owners before their latest controls, including image bas
 }
 
 ///|
+test "a lost composer hide survives navigation between settings pages" {
+  let mut online = true
+  with_shell(
+    [Presentation, Composer],
+    (_, messages) => {
+      present("none", None, 1, transcript_visible=true)
+      let stop = composer.bind((_, _) => false, on_visibility=visible => {
+        state(Composer, { "covered": !visible })
+      })
+      defer stop()
+      online = false
+      present("settings", Some("overview"), 1, transcript_visible=false)
+      present("settings", Some("general"), 1, transcript_visible=false)
+      online = true
+      retry_states()
+      assert_eq(messages.filter(msg => msg is { "domain": "composer", .. }), [
+        message("doc-a", "state", Composer, { "covered": false }),
+        message("doc-a", "state", Composer, { "covered": true }),
+      ])
+    },
+    post=msg => online || !(msg is { "domain": "composer", .. }),
+  )
+}
+
+///|
+test "switching accounts while covered clears the editor without replaying the old draft" {
+  let mut online = false
+  with_shell(
+    [Presentation, Composer],
+    (_, messages) => {
+      present("settings", Some("overview"), 1, transcript_visible=false)
+      state(Composer, { "token": "old", "text": "private", "covered": true })
+      present("settings", Some("overview"), 2, transcript_visible=false)
+      online = true
+      retry_states()
+      assert_eq(messages.filter(msg => msg is { "domain": "composer", .. }), [
+        message("doc-a", "state", Composer, Json::null()),
+      ])
+    },
+    post=_ => online,
+  )
+}
+
+///|
 test "pending controls cannot outlive the editor, presentation or document" {
-  let layer = foreground.val
-  defer {
-    foreground.val = layer
-  }
   let mut online = false
   with_shell(
     [Presentation, ChatHeader, Composer, ComposerControls, Sidebar],
