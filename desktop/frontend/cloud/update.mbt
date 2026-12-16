@@ -563,11 +563,14 @@ pub fn update(
       let unlisted_archives = state.known_archives()
       let history = []
       let sessions = []
+      let mut list_etag = etag
       for item in rows {
         guard !state.retired.contains(item.id) else { continue }
         let was_archived = unlisted_archives.remove_and_check(item.id)
         match metadata_saves.get(item.id) {
           Some({ edit: Archive(false), .. }) => {
+            // A 304 must not preserve a local override if the restore fails.
+            list_etag = None
             sessions.push({ ..item, archived: true, generating: false, })
             continue
           }
@@ -600,7 +603,7 @@ pub fn update(
           } else {
             allow_shell
           },
-          list_etag: etag,
+          list_etag,
           cached_sessions: [],
           cached_catalog_pending: false,
         },
