@@ -456,7 +456,15 @@ pub async fn Connection::run(
       // EOF now ends the bootstrap shell without cancelling the remote service.
       released = true
       lifetime.close()
-      let bootstrap_code = @async.with_timeout(10_000, () => bootstrap.wait())
+      let bootstrap_code = @async.with_timeout(10_000, () => {
+        @async.any([
+          () => bootstrap.wait(),
+          () => {
+            rpc.wait_closed()
+            raise SshError("Remote app-server closed during startup")
+          },
+        ])
+      })
       guard bootstrap_code == 0 else {
         raise SshError("SSH bootstrap exited \{bootstrap_code}")
       }
