@@ -2,7 +2,7 @@
 test "document diff validation canonicalizes newline anchors idempotently" {
   let original = @model.TextSnapshot("deleted\n\nkeep")
   let modified = @model.TextSnapshot("\nkeep")
-  let raw : DocumentDiff = {
+  let raw : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(
@@ -13,7 +13,7 @@ test "document diff validation canonicalizes newline anchors idempotently" {
       ),
     ],
   }
-  guard normalize_and_validate_document_diff(raw, original, modified)
+  guard @diff.normalize_and_validate_document_diff(raw, original, modified)
     is Some(canonical) else {
     fail("expected canonical pure-deletion mapping")
   }
@@ -23,7 +23,7 @@ test "document diff validation canonicalizes newline anchors idempotently" {
   assert_eq(inner.original, Range(1, 1, 2, 1))
   assert_eq(inner.modified, Range(1, 1, 2, 1))
   assert_eq(
-    normalize_and_validate_document_diff(canonical, original, modified),
+    @diff.normalize_and_validate_document_diff(canonical, original, modified),
     Some(canonical),
   )
 }
@@ -34,7 +34,7 @@ test "document diff validation rejects overlapping visible and ignored changes" 
   let modified = @model.TextSnapshot(
     "/// ignored before\nfn inserted() {}\n/// ignored after\nfn stable() {}",
   )
-  let invalid : DocumentDiff = {
+  let invalid : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(LineRange(1, 1), LineRange(1, 4), None),
@@ -46,7 +46,8 @@ test "document diff validation rejects overlapping visible and ignored changes" 
     ],
   }
   assert_true(
-    normalize_and_validate_document_diff(invalid, original, modified) is None,
+    @diff.normalize_and_validate_document_diff(invalid, original, modified)
+    is None,
   )
 }
 
@@ -56,7 +57,7 @@ test "document diff validation accepts interleaved visible and ignored changes" 
   let modified = @model.TextSnapshot(
     "/// ignored before\nfn inserted() {}\n/// ignored after\nfn stable() {}",
   )
-  let valid : DocumentDiff = {
+  let valid : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(LineRange(1, 1), LineRange(1, 2), None),
@@ -72,7 +73,7 @@ test "document diff validation accepts interleaved visible and ignored changes" 
     ],
   }
   assert_eq(
-    normalize_and_validate_document_diff(valid, original, modified),
+    @diff.normalize_and_validate_document_diff(valid, original, modified),
     Some(valid),
   )
 }
@@ -81,7 +82,7 @@ test "document diff validation accepts interleaved visible and ignored changes" 
 test "document diff validation rejects invalid provider coordinates" {
   let original = @model.TextSnapshot("old\nkeep")
   let modified = @model.TextSnapshot("new\nkeep")
-  let invalid : DocumentDiff = {
+  let invalid : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(
@@ -93,15 +94,16 @@ test "document diff validation rejects invalid provider coordinates" {
     ],
   }
   assert_true(
-    normalize_and_validate_document_diff(invalid, original, modified) is None,
+    @diff.normalize_and_validate_document_diff(invalid, original, modified)
+    is None,
   )
 }
 
 ///|
 test "visibility never bypasses document mapping validation" {
   let source = @model.TextSnapshot("a\nb\nc")
-  for kind in [Visible, Ignored] {
-    let adjacent : DocumentDiff = {
+  for kind in [@diff.Visible, Ignored] {
+    let adjacent : @diff.DocumentDiff = {
       changes: [
         DocumentDiffChange(
           DetailedLineRangeMapping(LineRange(1, 2), LineRange(1, 2), None),
@@ -114,9 +116,10 @@ test "visibility never bypasses document mapping validation" {
       ],
     }
     assert_true(
-      normalize_and_validate_document_diff(adjacent, source, source) is None,
+      @diff.normalize_and_validate_document_diff(adjacent, source, source)
+      is None,
     )
-    let invalid : DocumentDiff = {
+    let invalid : @diff.DocumentDiff = {
       changes: [
         DocumentDiffChange(
           DetailedLineRangeMapping(
@@ -129,10 +132,11 @@ test "visibility never bypasses document mapping validation" {
       ],
     }
     assert_true(
-      normalize_and_validate_document_diff(invalid, source, source) is None,
+      @diff.normalize_and_validate_document_diff(invalid, source, source)
+      is None,
     )
   }
-  let unordered : DocumentDiff = {
+  let unordered : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(LineRange(2, 3), LineRange(2, 3), None),
@@ -144,9 +148,10 @@ test "visibility never bypasses document mapping validation" {
     ],
   }
   assert_true(
-    normalize_and_validate_document_diff(unordered, source, source) is None,
+    @diff.normalize_and_validate_document_diff(unordered, source, source)
+    is None,
   )
-  let unequal_gap : DocumentDiff = {
+  let unequal_gap : @diff.DocumentDiff = {
     changes: [
       DocumentDiffChange(
         DetailedLineRangeMapping(LineRange(1, 2), LineRange(1, 2), None),
@@ -158,6 +163,7 @@ test "visibility never bypasses document mapping validation" {
     ],
   }
   assert_true(
-    normalize_and_validate_document_diff(unequal_gap, source, source) is None,
+    @diff.normalize_and_validate_document_diff(unequal_gap, source, source)
+    is None,
   )
 }

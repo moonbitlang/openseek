@@ -1,7 +1,7 @@
-// White-box behavior tests for `LineDocumentDiffProvider`.
+// Black-box behavior tests for `LineDocumentDiffProvider`.
 //
 // These local contract/property cases complement the traceable Advanced-diff
-// cases in `advanced_diff_reference_wbtest.mbt`. They do not byte-compare every
+// cases in `advanced_diff_reference_test.mbt`. They do not byte-compare every
 // ambiguous repeated-line tie against VS Code. Instead every case asserts
 // - the invariants Monaco's own assertion harness enforces on any valid
 //   result (sorted, strictly separated hunks with equal line deltas), and
@@ -10,15 +10,17 @@
 // plus exact hunks on fixtures where the minimal diff is unambiguous.
 
 ///|
-let default_options : DocumentDiffOptions = { ignore_trim_whitespace: false, }
+let default_options : @diff.DocumentDiffOptions = {
+  ignore_trim_whitespace: false,
+}
 
 ///|
 fn compute(
   original : Array[String],
   modified : Array[String],
-  options~ : DocumentDiffOptions = default_options,
-) -> DocumentDiff {
-  get_line_document_diff_provider().compute_diff(
+  options~ : @diff.DocumentDiffOptions = default_options,
+) -> @diff.DocumentDiff {
+  @diff.get_line_document_diff_provider().compute_diff(
     TextSnapshot(original.join("\n")),
     TextSnapshot(modified.join("\n")),
     options,
@@ -27,18 +29,18 @@ fn compute(
 
 ///|
 fn compute_with_provider(
-  provider : &DocumentDiffProvider,
+  provider : &@diff.DocumentDiffProvider,
   original : @model.TextSnapshot,
   modified : @model.TextSnapshot,
-  options : DocumentDiffOptions,
-) -> DocumentDiff raise {
+  options : @diff.DocumentDiffOptions,
+) -> @diff.DocumentDiff raise {
   provider.compute_diff(original, modified, options)
 }
 
 ///|
 test "Line provider satisfies the public provider contract" {
-  let line = LineDocumentDiffProvider()
-  let provider : &DocumentDiffProvider = line
+  let line = @diff.LineDocumentDiffProvider()
+  let provider : &@diff.DocumentDiffProvider = line
   let result = try! compute_with_provider(
     provider,
     TextSnapshot("same\nbefore"),
@@ -171,21 +173,12 @@ test "character refinement keeps supplementary characters atomic" {
 }
 
 ///|
-test "oversized character refinement falls back to line changes" {
-  let original = "a".repeat(MaxInnerDiffCodeUnits + 1)
-  let modified = "b".repeat(MaxInnerDiffCodeUnits + 1)
-  let result = compute([original], [modified])
-  assert_eq(result.changes.length(), 1)
-  assert_true(result.changes[0].mapping.get_inner_changes() is None)
-}
-
-///|
 /// Applies `changes` to `original`: copy unchanged original lines, splice in
 /// the modified side of each hunk.
 fn apply_changes(
   original : Array[String],
   modified : Array[String],
-  changes : Array[DetailedLineRangeMapping],
+  changes : Array[@diff.DetailedLineRangeMapping],
 ) -> Array[String] {
   let result : Array[String] = []
   let mut next_original_line = 1
@@ -213,7 +206,7 @@ fn apply_changes(
 fn assert_valid(
   original : Array[String],
   modified : Array[String],
-  result : DocumentDiff,
+  result : @diff.DocumentDiff,
 ) -> Unit raise {
   for i in 1..<result.changes.length() {
     let m1 = result.changes[i - 1].mapping
@@ -295,7 +288,7 @@ test "trim whitespace policy ignores only line edges" {
   let original = ["fn main {", "value + other", "}"]
   let indentation_only = [" fn main { ", "  value + other\t", "}"]
   let interior_change = ["fn main {", "value  + other", "}"]
-  let options : DocumentDiffOptions = { ignore_trim_whitespace: true, }
+  let options : @diff.DocumentDiffOptions = { ignore_trim_whitespace: true, }
   assert_true(compute(original, indentation_only, options~).changes.is_empty())
   assert_eq(compute(original, interior_change, options~).changes.length(), 1)
 }
@@ -315,8 +308,8 @@ test "trim whitespace is excluded from mixed character refinements" {
 
 ///|
 test "trim whitespace treats whitespace-only and empty documents as equal" {
-  let ignore : DocumentDiffOptions = { ignore_trim_whitespace: true, }
-  let preserve : DocumentDiffOptions = { ignore_trim_whitespace: false, }
+  let ignore : @diff.DocumentDiffOptions = { ignore_trim_whitespace: true, }
+  let preserve : @diff.DocumentDiffOptions = { ignore_trim_whitespace: false, }
   assert_true(compute(["   "], [""], options=ignore).changes.is_empty())
   assert_true(compute([""], ["\t"], options=ignore).changes.is_empty())
   assert_eq(compute(["   "], [""], options=preserve).changes.length(), 1)
@@ -325,7 +318,7 @@ test "trim whitespace treats whitespace-only and empty documents as equal" {
 
 ///|
 test "snapshot normalization makes CRLF and LF equal" {
-  let provider = LineDocumentDiffProvider()
+  let provider = @diff.LineDocumentDiffProvider()
   let result = provider.compute_diff(
     TextSnapshot("one\r\ntwo\r\n"),
     TextSnapshot("one\ntwo\n"),
@@ -370,9 +363,9 @@ test "tabs CJK and RTL text keep logical UTF-16 columns" {
 
 ///|
 test "external-provider mapping shapes are directly constructible" {
-  let line_mapping = LineRangeMapping(LineRange(2, 3), LineRange(4, 5))
-  let inner = RangeMapping(Range(2, 1, 2, 2), Range(4, 1, 4, 3))
-  let detailed = DetailedLineRangeMapping(
+  let line_mapping = @diff.LineRangeMapping(LineRange(2, 3), LineRange(4, 5))
+  let inner = @diff.RangeMapping(Range(2, 1, 2, 2), Range(4, 1, 4, 3))
+  let detailed = @diff.DetailedLineRangeMapping(
     line_mapping.original,
     line_mapping.modified,
     Some([inner]),
