@@ -195,14 +195,17 @@ fn open_and_position_menu_cmd(
         el.set_attribute("data-popover-open", "true")
       }
       let viewport = current_viewport()
-      let menu_rect = rect_of_element(el)
+      // The opening transition scales the bounding rect. Position the final
+      // layout box, while keeping the anchor in viewport coordinates.
+      let menu_width = menu_html.get_offset_width()
+      let menu_height = menu_html.get_offset_height()
       let pos = match anchor {
         Point(x, y) =>
           compute_point_position(
             x~,
             y~,
-            menu_width=menu_rect.width,
-            menu_height=menu_rect.height,
+            menu_width~,
+            menu_height~,
             viewport~,
             margin=placement.margin,
           )
@@ -211,8 +214,8 @@ fn open_and_position_menu_cmd(
             Some(anchor_el) =>
               compute_element_position(
                 anchor=rect_of_element(anchor_el),
-                menu_width=menu_rect.width,
-                menu_height=menu_rect.height,
+                menu_width~,
+                menu_height~,
                 viewport~,
                 placement~,
               )
@@ -220,8 +223,8 @@ fn open_and_position_menu_cmd(
               compute_point_position(
                 x=placement.margin,
                 y=placement.margin,
-                menu_width=menu_rect.width,
-                menu_height=menu_rect.height,
+                menu_width~,
+                menu_height~,
                 viewport~,
                 margin=placement.margin,
               )
