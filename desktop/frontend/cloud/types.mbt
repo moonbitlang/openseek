@@ -7,6 +7,7 @@ pub(all) struct Session {
   title : String?
   updated_at : Double?
   generating : Bool
+  scheduled : Bool
   archived : Bool
   // The policy the next engine starts with; a running turn keeps its own.
   approval : String
@@ -530,6 +531,10 @@ fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
     },
     updated_at: Some(required_number(item, "updated_at")),
     generating: required_bool(item, "generating"),
+    scheduled: match item {
+      Object(fields) if !fields.contains("scheduled") => false
+      _ => required_bool(item, "scheduled")
+    },
     archived: match item {
       Object(fields) if !fields.contains("archived") => false
       _ => required_bool(item, "archived")

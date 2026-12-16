@@ -396,6 +396,7 @@ pub(all) struct Session {
   title : String?
   updated_at : Double?
   generating : Bool
+  scheduled : Bool
   archived : Bool
   approval : String
   model : @deepseek.DsVariant

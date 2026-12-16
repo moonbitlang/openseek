@@ -10,6 +10,7 @@ fn controls_fixture() -> State {
         title: None,
         updated_at: None,
         github_resource: None,
+        scheduled: false,
         pull_requests: [],
         generating: true,
         archived: false,

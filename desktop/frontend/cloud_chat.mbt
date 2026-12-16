@@ -729,9 +729,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       status: [],
       placeholder: shell_text(self.locale, AskPlaceholder),
       starting,
-      disabled: starting ||
-      self.scheduled_cloud_run() ||
-      !self.cloud.can_compose(owner.session()),
+      disabled: starting || !self.cloud.can_compose(owner.session()),
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {

@@ -10,6 +10,7 @@ fn deletion_state() -> State {
         title: Some("A"),
         updated_at: None,
         github_resource: None,
+        scheduled: false,
         pull_requests: [],
         generating: false,
         archived: false,

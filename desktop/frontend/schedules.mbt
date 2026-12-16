@@ -41,13 +41,13 @@ priv enum SchedulePending {
 #derive(Eq)
 priv enum ScheduleOwner {
   Device(@interop.ChannelId)
-  Cloud(String, Int32)
+  Cloud(String?, Int32)
 }
 
 ///|
 fn Model::schedule_owner(self : Model) -> ScheduleOwner {
   if self.cloud_selected() || (!self.has_host() && self.account is Some(_)) {
-    Cloud(self.cloud_account().unwrap_or(""), self.account_epoch)
+    Cloud(self.cloud_account(), self.account_epoch)
   } else {
     Device(self.focused)
   }
@@ -65,6 +65,18 @@ priv struct SchedulePage {
   log : (String, String)?
   // The schedule whose card is asking whether to delete it.
   confirm_delete : String?
+}
+
+///|
+fn SchedulePage::title(self : SchedulePage, locale : @i18n.Locale) -> String {
+  ui(
+    locale,
+    if self.owner is Some(Cloud(_, _)) {
+      CloudSchedules
+    } else {
+      ScheduledTasks
+    },
+  )
 }
 
 ///|
@@ -152,6 +164,7 @@ priv enum ScheduleRequest {
 async fn cloud_schedules(
   token : String,
   locale : @i18n.Locale,
+  access : AccountPreferences,
   request : ScheduleRequest,
 ) -> ScheduleOutcome {
   try {
@@ -176,8 +189,19 @@ async fn cloud_schedules(
       _ => ScheduleOutcome::of_change(@json.from_json(reply))
     }
   } catch {
-    @cloud_client.RequestError(Http(403)) =>
-      BridgeFailed(ui(locale, BackgroundAccessRequired))
+    @cloud_client.RequestError(Http(503)) if !(request is List) =>
+      BridgeFailed(ui(locale, BackgroundAccessUnavailable))
+    @cloud_client.RequestError(Http(403)) if !(request is List) =>
+      BridgeFailed(
+        ui(
+          locale,
+          if access.unavailable() {
+            BackgroundAccessUnavailable
+          } else {
+            BackgroundAccessRequired
+          },
+        ),
+      )
     @cloud_client.RequestError(error) => BridgeFailed(error.text(locale))
     _ => BridgeFailed(@cloud_client.Failure::Malformed.text(locale))
   }
@@ -207,8 +231,13 @@ fn request_schedules(
       let result : ScheduleOutcome = match owner {
         Cloud(account, _) =>
           match model.account {
-            Some(auth) if account == auth.user.user_id =>
-              cloud_schedules(auth.token, model.locale, request)
+            Some(auth) if account == Some(auth.user.user_id) =>
+              cloud_schedules(
+                auth.token,
+                model.locale,
+                model.account_controls.background_access,
+                request,
+              )
             _ =>
               BridgeFailed(
                 @cloud_client.Failure::Unauthorized.text(model.locale),
@@ -454,6 +483,12 @@ fn update_schedules(
     }
     Poll => {
       guard model.wants_schedule_updates() else { return (@cmd.none, model) }
+      if !model.schedules_dialog_open && model.scheduled_cloud_run() {
+        guard model.cloud.list_status is (Idle | Failed) else {
+          return (@cmd.none, model)
+        }
+        return update_cloud(dispatch, @cloud.Refresh, model)
+      }
       let model = if page.owner != Some(model.schedule_owner()) {
         {
           ..model,
@@ -625,11 +660,28 @@ fn update_schedules(
     }
     Open(run) => {
       if page.owner is Some(Cloud(account, _)) {
-        return update_msg(
+        guard account is Some(account) &&
+          page.owner == Some(model.schedule_owner()) &&
+          !model.cloud.retired.contains(run.session) else {
+          return (
+            @cmd.none,
+            {
+              ..model,
+              schedules: {
+                ..page,
+                error: Some(ui(model.locale, SessionUnavailable)),
+              },
+            },
+          )
+        }
+        // The scheduler may have created this session since the last catalog read.
+        let (refresh, next) = update_cloud(dispatch, @cloud.Refresh, model)
+        let (open, next) = update_msg(
           dispatch,
           OpenCloudConversation(account~, session=run.session),
-          model.close_sidebar_tool_dialogs(),
+          next.close_sidebar_tool_dialogs(),
         )
+        return (@cmd.batch([refresh, open]), next)
       }
       let channel = model.focused
       (
@@ -676,14 +728,10 @@ fn Model::scheduled_session_read_only(
 
 ///|
 fn Model::scheduled_cloud_run(self : Model) -> Bool {
-  guard self.schedules.owner is Some(Cloud(account, _)) &&
-    self.cloud_identity() is Some(owner) &&
-    self.cloud_account() == Some(account) else {
-    return false
-  }
-  self.schedules.snapshot.runs.any(run => {
-    run.session == owner.session() && run.status is Running
-  })
+  self.screen is Chat &&
+  self.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
+  self.cloud_account() == Some(account) &&
+  self.cloud.sessions.any(item => item.id == session && item.scheduled)
 }
 
 ///|

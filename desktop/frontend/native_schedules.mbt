@@ -10,13 +10,7 @@ fn SchedulePage::native_form(
   }
   let enabled = !self.changing()
   form.navigation(
-    text(
-      if self.owner is Some(Cloud(_, _)) {
-        CloudSchedules
-      } else {
-        ScheduledTasks
-      },
-    ),
+    self.title(locale),
     shell_text(locale, DismissLabel),
     CloseSchedules,
   )

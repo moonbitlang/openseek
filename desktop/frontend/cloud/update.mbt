@@ -289,7 +289,9 @@ pub fn State::creating_session(self : State) -> Bool {
 
 ///|
 pub fn State::can_delete(self : State, id : String) -> Bool {
-  self.sessions.any(session => session.id == id && !session.generating) &&
+  self.sessions.any(session => {
+    session.id == id && !session.scheduled && !session.generating
+  }) &&
   !self.deletions.contains(id) &&
   !self.metadata_saves.contains(id) &&
   !self.retired.contains(id) &&
@@ -333,7 +335,10 @@ pub fn State::can_choose_settings(self : State, id : String) -> Bool {
   (
     self.is_draft(id) ||
     self.sessions.any(session => {
-      session.id == id && !session.archived && !session.generating
+      session.id == id &&
+      !session.archived &&
+      !session.scheduled &&
+      !session.generating
     })
   ) &&
   self.conversations
@@ -356,7 +361,9 @@ pub fn State::is_archived(self : State, id : String) -> Bool {
 /// Direct links can load history before the catalog confirms editability.
 pub fn State::can_compose(self : State, id : String) -> Bool {
   self.is_draft(id) ||
-  self.sessions.any(session => session.id == id && !session.archived)
+  self.sessions.any(session => {
+    session.id == id && !session.archived && !session.scheduled
+  })
 }
 
 ///|
@@ -610,6 +617,7 @@ pub fn update(
             title: entry.title,
             updated_at: None,
             github_resource: None,
+            scheduled: false,
             pull_requests: [],
             generating: false,
             archived: false,
@@ -689,6 +697,7 @@ pub fn update(
           title: None,
           updated_at: None,
           github_resource: None,
+          scheduled: false,
           pull_requests: [],
           generating: false,
           archived: false,

@@ -218,7 +218,9 @@ test "cloud schedules never reuse device paths or an earlier account's reply" {
   let model = integrated_cloud_model()
   let (_, opened) = open_schedules(test_dispatch(), model)
   let page = opened.schedules
-  assert_true(page.owner == Some(Cloud("fixture-user", model.account_epoch)))
+  assert_true(
+    page.owner == Some(Cloud(Some("fixture-user"), model.account_epoch)),
+  )
   assert_true(
     page.directories([model.focused.test_resource("/local")]).is_empty(),
   )
@@ -237,4 +239,45 @@ test "cloud schedules never reuse device paths or an earlier account's reply" {
   let (_, reopened) = open_schedules(test_dispatch(), stale)
   assert_true(reopened.schedules.owner != page.owner)
   assert_true(reopened.schedules.sequence > page.sequence)
+}
+
+///|
+test "opening a retired cloud run keeps the task visible with an error" {
+  let (_, model) = open_schedules(test_dispatch(), integrated_cloud_model())
+  let run : @protocol.ScheduleRun = {
+    id: "run",
+    schedule_id: "plan",
+    name: "task",
+    workspace: "plan",
+    session: "deleted",
+    started_at: 1,
+    finished_at: Some(2),
+    status: Succeeded,
+    log_path: None,
+  }
+  let (_, next) = update_schedules(test_dispatch(), Open(run), {
+    ..model,
+    cloud: { ..model.cloud, retired: [run.session], },
+  })
+  assert_true(next.schedules_dialog_open)
+  assert_eq(next.schedules.error, Some(ui(model.locale, SessionUnavailable)))
+  assert_true(next.cloud_identity() == model.cloud_identity())
+}
+
+///|
+test "a cloud reservation blocks interaction before generation starts" {
+  let model = integrated_cloud_model()
+  let cloud = {
+    ..model.cloud,
+    sessions: [{ ..model.cloud.sessions[0], scheduled: true, }],
+  }
+  let reserved = { ..model, cloud, }
+  assert_true(reserved.scheduled_cloud_run())
+  assert_false(cloud.can_compose("cloud-a"))
+  assert_false(cloud.can_delete("cloud-a"))
+  assert_false(cloud.can_choose_settings("cloud-a"))
+  let (_, polling) = update_schedules(test_dispatch(), Poll, reserved)
+  assert_true(polling.cloud.list_status is Refreshing)
+  assert_true(polling.schedules.pending is None)
+  assert_true({ ..model, account: None, }.schedule_owner() is Cloud(None, _))
 }

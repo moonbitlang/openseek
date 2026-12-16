@@ -12,8 +12,7 @@ fn PrivacySetting::labels(
 ) -> (@settings.Message, @settings.Message)? {
   match self {
     Improvement => Some((HelpImproveSeekMoon, ContentImprovementDescription))
-    BackgroundAccess if preferences.error is Some(Http(404)) &&
-      preferences.value is None => None
+    BackgroundAccess if preferences.unavailable() => None
     BackgroundAccess =>
       Some((BackgroundAccessLabel, BackgroundAccessDescription))
   }
@@ -49,6 +48,11 @@ priv struct AccountPreferences {
   value : Bool?
   pending : Bool
   error : @cloud_client.Failure?
+}
+
+///|
+fn AccountPreferences::unavailable(self : AccountPreferences) -> Bool {
+  self.error is Some(Http(404)) && self.value is None
 }
 
 ///|

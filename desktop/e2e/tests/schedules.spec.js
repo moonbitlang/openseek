@@ -189,9 +189,10 @@ test('old setup failures without logs, skip reasons, and declined actions stay r
 
 test('Cloud schedules require consent, keep local paths private and open the cloud run', async ({ page }) => {
   const cloud = new CloudHarness(page);
+  cloud.sessionIds = [sessionA];
   await cloud.install();
   const state = {entries: [], runs: []};
-  let consent = false;
+  let rejection = 503;
   const calls = [];
   await page.route(cloudOrigin + '/v1/schedules**', respond);
   async function respond(route) {
@@ -202,11 +203,12 @@ test('Cloud schedules require consent, keep local paths private and open the clo
     if (request.method() === 'GET') return route.fulfill({ headers, json: state });
     const payload = request.postDataJSON();
     calls.push(payload);
-    if (!consent) return route.fulfill({ status: 403, headers, body: 'enable background access first' });
+    if (rejection) return route.fulfill({ status: rejection, headers, body: '' });
     if (request.url().endsWith('/save')) {
       state.entries = [{ id: 'plan', spec: payload.spec, state: {kind: 'active', next_at: Date.now() + 60000}, run_requested: false }];
     } else {
       state.entries[0].state = {kind: 'paused', reason: 'insufficient_credits'};
+      cloud.sessionIds.unshift(sessionB);
       state.runs = [{id: 'run', schedule_id: 'plan', name: 'Cloud task', workspace: 'plan', session: sessionB, started_at: 1000, finished_at: 2000, status: {kind: 'failed', message: 'Insufficient credits'}}];
     }
     return route.fulfill({ headers, json: {status: 'changed', state} });
@@ -219,8 +221,11 @@ test('Cloud schedules require consent, keep local paths private and open the clo
   await page.getByLabel('Task', { exact: true }).fill('Inspect');
   const save = page.getByRole('button', { name: 'Save schedule', exact: true });
   await save.click();
+  await expect(page.getByText('Background model access is unavailable.', { exact: true }).first()).toBeVisible();
+  rejection = 403;
+  await save.click();
   await expect(page.getByText(/Enable background model access/).first()).toBeVisible();
-  consent = true;
+  rejection = null;
   await save.click();
   await page.getByRole('button', {name: 'New schedule', exact: true}).click();
   const directory = page.getByLabel('Working directory', {exact: true});
@@ -229,9 +234,21 @@ test('Cloud schedules require consent, keep local paths private and open the clo
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
   await expect(page.getByText('Paused · Insufficient credits', {exact: true})).toBeVisible();
-  expect(calls[1].spec).not.toHaveProperty('workspace');
-  expect(calls[2]).toEqual({id: 'plan', action: 'run'});
+  expect(calls[2].spec).not.toHaveProperty('workspace');
+  expect(calls[3]).toEqual({id: 'plan', action: 'run'});
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-  await expect(page.locator('main .topbar-title')).toHaveText(cloud.titles.get(sessionB));
+  await expect(page.getByRole('main').getByText(cloud.titles.get(sessionB), { exact: true })).toBeVisible();
+  await expect(page.locator('#task')).toBeEditable();
+});
+
+test('a direct link to a scheduled session stays read-only until the reservation ends', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.sessionSettings.set(sessionA, { scheduled: true });
+  await cloud.install();
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View task', exact: true })).toBeVisible();
+  cloud.sessionSettings.delete(sessionA);
+  await expect(page.locator('#task')).toBeEditable();
 });

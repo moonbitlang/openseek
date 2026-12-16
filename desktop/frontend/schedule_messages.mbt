@@ -48,6 +48,7 @@ priv enum UiMessage {
   NextLabel
   CreditPauseStatus
   BackgroundAccessRequired
+  BackgroundAccessUnavailable
   PausedStatus
   FinishedStatus
   QueuedLabel
@@ -337,6 +338,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, NextLabel) => "下次："
     (TraditionalChinese, NextLabel) => "下次："
     (Japanese, NextLabel) => "次回："
+    (English, BackgroundAccessUnavailable) =>
+      "Background model access is unavailable."
+    (SimplifiedChinese, BackgroundAccessUnavailable) =>
+      "后台模型授权暂不可用。"
+    (TraditionalChinese, BackgroundAccessUnavailable) =>
+      "背景模型授權暫時無法使用。"
+    (Spanish, BackgroundAccessUnavailable) =>
+      "El acceso al modelo en segundo plano no está disponible."
+    (Japanese, BackgroundAccessUnavailable) =>
+      "バックグラウンドのモデルアクセスは現在利用できません。"
     (English, BackgroundAccessRequired) =>
       "Enable background model access in Settings to run cloud schedules."
     (SimplifiedChinese, BackgroundAccessRequired) =>

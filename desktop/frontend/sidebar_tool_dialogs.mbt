@@ -272,8 +272,8 @@ fn schedules_dialog_view(
     },
     by=incompatible => incompatible.to_string(),
   )
-  let cloud = state.map(model => model.schedules.owner is Some(Cloud(_, _)))
-  page.view4(locale, incompatible, cloud, (content, locale, incompatible, cloud) => {
+  let title = state.map(model => model.schedules.title(model.locale))
+  page.view4(locale, incompatible, title, (content, locale, incompatible, title) => {
     @rui.dialog(
       id="schedules-dialog",
       class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",
@@ -283,10 +283,7 @@ fn schedules_dialog_view(
       attrs=@html.Attrs::build().aria_labelledby("schedules-dialog-title"),
       [
         @rui.dialog_header([
-          @rui.dialog_title(
-            id="schedules-dialog-title",
-            ui(locale, if cloud { CloudSchedules } else { ScheduledTasks }),
-          ),
+          @rui.dialog_title(id="schedules-dialog-title", title),
         ]),
         @html.div(
           class=if incompatible {
