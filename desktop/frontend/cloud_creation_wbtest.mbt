@@ -56,7 +56,7 @@ test "first Cloud submit creates once and sends its snapshot after creation" {
   )
   let sending = submit_blank_cloud(blank)
   let request = sending.cloud.creation.unwrap().request
-  assert_true(sending.composer_input().presentation.disabled)
+  assert_false(sending.composer_input().presentation.disabled)
   assert_true(sending.cloud.creating_session())
   assert_true(submit_blank_cloud(sending).cloud == sending.cloud)
   let (_, repeated) = update(
@@ -256,8 +256,7 @@ test "account changes retire the Cloud blank selection and its composer" {
 }
 
 ///|
-test "Cloud composer stays disabled throughout Starting for first and subsequent turns" {
-  // First message: creating session -> Created (outgoing) -> sending -> admitted / failed / disconnected.
+test "Cloud composer stays editable while creating a session and sending turns" {
   let (_, blank) = update(
     test_dispatch(),
     CloudAction(@cloud.Create),
@@ -265,15 +264,14 @@ test "Cloud composer stays disabled throughout Starting for first and subsequent
   )
   assert_false(blank.composer_input().presentation.disabled)
   let creating = submit_blank_cloud(blank)
-  assert_true(creating.composer_input().presentation.disabled)
+  assert_false(creating.composer_input().presentation.disabled)
   let request = creating.cloud.creation.unwrap().request
   let (_, created) = update(
     test_dispatch(),
     CloudAction(@cloud.Created(3, request, "new-cloud")),
     creating,
   )
-  assert_true(created.composer_input().presentation.disabled)
-  // Fatal stream disconnect unlocks the composer so the draft is never trapped.
+  assert_false(created.composer_input().presentation.disabled)
   let disconnected = {
     ..created,
     cloud: created.cloud.replace("new-cloud", {
@@ -283,7 +281,6 @@ test "Cloud composer stays disabled throughout Starting for first and subsequent
   }
   assert_false(disconnected.composer_input().presentation.disabled)
 
-  // Subsequent turn on an existing Cloud session: Starting locks, admission or failure unlocks.
   let existing = integrated_cloud_model()
   assert_false(existing.composer_input().presentation.disabled)
   let (_, starting) = update(
@@ -298,7 +295,7 @@ test "Cloud composer stays disabled throughout Starting for first and subsequent
     existing,
   )
   assert_true(starting.cloud_display_status() is Some(Running))
-  assert_true(starting.composer_input().presentation.disabled)
+  assert_false(starting.composer_input().presentation.disabled)
   let send_request = starting.cloud.conversations["cloud-a"].send_request
   let (_, failed) = update(
     test_dispatch(),

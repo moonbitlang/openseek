@@ -77,7 +77,7 @@ test "metadata completion fences inventory reads issued before the PATCH complet
       2,
       old_list,
       initial.sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),
@@ -89,7 +89,7 @@ test "metadata completion fences inventory reads issued before the PATCH complet
       2,
       saved.list_request,
       saved.sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),
@@ -189,9 +189,10 @@ test "archive and restore block sending until the owning PATCH completes" {
   }
   assert_true(initial.can_send("a"))
   let unknown = { ..initial, sessions: [], }
-  assert_false(unknown.can_compose("a"))
-  assert_false(unknown.can_send("a"))
-  assert_true(metadata_update(unknown, Submit(owner, draft)) == unknown)
+  assert_true(unknown.can_send("a"))
+  assert_true(
+    metadata_update(unknown, Submit(owner, draft)).conversations["a"].sending,
+  )
   let pending = metadata_update(
     initial,
     Edit(account="fixture", session="a", edit=Archive(true)),
@@ -225,7 +226,7 @@ test "archive and restore block sending until the owning PATCH completes" {
       2,
       old_list,
       archived.sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),
@@ -400,7 +401,7 @@ test "externally archived inventory fences pending history through restoration" 
       2,
       created.list_request,
       sessions,
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),
@@ -466,7 +467,7 @@ test "externally archived inventory fences pending history through restoration" 
         archived: true,
         generating: false,
       }),
-      allow_shell=false,
+      allow_shell=Some(false),
       etag=None,
       at_ms=0.0,
     ),

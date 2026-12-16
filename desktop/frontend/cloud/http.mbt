@@ -47,7 +47,11 @@ async fn list_sessions(
         epoch,
         request,
         decode_sessions(reply),
-        allow_shell=reply is { "allow_shell": True, .. },
+        allow_shell=match reply {
+          { "allow_shell": True, .. } => Some(true)
+          { "allow_shell": False, .. } => Some(false)
+          _ => None
+        },
         etag~,
         at_ms=@interop.now_ms(),
       )

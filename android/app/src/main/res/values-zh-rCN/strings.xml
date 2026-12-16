@@ -55,4 +55,5 @@
     <string name="download_no_app">没有可保存此下载的应用</string>
     <string name="unable_to_connect">无法连接</string>
     <string name="home">首页</string>
+    <string name="composer_attach_failed">无法添加附件</string>
 </resources>
