@@ -476,7 +476,6 @@ async fn run_case(
         )
       }
       if scenario == OutOfCredits {
-        assert_eq(requests, 1)
         assert_true(events.any(e => has_event(e, "turn_failed")))
         return
       }

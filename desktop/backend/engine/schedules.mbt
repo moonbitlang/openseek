@@ -177,18 +177,15 @@ pub async fn Schedules::action(
     defer self.lock.release()
     guard self.owns() else { return Refused(ForeignOwner) }
     let state = self.load()
-    let stopped : Array[String] = []
     let result = @schedules.action(state, payload, @async.now(), id => {
-      stopped.push(id)
-    })
-    if result is Changed(next) {
-      self.commit(next)
-      for id in stopped {
-        self.stopped.insert(id)
-        if self.processes.get(id) is Some(process) {
-          process.cancel()
-        }
+      self.stopped.insert(id)
+      if self.processes.get(id) is Some(process) {
+        process.cancel()
       }
+    })
+    // Stop changes no persisted fields. The worker settles the run on exit.
+    if result is Changed(next) && payload.action != Stop {
+      self.commit(next)
     }
     result
   })

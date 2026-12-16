@@ -98,6 +98,11 @@ fn schedule_running(state : SchedulesReply, id : String) -> Bool {
 }
 
 ///|
+fn ScheduleEntry::paused(self : ScheduleEntry) -> ScheduleEntry {
+  { ..self, enabled: false, run_requested: false, next_at: None, }
+}
+
+///|
 /// Apply a control request. A stop identifies the exact active run to cancel.
 pub fn action(
   state : SchedulesReply,
@@ -111,13 +116,7 @@ pub fn action(
   let entry = state.entries[index]
   let entries = state.entries.copy()
   match payload.action {
-    Pause =>
-      entries[index] = {
-        ..entry,
-        enabled: false,
-        run_requested: false,
-        next_at: None,
-      }
+    Pause => entries[index] = entry.paused()
     Resume => {
       let next_at = schedule_next(entry.spec.timing, now)
       guard next_at is Some(_) else { return Refused(PastTime) }
@@ -226,7 +225,7 @@ pub fn finish(
   id : String,
   status : ScheduleRunStatus,
   now : Int64,
-  failure? : Json,
+  failure? : @protocol.Event,
 ) -> SchedulesReply? {
   guard !(status is Running) else { return None }
   guard state.runs.search_by(run => run.id == id && run.status is Running)
@@ -239,16 +238,15 @@ pub fn finish(
   let entries = if status is Failed(_) &&
     failure
     is Some(
-      {
-        "event": "turn_failed",
-        "http_status": 402,
-        "error_code": "insufficient_credits",
+      TurnFailed(
+        http_status=Some(402),
+        error_code=Some("insufficient_credits"),
         ..
-      },
+      ),
     ) {
     state.entries.map(entry => {
       if entry.id == run.schedule_id {
-        { ..entry, enabled: false, run_requested: false, next_at: None, }
+        entry.paused()
       } else {
         entry
       }

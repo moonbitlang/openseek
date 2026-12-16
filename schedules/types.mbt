@@ -22,9 +22,9 @@ pub impl ToJson for ScheduleTiming with fn to_json(self) {
 pub impl FromJson for ScheduleTiming with fn from_json(json, path) {
   let obj = Fields::decode(json, path, "ScheduleTiming")
   match (obj.required("kind") : String) {
-    "once" => Once(obj.timestamp("at"))
+    "once" => Once(obj.uint("at"))
     "every" => {
-      let minutes = obj.timestamp("minutes")
+      let minutes = obj.uint("minutes")
       guard minutes >= 1 && minutes <= 525600 else {
         raise JsonDecodeError((path, "interval must be 1–525600 minutes"))
       }
@@ -332,7 +332,7 @@ pub impl FromJson for ScheduleRun with fn from_json(json, path) {
   let name : String = obj.required("name")
   let workspace : String = obj.required("workspace")
   let session : String = obj.required("session")
-  let started_at : Int64 = obj.timestamp("started_at")
+  let started_at : Int64 = obj.uint("started_at")
   let finished_at : Int64? = obj.optional_timestamp("finished_at")
   let status : ScheduleRunStatus = obj.required("status")
   let log_path : String? = obj.optional("log_path")
@@ -381,6 +381,13 @@ pub impl FromJson for SchedulesReply with fn from_json(json, path) {
   let obj = Fields::decode(json, path, "SchedulesReply")
   let entries : Array[ScheduleEntry] = obj.required("entries")
   let runs : Array[ScheduleRun] = obj.required("runs")
+  guard Set::from_iter(entries.iter().map(entry => entry.id)).length() ==
+    entries.length() else {
+    raise JsonDecodeError((path.add_key("entries"), "duplicate schedule ID"))
+  }
+  guard Set::from_iter(runs.iter().map(run => run.id)).length() == runs.length() else {
+    raise JsonDecodeError((path.add_key("runs"), "duplicate run ID"))
+  }
   { entries, runs, }
 }
 

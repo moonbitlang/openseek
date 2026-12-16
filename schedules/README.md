@@ -7,7 +7,8 @@ one decision on standard output. It performs no agent, filesystem or network wor
 Each request supplies `version: 1`, `op`, `now` in Unix milliseconds and one
 owner's `state`. The initial state is `{"entries":[],"runs":[]}`. The host
 serializes decisions for that owner. Only the host supplies the state, clock,
-identifiers and execution outcomes.
+identifiers and execution outcomes. Schedule IDs must be unique within
+`entries`, and run IDs must be unique within `runs`.
 
 | Operation | Additional input | Effect |
 | --- | --- | --- |
@@ -42,6 +43,11 @@ For example, this creates a recurring plan with a pending immediate run.
 A `spec` may omit `workspace` and `model`. The host validates workspace
 ownership and resolves the identifier. A one-time plan uses
 `{"kind":"once","at":1700000000000}`. Timeouts range from 1 to 1440 minutes.
+
+For a failed execution, `finish` accepts the original `turn_failed` event
+with its required `error` string and any optional provider details. Omit
+`failure` when no such event exists. A malformed event fails the command
+before the run is settled.
 
 When `change.status` is `refused`, keep the previous state and report
 `change.reason`. A malformed request fails the command. Otherwise commit

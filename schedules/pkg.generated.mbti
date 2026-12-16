@@ -4,6 +4,7 @@ package "moonbitlang/openseek/schedules"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/openseek_protocol",
 }
 
 // Values
@@ -15,7 +16,7 @@ pub fn action(SchedulesReply, ScheduleActionPayload, Int64, (String) -> Unit) ->
 
 pub fn apply(@json.Json) -> @json.Json raise
 
-pub fn finish(SchedulesReply, String, ScheduleRunStatus, Int64, failure? : @json.Json) -> SchedulesReply?
+pub fn finish(SchedulesReply, String, ScheduleRunStatus, Int64, failure? : @openseek_protocol.Event) -> SchedulesReply?
 
 pub fn recover(SchedulesReply, Int64) -> SchedulesReply
 

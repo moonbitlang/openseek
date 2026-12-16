@@ -150,6 +150,7 @@ test "finish pauses only the affected plan on a structured exhausted balance" {
       "status": { "kind": "failed", "message": "insufficient_credits" },
       "failure": {
         "event": "turn_failed",
+        "error": "model request failed",
         "http_status": http,
         "error_code": code,
         "extra": true,
@@ -165,6 +166,29 @@ test "finish pauses only the affected plan on a structured exhausted balance" {
     assert_eq(next.runs[0].finished_at, Some(2000))
     assert_true(@schedules.finish(next, "run-first", Succeeded, 3000) is None)
   }
+}
+
+///|
+test "legacy text-only failure settles without a quota pause" {
+  let state : @schedules.SchedulesReply = {
+    entries: [schedule_fixture("a", 60000, Every(1))],
+    runs: [active("a")],
+  }
+  let reply = @schedules.apply({
+    "version": 1,
+    "op": "finish",
+    "now": 2000,
+    "state": state.to_json(),
+    "run_id": "run-a",
+    "status": { "kind": "failed", "message": "insufficient_credits" },
+    "failure": { "event": "turn_failed", "error": "insufficient_credits" },
+  })
+  guard reply is { "change": { "state": updated, .. }, .. } else {
+    fail(reply.stringify())
+  }
+  let next : @schedules.SchedulesReply = @json.from_json(updated)
+  assert_true(next.entries[0].enabled)
+  assert_eq(next.runs[0].finished_at, Some(2000))
 }
 
 ///|
@@ -185,6 +209,60 @@ test "stop refers to the active execution even with prior history" {
     "payload": { "id": "a", "action": "stop" },
   })
   assert_true(reply is { "start": [], "stop": ["run-a"], .. })
+}
+
+///|
+fn assert_rejected(request : Json) -> Unit raise {
+  ignore(@schedules.apply(request)) catch {
+    _ => return
+  }
+  fail("accepted invalid schedule request: \{request.stringify()}")
+}
+
+///|
+test "malformed failures cannot settle a running execution" {
+  let state : @schedules.SchedulesReply = {
+    entries: [schedule_fixture("a", 60000, Every(1))],
+    runs: [active("a")],
+  }
+  for
+    failure in (
+      [
+        "bogus",
+        { "event": "agent_finished", "answer": "done" },
+        { "event": "turn_failed" },
+        { "event": "turn_failed", "error": "failed", "http_status": "402" },
+        { "event": "turn_failed", "error": "failed", "error_code": 42 },
+      ] : Array[Json]) {
+    assert_rejected({
+      "version": 1,
+      "op": "finish",
+      "now": 2000,
+      "state": state.to_json(),
+      "run_id": "run-a",
+      "status": { "kind": "failed", "message": "failed" },
+      "failure": failure,
+    })
+  }
+}
+
+///|
+test "ambiguous snapshots fail before selecting starts or settling runs" {
+  let entry = schedule_fixture("a", 1000, Every(1))
+  let run = active("a")
+  for
+    state in (
+      [
+        { entries: [entry, entry], runs: [], },
+        { entries: [entry], runs: [run, run], },
+      ] : Array[@schedules.SchedulesReply]) {
+    assert_rejected({
+      "version": 1,
+      "op": "tick",
+      "now": 1000,
+      "state": state.to_json(),
+    })
+  }
 }
 
 ///|
@@ -211,13 +289,7 @@ test "apply rejects unknown operations and invalid times" {
           "state": { "entries": [], "runs": [] },
         },
       ] : Array[Json]) {
-    let rejected = try {
-      ignore(@schedules.apply(request))
-      false
-    } catch {
-      _ => true
-    }
-    assert_true(rejected)
+    assert_rejected(request)
   }
 }
 

@@ -40,7 +40,7 @@ fn[T : FromJson] Fields::optional(
 }
 
 ///|
-fn Fields::timestamp(
+fn Fields::uint(
   self : Fields,
   key : String,
 ) -> Int64 raise @json.JsonDecodeError {
@@ -63,7 +63,7 @@ fn Fields::optional_timestamp(
 ) -> Int64? raise @json.JsonDecodeError {
   match self.fields.get(key) {
     None | Some(Null) => None
-    Some(_) => Some(self.timestamp(key))
+    Some(_) => Some(self.uint(key))
   }
 }
 

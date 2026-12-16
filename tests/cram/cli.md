@@ -6,10 +6,10 @@ on `PATH` as `openseek.exe`.
 
 `openseek` is the headless automation CLI: a subcommand tree under `run`,
 `serve`, `mcp`, `schedules`, and `sessions` (the interactive terminal UI
-is the separate `openseek_tui` binary, maintained in its own repository). Every
-command here is offline: it either prints help or fails argument validation
-before the agent contacts DeepSeek, so the suite needs no API key and makes no
-network calls. The live, API-backed examples live in
+is the separate `openseek_tui` binary, maintained in its own repository).
+These offline examples cover help, argument validation, local commands and
+schedule decisions. They need no API key and make no network calls.
+The live, API-backed examples live in
 [`tests/live/deepseek.md`](../live/deepseek.md).
 
 ## Top-Level Help

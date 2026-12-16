@@ -161,6 +161,23 @@ async test "a host takes over the store once its owner has exited" {
 }
 
 ///|
+async test "stop before spawn survives an unwritable snapshot" {
+  let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-stop-"))
+  defer @fs.remove(root.to_string(), recursive=true)
+  let service = Schedules(new_engine_manager("unused"), Some(root))
+  ignore(service.list())
+  let entry = schedule_fixture("p", 100000, Every(10))
+  service.commit({ entries: [entry], runs: [], })
+  let run = service.take_due(at=100000)[0].1
+  // Force any atomic snapshot replacement to fail, even when running as root.
+  let file = root.join("schedules/schedules.json")
+  @fs.remove(file.to_string())
+  @fsx.ensure_dir(file)
+  ignore(changed(service.action({ id: "p", action: Stop, })))
+  assert_true(service.stopped.contains(run.id))
+}
+
+///|
 async test "schedule Run now preserves a paused plan and its future interval" {
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="schedules-manual-"))
   defer @fs.remove(root.to_string(), recursive=true)

@@ -4,11 +4,11 @@
 /// Starts describe the plan and execution options. Stops identify individual runs.
 pub fn apply(request : Json) -> Json raise {
   let obj : Fields = @json.from_json(request)
-  guard obj.timestamp("version") == 1 else {
+  guard obj.uint("version") == 1 else {
     fail("unsupported schedule request version")
   }
   let state : SchedulesReply = obj.required("state")
-  let now = obj.timestamp("now")
+  let now = obj.uint("now")
   let starts : Array[Json] = []
   let stops : Array[String] = []
   let change : ScheduleChangeReply = match (obj.required("op") : String) {
@@ -40,7 +40,16 @@ pub fn apply(request : Json) -> Json raise {
     "finish" => {
       let status : ScheduleRunStatus = obj.required("status")
       guard !(status is Running) else { fail("expected a terminal run status") }
-      let failure : Json? = obj.optional("failure")
+      let failure = match (obj.optional("failure") : Json?) {
+        None => None
+        Some(raw) => {
+          guard status is Failed(_) &&
+            @protocol.parse(raw) is Some(TurnFailed(..) as event) else {
+            fail("expected a turn_failed event for a failed execution")
+          }
+          Some(event)
+        }
+      }
       match finish(state, obj.required("run_id"), status, now, failure?) {
         Some(next) => Changed(next)
         None => Refused(Missing)
