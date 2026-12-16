@@ -706,6 +706,6 @@ owner. It commits the decision and the reservations together before starting
 any work. A start names a schedule. A stop names an existing execution.
 
 ```mooncram
-$ echo '{"version":1,"op":"tick","now":1000,"state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"enabled":true,"run_requested":false,"next_at":1000}],"runs":[]}}' | openseek.exe schedules apply
-{"version":1,"change":{"status":"changed","state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"enabled":false,"run_requested":false}],"runs":[]}},"start":[{"schedule_id":"daily","approval":"never","max_steps":1000,"timeout_minutes":10}],"stop":[]}
+$ echo '{"version":1,"op":"tick","now":1000,"state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"state":{"kind":"active","next_at":1000},"run_requested":false}],"runs":[]}}' | openseek.exe schedules apply
+{"version":1,"change":{"status":"changed","state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"state":{"kind":"completed"},"run_requested":false}],"runs":[]}},"start":[{"schedule_id":"daily","approval":"never","max_steps":1000,"timeout_minutes":10}],"stop":[]}
 ```

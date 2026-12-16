@@ -137,10 +137,9 @@ test "a schedule action during a background refresh is sent, not dropped" {
       timing: Every(30),
       timeout_minutes: 30,
     },
-    enabled: true,
+    state: Active(next_at=1),
     run_requested: false,
     skipped: None,
-    next_at: Some(1),
   }
   let (_, stale) = update_schedules(
     test_dispatch(),
@@ -153,7 +152,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
     again,
   )
   assert_true(stale.schedules.pending is Some(Change))
-  let paused = { ..entry, enabled: false, next_at: None, }
+  let paused = { ..entry, state: Paused(Manual), }
   let (_, settled) = update_schedules(
     test_dispatch(),
     Loaded(

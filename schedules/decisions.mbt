@@ -10,10 +10,10 @@ pub const Approval : String = "never"
 pub const MaxSteps : Int32 = 1000
 
 ///|
-fn schedule_next(timing : ScheduleTiming, now : Int64) -> Int64? {
+fn schedule_next(timing : ScheduleTiming, now : Int64) -> ScheduleState {
   match timing {
-    Once(at) => if at > now { Some(at) } else { None }
-    Every(minutes) => Some(now + minutes.to_int64() * 60000)
+    Once(at) => if at > now { Active(next_at=at) } else { Completed }
+    Every(minutes) => Active(next_at=now + minutes.to_int64() * 60000)
   }
 }
 
@@ -22,15 +22,12 @@ fn schedule_next(timing : ScheduleTiming, now : Int64) -> Int64? {
 pub fn recover(state : SchedulesReply, now : Int64) -> SchedulesReply {
   {
     entries: state.entries.map(entry => {
-      if entry.enabled {
-        let next_at = match entry.next_at {
-          Some(at) if at > now => Some(at)
-          _ => schedule_next(entry.spec.timing, now)
-        }
-        { ..entry, next_at, run_requested: false, enabled: next_at is Some(_), }
-      } else {
-        { ..entry, run_requested: false, }
+      let state = match entry.state {
+        Active(next_at~) if next_at <= now =>
+          schedule_next(entry.spec.timing, now)
+        current => current
       }
+      { ..entry, state, run_requested: false, }
     }),
     runs: state.runs.map(run => {
       if run.status is Running {
@@ -51,43 +48,47 @@ pub fn save(
   new_id : () -> String raise,
 ) -> ScheduleChangeReply raise {
   let spec = payload.spec
-  let previous = match payload.id {
+  let entries = state.entries.copy()
+  match payload.id {
+    None => {
+      let initial = schedule_next(spec.timing, now)
+      guard initial is Active(..) else { return Refused(PastTime) }
+      entries.push({
+        id: new_id(),
+        spec,
+        state: initial,
+        run_requested: payload.run_now,
+        skipped: None,
+      })
+    }
     Some(id) => {
-      guard state.entries.search_by(entry => entry.id == id) is Some(index) else {
+      guard entries.search_by(entry => entry.id == id) is Some(index) else {
         return Refused(Missing)
       }
-      Some(state.entries[index])
+      let entry = entries[index]
+      guard !payload.run_now || !schedule_running(state, id) else {
+        return Refused(AlreadyRunning)
+      }
+      // Editing the specification never resumes a pause or cancels a queued run.
+      // A new future time can re-arm a completed one-time schedule.
+      let updated = if entry.spec.timing == spec.timing {
+        entry.state
+      } else {
+        let next = schedule_next(spec.timing, now)
+        guard next is Active(..) else { return Refused(PastTime) }
+        if entry.state is Paused(_) {
+          entry.state
+        } else {
+          next
+        }
+      }
+      entries[index] = {
+        ..entry,
+        spec,
+        state: updated,
+        run_requested: entry.run_requested || payload.run_now,
+      }
     }
-    None => None
-  }
-  // An edit that leaves the timing alone keeps the pending deadline:
-  // renaming an hourly task must not push its next run an hour away.
-  let next_at = match previous {
-    Some(entry) if entry.spec.timing == spec.timing &&
-      entry.next_at is Some(at) &&
-      at > now => Some(at)
-    _ => schedule_next(spec.timing, now)
-  }
-  guard next_at is Some(_) else { return Refused(PastTime) }
-  let id = match previous {
-    Some(entry) => entry.id
-    None => new_id()
-  }
-  guard !payload.run_now || !schedule_running(state, id) else {
-    return Refused(AlreadyRunning)
-  }
-  let entry : ScheduleEntry = {
-    id,
-    spec,
-    enabled: true,
-    run_requested: payload.run_now,
-    skipped: None,
-    next_at,
-  }
-  let entries = state.entries.copy()
-  match entries.search_by(entry => entry.id == id) {
-    Some(index) => entries[index] = entry
-    None => entries.push(entry)
   }
   Changed({ ..state, entries, })
 }
@@ -98,8 +99,11 @@ fn schedule_running(state : SchedulesReply, id : String) -> Bool {
 }
 
 ///|
-fn ScheduleEntry::paused(self : ScheduleEntry) -> ScheduleEntry {
-  { ..self, enabled: false, run_requested: false, next_at: None, }
+fn ScheduleEntry::paused(
+  self : ScheduleEntry,
+  reason : PauseReason,
+) -> ScheduleEntry {
+  { ..self, state: Paused(reason), run_requested: false, }
 }
 
 ///|
@@ -116,12 +120,22 @@ pub fn action(
   let entry = state.entries[index]
   let entries = state.entries.copy()
   match payload.action {
-    Pause => entries[index] = entry.paused()
-    Resume => {
-      let next_at = schedule_next(entry.spec.timing, now)
-      guard next_at is Some(_) else { return Refused(PastTime) }
-      entries[index] = { ..entry, enabled: true, next_at, }
-    }
+    Pause =>
+      entries[index] = if entry.state is Active(..) {
+        entry.paused(Manual)
+      } else {
+        { ..entry, run_requested: false, }
+      }
+    Resume =>
+      match entry.state {
+        Active(..) => ()
+        Completed => return Refused(PastTime)
+        Paused(_) => {
+          let next = schedule_next(entry.spec.timing, now)
+          guard next is Active(..) else { return Refused(PastTime) }
+          entries[index] = { ..entry, state: next, }
+        }
+      }
     Run => {
       guard !schedule_running(state, entry.id) else {
         return Refused(AlreadyRunning)
@@ -148,7 +162,7 @@ pub fn action(
 ///|
 /// Whether `entry`'s own timing has come due by `now`.
 fn schedule_due(entry : ScheduleEntry, now : Int64) -> Bool {
-  entry.enabled && entry.next_at is Some(at) && at <= now
+  entry.state is Active(next_at~) && next_at <= now
 }
 
 ///|
@@ -172,28 +186,25 @@ pub fn take_due(
     let due = schedule_due(entry, now)
     guard entry.run_requested || due else { continue }
     let running = schedule_running(state, entry.id)
-    // Explicit Run now waits for capacity. Periodic ticks never build a backlog.
-    if entry.run_requested && (running || active >= ScheduleConcurrency) {
+    // Waiting manual requests survive a skipped periodic deadline.
+    let waiting = entry.run_requested &&
+      (running || active >= ScheduleConcurrency)
+    if waiting && !due {
       continue
     }
-    let next_at = if due {
+    let next = if due {
       schedule_next(entry.spec.timing, now)
     } else {
-      entry.next_at
+      entry.state
     }
-    entries[index] = {
-      ..entry,
-      next_at,
-      run_requested: false,
-      enabled: entry.enabled && next_at is Some(_),
-    }
+    entries[index] = { ..entry, state: next, run_requested: waiting, }
     changed = true
     let skipped : ScheduleSkip? = if running {
       Some(PreviousRunActive)
     } else if active >= ScheduleConcurrency {
       Some(CapacityFull)
     } else if !entry.run_requested &&
-      entry.next_at is Some(at) &&
+      entry.state is Active(next_at=at) &&
       now - at > 60000 {
       Some(MissedTime)
     } else {
@@ -206,7 +217,7 @@ pub fn take_due(
     } else {
       entries[index] = {
         ..entries[index],
-        skipped: Some(AutomaticFolderUnavailable),
+        skipped: Some(WorkspaceUnavailable),
       }
     }
   }
@@ -246,7 +257,7 @@ pub fn finish(
     ) {
     state.entries.map(entry => {
       if entry.id == run.schedule_id {
-        entry.paused()
+        entry.paused(InsufficientCredits)
       } else {
         entry
       }

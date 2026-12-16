@@ -77,6 +77,44 @@ async fn Schedules::owns(self : Schedules) -> Bool {
 }
 
 ///|
+// Only persisted v1 files use the old enabled/next_at pair. The old UI
+// treated a disabled one-time schedule past its deadline as finished.
+fn migrate_schedule_store(
+  value : Json,
+  now : Int64,
+) -> @protocol.SchedulesReply raise {
+  guard value is { "entries": Array(entries), .. } else {
+    fail("Missing schedule entries")
+  }
+  for entry in entries {
+    guard entry is Object(fields) && fields.get("spec") is Some(raw) else {
+      fail("Invalid schedule entry")
+    }
+    fields["state"] = match fields.get("enabled") {
+      Some(True) => {
+        guard fields.get("next_at") is Some(deadline) else {
+          fail("Missing schedule deadline")
+        }
+        { "kind": "active", "next_at": deadline }
+      }
+      Some(False) => {
+        let spec : @protocol.ScheduleSpec = @json.from_json(raw)
+        if spec.timing is Once(at) && at <= now {
+          { "kind": "completed" }
+        } else {
+          { "kind": "paused", "reason": "manual" }
+        }
+      }
+      _ => fail("Invalid schedule enabled flag")
+    }
+    if fields.get("skipped") is Some(String("automatic_folder_unavailable")) {
+      fields["skipped"] = "workspace_unavailable"
+    }
+  }
+  @json.from_json(value)
+}
+
+///|
 // What the store's file says. Never treat corrupt/unreadable state as an
 // empty list. The owner replaces the file by rename, so a host reading it
 // without owning the store sees one complete save or the other.
@@ -87,10 +125,12 @@ async fn Schedules::read(self : Schedules) -> @protocol.SchedulesReply {
     None => { entries: [], runs: [], }
     Some(text) => {
       let json = @json.parse(text)
-      guard json is { "version": 1, "state": value, .. } else {
-        raise EngineError("Unsupported schedule store version")
+      match json {
+        { "version": 1, "state": value, .. } =>
+          migrate_schedule_store(value, @async.now())
+        { "version": 2, "state": value, .. } => @json.from_json(value)
+        _ => raise EngineError("Unsupported schedule store version")
       }
-      @json.from_json(value)
     }
   }
 }
@@ -114,7 +154,7 @@ async fn Schedules::commit(
   self : Schedules,
   state : @protocol.SchedulesReply,
 ) -> Unit {
-  let json : Json = { "version": 1, "state": state.to_json() }
+  let json : Json = { "version": 2, "state": state.to_json() }
   @openseek/atomic_file.write_text_atomic(
     self.directory().join("schedules.json").to_string(),
     json.stringify(),

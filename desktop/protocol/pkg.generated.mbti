@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 27
+pub const HostProtocolRevision : Int32 = 28
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -3052,6 +3052,8 @@ pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
 
 pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
 
+pub using @schedules {type PauseReason}
+
 pub using @openseek_protocol {type PendingUserQuestion}
 
 pub using @schedules {type ScheduleAction}
@@ -3073,6 +3075,8 @@ pub using @schedules {type ScheduleSavePayload}
 pub using @schedules {type ScheduleSkip}
 
 pub using @schedules {type ScheduleSpec}
+
+pub using @schedules {type ScheduleState}
 
 pub using @schedules {type ScheduleTiming}
 

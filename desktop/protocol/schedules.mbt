@@ -8,6 +8,8 @@ pub using @schedules {
   type ScheduleChangeReply,
   type ScheduleSpec,
   type ScheduleEntry,
+  type ScheduleState,
+  type PauseReason,
   type ScheduleRun,
   type SchedulesReply,
   type ScheduleSavePayload,

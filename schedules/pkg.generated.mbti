@@ -28,6 +28,12 @@ pub fn take_due(SchedulesReply, Int64, (ScheduleEntry) -> Bool raise) -> Schedul
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum PauseReason {
+  Manual
+  InsufficientCredits
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ScheduleAction {
   Pause
   Resume
@@ -61,10 +67,9 @@ pub impl @json.ToJson for ScheduleChangeReply
 pub(all) struct ScheduleEntry {
   id : String
   spec : ScheduleSpec
-  enabled : Bool
+  state : ScheduleState
   run_requested : Bool
   skipped : ScheduleSkip?
-  next_at : Int64?
 }
 pub fn ScheduleEntry::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ScheduleEntry
@@ -128,7 +133,7 @@ pub(all) enum ScheduleSkip {
   PreviousRunActive
   CapacityFull
   MissedTime
-  AutomaticFolderUnavailable
+  WorkspaceUnavailable
 }
 pub fn ScheduleSkip::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ScheduleSkip
@@ -146,6 +151,16 @@ pub(all) struct ScheduleSpec {
 pub fn ScheduleSpec::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ScheduleSpec
 pub impl @json.ToJson for ScheduleSpec
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleState {
+  Active(next_at~ : Int64)
+  Paused(PauseReason)
+  Completed
+}
+pub fn ScheduleState::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleState
+pub impl @json.ToJson for ScheduleState
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ScheduleTiming {

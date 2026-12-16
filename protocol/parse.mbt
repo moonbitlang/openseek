@@ -118,7 +118,8 @@ pub fn parse(line : Json) -> Event? {
       guard text(fields, "error") is Some(error) else { return None }
       let http_status = int(fields, "http_status")
       let error_code = text(fields, "error_code")
-      if (http_status is None && fields.contains("http_status")) ||
+      if (http_status is Some(code) && (code < 100 || code > 599)) ||
+        (http_status is None && fields.contains("http_status")) ||
         (error_code is None && fields.contains("error_code")) {
         return None
       }

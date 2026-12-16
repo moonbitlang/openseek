@@ -25,7 +25,14 @@ pub fn apply(request : Json) -> Json raise {
     "action" =>
       action(state, obj.required("payload"), now, id => stops.push(id))
     "tick" => {
+      let unavailable : Array[String]? = obj.optional(
+        "unavailable_schedule_ids",
+      )
+      let blocked = Set(unavailable.unwrap_or([]))
       let next = take_due(state, now, entry => {
+        if blocked.contains(entry.id) {
+          return false
+        }
         starts.push({
           "schedule_id": entry.id,
           "approval": Approval,

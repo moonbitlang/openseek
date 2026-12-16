@@ -82,8 +82,8 @@ pub(all) enum ScheduleSkip {
   CapacityFull
   /// The host was late by more than a minute, e.g. after sleep.
   MissedTime
-  /// The host could not name the automatic working folder.
-  AutomaticFolderUnavailable
+  /// The host could not resolve the working directory.
+  WorkspaceUnavailable
 }
 
 ///|
@@ -92,7 +92,7 @@ pub impl ToJson for ScheduleSkip with fn to_json(self) {
     PreviousRunActive => "previous_run_active"
     CapacityFull => "capacity_full"
     MissedTime => "missed_time"
-    AutomaticFolderUnavailable => "automatic_folder_unavailable"
+    WorkspaceUnavailable => "workspace_unavailable"
   }
 }
 
@@ -102,7 +102,7 @@ pub impl FromJson for ScheduleSkip with fn from_json(json, path) {
     "previous_run_active" => PreviousRunActive
     "capacity_full" => CapacityFull
     "missed_time" => MissedTime
-    "automatic_folder_unavailable" => AutomaticFolderUnavailable
+    "workspace_unavailable" => WorkspaceUnavailable
     _ => raise JsonDecodeError((path, "unknown schedule skip reason"))
   }
 }
@@ -267,16 +267,64 @@ pub impl ToJson for ScheduleSpec with fn to_json(self) {
 }
 
 ///|
-/// A saved plan and its pending deadline and manual request.
+/// Why automatic scheduling was suspended.
+#derive(Eq, Debug)
+pub(all) enum PauseReason {
+  Manual
+  InsufficientCredits
+}
+
+///|
+/// Automatic scheduling is independent of manual requests and run outcomes.
+#derive(Eq, Debug)
+pub(all) enum ScheduleState {
+  Active(next_at~ : Int64)
+  Paused(PauseReason)
+  Completed
+}
+
+///|
+pub impl ToJson for ScheduleState with fn to_json(self) {
+  match self {
+    Active(next_at~) => { "kind": "active", "next_at": next_at.to_double() }
+    Paused(reason) =>
+      {
+        "kind": "paused",
+        "reason": match reason {
+          Manual => "manual"
+          InsufficientCredits => "insufficient_credits"
+        },
+      }
+    Completed => { "kind": "completed" }
+  }
+}
+
+///|
+pub impl FromJson for ScheduleState with fn from_json(json, path) {
+  let obj = Fields::decode(json, path, "ScheduleState")
+  match (obj.required("kind") : String) {
+    "active" => Active(next_at=obj.uint("next_at"))
+    "paused" =>
+      match (obj.required("reason") : String) {
+        "manual" => Paused(Manual)
+        "insufficient_credits" => Paused(InsufficientCredits)
+        _ => raise JsonDecodeError((path, "unknown pause reason"))
+      }
+    "completed" => Completed
+    _ => raise JsonDecodeError((path, "unknown schedule state"))
+  }
+}
+
+///|
+/// A saved plan and its pending manual request.
 #derive(Eq, Debug)
 pub(all) struct ScheduleEntry {
   id : String
   spec : ScheduleSpec
-  enabled : Bool
+  state : ScheduleState
   run_requested : Bool
   // Why the most recent occurrence did not launch, until the next one does.
   skipped : ScheduleSkip?
-  next_at : Int64?
 }
 
 ///|
@@ -284,13 +332,17 @@ pub impl FromJson for ScheduleEntry with fn from_json(json, path) {
   let obj = Fields::decode(json, path, "ScheduleEntry")
   let id : String = obj.required("id")
   let spec : ScheduleSpec = obj.required("spec")
-  let enabled : Bool = obj.required("enabled")
-  let next_at : Int64? = obj.optional_timestamp("next_at")
+  let state : ScheduleState = obj.required("state")
+  match (spec.timing, state) {
+    (Every(_), Completed) =>
+      raise JsonDecodeError((path, "an interval cannot be completed"))
+    (Once(at), Active(next_at~)) if next_at != at =>
+      raise JsonDecodeError((path, "deadline must match the one-time schedule"))
+    _ => ()
+  }
   let run_requested : Bool = obj.required("run_requested")
-  // A store saved before `skipped` existed carries a free-text `notice`,
-  // which decoding ignores like any unknown field.
   let skipped : ScheduleSkip? = obj.optional("skipped")
-  { id, spec, enabled, run_requested, skipped, next_at, }
+  { id, spec, state, run_requested, skipped, }
 }
 
 ///|
@@ -298,13 +350,10 @@ pub impl ToJson for ScheduleEntry with fn to_json(self) {
   let fields : Map[String, Json] = Map([])
   fields["id"] = Json(self.id)
   fields["spec"] = self.spec.to_json()
-  fields["enabled"] = Json(self.enabled)
+  fields["state"] = self.state.to_json()
   fields["run_requested"] = Json(self.run_requested)
   if self.skipped is Some(value) {
     fields["skipped"] = value.to_json()
-  }
-  if self.next_at is Some(value) {
-    fields["next_at"] = Json(value.to_double())
   }
   Json(fields)
 }
@@ -454,6 +503,9 @@ pub extend ScheduleRunStatus with ToJson::{to_json}
 
 ///|
 pub extend ScheduleSpec with ToJson::{to_json}
+
+///|
+pub extend ScheduleState with ToJson::{to_json}
 
 ///|
 pub extend ScheduleEntry with ToJson::{to_json}
