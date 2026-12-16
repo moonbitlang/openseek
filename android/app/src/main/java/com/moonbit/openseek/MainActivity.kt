@@ -375,6 +375,7 @@ class MainActivity : ComponentActivity() {
                                 CloudComposer(
                                     composer, composerControls,
                                     visible = showComposer,
+                                    darkTheme = darkTheme,
                                     focusToken = focusToken,
                                     consumeFocus = { focusToken = null },
                                 )
