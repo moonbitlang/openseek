@@ -131,8 +131,8 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
   let mut pending : Array[String] = []
   let mut index = 0
   while index < lines.length() {
-    if opening_fence(lines[index]) is Some((fence_length, info)) &&
-      closing_fence(lines, index + 1, fence_length) is Some(close) &&
+    if opening_fence(lines[index]) is Some((fence_char, fence_length, info)) &&
+      closing_fence(lines, index + 1, fence_char, fence_length) is Some(close) &&
       parse(info, lines[index + 1:close].join("\n"), closed=true)
       is Some(reference) {
       flush_text(parts, pending)
@@ -157,13 +157,15 @@ fn flush_text(parts : Array[MarkdownPart], pending : Array[String]) -> Unit {
 }
 
 ///|
-/// Return the opening backtick count and the recognized file fence info.
-fn opening_fence(line : String) -> (Int32, String)? {
+/// Return the opening fence character (` or ~), its count, and the recognized
+/// file fence info.
+fn opening_fence(line : String) -> (UInt16, Int32, String)? {
   let candidate = line.trim_start()
   guard candidate.length() >= FenceLanguage.length() + 3 else { return None }
-  guard candidate.has_prefix("```") else { return None }
+  let fence_char = candidate[0]
+  guard fence_char == '`' || fence_char == '~' else { return None }
   let mut count = 0
-  while count < candidate.length() && candidate[count] == '`' {
+  while count < candidate.length() && candidate[count] == fence_char {
     count += 1
   }
   guard count >= 3 else { return None }
@@ -171,13 +173,14 @@ fn opening_fence(line : String) -> (Int32, String)? {
   guard info == FenceLanguage || info == ArtifactFenceLanguage else {
     return None
   }
-  Some((count, info.to_owned()))
+  Some((fence_char, count, info.to_owned()))
 }
 
 ///|
 fn closing_fence(
   lines : Array[String],
   start : Int32,
+  fence_char : UInt16,
   minimum : Int32,
 ) -> Int32? {
   // Valid file fences contain at most one non-empty line; aborting on a second
@@ -185,9 +188,9 @@ fn closing_fence(
   let mut saw_content = false
   for index in start..<lines.length() {
     let candidate = lines[index].trim()
-    if candidate.length() >= minimum && candidate.has_prefix("```") {
+    if candidate.length() >= minimum && candidate[0] == fence_char {
       let mut count = 0
-      while count < candidate.length() && candidate[count] == '`' {
+      while count < candidate.length() && candidate[count] == fence_char {
         count += 1
       }
       if count >= minimum && candidate[count:].is_blank() {
@@ -432,4 +435,26 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
   assert_true(
     parts.last() is Some(File({ path: "scratch/artifact/real.html", .. })),
   )
+
+  // Tilde fences match CommonMark; mismatched backtick/tilde fences stay text;
+  // repeated unclosed tilde fences remain linear.
+  let tilde_parts = markdown_parts(
+    "~~~openseek-file artifact\nscratch/artifact/tilde.html\n~~~\n\n" +
+    "~~~openseek-file artifact\nscratch/artifact/mismatch.html\n```\n\n" +
+    "```openseek-file artifact\nscratch/artifact/mismatch2.html\n~~~\n\n" +
+    "~~~~openseek-file artifact\n".repeat(2000) +
+    "scratch/artifact/final.svg\n~~~~",
+  )
+  let tilde_files = tilde_parts
+    .iter()
+    .filter_map(part => {
+      match part {
+        File(file) => Some(file.path)
+        Text(_) => None
+      }
+    })
+    .collect()
+  assert_eq(tilde_files, [
+    "scratch/artifact/tilde.html", "scratch/artifact/final.svg",
+  ])
 }

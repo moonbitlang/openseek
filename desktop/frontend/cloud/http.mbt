@@ -132,8 +132,8 @@ async fn send_command(
   let query = if command is @wire.Prompt(..) {
     match client_id {
       Some(id) if !id.is_empty() =>
-        "?session_questions=true&client_id=\{@uri.encode_component(id)}"
-      _ => "?session_questions=true"
+        "?session_questions=true&inline_artifacts=true&client_id=\{@uri.encode_component(id)}"
+      _ => "?session_questions=true&inline_artifacts=true"
     }
   } else {
     ""

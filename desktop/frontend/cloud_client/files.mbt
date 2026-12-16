@@ -315,10 +315,10 @@ pub async fn file_signature(
     return Missing
   }
   check_status(response.code)
-  guard response.headers.get("ETag") is Some(sig) else {
-    raise RequestError(Malformed)
-  }
-  Present(sig)
+  // A 200 OK without ETag occurs when the file grew past the server's
+  // HEAD read limit; returning an empty signature never matches a cached
+  // validator and triggers a reload into the oversized state.
+  Present(response.headers.get("ETag").unwrap_or(""))
 }
 
 ///|

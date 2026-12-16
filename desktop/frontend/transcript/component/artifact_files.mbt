@@ -272,7 +272,7 @@ fn artifact_file_view(
   let owner_key = owner.key()
   let children : Map[String, @html.Html] = Map([
     (
-      "fallback",
+      "fallback:\{owner_key}",
       @html.div(
         style=["display:none"],
         attrs=@html.Attrs::build().data_set("artifact-fallback", ""),
@@ -315,7 +315,7 @@ fn artifact_file_view(
       ),
     ),
     (
-      "context",
+      "context:\{owner_key}",
       @html.button(
         type_="button",
         class="chat-artifact-context",
@@ -538,15 +538,22 @@ fn ArtifactFileCache::settle(
 }
 
 ///|
+#derive(Eq)
+priv struct ArtifactHostContext {
+  theme : String
+  locale : @i18n.Locale
+  font_size : Int32
+}
+
+///|
 fn ArtifactFileCache::apply_after_render(
   self : ArtifactFileCache,
   owner : ArtifactOwner,
-  theme~ : String,
-  locale~ : @i18n.Locale,
-  font_size~ : Int32,
+  context~ : () -> ArtifactHostContext,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
+      let host = context()
       let key = owner.key()
       for reference, state in self.0 {
         settle_artifact_frames(
@@ -554,9 +561,9 @@ fn ArtifactFileCache::apply_after_render(
           state,
           key,
           followup_enabled=owner.followup_enabled,
-          theme~,
-          locale~,
-          font_size~,
+          theme=host.theme,
+          locale=host.locale,
+          font_size=host.font_size,
         )
       }
     },

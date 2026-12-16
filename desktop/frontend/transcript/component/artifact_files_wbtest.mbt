@@ -515,3 +515,29 @@ test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry via Model::update, and
   )
   assert_false(ArtifactFailure::CloudError(Unauthorized).is_retryable())
 }
+
+///|
+test "after-render artifact context reads latest synced theme, locale, and font size" {
+  let initial = {
+    ..base_input(),
+    dark_mode: false,
+    locale: @i18n.English,
+    font_size: 15,
+  }
+  let fallback = artifact_host_context(initial)
+  let synced : Ref[ArtifactHostContext?] = Ref(None)
+  // Before the first view pass populates `synced`, falls back to `update`'s input.
+  assert_true(resolve_artifact_host_context(Some(synced), fallback) == fallback)
+  // Once `view4` advances the host context ahead of a queued `after_render`
+  // callback, the callback sees the latest theme/locale/font size instead of
+  // rolling frames back to the stale pre-change snapshot.
+  let updated = artifact_host_context({
+    ..initial,
+    dark_mode: true,
+    locale: @i18n.SimplifiedChinese,
+    font_size: 16,
+  })
+  synced.val = Some(updated)
+  assert_true(resolve_artifact_host_context(Some(synced), fallback) == updated)
+  assert_true(resolve_artifact_host_context(None, fallback) == fallback)
+}

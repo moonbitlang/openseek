@@ -32,7 +32,8 @@ async fn control(
   }
   let query = match (operation, client_id) {
     (QueueAdd(..), Some(id)) if !id.is_empty() =>
-      "?client_id=\{@uri.encode_component(id)}"
+      "?inline_artifacts=true&client_id=\{@uri.encode_component(id)}"
+    (QueueAdd(..), _) => "?inline_artifacts=true"
     _ => ""
   }
   let (response, data) = @http.request(

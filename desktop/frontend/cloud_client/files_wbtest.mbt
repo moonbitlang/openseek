@@ -348,3 +348,126 @@ test "file_content_path includes scope=artifact only for session artifact reads"
     "/v1/sessions/sess/files/content?path=speedup-v1.html&allow_large=true&scope=artifact",
   )
 }
+
+///|
+extern "js" fn mock_head_fetch(
+  status : Int32,
+  etag_header_name : String,
+  etag_value : String,
+  on_request : (String, String, String) -> Unit,
+) -> () -> Unit =
+  #| (status, etagHeaderName, etagValue, onRequest) => {
+  #|   const previous = globalThis.fetch;
+  #|   globalThis.fetch = (url, options = {}) => {
+  #|     const headers = options.headers || {};
+  #|     const getHeader = name => {
+  #|       if (headers instanceof Headers) return headers.get(name) || "";
+  #|       const key = Object.keys(headers).find(k => k.toLowerCase() === name.toLowerCase());
+  #|       return key ? String(headers[key]) : "";
+  #|     };
+  #|     onRequest(String(url), String(options.method || "GET"), getHeader("If-None-Match"));
+  #|     const replyHeaders = {};
+  #|     if (etagHeaderName) replyHeaders[etagHeaderName] = etagValue;
+  #|     return Promise.resolve(new Response(null, { status, headers: replyHeaders }));
+  #|   };
+  #|   return () => { globalThis.fetch = previous; };
+  #| }
+
+///|
+async test "file_signature and file_unchanged handle 304, 200 ETag variants, oversized HEAD, and errors" {
+  let cached = "W/\"content-v1-abc\""
+
+  // 1. 304 Not Modified preserves cached signature and reports unchanged.
+  {
+    let seen = Ref(("", "", ""))
+    let restore = mock_head_fetch(304, "", "", (u, m, inm) => {
+      seen.val = (u, m, inm)
+    })
+    defer restore()
+    assert_eq(
+      file_signature("tok", "s1", "demo.html", cached~, scope=Artifact),
+      @protocol.Present(cached),
+    )
+    assert_true(seen.val.0.contains("scope=artifact"))
+    assert_eq(seen.val.1, "HEAD")
+    assert_eq(seen.val.2, cached)
+    assert_true(file_unchanged("tok", "s1", "demo.html", cached, scope=Artifact))
+  }
+
+  // 2. 200 OK with lowercase `etag` header matches cached validator cleanly.
+  {
+    let restore = mock_head_fetch(200, "etag", cached, (_, _, _) => ())
+    defer restore()
+    assert_eq(
+      file_signature("tok", "s1", "demo.html", cached~),
+      @protocol.Present(cached),
+    )
+    assert_true(file_unchanged("tok", "s1", "demo.html", cached))
+  }
+
+  // 3. 200 OK with oversized weak validator (`W/"oversized-v1-..."`) does not match `content-v1`.
+  {
+    let oversized_etag = "W/\"oversized-v1-1-2-67108865-0-0\""
+    let restore = mock_head_fetch(200, "ETag", oversized_etag, (_, _, _) => ())
+    defer restore()
+    assert_eq(
+      file_signature("tok", "s1", "big.log", cached~),
+      @protocol.Present(oversized_etag),
+    )
+    assert_false(file_unchanged("tok", "s1", "big.log", cached))
+  }
+
+  // 4. 200 OK without ETag (legacy oversized HEAD) returns Present("") and false instead of Malformed.
+  {
+    let restore = mock_head_fetch(200, "", "", (_, _, _) => ())
+    defer restore()
+    assert_eq(
+      file_signature("tok", "s1", "big.log", cached~),
+      @protocol.Present(""),
+    )
+    assert_false(file_unchanged("tok", "s1", "big.log", cached))
+  }
+
+  // 5. 404 returns Missing from file_signature and Http(404) from file_unchanged.
+  {
+    let restore = mock_head_fetch(404, "", "", (_, _, _) => ())
+    defer restore()
+    assert_eq(file_signature("tok", "s1", "gone.html"), @protocol.Missing)
+    let status = try {
+      ignore(file_unchanged("tok", "s1", "gone.html", cached))
+      0
+    } catch {
+      RequestError(Http(code)) => code
+      _ => -1
+    }
+    assert_eq(status, 404)
+  }
+
+  // 6. 401, 409, 413, and 503 map cleanly to Unauthorized, Busy, Http(413), Http(503).
+  for
+    (code, expected) in [
+      (401, Unauthorized),
+      (409, Busy),
+      (413, Http(413)),
+      (503, Http(503)),
+    ] {
+    let restore = mock_head_fetch(code, "", "", (_, _, _) => ())
+    defer restore()
+    let sig_err = try {
+      ignore(file_signature("tok", "s1", "err.html"))
+      None
+    } catch {
+      RequestError(failure) => Some(failure)
+      _ => None
+    }
+    assert_true(sig_err == Some(expected))
+    let unchanged_err = try {
+      ignore(file_unchanged("tok", "s1", "err.html", cached))
+      None
+    } catch {
+      RequestError(failure) => Some(failure)
+      _ => None
+    }
+    assert_true(unchanged_err == Some(expected))
+  }
+}

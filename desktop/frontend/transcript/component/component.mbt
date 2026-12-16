@@ -240,6 +240,27 @@ priv enum Msg {
 }
 
 ///|
+///|
+fn artifact_host_context(input : Input) -> ArtifactHostContext {
+  {
+    theme: artifact_theme(input.dark_mode),
+    locale: input.locale,
+    font_size: input.font_size,
+  }
+}
+
+///|
+fn resolve_artifact_host_context(
+  cell : Ref[ArtifactHostContext?]?,
+  fallback : ArtifactHostContext,
+) -> ArtifactHostContext {
+  match cell {
+    Some(cell) => cell.val.unwrap_or(fallback)
+    None => fallback
+  }
+}
+
+///|
 fn Model::update(
   self : Model,
   input : Input,
@@ -250,13 +271,22 @@ fn Model::update(
     @cmd.none
   }),
   artifact_fetches? : ArtifactFetchScope,
+  artifact_context? : Ref[ArtifactHostContext?],
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
   // root can move (a worktree gets bound after the first send). Never project
   // the previous root's data URLs into a render for the new one.
   let image_owner = input.image_owner()
   let artifact_owner = input.artifact_owner()
-  let current_artifact_theme = artifact_theme(input.dark_mode)
+  // Read the latest host context at `after_render` execution time rather than
+  // capturing `input` at `update` time: a theme, locale, or font-size change
+  // arriving before the next frame updates `synced_artifact_context` during
+  // `view4` before `after_render` callbacks drain, so a captured snapshot would
+  // overwrite the fresh context back to the pre-change values.
+  let fallback_artifact_context = artifact_host_context(input)
+  let current_artifact_context = () => {
+    resolve_artifact_host_context(artifact_context, fallback_artifact_context)
+  }
   let self = if self.artifact_owner == artifact_owner {
     self
   } else {
@@ -318,9 +348,7 @@ fn Model::update(
       commands.push(
         self.artifact_files.apply_after_render(
           artifact_owner,
-          theme=current_artifact_theme,
-          locale=input.locale,
-          font_size=input.font_size,
+          context=current_artifact_context,
         ),
       )
       (self, @cmd.batch(commands))
@@ -358,9 +386,7 @@ fn Model::update(
           command,
           artifact_files.apply_after_render(
             artifact_owner,
-            theme=current_artifact_theme,
-            locale=input.locale,
-            font_size=input.font_size,
+            context=current_artifact_context,
           ),
         ]),
       )
@@ -389,9 +415,7 @@ fn Model::update(
           command,
           artifact_files.apply_after_render(
             artifact_owner,
-            theme=current_artifact_theme,
-            locale=input.locale,
-            font_size=input.font_size,
+            context=current_artifact_context,
           ),
         ]),
       )
@@ -404,9 +428,7 @@ fn Model::update(
       let commands : Array[@cmd.Cmd] = [
         artifact_files.apply_after_render(
           artifact_owner,
-          theme=current_artifact_theme,
-          locale=input.locale,
-          font_size=input.font_size,
+          context=current_artifact_context,
         ),
       ]
       if unauthorized is Some(access) {
@@ -456,7 +478,7 @@ pub fn component(
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
   let artifact_fetches = ArtifactFetchScope::new()
-  let synced_artifact_context = Ref(("", "", 0))
+  let synced_artifact_context : Ref[ArtifactHostContext?] = Ref(None)
   let jump = native_jump.map(publish => {
     (
       { publish, action: None, label: None, exposed: false, mounted: true, } :
@@ -493,6 +515,7 @@ pub fn component(
         mounted~,
         cloud_unauthorized=actions.cloud_unauthorized,
         artifact_fetches~,
+        artifact_context=synced_artifact_context,
       )
     },
     subscriptions=(model, input, emit) => {
@@ -612,17 +635,13 @@ pub fn component(
     let (clock_ms, live_in_process) = status_clock
     // Incremental input changes do not refresh local subscriptions.
     localization.set_language(transcript_editor_language(input.locale))
-    let next_artifact_context = (
-      artifact_theme(input.dark_mode),
-      input.locale.tag(),
-      input.font_size,
-    )
-    if synced_artifact_context.val != next_artifact_context {
-      synced_artifact_context.val = next_artifact_context
+    let next_artifact_context = artifact_host_context(input)
+    if synced_artifact_context.val != Some(next_artifact_context) {
+      synced_artifact_context.val = Some(next_artifact_context)
       sync_artifact_frames_context(
-        next_artifact_context.0,
-        next_artifact_context.1,
-        next_artifact_context.2,
+        next_artifact_context.theme,
+        next_artifact_context.locale.tag(),
+        next_artifact_context.font_size,
       )
       sync_artifact_frame_errors(
         state.artifact_files,

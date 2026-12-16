@@ -318,6 +318,12 @@ fn settle_artifact_frames(
       node.query_selector("iframe") is Some(frame) else {
       continue
     }
+    // A frame revoked by the single-load navigation fence stays permanently
+    // inert for this owner instance even when later transcript updates trigger
+    // `ContentRendered`. Genuine owner transitions mount a fresh `<iframe>`.
+    if frame.get_attribute("data-artifact-load-state") == Some("revoked") {
+      continue
+    }
     if frame.get_attribute("data-artifact-loaded") == Some(owner) &&
       frame.get_attribute("data-artifact-reference") == Some(reference) {
       sync_artifact_frame_context(frame, theme, locale_tag, font_size)
@@ -394,6 +400,9 @@ fn settle_artifact_frames(
         hide_fallback()
       }
       FailedArtifact(failure) => {
+        if button is Some(button) && !is_hidden(button) {
+          set_display(button, "none")
+        }
         let error = failure.message(locale)
         if node.get_attribute("title") != Some(error) {
           node.set_attribute("title", error)
@@ -418,7 +427,10 @@ fn settle_artifact_frames(
           set_display(retry, if failure.is_retryable() { "" } else { "none" })
         }
       }
-      LoadingArtifact(_) =>
+      LoadingArtifact(_) => {
+        if button is Some(button) && !is_hidden(button) {
+          set_display(button, "none")
+        }
         // Initial load keeps the fallback hidden; retrying a visible failure
         // keeps the fallback mounted and disables Retry to avoid a 0px flash.
         if fallback is Some(fallback) && !is_hidden(fallback) {
@@ -428,6 +440,7 @@ fn settle_artifact_frames(
         } else {
           hide_fallback()
         }
+      }
     }
   }
 }
@@ -700,6 +713,7 @@ fn artifact_frame_listener(
         .closest("[data-transcript-artifact]")
         .bind(node => node.query_selector(".chat-artifact-context"))
       revoke_artifact_frame(frame, button)
+      frame.set_attribute("data-artifact-load-state", "revoked")
       return
     }
     frame.set_attribute("data-artifact-load-state", "loaded")

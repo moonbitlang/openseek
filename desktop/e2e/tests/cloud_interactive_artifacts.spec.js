@@ -57,7 +57,9 @@ class CloudArtifactHarness extends CloudHarness {
     this.holdFileRead = null;
     this.promptStatus = 202;
     this.commandEnvelopes = [];
+    this.commandUrls = [];
     this.queueRequests = [];
+    this.queueUrls = [];
   }
 
   async cloudRequest(route) {
@@ -153,10 +155,12 @@ class CloudArtifactHarness extends CloudHarness {
     }
     if (/^\/v1\/sessions\/[^/]+\/queue$/.test(url.pathname) && request.method() === 'POST') {
       this.queueRequests.push(request.postDataJSON());
+      this.queueUrls.push(url.toString());
     }
     if (/^\/v1\/sessions\/[^/]+\/commands$/.test(url.pathname) && request.method() === 'POST') {
       const envelope = request.postDataJSON();
       this.commandEnvelopes.push(envelope);
+      this.commandUrls.push(url.toString());
       if (envelope.command?.command === 'prompt' && this.promptStatus !== 202) {
         const headers = {
           'Access-Control-Allow-Origin': authOrigin,
@@ -313,6 +317,8 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await draft.press('Enter');
 
   await expect.poll(() => cloud.commandEnvelopes.filter(e => e.command?.command === 'prompt').length).toBe(1);
+  // Prompt commands advertise inline_artifacts=true capability; steer does not.
+  expect(new URL(cloud.commandUrls[0]).searchParams.get('inline_artifacts')).toBe('true');
   const firstPrompt = commandText(cloud.commandEnvelopes.find(e => e.command?.command === 'prompt'));
   expect(firstPrompt).toContain('Explain these Cloud settings');
   const firstSnapshot = JSON.parse(firstPrompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
@@ -371,6 +377,8 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => cloud.commandEnvelopes.filter(e => e.command?.command === 'steer').length).toBe(1);
+  const steerIndex = cloud.commandEnvelopes.findIndex(e => e.command?.command === 'steer');
+  expect(new URL(cloud.commandUrls[steerIndex]).searchParams.get('inline_artifacts')).toBeNull();
   const steerText = commandText(cloud.commandEnvelopes.find(e => e.command?.command === 'steer'));
   expect(steerText).toContain('80% sequential work');
   expect(steerText).toContain('<interactive_answer>');
@@ -426,6 +434,21 @@ test('Archived Cloud chats render artifacts read-only, oversized payloads fail c
   expect(await archivedFrame.locator('body').evaluate(() => typeof window.openseekArtifact.sendFollowUpMessage)).toBe('undefined');
   await expect(page.locator('#transcript .chat-artifact-context')).toBeHidden();
   await expect(page.locator('#transcript .chat-artifact-context')).toBeDisabled();
+
+  // In-place ArtifactOwner transition (archived -> live via Restore):
+  // keying all `.chat-artifact-file` children by owner remounts iframe + context button cleanly.
+  const archivedOwnerKey = await page.locator('[data-transcript-artifact]').getAttribute('data-artifact-owner');
+  const archivedPanelForRestore = await openArchivedChats(page);
+  const archivedRowB = archivedPanelForRestore.locator('.archived-chat-row').filter({ hasText: 'Cloud fixture B' });
+  await archivedRowB.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeHidden();
+  await expect.poll(() => page.locator('[data-transcript-artifact]').getAttribute('data-artifact-owner')).not.toBe(archivedOwnerKey);
+  const liveFrameB = page.frameLocator('#transcript .chat-artifact-frame');
+  await expect(liveFrameB.locator('#result')).toHaveText('3.33× faster');
+  expect(await liveFrameB.locator('body').evaluate(() => typeof window.openseekArtifact.sendFollowUpMessage)).toBe('function');
+  await expect(page.locator('#transcript .chat-artifact-context')).toBeVisible();
+  await expect(page.locator('#transcript .chat-artifact-context')).toBeEnabled();
 
   // Open live Cloud session A with >8 MiB payload: rejected client-side without Retry button.
   await page.getByRole('button', { name: 'Cloud', exact: true }).click();
@@ -578,15 +601,29 @@ test('Unsolicited follow-ups are blocked while mobile WebKit-style button clicks
   await page.evaluate(() => { delete document.activeElement; });
 
   // 4. Single-load fence: self-navigating the iframe away from srcdoc triggers
-  //    a second load event that immediately revokes its tokens and hides it.
+  //    a second load event that immediately revokes its tokens, stamps a terminal
+  //    revoked state, and stays inert across subsequent ContentRendered mutations.
   const frameEl = page.locator('#transcript .chat-artifact-frame');
   await expect(frameEl).toHaveAttribute('data-artifact-load-state', 'loaded');
   await frame.locator('body').evaluate(() => {
     setTimeout(() => location.replace('about:blank'), 0);
   });
   await expect(frameEl).toBeHidden();
+  await expect(frameEl).toHaveAttribute('data-artifact-load-state', 'revoked');
   await expect(frameEl).not.toHaveAttribute('data-artifact-token');
   await expect(frameEl).not.toHaveAttribute('data-artifact-context-token');
+  await expect(page.locator('#transcript .chat-artifact-context')).toBeHidden();
+
+  // Trigger a fresh transcript DOM update (`ContentRendered`) in the same session:
+  // the revoked iframe must NEVER be resurrected or given new tokens.
+  await page.locator('#task').fill('Follow up after frame revocation');
+  await page.locator('#task').press('Enter');
+  await expect(page.locator('#transcript')).toContainText('Follow up after frame revocation');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(frameEl).toBeHidden();
+  await expect(frameEl).toHaveAttribute('data-artifact-load-state', 'revoked');
+  await expect(frameEl).not.toHaveAttribute('srcdoc');
+  await expect(frameEl).not.toHaveAttribute('data-artifact-token');
   await expect(page.locator('#transcript .chat-artifact-context')).toBeHidden();
 });
 
@@ -667,6 +704,8 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => cloud.queueRequests.filter(r => r.action === 'add').length).toBe(1);
+  const addQueueIndex = cloud.queueRequests.findIndex(r => r.action === 'add');
+  expect(new URL(cloud.queueUrls[addQueueIndex]).searchParams.get('inline_artifacts')).toBe('true');
   const queuedText = contentText(cloud.queueRequests.find(r => r.action === 'add').content);
   expect(queuedText).toContain('50% sequential work');
   expect(queuedText).toContain('<interactive_answer>');
@@ -827,7 +866,7 @@ test('Cloud session artifacts and workspace HTML/SVG stay isolated by scope acro
 
 test('Cloud oversized artifact opens with a single GET, previews anyway cleanly, and canonicalizes dot/special paths', async ({ page }) => {
   const cloud = new CloudArtifactHarness(page);
-  const largeHtml = '<!doctype html><body><main id="large-body">Large Artifact Loaded</main><!--' + 'x'.repeat(1024 * 1024 + 128) + '--></body>';
+  const largeHtml = '<!doctype html><body><main id="large-body">Large Artifact Loaded</main>\n' + ('<!--' + 'x'.repeat(100) + '-->\n').repeat(10_000) + '</body>';
   const answer = [
     '```openseek-file\nscratch/artifact/large.html\n```',
     pathFence('./scratch/artifact/./sub/a.html'),
