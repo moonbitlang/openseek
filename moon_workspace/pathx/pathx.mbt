@@ -230,9 +230,30 @@ pub fn Absolute::normalize(self : Absolute) -> Absolute {
 ///|
 /// Whether `path` is this absolute path or one of its descendants, comparing
 /// after resolving dot segments and redundant separators with the host's path
-/// rules.
+/// rules, without distinguishing trailing slashes.
 pub fn Absolute::contains(self : Absolute, path : Absolute) -> Bool {
-  contains_normalized(self.normalize().0, path.normalize().0)
+  let root = trim_non_root_trailing_slash(self.normalize().0)
+  let target = trim_non_root_trailing_slash(path.normalize().0)
+  if target == root {
+    return true
+  }
+  guard target.strip_prefix(root) is Some(rest) else { return false }
+  root.has_suffix("/") || rest.has_prefix("/")
+}
+
+///|
+fn trim_non_root_trailing_slash(path : String) -> StringView {
+  if path == "/" {
+    return path
+  }
+  if path is [drive, ':', '/'] && drive.is_ascii_alphabetic() {
+    return path
+  }
+  if path is [.. rest, '/'] {
+    rest
+  } else {
+    path
+  }
 }
 
 ///|

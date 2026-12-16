@@ -10,9 +10,16 @@ fn absolute_fixture(text : String, loc~ : SourceLoc) -> @pathx.Absolute raise {
 ///|
 test "absolute and relative containment use normalized component boundaries" {
   let root = @pathx.Path(".").resolve().join("proj")
+  let root_with_slash = absolute_fixture("\{root}/")
   assert_true(root.contains(root))
+  assert_true(root.contains(root_with_slash))
+  assert_true(root_with_slash.contains(root))
   assert_true(root.contains(absolute_fixture("\{root}/tmp/../src/a.mbt")))
+  assert_true(
+    root_with_slash.contains(absolute_fixture("\{root}/tmp/../src/a.mbt")),
+  )
   assert_false(root.contains(absolute_fixture("\{root}ect/a.mbt")))
+  assert_false(root_with_slash.contains(absolute_fixture("\{root}ect/a.mbt")))
   assert_true(@pathx.Relative("src").contains(Relative("tmp/../src/a.mbt")))
   assert_false(@pathx.Relative("src").contains(Relative("src/../src2/a.mbt")))
 }
