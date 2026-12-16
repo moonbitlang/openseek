@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 private const val ExpansionMillis = 220
 private val ComposerRadius = 24.dp
 private val ComposerInset = 7.dp
+private val ComposerButtonSize = 36.dp
 private val TextInset = 16.dp - ComposerInset
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,8 +78,8 @@ internal fun CloudComposer(
         val actions = editor.actions.filterNot { it.id == "attach" }
         // Reserve button columns until the rows separate, without reflowing text on every frame.
         val separate = transition.currentState && transition.targetState
-        val start = if (!separate && attach != null) 44.dp else TextInset
-        val end = if (!separate && actions.isNotEmpty()) 36.dp * actions.size + 8.dp else TextInset
+        val start = if (!separate && attach != null) ComposerButtonSize + ComposerInset else TextInset
+        val end = if (!separate && actions.isNotEmpty()) ComposerButtonSize * actions.size + ComposerInset else TextInset
         val shape = RoundedCornerShape(ComposerRadius)
         val shadow = if (darkTheme) Color.Black else Color(0x8014171A)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)
@@ -163,7 +164,7 @@ private fun ComposerButton(
         darkTheme || highlighted -> colors.onSurface
         else -> colors.secondary
     }
-    Box(modifier.size(36.dp)
+    Box(modifier.size(ComposerButtonSize)
         .background(
             if (highlighted) colors.onSurface.copy(alpha = 0.1f) else Color.Transparent,
             RoundedCornerShape(ComposerRadius - ComposerInset),
