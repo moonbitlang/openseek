@@ -11,7 +11,6 @@ priv struct MobilePresentation {
 fn Model::mobile_presentation(self : Model) -> MobilePresentation {
   let (kind, page) = if !self.native_toolbar_uncovered() ||
     self.schedules_dialog_open ||
-    self.github_import is Some(_) ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)

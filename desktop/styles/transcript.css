@@ -469,35 +469,6 @@
   font-size: var(--font-size-md);
 }
 
-.empty-project-control {
-  min-inline-size: 0;
-}
-
-.empty-project-trigger {
-  max-inline-size: min(100%, 42vw, 28rem);
-}
-
-.empty-project-menu {
-  max-block-size: min(28rem, calc(100% - 4px));
-}
-
-.empty-project-menu>input {
-  --rui-control-font-size: 1em;
-  flex: none;
-}
-
-.empty-project-options {
-  display: flex;
-  flex-direction: column;
-  min-block-size: 0;
-  overflow-y: auto;
-}
-
-.empty-project-options .ellipsis-label {
-  flex: 1;
-  text-align: start;
-}
-
 .msg {
   display: flex;
   gap: 12px;

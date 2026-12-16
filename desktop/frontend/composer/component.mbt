@@ -1578,8 +1578,10 @@ pub fn component(
   input : @rabbita.Val[Input],
   action_emit : @cmd.Emit[Action],
   native_editor? : @rabbita.Val[NativeEditorPresentation],
+  tray_header? : @rabbita.Val[@html.Html],
 ) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult]) {
   let surface = native_editor.unwrap_or(@rabbita.Val::constant(Hidden))
+  let tray_html = tray_header.unwrap_or(@rabbita.Val::constant(@html.nothing))
   let context = input.map3(locale, surface, (input, locale, surface) => {
     (input, locale, surface)
   })
@@ -1626,11 +1628,18 @@ pub fn component(
       }
     },
   )
-  let html = state.view2(context, (state, context) => {
+  let html = state.view3(context, tray_html, (state, context, tray_header) => {
     let (input, locale, surface) = context
     state
     .active(input)
-    .view(locale~, emit, action_emit, input, native=surface is Editing(..))
+    .view(
+      locale~,
+      emit,
+      action_emit,
+      input,
+      tray_header~,
+      native=surface is Editing(..),
+    )
   })
   (
     html,

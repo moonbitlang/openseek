@@ -606,44 +606,6 @@ pub fn component(
 }
 
 ///|
-/// The shell owns dismissal (including click-away and Escape). Use manual mode
-/// before opening RUI's native popover so light-dismiss cannot bypass the shell.
-fn show_empty_project_menu_after_render() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id(EmptyProjectMenuId).to_option()
-        is Some(element) &&
-        element.to_html_element() is Some(menu) {
-        menu.set_popover(Some("manual"))
-        menu.show_popover()
-      }
-      if @dom.document().get_element_by_id(EmptyProjectSearchId).to_option()
-        is Some(search) {
-        if search.to_html_element() is Some(element) {
-          element.focus()
-        }
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-fn focus_empty_project_trigger_after_render() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id(EmptyProjectTriggerId).to_option()
-        is Some(trigger) {
-        if trigger.to_html_element() is Some(element) {
-          element.focus()
-        }
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
 /// Scroll the transcript to its tail after the next render. The root issues
 /// this when Send accepts a prompt or a steer, before the durable User item
 /// arrives, so early streamed work is immediately visible. The scroll it

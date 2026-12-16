@@ -118,6 +118,15 @@ fn GitPresentation::summary(
 }
 
 ///|
+pub fn GitControl::render(
+  self : GitControl,
+  locale~ : @i18n.Locale = English,
+  toggle~ : @cmd.Cmd,
+) -> @html.Html {
+  self.presentation.render(locale~, open=self.open, toggle~)
+}
+
+///|
 /// Render the complete Git affordance. Conditional popover content is appended
 /// after the stable button so opening it never replaces the node under the
 /// pointer in Rabbita's positional renderer.

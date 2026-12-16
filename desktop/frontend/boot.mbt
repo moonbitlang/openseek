@@ -540,18 +540,16 @@ fn SidebarDispatcher::section_action(
   self : SidebarDispatcher,
   intent : @section.Intent,
 ) -> @cmd.Cmd {
-  self.emit(
-    match intent {
-      @section.PickProject(channel) => PickProject(channel)
-      NewWorkConversation => NewChat
-      NewCloudConversation => CloudAction(@cloud.Create)
-      ImportGithubRepository => GithubImport(Show)
-      ImportCloudConversation => OpenCloudImport
-      CloudSignIn => RemoteConnectClicked
-      CancelCloudSignIn => RemoteCancelClicked
-      RefreshCloudConversations => CloudAction(@cloud.Refresh)
-    },
-  )
+  match intent {
+    @section.ImportGithubRepository => @cmd.none
+    @section.PickProject(channel) => self.emit(PickProject(channel))
+    NewWorkConversation => self.emit(NewChat)
+    NewCloudConversation => self.emit(CloudAction(@cloud.Create))
+    ImportCloudConversation => self.emit(OpenCloudImport)
+    CloudSignIn => self.emit(RemoteConnectClicked)
+    CancelCloudSignIn => self.emit(RemoteCancelClicked)
+    RefreshCloudConversations => self.emit(CloudAction(@cloud.Refresh))
+  }
 }
 
 ///|
@@ -856,11 +854,11 @@ fn main {
           )
         }
         match model.select_menu {
-          Some(ProjectMenu(..)) =>
+          Some(TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) =>
             subs.push(
               @dismiss.on_outside_click(
-                "empty-project-menu-dismiss",
-                trigger=".empty-project-trigger, .empty-project-menu",
+                "session-tray-menu-dismiss",
+                trigger=".session-tray-menu-slot",
                 emit.map((_ : Unit) => CloseSelectMenu),
               ),
             )
@@ -1102,13 +1100,11 @@ fn main {
                 ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~)
             }
           }),
-          choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
+          choose_project: _ => @cmd.none,
           new_project: emit(AddProjectRequested),
-          toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
+          toggle_project_menu: @cmd.none,
           dismiss_project_menu: emit(CloseSelectMenu),
-          project_query_changed: emit.map(query => {
-            ProjectMenuQueryChanged(query)
-          }),
+          project_query_changed: _ => @cmd.none,
           // Bound to the slot at construction: by the time the report
           // arrives the model already shows the next conversation.
           departed: emit.map(scroll => TranscriptLeft(slot~, scroll~)),
@@ -1162,6 +1158,7 @@ fn main {
       state.map(model => model.locale),
       composer_input,
       emit.map(action => ComposerAction(action)),
+      tray_header=state.map(model => render_session_tray_header(emit, model)),
       native_editor?=if native_composer {
         Some(state.map(model => model.native_editor_presentation()))
       } else {

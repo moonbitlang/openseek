@@ -312,7 +312,6 @@ fn Model::transcript_input(
     )
   }
   let content = self.transcript_content()
-  let can_choose_project = self.can_choose_new_chat_project()
   let conversation = self.active_conversation()
   @transcript_component.Input(
     locale=self.locale,
@@ -331,10 +330,9 @@ fn Model::transcript_input(
     }),
     current_project=content.project,
     projects=self.transcript_projects(),
-    can_choose_project~,
-    project_menu_open=can_choose_project &&
-      self.select_menu is Some(ProjectMenu(..)),
-    project_query=self.project_menu_query(),
+    can_choose_project=false,
+    project_menu_open=false,
+    project_query="",
     root=content.root,
     items=if show_submissions &&
       conversation is Some({ prompt_preview: Some(prompt), .. }) {

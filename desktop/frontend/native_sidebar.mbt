@@ -111,12 +111,7 @@ fn NativeSidebarCatalog::actions(
   if self.can_create {
     items.push(Section("newCloud", NewConversation, NewCloudConversation))
   }
-  if self.can_import {
-    items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
-    items.push(
-      Section("importCloud", ImportConversation, ImportCloudConversation),
-    )
-  }
+  ignore(self.can_import)
   if self.can_retry {
     items.push(Section("retry", Refresh, RefreshCloudConversations))
   }

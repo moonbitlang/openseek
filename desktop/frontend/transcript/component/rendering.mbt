@@ -28,261 +28,27 @@ fn TranscriptRenderKey::empty() -> TranscriptRenderKey {
 }
 
 ///|
-/// Give an unstarted conversation enough location context to distinguish two
-/// otherwise identical new-chat pages. A scratch or onboarding transcript has
-/// no registered project and keeps the generic question.
-fn empty_title(
-  locale~ : @i18n.Locale = English,
-  project_label : String?,
-) -> String {
-  match project_label {
-    Some(project) => {
-      let (prefix, suffix) = build_in_parts(locale)
-      "\{prefix}\{project}\{suffix}"
-    }
-    None => ui(locale, WhatBuild)
-  }
-}
-
-///|
-const EmptyProjectControlId : String = "empty-project-control"
-
-///|
-const EmptyProjectTriggerId : String = "empty-project-trigger"
-
-///|
-const EmptyProjectMenuId : String = "empty-project-menu"
-
-///|
-const EmptyProjectSearchId : String = "empty-project-search"
-
-///|
-/// Parent-owned presentation state and effects for the empty page's project
-/// switcher. Keeping the open flag in the shell lets native views yield while
-/// the popover is visible; the transcript owns only its DOM and interactions.
-priv struct EmptyProjectControl {
-  open : Bool
-  query : String
-  toggle : @cmd.Cmd
-  dismiss : @cmd.Cmd
-  query_changed : @cmd.Emit[String]
-  choose : @cmd.Emit[@common.Uri]
-  new_project : @cmd.Cmd
-}
-
-///|
-fn ProjectChoice::matches(self : ProjectChoice, query : String) -> Bool {
-  let query = query.trim().to_lower()
-  query.is_empty() ||
-  self.label.to_lower().contains(query) ||
-  self.root.path.to_lower().contains(query)
-}
-
-///|
-/// A focus move within the top-layer popover is still inside its logical
-/// control. Only a move outside (including the document losing focus) closes
-/// it. The root subscription handles pointer click-away through the same
-/// control boundary.
-fn EmptyProjectControl::dismiss_on_blur(
-  self : EmptyProjectControl,
-  event : @dom.FocusEvent,
-) -> @cmd.Cmd {
-  if !self.open {
-    return @cmd.none
-  }
-  if event.related_target() is Some(target) &&
-    target.to_node() is Some(next) &&
-    @dom.document().get_element_by_id(EmptyProjectControlId).to_option()
-    is Some(root) &&
-    root.contains(next) {
-    @cmd.none
-  } else {
-    self.dismiss
-  }
-}
-
-///|
-fn EmptyProjectControl::keydown(
-  self : EmptyProjectControl,
-  event : @dom.KeyboardEvent,
-) -> @cmd.Cmd {
-  if event.key() == "Escape" && self.open {
-    event.prevent_default()
-    @cmd.batch([self.dismiss, focus_empty_project_trigger_after_render()])
-  } else {
-    @cmd.none
-  }
-}
-
-///|
-fn EmptyProjectControl::render(
-  locale~ : @i18n.Locale = English,
-  self : EmptyProjectControl,
-  current : @common.Uri,
-  label : String,
-  projects : Array[ProjectChoice],
-) -> @html.Html {
-  let (prefix, suffix) = build_in_parts(locale)
-  let on_blur = event => self.dismiss_on_blur(event)
-  let trigger = @rui.popover_trigger(
-    id=EmptyProjectTriggerId,
-    class="empty-project-trigger",
-    target_id=EmptyProjectMenuId,
-    open=self.open,
-    variant=Link,
-    style=["font:inherit;height:auto;padding:0;vertical-align:baseline"],
-    title=ui(locale, ChooseProject),
-    on_click=self.toggle,
-    attrs=@html.Attrs::build()
-      .aria_label(dynamic_text(locale, DChooseProject(label)))
-      .on_blur(on_blur),
-    @html.span(class="ellipsis-label", label),
-  )
-  let children : Array[@html.Html] = [
-    @html.h2(class="empty-title", [
-      @html.text(prefix),
-      trigger,
-      @html.text(suffix),
-    ]),
-  ]
-  if self.open {
-    let visible = projects.filter(project => project.matches(self.query))
-    let rows : Array[@html.Html] = []
-    for project in visible {
-      let selected = project.root == current
-      rows.push(
-        @rui.button(
-          variant=Ghost,
-          title=project.root.path,
-          on_click=@cmd.batch([
-            (self.choose)(project.root),
-            focus_empty_project_trigger_after_render(),
-          ]),
-          attrs=@html.Attrs::build()
-            .aria_label(
-              if selected {
-                "\{project.label}, current project — \{project.root.path}"
-              } else {
-                "\{project.label} — \{project.root.path}"
-              },
-            )
-            .aria_current(if selected { "true" } else { "false" })
-            .on_blur(on_blur),
-          [
-            @icons.icon(@icons.icon_folder),
-            @html.span(class="ellipsis-label", project.label),
-            if selected {
-              @icons.icon(@icons.icon_check)
-            } else {
-              @html.nothing
-            },
-          ],
-        ),
-      )
-    }
-    if rows.is_empty() {
-      rows.push(
-        @html.div(
-          attrs=@html.Attrs::build().role("status"),
-          ui(locale, NoProjects),
-        ),
-      )
-    }
-    children.push(
-      @rui.popover_content(
-        id=EmptyProjectMenuId,
-        trigger_id=EmptyProjectTriggerId,
-        class="empty-project-menu",
-        open=self.open,
-        align=End,
-        attrs=@html.Attrs::build()
-          .aria_label(ui(locale, ChooseProject))
-          .on_blur(on_blur),
-        [
-          @rui.input(
-            id=EmptyProjectSearchId,
-            value=self.query,
-            autofocus=true,
-            placeholder=ui(locale, SearchProjects),
-            on_input=self.query_changed,
-            attrs=@html.Attrs::build()
-              .aria_label(ui(locale, SearchProjects))
-              .on_blur(on_blur),
-          ),
-          @html.div(
-            class="empty-project-options",
-            attrs=@html.Attrs::build()
-              .role("group")
-              .aria_label(ui(locale, ProjectsLabel)),
-            rows,
-          ),
-          @rui.separator(),
-          @rui.button(
-            variant=Ghost,
-            style=["justify-content:flex-start"],
-            on_click=@cmd.batch([self.dismiss, self.new_project]),
-            attrs=@html.Attrs::build().on_blur(on_blur),
-            [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewProject))],
-          ),
-        ],
-      ),
-    )
-  }
-  @html.div(
-    class="empty-project-control",
-    attrs=@html.Attrs::build()
-      .id(EmptyProjectControlId)
-      .on_keydown(event => self.keydown(event)),
-    children,
-  )
-}
-
-///|
 fn empty_transcript_view(
   locale~ : @i18n.Locale = English,
   input : EmptyContent,
-  project_menu : EmptyProjectControl,
 ) -> @html.Html {
-  let children : Array[@html.Html] = [
+  ignore(input)
+  @html.div(class="empty", [
     @html.div(class="empty-badge", [@icons.icon(@icons.icon_logo)]),
-  ]
-  let title = match (input.project_label, input.current_project) {
-    (Some(label), Some(project)) if input.can_choose_project &&
-      !input.projects.is_empty() =>
-      project_menu.render(locale~, project, label, input.projects)
-    _ =>
-      @html.h2(class="empty-title", empty_title(locale~, input.project_label))
-  }
-  children.push(title)
-  @html.div(class="empty", children)
+    @html.h2(class="empty-title", ui(locale, WhatBuild)),
+  ])
 }
 
 ///|
 /// Bind the parent-owned effects only while rendering. The empty block itself
-/// remains pure and comparable, so changing the picker state updates this one
-/// stable branch without remounting its input.
+/// remains pure and comparable.
 fn EmptyContent::render(
   locale~ : @i18n.Locale = English,
   self : EmptyContent,
   actions : Actions,
 ) -> @html.Html {
-  let project_menu : EmptyProjectControl = {
-    open: self.project_menu_open,
-    query: self.project_query,
-    toggle: if self.project_menu_open {
-      actions.toggle_project_menu
-    } else {
-      @cmd.batch([
-        actions.toggle_project_menu,
-        show_empty_project_menu_after_render(),
-      ])
-    },
-    dismiss: actions.dismiss_project_menu,
-    query_changed: actions.project_query_changed,
-    choose: actions.choose_project,
-    new_project: actions.new_project,
-  }
-  empty_transcript_view(locale~, self, project_menu)
+  ignore(actions)
+  empty_transcript_view(locale~, self)
 }
 
 ///|

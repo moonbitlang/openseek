@@ -128,14 +128,6 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       enabled: !conv.is_running(),
     }),
   )
-  if conv.git_presentation() is Some(presentation) {
-    status.push(
-      @composer.GitStatus({ presentation, open: self.git_details_open, }),
-    )
-  }
-  if self.worktree_control(conv) is Some(control) {
-    status.push(@composer.WorktreeStatus(control))
-  }
   // The composer owns the stable container and every context view. The root
   // projects only typed state, so no caller-owned DOM or command can alter
   // the component's child ordering.
@@ -473,7 +465,11 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     presentation: {
       images_enabled: false,
       context: [],
-      status: [],
+      status: if self.cloud_selected() && self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
       placeholder: "",
       disabled: true,
       starting: false,

@@ -44,6 +44,10 @@
   overflow: auto;
 }
 
+:is(.onboarding, .management-page):has(+ .composer) {
+  grid-row: 2;
+}
+
 .cloud-home {
   padding: 24px;
 }

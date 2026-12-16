@@ -7,7 +7,6 @@ priv enum DynamicMessage {
   DJumpLine(String, String)
   DJumpFile(String)
   DProgramCallsArray(String)
-  DChooseProject(String)
 }
 
 ///|
@@ -59,13 +58,5 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
       "程式工具呼叫（\{p0}）"
     (Japanese, DProgramCallsArray(p0)) =>
       "プログラムツール呼び出し（\{p0}）"
-    (English, DChooseProject(p0)) => "Choose project, current project \{p0}"
-    (Spanish, DChooseProject(p0)) => "Elegir proyecto, proyecto actual \{p0}"
-    (SimplifiedChinese, DChooseProject(p0)) =>
-      "选择项目，当前项目为 \{p0}"
-    (TraditionalChinese, DChooseProject(p0)) =>
-      "選擇專案，當前專案為 \{p0}"
-    (Japanese, DChooseProject(p0)) =>
-      "プロジェクトを選択、現在のプロジェクト：\{p0}"
   }
 }

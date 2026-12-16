@@ -241,6 +241,7 @@ fn Entry::view(
   emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
   input : Input,
+  tray_header~ : @html.Html = @html.nothing,
   native~ : Bool = false,
 ) -> @html.Html {
   let editor = self.editor_controls(locale, input)
@@ -389,6 +390,7 @@ fn Entry::view(
     editor,
     starting: input.presentation.starting,
     before_inner: context,
+    tray_header,
     mentions: [
       ..self.mention_chips(locale~, emit, disabled=locked),
       ..self.draft.image_previews(locale~, emit, disabled=locked),

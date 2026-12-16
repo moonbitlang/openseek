@@ -2485,17 +2485,24 @@ fn view(
         (content, Chat)
       }
       Access(gate) => {
-        let body = match gate {
-          Cloud(account) => account.cloud_view(dispatch, model)
+        let items = match gate {
+          Cloud(account) =>
+            if model.session_tray_editable() && model.has_host() {
+              [account.cloud_view(dispatch, model), composer_html]
+            } else {
+              [account.cloud_view(dispatch, model)]
+            }
           Device(device) =>
-            device.web_view(
-              dispatch,
-              model.console,
-              model.locale,
-              mobile_page=native_page is Some(_),
-            )
+            [
+              device.web_view(
+                dispatch,
+                model.console,
+                model.locale,
+                mobile_page=native_page is Some(_),
+              ),
+            ]
         }
-        ([body], gate.page())
+        (items, gate.page())
       }
       LoadFailed(message~, retry~) =>
         (
@@ -2510,7 +2517,15 @@ fn view(
           ChatError,
         )
       Loading => ([conversation_loading_view(locale=model.locale)], Loading)
-      Onboarding => ([onboarding_view(dispatch, model)], Ready)
+      Onboarding =>
+        (
+          if model.bridge_state() is Connected {
+            [onboarding_view(dispatch, model), composer_html]
+          } else {
+            [onboarding_view(dispatch, model)]
+          },
+          Ready,
+        )
       Transcript(conversation=conv, ..) => {
         let content = [
           transcript_html,
@@ -2676,7 +2691,6 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
@@ -3072,10 +3086,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
       disabled: !self.can_create_cloud_conversation(),
       intent: NewCloudConversation,
     }),
-    secondary_actions: [
-      GithubRepository(disabled=self.cloud_account() is None),
-      ImportConversation(disabled=self.cloud_account() is None),
-    ],
+    secondary_actions: [],
     entries,
   }
   [chats]

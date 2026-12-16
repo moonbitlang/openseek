@@ -23,7 +23,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation], tray_header? : @rabbita.Val[@html.Html]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
 
 pub fn dirty_paths_preview(Array[String], Int32) -> String
 
@@ -195,6 +195,7 @@ pub(all) struct GitControl {
   presentation : GitPresentation
   open : Bool
 }
+pub fn GitControl::render(Self, locale? : @i18n.Locale, toggle~ : @cmd.Cmd) -> @html.Html
 
 #derive(Eq)
 type GitPresentation

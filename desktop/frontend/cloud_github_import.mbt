@@ -42,11 +42,5 @@ async fn GithubRequest::fetch_cloud(
         page.to_string(),
         token,
       )
-    Create(key, repo, branch) =>
-      @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
-        "creation_id": Json(key),
-        "approval": "review",
-        "github_resource": { "repo": Json(repo), "branch": Json(branch) },
-      })
   }
 }
