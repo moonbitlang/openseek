@@ -99,9 +99,9 @@ pub async fn prepare_attachment(
 /// Checking only a nonexistent final path would miss an escaping parent link.
 async fn ensure_attachment_directory(
   root : @pathx.Absolute,
-  directory : String,
+  directory : @pathx.Relative,
 ) -> @pathx.Absolute {
-  let target = root.join((directory : @pathx.Relative))
+  let target = root.join(directory)
   let mut parent = target.to_path()
   while !@fs.exists(parent.to_string()) {
     let next = parent.dirname()
@@ -190,12 +190,7 @@ pub async fn stage_attachments(
     guard file.path is Some(source_path) && source_root.contains(source_path) else {
       raise InvalidRequest("attachment source escapes the workspace")
     }
-    ignore(
-      ensure_attachment_directory(
-        root,
-        target.to_path().dirname().relative(base=root.to_path()).to_string(),
-      ),
-    )
+    ignore(ensure_attachment_directory(root, ".openseek/attachments/\{id}"))
     @fs.write_binary(target.to_string(), file.bytes, create_mode=CreateNew) catch {
       @os_error.OsError(AlreadyExists, ..) => {
         let existing = load_attachment(AttachmentPath(target.resource_path()))
