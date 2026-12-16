@@ -1,10 +1,9 @@
 package com.moonbit.openseek
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
@@ -102,18 +101,16 @@ private fun ComposerRows(
     session: ComposerSession, editor: ComposerEditor, files: ComposerAttachments,
     darkTheme: Boolean, expanded: Boolean, focus: FocusRequester,
 ) {
-    val state = remember { MutableTransitionState(expanded) }
-    state.targetState = expanded
-    val transition = rememberTransition(state, label = "Composer")
+    val transition = updateTransition(expanded, label = "Composer")
     // Only the buttons change rows. The field keeps its focus, selection and IME connection.
-    val inline = state.isIdle && !state.currentState
+    val inline = !expanded && !transition.currentState && !transition.isRunning
     val slide by transition.animateDp({ tween(ExpansionMillis) }, label = "Text") {
         if (it) 0.dp else ButtonSize - TextInset
     }
 
     @Composable
     fun Attach() {
-        editor.attach?.let { ComposerButton(it, files.reading, darkTheme, files::pick) }
+        editor.attach?.let { ComposerButton(it, files.reading, darkTheme, files.pick) }
     }
 
     @Composable
@@ -134,19 +131,20 @@ private fun ComposerRows(
             MessageField(session, editor, files, darkTheme, Modifier.weight(1f)
                 .offset { IntOffset(if (inline || editor.attach == null) 0 else slide.roundToPx(), 0) }
                 .focusRequester(focus))
-            if (trailing) Row(Modifier.padding(start = ComposerInset)) { Actions() }
+            if (trailing) {
+                Spacer(Modifier.width(ComposerInset))
+                Actions()
+            }
         }
-        if (!inline) {
-            transition.AnimatedVisibility(
-                visible = { it },
-                enter = expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-                exit = shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-            ) {
-                Row(Modifier.padding(top = 6.dp).heightIn(min = ButtonSize)) {
-                    Attach()
-                    Spacer(Modifier.weight(1f))
-                    Actions()
-                }
+        transition.AnimatedVisibility(
+            visible = { it },
+            enter = expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+            exit = shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+        ) {
+            Row(Modifier.padding(top = 6.dp).heightIn(min = ButtonSize)) {
+                Attach()
+                Spacer(Modifier.weight(1f))
+                Actions()
             }
         }
     }
@@ -183,7 +181,7 @@ private fun MessageField(
 private fun ComposerButton(
     action: ComposerAction, reading: Boolean, darkTheme: Boolean, activate: () -> Unit,
 ) {
-    val enabled = action.enabled && (!reading || action.intent == ComposerIntent.Stop)
+    val enabled = action.enabled && (!reading || action.command == ComposerCommand.Stop)
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
@@ -200,15 +198,14 @@ private fun ComposerButton(
         .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = activate),
         contentAlignment = Alignment.Center) {
         val icon = Modifier.size(16.dp).clearAndSetSemantics { contentDescription = action.label }
-        val glyph = when (action.intent) {
-            ComposerIntent.Attach -> "\uEA60"
-            ComposerIntent.Stop -> "\uEBA5"
-            ComposerIntent.SetGoal -> "\uEBF8"
-            ComposerIntent.SaveQueue -> "\uEB4B"
-            else -> null
+        val glyph = when (action.command) {
+            ComposerCommand.Attach -> "\uEA60"
+            ComposerCommand.Stop -> "\uEBA5"
+            ComposerCommand.Goal -> "\uEBF8"
+            ComposerCommand.Send -> if (action.intent == "saveQueue") "\uEB4B" else null
         }
         when {
-            action.intent == ComposerIntent.Attach && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
+            action.command == ComposerCommand.Attach && reading -> CircularProgressIndicator(icon, strokeWidth = 2.dp)
             glyph == null -> Icon(painterResource(R.drawable.ic_composer_return), null, icon, tint = tint)
             else -> {
                 val assets = LocalContext.current.assets

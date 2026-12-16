@@ -39,13 +39,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class ComposerAttachments(
-    private val launchPicker: () -> Unit,
+    val pick: () -> Unit,
     val modifier: Modifier,
     val clipboard: ClipboardManager,
     val reading: Boolean = false,
-) {
-    fun pick() = launchPicker()
-}
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,7 +60,7 @@ internal fun rememberComposerAttachments(session: ComposerSession): ComposerAtta
     return key(session, token, policy) {
         val scope = rememberCoroutineScope()
         var reads by remember { mutableIntStateOf(0) }
-        val types = remember(policy) {
+        val types = remember {
             policy.accept.split(',').mapNotNull { entry ->
                 val type = entry.trim().lowercase()
                 if (type.startsWith('.')) MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.drop(1))

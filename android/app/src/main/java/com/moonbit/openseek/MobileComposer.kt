@@ -18,14 +18,12 @@ import org.json.JSONObject
 
 internal data class ComposerPolicy(val accept: String, val maxBytes: Int)
 
-internal enum class ComposerIntent(val command: String, val wire: String) {
-    Attach("attach", "attach"), Stop("stop", "stop"), SetGoal("goal", "setGoal"),
-    Send("send", "send"), Shell("send", "shell"), Feedback("send", "feedback"),
-    Steer("send", "steer"), Queue("send", "queue"), SaveQueue("send", "saveQueue"),
+internal enum class ComposerCommand(val id: String) {
+    Attach("attach"), Stop("stop"), Goal("goal"), Send("send"),
 }
 
 internal data class ComposerAction(
-    val intent: ComposerIntent, val label: String, val enabled: Boolean, val token: String,
+    val command: ComposerCommand, val intent: String, val label: String, val enabled: Boolean, val token: String,
 )
 
 internal data class ComposerEditor(
@@ -37,11 +35,10 @@ internal data class ComposerEditor(
         fun decode(obj: JSONObject): ComposerEditor? = runCatching {
             val token = obj.id("token")
             val (attach, actions) = obj.objects("actions") { button ->
-                val command = button.id()
-                val wire = button.id("intent")
-                val intent = ComposerIntent.entries.first { it.command == command && it.wire == wire }
-                ComposerAction(intent, button.text("label"), button.bool("enabled"), token)
-            }.partition { it.intent == ComposerIntent.Attach }
+                val id = button.id()
+                val command = ComposerCommand.entries.first { it.id == id }
+                ComposerAction(command, button.id("intent"), button.text("label"), button.bool("enabled"), token)
+            }.partition { it.command == ComposerCommand.Attach }
             ComposerEditor(
                 token, obj.text("text"), (obj.get("revision") as Int).also { require(it >= 0) },
                 obj.text("placeholder"), obj.bool("covered"), obj.bool("completion"), obj.bool("history"),
@@ -99,7 +96,7 @@ internal class ComposerSession(val send: (MobileCommand, ((Boolean) -> Unit)?) -
     fun activate(action: ComposerAction) {
         val current = editor ?: return
         if (current.covered || !action.enabled || action !in current.actions) return
-        draft(current, action.intent.command) { put("intent", action.intent.wire) }
+        draft(current, action.command.id) { put("intent", action.intent) }
     }
 
     fun control(snapshot: String, id: String) {

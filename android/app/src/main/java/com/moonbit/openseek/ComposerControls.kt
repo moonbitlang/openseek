@@ -116,19 +116,17 @@ internal class ComposerPanel(
 internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -> Unit) {
     if (panel == null || panel.rows.isEmpty()) return
     val send: (String) -> Unit = { onAction(panel.token, it) }
-    key(panel.editorToken, panel.rows.map { it.id }) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            panel.rows.forEach { row ->
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        when {
-                            row.pickerEnabled != null -> FollowupMenu(row, panel.token, send)
-                            row.options != null -> Suggestions(row, row.options, send)
-                            else -> Notice(row, panel.token, send)
-                        }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (row in panel.rows) key(row.id) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    when {
+                        row.pickerEnabled != null -> FollowupMenu(row, panel.token, send)
+                        row.options != null -> Suggestions(row, row.options, send)
+                        else -> Notice(row, panel.token, send)
                     }
                 }
             }
@@ -251,12 +249,10 @@ internal fun ComposerTray(panel: ComposerPanel?, onAction: (String, String) -> U
         }
     }
     if (panel.chips.isEmpty()) return
-    key(panel.editorToken) {
-        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(8.dp)) {
-            items(panel.chips) { chip ->
-                Attachment(chip, panel.token) { onAction(panel.token, it) }
-            }
+    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(8.dp)) {
+        items(panel.chips) { chip ->
+            Attachment(chip, panel.token) { onAction(panel.token, it) }
         }
     }
 }
