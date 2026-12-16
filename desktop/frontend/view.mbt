@@ -2168,6 +2168,8 @@ fn view(
               ),
               disabled=model.cloud.metadata_saves.contains(session),
             )
+          } else if model.scheduled_cloud_run() {
+            scheduled_read_only_view(model.locale, dispatch)
           } else {
             composer_html
           },
@@ -2251,19 +2253,7 @@ fn view(
               dispatch(UnarchiveSession(conv.device, conv.session_id)),
             )
           } else if model.scheduled_session_read_only(conv) {
-            @html.div(class="composer archived-read-only", [
-              @html.div(class="archived-read-only-bar", [
-                @html.span(
-                  class="archived-read-only-text",
-                  shell_text(model.locale, ScheduleReadOnly),
-                ),
-                @html.button(
-                  class="archived-read-only-restore",
-                  on_click=dispatch(OpenSchedules),
-                  shell_text(model.locale, ViewTask),
-                ),
-              ]),
-            ])
+            scheduled_read_only_view(model.locale, dispatch)
           } else {
             composer_html
           },
@@ -2789,12 +2779,32 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
 }
 
 ///|
+fn scheduled_read_only_view(
+  locale : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+) -> @html.Html {
+  @html.div(class="composer archived-read-only", [
+    @html.div(class="archived-read-only-bar", [
+      @html.span(
+        class="archived-read-only-text",
+        shell_text(locale, ScheduleReadOnly),
+      ),
+      @html.button(
+        class="archived-read-only-restore",
+        on_click=dispatch(OpenSchedules),
+        shell_text(locale, ViewTask),
+      ),
+    ]),
+  ])
+}
+
+///|
 fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
   let tools = [@sidebar.SettingsTool]
   if !self.is_domestic_web() && (self.has_host() || self.account is Some(_)) {
     tools.push(SkillsTool)
   }
-  if self.has_host() {
+  if self.has_host() || self.cloud_account() is Some(_) {
     tools.push(SchedulesTool)
   }
   tools

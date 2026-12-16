@@ -1,6 +1,7 @@
 import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { CloudHarness, authOrigin, cloudOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
 class ScheduleHarness extends DesktopBrowserHarness {
   constructor(page) {
@@ -184,4 +185,53 @@ test('old setup failures without logs, skip reasons, and declined actions stay r
   await expect(page.getByRole('alert')).toHaveText('This schedule is already queued to run');
   // A declined action leaves the controls usable.
   await expect(page.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled();
+});
+
+test('Cloud schedules require consent, keep local paths private and open the cloud run', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const state = {entries: [], runs: []};
+  let consent = false;
+  const calls = [];
+  await page.route(cloudOrigin + '/v1/schedules**', respond);
+  async function respond(route) {
+    const request = route.request();
+    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(request.headers().authorization).toBe('Bearer ts_fixture-123');
+    if (request.method() === 'GET') return route.fulfill({ headers, json: state });
+    const payload = request.postDataJSON();
+    calls.push(payload);
+    if (!consent) return route.fulfill({ status: 403, headers, body: 'enable background access first' });
+    if (request.url().endsWith('/save')) {
+      state.entries = [{ id: 'plan', spec: payload.spec, state: {kind: 'active', next_at: Date.now() + 60000}, run_requested: false }];
+    } else {
+      state.entries[0].state = {kind: 'paused', reason: 'insufficient_credits'};
+      state.runs = [{id: 'run', schedule_id: 'plan', name: 'Cloud task', workspace: 'plan', session: sessionB, started_at: 1000, finished_at: 2000, status: {kind: 'failed', message: 'Insufficient credits'}}];
+    }
+    return route.fulfill({ headers, json: {status: 'changed', state} });
+  }
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await selectAccountMenuItem(page, 'Scheduled');
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await expect(page.locator('#schedule-workspace option')).toHaveCount(1);
+  await page.getByLabel('Name', { exact: true }).fill('Cloud task');
+  await page.getByLabel('Task', { exact: true }).fill('Inspect');
+  const save = page.getByRole('button', { name: 'Save schedule', exact: true });
+  await save.click();
+  await expect(page.getByText(/Enable background model access/).first()).toBeVisible();
+  consent = true;
+  await save.click();
+  await page.getByRole('button', {name: 'New schedule', exact: true}).click();
+  const directory = page.getByLabel('Working directory', {exact: true});
+  await directory.selectOption({label: 'Cloud task'});
+  await expect(directory).toHaveValue('plan');
+  await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await page.getByRole('button', { name: 'Run now', exact: true }).click();
+  await expect(page.getByText('Paused · Insufficient credits', {exact: true})).toBeVisible();
+  expect(calls[1].spec).not.toHaveProperty('workspace');
+  expect(calls[2]).toEqual({id: 'plan', action: 'run'});
+  await page.getByRole('button', { name: 'Open session', exact: true }).click();
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect(page.locator('main .topbar-title')).toHaveText(cloud.titles.get(sessionB));
 });

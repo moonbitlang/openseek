@@ -18,7 +18,7 @@ test "scheduled session blocks direct send until the host reports completion" {
     screen: Chat,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(base.focused),
+      owner: Some(Device(base.focused)),
       snapshot: { entries: [], runs: [run], },
     },
   }
@@ -65,13 +65,13 @@ test "scheduled status refresh cannot remain busy on a previous host" {
     schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(@interop.ChannelId::Remote("other")),
+      owner: Some(Device(@interop.ChannelId::Remote("other"))),
       pending: Some(Change),
       sequence: 4,
     },
   }
   let (_, refreshed) = update_schedules(test_dispatch(), Poll, model)
-  assert_eq(refreshed.schedules.owner, Some(base.focused))
+  assert_true(refreshed.schedules.owner == Some(Device(base.focused)))
   assert_true(refreshed.schedules.sequence > 4)
   assert_true(refreshed.schedules.pending is Some(Refresh))
 }
@@ -81,7 +81,7 @@ test "reopening schedules and switching hosts preserve a pending save acknowledg
   let base = test_model()
   let page = {
     ..SchedulePage::empty(),
-    owner: Some(base.focused),
+    owner: Some(Device(base.focused)),
     pending: Some(Change),
     sequence: 7,
     form: Some(ScheduleForm::empty()),
@@ -91,7 +91,7 @@ test "reopening schedules and switching hosts preserve a pending save acknowledg
   assert_true(opened.schedules.pending is Some(Change))
   let (_, saved) = update_schedules(
     test_dispatch(),
-    Loaded(base.focused, 7, true, Snapshot({ entries: [], runs: [], })),
+    Loaded(Device(base.focused), 7, true, Snapshot({ entries: [], runs: [], })),
     { ..opened, focused: @interop.ChannelId::Remote("other"), },
   )
   assert_true(saved.schedules.pending is None)
@@ -104,7 +104,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let model = {
     ..base,
     schedules_dialog_open: true,
-    schedules: { ..SchedulePage::empty(), owner: Some(base.focused), },
+    schedules: { ..SchedulePage::empty(), owner: Some(Device(base.focused)), },
   }
   let (_, refreshing) = update_schedules(test_dispatch(), Poll, model)
   assert_true(refreshing.schedules.pending is Some(Refresh))
@@ -144,7 +144,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let (_, stale) = update_schedules(
     test_dispatch(),
     Loaded(
-      base.focused,
+      Device(base.focused),
       refresh,
       false,
       Snapshot({ entries: [entry], runs: [], }),
@@ -156,7 +156,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let (_, settled) = update_schedules(
     test_dispatch(),
     Loaded(
-      base.focused,
+      Device(base.focused),
       pausing.schedules.sequence,
       false,
       Snapshot({ entries: [paused], runs: [], }),
@@ -176,7 +176,7 @@ test "a declined schedule change keeps the draft and explains why" {
     schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(base.focused),
+      owner: Some(Device(base.focused)),
       form: Some(form),
       pending: Some(Change),
       sequence: 3,
@@ -184,7 +184,7 @@ test "a declined schedule change keeps the draft and explains why" {
   }
   let (_, declined) = update_schedules(
     test_dispatch(),
-    Loaded(base.focused, 3, true, Declined(UnattachedProject)),
+    Loaded(Device(base.focused), 3, true, Declined(UnattachedProject)),
     model,
   )
   assert_true(declined.schedules.pending is None)
@@ -211,4 +211,30 @@ test "a declined schedule change keeps the draft and explains why" {
     },
   )
   assert_eq(automatic.schedules.form.map(form => form.workspace), Some(None))
+}
+
+///|
+test "cloud schedules never reuse device paths or an earlier account's reply" {
+  let model = integrated_cloud_model()
+  let (_, opened) = open_schedules(test_dispatch(), model)
+  let page = opened.schedules
+  assert_true(page.owner == Some(Cloud("fixture-user", model.account_epoch)))
+  assert_true(
+    page.directories([model.focused.test_resource("/local")]).is_empty(),
+  )
+  let rotated = { ..opened, account_epoch: opened.account_epoch + 1, }
+  let (_, stale) = update_schedules(
+    test_dispatch(),
+    Loaded(
+      page.owner.unwrap(),
+      page.sequence,
+      false,
+      BridgeFailed("old request"),
+    ),
+    rotated,
+  )
+  assert_true(stale.schedules.error is None)
+  let (_, reopened) = open_schedules(test_dispatch(), stale)
+  assert_true(reopened.schedules.owner != page.owner)
+  assert_true(reopened.schedules.sequence > page.sequence)
 }

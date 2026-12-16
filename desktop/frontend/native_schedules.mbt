@@ -10,7 +10,13 @@ fn SchedulePage::native_form(
   }
   let enabled = !self.changing()
   form.navigation(
-    text(ScheduledTasks),
+    text(
+      if self.owner is Some(Cloud(_, _)) {
+        CloudSchedules
+      } else {
+        ScheduledTasks
+      },
+    ),
     shell_text(locale, DismissLabel),
     CloseSchedules,
   )
@@ -29,8 +35,8 @@ fn SchedulePage::native_form(
       enabled~,
     )
     let options = [("auto", text(AutomaticallyCreate))]
-    for project in projects {
-      options.push((project.path, project.path))
+    for item in self.directories(projects) {
+      options.push(item)
     }
     if draft.workspace is Some(path) && !options.any(option => option.0 == path) {
       options.push((path, path))
@@ -121,10 +127,7 @@ fn SchedulePage::native_form(
     }
     let state = schedule_state_text(locale, entry)
     form.section(entry.spec.name)
-    let meta = [
-      timing + " · " + state,
-      entry.spec.workspace.unwrap_or(text(AutomaticDirectory)),
-    ]
+    let meta = [timing + " · " + state, self.directory_label(locale, entry)]
     if entry.spec.model is Some(model) {
       meta.push(model)
     }

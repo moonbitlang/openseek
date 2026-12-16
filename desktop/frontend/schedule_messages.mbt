@@ -16,6 +16,7 @@ priv enum UiMessage {
   TimedOutLabel
   InterruptedLabel
   ScheduledTasks
+  CloudSchedules
   NewSchedule
   RefreshLabel
   RunLog
@@ -46,6 +47,7 @@ priv enum UiMessage {
   OnceLabel
   NextLabel
   CreditPauseStatus
+  BackgroundAccessRequired
   PausedStatus
   FinishedStatus
   QueuedLabel
@@ -166,6 +168,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "已中斷 · 主機已停止，未重試"
     (Japanese, InterruptedLabel) =>
       "中断済み · ホストが停止したため再試行していません"
+    (English, CloudSchedules) => "Cloud scheduled tasks"
+    (Spanish, CloudSchedules) => "Tareas programadas en la nube"
+    (SimplifiedChinese, CloudSchedules) => "云端定时任务"
+    (TraditionalChinese, CloudSchedules) => "雲端定時任務"
+    (Japanese, CloudSchedules) => "クラウドのスケジュールタスク"
     (English, ScheduledTasks) => "Scheduled tasks"
     (Spanish, ScheduledTasks) => "Tareas programadas"
     (SimplifiedChinese, ScheduledTasks) => "定时任务"
@@ -330,6 +337,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, NextLabel) => "下次："
     (TraditionalChinese, NextLabel) => "下次："
     (Japanese, NextLabel) => "次回："
+    (English, BackgroundAccessRequired) =>
+      "Enable background model access in Settings to run cloud schedules."
+    (SimplifiedChinese, BackgroundAccessRequired) =>
+      "请在设置中开启后台模型授权，才能运行云端定时任务。"
+    (TraditionalChinese, BackgroundAccessRequired) =>
+      "請在設定中開啟背景模型授權，才能執行雲端定時任務。"
+    (Spanish, BackgroundAccessRequired) =>
+      "Activa el acceso al modelo en segundo plano en Ajustes para ejecutar tareas en la nube."
+    (Japanese, BackgroundAccessRequired) =>
+      "クラウドで実行するには、設定でバックグラウンドのモデルアクセスを有効にしてください。"
     (English, CreditPauseStatus) => "Paused · Insufficient credits"
     (Spanish, CreditPauseStatus) => "En pausa · Saldo insuficiente"
     (SimplifiedChinese, CreditPauseStatus) => "已暂停 · 额度不足"

@@ -288,6 +288,7 @@ export class CloudHarness {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     this.requests.push({ side: 'cloud', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
+    if (path === '/v1/schedules' && request.method() === 'GET') return json({ entries: [], runs: [] });
     if (path.endsWith('/questions/answer') && request.method() === 'POST') {
       const {session, id} = request.postDataJSON();
       const previous = this.controlState(session).data.questions;

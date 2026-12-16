@@ -250,8 +250,8 @@ fn schedules_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let incompatible = device.map(dev => {
-    dev is Some({ bridge: HostIncompatible, .. })
+  let incompatible = state.map(model => {
+    model.schedules.owner is Some(Device(_)) && model.host_incompatible()
   })
   let page = incompatible.switch_by(
     incompatible => {
@@ -272,7 +272,8 @@ fn schedules_dialog_view(
     },
     by=incompatible => incompatible.to_string(),
   )
-  page.view3(locale, incompatible, (content, locale, incompatible) => {
+  let cloud = state.map(model => model.schedules.owner is Some(Cloud(_, _)))
+  page.view4(locale, incompatible, cloud, (content, locale, incompatible, cloud) => {
     @rui.dialog(
       id="schedules-dialog",
       class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",
@@ -284,7 +285,7 @@ fn schedules_dialog_view(
         @rui.dialog_header([
           @rui.dialog_title(
             id="schedules-dialog-title",
-            ui(locale, ScheduledTasks),
+            ui(locale, if cloud { CloudSchedules } else { ScheduledTasks }),
           ),
         ]),
         @html.div(

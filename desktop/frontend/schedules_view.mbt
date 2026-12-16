@@ -229,9 +229,7 @@ fn schedule_entry_row(
   } else {
     @rui.badge(variant=Outline, label)
   }
-  let workspace_label = entry.spec.workspace.unwrap_or(
-    ui(locale, AutomaticDirectory),
-  )
+  let workspace_label = page.directory_label(locale, entry)
   let meta_items : Array[@html.Html] = [
     @html.span(class="schedule-meta-item", [@html.text("\{timing} · "), state]),
     @html.span(
@@ -450,8 +448,8 @@ fn schedule_form_page(
   let options = [
     @rui.native_select_option(value="auto", ui(locale, AutomaticallyCreate)),
   ]
-  for project in projects {
-    options.push(@rui.native_select_option(value=project.path, project.path))
+  for (id, label) in page.directories(projects) {
+    options.push(@rui.native_select_option(value=id, label))
   }
   let form_title = if form.id is Some(_) {
     ui(locale, EditSchedule)

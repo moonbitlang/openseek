@@ -35,7 +35,7 @@ fn Model::native_preferences_page(self : Model) -> Bool {
 fn Model::native_schedules(self : Model) -> Bool {
   self.schedules_dialog_open &&
   @mobile_shell.owns(Schedules) &&
-  !self.host_incompatible()
+  (self.schedules.owner is Some(Cloud(_, _)) || !self.host_incompatible())
 }
 
 ///|

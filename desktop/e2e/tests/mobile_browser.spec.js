@@ -358,7 +358,10 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
   });
   const {scope} = await shellState(page, 'sidebar');
   expect(await command(page, 'sidebar', 'newCloud', {account: 'previous-account', scope})).toBe(false);
-  expect(await act('scheduled')).toBe(false);
+  expect(await act('scheduled')).toBe(true);
+  await expect(page.getByRole('heading', {name: 'Cloud scheduled tasks'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#schedules-dialog')).not.toBeVisible();
   expect(await act('newCloud')).toBe(true);
   await expect.poll(() => page.evaluate(() => window.snapshots.composer?.disabled)).toBe(false);
   expect(await act('skills')).toBe(true);
