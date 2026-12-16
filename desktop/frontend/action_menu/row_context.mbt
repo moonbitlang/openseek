@@ -1,60 +1,45 @@
 ///|
-pub(all) struct RowContext {
-  target : String
-  revision : String
-  content : @html.Html
-  definition : Definition?
-}
-
-///|
-pub impl Eq for RowContext with fn equal(a, b) {
-  physical_equal(a, b)
-}
-
-///|
-/// The visible content is the native context-menu trigger. Menu items resolve
-/// reactively from the latest `RowContext` without tearing down the menu root
-/// when unrelated row state updates.
+/// Rows own only the triggers. Both gestures open the same sidebar menu.
 pub fn row_context(
-  input : @rabbita.Val[RowContext],
-) -> @rabbita.Val[@html.Html] {
-  input.switch_by(
-    init => {
-      let base_id = init.target + ":context"
-      let trig_id = base_id + "-trigger"
-      @menu.root(
-        id=base_id,
-        on_open_sub=close => {
-          @dismiss.on_back("row-context-back", level=TopLayer, _ => close)
-        },
-        children=(m : @menu.Menu[Unit]) => {
-          let trigger = input.view2(m.is_open(), (ctx, open) => {
-            match ctx.definition {
-              None => ctx.content
-              Some(_) =>
-                @html.div(
-                  id=trig_id,
-                  class="sidebar-context-trigger",
-                  attrs=m.context_attrs(target=(), element_id=trig_id, open~),
-                  ctx.content,
-                )
-            }
-          })
-          let surface = @menu.content(
-            menu=m,
-            aria_label=input.map(ctx => {
-              ctx.definition.map_or("Menu", def => def.label)
-            }),
-            class="action-menu",
-            attrs=surface_attrs(init.target),
-            children=target => {
-              reactive_menu_body(m, input, target, (ctx, _) => ctx.definition)
-            },
-          )
-          trigger.view2(surface, (t, s) => @html.fragment([t, s]))
-        },
-      )
-    },
-    by=ctx => ctx.target,
+  menu : @menu.Menu[String],
+  target : String,
+  open~ : Bool,
+  content : @html.Html,
+) -> @html.Html {
+  let element_id = target + ":context-trigger"
+  @html.div(
+    id=element_id,
+    class="sidebar-context-trigger",
+    attrs=menu.context_attrs(target~, element_id~, open~),
+    content,
+  )
+}
+
+///|
+pub fn row_button(
+  menu : @menu.Menu[String],
+  target : String,
+  label : String,
+  open~ : Bool,
+  class~ : String,
+  icon : @html.Html,
+) -> @html.Html {
+  let element_id = target + ":actions-trigger"
+  @rui.button(
+    variant=Ghost,
+    size=IconXs,
+    id=element_id,
+    class~,
+    title=label,
+    slot="dropdown-menu-trigger",
+    attrs=menu.trigger_attrs(
+      target~,
+      element_id~,
+      open~,
+      align=End,
+      attrs=@html.Attrs::build().aria_label(label),
+    ),
+    on_click=menu.toggle(target~, element_id~, align=End),
+    icon,
   )
 }

@@ -423,7 +423,7 @@ pub const RenameFieldId : String = "conversation-rename-input"
 
 ///|
 /// DOM identity of a row occurrence; the session ID is shared by both lists.
-fn Id::row_key(self : Id, scope : String?) -> String {
+pub fn Id::row_key(self : Id, scope : String?) -> String {
   match scope {
     Some(scope) => scope + ":" + self.key()
     None => self.key()
@@ -604,37 +604,17 @@ fn Input::pull_request_badge(
 /// A real Rabbita component: it is constructed once for an `assoc_by` key,
 /// consumes incremental input, and returns an incremental DOM value.
 pub fn component(
+  menu~ : @menu.Menu[String],
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   actions : Actions,
   search : @rabbita.Val[Search],
   scope? : String,
 ) -> @rabbita.Val[(String, @html.Html)] {
-  let menu = input
-    .map2(locale, (input, locale) => (input, locale))
-    .switch_by(
-      pair => {
-        let (input, locale) = pair
-        guard input.menu_kind() is Some(LiveMenu) &&
-          input.menu_entries(locale~, actions, scope?) is Some(entries) else {
-          return @rabbita.Val::constant(@html.nothing)
-        }
-        @action_menu.dropdown(
-          input.id.row_key(scope),
-          { label: @messages.text(locale, ConversationActions), entries, },
-          class="row-archive row-menu-button",
-          @icons.icon(@icons.icon_more),
-        )
-      },
-      by=pair => {
-        Repr::Repr(
-          (pair.0.id, pair.0.label, pair.0.pinned, pair.0.trailing, pair.1),
-        ).to_string()
-      },
-    )
-  let input = input.map2(menu, (input, menu) => (input, menu))
-  let rendered = input.map3(locale, search, (pair, locale, search) => {
-    let (input, menu) = pair
+  let expanded = input.map2(menu.target(), (row, target) => {
+    target is Some(active) && active == row.id.row_key(scope)
+  })
+  input.map4(locale, search, expanded, (input, locale, search, expanded) => {
     let excerpt = if search.query.is_blank() {
       None
     } else {
@@ -742,7 +722,16 @@ pub fn component(
     // Archived rows keep their direct Restore and Delete buttons.
     let buttons : Array[@html.Html] = []
     if menu_kind is Some(LiveMenu) {
-      buttons.push(menu)
+      buttons.push(
+        @action_menu.row_button(
+          menu,
+          open=expanded,
+          input.id.row_key(scope),
+          @messages.text(locale, ConversationActions),
+          class="row-archive row-menu-button",
+          @icons.icon(@icons.icon_more),
+        ),
+      )
     }
     let trailing_actions = if menu_kind is Some(LiveMenu) {
       []
@@ -801,43 +790,20 @@ pub fn component(
       },
       children,
     )
-    let context : @action_menu.RowContext = {
-      target: input.id.row_key(scope),
-      revision: Repr::Repr(
-        (
-          input.id,
-          input.label,
-          input.title,
-          rename,
-          input.openable,
-          input.active,
-          input.pinned,
-          input.trailing,
-          locale,
-          search.query,
-        ),
-      ).to_string(),
-      content,
-      definition: if renaming {
-        None
-      } else {
-        input
-        .menu_entries(locale~, actions, scope?)
-        .map(entries => {
-          label: @messages.text(locale, ConversationActions),
-          entries,
-        })
-      },
+    let context = if !renaming && menu_kind is Some(_) {
+      @action_menu.row_context(
+        menu,
+        input.id.row_key(scope),
+        open=expanded,
+        content,
+      )
+    } else {
+      content
     }
-    (input.id.key(), class, input.title, context, trailing_slot)
-  })
-  let context = @action_menu.row_context(rendered.map(row => row.3))
-  rendered.map2(context, (row, context) => {
-    let (id, class, title, _, trailing) = row
     (
-      id,
+      input.id.key(),
       @html.div(class="sidebar-conversation", [
-        @html.div(class~, title~, [context, ..trailing]),
+        @html.div(class~, title=input.title, [context, ..trailing_slot]),
       ]),
     )
   })

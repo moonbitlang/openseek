@@ -143,6 +143,7 @@ fn Actions::list_component(
   self : Actions,
   input : @rabbita.Val[Input],
   mode : Mode,
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[RenderedList] {
   // Locale and search presentation travel with the keyed section data.
   // The hidden list keeps its catalog and receives no search presentation.
@@ -173,6 +174,7 @@ fn Actions::list_component(
         self.section,
         section.map(pair => pair.0),
         section.map(parts => parts.2),
+        menu~,
       )
     },
     by=section => section.1.id,
@@ -425,15 +427,84 @@ fn Actions::account_menu_entries(
 }
 
 ///|
-/// Both lists stay mounted: selecting a mode only hides the other list,
-/// preserving its keyed Project and Conversation component state.
+/// Resolve only the open row, using the same scope as the rendered copy.
+/// A conversation can appear in both Recent and the current project.
+fn Input::row_menu(
+  self : Input,
+  target : String,
+  actions : @section.Actions,
+) -> @action_menu.Definition? {
+  let locale = self.locale
+  for section in self.sections(self.mode) {
+    for entry in section.entries {
+      let (scope, conversation_actions) = match entry {
+        Project(project) => {
+          if project.managed && project.id.key() == target {
+            return Some({
+              label: @messages.text(locale, WorkspaceActions),
+              entries: project.menu_entries(actions.project, locale~),
+            })
+          }
+          (section.project_row_scope, actions.project.conversation)
+        }
+        _ => (None, actions.conversation)
+      }
+      for row in entry.conversations() {
+        if row.id.row_key(scope) == target {
+          if row.rename is Some(rename) && rename.scope == scope {
+            return None
+          }
+          return row
+            .menu_entries(locale~, conversation_actions, scope?)
+            .map(entries => {
+              label: @messages.text(locale, ConversationActions),
+              entries,
+            })
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+/// Both lists share one surface. The menu owns its open state and anchor.
+/// Closed menus do not build commands or traverse the conversation catalog.
 pub fn component(
   input : @rabbita.Val[Input],
   actions : Actions,
   auto_hide_scrollbar~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
-  let chat_list = actions.list_component(input, ChatMode)
-  let work_list = actions.list_component(input, WorkMode)
+  @menu.root(
+    id="sidebar-row-menu",
+    close_on_resize=true,
+    on_open_sub=close => {
+      @dismiss.on_back("sidebar-row-menu-back", level=TopLayer, _ => close)
+    },
+    children=menu => {
+      let definition = input.map2(menu.target(), (input, target) => {
+        target.bind(key => input.row_menu(key, actions.section))
+      })
+      let surface = @action_menu.content(menu, definition)
+      let sidebar = sidebar_view(input, actions, menu~, auto_hide_scrollbar~)
+      sidebar.view2(surface, (sidebar, surface) => {
+        @html.fragment([sidebar, surface])
+      })
+    },
+  )
+}
+
+///|
+/// Both lists stay mounted: selecting a mode only hides the other list,
+/// preserving its keyed Project and Conversation component state.
+fn sidebar_view(
+  input : @rabbita.Val[Input],
+  actions : Actions,
+  menu~ : @menu.Menu[String],
+  auto_hide_scrollbar~ : Bool,
+) -> @rabbita.Val[@html.Html] {
+  let chat_list = actions.list_component(input, ChatMode, menu~)
+  let work_list = actions.list_component(input, WorkMode, menu~)
   let scroll_attrs = if auto_hide_scrollbar {
     scroll_pane_attrs()
   } else {

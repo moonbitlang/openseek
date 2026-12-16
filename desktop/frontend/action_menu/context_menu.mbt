@@ -426,11 +426,7 @@ pub fn context_component(
         input=combined,
         init=(_, _) => ((), @cmd.none),
         update=(s, pair, req : ContextOpen, _) => {
-          let (inp, loc) = pair
-          guard context_definition(locale=loc, inp, req.request, actions)
-            is Some(_) else {
-            return (s, @cmd.none)
-          }
+          let (inp, _) = pair
           (
             s,
             m.open(
@@ -442,34 +438,16 @@ pub fn context_component(
         },
         subscriptions=(_, _, emit) => context_subscription(emit),
       )
-      let surface = @menu.content(
-        menu=m,
-        aria_label=locale.map(loc => ui(loc, ContextMenu)),
-        class="action-menu",
-        attrs=@html.Attrs::build()
-          .on_click(event => {
-            event.stop_propagation()
-            @cmd.none
-          })
-          .on_contextmenu(event => {
-            event.prevent_default()
-            event.stop_propagation()
-            @cmd.none
-          }),
-        children=target => {
-          reactive_menu_body(m, combined, target, (pair, scoped) => {
-            let (inp, loc) = pair
-            let (opened_scope, req) = scoped
-            if inp.scope == opened_scope {
-              context_definition(locale=loc, inp, req, actions).map(menu => {
-                menu.web(loc)
-              })
-            } else {
-              None
-            }
-          })
-        },
-      )
+      let definition = combined.map2(m.target(), (pair, target) => {
+        let (inp, loc) = pair
+        guard target is Some((scope, req)) && scope == inp.scope else {
+          return None
+        }
+        context_definition(locale=loc, inp, req, actions).map(menu => {
+          menu.web(loc)
+        })
+      })
+      let surface = content(m, definition)
       surface.view2(listener_node, (html, _) => html)
     },
   )
