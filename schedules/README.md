@@ -1,8 +1,12 @@
-# Scheduling decisions
+# MoonBit365 schedules
 
-Desktop calls this package directly. Other hosts can run `openseek schedules apply`
-with a single JSON request on standard input, closed at EOF. The command emits
-one decision on standard output. It performs no agent, filesystem or network work.
+Import `moonbitlang/moonbit365_schedules` as `@schedules`. Desktop calls the
+typed API directly. Hosts that exchange JSON call `@schedules.apply(request)`
+for one decision. The module uses the OpenSeek event protocol to interpret
+structured failures. It runs independently of the agent engine.
+
+For callers migrating from `openseek schedules apply`, pass the same version 1
+JSON object to `@schedules.apply`. The return value is the decision object.
 
 ## Version 2
 
@@ -109,10 +113,10 @@ host still verifies ownership before dispatch.
 For a failed execution, `finish` accepts the original `turn_failed` event
 with its required `error` string and optional provider details. An HTTP status
 must be an integer from 100 through 599. Omit `failure` when no such event
-exists. A malformed event fails the command before the run is settled.
+exists. A malformed event raises an error before the run is settled.
 
 When `change.status` is `refused`, keep the previous state and report
-`change.reason`. A malformed request fails the command. Otherwise commit
+`change.reason`. A malformed request raises an error. Otherwise commit
 `change.state` with the following reservations before dispatching any work.
 
 - For each item in `start`, find its `schedule_id` and reserve a new session

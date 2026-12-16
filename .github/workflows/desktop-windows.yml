@@ -9,6 +9,7 @@ on:
       - "github_workspace/**"
       - "moon_workspace/**"
       - "connectors/**"
+      - "schedules/**"
       - "editor/**"
       - "protocol/**"
       - "share/artifact/**"

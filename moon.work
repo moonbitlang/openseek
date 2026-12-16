@@ -4,6 +4,7 @@ members = [
   "./github_workspace",
   "./moon_workspace",
   "./connectors",
+  "./schedules",
   "./indexeddb",
   "./tools_sdk",
   "./cmd/viz_app",

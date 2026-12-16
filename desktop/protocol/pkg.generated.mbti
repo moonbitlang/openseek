@@ -4,7 +4,7 @@ package "openseek_desktop/protocol"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "moonbitlang/openseek/schedules",
+  "moonbitlang/moonbit365_schedules",
   "moonbitlang/openseek_protocol",
 }
 
@@ -3052,35 +3052,35 @@ pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
 
 pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
 
-pub using @schedules {type PauseReason}
+pub using @moonbit365_schedules {type PauseReason}
 
 pub using @openseek_protocol {type PendingUserQuestion}
 
-pub using @schedules {type ScheduleAction}
+pub using @moonbit365_schedules {type ScheduleAction}
 
-pub using @schedules {type ScheduleActionPayload}
+pub using @moonbit365_schedules {type ScheduleActionPayload}
 
-pub using @schedules {type ScheduleChangeReply}
+pub using @moonbit365_schedules {type ScheduleChangeReply}
 
-pub using @schedules {type ScheduleEntry}
+pub using @moonbit365_schedules {type ScheduleEntry}
 
-pub using @schedules {type ScheduleRefusal}
+pub using @moonbit365_schedules {type ScheduleRefusal}
 
-pub using @schedules {type ScheduleRun}
+pub using @moonbit365_schedules {type ScheduleRun}
 
-pub using @schedules {type ScheduleRunStatus}
+pub using @moonbit365_schedules {type ScheduleRunStatus}
 
-pub using @schedules {type ScheduleSavePayload}
+pub using @moonbit365_schedules {type ScheduleSavePayload}
 
-pub using @schedules {type ScheduleSkip}
+pub using @moonbit365_schedules {type ScheduleSkip}
 
-pub using @schedules {type ScheduleSpec}
+pub using @moonbit365_schedules {type ScheduleSpec}
 
-pub using @schedules {type ScheduleState}
+pub using @moonbit365_schedules {type ScheduleState}
 
-pub using @schedules {type ScheduleTiming}
+pub using @moonbit365_schedules {type ScheduleTiming}
 
-pub using @schedules {type SchedulesReply}
+pub using @moonbit365_schedules {type SchedulesReply}
 
 pub using @moonbitlang/moon_workspace/types {type SymbolItem}
 
