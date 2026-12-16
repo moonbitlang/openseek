@@ -209,14 +209,15 @@ test('Cloud schedules require consent, keep local paths private and open the clo
     } else {
       state.entries[0].state = {kind: 'paused', reason: 'insufficient_credits'};
       cloud.sessionIds.unshift(sessionB);
-      state.runs = [{id: 'run', schedule_id: 'plan', name: 'Cloud task', workspace: 'plan', session: sessionB, started_at: 1000, finished_at: 2000, status: {kind: 'failed', message: 'Insufficient credits'}}];
+      state.runs = [{id: 'run', schedule_id: 'plan', name: 'Cloud task', workspace: sessionB, session: sessionB, started_at: 1000, finished_at: 2000, status: {kind: 'failed', message: 'Insufficient credits'}}];
     }
     return route.fulfill({ headers, json: {status: 'changed', state} });
   }
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await selectAccountMenuItem(page, 'Scheduled');
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
-  await expect(page.locator('#schedule-workspace option')).toHaveCount(1);
+  const directory = page.getByLabel('Working directory', { exact: true });
+  await expect(directory).toHaveCount(0);
   await page.getByLabel('Name', { exact: true }).fill('Cloud task');
   await page.getByLabel('Task', { exact: true }).fill('Inspect');
   const save = page.getByRole('button', { name: 'Save schedule', exact: true });
@@ -227,15 +228,17 @@ test('Cloud schedules require consent, keep local paths private and open the clo
   await expect(page.getByText(/Enable background model access/).first()).toBeVisible();
   rejection = null;
   await save.click();
-  await page.getByRole('button', {name: 'New schedule', exact: true}).click();
-  const directory = page.getByLabel('Working directory', {exact: true});
-  await directory.selectOption({label: 'Cloud task'});
-  await expect(directory).toHaveValue('plan');
-  await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Cloud task');
+  await expect(directory).toHaveCount(0);
+  await save.click();
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
   await expect(page.getByText('Paused · Insufficient credits', {exact: true})).toBeVisible();
-  expect(calls[2].spec).not.toHaveProperty('workspace');
-  expect(calls[3]).toEqual({id: 'plan', action: 'run'});
+  for (const call of calls.filter(call => call.spec)) {
+    expect(call.spec).not.toHaveProperty('workspace');
+  }
+  expect(calls.at(-2).id).toBe('plan');
+  expect(calls.at(-1)).toEqual({id: 'plan', action: 'run'});
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
   await expect(page.getByRole('main').getByText(cloud.titles.get(sessionB), { exact: true })).toBeVisible();

@@ -583,6 +583,21 @@ test('native engine discards orphaned keys and reports rejected saves on the for
   await expect.poll(() => writes.at(-1)).toEqual({api_url: 'https://new.invalid', api_key: 'replacement'});
 });
 
+test('native Cloud schedules omit the device workspace picker', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'schedules']);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
+  expect(await performSidebar(page, 'scheduled')).toBe(true);
+  const schedules = () => shellState(page, 'schedules');
+  await expect.poll(async () => (await schedules())?.items.find(item => item.id === 'new')).toMatchObject({enabled: true});
+  expect(await command(page, 'schedules', 'new', {token: (await schedules()).token})).toBe(true);
+  const fields = async () => (await schedules()).items.map(row => row.id);
+  await expect.poll(fields).toContain('task');
+  expect(await fields()).not.toContain('workspace');
+});
+
 test('native device settings and scheduled tasks edit the connected host', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   const reply = cloud.device.replyFor.bind(cloud.device);
@@ -619,6 +634,9 @@ test('native device settings and scheduled tasks edit the connected host', {tag:
   await expect.poll(() => item('schedules', 'new')).toMatchObject({enabled: true});
   expect(await act('schedules', 'new')).toBe(true);
   await expect.poll(() => item('schedules', 'name')).toMatchObject({value: ''});
+  expect((await item('schedules', 'workspace')).options).toContainEqual(
+    expect.objectContaining({id: 'workspace:auto', selected: true}),
+  );
   const old = await schedules();
   for (const [id, value] of [['name', 'Daily summary'], ['task', 'Summarize changes.']]) {
     expect(await act('schedules', id, {value})).toBe(true);

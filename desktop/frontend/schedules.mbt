@@ -333,6 +333,7 @@ fn schedule_time(locale~ : @i18n.Locale = English, at : Int64) -> String {
 
 ///|
 fn schedule_form_spec(
+  owner : ScheduleOwner,
   locale~ : @i18n.Locale = English,
   form : ScheduleForm,
 ) -> Result[@protocol.ScheduleSpec, String] {
@@ -350,7 +351,11 @@ fn schedule_form_spec(
   }
   Ok({
     name: form.name.trim().to_owned(),
-    workspace: form.workspace,
+    workspace: if owner is Device(_) {
+      form.workspace
+    } else {
+      None
+    },
     task: form.task,
     model: if form.model.is_blank() {
       None
@@ -554,7 +559,8 @@ fn update_schedules(
       guard !page.changing() && page.form is Some(form) else {
         return (@cmd.none, model)
       }
-      match schedule_form_spec(locale=model.locale, form) {
+      match
+        schedule_form_spec(model.schedule_owner(), locale=model.locale, form) {
         Err(error) =>
           (@cmd.none, { ..model, schedules: { ..page, error: Some(error), }, })
         Ok(spec) =>
@@ -764,50 +770,4 @@ fn schedule_state_text(
 ///|
 fn schedule_can_resume(entry : @protocol.ScheduleEntry, now : Int64) -> Bool {
   entry.state is Paused(_) && !(entry.spec.timing is Once(at) && at <= now)
-}
-
-///|
-fn SchedulePage::directories(
-  self : SchedulePage,
-  projects : Array[@common.Uri],
-) -> Array[(String, String)] {
-  guard self.owner is Some(Cloud(_, _)) else {
-    return projects.map(project => (project.path, project.path))
-  }
-  let choices : Array[(String, String)] = []
-  for entry in self.snapshot.entries {
-    let id = entry.spec.workspace.unwrap_or(entry.id)
-    if self.form is Some({ id: Some(editing), workspace: None, .. }) &&
-      editing == id {
-      continue
-    }
-    if !choices.any(item => item.0 == id) {
-      choices.push((id, self.cloud_directory_name(id)))
-    }
-  }
-  choices
-}
-
-///|
-fn SchedulePage::cloud_directory_name(
-  self : SchedulePage,
-  id : String,
-) -> String {
-  self.snapshot.entries
-  .iter()
-  .find_first(entry => entry.id == id)
-  .map_or(id, entry => entry.spec.name)
-}
-
-///|
-fn SchedulePage::directory_label(
-  self : SchedulePage,
-  locale : @i18n.Locale,
-  entry : @protocol.ScheduleEntry,
-) -> String {
-  match entry.spec.workspace {
-    None => ui(locale, AutomaticDirectory)
-    Some(id) if self.owner is Some(Cloud(_, _)) => self.cloud_directory_name(id)
-    Some(path) => path
-  }
 }

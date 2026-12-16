@@ -221,8 +221,19 @@ test "cloud schedules never reuse device paths or an earlier account's reply" {
   assert_true(
     page.owner == Some(Cloud(Some("fixture-user"), model.account_epoch)),
   )
+  let draft = {
+    ..ScheduleForm::empty(),
+    name: "Daily",
+    task: "Check",
+    workspace: Some("/local"),
+  }
   assert_true(
-    page.directories([model.focused.test_resource("/local")]).is_empty(),
+    schedule_form_spec(model.schedule_owner(), draft)
+    is Ok({ workspace: None, .. }),
+  )
+  assert_true(
+    schedule_form_spec(Device(model.focused), draft)
+    is Ok({ workspace: Some("/local"), .. }),
   )
   let rotated = { ..opened, account_epoch: opened.account_epoch + 1, }
   let (_, stale) = update_schedules(
@@ -248,7 +259,7 @@ test "opening a retired cloud run keeps the task visible with an error" {
     id: "run",
     schedule_id: "plan",
     name: "task",
-    workspace: "plan",
+    workspace: "deleted",
     session: "deleted",
     started_at: 1,
     finished_at: Some(2),
