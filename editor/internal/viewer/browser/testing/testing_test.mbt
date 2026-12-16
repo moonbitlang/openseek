@@ -20,13 +20,13 @@ test "observations are isolated by viewer id and disposable" {
   defer first_model.dispose()
   let second_model = test_model("second")
   defer second_model.dispose()
-  let first_registration = register_viewer("observations-first", set_hidden_areas=(
+  let first_registration = @testing.register_viewer("observations-first", set_hidden_areas=(
     _ranges,
     _source,
     _force,
   ) => ())
   defer first_registration.dispose()
-  let second_registration = register_viewer("observations-second", set_hidden_areas=(
+  let second_registration = @testing.register_viewer("observations-second", set_hidden_areas=(
     _ranges,
     _source,
     _force,
@@ -36,42 +36,42 @@ test "observations are isolated by viewer id and disposable" {
   let build_counts : Array[Int32] = []
   let render_facts : Array[(Int32, Int32, Bool)] = []
   let hover_facts : Array[(Bool, String)] = []
-  let first_build = on_did_build_view_model("observations-first", observation => {
+  let first_build = @testing.on_did_build_view_model("observations-first", observation => {
     build_models.push(observation.model.identity())
     build_counts.push(observation.token_count)
   })
-  let first_render = on_did_render_model("observations-first", observation => {
+  let first_render = @testing.on_did_render_model("observations-first", observation => {
     render_facts.push(
       (observation.line_count, observation.rendered_lines, observation.fresh),
     )
   })
-  let first_hover = on_did_resolve_hover("observations-first", observation => {
+  let first_hover = @testing.on_did_resolve_hover("observations-first", observation => {
     hover_facts.push((observation.ok, observation.revision))
   })
   defer first_render.dispose()
   defer first_hover.dispose()
-  publish_view_model_built("observations-second", {
+  @testing.publish_view_model_built("observations-second", {
     model: second_model,
     line_count: 2,
     token_count: 20,
     tokenize_ms: 1.0,
     build_ms: 2.0,
   })
-  publish_view_model_built("observations-first", {
+  @testing.publish_view_model_built("observations-first", {
     model: first_model,
     line_count: 2,
     token_count: 7,
     tokenize_ms: 3.0,
     build_ms: 4.0,
   })
-  publish_model_rendered("observations-first", {
+  @testing.publish_model_rendered("observations-first", {
     model: first_model,
     line_count: 2,
     rendered_lines: 2,
     patch_ms: 5.0,
     fresh: true,
   })
-  publish_hover_resolved("observations-first", {
+  @testing.publish_hover_resolved("observations-first", {
     ok: true,
     revision: "revision-1",
   })
@@ -81,7 +81,7 @@ test "observations are isolated by viewer id and disposable" {
   assert_true(hover_facts == [(true, "revision-1")])
   first_build.dispose()
   first_build.dispose()
-  publish_view_model_built("observations-first", {
+  @testing.publish_view_model_built("observations-first", {
     model: first_model,
     line_count: 2,
     token_count: 99,
