@@ -240,7 +240,6 @@ priv enum Msg {
 }
 
 ///|
-///|
 fn artifact_host_context(input : Input) -> ArtifactHostContext {
   {
     theme: artifact_theme(input.dark_mode),

@@ -127,6 +127,19 @@ test "decode_read_file_reply rejects invalid UTF-8, non-object roots, and bad fi
 }
 
 ///|
+/// MoonBit runs `async test` blocks concurrently within the same JS process, so
+/// tests that patch `globalThis.fetch` must serialize access to avoid clobbering
+/// each other's mock handlers.
+extern "js" fn acquire_fetch_mock_lock() -> @js_async.Promise[() -> Unit] =
+  #| () => {
+  #|   const tail = globalThis.__cloudClientFetchMockLock || Promise.resolve();
+  #|   let release;
+  #|   const next = new Promise(resolve => { release = resolve; });
+  #|   globalThis.__cloudClientFetchMockLock = tail.then(() => next);
+  #|   return tail.then(() => () => release());
+  #| }
+
+///|
 extern "js" fn mock_streaming_fetch(
   mode : String,
   on_cancel : () -> Unit,
@@ -207,6 +220,8 @@ extern "js" fn mock_streaming_fetch(
 
 ///|
 async test "read_file enforces streaming max_wire_bytes, cancels non-2xx bodies, and propagates cancellation" {
+  let unlock = acquire_fetch_mock_lock().wait()
+  defer unlock()
   // 1. Streaming read within max_wire_bytes reassembles multi-chunk body cleanly.
   {
     let restore = mock_streaming_fetch("ok", () => (), () => ())
@@ -375,6 +390,8 @@ extern "js" fn mock_head_fetch(
 
 ///|
 async test "file_signature and file_unchanged handle 304, 200 ETag variants, oversized HEAD, and errors" {
+  let unlock = acquire_fetch_mock_lock().wait()
+  defer unlock()
   let cached = "W/\"content-v1-abc\""
 
   // 1. 304 Not Modified preserves cached signature and reports unchanged.
@@ -391,7 +408,9 @@ async test "file_signature and file_unchanged handle 304, 200 ETag variants, ove
     assert_true(seen.val.0.contains("scope=artifact"))
     assert_eq(seen.val.1, "HEAD")
     assert_eq(seen.val.2, cached)
-    assert_true(file_unchanged("tok", "s1", "demo.html", cached, scope=Artifact))
+    assert_true(
+      file_unchanged("tok", "s1", "demo.html", cached, scope=Artifact),
+    )
   }
 
   // 2. 200 OK with lowercase `etag` header matches cached validator cleanly.
