@@ -1,4 +1,4 @@
-name = "moonbitlang/moonbit365_schedules"
+name = "moonbitlang/openseek_schedules"
 
 version = "0.1.0"
 

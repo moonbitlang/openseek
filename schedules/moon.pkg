@@ -6,6 +6,6 @@ import {
 }
 
 import {
-  "moonbitlang/moonbit365_schedules" @schedules,
+  "moonbitlang/openseek_schedules" @schedules,
   "moonbitlang/core/debug",
 } for "test"

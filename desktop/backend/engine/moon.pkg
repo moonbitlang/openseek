@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/moonbit365_schedules" @schedules,
+  "moonbitlang/openseek_schedules" @schedules,
   "tonyfettes/url",
   "openseek_desktop/backend/internal/session_import",
   "moonbitlang/x/crypto",

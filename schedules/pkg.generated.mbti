@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbitlang/moonbit365_schedules"
+package "moonbitlang/openseek_schedules"
 
 import {
   "moonbitlang/core/debug",

@@ -1,6 +1,6 @@
 # MoonBit365 schedules
 
-Import `moonbitlang/moonbit365_schedules` as `@schedules`. Desktop calls the
+Import `moonbitlang/openseek_schedules` as `@schedules`. Desktop calls the
 typed API directly. Hosts that exchange JSON call `@schedules.apply(request)`
 for one decision. The module uses the OpenSeek event protocol to interpret
 structured failures. It runs independently of the agent engine.

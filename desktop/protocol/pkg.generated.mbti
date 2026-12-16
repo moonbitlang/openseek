@@ -4,8 +4,8 @@ package "openseek_desktop/protocol"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
-  "moonbitlang/moonbit365_schedules",
   "moonbitlang/openseek_protocol",
+  "moonbitlang/openseek_schedules",
 }
 
 // Values
@@ -3052,35 +3052,35 @@ pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
 
 pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
 
-pub using @moonbit365_schedules {type PauseReason}
+pub using @openseek_schedules {type PauseReason}
 
 pub using @openseek_protocol {type PendingUserQuestion}
 
-pub using @moonbit365_schedules {type ScheduleAction}
+pub using @openseek_schedules {type ScheduleAction}
 
-pub using @moonbit365_schedules {type ScheduleActionPayload}
+pub using @openseek_schedules {type ScheduleActionPayload}
 
-pub using @moonbit365_schedules {type ScheduleChangeReply}
+pub using @openseek_schedules {type ScheduleChangeReply}
 
-pub using @moonbit365_schedules {type ScheduleEntry}
+pub using @openseek_schedules {type ScheduleEntry}
 
-pub using @moonbit365_schedules {type ScheduleRefusal}
+pub using @openseek_schedules {type ScheduleRefusal}
 
-pub using @moonbit365_schedules {type ScheduleRun}
+pub using @openseek_schedules {type ScheduleRun}
 
-pub using @moonbit365_schedules {type ScheduleRunStatus}
+pub using @openseek_schedules {type ScheduleRunStatus}
 
-pub using @moonbit365_schedules {type ScheduleSavePayload}
+pub using @openseek_schedules {type ScheduleSavePayload}
 
-pub using @moonbit365_schedules {type ScheduleSkip}
+pub using @openseek_schedules {type ScheduleSkip}
 
-pub using @moonbit365_schedules {type ScheduleSpec}
+pub using @openseek_schedules {type ScheduleSpec}
 
-pub using @moonbit365_schedules {type ScheduleState}
+pub using @openseek_schedules {type ScheduleState}
 
-pub using @moonbit365_schedules {type ScheduleTiming}
+pub using @openseek_schedules {type ScheduleTiming}
 
-pub using @moonbit365_schedules {type SchedulesReply}
+pub using @openseek_schedules {type SchedulesReply}
 
 pub using @moonbitlang/moon_workspace/types {type SymbolItem}
 

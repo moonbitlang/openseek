@@ -8,7 +8,7 @@ import { embedInspectAssets } from "./embed_inspect_assets.mjs";
 
 const modules = {
   root: { directory: ".", name: "moonbitlang/openseek" },
-  schedules: { directory: "schedules", name: "moonbitlang/moonbit365_schedules" },
+  schedules: { directory: "schedules", name: "moonbitlang/openseek_schedules" },
   connectors: { directory: "connectors", name: "moonbitlang/openseek_connectors" },
   moon_workspace: { directory: "moon_workspace", name: "moonbitlang/moon_workspace" },
   github_workspace: { directory: "github_workspace", name: "moonbitlang/github_workspace" },
