@@ -359,6 +359,11 @@ struct RuntimeNotice {
 pub const PlanReminderPrefix : String = "[plan reminder]"
 
 ///|
+/// First line of the runtime notice the agent loop injects when automatically
+/// continuing an active turn from a context-ceiling checkpoint summary.
+pub const ContextContinuePrefix : String = "[context checkpoint]"
+
+///|
 /// Wrap one runtime notice exactly as it should be replayed.
 pub fn RuntimeNotice::RuntimeNotice(content : String) -> RuntimeNotice {
   { content, }

@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
+import { CloudHarness, authOrigin, cloudOrigin, sessionA, settledResponse } from './support/cloud_harness.js';
 import { openAccountSettings } from './support/settings.js';
 
 test('browser creates Cloud on first send through the existing composer and unified account', async ({ page, context }) => {
@@ -26,6 +26,76 @@ test('browser creates Cloud on first send through the existing composer and unif
   expect(cloud.requests.filter(request => request.path.startsWith('/v1/auth/cloud/'))).toEqual([]);
   expect(cloud.hostRequests.filter(request => request.method === 'cloud.authorize')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.cloud.token.v1'))).toBeNull();
+});
+
+test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  const pr = {
+    url: 'https://github.com/moonbitlang/openseek/pull/42', number: 42, title: 'Attached PR',
+    state: 'open', draft: false, base: 'main', additions: 12, deletions: 4, changed_files: 2,
+  };
+  cloud.device.githubPullRequestSummaries[pr.url] = pr;
+  await cloud.install();
+  const url = cloudOrigin + '/v1/sessions';
+  let etag = 'W/"list-1"';
+  let title = 'First title';
+  await page.route(url, async route => {
+    const request = route.request();
+    if (request.method() !== 'GET') return route.fallback();
+    if (cloud.listOffline) return route.abort('failed');
+    const headers = {
+      'Access-Control-Allow-Origin': authOrigin,
+      'Access-Control-Expose-Headers': 'ETag',
+      'Cache-Control': 'no-store',
+      ETag: etag,
+    };
+    if (await request.headerValue('If-None-Match') === etag) {
+      return route.fulfill({ status: 304, headers });
+    }
+    const session = { id: sessionA, title, updated_at: 1, generating: false, pull_requests: [pr.url] };
+    return route.fulfill({ headers, json: { sessions: [session] } });
+  });
+  let now = Date.now();
+  await page.clock.setFixedTime(now);
+  await cloud.goto();
+  await expect(cloud.row(sessionA)).toContainText(title);
+  const row = cloud.rowContainer(sessionA);
+  await expect(row.getByLabel('Open pull request', { exact: true })).toHaveCount(1);
+
+  async function returnToTab() {
+    now += 10_000;
+    await page.clock.setFixedTime(now);
+    for (const hidden of [true, false]) {
+      await page.evaluate(hidden => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    }
+  }
+  const listResponse = () => settledResponse(page, r => r.url() === url && r.request().method() === 'GET');
+  title = 'Renamed elsewhere';
+  etag = 'W/"list-2"';
+  const changed = listResponse();
+  await returnToTab();
+  const refreshed = await changed;
+  expect(refreshed.status()).toBe(200);
+  expect(await refreshed.request().headerValue('If-None-Match')).toBe('W/"list-1"');
+  await expect(cloud.row(sessionA)).toContainText(title);
+
+  cloud.listOffline = true;
+  await returnToTab();
+  const retry = page.locator('aside').getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  // The attached URL is unchanged, but GitHub can report a different state.
+  cloud.device.githubPullRequestSummaries[pr.url] = { ...pr, state: 'merged' };
+  cloud.listOffline = false;
+  const unchanged = listResponse();
+  await retry.click();
+  expect((await unchanged).status()).toBe(304);
+  await expect(retry).toHaveCount(0);
+  await expect(cloud.row(sessionA)).toContainText(title);
+  await expect(row.getByLabel('Merged pull request', { exact: true })).toHaveCount(1);
 });
 
 test('Cloud list retry recovers after a network failure without resending or losing the draft', async ({ page }) => {

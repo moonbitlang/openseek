@@ -1200,10 +1200,35 @@ fn apply_engine_event(
     SteerApplied(content~, submission_id~) => {
       ignore(content)
       if submission_id is Some(submission_id) {
+        let matched_steer = conv.pending_steers
+          .iter()
+          .find_first(input => {
+            input.matches_receipt(submission_id, event_run_id)
+          })
         let (next, _) = conv.acknowledge_steer(submission_id, event_run_id)
         // A queued row can receive its steer receipt before the direct queue
         // RPC reply. The receipt is stronger: the text was consumed.
+        let matched_queued = next.queued_inputs
+          .iter()
+          .find_first(item => item.id == submission_id)
         let (next, _) = next.remove_queued_input(submission_id)
+        let next = match (matched_steer, matched_queued) {
+          (Some(steer), _) =>
+            next.with_provisional_prompt({
+              submission_id,
+              draft: steer.draft,
+              mentions: steer.mentions,
+              images: steer.images,
+            })
+          (None, Some(queued)) =>
+            next.with_provisional_prompt({
+              submission_id,
+              draft: queued.content,
+              mentions: [],
+              images: queued.images,
+            })
+          (None, None) => next
+        }
         (None, next)
       } else {
         // Legacy receipt: lifecycle information only. Text is not ownership
@@ -1374,7 +1399,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
       ready=model.cloud_draft_identity() is None &&
         model.account.map(credentials => credentials.user.user_id) ==
         Some(account) &&
-        model.cloud.can_compose(session) &&
+        !model.cloud.is_archived(session) &&
         !model.cloud.retired.contains(session),
       dark_mode=model.display.theme.is_dark(model.system_dark),
     )
@@ -2304,10 +2329,10 @@ fn update_msg(
       )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
-    AccountPreferencesChanged(enabled) =>
-      change_account_preferences(dispatch, model, enabled)
-    AccountPreferencesLoaded(request, result) =>
-      account_preferences_loaded(dispatch, model, request, result)
+    AccountPreferencesChanged(setting, enabled) =>
+      change_account_preferences(setting, dispatch, model, enabled)
+    AccountPreferencesLoaded(setting, request, result) =>
+      account_preferences_loaded(setting, dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
     CloudSkillsExpired(access) =>
@@ -2463,10 +2488,9 @@ fn update_msg(
       (
         cmd,
         {
-          ..focused.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..focused.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: Engine,
-          openai_oauth_callback_input: "",
           api_setup: focused.api_setup.close(),
           select_menu: None,
         },
@@ -2477,11 +2501,10 @@ fn update_msg(
       (
         @cmd.none,
         {
-          ..model.close_sidebar_tool_dialogs().with_setup_api_key(""),
+          ..model.close_sidebar_tool_dialogs().clear_credential_drafts(),
           settings_open: true,
           settings_section: General,
           settings_overview: msg is OpenSettingsOverview,
-          openai_oauth_callback_input: "",
           api_setup: model.api_setup.close(),
           select_menu: None,
         },
@@ -2555,6 +2578,14 @@ fn update_msg(
       guard model.native_settings_navigation() == Some(owner) else {
         return (@cmd.none, model)
       }
+      // Leaving the native form destroys its secure fields. Retire their
+      // drafts too, including the generation used to restore failed saves.
+      let model = if model.settings_section is Engine &&
+        @mobile_shell.owns(SettingsEngine) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       match action {
         Select(section) => update_msg(dispatch, OpenSettingsAt(section), model)
         Back => {
@@ -2590,6 +2621,7 @@ fn update_msg(
           ..model,
           settings_open: false,
           settings_overview: false,
+          adding_device: false,
           select_menu: None,
         },
       )
@@ -2613,7 +2645,12 @@ fn update_msg(
       (@cmd.none, { ..model, archived_chats_query: query, })
     Navigation(message) => update_navigation(dispatch, message, model)
     DismissApiSetup if !model.api_setup.is_open() => (@cmd.none, model)
-    DismissApiSetup =>
+    DismissApiSetup => {
+      let model = if @mobile_shell.owns(ApiSetup) {
+        model.clear_credential_drafts()
+      } else {
+        model
+      }
       (
         @cmd.none,
         {
@@ -2626,6 +2663,7 @@ fn update_msg(
           select_menu: None,
         },
       )
+    }
     FinishApiSetup if !model.api_setup.is_open() ||
       model.custom_model is Some(_) ||
       model.host_settings_saving() => (@cmd.none, model)
@@ -2687,7 +2725,7 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
-    WindowFocusChanged(focused) => {
+    WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
       // continue to contribute to the independently derived badge count.
@@ -2701,18 +2739,19 @@ fn update_msg(
       } else {
         @cmd.none
       }
-      let reload = if regained_focus &&
-        model.github_import is Some({ busy: None, .. }) {
-        dispatch(GithubImport(Refresh))
+      let model = model.mark_visible_conversation_read()
+      let (refresh, model) = if regained_focus {
+        refresh_on_foreground(dispatch, model, now_ms=at_ms)
       } else {
-        @cmd.none
+        (@cmd.none, model)
       }
-      (@cmd.batch([cmd, reload]), model.mark_visible_conversation_read())
+      (@cmd.batch([cmd, refresh]), model)
     }
-    PageVisibilityChanged(hidden~) =>
+    PageVisibilityChanged(hidden~, at_ms~) =>
       if hidden {
         (@cmd.none, { ..model, page_hidden: true, })
       } else {
+        let returned = model.page_hidden
         let devices = model.devices.map(device => {
           guard device.state is Some(dev) && dev.reconnect_paused else {
             return device
@@ -2729,13 +2768,12 @@ fn update_msg(
           }
           { ..device, state: Some(next_dev), }
         })
-        let reload = if model.page_hidden &&
-          model.github_import is Some({ busy: None, .. }) {
-          dispatch(GithubImport(Refresh))
+        let model = { ..model, page_hidden: false, devices, }
+        if returned {
+          refresh_on_foreground(dispatch, model, now_ms=at_ms)
         } else {
-          @cmd.none
+          (@cmd.none, model)
         }
-        (reload, { ..model, page_hidden: false, devices, })
       }
     ViewportResized(width~) => {
       // A minimized native window can report an empty client area.
@@ -2794,8 +2832,16 @@ fn update_msg(
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
       )
-      (cmd, { ..model, downloads, })
+      (
+        cmd,
+        {
+          ..model,
+          downloads,
+          adding_device: @mobile_shell.owns(DeviceDialogs),
+        },
+      )
     }
+    CloseAddDevice => (@cmd.none, { ..model, adding_device: false, })
     Downloads(msg) =>
       (@cmd.none, { ..model, downloads: @downloads.Model::update(msg), })
     OpenSchedules => open_schedules(dispatch, model)
@@ -5304,7 +5350,11 @@ fn update_device_msg(
       }
       // Abort any dependent queued writes so a failed URL/provider save never
       // lets a follow-up key write run against the old endpoint.
-      let mirror = { ..dev.host_settings, pending: @vector.empty(), }
+      let mirror = {
+        ..dev.host_settings,
+        pending: @vector.empty(),
+        save_error: Some(message.to_string()),
+      }
       let next = model.map_host_settings(channel, _ => mirror)
       let next = if channel == next.focused && next.api_setup is Closing {
         { ..next, api_setup: Open, }
@@ -6847,14 +6897,22 @@ fn update_device_msg(
         None => existing
       }
       // An automatically promoted follow-up is still transient until this
-      // ordinary Started boundary. Retire its in-memory queue row here; the
-      // corresponding User commit is the first durable representation of it.
+      // ordinary Started boundary. Retire its in-memory queue row here and
+      // keep a provisional transcript copy until the corresponding User commit
+      // arrives.
       let existing = if submission_id is Some(id) &&
-        existing.queued_inputs.any(item => item.id == id) {
+        existing.queued_inputs.search_by(item => item.id == id) is Some(index) {
+        let promoted = existing.queued_inputs[index]
         let (without_queue, _) = existing.remove_queued_input(id)
+        let with_preview = without_queue.with_provisional_prompt({
+          submission_id: id,
+          draft: promoted.content,
+          mentions: [],
+          images: promoted.images,
+        })
         {
-          ..without_queue,
-          pending_steers: without_queue.pending_steers.filter(input => {
+          ..with_preview,
+          pending_steers: with_preview.pending_steers.filter(input => {
             input.submission_id != id
           }),
         }
@@ -7188,6 +7246,7 @@ fn update_device_msg(
                 // transcript, not a local notice, says what the run recorded.
                 {
                   ..conv.clear_streams().forget_steers_for_run(run_id),
+                  prompt_previews: [],
                   run: NoRun(ended=None),
                   last_run_id: Some(run_id),
                 }
@@ -7204,7 +7263,11 @@ fn update_device_msg(
                 // opened a run. Close the local lifecycle and let the entry
                 // go with it.
                 let (settled, _) = conv.settle_pending_prompt(submission_id)
-                { ..settled.clear_streams(), run: NoRun(ended=None), }
+                {
+                  ..settled.clear_streams(),
+                  prompt_previews: [],
+                  run: NoRun(ended=None),
+                }
               }
               _ => conv
             }
@@ -8394,7 +8457,7 @@ fn with_pending_prompt(
     mentions: [],
     images: [],
   }
-  { ..conv, pending_prompt: Some(prompt), prompt_preview: Some(prompt), }
+  { ..conv.with_provisional_prompt(prompt), pending_prompt: Some(prompt), }
 }
 
 ///|
@@ -8978,11 +9041,11 @@ test "the run heartbeat projects the phase it is derived from" {
     }),
     Some(Stopping),
   )
-  // The send is accepted but no run id exists yet: still worth a row, or the
-  // gap between submitting and `started` reads as a dropped prompt.
+  // The send is accepted but no run id exists yet: use the active Working
+  // stage right away instead of exposing engine startup as a separate label.
   assert_eq(
     stage_of({ ..test_conversation(), run: Starting(submission_id="sub-1"), }),
-    Some(Starting),
+    Some(Working),
   )
   // A finished run leaves nothing behind — the answer is the status.
   assert_eq(
@@ -9349,7 +9412,7 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     fail("the older snapshot did not hand off to one fresh generation")
   }
   assert_true(
-    followed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+    followed.active().prompt_previews is [{ submission_id: "sent", .. }],
   )
   let (_, final_read) = update_dev(
     dispatch,
@@ -9366,7 +9429,7 @@ test "Finished queues one follow-up behind an older in-flight snapshot" {
     followed,
   )
   assert_true(final_read.active().sync is Synced)
-  assert_true(final_read.active().prompt_preview is None)
+  assert_true(final_read.active().prompt_previews.is_empty())
 }
 
 ///|
@@ -9391,7 +9454,7 @@ test "a finish in an unfocused window still needs attention" {
   )
   inspect(next.active().unseen_finish, content="true")
   inspect(next.notification_badge_count(), content="1")
-  let (_, focused) = update(dispatch, WindowFocusChanged(true), next)
+  let (_, focused) = update(dispatch, WindowFocusChanged(true, at_ms=0.0), next)
   inspect(focused.active().unseen_finish, content="false")
   inspect(focused.notification_badge_count(), content="0")
 }
@@ -10865,10 +10928,14 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
     focused: offline,
   }
   // A drop while already hidden defers reconnection instead of scheduling a timer.
-  let (_, hidden) = update(dispatch, PageVisibilityChanged(hidden=true), model)
+  let (_, hidden) = update(
+    dispatch,
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
+    model,
+  )
   let (_, hidden_again) = update(
     dispatch,
-    PageVisibilityChanged(hidden=true),
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
     hidden,
   )
   assert_true(hidden == hidden_again)
@@ -10887,12 +10954,12 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   // Returning to the foreground resumes only the paused offline device once.
   let (_, resumed) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     dropped_hidden,
   )
   let (_, resumed_again) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     resumed,
   )
   assert_true(resumed == resumed_again)
@@ -10926,7 +10993,7 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   )
   let (_, hidden_mid_backoff) = update(
     dispatch,
-    PageVisibilityChanged(hidden=true),
+    PageVisibilityChanged(hidden=true, at_ms=0.0),
     dropped_visible,
   )
   let (_, deferred) = update(
@@ -10941,7 +11008,7 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
   assert_true(dev_deferred.reconnect_paused)
   let (_, resumed_second) = update(
     dispatch,
-    PageVisibilityChanged(hidden=false),
+    PageVisibilityChanged(hidden=false, at_ms=0.0),
     deferred,
   )
   guard resumed_second.device_state(offline) is Some(dev_second) else {
@@ -12300,8 +12367,7 @@ test "an accepted start response opens the run without Started" {
   assert_true(responded.active().last_run_id is Some("r-response"))
   assert_true(responded.active().pending_prompt is None)
   assert_true(
-    responded.active().prompt_preview
-    is Some({ submission_id: "prompt-id", .. }),
+    responded.active().prompt_previews is [{ submission_id: "prompt-id", .. }],
   )
   inspect(responded.active().pending_steers.length(), content="0")
   assert_true(responded.active().sync is Reloading(generation=1, ..))
@@ -12358,7 +12424,7 @@ test "an accepted start response opens the run without Started" {
     started,
   )
   assert_true(loaded.active().sync is Synced)
-  assert_true(loaded.active().prompt_preview is None)
+  assert_true(loaded.active().prompt_previews.is_empty())
   inspect(loaded.active().pending_steers.length(), content="0")
 }
 
@@ -19798,7 +19864,7 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     next,
   )
   assert_true(
-    failed.active().prompt_preview is Some({ submission_id: "sent", .. }),
+    failed.active().prompt_previews is [{ submission_id: "sent", .. }],
   )
   let (_, filled) = update_dev(
     dispatch,
@@ -19815,7 +19881,7 @@ test "a snapshot with a still-gapped buffer keeps reloading" {
     failed,
   )
   assert_true(filled.active().sync is Synced)
-  assert_true(filled.active().prompt_preview is None)
+  assert_true(filled.active().prompt_previews.is_empty())
   assert_eq(filled.active().messages.map(item => item.text()), [Some("far")])
 }
 

@@ -366,3 +366,88 @@ test "PDF failures use the current locale without exposing runtime details" {
     is Err(OfficePreviewFailed),
   )
 }
+
+///|
+test "read failure notices do not double-terminate localized failures" {
+  let locales : Array[@i18n.Locale] = [
+    @i18n.English,
+    @i18n.Spanish,
+    @i18n.SimplifiedChinese,
+    @i18n.TraditionalChinese,
+    @i18n.Japanese,
+  ]
+  for locale in locales {
+    let rendered = dynamic_text(
+      locale,
+      DReadFailed(
+        "moonbit-slide.pptx",
+        Failure::OfficePreviewFailed.text(locale),
+      ),
+    )
+    assert_false(rendered.has_suffix(".."))
+    assert_false(rendered.has_suffix("。。"))
+  }
+  assert_eq(
+    dynamic_text(
+      @i18n.English,
+      DReadFailed(
+        "main.mbt",
+        Diagnostic("permission denied").text(@i18n.English),
+      ),
+    ),
+    "Could not read main.mbt: permission denied.",
+  )
+  // Ellipsis (Cloud 409 Busy), trailing whitespace, closing quotes, and empty strings.
+  assert_eq(
+    dynamic_text(
+      @i18n.English,
+      DReadFailed("deck.pptx", "Session is busy…  "),
+    ),
+    "Could not read deck.pptx: Session is busy…",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DReadFailed("deck.pptx", "See \"notes.\"")),
+    "Could not read deck.pptx: See \"notes.\"",
+  )
+  assert_eq(
+    dynamic_text(
+      @i18n.SimplifiedChinese,
+      DReadFailed("deck.pptx", "见「说明。」"),
+    ),
+    "无法读取 deck.pptx：见「说明。」",
+  )
+  assert_eq(with_sentence_end("   ", "."), "")
+  // Empty/whitespace details omit dangling colons and double spaces, and
+  // leading whitespace in a detail does not create double spaces after `: `.
+  assert_eq(
+    dynamic_text(@i18n.English, DReadFailed("deck.pptx", "   ")),
+    "Could not read deck.pptx.",
+  )
+  assert_eq(
+    dynamic_text(
+      @i18n.English,
+      DReadFailed("deck.pptx", "  permission denied "),
+    ),
+    "Could not read deck.pptx: permission denied.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DChangesFailed("")),
+    "Could not load changed files. Click Changes to retry.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.SimplifiedChinese, DChangesFailed("  ")),
+    "无法加载更改的文件。点击“更改”重试。",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DCommitFailed("Session is busy.")),
+    "Could not load this commit: Session is busy.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.English, DChangesFailed("Request timed out.")),
+    "Could not load changed files: Request timed out. Click Changes to retry.",
+  )
+  assert_eq(
+    dynamic_text(@i18n.SimplifiedChinese, DChangesFailed("请求超时。")),
+    "无法加载更改的文件：请求超时。点击“更改”重试。",
+  )
+}

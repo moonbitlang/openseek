@@ -62,6 +62,9 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
       )
       // Validated before the workspace is created, like the options above.
       let review_deadline_ms = @options.review_deadline_ms(matches)
+      let max_context_continuations = @options.max_context_continuations(
+        matches,
+      )
       // The request is read and checked before the workspace or a session
       // exists, so a bad one leaves nothing behind.
       let request = read_invocation(matches, mode, on_request_id=id => {
@@ -99,6 +102,7 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
               turn,
               task~,
               max_steps=resolved_max_steps(matches, request.requested_max_steps),
+              max_context_continuations~,
               workspace_root~,
               review_deadline_ms~,
               approval_policy~,
@@ -203,6 +207,7 @@ async fn run_general(
   turn : TurnRecord,
   task~ : String,
   max_steps~ : Int32?,
+  max_context_continuations~ : Int32?,
   workspace_root~ : String,
   review_deadline_ms~ : Int32?,
   approval_policy~ : @execution.ApprovalPolicy,
@@ -255,6 +260,7 @@ async fn run_general(
         model~,
         task~,
         max_steps?,
+        max_context_continuations?,
         thinking~,
         reasoning_effort?,
         api_url?,
@@ -326,6 +332,7 @@ async fn run_general(
         model~,
         task~,
         max_steps?,
+        max_context_continuations?,
         thinking~,
         reasoning_effort?,
         api_url?,

@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/openseek_protocol" @protocol,
+}
+
+import {
+  "moonbitlang/core/debug",
+} for "test"

@@ -15,10 +15,14 @@ test('IndexedDB public module contracts', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
-    try {
-      const record = JSON.parse(message.text());
-      if (record.type === 'result') results.push(record);
-    } catch { /* MoonBit's result boundary markers are not JSON. */ }
+    // The JS test driver wraps each result record in boundary markers, so the
+    // record arrives as one line inside a multi-line console message.
+    for (const line of message.text().split('\n')) {
+      try {
+        const record = JSON.parse(line);
+        if (record.type === 'result') results.push(record);
+      } catch { /* MoonBit's result boundary markers are not JSON. */ }
+    }
   });
   await page.route('**/indexeddb-contracts', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>IndexedDB contracts</title>' }));
   await page.goto('/indexeddb-contracts');

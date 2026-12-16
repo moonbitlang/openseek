@@ -66,6 +66,11 @@ fn session_items(
     // path, so resume must not resurrect it as a notice card.
     Runtime(notice) if @agent_session.parse_goal_baseline(notice.content())
       is Some(_) => ()
+    // Model-directed continuation guidance after an automatic checkpoint:
+    // the preceding `Summary` item already renders the checkpoint card.
+    Runtime(notice) if notice
+      .content()
+      .has_prefix(@agent_session.ContextContinuePrefix) => ()
     Runtime(notice) => items.push(runtime_notice_item(notice.content()))
     Summary(summary) => items.push(summary_item(summary))
     Terminal(terminal) =>
@@ -177,6 +182,13 @@ test "session items project to transcript items" {
     is [Notice(_)] else {
     fail("expected runtime notice")
   }
+  assert_true(
+    session_items(
+      Runtime(
+        RuntimeNotice("\{@agent_session.ContextContinuePrefix}\ncontinue"),
+      ),
+    ).is_empty(),
+  )
 }
 
 ///|

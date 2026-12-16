@@ -76,7 +76,7 @@ fn NativeChatHeader::subscription(
       control : @mobile_shell.Control,
       finish : (@mobile_shell.Outcome) -> Unit,
     ) -> Bool {
-      let { token: received, id, } = control
+      let { token: received, id, .. } = control
       guard token == Some(received) else { return false }
       for action in current.actions {
         if action.id() == id {

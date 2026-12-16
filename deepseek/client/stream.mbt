@@ -25,6 +25,7 @@ priv struct StreamAccumulator {
   reasoning_content : StringBuilder
   tool_calls : Array[StreamToolCall]
   mut usage : Json?
+  mut finish_reason : String?
 }
 
 ///|
@@ -34,6 +35,7 @@ fn StreamAccumulator::StreamAccumulator() -> StreamAccumulator {
     reasoning_content: StringBuilder(),
     tool_calls: [],
     usage: None,
+    finish_reason: None,
   }
 }
 
@@ -71,10 +73,14 @@ fn StreamAccumulator::response(
       ],
     ),
   )
+  let choice : Json = {
+    "message": message,
+    "finish_reason": self.finish_reason.map(Json::string).unwrap_or(null),
+  }
   let envelope = Json(
     Map(
       [
-        ("choices", ([({ "message": message } : Json)] : Json)),
+        ("choices", ([choice] : Json)),
         ..if self.usage is Some(usage) {
           [("usage", usage)]
         },
@@ -146,7 +152,13 @@ async fn apply_stream_json(
   if json is { "usage": usage_json, .. } && !(usage_json is Null) {
     acc.usage = Some(usage_json)
   }
-  if json is { "choices": [{ "delta": Object(delta), .. }, ..], .. } {
+  guard json is { "choices": [Object(choice), ..], .. } else { return }
+  // Check the reason before delivering any delta from the same chunk.
+  if choice.get("finish_reason") is Some(String(reason)) {
+    check_finish_reason(reason)
+    acc.finish_reason = Some(reason)
+  }
+  if choice.get("delta") is Some(Object(delta)) {
     apply_stream_delta(acc, delta, on_content_delta~, on_reasoning_delta~)
   }
 }
@@ -279,13 +291,8 @@ async fn read_chat_stream(
     )
   }
   for ;; {
-    // An interrupted read — EOF or idle timeout — must flush any buffered event
-    // before raising: a `data:` line received without its blank-line terminator
-    // is model output already produced (and billed), so flushing fires
-    // on_stream_event and keeps the retry loop from replaying a half-consumed
-    // completion. EOF and timeout differ only in the retry reason.
-    let error : RetryableApiError = match
-      read_stream_line(reader, idle_timeout_ms) {
+    let line = read_stream_line(reader, idle_timeout_ms)
+    let error : RetryableApiError = match line {
       Some(Some(raw)) => {
         let trimmed = raw.trim()
         if trimmed.is_empty() {
@@ -303,6 +310,8 @@ async fn read_chat_stream(
       Some(None) => StreamEnded
       None => IdleTimeout("DeepSeek stream", idle_timeout_ms)
     }
+    // On EOF or idle timeout, a buffered data line may contain either a
+    // terminal reason or output that the retry policy needs to know about.
     if flush() {
       break
     }

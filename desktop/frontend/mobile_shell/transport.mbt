@@ -69,6 +69,13 @@ extern "js" fn install(
   #|    delete window.consoleMobileShellV2;
   #|    delete document.documentElement.dataset.seekmoonMobileShell;
   #|    delete document.documentElement.dataset.seekmoonMobilePlatform;
+  #|    // Boot mounts the Web UI synchronously after negotiation. Only a failed
+  #|    // hello may release the host's cover without a negotiated page state.
+  #|    requestAnimationFrame(() => requestAnimationFrame(() => {
+  #|      if (!window.consoleMobileShellV2 && document.getElementById('app')?.childElementCount) {
+  #|        window.seekMoonMobileShellHost.webFallbackReady = true;
+  #|      }
+  #|    }));
   #|  };
   #|}
 
@@ -78,27 +85,14 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
-    offered.contains(domain.name())
-  })
-  let capabilities = domains.filter(domain => {
-    guard offered.contains(domain.name()) else { return false }
-    match domain {
-      Sidebar | Workspaces => drawer
-      HostedSurfaces =>
-        offered.contains("transcript") && offered.contains("presentation")
-      Composer | ChatHeader | Transcript | Skills | SettingsNavigation =>
-        offered.contains("presentation")
-      SettingsDevices | SettingsMCP =>
-        offered.contains("presentation") &&
-        offered.contains("settingsNavigation")
-      _ => true
-    }
-  })
+  let capabilities = negotiate(offered)
   guard !capabilities.is_empty() else { return }
-  let current = Session::new(@uuid.mint(), capabilities, value => {
-    host.send(value)
-  })
+  let current = Session::new(
+    @uuid.mint(),
+    capabilities,
+    value => host.send(value),
+    composer_cloud_only=offered.contains("composerCloudOnly"),
+  )
   session.val = Some(current)
   let uninstall = install(
     current.id,
@@ -106,23 +100,15 @@ pub fn start() -> Unit {
     raw => current.dispatch(raw),
     retire,
   )
-  if !host.send(hello(current.id, host.href(), capabilities)) {
+  if !current.deliver(hello(current.id, host.href(), capabilities)) {
     uninstall()
     session.val = None
     return
   }
   // Unmounted optional components still have an initial snapshot.
   for domain in capabilities {
-    match domain {
-      Skills
-      | SettingsNavigation
-      | SettingsDevices
-      | SettingsMCP
-      | Transcript
-      | Composer
-      | HostedSurfaces
-      | ChatHeader => state(domain, Json::null())
-      _ => ()
+    if domain.initially_empty() {
+      state(domain, Json::null())
     }
   }
   if owns(HostedSurfaces) {

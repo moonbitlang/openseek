@@ -20,12 +20,6 @@ impl @jsonrpc.Transport for FakeTransport with fn recv(self) {
 }
 
 ///|
-impl @jsonrpc.Transport for FakeTransport with fn close(self) {
-  self.inbound.close()
-  self.outbound.close()
-}
-
-///|
 fn ok(request : Json, result : Json) -> Json {
   let id = match request {
     { "id": id, .. } => id
@@ -116,8 +110,7 @@ fn wire(
   rpc : @jsonrpc.Client,
   reply? : (Json) -> Json?,
 ) -> Unit {
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_message_pump())
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_writer())
+  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run())
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     for ;; {
       let request = transport.outbound.get()
@@ -522,14 +515,9 @@ async test "connect keeps what each server came to, and a live one reports its l
     assert_true(wedged.connection is Failed("timed out listing its tools"))
     assert_true(bad.connection is Failed(_))
     assert_true(bad.tools.is_empty())
-    // The server exits on its own, and the client says so without being
-    // asked: that is what lets an engine report the loss when it happens.
-    // Install, then read — a connection already gone never runs the handler.
-    let lost : @async.Queue[Unit] = Queue(kind=Unbounded)
-    client.set_close_handler(() => ignore(lost.try_put(()) catch { _ => false }))
-    if !client.is_closed() {
-      @async.with_timeout(10000, () => lost.get())
-    }
+    // The server exits on its own, and the client reports the loss when it
+    // happens.
+    @async.with_timeout(10000, () => client.wait_closed())
     assert_true(client.is_closed())
   })
 }

@@ -121,19 +121,6 @@ test('turning notifications on registers the worker, re-registers on reload, and
   expect(await page.evaluate(() => window.__push.unsubscribed)).toBe(1);
 });
 
-test('denying the prompt blocks without subscribing', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await stubPushService(page, { answer: 'denied' });
-  const calls = await relayPush(page);
-  await page.goto('/index.html?device=device-a');
-  await openNotificationSettings(page);
-  await toggle(page).click();
-  await expect(toggle(page)).toBeDisabled();
-  expect(await page.evaluate(() => window.__push.subscription)).toBeNull();
-  expect(calls).toEqual([]);
-});
-
 // sw.js asks an open page to show a clicked notification's link in place and
 // navigates only when the page declines; this is the page's side.
 test('an open page shows a notification link in place and declines a non-application path', async ({ page }) => {

@@ -99,6 +99,25 @@ fn Model::accepts_composer_action(
 }
 
 ///|
+fn cloud_listed_pr_urls(
+  previous : @cloud.Session?,
+  session : @cloud.Session,
+  foreground~ : Bool,
+) -> Array[String] {
+  guard !session.archived && !session.pull_requests.is_empty() else {
+    return []
+  }
+  if !foreground {
+    return session.pull_requests
+  }
+  match previous {
+    Some(prev) if !prev.archived =>
+      session.pull_requests.filter(url => !prev.pull_requests.contains(url))
+    _ => session.pull_requests
+  }
+}
+
+///|
 fn update_cloud(
   dispatch : @cmd.Emit[Msg],
   message : @cloud.Msg,
@@ -109,7 +128,7 @@ fn update_cloud(
       model.cloud.user_id is Some(account) &&
       model.account.map(credentials => credentials.user.user_id) ==
       Some(account) &&
-      model.cloud.can_compose(session) else {
+      !model.cloud.is_archived(session) else {
       return (@cmd.none, model)
     }
     let owner = @interop.Cloud(account~, session~)
@@ -138,7 +157,7 @@ fn update_cloud(
     dispatch.map(message => CloudAction(message)),
     token?=model.account.map(account => account.token),
     navigation=model.chat_navigation_generation,
-    client_tools=model.is_desktop,
+    client_tools=model.has_cloud_client_tools(),
     client_id=model.cloud_client_id,
   )
   let completion = if model.account.map(account => account.user.user_id) ==
@@ -279,13 +298,36 @@ fn update_cloud(
     changes = refreshed
     file_commands.push(cmd)
   }
-  if message is @cloud.Listed(epoch, request, _, ..) &&
+  // A list ETag covers PR URLs, not their GitHub status. Mandatory reads
+  // still refresh badges on 304. Foreground reads only check new URLs.
+  let foreground = before.list_status is @cloud.ForegroundRefreshing
+  if message
+    is (@cloud.Listed(epoch, request, _, ..)
+    | @cloud.ListUnchanged(epoch, request, ..)) &&
+    !(foreground && message is @cloud.ListUnchanged(_, _, ..)) &&
     epoch == cloud.epoch &&
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
+    let previous_sessions : Map[String, @cloud.Session] = if foreground {
+      let map : Map[String, @cloud.Session] = Map(
+        [],
+        capacity=before.sessions.length(),
+      )
+      for item in before.sessions {
+        map[item.id] = item
+      }
+      map
+    } else {
+      {}
+    }
     for session in cloud.sessions {
-      guard !session.pull_requests.is_empty() else { continue }
+      let urls = cloud_listed_pr_urls(
+        previous_sessions.get(session.id),
+        session,
+        foreground~,
+      )
+      guard !urls.is_empty() else { continue }
       let host = @github.Cloud(
         account=auth.user.user_id,
         session=session.id,
@@ -293,7 +335,7 @@ fn update_cloud(
       )
       let (cmd, next_changes) = @session_changes.update(
         dispatch.map(msg => Changes(msg)),
-        BatchLookup(host~, urls=session.pull_requests, force=false),
+        BatchLookup(host~, urls~, force=false),
         changes,
       )
       file_commands.push(cmd)
@@ -535,16 +577,37 @@ fn Model::cloud_composer_starting(
 }
 
 ///|
+fn refresh_on_foreground(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  now_ms~ : Double,
+) -> (@cmd.Cmd, Model) {
+  let reload = if model.github_import is Some({ busy: None, .. }) {
+    dispatch(GithubImport(Refresh))
+  } else {
+    @cmd.none
+  }
+  guard model.cloud_account() is Some(_) else { return (reload, model) }
+  let (refresh, model) = update_cloud(
+    dispatch,
+    @cloud.ForegroundRefresh(now_ms~),
+    model,
+  )
+  (@cmd.batch([reload, refresh]), model)
+}
+
+///|
 fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
   let owner = match self.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => self.cloud_identity()
   }
-  guard owner is Some(owner) else { return None }
+  guard owner is Some(owner) && !self.cloud.is_archived(owner.session()) else {
+    return None
+  }
   guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {
     return None
   }
-  let starting = self.cloud_composer_starting(owner, conversation)
   let native_users = Map([])
   for event in conversation.document.events.unwrap_or([]) {
     if event.item is @protocol.User(user) {
@@ -594,8 +657,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: conversation.queue_edit is None &&
-    self.cloud.can_compose(owner.session()),
+    shell_available: conversation.queue_edit is None,
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -607,11 +669,9 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     ),
     turn_id: conversation.task,
     goal: conversation.controls.input(),
-    slash_commands: if !self.cloud.can_compose(owner.session()) {
-      []
-    } else {
-      self.openseek_commands(editing_queue=conversation.queue_edit is Some(_))
-    },
+    slash_commands: self.openseek_commands(
+      editing_queue=conversation.queue_edit is Some(_),
+    ),
     history,
     root: file_ctx(self).root(),
     cloud_access: self.account.map(account => {
@@ -624,6 +684,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     active_file: self.active_workspace_file(),
     installed_skills: self.cloud_skills,
     submission_sequence: conversation.submission_sequence,
+    detach_pending_submission: conversation.should_detach_pending_submission(),
     file_index: if self.file_panel.owner == Some(owner) {
       self.composer_file_index()
     } else {
@@ -665,8 +726,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       },
       status: [],
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting,
-      disabled: starting || !self.cloud.can_compose(owner.session()),
+      starting: false,
+      disabled: false,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -690,12 +751,13 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
 ///|
 fn Model::cloud_chat_rows(
   self : Model,
+  archived~ : Bool = false,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
   let pinned_keys = Set::from_array(self.pinned_conversations)
   self.cloud
   .sidebar_sessions()
-  .filter(item => !item.archived)
+  .filter(item => item.archived == archived)
   .map(item => {
     let row_id = @conversation.Id(
       source=@conversation.CloudLive,

@@ -72,6 +72,25 @@ pub struct AdmittedPrompt {
 }
 
 ///|
+/// A mid-turn steer applied on the stream before its user record arrives.
+#derive(Eq)
+pub struct AdmittedSteer {
+  task : String
+  submission_id : String
+  draft : @composer.Draft
+  after_pending_assistants : Int32
+}
+
+///|
+/// One row in a Cloud transcript projection: durable history or a provisional
+/// user submission with a stable render identity.
+#derive(Eq)
+pub(all) enum VisibleItem {
+  Durable(@transcript.TranscriptItem)
+  Provisional(id~ : String, @transcript.TranscriptItem)
+}
+
+///|
 /// Recovery includes the fresh stream's history synchronization. Definitive
 /// errors disconnect until the conversation is explicitly opened again.
 #derive(Eq)
@@ -139,6 +158,7 @@ pub(all) struct Conversation {
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
+  admitted_steers : Array[AdmittedSteer]
   // One command waiting for session creation or the first SSE snapshot.
   client_tools_ready : Bool
   outgoing : PendingCommand?
@@ -210,6 +230,7 @@ fn Conversation::empty() -> Conversation {
     shell_commands: [],
     pending: None,
     admitted_prompts: [],
+    admitted_steers: [],
     client_tools_ready: false,
     outgoing: None,
     stream: None,
@@ -301,6 +322,8 @@ pub struct MetadataSave {
 #derive(Eq)
 pub enum SessionListStatus {
   Idle
+  Refreshing
+  ForegroundRefreshing
   Retrying
   Failed
 }
@@ -315,12 +338,15 @@ pub(all) struct State {
   epoch : Int32
   needs_sign_in : Bool
   sessions : Array[Session]
+  unlisted_archives : Set[String]
   cached_sessions : Array[Session]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
-  allow_shell : Bool
+  list_etag : String?
+  list_listed_at_ms : Double?
+  allow_shell : Bool?
   list_status : SessionListStatus
   deletions : Map[String, Int32]
   metadata_saves : Map[String, MetadataSave]
@@ -339,12 +365,15 @@ pub fn State::empty() -> State {
     epoch: 0,
     needs_sign_in: false,
     sessions: [],
+    unlisted_archives: Set([]),
     cached_sessions: [],
     cached_catalog_pending: false,
     conversations: Map([]),
     sequence: 0,
     list_request: 0,
-    allow_shell: false,
+    list_etag: None,
+    list_listed_at_ms: None,
+    allow_shell: None,
     list_status: Idle,
     deletions: {},
     metadata_saves: {},
@@ -362,6 +391,7 @@ pub(all) enum Msg {
   ClientToolsReady(Int32, String, Bool)
   AccountChanged(String?)
   Refresh
+  ForegroundRefresh(now_ms~ : Double)
   Create
   Open(String)
   Delete(String)
@@ -378,7 +408,15 @@ pub(all) enum Msg {
     @composer.Draft,
     Array[@protocol.AttachmentSource],
   )
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool)
+  Listed(
+    Int32,
+    Int32,
+    Array[Session],
+    allow_shell~ : Bool?,
+    etag~ : String?,
+    at_ms~ : Double,
+  )
+  ListUnchanged(Int32, Int32, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, Failure)
   Created(Int32, Int32, String)

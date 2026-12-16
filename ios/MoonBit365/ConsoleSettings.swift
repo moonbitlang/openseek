@@ -42,16 +42,38 @@ struct ConsoleSettingsMCP: Decodable {
     let form: Form
 }
 
+enum ConsoleSettingsForm {
+    case tool(MobileCommand.Control, ConsoleToolForm)
+    case appearance(ConsoleSettingsAppearance)
+    case devices(ConsoleSettingsDevices)
+    case mcp(ConsoleSettingsMCP)
+
+    var target: (domain: MobileCommand.Control, token: String) {
+        switch self {
+        case .tool(let domain, let form): (domain, form.page.token)
+        case .appearance(let form): (.settingsAppearance, form.token)
+        case .devices(let form): (.settingsDevices, form.token)
+        case .mcp(let form): (.settingsMCP, form.token)
+        }
+    }
+}
+
 struct ConsoleSettingsScreen: View {
     let navigation: ConsoleSettingsNavigation
     var identity: ConsoleCatalog.Identity?
-    var devices: ConsoleSettingsDevices?
-    var mcp: ConsoleSettingsMCP?
+    let nativeForm: ConsoleSettingsForm?
     let navigate: (String) -> Void
-    let performDevice: (String, String) -> Void
-    let performMCP: (String, String) -> Void
+    let performControl: (String) -> Void
 
-    var showsWebContent: Bool { navigation.page != "overview" && devices == nil && mcp == nil }
+    var showsWebContent: Bool { navigation.page != "overview" && nativeForm == nil }
+
+    var devices: ConsoleSettingsDevices? {
+        if case .devices(let value) = nativeForm { value } else { nil }
+    }
+
+    var mcp: ConsoleSettingsMCP? {
+        if case .mcp(let value) = nativeForm { value } else { nil }
+    }
 
     private enum Level: Hashable { case section }
 
@@ -85,6 +107,10 @@ struct ConsoleSettingsScreen: View {
                                     .toolbarBackground(hostedBackground, for: .navigationBar)
                                     .toolbarBackground(.visible, for: .navigationBar)
                             }
+                        } else if case .tool(_, let content) = nativeForm {
+                            content
+                        } else if case .appearance(let appearance) = nativeForm {
+                            ConsoleAppearanceForm(settings: appearance, select: performControl)
                         } else {
                             form
                         }
@@ -218,11 +244,6 @@ struct ConsoleSettingsScreen: View {
         }
         .id(navigation.page)
         .background(Color(uiColor: .systemGroupedBackground))
-    }
-
-    func performControl(_ id: String) {
-        if let mcp { performMCP(mcp.token, id) }
-        else if let devices { performDevice(devices.token, id) }
     }
 
     @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {

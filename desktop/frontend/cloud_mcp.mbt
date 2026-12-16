@@ -24,7 +24,7 @@ priv suberror CloudMcpConnection {
 /// Every real Cloud conversation opened on this device keeps its connection
 /// across selection changes. Account retirement unloads all sockets and timers.
 fn cloud_mcp_subscriptions(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
-  guard model.is_desktop &&
+  guard model.has_cloud_client_tools() &&
     !model.cloud.needs_sign_in &&
     model.account is Some(account) else {
     return @sub.batch([])
@@ -41,6 +41,8 @@ fn cloud_mcp_subscriptions(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
           model.cloud.epoch,
           session,
           model.cloud_client_id,
+          model.is_desktop,
+          model.app_version,
           emit,
         )
       }
@@ -54,10 +56,12 @@ fn cloud_mcp_connection(
   epoch : Int32,
   session : String,
   client_id : String,
+  is_desktop : Bool,
+  app_version : String,
   emit : @cmd.Emit[Msg],
 ) -> @sub.Sub {
   @sub.custom_sub(
-    "cloud-mcp-\{epoch}:\{account.user.user_id}:\{session}:\{client_id}",
+    "cloud-mcp-\{epoch}:\{account.user.user_id}:\{session}:\{client_id}:\{is_desktop}",
     Local,
     CloudMcpConnection,
     (_, scheduler) => {
@@ -120,29 +124,33 @@ fn cloud_mcp_connection(
           // TODO: bound concurrent dispatches if the service broadcasts bursts
           // large enough to overload this device. Calls are not replayed.
           @js.Promise::from_async(() => {
-            let answer : Json = @interop.bridge_request(
-              Local,
-              @commands.cloud_mcp,
-              @protocol.CloudMcpRequest::Dispatch(
-                account=account_id,
-                session~,
-                message~,
-              ),
-            ) catch {
-              error => {
-                // A failed host hop ends the connection. Dispatcher owns
-                // protocol errors and tool-failure responses.
-                if live() {
-                  scheduler.add(
-                    emit(HostActionFailed(@interop.bridge_error_text(error))),
-                  )
-                  let _ : @js.Value = socket.apply_with_string(
-                    "close",
-                    ([] : FixedArray[@js.Value]),
-                  )
+            let answer : Json = if is_desktop {
+              @interop.bridge_request(
+                Local,
+                @commands.cloud_mcp,
+                @protocol.CloudMcpRequest::Dispatch(
+                  account=account_id,
+                  session~,
+                  message~,
+                ),
+              ) catch {
+                error => {
+                  // A failed host hop ends the connection. Dispatcher owns
+                  // protocol errors and tool-failure responses.
+                  if live() {
+                    scheduler.add(
+                      emit(HostActionFailed(@interop.bridge_error_text(error))),
+                    )
+                    let _ : @js.Value = socket.apply_with_string(
+                      "close",
+                      ([] : FixedArray[@js.Value]),
+                    )
+                  }
+                  return
                 }
-                return
               }
+            } else {
+              dispatch_mobile_cloud_mcp(app_version, session, message)
             }
             // Reconnect never resends a request or a reply from an older socket.
             if live() && answer != null {

@@ -19,6 +19,7 @@ fn Input::fixture(task : String) -> Input {
     installed_skills: [],
     context_generation: 0,
     submission_sequence: 0,
+    detach_pending_submission: false,
     entry_changes: [],
     prediction_source: None,
     prediction: None,
@@ -838,6 +839,10 @@ test "image-only drafts submit and preserve pictures until acknowledged" {
 test "draft acknowledgement removes its snapshot once and retains later image reads for Local and Cloud" {
   for cloud in [false, true] {
     let base = Input::fixture("")
+    let base = {
+      ..base,
+      presentation: { ..base.presentation, images_enabled: true, },
+    }
     let input = if cloud {
       {
         ..base,
@@ -871,50 +876,56 @@ test "draft acknowledgement removes its snapshot once and retains later image re
     let text_only = edited.active({ ..input, submission_sequence: 1, }).draft
     assert_eq(text_only.task, "text-only next draft")
     assert_true(text_only.images.is_empty() && text_only.mentions.is_empty())
-    for
-      event in [
-        @image_input.Ready([("same.png", image.url)]),
-        @image_input.DocumentsReady(images=[("same.png", image.url)], documents=[]),
-      ] {
-      let (reading, _) = sending.update(
-        input,
-        ImageRead(input.identity, input.root, @image_input.Reading),
-        Msg::test_emit(),
-        Action::test_emit(),
-      )
-      let (added, _) = reading.update(
-        input,
-        ImageRead(input.identity, input.root, event),
-        Msg::test_emit(),
-        Action::test_emit(),
-      )
-      assert_eq(added.active(input).draft.images.length(), 2)
-      let acknowledged = { ..input, submission_sequence: 1, }
-      for edit_text in [false, true] {
-        let changed = if edit_text {
-          added.update(
-            input,
-            TextChanged("next draft"),
-            Msg::test_emit(),
-            Action::test_emit(),
-          ).0
-        } else {
-          added
-        }
-        let next = changed.active(acknowledged).draft
-        assert_eq(next.task, if edit_text { "next draft" } else { "" })
-        assert_true(next.mentions.is_empty())
-        assert_eq(next.images, [image])
+    let (added, _) = sending.quote_replied(
+      sending.active(input),
+      input,
+      {
+        identity: input.identity,
+        content: Text(quote=None, comment=""),
+        images: [image],
+        send: false,
+        accepted: @cmd.none,
+        declined: @cmd.none,
+      },
+      Msg::test_emit(),
+      Action::test_emit(),
+    )
+    assert_eq(added.active(input).draft.images.length(), 2)
+    let acknowledged = { ..input, submission_sequence: 1, }
+    for edit_text in [false, true] {
+      let changed = if edit_text {
+        added.update(
+          input,
+          TextChanged("next draft"),
+          Msg::test_emit(),
+          Action::test_emit(),
+        ).0
+      } else {
+        added
       }
-      let retired = { ..input, entry_changes: [Retire(input.identity.owner)], }
-      let (ignored, _) = reading.update(
-        retired,
-        ImageRead(input.identity, input.root, event),
-        Msg::test_emit(),
-        Action::test_emit(),
-      )
-      assert_true(ignored.active(retired).draft.is_empty())
+      let next = changed.active(acknowledged).draft
+      assert_eq(next.task, if edit_text { "next draft" } else { "" })
+      assert_true(next.mentions.is_empty())
+      assert_eq(next.images, [image])
     }
+    let event = @image_input.DocumentsReady([
+      { name: "same.png", data_base64: "YQ==", native_path: None, },
+    ])
+    let (reading, _) = sending.update(
+      input,
+      ImageRead(input.identity, input.root, @image_input.Reading),
+      Msg::test_emit(),
+      Action::test_emit(),
+    )
+    let retired = { ..input, entry_changes: [Retire(input.identity.owner)], }
+    let (ignored, _) = reading.update(
+      retired,
+      ImageRead(input.identity, input.root, event),
+      Msg::test_emit(),
+      Action::test_emit(),
+    )
+    assert_true(ignored.active(retired).draft.is_empty())
+    assert_true(ignored.active(retired).attachment_requests.is_empty())
   }
 }
 
@@ -1005,7 +1016,9 @@ test "image read events remain pure and settle their original cached draft" {
   let ready = ImageRead(
     input.identity,
     input.root,
-    @image_input.Ready([("screen.png", "data:image/png;base64,YQ==")]),
+    @image_input.DocumentsReady([
+      { name: "screen.png", data_base64: "YQ==", native_path: None, },
+    ]),
   )
   let (settled, _) = reading.update(
     other,
@@ -1020,8 +1033,8 @@ test "image read events remain pure and settle their original cached draft" {
     Action::test_emit(),
   )
   assert_true(settled == settled_again)
-  assert_true(settled.active(other).draft.images.is_empty())
-  assert_eq(settled.active(input).draft.images.length(), 1)
+  assert_true(settled.active(other).attachment_requests.is_empty())
+  assert_eq(settled.active(input).attachment_requests.length(), 1)
   assert_eq(settled.active(input).image_reads, 0)
   let failed = ImageRead(
     input.identity,
@@ -1333,10 +1346,9 @@ test "image reads follow an editor move but cannot outlive its retirement" {
   let reply = ImageRead(
     input.identity,
     input.root,
-    @image_input.DocumentsReady(
-      images=[("image.png", "data:image/png;base64,AA==")],
-      documents=[],
-    ),
+    @image_input.DocumentsReady([
+      { name: "image.png", data_base64: "AA==", native_path: None, },
+    ]),
   )
   let (received, _) = reading.update(
     moved,
@@ -1344,7 +1356,7 @@ test "image reads follow an editor move but cannot outlive its retirement" {
     Msg::test_emit(),
     Action::test_emit(),
   )
-  assert_eq(received.active(moved).draft.images.length(), 1)
+  assert_eq(received.active(moved).attachment_requests.length(), 1)
   assert_eq(received.active(moved).image_reads, 0)
   let retired = {
     ..moved,
@@ -1356,7 +1368,7 @@ test "image reads follow an editor move but cannot outlive its retirement" {
     Msg::test_emit(),
     Action::test_emit(),
   )
-  assert_true(ignored.active(retired).draft.images.is_empty())
+  assert_true(ignored.active(retired).attachment_requests.is_empty())
 }
 
 ///|
@@ -1388,24 +1400,29 @@ test "a feedback receipt from the previous account cannot settle a retry" {
 }
 
 ///|
-test "expiring an inline notice clears only its matching feedback or image warning" {
+test "expiring an inline notice clears only its matching submitted feedback notice" {
   let input = Input::fixture("")
   let model = Model(input)
-  let entry = {
+  let sending = model.with_entry({
     ..Entry(input),
-    image_error: Some(ImagesUnsupported),
-    image_warning_id: Some("image"),
-  }
-  for status in [Sending("new", "/feedback again"), Submitted("new")] {
-    let both = model.with_entry({ ..entry, feedback: Some(status), })
-    let expire = id => {
-      attachment_step(both, input, NoticeExpired(id)).active(input)
-    }
-    assert_true(expire("old").feedback == Some(status))
-    let expired = expire("image")
-    assert_true(expired.feedback == Some(status) && expired.image_error is None)
-    assert_true(expire("new").image_error is Some(ImagesUnsupported))
-  }
+    feedback: Some(Sending("new", "/feedback again")),
+  })
+  assert_true(
+    attachment_step(sending, input, NoticeExpired("new")).active(input).feedback ==
+    Some(Sending("new", "/feedback again")),
+  )
+  let submitted = model.with_entry({
+    ..Entry(input),
+    feedback: Some(Submitted("new")),
+  })
+  assert_true(
+    attachment_step(submitted, input, NoticeExpired("old")).active(input).feedback ==
+    Some(Submitted("new")),
+  )
+  assert_true(
+    attachment_step(submitted, input, NoticeExpired("new")).active(input).feedback
+    is None,
+  )
 }
 
 ///|
@@ -1492,4 +1509,126 @@ test "disabled composer ignores typing, history recall, and completion acceptanc
   assert_eq(goal_actions.length(), 1)
   assert_true(goal_actions[0].intent is SetGoal)
   assert_true(goal_actions[0].disabled)
+}
+
+///|
+test "composer detaches in-flight submitted draft preserves duplicate follow-up typing and merges unacknowledged failure" {
+  let source = @protocol.AttachmentBytes(
+    name="report.pdf",
+    data_base64="JVBERg==",
+  )
+  let base = {
+    ..Input::fixture(""),
+    identity: {
+      owner: @interop.Cloud(account="user", session="session"),
+      archive_generation: 0,
+    },
+    staged_attachments: [source],
+    presentation: { ..Input::fixture("").presentation, images_enabled: true, },
+  }
+  let image : Image = { name: "shot.png", url: "data:image/png;base64,YQ==", }
+  let mention : Mention = { ref_: File(path="src/main.mbt"), range: None, }
+  let sent_draft : Draft = {
+    task: "Send me now",
+    images: [image],
+    mentions: [mention],
+  }
+  let model = Model(base).with_entry({ ..Entry(base), draft: sent_draft, })
+  let (submitted, _) = model.update(
+    base,
+    SubmitRequested,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let in_flight = {
+    ..base,
+    detach_pending_submission: true,
+    presentation: {
+      ..base.presentation,
+      primary_action: Send(available=false),
+    },
+  }
+  let active_in_flight = submitted.active(in_flight)
+  assert_true(active_in_flight.draft.is_empty())
+  assert_true(active_in_flight.attachment_requests.is_empty())
+  assert_true(
+    active_in_flight.mention_chips(Msg::test_emit(), disabled=false).is_empty(),
+  )
+  assert_true(
+    active_in_flight.draft
+    .image_previews(Msg::test_emit(), disabled=false)
+    .is_empty(),
+  )
+  let send_buttons = active_in_flight.action_buttons(in_flight)
+  assert_eq(send_buttons.length(), 1)
+  assert_true(send_buttons[0].disabled)
+  let running_in_flight = {
+    ..in_flight,
+    presentation: {
+      ..in_flight.presentation,
+      primary_action: Running(
+        steer_available=false,
+        can_stop=true,
+        submit=Steer,
+        queue_available=false,
+      ),
+    },
+  }
+  let running_buttons = submitted
+    .active(running_in_flight)
+    .action_buttons(running_in_flight)
+  assert_eq(running_buttons.length(), 1)
+  assert_eq(running_buttons[0].dom_id(), "stop")
+
+  // Typing the exact same text while the first submission is in flight must
+  // survive acknowledgement instead of being subtracted as already sent.
+  let (retyped_same, _) = submitted.update(
+    running_in_flight,
+    TextChanged("Send me now"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let acknowledged = {
+    ..running_in_flight,
+    staged_attachments: [],
+    submission_sequence: 1,
+    detach_pending_submission: false,
+  }
+  assert_eq(retyped_same.active(acknowledged).draft.task, "Send me now")
+
+  // If transport fails uncertainly before advancing `submission_sequence`, the
+  // detached submission and its staged attachments merge ahead of newer local
+  // typing while keeping Send unlocked and late server acknowledgement intact.
+  let (typed_followup, _) = submitted.update(
+    running_in_flight,
+    TextChanged("Follow-up thought"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let (after_uncertain_failure, _) = typed_followup.update(
+    base,
+    EntriesChanged,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let restored = after_uncertain_failure.active(base)
+  assert_eq(restored.draft.task, "Send me now\n\nFollow-up thought")
+  assert_eq(restored.draft.mentions, [mention])
+  assert_eq(restored.draft.images, [image])
+  assert_eq(restored.attachment_requests.length(), 1)
+  assert_false(restored.action_buttons(base)[0].disabled)
+  assert_eq(
+    restored.mention_chips(Msg::test_emit(), disabled=false).length(),
+    2,
+  )
+  assert_eq(
+    restored.draft.image_previews(Msg::test_emit(), disabled=false).length(),
+    1,
+  )
+  let late_ack = { ..base, staged_attachments: [], submission_sequence: 1, }
+  let settled_after_late_ack = after_uncertain_failure.active(late_ack)
+  assert_eq(settled_after_late_ack.draft.task, "Follow-up thought")
+  assert_true(settled_after_late_ack.draft.mentions.is_empty())
+  assert_true(settled_after_late_ack.draft.images.is_empty())
+  assert_true(settled_after_late_ack.attachment_requests.is_empty())
 }

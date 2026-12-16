@@ -64,7 +64,13 @@ fn State::engine_event(
     if !changed {
       return (next, @cmd.none, None)
     }
-    let next = { ..next, sessions, }
+    let next = { ..next, sessions, list_etag: None, }
+    let next = if next.list_status is ForegroundRefreshing {
+      let request = next.sequence + 1
+      { ..next, sequence: request, list_request: request, list_status: Idle, }
+    } else {
+      next
+    }
     let titles = next.cache_titles(token, sessions)
     return (next, titles, None)
   }

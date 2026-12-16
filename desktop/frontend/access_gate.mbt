@@ -1,4 +1,5 @@
 ///|
+#derive(Eq)
 priv enum AccountGate {
   Checking
   Retry(@account_failure.Failure)
@@ -6,6 +7,7 @@ priv enum AccountGate {
 }
 
 ///|
+#derive(Eq)
 priv enum DeviceGate {
   Account(AccountGate)
   LinkRequired
@@ -18,6 +20,7 @@ priv enum DeviceGate {
 }
 
 ///|
+#derive(Eq)
 priv struct DeviceAccess {
   state : DeviceGate
   // A failed account or sign-out request must stay readable even while the roster loads.
@@ -201,7 +204,7 @@ fn DeviceAccess::web_view(
       card.push(@html.p(shell_text(locale, WaitingConnection)))
     }
     Offline(name) => {
-      card.push(@html.h2("\{name} is offline"))
+      card.push(@html.h2(dynamic_text(locale, DOffline(name))))
       card.push(@html.p(shell_text(locale, BringOnline)))
     }
     Missing => {

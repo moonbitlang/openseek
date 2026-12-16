@@ -132,11 +132,14 @@ test "Cloud cache retirement is scoped to one session or one account" {
   }
   let (deleted, _) = forget_cloud_files(state, "account", session="b")
   assert_true(deleted.docs == docs)
+  assert_eq(deleted.request_epoch, state.request_epoch)
+  assert_eq(deleted.cloud_surface_epoch, state.cloud_surface_epoch)
   assert_false(deleted.cloud_documents.contains(b))
   assert_true(deleted.cloud_documents.contains(other))
   let (signed_out, _) = forget_cloud_files(state, "account")
   assert_true(signed_out.docs.is_empty())
   assert_true(signed_out.request_epoch > state.request_epoch)
+  assert_true(signed_out.cloud_surface_epoch > state.cloud_surface_epoch)
   assert_false(signed_out.cloud_documents.contains(b))
   assert_true(signed_out.cloud_documents.contains(other))
 }

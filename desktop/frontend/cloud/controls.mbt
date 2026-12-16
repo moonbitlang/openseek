@@ -141,6 +141,7 @@ pub fn Conversation::control_context(
   if self.control is Some({ approval: Some(question), .. }) {
     context.push(
       @composer.ApprovalRequest({
+        id: question.id,
         tool_name: question.tool_name,
         detail: question.detail,
         target_label: None,
@@ -374,6 +375,7 @@ fn Conversation::steer_receipt(
   if dropped {
     next.reject_control(input.key, Some(AdditionalInputNotApplied))
   } else {
+    let next = next.admit_steer(task, input)
     {
       ..next,
       control_inputs: next.control_inputs.filter(value => value.key != input.key),
@@ -421,7 +423,9 @@ fn Conversation::control_snapshot(
       is Some(receipt) {
       match receipt.status {
         Applied => {
-          next = next.acknowledge_control(input.key)
+          next = next
+            .acknowledge_control(input.key)
+            .admit_steer(input.task_id, input)
           next = {
             ..next,
             control_inputs: next.control_inputs.filter(value => {
@@ -799,7 +803,7 @@ fn State::update_control(
   }
   guard owner is @interop.Cloud(account~, session~) &&
     self.user_id == Some(account) &&
-    self.can_compose(session) &&
+    !self.is_archived(session) &&
     !self.deletions.contains(session) &&
     !(self.metadata_saves.get(session) is Some({ edit: Archive(true), .. })) &&
     token is Some(token) &&
@@ -820,11 +824,12 @@ fn State::update_control(
   })
   let id = @uuid.mint()
   let (operation, draft, attachments) = match message {
-    ControlAction(_, @composer.ApprovalAnswered(allow~, ..)) => {
+    ControlAction(_, @composer.ApprovalAnswered(id=question_id, allow~, ..)) => {
       // The answer settles only the question on screen, once, and only while
       // its task still runs; later snapshots own whether it was settled.
       guard running &&
         control.approval is Some(question) &&
+        question.id == question_id &&
         conversation.approval_answered != Some(question.id) else {
         return Some((self, @cmd.none))
       }

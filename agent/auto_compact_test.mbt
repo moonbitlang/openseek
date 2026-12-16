@@ -242,6 +242,7 @@ async test "pressure on a tool-call response yields immediately" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=probe_tools(["result-1"]),
     )
     // One model round plus the checkpoint call: the arming batch is closed
@@ -499,6 +500,7 @@ async test "a non-control finish shadow is skip-closed at the ceiling" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools~,
     )
     assert_eq(main_requests, 1)
@@ -700,6 +702,7 @@ async test "a lone control verdict without a finish executes then yields" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools~,
     )
     assert_eq(main_requests, 1)
@@ -758,6 +761,7 @@ async test "a pressured finish tool losing to a steer yields instead" {
       content=Content([Text("wrap it up")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=finish_and_probe_tools(),
     )
     // Steer beats finish, but is never answered in a starved context: the
@@ -945,6 +949,7 @@ async test "a steer arriving under pressure survives the checkpoint verbatim" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=probe_tools(["result-1"]),
     )
     // The yield proceeds regardless of the steer: one model round plus the
@@ -1083,6 +1088,7 @@ async test "a soft-ceiling batch executes then yields gracefully" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=probe_tools(["result-1"]),
     )
     // The batch EXECUTED — its real result is durable, nothing was skipped —
@@ -1239,6 +1245,7 @@ async test "the running budget stops an overflowing batch mid-way" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=flood_tools(59_000),
     )
     assert_eq(main_requests, 1)
@@ -1294,6 +1301,7 @@ async test "a below-soft batch with huge results yields instead of overflowing" 
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=flood_tools(59_000),
     )
     // The turn yields at the checkpoint instead of sending a doomed second
@@ -1435,6 +1443,7 @@ async test "a steer arriving during the checkpoint request is preserved" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=probe_tools(["result-1"]),
     )
     // The second drain persists it — uncovered, after the summary — instead
@@ -1671,6 +1680,7 @@ async test "a stated context window decides the ceiling" {
       content=Content([Text("keep grinding")]),
       append_item=(session, item) => session.append(item),
       api_url=url,
+      max_context_continuations=0,
       tools=probe_tools(["result-1"]),
     )
     assert_eq(main_step, 1)

@@ -7,32 +7,9 @@
 const DefaultHandshakeTimeoutMs : Int32 = 30000
 
 ///|
-/// A live stdio MCP connection: the initialized client. Its reader/writer tasks
-/// run on the task group passed to `connect`; the connection is torn down when
-/// that group ends, or eagerly via `shutdown`.
-struct StdioConnection {
-  client : @mcp.McpClient
-  init : @mcp.InitializeResult
-}
-
-///|
-/// The initialized MCP client to issue `list_tools` / `call_tool` against.
-pub fn StdioConnection::client(self : StdioConnection) -> @mcp.McpClient {
-  self.client
-}
-
-///|
-/// What discovery or legacy initialization reported.
-pub fn StdioConnection::init(self : StdioConnection) -> @mcp.InitializeResult {
-  self.init
-}
-
-///|
-/// Tear the connection down eagerly: cancel the reader/writer tasks, close the
-/// pipes (the child sees stdin EOF), and terminate the process. Idempotent.
-pub fn StdioConnection::shutdown(self : StdioConnection) -> Unit {
-  self.client.close()
-}
+/// Grace window after closing the child's stdin (EOF) before escalating to
+/// `SIGTERM` -> `SIGKILL`, following the MCP stdio shutdown lifecycle.
+const StdinEofGraceMs : Int32 = 2000
 
 ///|
 /// Spawn `command args...` as an MCP server, wire an NDJSON transport to a
@@ -53,7 +30,7 @@ pub async fn connect(
   client_name~ : String,
   client_version~ : String,
   handshake_timeout_ms~ : Int32 = DefaultHandshakeTimeoutMs,
-) -> StdioConnection {
+) -> @mcp.Connection {
   // `FeedFromParent` and `Collect` give the parent its pipe ends on the
   // process handle; `spawn` owns and closes the child ends. `no_wait`: the group
   // terminates the server at teardown rather than waiting for an exit that only
@@ -71,62 +48,37 @@ pub async fn connect(
   )
   let stdin_writer = process.stdin
   let stdout_reader = process.stdout
-  // The pump and writer tasks own their respective parent pipe ends and close
-  // them in defer blocks. Teardown cancels the owner tasks instead of closing a
-  // handle from another task while an async read/write is still pending (which
-  // can hang on Windows).
-  let mut torn_down = false
-  let mut pump_task : @async.Task[Unit]? = None
-  let mut writer_task : @async.Task[Unit]? = None
-  let teardown = () => {
-    if !torn_down {
-      torn_down = true
-      if pump_task is Some(task) {
-        task.cancel()
-      }
-      if writer_task is Some(task) {
-        task.cancel()
-      }
-      // Cancelling the writer closes stdin, letting a well-behaved server exit
-      // on EOF; `process.cancel()` is the backstop. Caveat: cancellation only
-      // signals the direct child, so a launcher that forks (e.g. `npx`) and
-      // ignores stdin EOF may leave descendants running — an upstream
-      // group-kill gap.
-      process.cancel()
-    }
-  }
   let transport = NdjsonTransport::NdjsonTransport(
     stdout_reader.text,
     stdin_writer.text,
-    on_close=teardown,
   )
   let client = @jsonrpc.Client(transport)
-  // `no_wait` keeps these standing tasks from delaying normal group completion;
-  // it does not stop them while the group is still running. Teardown cancels
-  // them for immediate shutdown; a failed send / EOF still closes the client
-  // via the transport.
-  pump_task = Some(
-    group.spawn(
-      () => {
-        defer stdout_reader.close()
-        client.run_message_pump()
-      },
-      no_wait=true,
-      allow_failure=true,
-    ),
-  )
-  writer_task = Some(
-    group.spawn(
-      () => {
-        defer stdin_writer.close()
-        client.run_writer()
-      },
-      no_wait=true,
-      allow_failure=true,
-    ),
-  )
+  // One standing task owns the client's reader/writer loops and the parent pipe
+  // ends. `client.run()` waits for both internal tasks to stop before exiting,
+  // so closing the pipes in `defer` never races a pending read/write (which can
+  // hang on Windows). On eager close or server EOF, close stdin and give the
+  // server a short grace window to exit before escalating to `process.cancel()`.
+  // When the outer `group` itself is cancelled, it cancels `process` directly,
+  // so skip the grace wait after closing the pipes.
+  group.spawn_bg(no_wait=true, allow_failure=true, () => {
+    {
+      defer {
+        stdin_writer.close()
+        stdout_reader.close()
+      }
+      client.run()
+    }
+    let exited = @async.with_timeout_opt(StdinEofGraceMs, () => {
+      ignore(process.wait()) catch {
+        _ => ()
+      }
+    })
+    if exited is None {
+      process.cancel()
+    }
+  })
   let mcp_client = @mcp.McpClient(client)
-  errdefer teardown()
+  errdefer mcp_client.close()
   let init = @async.with_timeout(handshake_timeout_ms) <| () => {
     let discovered = @async.with_timeout_opt(
       (handshake_timeout_ms / 4).min(1000),
@@ -145,5 +97,5 @@ pub async fn connect(
       None => mcp_client.initialize(client_name~, client_version~)
     }
   }
-  { client: mcp_client, init, }
+  Connection(client=mcp_client, init~)
 }

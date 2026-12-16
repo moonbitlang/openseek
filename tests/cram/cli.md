@@ -5,11 +5,11 @@ builds the native executable packages first, then exposes their executables
 on `PATH` as `openseek.exe`.
 
 `openseek` is the headless automation CLI: a subcommand tree under `run`,
-`serve`, `mcp`, and `sessions` (the interactive terminal UI
-is the separate `openseek_tui` binary, maintained in its own repository). Every
-command here is offline: it either prints help or fails argument validation
-before the agent contacts DeepSeek, so the suite needs no API key and makes no
-network calls. The live, API-backed examples live in
+`serve`, `mcp`, `schedules`, and `sessions` (the interactive terminal UI
+is the separate `openseek_tui` binary, maintained in its own repository).
+These offline examples cover help, argument validation, local commands and
+schedule decisions. They need no API key and make no network calls.
+The live, API-backed examples live in
 [`tests/live/deepseek.md`](../live/deepseek.md).
 
 ## Top-Level Help
@@ -25,27 +25,29 @@ Usage: openseek [options] <command>
 DeepSeek-backed MoonBit coding agent (headless automation CLI).
 
 Commands:
-  setup     Install bundled rg and missing dependencies in ~/.moon and ~/.openseek.
-  run       Run one task headlessly; print its answer on stdout and its progress on stderr.
-  serve     Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
-  mcp       List configured MCP servers and the tools they expose.
-  auth      Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
-  sessions  Manage durable sessions.
+  setup      Install bundled rg and missing dependencies in ~/.moon and ~/.openseek.
+  run        Run one task headlessly; print its answer on stdout and its progress on stderr.
+  serve      Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.
+  mcp        List configured MCP servers and the tools they expose.
+  auth       Manage ChatGPT Plus/Pro OpenAI OAuth credentials and live models.
+  schedules  Evaluate schedule state transitions.
+  sessions   Manage durable sessions.
 
 Options:
-  -h, --help                             Show help information.
-  -V, --version                          Show version information.
-  --provider <provider>                  Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
-  --api-key <api-key>                    API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
-  --model <model>                        Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
-  --api-url <api-url>                    OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]
-  --retry-attempts <retry-attempts>      Total tries per model request before giving up on a retryable failure (429, 5xx, or a transport error); 1 disables retrying. Omit for the client default. [env: OPENSEEK_RETRY_ATTEMPTS]
-  --retry-backoff-ms <retry-backoff-ms>  Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
-  --max-steps <max-steps>                Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
-  --thinking <thinking>                  Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
-  --reasoning-effort <reasoning-effort>  Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
-  --session <session>                    Create or resume this durable session id.
-  --session-root <session-root>          Directory containing durable OpenSeek sessions. [default: .openseek]
+  -h, --help                                               Show help information.
+  -V, --version                                            Show version information.
+  --provider <provider>                                    Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth. [env: OPENSEEK_PROVIDER] [default: ]
+  --api-key <api-key>                                      API key for the selected chat provider. [env: OPENSEEK_API_KEY] [default: ]
+  --model <model>                                          Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings. [env: OPENSEEK_MODEL] [default: deepseek-flash]
+  --api-url <api-url>                                      OpenAI-compatible chat completions endpoint. [env: OPENSEEK_API_URL] [default: ]
+  --retry-attempts <retry-attempts>                        Total tries per model request before giving up on a retryable failure (429, 5xx, or a transport error); 1 disables retrying. Omit for the client default. [env: OPENSEEK_RETRY_ATTEMPTS]
+  --retry-backoff-ms <retry-backoff-ms>                    Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
+  --max-steps <max-steps>                                  Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
+  --max-context-continuations <max-context-continuations>  Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
+  --thinking <thinking>                                    Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
+  --reasoning-effort <reasoning-effort>                    Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
+  --session <session>                                      Create or resume this durable session id.
+  --session-root <session-root>                            Directory containing durable OpenSeek sessions. [default: .openseek]
 ```
 
 The root carries the engine-shared options (`--api-key`, `--model`, …) as
@@ -59,7 +61,7 @@ binary (its own repository, `moonbitlang/openseek_tui`).
 
 ```mooncram
 $ openseek.exe --version
-openseek 0.9.2
+openseek 0.9.3
 ```
 
 ## A Misspelled Subcommand Is An Error, Not A Prompt
@@ -153,6 +155,7 @@ Options:
   --retry-attempts <retry-attempts>                            Total tries per model request before giving up on a retryable failure (429, 5xx, or a transport error); 1 disables retrying. Omit for the client default. [env: OPENSEEK_RETRY_ATTEMPTS]
   --retry-backoff-ms <retry-backoff-ms>                        Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                      Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
+  --max-context-continuations <max-context-continuations>      Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
   --thinking <thinking>                                        Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
   --reasoning-effort <reasoning-effort>                        Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                          Create or resume this durable session id.
@@ -196,6 +199,15 @@ must hand it `@env.get_env_vars()` — and this case fails if it ever stops.
 ```mooncram
 $ env DEEPSEEK=test-key OPENSEEK_APPROVAL=ask openseek.exe run "probe" 2>&1
 error: --approval ask needs a controller to ask: this command reads no commands, so use never (refuse escalation), always (grant it unasked), or review (a reviewer decides; what it cannot settle is refused)
+[1]
+```
+
+`--max-context-continuations` accepts `0` (stop at the first context window) or
+a positive budget, and rejects negative or non-integer values up front:
+
+```mooncram
+$ env DEEPSEEK=test-key OPENSEEK_MAX_CONTEXT_CONTINUATIONS=-1 openseek.exe run "probe" 2>&1
+error: --max-context-continuations must be a non-negative integer, got: -1
 [1]
 ```
 
@@ -684,4 +696,16 @@ $ sh <<'EOF'
 > rm -rf "$d"
 > EOF
 first.json, second.json: no servers configured
+```
+
+## Evaluate schedules without running an agent
+
+`schedules apply` reads one versioned JSON object through EOF. The host
+supplies the current Unix time in milliseconds and the snapshot of one
+owner. It commits the decision and the reservations together before starting
+any work. A start names a schedule. A stop names an existing execution.
+
+```mooncram
+$ echo '{"version":1,"op":"tick","now":1000,"state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"state":{"kind":"active","next_at":1000},"run_requested":false}],"runs":[]}}' | openseek.exe schedules apply
+{"version":1,"change":{"status":"changed","state":{"entries":[{"id":"daily","spec":{"name":"Check","task":"Review","timing":{"kind":"once","at":1000},"timeout_minutes":10},"state":{"kind":"completed"},"run_requested":false}],"runs":[]}},"start":[{"schedule_id":"daily","approval":"never","max_steps":1000,"timeout_minutes":10}],"stop":[]}
 ```

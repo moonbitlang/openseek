@@ -25,6 +25,12 @@ pub struct CallToolResult {
 pub fn CallToolResult::render(Self) -> RenderedResult
 pub fn CallToolResult::render_text(Self) -> String
 
+pub struct Connection {
+  client : McpClient
+  init : InitializeResult
+}
+pub fn Connection::Connection(client~ : McpClient, init~ : InitializeResult) -> Self
+
 #derive(Eq, @debug.Debug)
 pub enum ContentBlock {
   Text(String)
@@ -49,7 +55,7 @@ pub async fn McpClient::discover(Self, client_name~ : String, client_version~ : 
 pub async fn McpClient::initialize(Self, client_name~ : String, client_version~ : String) -> InitializeResult
 pub fn McpClient::is_closed(Self) -> Bool
 pub async fn McpClient::list_tools(Self) -> Array[McpTool]
-pub fn McpClient::set_close_handler(Self, () -> Unit) -> Unit
+pub async fn McpClient::wait_closed(Self) -> Unit
 
 #derive(Eq, @debug.Debug)
 pub struct McpTool {

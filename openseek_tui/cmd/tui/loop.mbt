@@ -172,6 +172,9 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   if config.max_steps is Some(max_steps) {
     env["OPENSEEK_MAX_STEPS"] = max_steps.to_string()
   }
+  if config.max_context_continuations is Some(continuations) {
+    env["OPENSEEK_MAX_CONTEXT_CONTINUATIONS"] = continuations.to_string()
+  }
   // Explicit flags override any inherited value; unset ones leave it alone.
   if config.retry_attempts is Some(attempts) {
     env["OPENSEEK_RETRY_ATTEMPTS"] = attempts.to_string()
@@ -1058,6 +1061,7 @@ fn drain_test_state() -> State {
     model: Deepseek(V4Pro),
     cwd: ".",
     max_steps: Some(10),
+    max_context_continuations: None,
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,

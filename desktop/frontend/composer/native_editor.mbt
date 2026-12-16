@@ -10,6 +10,7 @@ pub(all) enum NativeEditorPresentation {
 #derive(Eq)
 priv struct NativeEditor {
   controls : EditorControls
+  accessories : NativeControls?
   attach_label : String
   sending : Bool
 }
@@ -40,8 +41,8 @@ impl ToJson for NativeEditor with fn to_json(self) {
       "enabled": true,
     })
     {
-      "accept": @image_input.picker_accept(allow_images=editor.allow_images),
-      "maxBytes": @image_input.MaxDocumentBytes.max(@protocol.MaxImageBytes),
+      "accept": @image_input.picker_accept(),
+      "maxBytes": @image_input.MaxDocumentBytes,
     }
   } else {
     Json::null()
@@ -82,10 +83,16 @@ fn Entry::native_editor_subscription(
   sending~ : Bool,
   emit : @cmd.Emit[Msg],
 ) -> @sub.Sub {
+  let editor = self.editor_controls(locale, input)
   @crash_page.until_crash(
     "native-composer",
     NativeEditorBinding({
-      controls: self.editor_controls(locale, input),
+      controls: editor,
+      accessories: if @mobile_shell.owns(ComposerControls) {
+        Some(self.native_controls(input, editor, locale))
+      } else {
+        None
+      },
       attach_label: ui(locale, AttachImages),
       sending,
     }),
@@ -128,16 +135,13 @@ fn Entry::native_editor_subscription(
           }
           false
         },
+        msg => scheduler.add(command(msg)),
         (files, accepted) => {
           let editor = current.controls
           guard editor.can_attach else { return accepted(false) }
           scheduler.add(
             @cmd.batch([
-              @image_input.read_files(
-                files,
-                allow_images=editor.allow_images,
-                editor.image_events(emit),
-              ),
+              @image_input.read_files(files, editor.image_events(emit)),
               @cmd.custom_cmd(_ => accepted(true), kind=@cmd.after_render),
             ]),
           )

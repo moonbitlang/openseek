@@ -67,27 +67,36 @@ fn build_error_reply(id : Json, code : Int32, message : String) -> Json {
 }
 
 ///|
-/// One request initiated by the peer. Callers may read the id for correlation,
-/// but the opaque type keeps construction inside this package; answers still
-/// go through `Client::respond` or `Client::respond_error`, preserving the
-/// single-writer transport rule.
-struct PeerRequest {
+/// One notification received from the peer (no id, no reply expected).
+struct Notification {
+  method_ : String
+  params : Json
+}
+
+///|
+/// One request received from the peer. Answer it via `Client::respond` or
+/// `Client::respond_error`, preserving the single-writer transport rule.
+struct Request {
   id : Json
   method_ : String
   params : Json
 }
 
 ///|
+/// An inbound peer-initiated JSON-RPC message delivered by `Client::recv`.
+pub enum Message {
+  Notification(Notification)
+  Request(Request)
+}
+
+///|
 /// What an inbound message is, so the client can route it: a reply to one of our
-/// requests (carrying the outcome to deliver), a request *from* the peer we must
-/// answer, or a notification we hand to the notification handler.
+/// requests (carrying the outcome to deliver), a request from the peer we must
+/// answer, or a notification delivered via `Client::recv`.
 priv enum Incoming {
   Reply(Int32, Result[Json, ResponseError])
-  // A peer-initiated request. An installed request handler may take ownership
-  // and answer it asynchronously; otherwise the client answers with an error.
-  PeerRequest(PeerRequest)
-  // A peer-initiated notification: its method and params.
-  Notification(String, Json)
+  IncomingRequest(Request)
+  IncomingNotification(Notification)
   // Neither — malformed, or a reply with a non-numeric/non-integer id we never
   // issue.
   Unknown
@@ -100,13 +109,13 @@ fn classify_incoming(message : Json) -> Incoming {
   if message is { "method": String(method_), .. } {
     // JSON-RPC 2.0 defines a notification by the *omission* of `id`; a present
     // `id` — even the discouraged `null` — is a request whose reply must echo
-    // that id. So any message that carries an `id` member is a peer request.
+    // that id. So any message that carries an `id` member is a request.
     match message {
       { "id": id, "params": params, .. } =>
-        PeerRequest({ id, method_, params, })
-      { "id": id, .. } => PeerRequest({ id, method_, params: null, })
-      { "params": params, .. } => Notification(method_, params)
-      _ => Notification(method_, null)
+        IncomingRequest({ id, method_, params, })
+      { "id": id, .. } => IncomingRequest({ id, method_, params: null, })
+      { "params": params, .. } => IncomingNotification({ method_, params, })
+      _ => IncomingNotification({ method_, params: null, })
     }
   } else {
     match message {

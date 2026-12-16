@@ -9,12 +9,19 @@ priv struct MobilePresentation {
 
 ///|
 fn Model::mobile_presentation(self : Model) -> MobilePresentation {
-  let (kind, page) = if !self.native_toolbar_uncovered() ||
-    self.schedules_dialog_open ||
+  let (kind, page) = if self.native_sheet() is Some(sheet) {
+    sheet.presentation()
+  } else if !self.native_toolbar_uncovered() ||
+    (self.schedules_dialog_open && !self.native_schedules()) ||
     self.github_import is Some(_) ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)
+  } else if self.native_schedules() {
+    (
+      "schedules",
+      Some(if self.schedules.form is Some(_) { "edit" } else { "list" }),
+    )
   } else if self.skills_dialog_open && @mobile_shell.owns(Skills) {
     (
       "skills",

@@ -104,6 +104,11 @@ pub fn forget_cloud_files(
       } else {
         state.request_epoch
       },
+      cloud_surface_epoch: if active {
+        state.cloud_surface_epoch + 1
+      } else {
+        state.cloud_surface_epoch
+      },
     },
     @cmd.batch(commands),
   )

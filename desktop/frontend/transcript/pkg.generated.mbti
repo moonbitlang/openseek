@@ -111,7 +111,6 @@ pub(all) struct RunHeartbeat {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RunStage {
-  Starting
   Thinking
   Compacting
   AwaitingApproval

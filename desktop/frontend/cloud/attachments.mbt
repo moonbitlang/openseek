@@ -49,11 +49,7 @@ async fn prepare_submission(
         }
       }
     }
-    draft = match prepared {
-      @protocol.AttachmentImage(name~, url~) =>
-        { ..draft, images: [..draft.images, { name, url, }], }
-      _ => draft.with_mention({ ref_: File(path~), range: None, })
-    }
+    draft = draft.with_mention({ ref_: File(path~), range: None, })
   }
   for image in draft.images {
     let image_data = @wire.Image::from_data_url(image.url) catch {

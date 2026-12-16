@@ -16,6 +16,26 @@ fn available_settings_sections(
 }
 
 ///|
+fn Model::hosted_settings_section(self : Model) -> SettingsSection? {
+  if !self.settings_open ||
+    self.settings_overview ||
+    self.native_preferences_page() ||
+    (
+      @mobile_shell.owns(SettingsAppearance) &&
+      self.settings_section is Appearance
+    ) ||
+    (
+      @mobile_shell.owns(SettingsDevices) &&
+      self.settings_devices_account() is Some(_)
+    ) ||
+    (@mobile_shell.owns(SettingsMCP) && self.settings_mcp_account() is Some(_)) {
+    None
+  } else {
+    Some(self.settings_section)
+  }
+}
+
+///|
 fn settings_component(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
@@ -33,22 +53,7 @@ fn settings_component(
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
   if @mobile_shell.owns(SettingsNavigation) {
     return state
-      .map(model => {
-        if !model.settings_open ||
-          model.settings_overview ||
-          (
-            @mobile_shell.owns(SettingsDevices) &&
-            model.settings_devices_account() is Some(_)
-          ) ||
-          (
-            @mobile_shell.owns(SettingsMCP) &&
-            model.settings_mcp_account() is Some(_)
-          ) {
-          None
-        } else {
-          Some(model.settings_section)
-        }
-      })
+      .map(Model::hosted_settings_section)
       .switch_by(
         section => {
           match section {
@@ -109,14 +114,7 @@ fn settings_section_component(
             let (language, locale) = input
             @select.setting(
               id="language-select",
-              options=[
-                { value: "system", label: @settings.text(locale, System), },
-                { value: "en", label: "English", },
-                { value: "zh-Hans", label: "简体中文", },
-                { value: "zh-Hant", label: "繁體中文", },
-                { value: "ja", label: "日本語", },
-                { value: "es", label: "Español", },
-              ],
+              options=language_options(locale),
               selected=language.wire(),
               aria_label=@settings.text(locale, Language),
               change=@cmd.Emit(value => {
@@ -150,18 +148,7 @@ fn settings_section_component(
             let (corner, locale) = input
             @select.setting(
               id="notification-corner-select",
-              options=[
-                {
-                  value: "bottom-right",
-                  label: @settings.text(locale, BottomRight),
-                },
-                {
-                  value: "bottom-left",
-                  label: @settings.text(locale, BottomLeft),
-                },
-                { value: "top-right", label: @settings.text(locale, TopRight), },
-                { value: "top-left", label: @settings.text(locale, TopLeft), },
-              ],
+              options=notification_options(locale),
               selected=corner.wire(),
               aria_label=@settings.text(locale, NotificationCorner),
               change=dispatch.map(value => NotificationCornerChanged(value)),
@@ -230,39 +217,40 @@ fn settings_section_component(
     }
     Appearance => {
       let font_size_select = state
-        .map(m => {
-          m.display.app_font_size.unwrap_or_else(AppFontSize::current).wire()
-        })
+        .map(m => m.display.app_font_size.unwrap_or_else(AppFontSize::current))
         .map2(locale, (selected, locale) => (selected, locale))
         .switch_by(
           input => {
             let (selected, locale) = input
+            let row = font_size_row(locale, selected)
             @select.setting(
               id="font-size-select",
-              options=[
-                for size in AppFontSizeMinPixels..<=AppFontSizeMaxPixels => {
-                  { value: size.to_string(), label: "\{size}px", }
-                }
-              ],
-              selected~,
-              aria_label=@settings.text(locale, FontSize),
-              change=dispatch.map(value => FontSizeChanged(value)),
+              options=row.options,
+              selected=row.selected,
+              aria_label=row.label,
+              change=dispatch.map(row.change),
             )
           },
           by=input => {
             let (selected, locale) = input
-            "\{locale.tag()}:\{selected}"
+            "\{locale.tag()}:\{selected.wire()}"
           },
         )
       state
       .map(m => (m.display, !m.native_sidebar))
       .view3(locale, font_size_select, (display, locale, font_size_select) => {
-        settings_appearance_groups(
-          dispatch,
-          display.0,
+        let groups = appearance_groups(
           locale,
-          font_size_select,
+          display.0,
           show_sidebar_layout=display.1,
+        )
+        @html.fragment(
+          groups.map(group => {
+            @ui.form_section(
+              group.title,
+              group.rows.map(row => row.view(dispatch, font_size_select)),
+            )
+          }),
         )
       })
     }
@@ -393,7 +381,20 @@ fn settings_section_component(
           (signed_in, account, busy, locale) => {
             if signed_in {
               @ui.form_section(@settings.text(locale, Privacy), [
-                settings_privacy_row(dispatch, account, busy, locale),
+                settings_privacy_row(
+                  Improvement,
+                  dispatch,
+                  account,
+                  busy,
+                  locale,
+                ),
+                settings_privacy_row(
+                  BackgroundAccess,
+                  dispatch,
+                  account,
+                  busy,
+                  locale,
+                ),
               ])
             } else {
               @html.nothing

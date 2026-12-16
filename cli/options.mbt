@@ -158,6 +158,13 @@ pub fn agent_shared_options(
       about="Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next).",
     ),
     OptionArg(
+      "max-context-continuations",
+      long="max-context-continuations",
+      env="OPENSEEK_MAX_CONTEXT_CONTINUATIONS",
+      global~,
+      about="Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20).",
+    ),
+    OptionArg(
       "thinking",
       long="thinking",
       env="OPENSEEK_THINKING",

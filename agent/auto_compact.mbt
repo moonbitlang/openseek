@@ -143,40 +143,55 @@ async fn AgentLoop::checkpoint_at_ceiling(
 }
 
 ///|
-/// End the turn at the context ceiling: the checkpoint, then the yield
-/// terminal, in that order, so the turn's last event stays a terminal (the
-/// session invariant every consumer of the raw log relies on) and the next
-/// turn — chained by a controller, an armed goal, or the user — seeds from
-/// the compacted projection.
-///
-/// The terminal is `Finished`: a distinct terminal kind would break old
-/// readers (the session decoder is strict), and continuation machinery
-/// chains finished turns. The `context_yield` event is the discriminator
-/// for consumers that must not read a yield as task success.
+fn context_continue_notice() -> String {
+  (
+    $|\{@agent_session.ContextContinuePrefix}
+    $|Context reached the window ceiling and was compacted into the summary
+    $|above. Continue the task from the checkpoint summary (and any newer
+    $|user input above); do not redo finished work.
+  )
+}
+
+///|
+/// Checkpoint at the context ceiling and either continue the active turn from
+/// the compacted projection (when compaction succeeded, step budget remains,
+/// and the per-turn continuation budget is not exhausted) or seal the turn
+/// with `Terminal(ContextYield(...))` so a controller or user can continue in a
+/// fresh turn.
 async fn AgentLoop::yield_at_context_ceiling(
   self : Self,
   session : @agent_session.Session,
   steers : ArrayView[@agent_runtime.SteerInput],
-) -> @agent_session.Session {
-  // A goal(met) recorded in the turn's final batch defers its durable
-  // [goal cleared] tombstone to a batch-safe boundary; every yield site
-  // has the batch closed, and without this flush the tombstone would be
-  // lost — current_goal() would resurrect a goal the model already met,
-  // and auto-continue would keep chaining toward it.
+  last_step~ : Bool,
+) -> FinishOutcome {
+  // A goal(met) recorded in the batch defers its durable [goal cleared]
+  // tombstone to a batch-safe boundary; every ceiling site has the batch
+  // closed, and without this flush the tombstone would be folded out or lost —
+  // current_goal() would resurrect a goal the model already met.
   let session = self.flush_goal_tombstone(session)
-  // A met claim yielding at the ceiling still gets its owed audit: the
-  // digest lands durably BEFORE the yield terminal, so the auto-continued
-  // next turn inherits the verdict instead of an unaudited claim.
+  // A met claim reaching the ceiling still gets its owed audit: the digest
+  // lands durably BEFORE the summary/terminal boundary so the continuation
+  // inherits the verdict instead of an unaudited claim.
   let session = self.run_pending_review(session)
   let to_sequence = session.last_sequence()
   let (session, compacted) = self.checkpoint_at_ceiling(session, steers)
   // The summary request takes seconds; steers submitted while it was in
   // flight are still preservable — drain again so they persist (uncovered,
-  // after the summary) instead of being boundary-dropped at TurnDone.
-  // (Compact-on-finish handles its own late steers by CONTINUING the turn
-  // from the compacted projection — see finish_turn.)
+  // after the summary) instead of being boundary-dropped.
   let session = self.apply_steer_inputs(session, self.runtime.pending_steers())
-  self.finish_context_yield(session, to_sequence, compacted~)
+  if compacted && !last_step && self.context_continuations_remaining > 0 {
+    self.context_continuations_remaining -= 1
+    let session = self.append(
+      session,
+      Runtime(RuntimeNotice(context_continue_notice())),
+    )
+    self.goal_cadence.reset_after_checkpoint(session)
+    self.plan_cadence.reset_after_checkpoint()
+    self.messages.clear()
+    self.messages.append(session.chat_messages())
+    return ContinueTurn(session)
+  }
+  Sealed(self.finish_context_yield(session, to_sequence, compacted~))
 }
 
 ///|

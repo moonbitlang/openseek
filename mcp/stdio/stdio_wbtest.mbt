@@ -43,27 +43,26 @@ async test "the MCP stack runs a handshake, list, and call over an ndjson pipe" 
     let client_transport = NdjsonTransport::NdjsonTransport(
       @io.Utf8Reader(client_reads),
       @io.Utf8Writer(client_writes),
-      on_close=() => {
-        client_reads.close()
-        client_writes.close()
-      },
     )
     let server_transport : &@jsonrpc.Transport = NdjsonTransport(
       @io.Utf8Reader(server_reads),
       @io.Utf8Writer(server_writes),
-      on_close=() => {
-        server_reads.close()
-        server_writes.close()
-      },
     )
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
+      defer {
+        server_reads.close()
+        server_writes.close()
+      }
       pipe_mcp_server(server_transport)
     })
     let rpc = @jsonrpc.Client(client_transport)
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
-      rpc.run_message_pump()
+      defer {
+        client_reads.close()
+        client_writes.close()
+      }
+      rpc.run()
     })
-    group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_writer())
     let client = @mcp.McpClient(rpc)
     let init = client.initialize(client_name="openseek", client_version="0.1")
     assert_eq(init.server_name, Some("pipe"))
@@ -94,19 +93,17 @@ async test "recv reads a JSON-RPC line from a real subprocess" {
     }
     let stdout_reader = process.stdout
     let stdin_writer = process.stdin
+    defer {
+      stdout_reader.close()
+      stdin_writer.close()
+    }
     let transport : &@jsonrpc.Transport = NdjsonTransport(
       stdout_reader.text,
       stdin_writer.text,
-      on_close=() => {
-        stdout_reader.close()
-        stdin_writer.close()
-        process.cancel()
-      },
     )
     guard transport.recv() is Some(json) else {
       fail("expected a JSON-RPC line from the subprocess")
     }
     assert_true(json is { "id": 7, "result": { "ok": true, .. }, .. })
-    transport.close()
   })
 }

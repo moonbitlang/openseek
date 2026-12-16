@@ -9,6 +9,7 @@ import {
 }
 
 import {
+  "moonbitlang/openseek/mcp",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",

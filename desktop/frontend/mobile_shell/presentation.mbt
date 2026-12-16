@@ -17,23 +17,14 @@ pub fn presentation_id() -> String? {
 
 ///|
 fn presentation_data(domain : Domain, data : Json) -> Json {
-  match (domain, data, foreground.val) {
-    (
-      Skills
-      | SettingsNavigation
-      | SettingsDevices
-      | SettingsMCP
-      | ChatHeader
-      | Transcript,
-      Object(fields),
-      Some(layer),
-    ) => {
-      let scoped = fields.copy()
-      scoped["presentationId"] = Json::string(layer.id)
-      Json::object(scoped)
-    }
-    _ => data
+  guard domain.presentation_scoped() &&
+    data is Object(fields) &&
+    foreground.val is Some(layer) else {
+    return data
   }
+  let scoped = fields.copy()
+  scoped["presentationId"] = Json::string(layer.id)
+  Json::object(scoped)
 }
 
 ///|
@@ -73,12 +64,28 @@ extern "js" fn observe_overlay(
 ///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
-    Skills => self.kind == "skills"
-    SettingsNavigation | SettingsDevices | SettingsMCP =>
-      self.kind == "settings"
-    Transcript => self.kind == "none" && self.transcript_visible
-    Composer | ChatHeader | Sidebar | CloudHistory | Workspaces =>
-      self.kind == "none"
+    Skills | SkillsContent => self.kind == "skills"
+    Schedules => self.kind == "schedules"
+    Transfers => self.kind == "transfers"
+    ApiSetup => self.kind == "apiSetup"
+    DeviceDialogs => self.kind == "deviceDialogs"
+    ProjectPicker => self.kind == "projectPicker"
+    SettingsNavigation
+    | SettingsGeneral
+    | SettingsData
+    | SettingsEngine
+    | SettingsAppearance
+    | SettingsDevices
+    | SettingsMCP => self.kind == "settings"
+    Transcript | Questions => self.kind == "none" && self.transcript_visible
+    Recovery
+    | Composer
+    | ContextMenu
+    | ComposerControls
+    | ChatHeader
+    | Sidebar
+    | CloudHistory
+    | Workspaces => self.kind == "none"
     _ => true
   }
 }
@@ -95,9 +102,10 @@ pub fn allows(domain : Domain) -> Bool {
   if session.val is Some({ retired: true, .. }) {
     return false
   }
-  // The registered form lives in the Web top layer. Its commands validate the
-  // active modal and its own token, even when conversation controls are covered.
+  // Registered forms validate their own modal and token. Toast dismissal
+  // and checkout details also remain available over dialogs.
   domain == HostedSurfaces ||
+  domain == Notifications ||
   !owns(domain) ||
   !owns(Presentation) ||
   (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())
@@ -126,6 +134,30 @@ pub fn present(
   }
   foreground.val = Some(layer)
   if new_presentation {
+    if session.val is Some(current) {
+      let pending = current.undelivered
+      let account_changed = previous is Some(old) &&
+        old.account_epoch != account_epoch
+      if pending.get(Composer) is Some(Object(_) as editor) {
+        // Moving between covering pages won't trigger another visibility callback.
+        // Keep the hide, but never carry an old account's draft into the new one.
+        if layer.visible(Composer) || !(editor is { "covered": True, .. }) {
+          pending.remove(Composer)
+        } else if account_changed {
+          pending[Composer] = Json::null()
+        }
+      }
+      pending.retain((domain, data) => {
+        if data is { "presentationId": _, .. } ||
+          (domain == ComposerControls && data is Object(_)) {
+          return false
+        }
+        if account_changed {
+          return !(domain is (Account | CloudHistory | Sidebar | Workspaces))
+        }
+        true
+      })
+    }
     let snapshot : Map[String, Json] = {
       "kind": kind,
       "presentationId": id,

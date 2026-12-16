@@ -14,6 +14,8 @@ pub fn failure_message(StringView) -> StringView
 
 pub fn is_builtin_non_openai_model(String) -> Bool
 
+pub fn parse_non_negative_int(String, String) -> Int32 raise
+
 pub fn parse_positive_int(String, String) -> Int32 raise
 
 pub fn resolve_api_key(@deepseek.Model, @argparse.Matches) -> String?

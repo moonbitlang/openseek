@@ -45,9 +45,9 @@ The HTTP client lives in `moonbitlang/openseek/deepseek/client`.
   function tool definition with a JSON Schema parameters object.
 - `ToolCall(id~, name~, arguments~)`: a decoded function call request from the
   model; `arguments` is the raw JSON string from the API.
-- `Usage` and `ChatResponse`: decoded response values with `Debug`; responses
-  include `reasoning_content` and `tool_calls`. `ChatResponse` implements
-  `FromJson` for DeepSeek chat completions response envelopes.
+- `ChatResponse` decodes the first choice's message, tool calls and raw
+  `finish_reason` along with the response's `Usage`. Missing or null reasons
+  decode to `None`. Unrecognized strings are preserved.
 
 ## Architecture Diagrams
 
@@ -146,6 +146,7 @@ classDiagram
     +String content
     +String reasoning_content
     +ToolCall[] tool_calls
+    +String? finish_reason
     +Usage usage
   }
 
@@ -331,7 +332,7 @@ test "encode json-object response request" {
 ///|
 test "decode chat response values" {
   let response : @deepseek.ChatResponse = @json.from_json({
-    "choices": [{ "message": { "content": "ok" } }],
+    "choices": [{ "message": { "content": "ok" }, "finish_reason": "stop" }],
   })
   debug_inspect(
     response,
@@ -340,6 +341,7 @@ test "decode chat response values" {
       #|  content: "ok",
       #|  reasoning_content: "",
       #|  tool_calls: [],
+      #|  finish_reason: Some("stop"),
       #|  usage: {
       #|    prompt_tokens: 0,
       #|    completion_tokens: 0,
@@ -388,6 +390,7 @@ test "decode native tool call values" {
       #|      arguments: "{\"path\":\"README.mbt.md\"}",
       #|    },
       #|  ],
+      #|  finish_reason: None,
       #|  usage: {
       #|    prompt_tokens: 0,
       #|    completion_tokens: 0,

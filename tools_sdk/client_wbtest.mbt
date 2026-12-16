@@ -15,6 +15,12 @@ test "missing malformed and incompatible capabilities fail before I/O" {
     }
     assert_true(rejected)
   }
+  try decode_handoff(Some("{\"version\":1,\"available\":false}")) catch {
+    TransportError(message) =>
+      assert_eq(message, "No PTC host. Run with mbtx(ptc=true).")
+  } noraise {
+    _ => fail("expected an unavailable PTC host")
+  }
 }
 
 ///|

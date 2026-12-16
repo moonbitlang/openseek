@@ -4,6 +4,7 @@ fn Model::native_editor_presentation(
 ) -> @composer.NativeEditorPresentation {
   guard self.screen is Chat &&
     self.navigation.phase is Active &&
+    (!@mobile_shell.composer_cloud_only() || self.cloud_selected()) &&
     !self.sidebar_open() &&
     !self.file_panel_visible() &&
     !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
@@ -15,13 +16,7 @@ fn Model::native_editor_presentation(
     | Some(CloudDraftSelection(id=session, ..)) =>
       self.cloud.conversations
       .get(session)
-      .map_or(false, conversation => {
-        conversation.notice is None &&
-        (
-          conversation.sending ||
-          conversation.outgoing is Some({ input: Prompt(..), .. })
-        )
-      })
+      .map_or(false, conversation => conversation.is_sending_prompt())
     Some(HostSelection(_)) =>
       self
       .active_conversation()
@@ -232,6 +227,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   if conv.pending_approval is Some(pending) {
     context.push(
       @composer.ApprovalRequest({
+        id: pending.id,
         tool_name: pending.tool_name,
         detail: pending.detail,
         target_label: if pending.tool_name == "session.send" &&
@@ -355,6 +351,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       _ => None
     },
     submission_sequence: self.submission_sequence,
+    detach_pending_submission: false,
     entry_changes: self.composer_entry_changes,
     prediction: conv.prediction,
     prediction_source: if self.screen is Chat &&
@@ -459,6 +456,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     context_generation: self.composer_context_generation,
     turn_id: None,
     submission_sequence: self.submission_sequence,
+    detach_pending_submission: false,
     entry_changes: self.composer_entry_changes,
     prediction_source: None,
     prediction: None,
@@ -491,23 +489,31 @@ fn Conversation::sent_prompts(
   shell~ : Bool,
 ) -> Array[String] {
   let prompts : Array[String] = []
-  for item in self.messages {
-    guard item.kind is User(content~) else { continue }
+  fn push_prompt(content : @deepseek.Content) {
     let text = content.text()
     let shown = if @command_context.parse(text) is Some(result) {
       if !shell {
-        continue
+        return
       }
       "!\{result.command}"
     } else {
       let shown = user_display_text(text)
       if shown.has_prefix("!") {
-        continue
+        return
       }
       shown
     }
     if !shown.is_blank() && prompts.last() != Some(shown) {
       prompts.push(shown)
+    }
+  }
+  for item in self.messages {
+    guard item.kind is User(content~) else { continue }
+    push_prompt(content)
+  }
+  for prompt in self.prompt_previews {
+    if prompt.composer_draft().user_item() is User(content~) {
+      push_prompt(content)
     }
   }
   prompts

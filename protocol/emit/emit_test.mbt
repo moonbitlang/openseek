@@ -71,7 +71,12 @@ fn all_events() -> Array[@protocol.Event] {
     AgentAborted(reason="interrupted"),
     AgentFinished(answer="done"),
     MaxStepsExhausted,
-    TurnFailed(error="turn boom"),
+    TurnFailed(error="turn boom", http_status=None, error_code=None),
+    TurnFailed(
+      error="provider failure",
+      http_status=Some(402),
+      error_code=Some("insufficient_credits"),
+    ),
     AssistantDelta(content="Hel"),
     ReasoningDelta(content="thinking"),
     AssistantMessage(content="Hello"),

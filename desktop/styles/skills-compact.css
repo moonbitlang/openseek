@@ -1,0 +1,15 @@
+/* Keep this query out of app.css: crossing it during IME resize otherwise
+   invalidates layout throughout the chat in Chromium. */
+@media (max-height: 480px) {
+  .skills-page {
+    overflow: auto;
+    grid-template-rows: auto auto auto;
+    align-content: start;
+  }
+
+  .skills-results-region,
+  .skills-results {
+    display: block;
+    overflow: visible;
+  }
+}

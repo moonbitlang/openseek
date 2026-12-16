@@ -2,33 +2,20 @@
 /// Events contain plain data only. Browser File handles never enter a model.
 pub(all) enum Event {
   Reading
-  Ready(Array[(String, String)])
-  DocumentsReady(
-    images~ : Array[(String, String)],
-    documents~ : Array[Document],
-  )
+  DocumentsReady(Array[Document])
   // Picking does not read bytes; cancellation must not settle a browser read.
   NativePicked(Result[String?, Failure])
   Failed(Failure)
 }
 
 ///|
-/// A browser-selected document is plain data. Only a local host may use its
+/// A browser-selected attachment is plain data. Only a local host may use its
 /// native path; a remote host always receives the selected bytes.
 #derive(Debug, Eq)
 pub(all) struct Document {
   name : String
   data_base64 : String
   native_path : String?
-}
-
-///|
-fn document_name(name : String) -> Bool {
-  let name = name.to_lower()
-  name.has_suffix(".pdf") ||
-  name.has_suffix(".docx") ||
-  name.has_suffix(".xlsx") ||
-  name.has_suffix(".pptx")
 }
 
 ///|
@@ -54,17 +41,28 @@ priv struct Selection(FixedArray[BrowserFile])
 pub const MaxDocumentBytes : Int32 = 20 * 1024 * 1024
 
 ///|
-pub fn picker_accept(allow_images~ : Bool) -> String {
-  if allow_images {
-    "image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx"
-  } else {
-    ".pdf,.docx,.xlsx,.pptx"
-  }
+pub fn picker_accept() -> String {
+  "*/*"
 }
 
 ///|
 fn BrowserFile::name(self : BrowserFile) -> String {
   @js.Value::cast_from(self).get_with_string("name")
+}
+
+///|
+fn BrowserFile::attachment_name(self : BrowserFile) -> String {
+  let name = self.name()
+  if !name.is_blank() {
+    return name
+  }
+  match self.blob().get_type() {
+    "image/png" => "image.png"
+    "image/jpeg" => "image.jpg"
+    "image/webp" => "image.webp"
+    "image/gif" => "image.gif"
+    _ => "attachment"
+  }
 }
 
 ///|
@@ -74,13 +72,9 @@ fn BrowserFile::blob(self : BrowserFile) -> @dom.Blob {
 
 ///|
 /// Listen to ordinary Event: Rabbita's view-level on_change expects InputEvent.
-fn Selection::pick(
-  on_files : (FixedArray[BrowserFile]) -> Unit,
-  allow_images~ : Bool,
-) -> Unit {
+fn Selection::pick(on_files : (FixedArray[BrowserFile]) -> Unit) -> Unit {
   let input = @dom.document().create_element("input")
   input.set_attribute("type", "file")
-  input.set_attribute("accept", picker_accept(allow_images~))
   input.set_attribute("multiple", "")
   input.set_attribute("hidden", "")
   input.add_event_listener_with_options(
@@ -155,33 +149,22 @@ fn Selection::dragged(event : @dom.DragEvent) -> Unit {
 
 ///|
 /// Open only when this command executes in response to the user's click.
-pub fn pick(allow_images~ : Bool = true, emit : @cmd.Emit[Event]) -> @cmd.Cmd {
+pub fn pick(emit : @cmd.Emit[Event]) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
-    Selection::pick(
-      files => scheduler.add(Selection(files).read(allow_images~, emit)),
-      allow_images~,
-    )
+    Selection::pick(files => scheduler.add(Selection(files).read(emit)))
   })
 }
 
 ///|
 /// Event adapters are called only inside DOM callbacks, never by update/view.
 /// Capturing files is synchronous; byte reads and result delivery are commands.
-pub fn pasted(
-  allow_images~ : Bool = true,
-  event : @dom.ClipboardEvent,
-  emit : @cmd.Emit[Event],
-) -> @cmd.Cmd {
-  Selection(Selection::pasted(event)).read(allow_images~, emit)
+pub fn pasted(event : @dom.ClipboardEvent, emit : @cmd.Emit[Event]) -> @cmd.Cmd {
+  Selection(Selection::pasted(event)).read(emit)
 }
 
 ///|
-pub fn dropped(
-  allow_images~ : Bool = true,
-  event : @dom.DragEvent,
-  emit : @cmd.Emit[Event],
-) -> @cmd.Cmd {
-  Selection(Selection::dropped(event)).read(allow_images~, emit)
+pub fn dropped(event : @dom.DragEvent, emit : @cmd.Emit[Event]) -> @cmd.Cmd {
+  Selection(Selection::dropped(event)).read(emit)
 }
 
 ///|
@@ -191,31 +174,26 @@ pub fn dragged(event : @dom.DragEvent) -> @cmd.Cmd {
 }
 
 ///|
-/// Read one selection from a native picker using the same size, format and
+/// Read one selection from a native picker using the same size and
 /// all-or-nothing batch validation as a browser paste or drop.
 pub fn read_files(
   files : FixedArray[BrowserFile],
-  allow_images~ : Bool,
   emit : @cmd.Emit[Event],
 ) -> @cmd.Cmd {
-  Selection(files).read(allow_images~, emit)
+  Selection(files).read(emit)
 }
 
 ///|
 /// Bound allocations before reading. A failed batch adds no partial selection;
-/// previously attached images remain editable and can still be submitted.
-fn Selection::read(
-  allow_images~ : Bool = true,
-  self : Selection,
-  emit : @cmd.Emit[Event],
-) -> @cmd.Cmd {
+/// previously attached files remain editable and can still be submitted.
+fn Selection::read(self : Selection, emit : @cmd.Emit[Event]) -> @cmd.Cmd {
   if self.0.is_empty() {
     return @cmd.none
   }
   @cmd.custom_cmd(scheduler => {
     scheduler.add(emit(Reading))
     @js.Promise::from_async(() => {
-      let result = self.load(allow_images~) catch {
+      let result = self.load() catch {
         error => {
           scheduler.add(emit(Failed(ReadAttachmentsFailed("\{error}"))))
           return
@@ -228,54 +206,23 @@ fn Selection::read(
 }
 
 ///|
-async fn Selection::load(
-  allow_images~ : Bool = true,
-  self : Selection,
-) -> Event {
+async fn Selection::load(self : Selection) -> Event {
   for file in self.0 {
     let blob = file.blob()
-    if document_name(file.name()) {
-      if blob.get_size() == 0 || blob.get_size() > MaxDocumentBytes {
-        return Failed(InvalidDocumentSize(file.name()))
-      }
-      continue
-    }
-    if !allow_images {
-      return Failed(ImagesUnsupported)
-    }
-    if blob.get_size() > @protocol.MaxImageBytes {
-      return Failed(ImageTooLarge(file.name()))
-    }
-    if blob.get_size() == 0 {
-      return Failed(EmptyImage(file.name()))
-    }
-    match blob.get_type() {
-      "image/png" | "image/jpeg" | "image/webp" | "image/gif" => ()
-      _ => return Failed(UnsupportedFormat(file.name()))
+    if blob.get_size() == 0 || blob.get_size() > MaxDocumentBytes {
+      return Failed(InvalidDocumentSize(file.attachment_name()))
     }
   }
-  let images : Array[(String, String)] = []
   let documents : Array[Document] = []
   for file in self.0 {
-    let blob = file.blob()
-    let bytes = blob.bytes()
-    if document_name(file.name()) {
-      documents.push({
-        name: file.name(),
-        data_base64: @base64.encode(bytes),
-        native_path: file.native_path().to_option(),
-      })
-      continue
-    }
-    images.push(
-      (file.name(), "data:\{blob.get_type()};base64,\{@base64.encode(bytes)}"),
-    )
+    let bytes = file.blob().bytes()
+    documents.push({
+      name: file.attachment_name(),
+      data_base64: @base64.encode(bytes),
+      native_path: file.native_path().to_option(),
+    })
   }
-  if documents.is_empty() {
-    Ready(images)
-  } else {
-    DocumentsReady(images~, documents~)
-  }
+  DocumentsReady(documents)
 }
 
 ///|

@@ -88,7 +88,7 @@ pub fn State::reset_pane(Self) -> Self
 pub fn State::reset_pane_for_reuse(Self, Int32) -> Self
 pub fn State::shown(Self) -> Int32?
 pub fn State::sync(Self, @cmd.Emit[Msg], Geometry?) -> (@cmd.Cmd, Self)
-pub fn State::update(Self, @cmd.Emit[Msg], Msg, preview~ : @preview.State, active_browser? : Int32, desired? : Int32, is_desktop? : Bool, dark? : Bool, owner? : @interop.ConversationIdentity, can_compose? : Bool) -> (@cmd.Cmd, Self, @preview.State, Effect?)
+pub fn State::update(Self, @cmd.Emit[Msg], Msg, preview~ : @preview.State, active_browser? : Int32, desired? : Int32, is_desktop? : Bool, dark? : Bool, owner? : @interop.ConversationIdentity) -> (@cmd.Cmd, Self, @preview.State, Effect?)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WindowMsg {

@@ -38,11 +38,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.TextButton
@@ -53,6 +56,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -99,6 +104,9 @@ class MainActivity : ComponentActivity() {
     private val presentation get() = sharedPresentation?.kind ?: "web"
     private var sharedHeader by mutableStateOf<MobileShellPanels.Header?>(null)
     private var sharedJump by mutableStateOf<MobileShellPanels.Jump?>(null)
+    private val composer = ComposerSession { command, done -> bridge.shell.command(command, done) }
+    private val composerControls = ComposerControls()
+    private var focusToken by mutableStateOf<String?>(null)
     private var sharedSkills: ConsolePanel.Skills? = null
     private var sharedNavigation: MobileShellPanels.Navigation? = null
     private var sharedDevices: MobileShellPanels.Form? = null
@@ -188,7 +196,8 @@ class MainActivity : ComponentActivity() {
             .build()
 
         val downloads = BlobDownloads(this, webView)
-        bridge = ConsoleBridge(webView) { event ->
+        val deviceLocation = DeviceLocationBridge(this, webView)
+        bridge = ConsoleBridge(webView, lifecycleScope) { event ->
             runOnUiThread { handleBridgeEvent(event) }
         }
 
@@ -225,6 +234,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 downloads.documentReplaced()
+                deviceLocation.documentReplaced()
                 bridge.shell.navigationStarted()
                 welcomeVisible = false
                 themeOverride = ""
@@ -288,6 +298,7 @@ class MainActivity : ComponentActivity() {
         }
 
         downloads.install()
+        deviceLocation.install()
         bridgeInstalled = bridge.install()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -313,6 +324,7 @@ class MainActivity : ComponentActivity() {
         LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun ConsoleShellContent() {
         val darkTheme = isConsoleDarkTheme(themeOverride)
@@ -333,10 +345,19 @@ class MainActivity : ComponentActivity() {
                 color = backgroundColor,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent WebView inset cleanly for system bars, display cutouts, and smooth IME animations.
-                    val webInsets = WindowInsets.systemBars
-                        .union(WindowInsets.displayCutout)
-                        .union(WindowInsets.ime)
+                    val showComposer = composer.editor?.covered == false && presentation == "none" &&
+                        !welcomeVisible && !loadingCoverVisible && !drawerOpen && !workspacesOpen
+                    val composerIme = showComposer && WindowInsets.isImeVisible
+                    LaunchedEffect(composerIme) {
+                        if (ConsoleOrigin.contains(webView.url)) {
+                            webView.evaluateJavascript(
+                                "document.documentElement.toggleAttribute('data-composer-ime', $composerIme)", null,
+                            )
+                        }
+                    }
+                    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    // Only the layer that owns the editor should follow the IME.
+                    val webInsets = if (showComposer) safeInsets else safeInsets.union(WindowInsets.ime)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -348,10 +369,18 @@ class MainActivity : ComponentActivity() {
                             is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
                             null -> if (nativeToolbar) 52.dp else 0.dp
                         }
-                        AndroidView(
-                            factory = { webView },
-                            modifier = Modifier.fillMaxSize().padding(top = topInset),
-                        )
+                        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                            AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                            Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                                CloudComposer(
+                                    composer, composerControls,
+                                    visible = showComposer,
+                                    darkTheme = darkTheme,
+                                    focusToken = focusToken,
+                                    consumeFocus = { focusToken = null },
+                                )
+                            }
+                        }
 
                         if (nativeToolbar && !drawerOpen && !workspacesOpen && !loadingCoverVisible) {
                             FloatingMenuButton(
@@ -623,10 +652,18 @@ class MainActivity : ComponentActivity() {
                     sharedMCP = MobileShellPanels.connectors(scopedControls(event.data))
                     updateSharedPanel()
                 }
+                "composer" -> {
+                    composer.update(event.data)
+                    if (composer.editor?.token != focusToken) focusToken = null
+                }
+                "composerControls" -> composerControls.update(event.data)
                 "chatHeader" -> sharedHeader = MobileShellPanels.header(scopedControls(event.data))
                 "transcript" -> sharedJump = MobileShellPanels.jump(scopedControls(event.data))
             }
             is ConsoleBridgeEvent.ShellEvent -> {
+                if (event.domain == "composer" && event.data.opt("event") == "focus" && !drawerOpen && !workspacesOpen) {
+                    focusToken = composer.editor?.token?.takeIf { it == event.data.opt("token") }
+                }
                 if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
                     presentation == "none" && catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
                 if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
@@ -647,6 +684,9 @@ class MainActivity : ComponentActivity() {
         sharedPresentation = null
         sharedHeader = null
         sharedJump = null
+        composer.update(null)
+        composerControls.clear()
+        focusToken = null
         sharedSkills = null
         sharedNavigation = null
         sharedDevices = null

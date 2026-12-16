@@ -82,15 +82,14 @@ async test "backend tools register atomically and use ordinary MCP calls" {
       env.get(@mcp.TokenEnv) is Some(token) else {
       fail("missing grant")
     }
-    let connection = @streamhttp.connect(
-      group,
-      url~,
-      headers={ "Authorization": "Bearer \{token}" },
-      client_name="openseek",
-      client_version="test",
-    )
-    defer connection.shutdown()
-    let client = connection.client()
+    let client = @streamhttp.connect(
+        group,
+        url~,
+        headers={ "Authorization": "Bearer \{token}" },
+        client_name="openseek",
+        client_version="test",
+      ).client
+    defer client.close()
     let tools = client.list_tools()
     assert_eq(tools.length(), 1)
     assert_eq(tools[0].name, "session")
@@ -165,10 +164,10 @@ async test "the engine's own MCP client lists and calls this server's tools" {
         client_name="openseek",
         client_version="test",
       )
-      defer connection.shutdown()
-      assert_eq(connection.init().server_name, Some("seekmoon"))
-      assert_eq(connection.init().server_version, Some("1.2.3"))
-      let client = connection.client()
+      defer connection.client.close()
+      assert_eq(connection.init.server_name, Some("seekmoon"))
+      assert_eq(connection.init.server_version, Some("1.2.3"))
+      let client = connection.client
       assert_eq(client.list_tools().map(tool => tool.name), [
         "echo", "broken", "browser_get_text",
       ])
@@ -190,18 +189,17 @@ async test "HTTP clients select tool groups for discovery and calls" {
   with_server(server => {
     let grant = grant(server, "s-filtered")
     @async.with_task_group(group => {
-      let connection = @streamhttp.connect(
-        group,
-        url=grant.url,
-        headers={
-          "Authorization": grant.authorization,
-          "X-SeekMoon-Tool-Groups": "browser, broken",
-        },
-        client_name="openseek",
-        client_version="test",
-      )
-      defer connection.shutdown()
-      let client = connection.client()
+      let client = @streamhttp.connect(
+          group,
+          url=grant.url,
+          headers={
+            "Authorization": grant.authorization,
+            "X-SeekMoon-Tool-Groups": "browser, broken",
+          },
+          client_name="openseek",
+          client_version="test",
+        ).client
+      defer client.close()
       assert_eq(client.list_tools().map(tool => tool.name), [
         "broken", "browser_get_text",
       ])
@@ -400,16 +398,15 @@ async test "a tool's images reach the engine's MCP client as images" {
       env=server.grant("s-picture"),
     )
     guard servers[0] is Http(url~, headers~, ..) else { fail("expected HTTP") }
-    let connection = @streamhttp.connect(
-      group,
-      url~,
-      headers~,
-      client_name="openseek",
-      client_version="test",
-    )
-    defer connection.shutdown()
-    let rendered = connection
-      .client()
+    let client = @streamhttp.connect(
+        group,
+        url~,
+        headers~,
+        client_name="openseek",
+        client_version="test",
+      ).client
+    defer client.close()
+    let rendered = client
       .call_tool(name="picture", arguments=Json::empty_object())
       .render()
     assert_eq(rendered.text, "one pixel")

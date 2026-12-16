@@ -33,48 +33,31 @@ struct ConsoleArchiveSettings: View {
     let setFilter: (String, String) -> Void
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+        Group {
+            Section {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(archive.summary.enumerated()), id: \.offset) { index, text in
                         Text(verbatim: text)
                             .font(index == 0 ? .headline : .subheadline)
                             .foregroundStyle(index == 0 ? Color.primary : .secondary)
                     }
-                }
+                }.accessibilityIdentifier("settings.archive")
                 if let filter = archive.filter {
                     ArchiveFilter(filter: filter, setValue: setFilter)
                 }
                 if let empty = archive.empty {
-                    Text(verbatim: empty)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                        .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
-                }
-                ForEach(archive.groups) { group in
-                    Section {
-                        ForEach(group.rows) { chat in
-                            chatRow(chat)
-                        }
-                    } header: {
-                        Text(verbatim: group.title).font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.top, 6)
-                    }
+                    Text(verbatim: empty).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            .padding(16)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color(uiColor: .systemGroupedBackground))
-        .accessibilityIdentifier("settings.archive")
-        .alert(Text(verbatim: archive.confirmation?.title ?? ""),
-               isPresented: Binding(get: { archive.confirmation != nil }, set: { _ in }),
-               presenting: archive.confirmation) { dialog in
-            Button(role: .cancel) { perform(dialog.cancel.id) } label: { Text(verbatim: dialog.cancel.label) }
-            Button(role: .destructive) { perform(dialog.confirm.id) } label: { Text(verbatim: dialog.confirm.label) }
-                .disabled(dialog.confirm.disabled)
-        } message: { dialog in
-            Text(verbatim: dialog.message)
+            ForEach(archive.groups) { group in
+                Section {
+                    ForEach(group.rows) { chat in
+                        chatRow(chat)
+                    }
+                } header: {
+                    Text(verbatim: group.title)
+                }
+            }
         }
     }
 
@@ -112,8 +95,7 @@ struct ConsoleArchiveSettings: View {
                 .accessibilityLabel(Text("Actions for \(chat.title)"))
             }
         }
-        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
-        .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+        .buttonStyle(.borderless)
     }
 }
 

@@ -7,6 +7,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/openseek/deepseek",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
@@ -20,6 +21,7 @@ pub struct Model {
   // private fields
 }
 pub fn Model::draft_text(Self) -> String?
+pub fn[A] Model::native_rows(Self, @mobile_shell.Form[A], @i18n.Locale, (Msg) -> A, ready~ : Bool, saving~ : Bool) -> Unit
 pub fn Model::new() -> Self
 pub fn Model::receive(Self, String, String) -> Self
 pub fn Model::text(Self, @deepseek.Model) -> String

@@ -135,6 +135,7 @@ pub(all) enum PrimaryAction {
 /// plain state: the composer owns its presentation and emits a typed answer.
 #derive(Eq)
 pub(all) struct ApprovalNotice {
+  id : String
   tool_name : String
   detail : String
   // A session.send question uses detail as the target id; its title is UI data.
@@ -272,6 +273,9 @@ pub(all) struct Input {
   installed_skills : Array[@skills.InstalledItem]
   context_generation : Int32
   submission_sequence : Int32
+  // Detach an unacknowledged prompt from the live editor while its async
+  // transport is in flight, before `submission_sequence` advances.
+  detach_pending_submission : Bool
   entry_changes : Array[EntryChange]
   file_candidates : Array[@pathx.Relative]
   open_files : Array[@pathx.Relative]
@@ -345,7 +349,7 @@ pub(all) enum Action {
   SelectMenuDismissed(identity~ : Identity)
   ModelSelected(identity~ : Identity, value~ : String, draft~ : Draft)
   ReasoningSelected(identity~ : Identity, value~ : String)
-  ApprovalAnswered(identity~ : Identity, allow~ : Bool)
+  ApprovalAnswered(identity~ : Identity, id~ : String, allow~ : Bool)
   GitDetailsToggled(identity~ : Identity)
   WorktreeModeToggled(identity~ : Identity)
   ApprovalMenuToggled(identity~ : Identity)

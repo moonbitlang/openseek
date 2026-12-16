@@ -27,6 +27,14 @@ pub async fn dispatch() -> Unit {
     "serve" => @serve.run_serve_command(m)
     "mcp" => @commands.run_mcp_command(m)
     "auth" => @commands.run_auth_command(m)
+    "schedules" => {
+      let request = @json.parse(
+        @stdio.stdin.text.read_all(),
+        reject_duplicate_keys=true,
+      )
+      let reply = @schedules.apply(request)
+      @stdio.stdout.text.write(reply.stringify() + "\n")
+    }
     "sessions" => @commands.run_sessions_command(m)
     name => fail("unhandled subcommand: \{name}")
   }
