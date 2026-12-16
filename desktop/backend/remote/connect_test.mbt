@@ -23,23 +23,27 @@ async fn fake_control(
 async test "a registered connector tells the relay about a settled run" {
   let root = @fs.tmpdir(prefix="openseek-connector-push-")
   defer @fs.remove(root, recursive=true)
-  let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+  defer server.close()
+  let auth = @auth.AuthStore::load(env_override={
+    relay_url: "ws://127.0.0.1:\{server.local_addr().port}/v1/tunnel",
+    device_token: "odt_test",
+    device_name: "Test Mac",
+  })
+  let state = @api.ApiState(
+    engine="unused-test-engine",
+    runtime_dir=Path(root),
+    auth~,
+  )
   let frames : @async.Queue[String] = Queue(kind=Unbounded)
   let registered : @async.Queue[String] = Queue(kind=Unbounded)
-  let actor = RelayActor(state, announce=device => {
+  let actor = @remote.RelayActor(state, announce=device => {
     ignore(registered.try_put(device) catch { _ => false })
   })
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => fake_control(server, frames))
-    group.spawn_bg(no_wait=true, () => {
-      actor.connect_once({
-        relay_url: "ws://127.0.0.1:\{server.local_addr().port}/v1/tunnel",
-        device_token: "odt_test",
-        device_name: "Test Mac",
-      })
-    })
-    assert_eq(registered.get(), "d_1")
+    group.spawn_bg(no_wait=true, () => actor.run())
+    assert_eq(@async.with_timeout(5_000, () => registered.get()), "d_1")
     state.publish(
       AgentStarted({
         run_id: "r1",
