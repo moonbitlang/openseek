@@ -1,4 +1,6 @@
 import {
+  "openseek_desktop/frontend/dismiss",
+  "openseek_desktop/frontend/ui/menu",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/resource",

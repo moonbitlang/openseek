@@ -9,12 +9,13 @@ import {
   "openseek_desktop/frontend/action_menu",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/sidebar/conversation",
+  "openseek_desktop/frontend/ui/menu",
 }
 
 // Values
 pub const PreviewLimit : Int32 = 5
 
-pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], focus? : Focus) -> @rabbita.Val[(String, @html.Html)]
+pub fn component(menu~ : @menu.Menu[String], @rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], focus? : Focus) -> @rabbita.Val[(String, @html.Html)]
 
 pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool, project_id? : Id, reorderable? : Bool) -> @html.Html
 
