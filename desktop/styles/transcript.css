@@ -2174,12 +2174,94 @@ pre.tool-panel,
   color: var(--color-text-primary);
 }
 
-.minimal-call-list,
+.minimal-tools-body {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+
+.minimal-tools-body,
 .minimal-process-body {
   margin-top: var(--minimal-row-gap);
   margin-left: calc(var(--minimal-leading) / 2);
   padding-left: calc(var(--minimal-leading) / 2 + var(--minimal-gap) - 1px);
   border-left: 1px solid var(--color-border);
+}
+
+.minimal-call-list {
+  align-content: start;
+  max-height: 22rem;
+  padding-inline-end: max(var(--space-2), calc(var(--space-5) - var(--scrollbar-lane)));
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.minimal-call-list:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-focus-ring);
+  border-radius: var(--radius-control);
+}
+
+/* Fade clipped edges only while scrollable content extends past them, matching
+   the transcript's bottom edge fade (.composer::before). Scaling the overlay
+   height instead of opacity keeps the clip line fully opaque until the very
+   end of scroll so partially clipped glyphs never show a hard cut. */
+@supports (scroll-timeline: --x block) and (timeline-scope: --x) {
+  .minimal-tools-body {
+    timeline-scope: --minimal-call-scroll;
+  }
+
+  .minimal-call-list {
+    scroll-timeline: --minimal-call-scroll block;
+  }
+
+  .minimal-tools-body::before,
+  .minimal-tools-body::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: var(--space-7);
+    pointer-events: none;
+    z-index: 1;
+    transform: scaleY(0);
+    animation: minimal-call-fade 1ms linear both;
+    animation-timeline: --minimal-call-scroll;
+  }
+
+  .minimal-tools-body::before {
+    top: 0;
+    transform-origin: top;
+    background: linear-gradient(
+      to bottom,
+      var(--color-bg-canvas) 0%,
+      var(--color-bg-canvas) 20%,
+      color-mix(in srgb, var(--color-bg-canvas) 65%, transparent) 55%,
+      transparent 100%
+    );
+    animation-range: 0px 2rem;
+  }
+
+  .minimal-tools-body::after {
+    bottom: 0;
+    transform-origin: bottom;
+    background: linear-gradient(
+      to top,
+      var(--color-bg-canvas) 0%,
+      var(--color-bg-canvas) 20%,
+      color-mix(in srgb, var(--color-bg-canvas) 65%, transparent) 55%,
+      transparent 100%
+    );
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes minimal-call-fade {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 
 .minimal-tool-icon {
