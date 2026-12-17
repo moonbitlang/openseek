@@ -67,6 +67,7 @@ pub async fn Client::chat(Self, Array[@deepseek.ChatMessage], tools? : Array[@de
 pub fn Client::context_window(Self) -> Int32
 pub fn Client::supports_image_input(Self) -> Bool
 pub async fn Client::upload_image(Self, Bytes, filename~ : String, expires_after_seconds? : Int32, timeout_ms? : Int32) -> UploadedFile
+pub fn Client::with_options(Self, thinking? : @deepseek.ThinkingMode, retry_attempts? : Int32, retry_backoff_ms? : Int32, idle_timeout_ms? : Int32, telemetry_headers? : Map[@http.CaseInsensitiveString, String]) -> Self
 
 type StreamHandler
 pub fn StreamHandler::StreamHandler(on_content_delta~ : async (String) -> Unit, on_reasoning_delta? : async (String) -> Unit, on_retry? : (Int32, Int32, String) -> Unit) -> Self

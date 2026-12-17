@@ -74,3 +74,35 @@ test "client debug redacts api key" {
     ),
   )
 }
+
+///|
+test "client with_options overrides selected fields and merges telemetry headers" {
+  let base = @client.Client(
+    api_key="test-key",
+    model=Deepseek(V4Flash),
+    api_url="https://proxy.example/v1/chat/completions",
+    thinking=Max,
+    reasoning_effort="high",
+    retry_attempts=5,
+    retry_backoff_ms=250,
+    idle_timeout_ms=60_000,
+    telemetry_headers={ "X-MoonBit-Session-Id": "s1", "X-Custom": "keep" },
+  )
+  let derived = base.with_options(thinking=No, retry_attempts=1, telemetry_headers={
+    "X-MoonBit-Turn-Id": "t1",
+    "X-MoonBit-Session-Id": "s2",
+  })
+  assert_eq(derived.model, Deepseek(V4Flash))
+  assert_eq(derived.api_url, "https://proxy.example/v1/chat/completions")
+  assert_true(derived.thinking is No)
+  assert_eq(derived.reasoning_effort, Some("high"))
+  assert_eq(derived.retry_attempts, 1)
+  assert_eq(derived.retry_backoff_ms, 250)
+  assert_eq(derived.idle_timeout_ms, 60_000)
+  assert_eq(derived.telemetry_headers["X-MoonBit-Session-Id"], "s2")
+  assert_eq(derived.telemetry_headers["X-MoonBit-Turn-Id"], "t1")
+  assert_eq(derived.telemetry_headers["X-Custom"], "keep")
+  // Original client headers remain untouched.
+  assert_eq(base.telemetry_headers["X-MoonBit-Session-Id"], "s1")
+  assert_eq(base.telemetry_headers.get("X-MoonBit-Turn-Id"), None)
+}
