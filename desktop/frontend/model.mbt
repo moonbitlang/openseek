@@ -2080,6 +2080,7 @@ priv enum Msg {
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
   GuestLoaded(Int32, @protocol.AccountSession?, GuestPrompt?)
+  GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,

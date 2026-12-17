@@ -2791,15 +2791,6 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
         label: match self.account_controls.login {
           Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
           Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
-          None if self.is_guest =>
-            tray_text(
-              self.locale,
-              "Guest access lasts 24 hours. Chats won’t transfer when you sign in.",
-              "游客试用有效期为 24 小时，对话不会转入登录账号。",
-              "訪客試用有效期為 24 小時，對話不會轉入登入帳號。",
-              "ゲスト利用は24時間有効です。会話はログイン後に引き継がれません。",
-              "El acceso de invitado dura 24 horas. Los chats no se transfieren al iniciar sesión.",
-            )
           None => @sidebar_messages.text(self.locale, CloudSignInHint)
         },
         class_name: "cloud-sign-in",

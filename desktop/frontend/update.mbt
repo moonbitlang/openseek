@@ -2331,6 +2331,15 @@ fn update_msg(
       )
     GuestLoaded(epoch, session, draft) =>
       guest_loaded(dispatch, model, epoch, session, draft)
+    GuestReplaced(epoch, account) =>
+      account_loaded(
+        dispatch,
+        model,
+        epoch,
+        Ok(Some(account)),
+        guest=false,
+        replaced_guest=true,
+      )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>

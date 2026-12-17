@@ -2,6 +2,12 @@
 const BrowserAccountKey = "seekmoon.account.v1"
 
 ///|
+priv struct StoredBrowserAccount {
+  session : @protocol.AccountSession
+  is_guest : Bool
+}
+
+///|
 /// The native window reads its account through the bridge; browsers own
 /// their independent account in this origin's storage.
 fn fetch_account(
@@ -13,6 +19,7 @@ fn fetch_account(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
+      let mut saved_guest = false
       let result : Result[@protocol.AccountSession?, @account_failure.Failure] = try {
         if desktop {
           Ok(
@@ -25,9 +32,12 @@ fn fetch_account(
         } else {
           match load_browser_account() {
             Err(failure) => Err(failure)
-            Ok(Some(account)) => Ok(Some(account))
-            Ok(None) if local_console => Ok(None)
-            Ok(None) => {
+            Ok(Some({ session, is_guest: false, })) => Ok(Some(session))
+            Ok(_) if local_console => Ok(None)
+            Ok(cached) => {
+              if allow_guest && cached is Some({ is_guest: true, .. }) {
+                saved_guest = true
+              }
               let base = match
                 @browser_chrome.resolve_browser_url("/v2/auth/me") {
                 Ok((url, _)) => url
@@ -74,14 +84,30 @@ fn fetch_account(
             },
           )
       }
-      // A different tab may have signed in while the cookie check was pending.
-      if allow_guest && result is Ok(None) {
-        let current = load_browser_account()
-        if current is Ok(None) &&
-          load_browser_account(key=GuestKey) is Ok(Some(session)) {
-          scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
-        } else {
-          scheduler.add(dispatch(AccountLoaded(epoch, current)))
+      if allow_guest {
+        match result {
+          Ok(Some(account)) if saved_guest =>
+            scheduler.add(dispatch(GuestReplaced(epoch, account)))
+          Ok(None) =>
+            match load_browser_account() {
+              Ok(Some({ session, is_guest: false, })) =>
+                scheduler.add(
+                  dispatch(
+                    if saved_guest {
+                      GuestReplaced(epoch, session)
+                    } else {
+                      AccountLoaded(epoch, Ok(Some(session)))
+                    },
+                  ),
+                )
+              Ok(Some({ session, is_guest: true, })) =>
+                scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
+              Ok(None) =>
+                scheduler.add(dispatch(AccountLoaded(epoch, Ok(None))))
+              Err(failure) =>
+                scheduler.add(dispatch(AccountLoaded(epoch, Err(failure))))
+            }
+          _ => scheduler.add(dispatch(AccountLoaded(epoch, result)))
         }
       } else {
         scheduler.add(dispatch(AccountLoaded(epoch, result)))
@@ -105,7 +131,7 @@ fn begin_account_login(
     @cmd.custom_cmd(_ => {
       if rejected_token is Some(token) &&
         load_browser_account() is Ok(Some(cached)) &&
-        cached.token == token {
+        cached.session.token == token {
         clear_browser_account()
       }
       let console = if model.is_guest && model.account is Some(_) {
@@ -249,6 +275,7 @@ fn account_loaded(
   epoch : Int32,
   result : Result[@protocol.AccountSession?, @account_failure.Failure],
   guest? : Bool,
+  replaced_guest~ : Bool = false,
 ) -> (@cmd.Cmd, Model) {
   guard epoch == model.account_epoch else { return (@cmd.none, model) }
   if model.account_controls.login is Some(Cancelling(cancel_pending~, ..)) {
@@ -370,22 +397,23 @@ fn account_loaded(
   } else {
     @cmd.custom_cmd(_ => {
       if account is Some(session) {
-        if model.supports_guest() && !is_guest {
-          @base_browser.local_storage_remove(GuestKey) |> ignore
+        if is_guest &&
+          load_browser_account() is Ok(Some({ is_guest: false, .. })) {
+          return
         }
-        let key = if is_guest { GuestKey } else { BrowserAccountKey }
-        @base_browser.local_storage_set(key, session.to_json().stringify())
-        |> ignore
+        store_browser_account(session, is_guest~)
       } else {
         // A late expiry must not clear a newer credential saved by another tab.
-        let key = if model.is_guest { GuestKey } else { BrowserAccountKey }
-        if load_browser_account(key~) is Ok(Some(cached)) &&
-          model.account != Some(cached) {
+        if load_browser_account() is Ok(Some(cached)) &&
+          (
+            cached.is_guest != model.is_guest ||
+            model.account != Some(cached.session)
+          ) {
           return
         }
         if model.is_guest {
           if model.account is Some(_) {
-            @base_browser.local_storage_remove(GuestKey) |> ignore
+            @base_browser.local_storage_remove(BrowserAccountKey) |> ignore
           }
         } else {
           clear_browser_account()
@@ -448,9 +476,14 @@ fn account_loaded(
     next
   }
   let (home, next) = if model.supports_guest() &&
-    (model.is_guest || is_guest) &&
-    model.account is Some(_) &&
-    account is None &&
+    (
+      replaced_guest ||
+      (
+        (model.is_guest || is_guest) &&
+        model.account is Some(_) &&
+        account is None
+      )
+    ) &&
     model.cloud_selected() {
     // Never open a previous identity's conversation after signing in.
     navigation_visit(
@@ -513,16 +546,43 @@ fn clear_browser_account() -> Unit {
 }
 
 ///|
-fn load_browser_account(
-  key~ : String = BrowserAccountKey,
-) -> Result[@protocol.AccountSession?, @account_failure.Failure] {
-  match @base_browser.local_storage_get(key) {
+fn store_browser_account(
+  session : @protocol.AccountSession,
+  is_guest~ : Bool,
+) -> Unit {
+  let payload : Json = if is_guest {
+    match session.to_json() {
+      Object(fields) => {
+        let copy = fields.copy()
+        copy["is_guest"] = Json(true)
+        Json::object(copy)
+      }
+      other => other
+    }
+  } else {
+    session.to_json()
+  }
+  @base_browser.local_storage_set(BrowserAccountKey, payload.stringify())
+  |> ignore
+}
+
+///|
+fn load_browser_account() -> Result[
+  StoredBrowserAccount?,
+  @account_failure.Failure,
+] {
+  match @base_browser.local_storage_get(BrowserAccountKey) {
     Err(Unavailable) => Err(StorageUnavailable)
     Err(AccessFailed(detail)) => Err(StorageReadFailed(detail))
     Ok(None) => Ok(None)
     Ok(Some(text)) =>
       Ok(
-        Some((@json.from_json(@json.parse(text)) : @protocol.AccountSession)) catch {
+        try {
+          let json = @json.parse(text)
+          let session : @protocol.AccountSession = @json.from_json(json)
+          let is_guest = json is { "is_guest": True, .. }
+          Some({ session, is_guest, })
+        } catch {
           _ => None
         },
       )

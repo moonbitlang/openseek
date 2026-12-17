@@ -1,7 +1,4 @@
 ///|
-const GuestKey = "seekmoon.guest.v1"
-
-///|
 const InstallationKey = "seekmoon.guest.installation.v1"
 
 ///|
@@ -46,7 +43,7 @@ priv enum GuestClaim {
 ///|
 async fn claim_guest() -> @protocol.AccountSession? {
   // Another tab might have claimed since this page opened.
-  if load_browser_account(key=GuestKey) is Ok(Some(session)) {
+  if load_browser_account() is Ok(Some({ session, is_guest: true, })) {
     return Some(session)
   }
   let installation = match @base_browser.local_storage_get(InstallationKey) {
@@ -102,20 +99,20 @@ fn start_guest(
   let command = @cmd.perform(
     claim => {
       match claim {
-        SignedIn(account) => dispatch(AccountLoaded(epoch, Ok(Some(account))))
+        SignedIn(account) => dispatch(GuestReplaced(epoch, account))
         Guest(session) =>
           dispatch(GuestLoaded(epoch, Some(session), Some(prompt)))
         Declined => dispatch(GuestLoaded(epoch, None, Some(prompt)))
       }
     },
     () => {
-      if load_browser_account() is Ok(Some(account)) {
-        return SignedIn(account)
+      if load_browser_account() is Ok(Some({ session, is_guest: false, })) {
+        return SignedIn(session)
       }
       let session = claim_guest() catch { _ => None }
       // Another tab may have signed in while the claim request was in flight.
-      if load_browser_account() is Ok(Some(account)) {
-        return SignedIn(account)
+      if load_browser_account() is Ok(Some({ session, is_guest: false, })) {
+        return SignedIn(session)
       }
       match session {
         Some(session) => Guest(session)

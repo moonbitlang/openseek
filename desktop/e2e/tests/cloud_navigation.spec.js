@@ -56,6 +56,7 @@ test('Overseas Cloud keeps the login gate and omits the domestic filing links', 
 });
 
 const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
+const storedGuest = { ...guest, is_guest: true };
 
 async function domesticGuest(page, { claimStatus = 201 } = {}) {
   const cloud = new CloudHarness(page, { cached: false, domestic: true });
@@ -117,7 +118,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(installation).toMatch(/^[a-z0-9-]{16,128}$/);
   expect(creations(cloud)).toHaveLength(1);
   expect(prompts()[0].body).toContain('Write a short example');
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(storedGuest);
   await expect(page).toHaveURL('https://moonbit365.cn/cloud/session/' + sessionC);
   await page.reload();
   await expect(page.locator('#transcript')).toContainText('calculation complete');
@@ -136,7 +137,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await expect(page.locator('#transcript')).not.toContainText('calculation complete');
   await expect.poll(() => cloud.requests.slice(cut).some(r => r.path === '/v1/sessions' &&
     r.headers.authorization === 'Bearer ' + cloud.account().token)).toBe(true);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(cloud.account());
   await expect(page.locator('#composer-attach')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.installation.v1'))).toBe(installation);
   expect(claims).toHaveLength(1);
@@ -145,7 +146,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
 
 test('A guest opening the GitHub picker is offered sign-in without loading account resources', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
-  await page.addInitScript(session => localStorage.setItem('seekmoon.guest.v1', JSON.stringify(session)), guest);
+  await page.addInitScript(session => localStorage.setItem('seekmoon.account.v1', JSON.stringify(session)), storedGuest);
   await page.goto(cloud.authOrigin + '/cloud');
   await expect(page.locator('#task')).toBeEditable();
   await page.locator('#session-tray-project-trigger').click();
@@ -170,12 +171,12 @@ test('An expired guest returns to login without a new claim', async ({ page }) =
   const { claims, cloud } = await domesticGuest(page);
   cloud.listStatus = 401;
   await page.addInitScript(session => {
-    if (location.pathname.endsWith(session.id)) localStorage.setItem('seekmoon.guest.v1', JSON.stringify(session.guest));
-  }, { id: sessionC, guest });
+    if (location.pathname.endsWith(session.id)) localStorage.setItem('seekmoon.account.v1', JSON.stringify(session.guest));
+  }, { id: sessionC, guest: storedGuest });
   await page.goto(cloud.authOrigin + '/cloud/session/' + sessionC);
   const login = page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ });
   await expect(login).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
   const cut = cloud.requests.length;
   await login.click();
   await expect(page).toHaveURL(cloud.authOrigin + '/cloud');
@@ -225,23 +226,38 @@ test('A sign-in in another tab cancels a pending claim and never sends the previ
     r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(true);
   await expect(page.locator('#task')).toHaveValue('');
   expect(creations(cloud)).toHaveLength(0);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(signedIn.account());
 });
 
-test('A cached account takes precedence over a different cookie and a saved guest', async ({ page }) => {
+test('Reloading a guest session with an active login cookie switches to the signed-in account at /cloud', async ({ page }) => {
+  const { cloud, claims } = await domesticGuest(page);
+  cloud.accountSignedIn = true;
+  cloud.sessionIds = [sessionA];
+  await page.addInitScript(session => {
+    if (location.pathname.endsWith(session.id)) localStorage.setItem('seekmoon.account.v1', JSON.stringify(session.guest));
+  }, { id: sessionC, guest: storedGuest });
+  await page.goto(cloud.authOrigin + '/cloud/session/' + sessionC);
+  await expect(page).toHaveURL(cloud.authOrigin + '/cloud');
+  await expect(page.locator('#task')).toBeEditable();
+  await expect.poll(() => cloud.requests.some(r => r.path === '/v1/sessions' &&
+    r.headers.authorization === 'Bearer ' + cloud.account().token)).toBe(true);
+  expect(cloud.requests.some(r => r.path.includes(sessionC))).toBe(false);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(cloud.account());
+  expect(claims).toHaveLength(0);
+});
+
+test('A cached signed-in account takes precedence over a different cookie', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
   const cached = cloud.account();
   cloud.userId = '456';
   cloud.accountSignedIn = true;
-  await page.addInitScript(({ cached, guest }) => {
+  await page.addInitScript(cached => {
     localStorage.setItem('seekmoon.account.v1', JSON.stringify(cached));
-    localStorage.setItem('seekmoon.guest.v1', JSON.stringify(guest));
-  }, { cached, guest });
+  }, cached);
   await page.goto(cloud.authOrigin + '/cloud');
   await expect.poll(() => cloud.requests.find(r => r.path === '/v1/sessions')?.headers.authorization)
     .toBe('Bearer ' + cached.token);
   expect(cloud.requests.some(r => r.path === '/v2/auth/me')).toBe(false);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
   expect(claims).toHaveLength(0);
 });
 

@@ -174,6 +174,15 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
   )
   let (_, regular_expired) = expire_account(dispatch, signed_in)
   assert_eq(regular_expired.console.login_return_to, "/cloud/session/abc")
+  let (_, replaced) = update_msg(
+    dispatch,
+    GuestReplaced(web.account_epoch, regular),
+    web,
+  )
+  assert_true(replaced.signed_in_account() == Some(regular))
+  assert_false(replaced.is_guest)
+  assert_eq(replaced.console.login_return_to, "/cloud")
+  assert_true(replaced.navigation.location is Some({ target: Cloud, .. }))
 }
 
 ///|
