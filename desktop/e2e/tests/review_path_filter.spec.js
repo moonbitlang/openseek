@@ -52,7 +52,7 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   await expect(activeTab).toContainText('lib.mbt');
   await input.fill('does-not-exist');
   await expect(rows).toHaveCount(0);
-  await expect(changes.getByText('No files match these filters.', { exact: true })).toBeVisible();
+  await expect(changes.getByRole('tree')).toBeVisible();
   await input.press('Escape');
   await expect(rows).toHaveCount(4);
   await expect(input).toBeFocused();

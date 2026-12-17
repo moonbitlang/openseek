@@ -208,7 +208,7 @@ test('iPhone offers a way back to Cloud from an offline device', { tag: '@webkit
   ]}}));
   const href = authOrigin + '/device/device-a/chat';
   await page.goto(href);
-  await expect(page.getByText('Test Mac is offline')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Test Mac/ })).toBeVisible();
   await expect.poll(() => shellState(page, 'page')).toEqual({href, state: 'ready'});
   await page.getByRole('link', {name: 'Back to cloud chats'}).click();
   await expect(page).toHaveURL(authOrigin + '/cloud');

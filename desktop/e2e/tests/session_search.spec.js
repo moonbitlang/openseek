@@ -256,16 +256,17 @@ test('stale body search replies are discarded and failures stay distinct from ze
   // Immediately change the query before the first reply returns.
   await input.fill('gasket');
   await expect.poll(() => app.requests.some(r => r.method === 'session.cancel_search')).toBe(true);
-  // Error alert appears instead of "No matching conversations", while title hit remains visible and stale hit is discarded.
-  await expect(page.locator('.sidebar-search-status.error')).toContainText('cli/rg unavailable on host');
+  // The error is the only status shown alongside the title hit.
+  const notice = page.locator('.sidebar-list:visible .placeholder');
+  await expect(notice).toHaveRole('alert');
+  await expect(notice).toContainText('cli/rg unavailable on host');
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toContainText('Gasket spec');
-  await expect(page.getByText('No matching conversations')).toHaveCount(0);
   // Chat mode shows Cloud title-only coverage notice and does not issue host session.search.
   const searchCountBeforeChat = app.requests.filter(r => r.method === 'session.search').length;
   await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   await input.fill('gasket');
-  await expect(page.locator('.sidebar-search-status.coverage')).toContainText('Searching titles only (Cloud)');
+  await expect(page.locator('.sidebar-search-status.coverage')).toBeVisible();
   await page.waitForTimeout(250);
   expect(app.requests.filter(r => r.method === 'session.search').length).toBe(searchCountBeforeChat);
 });

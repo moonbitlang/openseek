@@ -94,7 +94,7 @@ test('received messages and delivery results render tagged context live and afte
   await app.goto();
   await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
   const received = page.locator('.session-message').first();
-  await expect(received.locator('.session-message-source')).toHaveText('Message from another conversation');
+  await expect(received.locator('.session-message-source')).toBeVisible();
   await expect(received.locator('.session-message-source')).toHaveAttribute('title', 'chat-A');
   await expect(received.locator('.msg-content')).toHaveText(text.replaceAll('`', ''));
   await expect(received.locator('script')).toHaveCount(0);
@@ -103,10 +103,13 @@ test('received messages and delivery results render tagged context live and afte
   const next = event(2, result);
   app.sessionEvents.push(next);
   app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 2, event: next });
-  await expect(page.locator('.session-message-source').last()).toHaveText('Message sent');
+  const delivery = page.locator('.session-message').filter({ has: page.getByTitle('chat-B', { exact: true }) });
+  await expect(delivery).toBeVisible();
+  await expect(delivery.locator('.msg-content')).toHaveCount(0);
+  const receipt = await delivery.innerText();
   await page.reload();
   await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
   await expect(page.locator('.session-message')).toHaveCount(2);
   await expect(received.locator('.msg-content')).toHaveText(text.replaceAll('`', ''));
-  await expect(page.locator('.session-message-source').last()).toHaveText('Message sent');
+  await expect(delivery).toHaveText(receipt);
 });

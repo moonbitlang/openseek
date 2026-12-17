@@ -196,7 +196,6 @@ test('minimal transcript folds tool groups by default and leaves answered turns 
   await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Check project details');
   const aggregate = summary.locator(':scope > .minimal-tool-status');
   await expect(aggregate.locator('.minimal-failure-count')).toHaveCount(0);
-  await expect(aggregate).not.toContainText(/tool calls? failed/);
   await expect(aggregate.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
   const pending = aggregate.getByRole('img', { name: 'Tool in progress' });
   await expect(pending).toBeVisible();

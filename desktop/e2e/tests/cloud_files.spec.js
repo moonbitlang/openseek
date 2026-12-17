@@ -159,7 +159,7 @@ for (const desktop of [false, true]) {
     await file(page, 'pages').click();
     await file(page, name).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Preview', exact: true }).click();
-    await expect(page.locator('.notification')).toContainText('Cloud answered HTTP 500');
+    await expect(page.locator('.notification')).toContainText('500');
     status = 201;
     await page.locator('.notification').click();
     await file(page, name).click({ button: 'right' });
@@ -395,9 +395,10 @@ test('Cloud keeps Office and PDF previews in existing tabs and unsupported binar
   await expect(capture).toBeHidden();
   await showTree(page); await file(page, 'image.png').click();
   await expect(page.locator('.viewer-notice')).toBeVisible();
-  await expect(page.locator('.viewer-notice')).toContainText(/binary/i);
+  await expect(page.locator('.viewer-notice')).toContainText('image.png');
+  await expect(page.getByRole('button', { name: 'Preview anyway' })).toHaveCount(0);
   await file(page, 'large.txt').click();
-  await expect(page.locator('.viewer-notice')).toContainText(/large/i);
+  await expect(page.getByRole('button', { name: 'Preview anyway' })).toBeEnabled();
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
@@ -552,7 +553,7 @@ test('Cloud download failure shows progress, reports the error and permits retry
   cloud.holdDownload = new Promise(resolve => { release = resolve; });
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await file(page, 'src').click(); await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('too large');
+  await expect(page.getByRole('button', { name: 'Preview anyway' })).toBeEnabled();
   await page.getByRole('button', { name: 'Download to local', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Downloading…', exact: true })).toBeDisabled();
   release();
@@ -666,7 +667,7 @@ test('Cloud file sharing works before preview and from an unpreviewable file pat
   await publicPage.close();
   await page.keyboard.press('Escape');
   await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('too large');
+  await expect(page.getByRole('button', { name: 'Preview anyway' })).toBeEnabled();
   const reads = cloud.fileRequests.filter(request => request.content || request.head || request.download).length;
   await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
   await expect.poll(() => shares().length).toBe(2);

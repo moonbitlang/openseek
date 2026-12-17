@@ -88,7 +88,7 @@ test('device management lists connection states, refreshes the roster, and expla
   expect(removed).toEqual(['offline']);
   await row('Studio').getByRole('button', { name: 'Remove', exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: 'Remove', exact: true });
-  await expect(confirmation).toContainText('immediately disconnect');
+  await expect(confirmation).toContainText('Studio');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(removed).toEqual(['offline']);
   await row('Studio').getByRole('button', { name: 'Remove', exact: true }).click();

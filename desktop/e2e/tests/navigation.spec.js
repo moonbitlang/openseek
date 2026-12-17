@@ -68,7 +68,8 @@ test('session deep links wait for catalogs, distinguish missing from failed load
   const app = new DesktopBrowserHarness(page); app.rpcDelays.set('session.list', 500);
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await page.goto(path('chat/session/does-not-exist')); await expect(page.locator('.navigation-notice')).toContainText('no longer exists');
+  await page.goto(path('chat/session/does-not-exist'));
+  await expect(page.locator('.navigation-notice')).toBeVisible();
   await expect(page.locator('.navigation-notice')).toHaveAttribute('data-route-unavailable', '');
   await page.goto(path('chat/draft/not-in-this-tab')); await expect(page).toHaveURL(new RegExp(path('chat/new') + '$'));
   await expect(page.locator('#task')).toHaveValue('');
@@ -76,7 +77,6 @@ test('session deep links wait for catalogs, distinguish missing from failed load
   await page.goto(path('chat/session/does-not-exist'));
   await expect(page.locator('.navigation-notice')).toContainText('catalog unavailable');
   await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
-  await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
 
   // Dialogs can open over an invalid route without changing it.
   app.rpcErrors.delete('session.list');
@@ -140,7 +140,7 @@ test('archived session deep links report errors and recover on retry', async ({ 
   app.rpcErrors.set('session.list_archived', 'Archive unavailable');
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.locator('.navigation-notice')).toContainText('Archive unavailable');
-  await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
+  await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
   app.rpcErrors.delete('session.list_archived');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();

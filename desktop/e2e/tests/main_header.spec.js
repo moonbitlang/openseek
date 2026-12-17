@@ -16,9 +16,9 @@ test('loading and failure retain the selected conversation title', async ({ page
   app.rpcDelays.set('session.load', 700);
   app.rpcErrors.set('session.load', 'fixture unavailable');
   await page.locator('.conversation-row[title="session-2"]').click();
-  await expect(page.getByText('Loading conversation…', { exact: true })).toBeVisible();
+  await expect(page.locator('.conversation-load-state')).toHaveAttribute('aria-busy', 'true');
   await expectHeader(page, 'Second conversation');
-  await expect(page.getByText('Could not load conversation', { exact: true })).toBeVisible();
+  await expect(page.locator('.conversation-load-state')).toContainText('fixture unavailable');
   await expectHeader(page, 'Second conversation');
   app.rpcErrors.delete('session.load');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();

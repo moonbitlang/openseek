@@ -35,7 +35,8 @@ test('Cloud Jobs lists the current instance and stops only the selected job', as
   await page.locator('.dock-launcher').getByRole('button', { name: /^Jobs / }).click();
   const panel = page.locator('.jobs-panel');
   await expect.poll(() => snapshots).toBeGreaterThan(0);
-  await expect(panel.locator('.jobs-empty h3')).toHaveText('No background jobs yet');
+  await expect(panel.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await expect(panel.locator('.jobs-empty')).toBeVisible();
   live = true;
   await panel.getByRole('button', { name: 'Refresh', exact: true }).click();
   await panel.locator('.jobs-row').filter({ hasText: 'watch' }).click();

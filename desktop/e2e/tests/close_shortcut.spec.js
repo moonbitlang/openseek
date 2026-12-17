@@ -82,7 +82,7 @@ test('Launcher and dock tabs receive focus out of the composer and Close never c
     await page.getByRole('button', { name: new RegExp(`^${name} `) }).click();
     await expect(tabs).toHaveCount(1);
     if (name === 'Review') {
-      await expect(page.getByText('No changed files.', { exact: true })).toBeVisible();
+      await expect(page.locator('[aria-controls="review-changes-body"] .group-count')).toHaveText('0');
     }
     if (name === 'Search') {
       await expect(page.locator('#workspace-search-input')).toBeFocused();

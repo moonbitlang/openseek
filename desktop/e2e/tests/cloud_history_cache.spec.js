@@ -95,7 +95,7 @@ for (const desktop of [true, false]) {
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
     await cloud.row(sessionB).click();
     await expect(transcript.getByText('Saved reply B')).toBeVisible();
-    await expect(transcript).toContainText('Cloud is unreachable');
+    await expect(transcript.locator('.transcript-error-message')).toBeVisible();
     releaseHistory();
     releaseList();
     const unchanged = await firstRead.response();

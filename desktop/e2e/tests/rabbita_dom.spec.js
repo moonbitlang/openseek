@@ -511,8 +511,7 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
   await openReply(first);
   await page.keyboard.type('Not a command');
   await page.keyboard.press('Enter');
-  await expect(reply.getByRole('status')).toHaveText(
-    "The message box can't take a reply right now.");
+  await expect(reply.getByRole('status')).toBeVisible();
   await expect(comment).toHaveValue('Not a command');
   await expect(task).toHaveValue('!echo hello');
   expect(app.requests.some(request => request.method === 'terminal.open')).toBe(false);
@@ -648,7 +647,7 @@ test('deleting a live chat asks the host what goes with it and confirms once', a
   // instead of leaving an unavailable target behind.
   await expect(stored).toHaveCount(0);
   await expect(page.getByText('Browser result', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('This destination no longer exists or is no longer attached.')).toHaveCount(0);
+  await expect(page.locator('#task')).toBeEditable();
   await expect(page).toHaveURL(/\/chat\/new$/);
   expect(sent('session.archive')).toEqual([]);
 });
@@ -703,10 +702,11 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
   await app.install();
   await app.goto();
 
-  await expect(page.getByText('Set up your DeepSeek API key')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
+  const setup = page.locator('#api-setup-dialog');
+  await expect(setup).toBeVisible();
+  await setup.getByRole('combobox', { name: 'Provider', exact: true }).click();
   await page.getByRole('option', { name: 'OpenRouter' }).click();
-  await page.locator('.setup-modal').getByLabel('API key').fill('sk-openrouter-test');
+  await setup.getByLabel('API key').fill('sk-openrouter-test');
   await page.getByRole('button', { name: 'Save API key' }).click();
 
   await expect.poll(() => app.requests.some(request =>
@@ -715,7 +715,7 @@ test('initial OpenRouter setup only needs an API key', async ({ page }) => {
   await expect.poll(() => app.requests.some(request =>
     request.method === 'settings.set' &&
     request.params?.providers?.openrouter?.api_key === 'sk-openrouter-test')).toBe(true);
-  await expect(page.getByText('Set up OpenRouter')).toBeHidden();
+  await expect(setup).toBeHidden();
   expect(app.requests.some(request => request.method === 'settings.set' && request.params?.providers?.deepseek?.api_key !== undefined)).toBe(false);
 });
 

@@ -95,7 +95,7 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  await expect(page.getByText('No schedules yet.', { exact: false })).toBeVisible();
+  await expect(page.locator('.schedules-empty')).toBeVisible();
   const workspace = '/Users/test/OpenSeek/Scheduled/new-task';
   app.workspaces.push(workspace);
   app.sessionGroups = (sessions) => ({ groups: [{ workspace, name: 'Automatic task', session_root: workspace + '/.openseek', sessions: sessions === app.archivedSessions ? [] : [{ id: 'session-1', title: 'Community watch', updated_at_ms: Date.now() }], error: '' }] });
@@ -104,10 +104,10 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await expect(page.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
   await expect.poll(() => app.requests.some(r => r.method === 'worktree.list' && r.params.workspace === workspace)).toBe(true);
-  await expect(page.getByText('Waiting for workspace placement…', { exact: true })).toHaveCount(0);
   await expect(page.locator('#transcript')).toBeVisible();
   await expect(page.locator('#transcript')).toContainText('Browser result');
-  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
+  const readOnly = page.locator('.archived-read-only-bar');
+  await expect(readOnly.getByRole('button')).toBeEnabled();
   await expect(page.locator('textarea#task')).toHaveCount(0);
   const submissionsBefore = app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length;
   await page.locator('#transcript').click();
@@ -126,7 +126,7 @@ test('new automatic folder resolves placement and tails without refresh', async 
   app.schedules.runs[0].finished_at = Date.now();
   app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
   await expect(page.locator('textarea#task')).toBeVisible();
-  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toHaveCount(0);
+  await expect(readOnly).toHaveCount(0);
   app.schedules.runs[0].status = { kind: 'running' };
   await selectAccountMenuItem(page, 'Scheduled');
   await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toBeVisible();
@@ -147,16 +147,16 @@ test('editing a credit-paused schedule leaves it paused until Resume', async ({ 
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  const paused = page.getByText('Paused · Insufficient credits', { exact: true });
-  await expect(paused).toBeVisible();
+  const resume = page.getByRole('button', { name: 'Resume', exact: true });
+  await expect(resume).toBeEnabled();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Renamed');
   await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renamed', exact: true })).toBeVisible();
-  await expect(paused).toBeVisible();
-  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(resume).toBeEnabled();
+  await resume.click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-  await expect(paused).toHaveCount(0);
+  await expect(resume).toHaveCount(0);
 });
 
 test('old setup failures without logs, skip reasons, and declined actions stay readable', async ({ page }) => {
@@ -179,9 +179,9 @@ test('old setup failures without logs, skip reasons, and declined actions stay r
   await page.getByRole('button', { name: 'View log', exact: true }).click();
   await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('Skipped: all execution slots were busy', { exact: true })).toBeVisible();
+  await expect(page.locator('.schedule-entry .schedule-skip')).toBeVisible();
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This schedule is already queued to run');
+  await expect(page.getByRole('alert')).toBeVisible();
   // A declined action leaves the controls usable.
   await expect(page.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled();
 });

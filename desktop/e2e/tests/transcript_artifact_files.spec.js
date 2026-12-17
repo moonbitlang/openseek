@@ -103,7 +103,7 @@ test('non-HTML and oversized artifact cards resolve their owning file without ex
     : next());
   await app.install(); await app.goto(); await app.openSession();
   await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
-  await expect(page.getByText('File exceeds the 8 MiB preview limit', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-transcript-artifact$="large.html"] [data-artifact-error]')).toBeVisible();
   await expect(page.locator('.chat-artifact-frame')).toBeHidden();
   await page.getByRole('button', { name: 'Open revenue.csv', exact: true }).click();
   await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);

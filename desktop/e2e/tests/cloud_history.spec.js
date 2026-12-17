@@ -44,7 +44,7 @@ test('Cloud keeps the current turn anchored when paging back and revalidates onl
   const firstTag = (await first).headers().etag;
   const transcript = page.locator('#transcript');
   const bubbles = transcript.locator('.msg.user .msg-content');
-  const loadingOlder = transcript.getByRole('status').filter({ hasText: 'Loading more…' });
+  const loadingOlder = transcript.getByRole('status').and(page.locator('.transcript-loading-older'));
   await expect(bubbles).toHaveText(['Third question']);
   await expect(loadingOlder).toHaveCount(0);
   await expect(rowStatus).toHaveCount(0);

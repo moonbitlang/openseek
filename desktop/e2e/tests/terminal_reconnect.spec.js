@@ -28,28 +28,37 @@ test('socket loss reconnects without replaying input, and host write rejection p
   await expect.poll(() => app.requests.filter(r => r.method === 'terminal.input').length).toBe(1);
   await page.keyboard.insertText('queued-tail');
   const oldSocket = app.socket;
+  // Hold the new shell open request so its pending status cannot race the reply.
+  const reopen = Promise.withResolvers();
+  app.onRpc('terminal.open', async (_request, next) => {
+    await reopen.promise;
+    return next();
+  });
   await oldSocket.close({ code: 1011, reason: 'test network interruption' });
-  await expect(page.locator('.terminal-status')).toContainText('Reconnecting');
+  const status = page.locator('.terminal-status');
   await expect.poll(() => app.requests.filter(r => r.method === 'terminal.open').length).toBe(2);
-  await expect(page.locator('.terminal-status')).toHaveText('Reconnected with a new shell; previous input was not replayed.');
+  await expect(status).toBeVisible();
+  const reconnecting = await status.innerText();
+  reopen.resolve();
+  await expect(status).not.toHaveText(reconnecting);
+  await expect(status).toBeVisible();
   expect(app.socket).not.toBe(oldSocket);
   expect(app.requests.filter(r => r.method === 'terminal.input').map(r => r.params)).toEqual([
     { id: 'terminal-1', data: 'maybe-delivered' },
   ]);
-  await expect(page.getByText('Close this terminal and open a new one.', { exact: false })).toHaveCount(0);
   await page.locator('.terminal-instance:visible .xterm-helper-textarea').focus();
   await page.keyboard.insertText('fresh-input');
   await expect.poll(() => app.requests.filter(r => r.method === 'terminal.input').map(r => r.params)).toEqual([
     { id: 'terminal-1', data: 'maybe-delivered' },
     { id: 'terminal-2', data: 'fresh-input' },
   ]);
-  await expect(page.locator('.terminal-status')).toHaveCount(0);
+  await expect(status).toHaveCount(0);
 
   // Error text must not be used to classify a transport failure.
   app.rpcErrors.set('terminal.input', 'connection lost while writing PTY');
   const socket = app.socket;
   await page.keyboard.insertText('rejected');
-  await expect(page.locator('.terminal-status')).toContainText('input is paused');
+  await expect(page.locator('.terminal-error')).toBeVisible();
   await page.keyboard.insertText('must-not-send');
   app.notify('terminal.output', { id: 'terminal-2', sequence: 1, data: Buffer.from('OUTPUT_STILL_WORKS\r\n').toString('base64') });
   await expect(page.locator('.terminal-instance:visible .xterm-rows')).toContainText('OUTPUT_STILL_WORKS');

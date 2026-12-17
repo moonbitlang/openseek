@@ -104,8 +104,12 @@ test('turning notifications on registers the worker, re-registers on reload, and
     body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture', keys: { p256dh: 'BPUB', auth: 'AUTH' }, locale: 'en' },
   }]);
 
-  await page.getByRole('button', { name: 'Send test', exact: true }).click();
-  await expect(page.getByText(/^Test sent\./)).toBeVisible();
+  const sendTest = page.getByRole('button', { name: 'Send test', exact: true });
+  const description = page.locator('.form-row').filter({ has: sendTest }).locator('.form-row-description');
+  const beforeTest = await description.innerText();
+  await sendTest.click();
+  await expect(description).not.toHaveText(beforeTest);
+  await expect(sendTest).toBeEnabled();
   expect(calls[1]).toMatchObject({ path: 'test', method: 'POST', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
 
   // A subscribed browser registers again with the relay when the page loads.

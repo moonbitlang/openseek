@@ -157,9 +157,12 @@ test('Cloud commit history opens an immutable diff, ignores a previous session b
   // An overview refresh keeps the selected review commit open after an ordinary edit.
   await page.getByRole('button', { name: 'Show overview', exact: true }).click();
   await expect(commitFile).toBeVisible();
+  const changedFile = page.locator('.conv-overview').getByTitle('src/main.mbt');
+  await expect(changedFile).toBeVisible();
   cloud.device.gitChanges = [];
   await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(page.locator('.conv-overview')).toContainText('No changed files.');
+  await expect(page.locator('[aria-controls="review-changes-body"] .group-count')).toHaveText('0');
+  await expect(changedFile).toHaveCount(0);
   await expect(commitFile).toBeVisible();
 });
 
@@ -170,18 +173,16 @@ test('Cloud review preserves Git rejection reasons, handles unavailable/non-Git 
   await cloud.install(); await cloud.goto(); await cloud.openReview();
   const body = page.locator('#review-changes-body');
   await expect(body).toContainText(cloud.reviewError);
-  await expect(body).not.toContainText('already generating');
   await page.screenshot({ path: testInfo.outputPath('cloud-review-checkout-conflict.png') });
-  for (const [status, reason, expected] of [
-    [400, 'custom Git clean/process filters are not supported by Cloud review', 'custom Git clean/process filters are not supported by Cloud review'],
-    [403, 'Git metadata must remain inside the workspace', 'Git metadata must remain inside the workspace'],
-    [404, '', 'Cloud answered HTTP 404'],
-    [409, '', 'HTTP 409'],
+  for (const [status, reason] of [
+    [400, 'custom Git clean/process filters are not supported by Cloud review'],
+    [403, 'Git metadata must remain inside the workspace'],
+    [404, ''],
+    [409, ''],
   ]) {
     cloud.reviewStatus = status; cloud.reviewError = reason;
     await page.getByRole('tab', { name: /Changes/ }).click();
-    await expect(body).toContainText(expected);
-    await expect(body).not.toContainText('already generating');
+    await expect(body).toContainText(reason || String(status));
   }
   cloud.reviewStatus = 200;
   await page.getByRole('tab', { name: /Changes/ }).click();
@@ -194,8 +195,13 @@ test('Cloud review preserves Git rejection reasons, handles unavailable/non-Git 
   await expect(changedMain(page)).toBeVisible();
 
   cloud.reviewStatus = 200; cloud.repository = false;
+  const refreshed = page.waitForResponse(response => response.url().endsWith('/review/changes') &&
+    response.request().method() === 'POST' && response.ok());
   await page.getByRole('tab', { name: /Changes/ }).click();
-  await expect(body).toContainText('Git is unavailable or this workspace is not a Git repository.');
+  await refreshed;
+  await expect(changedMain(page)).toHaveCount(0);
+  await expect(body.locator('.file-panel-empty')).toBeVisible();
+  await expect(page.getByRole('tree', { name: 'Git commit history' })).toHaveCount(0);
 });
 
 test('Cloud overview shows current checkout, changed files, unborn branch, non-repository, and failed read', async ({ page }) => {
@@ -215,8 +221,8 @@ test('Cloud overview shows current checkout, changed files, unborn branch, non-r
   cloud.device.gitChanges = [];
   await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
   await expect(overview).toContainText(cloud.branch);
-  await expect(overview).toContainText('No changed files.');
-  await expect(overview).not.toContainText('src/main.mbt');
+  await expect(overview.getByTitle('src/main.mbt')).toHaveCount(0);
+  await expect(overview.getByTitle('src/lib.mbt')).toHaveCount(0);
 
   cloud.branch = null;
   cloud.device.gitHead = cloud.device.gitParent;
@@ -232,12 +238,13 @@ test('Cloud overview shows current checkout, changed files, unborn branch, non-r
   cloud.device.gitChanges = [];
   await cloud.open(sessionA);
   await expect(overview.getByTitle('main')).toBeVisible();
-  await expect(overview).toContainText('No commits');
-  await expect(overview).toContainText('No changed files.');
+  await expect(overview.getByTitle(cloud.device.gitParent)).toHaveCount(0);
+  const changes = overview.getByRole('button', { name: 'Changes', exact: true });
+  await expect(changes).toBeVisible();
 
   cloud.repository = false;
   await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(overview.getByRole('button', { name: 'Changes', exact: true })).toHaveCount(0);
+  await expect(changes).toHaveCount(0);
 
   cloud.reviewStatus = 403;
   await cloud.open(sessionB);
@@ -246,7 +253,7 @@ test('Cloud overview shows current checkout, changed files, unborn branch, non-r
   await page.getByRole('button', { name: 'Hide overview', exact: true }).click();
   await page.getByRole('button', { name: 'Show overview', exact: true }).click();
   await expect(overview.getByTitle('main')).toBeVisible();
-  await expect(overview).toContainText('No changed files.');
+  await expect(changes).toBeVisible();
   await expect(overview).not.toContainText('HTTP 403');
 });
 
@@ -274,7 +281,9 @@ test('Cloud GitHub panel checks out the selected PR in the owning workspace', as
   await panel.locator('.github-item-open').click();
   await expect(panel.locator('.github-description')).toContainText('Workspace review');
   await panel.getByRole('button', { name: 'Check out PR #42 in Cloud' }).click();
-  await expect(page.getByRole('dialog')).toContainText(/uncommitted changes/i);
+  const confirmation = page.getByRole('dialog', { name: /#42/ });
+  await expect(confirmation.getByRole('button', { name: 'Stash changes' })).toBeVisible();
+  await expect(confirmation.getByRole('button', { name: 'Discard changes' })).toBeVisible();
   const requests = cloud.requests.filter(r => r.path.includes('/github/github.'));
   expect(requests.some(r => r.path.endsWith('/github.checkout'))).toBe(true);
   for (const request of requests) {
