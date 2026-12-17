@@ -49,6 +49,7 @@ fn notify_open_change(
 ///|
 fn[T] update_model(
   content_id~ : String,
+  focus_target~ : Ref[@dom.HTMLElement?],
   on_open_change~ : ((Bool) -> @cmd.Cmd)?,
   model : Model[T],
   msg : Msg[T],
@@ -74,7 +75,12 @@ fn[T] update_model(
         FirstItem
       }
       let cmd = @cmd.batch([
-        capture_return_focus_cmd(content_id~, toggle_id~, was_open~),
+        capture_return_focus_cmd(
+          content_id~,
+          focus_target~,
+          toggle_id~,
+          was_open~,
+        ),
         open_and_position_menu_cmd(
           content_id~,
           anchor~,
@@ -94,6 +100,7 @@ fn[T] update_model(
         Some(cur) if cur.toggle_id == Some(element_id) =>
           update_model(
             content_id~,
+            focus_target~,
             on_open_change~,
             model,
             Close(restore_focus=true),
@@ -101,6 +108,7 @@ fn[T] update_model(
         _ =>
           update_model(
             content_id~,
+            focus_target~,
             on_open_change~,
             model,
             Open(
@@ -119,7 +127,11 @@ fn[T] update_model(
           (
             { ..model, session: None, },
             @cmd.batch([
-              restore_focus_cmd(content_id~, restore=restore_focus),
+              restore_focus_cmd(
+                content_id~,
+                focus_target~,
+                restore=restore_focus,
+              ),
               notify_open_change(on_open_change, false),
             ]),
           )

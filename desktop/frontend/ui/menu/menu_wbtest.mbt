@@ -137,6 +137,7 @@ test "next_enabled_index handles wrapping, initial focus, and empty lists" {
 
 ///|
 test "update_model handles Element and Point open, switch, toggle, focus_last, and idempotent close" {
+  let focus_target = Ref(None)
   let transitions : Array[Bool] = []
   let on_open_change : ((Bool) -> @cmd.Cmd)? = Some(open => {
     transitions.push(open)
@@ -147,6 +148,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   // Closing while closed is an idempotent no-op.
   let (m_closed, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change~,
     m0,
     Close(restore_focus=true),
@@ -157,6 +159,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   // ToggleElement opens row-1 anchored to btn-1 and notifies true.
   let (m1, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change~,
     m0,
     ToggleElement(
@@ -175,6 +178,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   // Switching directly to row-2 via Point keeps menu open without duplicate notification.
   let (m2, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change~,
     m1,
     Open(
@@ -195,6 +199,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   // Toggling a different button switches to btn-2.
   let (m3, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change~,
     m2,
     ToggleElement(
@@ -211,6 +216,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   // Toggling the same button closes and notifies false.
   let (m4, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change~,
     m3,
     ToggleElement(
@@ -226,9 +232,11 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
 
 ///|
 test "Reposition preserves the session and an element anchor alone does not toggle" {
+  let focus_target = Ref(None)
   let m0 : Model[String] = initial_model()
   let (m_open, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change=None,
     m0,
     Open(
@@ -241,6 +249,7 @@ test "Reposition preserves the session and an element anchor alone does not togg
   )
   let (m_repositioned, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change=None,
     m_open,
     Reposition,
@@ -253,6 +262,7 @@ test "Reposition preserves the session and an element anchor alone does not togg
   @debug.assert_eq(context.toggle_id, None)
   let (m_button, _) = update_model(
     content_id="m-content",
+    focus_target~,
     on_open_change=None,
     m_repositioned,
     ToggleElement(

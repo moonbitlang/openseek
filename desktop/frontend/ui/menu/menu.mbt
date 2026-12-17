@@ -140,10 +140,11 @@ pub fn[T : Eq] root(
   children~ : (Menu[T]) -> @rabbita.Val[@html.Html],
 ) -> @rabbita.Val[@html.Html] {
   let content_id = id + "-content"
+  let focus_target : Ref[@dom.HTMLElement?] = Ref(None)
   let (model, emit) = @rabbita.create_state(
     initial_model(),
     update=(current, msg, _emit) => {
-      update_model(content_id~, on_open_change~, current, msg)
+      update_model(content_id~, focus_target~, on_open_change~, current, msg)
     },
     subscriptions=(current, emit) => {
       match current.session {

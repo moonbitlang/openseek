@@ -1,7 +1,4 @@
 ///|
-let return_focus_elements : Map[String, @dom.HTMLElement] = Map([])
-
-///|
 fn side_attr(side : Side) -> String {
   match side {
     Top => "top"
@@ -133,6 +130,7 @@ fn is_focus_unowned(content_id : String) -> Bool {
 /// return focus to the toggle button, if any.
 fn capture_return_focus_cmd(
   content_id~ : String,
+  focus_target~ : Ref[@dom.HTMLElement?],
   toggle_id~ : String?,
   was_open~ : Bool,
 ) -> @cmd.Cmd {
@@ -144,14 +142,14 @@ fn capture_return_focus_cmd(
       } else {
         None
       }
-      if active_outside is Some(el) {
-        return_focus_elements[content_id] = el
+      if active_outside is Some(_) {
+        focus_target.val = active_outside
       } else if toggle_id is Some(id) &&
         doc.get_element_by_id(id).to_option() is Some(el) &&
         el.to_html_element() is Some(html) {
-        return_focus_elements[content_id] = html
+        focus_target.val = Some(html)
       } else if !was_open {
-        return_focus_elements.remove(content_id)
+        focus_target.val = None
       }
     },
     kind=@cmd.immediately,
@@ -327,11 +325,15 @@ fn activate_focused_item_cmd(content_id~ : String) -> @cmd.Cmd {
 }
 
 ///|
-fn restore_focus_cmd(content_id~ : String, restore~ : Bool) -> @cmd.Cmd {
+fn restore_focus_cmd(
+  content_id~ : String,
+  focus_target~ : Ref[@dom.HTMLElement?],
+  restore~ : Bool,
+) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      let target = return_focus_elements.get(content_id)
-      return_focus_elements.remove(content_id)
+      let target = focus_target.val
+      focus_target.val = None
       guard restore else { return }
       guard is_focus_unowned(content_id) else { return }
       if target is Some(html) && html.as_node().get_is_connected() {
