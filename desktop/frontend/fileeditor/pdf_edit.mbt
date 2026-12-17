@@ -1010,61 +1010,139 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    const h = Math.max(fallbackHeight, typo.fontSize * 1.15);
   #|    return { ascent: h * 0.8, descent: h * 0.2 };
   #|  };
-  #|  const samplePageBackground = (pageEl, left, top, width, height) => {
+  #|  const sampleCanvas = document.createElement("canvas");
+  #|  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+  #|  const sampleLineColors = (pageEl, left, top, width, height, fallbackFg) => {
+  #|    const defaultFg = typeof fallbackFg === "string" && fallbackFg ? fallbackFg : "#000000";
   #|    try {
   #|      const canvas =
   #|        pageEl?.querySelector?.(".canvasWrapper canvas:not(.hiddenCanvasElement)") ||
   #|        pageEl?.querySelector?.(".canvasWrapper canvas");
-  #|      if (!canvas || !canvas.width || !canvas.height) return "#ffffff";
-  #|      const cw = pageEl.clientWidth || canvas.clientWidth;
-  #|      const ch = pageEl.clientHeight || canvas.clientHeight;
-  #|      if (!cw || !ch) return "#ffffff";
-  #|      const ctx = canvas.getContext("2d", { willReadFrequently: true }) || canvas.getContext("2d");
-  #|      if (!ctx) return "#ffffff";
+  #|      if (!canvas || !canvas.width || !canvas.height || !sampleCtx) {
+  #|        return { bg: "#ffffff", fg: defaultFg };
+  #|      }
+  #|      const cw = canvas.clientWidth || pageEl.clientWidth;
+  #|      const ch = canvas.clientHeight || pageEl.clientHeight;
+  #|      if (!cw || !ch) return { bg: "#ffffff", fg: defaultFg };
   #|      const rx = canvas.width / cw;
   #|      const ry = canvas.height / ch;
   #|      const padX = Math.max(2, Math.round(3 * rx));
   #|      const padY = Math.max(2, Math.round(3 * ry));
-  #|      const x0 = Math.max(0, Math.floor(left * rx) - padX);
-  #|      const y0 = Math.max(0, Math.floor(top * ry) - padY);
-  #|      const x1 = Math.min(canvas.width, Math.ceil((left + width) * rx) + padX);
-  #|      const y1 = Math.min(canvas.height, Math.ceil((top + height) * ry) + padY);
+  #|      const ix0 = Math.max(0, Math.floor(left * rx));
+  #|      const iy0 = Math.max(0, Math.floor(top * ry));
+  #|      const ix1 = Math.min(canvas.width, Math.ceil((left + width) * rx));
+  #|      const iy1 = Math.min(canvas.height, Math.ceil((top + height) * ry));
+  #|      const x0 = Math.max(0, ix0 - padX);
+  #|      const y0 = Math.max(0, iy0 - padY);
+  #|      const x1 = Math.min(canvas.width, ix1 + padX);
+  #|      const y1 = Math.min(canvas.height, iy1 + padY);
   #|      const w = x1 - x0;
   #|      const h = y1 - y0;
-  #|      if (w <= 0 || h <= 0) return "#ffffff";
-  #|      const data = ctx.getImageData(x0, y0, w, h).data;
-  #|      const ringX = Math.min(padX, Math.max(1, Math.floor(w / 4)));
-  #|      const ringY = Math.min(padY, Math.max(1, Math.floor(h / 4)));
-  #|      const buckets = new Map();
-  #|      let bestBucket = null;
+  #|      if (w <= 0 || h <= 0 || w > 8192 || h > 2048) {
+  #|        return { bg: "#ffffff", fg: defaultFg };
+  #|      }
+  #|      sampleCanvas.width = w;
+  #|      sampleCanvas.height = h;
+  #|      sampleCtx.fillStyle = "#ffffff";
+  #|      sampleCtx.fillRect(0, 0, w, h);
+  #|      sampleCtx.drawImage(canvas, x0, y0, w, h, 0, 0, w, h);
+  #|      const data = sampleCtx.getImageData(0, 0, w, h).data;
+  #|      const ringLeft = Math.max(1, ix0 - x0);
+  #|      const ringTop = Math.max(1, iy0 - y0);
+  #|      const ringRight = Math.max(1, x1 - ix1);
+  #|      const ringBottom = Math.max(1, y1 - iy1);
+  #|      const bgBuckets = new Map();
+  #|      let bestBg = null;
   #|      for (let py = 0; py < h; py++) {
-  #|        const onTopOrBottom = py < ringY || py >= h - ringY;
+  #|        const onOuterY = py < ringTop || py >= h - ringBottom;
   #|        for (let px = 0; px < w; px++) {
-  #|          if (!onTopOrBottom && px >= ringX && px < w - ringX) continue;
+  #|          if (!onOuterY && px >= ringLeft && px < w - ringRight) continue;
   #|          const idx = (py * w + px) * 4;
-  #|          const alpha = data[idx + 3] / 255;
-  #|          const r = Math.round(data[idx] * alpha + 255 * (1 - alpha));
-  #|          const g = Math.round(data[idx + 1] * alpha + 255 * (1 - alpha));
-  #|          const b = Math.round(data[idx + 2] * alpha + 255 * (1 - alpha));
+  #|          const r = data[idx];
+  #|          const g = data[idx + 1];
+  #|          const b = data[idx + 2];
   #|          const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
-  #|          let entry = buckets.get(key);
+  #|          let entry = bgBuckets.get(key);
   #|          if (!entry) {
   #|            entry = { count: 0, sumR: 0, sumG: 0, sumB: 0 };
-  #|            buckets.set(key, entry);
+  #|            bgBuckets.set(key, entry);
   #|          }
   #|          entry.count += 1;
   #|          entry.sumR += r;
   #|          entry.sumG += g;
   #|          entry.sumB += b;
-  #|          if (!bestBucket || entry.count > bestBucket.count) {
-  #|            bestBucket = entry;
-  #|          }
+  #|          if (!bestBg || entry.count > bestBg.count) bestBg = entry;
   #|        }
   #|      }
-  #|      if (!bestBucket || bestBucket.count === 0) return "#ffffff";
-  #|      return `rgb(${Math.round(bestBucket.sumR / bestBucket.count)}, ${Math.round(bestBucket.sumG / bestBucket.count)}, ${Math.round(bestBucket.sumB / bestBucket.count)})`;
+  #|      const bgR = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumR / bestBg.count) : 255;
+  #|      const bgG = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumG / bestBg.count) : 255;
+  #|      const bgB = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumB / bestBg.count) : 255;
+  #|      const bg = `rgb(${bgR}, ${bgG}, ${bgB})`;
+  #|      const innerLeft = Math.max(0, ix0 - x0);
+  #|      const innerTop = Math.max(0, iy0 - y0);
+  #|      const innerRight = Math.min(w, ix1 - x0);
+  #|      const innerBottom = Math.min(h, iy1 - y0);
+  #|      let maxD2 = 0;
+  #|      for (let py = innerTop; py < innerBottom; py++) {
+  #|        for (let px = innerLeft; px < innerRight; px++) {
+  #|          const idx = (py * w + px) * 4;
+  #|          const dr = data[idx] - bgR;
+  #|          const dg = data[idx + 1] - bgG;
+  #|          const db = data[idx + 2] - bgB;
+  #|          const d2 = dr * dr + dg * dg + db * db;
+  #|          if (d2 > maxD2) maxD2 = d2;
+  #|        }
+  #|      }
+  #|      const bgLum = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
+  #|      if (maxD2 < 625) {
+  #|        if (bgLum < 40) return { bg: "#ffffff", fg: defaultFg };
+  #|        return { bg, fg: bgLum < 120 ? "#ffffff" : defaultFg };
+  #|      }
+  #|      const thresholdD2 = maxD2 * 0.62;
+  #|      const fgBuckets = new Map();
+  #|      let bestFg = null;
+  #|      for (let py = innerTop; py < innerBottom; py++) {
+  #|        for (let px = innerLeft; px < innerRight; px++) {
+  #|          const idx = (py * w + px) * 4;
+  #|          const r = data[idx];
+  #|          const g = data[idx + 1];
+  #|          const b = data[idx + 2];
+  #|          const dr = r - bgR;
+  #|          const dg = g - bgG;
+  #|          const db = b - bgB;
+  #|          const d2 = dr * dr + dg * dg + db * db;
+  #|          if (d2 < thresholdD2) continue;
+  #|          const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+  #|          let entry = fgBuckets.get(key);
+  #|          if (!entry) {
+  #|            entry = { count: 0, peakD2: 0, peakR: r, peakG: g, peakB: b, hiCount: 0, hiR: 0, hiG: 0, hiB: 0 };
+  #|            fgBuckets.set(key, entry);
+  #|          }
+  #|          entry.count += 1;
+  #|          if (d2 > entry.peakD2) {
+  #|            entry.peakD2 = d2;
+  #|            entry.peakR = r;
+  #|            entry.peakG = g;
+  #|            entry.peakB = b;
+  #|          }
+  #|          if (d2 >= maxD2 * 0.97) {
+  #|            entry.hiCount += 1;
+  #|            entry.hiR += r;
+  #|            entry.hiG += g;
+  #|            entry.hiB += b;
+  #|          }
+  #|          if (!bestFg || entry.count > bestFg.count) bestFg = entry;
+  #|        }
+  #|      }
+  #|      if (!bestFg || bestFg.count === 0) {
+  #|        return { bg, fg: bgLum < 120 ? "#ffffff" : defaultFg };
+  #|      }
+  #|      const fgR = bestFg.hiCount > 0 ? Math.round(bestFg.hiR / bestFg.hiCount) : bestFg.peakR;
+  #|      const fgG = bestFg.hiCount > 0 ? Math.round(bestFg.hiG / bestFg.hiCount) : bestFg.peakG;
+  #|      const fgB = bestFg.hiCount > 0 ? Math.round(bestFg.hiB / bestFg.hiCount) : bestFg.peakB;
+  #|      return { bg, fg: `rgb(${fgR}, ${fgG}, ${fgB})` };
   #|    } catch {
-  #|      return "#ffffff";
+  #|      return { bg: "#ffffff", fg: defaultFg };
   #|    }
   #|  };
   #|  const caretIndexFromClick = (text, typo, offsetX) => {
@@ -1160,7 +1238,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    const typo = resolveLineTypography(line, scale);
   #|    return { left, top, width, height, baseY, typo };
   #|  };
-  #|  const applyEditorMetrics = (pageEl, layer, geom, line, input, mask, bg) => {
+  #|  const applyEditorMetrics = (pageEl, layer, geom, line, input, mask, colors) => {
   #|    const { left, top, width, height, baseY, typo } = geom;
   #|    const { ascent, descent } = measureVerticalMetrics(typo, height);
   #|    const inputHeight = Math.max(Math.ceil(ascent + descent), Math.ceil(height));
@@ -1172,7 +1250,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    input.style.fontWeight = typo.fontWeight;
   #|    input.style.fontStyle = typo.fontStyle;
   #|    input.style.fontSize = `${typo.fontSize}px`;
-  #|    input.style.color = typo.textColor;
+  #|    input.style.color = colors.fg;
   #|    const measured = measureTextPx(input.value, typo);
   #|    const baseFloor = input.value === line.text ? width : Math.max(Math.ceil(typo.fontSize), 8);
   #|    const pageWidth = pageEl?.clientWidth || 0;
@@ -1190,7 +1268,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    mask.style.top = `${top}px`;
   #|    mask.style.width = `${Math.max(width, nextW) + 1}px`;
   #|    mask.style.height = `${height}px`;
-  #|    mask.style.background = bg;
+  #|    mask.style.background = colors.bg;
   #|  };
   #|  let activeInput = null;
   #|  const layoutBoxes = () => {
@@ -1263,7 +1341,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        } : null;
   #|        if (activeInput && activeInput.line.line_id === line.line_id && activeInput.el.isConnected) {
   #|          activeInput.geom = geom;
-  #|          applyEditorMetrics(pageEl, layer, geom, line, activeInput.el, activeInput.mask, activeInput.bg);
+  #|          applyEditorMetrics(pageEl, layer, geom, line, activeInput.el, activeInput.mask, activeInput.colors);
   #|        }
   #|      }
   #|      for (const child of Array.from(layer.querySelectorAll("[data-pdf-edit-line]"))) {
@@ -1297,12 +1375,13 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    try {
   #|      window.getSelection?.()?.removeAllRanges?.();
   #|    } catch {}
-  #|    const bg = samplePageBackground(
+  #|    const colors = sampleLineColors(
   #|      pageEl,
   #|      initialGeom.left,
   #|      initialGeom.top,
   #|      initialGeom.width,
   #|      initialGeom.height,
+  #|      initialGeom.typo.textColor,
   #|    );
   #|    const mask = document.createElement("div");
   #|    mask.className = "pdf-inplace-edit-mask";
@@ -1318,9 +1397,9 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    box.style.visibility = "hidden";
   #|    let composing = false;
   #|    let finished = false;
-  #|    const state = { line, box, el: input, mask, bg, geom: initialGeom, cancel: () => { finished = true; } };
+  #|    const state = { line, box, el: input, mask, colors, geom: initialGeom, cancel: () => { finished = true; } };
   #|    const syncWidth = () => {
-  #|      applyEditorMetrics(pageEl, layer, state.geom, line, input, mask, state.bg);
+  #|      applyEditorMetrics(pageEl, layer, state.geom, line, input, mask, state.colors);
   #|    };
   #|    const commit = () => {
   #|      if (disposed || finished) return;

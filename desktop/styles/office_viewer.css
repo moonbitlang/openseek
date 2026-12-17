@@ -1459,9 +1459,13 @@
   color-scheme: light;
   background: transparent;
   color: #000000;
-  caret-color: var(--color-accent);
+  caret-color: currentColor;
   font-kerning: normal;
   line-height: normal;
+}
+
+.pdf-inplace-edit-input::selection {
+  background: rgba(59, 130, 246, 0.28);
 }
 
 .pdf-inplace-edit-input:focus {
