@@ -8,6 +8,7 @@ fn State::engine_event(
   frame : EngineFrame,
   token : String?,
   emit : @cmd.Emit[Msg],
+  signed_in~ : Bool = true,
 ) -> (State, @cmd.Cmd, String?) {
   let conversation = self.conversations[session]
   guard frame.session_id == session &&
@@ -90,6 +91,16 @@ fn State::engine_event(
   guard @engine_session.is_idle_event(event) ||
     (frame.task_id is Some(_) && conversation.generating) else {
     return (next, @cmd.none, None)
+  }
+  // The command may have been accepted before the model refused the turn.
+  if !signed_in &&
+    event
+    is @wire.TurnFailed(
+      http_status=Some(402),
+      error_code=Some("insufficient_credits"),
+      ..
+    ) {
+    return ({ ..next, needs_sign_in: true, }, @cmd.none, None)
   }
   let conversation = conversation.command_event(event)
   let conversation = if frame.task_id is Some(_) ||

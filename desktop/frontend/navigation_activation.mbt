@@ -61,7 +61,7 @@ fn activate_navigation(
       sidebar_mode: @sidebar.ChatMode,
       navigation: { ..model.navigation, phase: Active, },
     }
-    if next.cloud_account() is Some(_) {
+    if next.can_compose_cloud() {
       return update_cloud(dispatch, @cloud.Create, next)
     }
     return (@cmd.none, next)

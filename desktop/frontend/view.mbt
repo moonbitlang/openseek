@@ -2782,9 +2782,9 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
 
 ///|
 fn Model::can_create_cloud_conversation(self : Model) -> Bool {
-  self.cloud_account() is Some(_) &&
+  self.can_compose_cloud() &&
   !self.cloud.creating_session() &&
-  !(self.is_guest && self.account_controls.connecting)
+  !self.account_controls.connecting
 }
 
 ///|

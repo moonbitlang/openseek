@@ -18,12 +18,9 @@ fn Model::session_import_target(
 }
 
 ///|
-/// The owner of the current Cloud chats or the unsent guest draft.
+/// The signed-in account whose Cloud chats this page shows.
 fn Model::cloud_account(self : Model) -> String? {
-  if self.is_guest && self.account is None {
-    return self.cloud.user_id
-  }
-  guard self.account is Some(account) &&
+  guard self.signed_in_account() is Some(account) &&
     self.cloud.user_id == Some(account.user.user_id) else {
     return None
   }

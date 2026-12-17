@@ -355,13 +355,7 @@ fn update_console_msg(
       let epoch = model.account_epoch + (if local_console { 1 } else { 0 })
       (
         @cmd.batch([
-          fetch_account(
-            dispatch,
-            false,
-            epoch,
-            local_console~,
-            allow_guest=model.supports_guest(),
-          ),
+          fetch_account(dispatch, model, epoch),
           if local_console {
             fetch_console_me(dispatch)
           } else {

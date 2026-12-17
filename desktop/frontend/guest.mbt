@@ -24,6 +24,11 @@ fn Model::signed_in_account(self : Model) -> @protocol.AccountSession? {
 }
 
 ///|
+fn Model::can_compose_cloud(self : Model) -> Bool {
+  self.is_guest || self.cloud_account() is Some(_)
+}
+
+///|
 async fn claim_guest() -> @protocol.AccountSession? {
   // Another tab might have claimed since this page opened.
   if load_browser_account(key=GuestKey) is Ok(Some(session)) {
@@ -68,7 +73,8 @@ fn start_guest(
   owner : @interop.ConversationIdentity,
   draft : @composer.Draft,
 ) -> (@cmd.Cmd, Model) {
-  guard !model.account_controls.connecting &&
+  guard model.is_guest &&
+    !model.account_controls.connecting &&
     model.cloud_draft_identity() == Some(owner) &&
     model.cloud.can_send(owner.session()) &&
     !draft.is_blank() &&
@@ -76,13 +82,24 @@ fn start_guest(
     return (@cmd.none, model)
   }
   let epoch = model.account_epoch + 1
-  let command = @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let session = claim_guest() catch { _ => None }
-      scheduler.add(dispatch(GuestLoaded(epoch, session, Some(draft))))
-    })
-    |> ignore
-  })
+  let command = @cmd.perform(
+    session => {
+      // Storage events can arrive after a click or an in-flight claim.
+      if another_tab_signed_in() {
+        @cmd.none
+      } else {
+        dispatch(GuestLoaded(epoch, session, Some(draft)))
+      }
+    },
+    () => {
+      if load_browser_account() is Ok(Some(_)) {
+        return None
+      }
+      claim_guest() catch {
+        _ => None
+      }
+    },
+  )
   (
     command,
     {
@@ -124,6 +141,42 @@ fn guest_loaded(
     next.cloud_draft_identity() is Some(owner) else {
     return (login, next)
   }
+  let next = next.with_composer_draft_moved(model.cloud_draft_identity(), owner)
   let (send, next) = update_cloud(dispatch, @cloud.Submit(owner, prompt), next)
   (@cmd.batch([login, send]), next)
+}
+
+///|
+/// Leave the old conversation behind when another tab signs in. Never
+/// submit its pending prompt under the new identity.
+fn another_tab_signed_in() -> Bool {
+  guard load_browser_account() is Ok(Some(_)) else { return false }
+  @dom.window().load_url("/cloud")
+  true
+}
+
+///|
+priv suberror AccountStorage {
+  AccountStorage
+}
+
+///|
+fn Model::account_storage_subscription(self : Model) -> @sub.Sub {
+  guard self.is_guest else { return @sub.batch([]) }
+  @sub.custom_sub("account-storage", Global, AccountStorage, (_, _) => {
+    let window = @dom.window().as_event_target()
+    let listener : @dom.Listener = event => {
+      let key : @js.Nullable[String] = @js.Value::cast_from(event).get_with_string(
+        "key",
+      )
+      if key.to_option() == Some(BrowserAccountKey) {
+        ignore(another_tab_signed_in())
+      }
+    }
+    window.add_event_listener("storage", listener)
+    Some({
+      unload: _ => window.remove_event_listener("storage", listener),
+      update_tagger: _ => (),
+    })
+  })
 }

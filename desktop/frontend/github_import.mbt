@@ -163,7 +163,7 @@ fn update_github_picker(
   model : Model,
   msg : GithubPickerMsg,
 ) -> (@cmd.Cmd, Model) {
-  guard !model.is_guest && model.cloud_account() is Some(account) else {
+  guard model.cloud_account() is Some(account) else {
     return (@cmd.none, model)
   }
   if msg is Show {

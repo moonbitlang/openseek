@@ -151,7 +151,7 @@ fn switch_draft_to_cloud(
 ) -> (@cmd.Cmd, Model) {
   let prev_owner = model.current_draft_composer_owner()
   let base = { ..model, select_menu: None, pending_draft_move_from: None, }
-  if base.cloud_account() is Some(_) {
+  if base.can_compose_cloud() {
     let base = { ..base, cloud_new_session_pending: false, }
     let (route_cmd, routed) = if base.navigation.location is Some(location) &&
       !location.target.is_cloud() {
@@ -878,7 +878,7 @@ fn render_tray_environment_popover(
     }
   }
 
-  let cloud_desc = if model.account is Some(_) {
+  let cloud_desc = if model.can_compose_cloud() {
     tray_text(
       locale, "Runs in a cloud environment", "在云端隔离沙箱运行", "在雲端隔離沙箱執行",
       "クラウド環境で実行", "Se ejecuta en un entorno en la nube",
@@ -1005,7 +1005,7 @@ fn render_tray_github_subpane(
     None
   }
 
-  if model.is_guest || model.cloud_account() is None {
+  if model.cloud_account() is None {
     let signing_in = model.is_desktop && model.account_controls.login is Some(_)
     return @html.div(class=pane_cls, attrs=keep_open, [
       @html.div(
@@ -1346,7 +1346,7 @@ fn render_tray_project_popover(
         leading=tray_icon(@icons.icon_chat_import),
         compact=true,
         action_link=true,
-        disabled=model.is_guest || model.cloud_account() is None,
+        disabled=model.cloud_account() is None,
         on_enter=close_gh_on_hover,
         on_click=emit(ImportCloudConversation),
       ),

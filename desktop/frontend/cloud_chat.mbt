@@ -124,15 +124,8 @@ fn update_cloud(
   message : @cloud.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if model.is_guest {
-    match message {
-      @cloud.Submit(owner, draft) if model.account is None =>
-        return start_guest(dispatch, model, owner, draft)
-      @cloud.SubmitAttachments(_, _, _)
-      | @cloud.SetDraftGithubResource(_)
-      | @cloud.Edit(edit=@cloud.SetModel(_), ..) => return (@cmd.none, model)
-      _ => ()
-    }
+  if model.account is None && message is @cloud.Submit(owner, draft) {
+    return start_guest(dispatch, model, owner, draft)
   }
   if message is @cloud.TerminalReady(epoch, session, shell) {
     guard epoch == model.cloud.epoch &&
@@ -158,8 +151,11 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
-    model.cloud_account() is None {
+  if (message is @cloud.Create && !model.can_compose_cloud()) ||
+    (
+      message is @cloud.SetDraftGithubResource(_) &&
+      model.cloud_account() is None
+    ) {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -168,6 +164,7 @@ fn update_cloud(
     message,
     dispatch.map(message => CloudAction(message)),
     token?=model.account.map(account => account.token),
+    signed_in=model.signed_in_account() is Some(_),
     navigation=model.chat_navigation_generation,
     client_tools=model.has_cloud_client_tools(),
     client_id=model.cloud_client_id,
@@ -534,20 +531,7 @@ fn update_cloud(
     )
     return (@cmd.batch([command, open]), next)
   }
-  let credit_required = match message {
-    @cloud.CreateFailed(epoch, request, Http(402)) =>
-      epoch == before.epoch &&
-      before.creation is Some(creation) &&
-      creation.request == request &&
-      before.creating_session()
-    @cloud.SendFailed(epoch, id, request, Http(402)) =>
-      epoch == before.epoch &&
-      before.conversations.get(id) is Some(conv) &&
-      conv.send_request == request &&
-      conv.pending is Some(_)
-    _ => false
-  }
-  if cloud.needs_sign_in || (model.is_guest && credit_required) {
+  if cloud.needs_sign_in {
     let (expired, next) = expire_account(dispatch, next)
     return (@cmd.batch([command, expired]), next)
   }
@@ -620,7 +604,7 @@ fn refresh_on_foreground(
   } else {
     @cmd.none
   }
-  guard model.cloud_account() is Some(_) else { return (reload, model) }
+  guard model.account is Some(_) else { return (reload, model) }
   let (refresh, model) = update_cloud(
     dispatch,
     @cloud.ForegroundRefresh(now_ms~),
@@ -724,7 +708,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       @composer.FileIndexEmpty(epoch=self.file_panel.request_epoch)
     },
     presentation: {
-      images_enabled: !self.is_guest,
+      images_enabled: self.signed_in_account() is Some(_),
       context: {
         let context = conversation.control_context()
         if !conversation.shell_commands.is_empty() {
@@ -764,8 +748,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         []
       },
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting: self.is_guest && self.account_controls.connecting,
-      disabled: self.is_guest && self.account_controls.connecting,
+      starting: self.account is None && self.account_controls.connecting,
+      disabled: self.account is None && self.account_controls.connecting,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -778,7 +762,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         )
       } else {
         @composer.Send(
-          available=self.cloud_account() is Some(_) &&
+          available=self.can_compose_cloud() &&
             self.cloud.can_send(owner.session()),
         )
       },

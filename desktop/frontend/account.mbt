@@ -2,88 +2,104 @@
 const BrowserAccountKey = "seekmoon.account.v1"
 
 ///|
-/// The native window reads its account through the bridge; browsers own
-/// their independent account in this origin's storage.
+fn fetch_desktop_account(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
+  @cmd.perform(result => dispatch(AccountLoaded(epoch, result)), () => {
+    let reply = @interop.bridge_request(
+      Local,
+      @commands.account_session,
+      @protocol.NoPayload,
+    ) catch {
+      error => return Err(Bridge(@interop.bridge_problem(error)))
+    }
+    Ok(reply.session)
+  })
+}
+
+///|
+/// Only the hosted browser can fall back to a guest after checking sign-in.
 fn fetch_account(
   dispatch : @cmd.Emit[Msg],
-  desktop : Bool,
+  model : Model,
   epoch : Int32,
-  local_console~ : Bool = false,
-  allow_guest~ : Bool = false,
 ) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result : Result[@protocol.AccountSession?, @account_failure.Failure] = try {
-        if desktop {
-          Ok(
-            @interop.bridge_request(
-              Local,
-              @commands.account_session,
-              @protocol.NoPayload,
-            ).session,
-          )
-        } else {
-          match load_browser_account() {
-            Err(failure) => Err(failure)
-            Ok(Some(account)) => Ok(Some(account))
-            Ok(None) if local_console => Ok(None)
-            Ok(None) => {
-              let base = match
-                @browser_chrome.resolve_browser_url("/v2/auth/me") {
-                Ok((url, _)) => url
-                Err(message) => {
-                  scheduler.add(
-                    dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
-                  )
-                  return
-                }
-              }
-              let (me, _) = @http.get(base)
-              match me.code {
-                401 => Ok(None)
-                200 => {
-                  let url = match
-                    @browser_chrome.resolve_browser_url("/v2/auth/session") {
-                    Ok((url, _)) => url
-                    Err(message) => {
-                      scheduler.add(
-                        dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
-                      )
-                      return
-                    }
-                  }
-                  let (response, body) = @http.post(url, "")
-                  match response.code {
-                    200 => Ok(Some(@json.from_json(body.json())))
-                    401 => Ok(None)
-                    _ => Err(SignInCheckHttp(response.code))
-                  }
-                }
-                _ => Err(SignInCheckHttp(me.code))
-              }
-            }
-          }
-        }
-      } catch {
-        error =>
-          Err(
-            if desktop {
-              Bridge(@interop.bridge_problem(error))
-            } else {
-              RelayUnreachable(@interop.bridge_error_text(error))
-            },
-          )
-      }
+  if model.is_desktop {
+    return fetch_desktop_account(dispatch, epoch)
+  }
+  let local_console = model.is_local_console()
+  let allow_guest = model.supports_guest()
+  @cmd.perform(
+    (result : Result[@protocol.AccountSession?, @account_failure.Failure]) => {
       if result is Ok(None) &&
         allow_guest &&
         load_browser_account(key=GuestKey) is Ok(Some(session)) {
-        scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
+        dispatch(GuestLoaded(epoch, Some(session), None))
       } else {
-        scheduler.add(dispatch(AccountLoaded(epoch, result)))
+        dispatch(AccountLoaded(epoch, result))
       }
-    })
-    |> ignore
-  })
+    },
+    () => {
+      if local_console {
+        return load_browser_account()
+      }
+      browser_sign_in(allow_guest~) catch {
+        error => Err(RelayUnreachable(@interop.bridge_error_text(error)))
+      }
+    },
+  )
+}
+
+///|
+/// The login redirect returns in the same tab. Only that tab should prefer
+/// the newly selected account to a session another tab saved in the meantime.
+fn browser_login_redirect(leaving~ : Bool) -> Bool {
+  @js.Error_::wrap(
+    () => {
+      let storage : @js.Value = @js.globalThis.get_with_string("sessionStorage")
+      let key = "seekmoon.login.pending"
+      if leaving {
+        return storage.apply_with_string("setItem", [key, "1"])
+      }
+      let pending : @js.Value = storage.apply_with_string("getItem", [key])
+      let _ : @js.Value = storage.apply_with_string("removeItem", [key])
+      pending
+    },
+    map_ok=value => !value.is_null() && !value.is_undefined(),
+  ) catch {
+    _ => false
+  }
+}
+
+///|
+async fn browser_sign_in(
+  allow_guest~ : Bool,
+) -> Result[@protocol.AccountSession?, @account_failure.Failure] {
+  let returning = allow_guest && browser_login_redirect(leaving=false)
+  match load_browser_account() {
+    Err(error) => return Err(error)
+    Ok(Some(session)) if !returning => return Ok(Some(session))
+    Ok(_) => ()
+  }
+  let base = match @browser_chrome.resolve_browser_url("/v2/auth/me") {
+    Ok((value, _)) => value
+    Err(message) => return Err(Diagnostic(message))
+  }
+  let (me, _) = @http.get(base)
+  match me.code {
+    // A different tab can sign in while the cookie check is pending.
+    401 => return load_browser_account()
+    200 => ()
+    _ => return Err(SignInCheckHttp(me.code))
+  }
+  let url = match @browser_chrome.resolve_browser_url("/v2/auth/session") {
+    Ok((value, _)) => value
+    Err(message) => return Err(Diagnostic(message))
+  }
+  let (response, body) = @http.post(url, "")
+  match response.code {
+    200 => Ok(Some(@json.from_json(body.json())))
+    401 => Ok(None)
+    _ => Err(SignInCheckHttp(response.code))
+  }
 }
 
 ///|
@@ -102,6 +118,9 @@ fn begin_account_login(
         load_browser_account() is Ok(Some(cached)) &&
         cached.token == token {
         clear_browser_account()
+      }
+      if model.supports_guest() {
+        ignore(browser_login_redirect(leaving=true))
       }
       let console = if model.is_guest && model.account is Some(_) {
         { ..model.console, login_return_to: "/cloud", }
@@ -262,7 +281,7 @@ fn account_loaded(
     // Both operations settled. Read the host's final account in case sign-in
     // committed just before cancellation reached it.
     return (
-      fetch_account(dispatch, true, epoch),
+      fetch_desktop_account(dispatch, epoch),
       { ..model, account_controls: { ..model.account_controls, login: None, }, },
     )
   }
@@ -348,14 +367,7 @@ fn account_loaded(
   let (command, next) = if changed {
     let (acct_cmd, updated) = update_cloud(
       dispatch,
-      @cloud.AccountChanged(
-        if is_guest && account is None {
-          // A local composer owner only. No session or credential until first send.
-          Some("guest-draft")
-        } else {
-          account.map(account => account.user.user_id)
-        },
-      ),
+      @cloud.AccountChanged(account.map(account => account.user.user_id)),
       next,
     )
     if updated.cloud_new_session_pending && account is Some(_) {
@@ -381,15 +393,20 @@ fn account_loaded(
         let key = if is_guest { GuestKey } else { BrowserAccountKey }
         @base_browser.local_storage_set(key, session.to_json().stringify())
         |> ignore
-      } else if model.is_guest {
-        // A late expiry must not clear a newer credential saved by another tab.
-        if model.account is Some(_) &&
-          load_browser_account(key=GuestKey) is Ok(cached) &&
-          cached == model.account {
-          @base_browser.local_storage_remove(GuestKey) |> ignore
-        }
       } else {
-        clear_browser_account()
+        // A late expiry must not clear a newer credential saved by another tab.
+        let key = if model.is_guest { GuestKey } else { BrowserAccountKey }
+        if load_browser_account(key~) is Ok(Some(cached)) &&
+          model.account != Some(cached) {
+          return
+        }
+        if model.is_guest {
+          if model.account is Some(_) {
+            @base_browser.local_storage_remove(GuestKey) |> ignore
+          }
+        } else {
+          clear_browser_account()
+        }
       }
     })
   }
@@ -447,9 +464,22 @@ fn account_loaded(
   } else {
     next
   }
+  let (home, next) = if model.supports_guest() &&
+    model.account is Some(_) &&
+    account is None &&
+    model.cloud_selected() {
+    // Never open a previous identity's conversation after signing in.
+    navigation_visit(
+      { ..next, console: { ..next.console, login_return_to: "/cloud", }, },
+      { device: None, target: Cloud, },
+      replace=true,
+    )
+  } else {
+    (@cmd.none, next)
+  }
   let command = @cmd.batch([
-    feedback_command, export_command, file_command, retire_command, command, persistence,
-    console_command, remote_status, skills_command, push_command,
+    home, feedback_command, export_command, file_command, retire_command, command,
+    persistence, console_command, remote_status, skills_command, push_command,
   ])
   (command, next)
 }
@@ -479,15 +509,9 @@ fn sign_out_account(
       },
     )
   }
-  let epoch = model.account_epoch + 1
-  let (reset, next) = account_loaded(
-    dispatch,
-    { ..model, account_epoch: epoch, },
-    epoch,
-    Ok(None),
-  )
+  let (reset, next) = reset_account(dispatch, model)
   (
-    @cmd.batch([reset, disconnect_remote(dispatch, epoch)]),
+    @cmd.batch([reset, disconnect_remote(dispatch, next.account_epoch)]),
     {
       ..next,
       account_controls: { ..next.account_controls, connecting: true, },
@@ -522,6 +546,22 @@ fn load_browser_account(
 }
 
 ///|
+fn reset_account(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  guest? : Bool,
+) -> (@cmd.Cmd, Model) {
+  let epoch = model.account_epoch + 1
+  account_loaded(
+    dispatch,
+    { ..model, account_epoch: epoch, },
+    epoch,
+    Ok(None),
+    guest?,
+  )
+}
+
+///|
 /// A rejected credential is retired without signing out an unrelated browser
 /// cookie. Explicit browser logout clears state only after its HTTP succeeds.
 fn expire_account(
@@ -531,14 +571,7 @@ fn expire_account(
   if model.is_desktop {
     sign_out_account(dispatch, model)
   } else {
-    let epoch = model.account_epoch + 1
-    account_loaded(
-      dispatch,
-      { ..model, account_epoch: epoch, },
-      epoch,
-      Ok(None),
-      guest=false,
-    )
+    reset_account(dispatch, model, guest=false)
   }
 }
 

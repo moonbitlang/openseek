@@ -33,7 +33,7 @@ test "only the domestic hosted browser can try Cloud without signing in" {
     Ok(None),
   )
   assert_true(next.is_guest && next.can_create_cloud_conversation())
-  assert_true(next.account is None)
+  assert_true(next.account is None && next.cloud.user_id is None)
 }
 
 ///|
@@ -65,8 +65,17 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   assert_true(sending.account == Some(session) && sending.is_guest)
   assert_true(sending.cloud.user_id == Some(session.user.user_id))
   assert_true(sending.cloud.creating_session())
+  assert_true(
+    sending.composer_entry_changes.contains(
+      @composer.Move(from=owner, to=sending.cloud_draft_identity().unwrap()),
+    ),
+  )
   assert_true(sending.console.auth is AuthSignedOut)
   assert_true(sending.signed_in_account() is None)
+  assert_true(sending.cloud_account() is None)
+  let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
+  assert_true(picker.github_import is None)
+  assert_true(sending.cloud_skills_access() is None)
   assert_false(sending.composer_input().presentation.images_enabled)
   let (_, duplicate) = update_msg(dispatch, reply, sending)
   assert_true(duplicate == sending)

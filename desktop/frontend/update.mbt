@@ -1679,13 +1679,7 @@ fn update_msg(
       (
         @cmd.batch([
           downloads_fetch,
-          fetch_account(
-            dispatch,
-            model.is_desktop,
-            model.account_epoch,
-            local_console=model.is_local_console(),
-            allow_guest=model.supports_guest(),
-          ),
+          fetch_account(dispatch, model, model.account_epoch),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
           load_saved_settings(is_desktop=model.is_desktop, dispatch),
@@ -1743,7 +1737,7 @@ fn update_msg(
       guard token == model.account.map(account => account.token) else {
         return (@cmd.none, model)
       }
-      expire_account(dispatch, model)
+      reset_account(dispatch, model)
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
@@ -2373,7 +2367,7 @@ fn update_msg(
         if model.is_desktop &&
           !model.account_controls.connecting &&
           !model.account_controls.deletion.is_busy() {
-          fetch_account(dispatch, true, model.account_epoch)
+          fetch_desktop_account(dispatch, model.account_epoch)
         } else {
           @cmd.none
         },
@@ -2391,13 +2385,7 @@ fn update_msg(
       }
       let epoch = model.account_epoch + 1
       (
-        fetch_account(
-          dispatch,
-          model.is_desktop,
-          epoch,
-          local_console=model.is_local_console(),
-          allow_guest=model.supports_guest(),
-        ),
+        fetch_account(dispatch, model, epoch),
         {
           ..model,
           account_epoch: epoch,
@@ -2468,7 +2456,7 @@ fn update_msg(
       }
       if !connect_pending {
         return (
-          fetch_account(dispatch, true, epoch),
+          fetch_desktop_account(dispatch, epoch),
           {
             ..model,
             account_controls: { ..model.account_controls, login: None, },
@@ -2520,7 +2508,8 @@ fn update_msg(
         },
       )
     CloudConnectors(epoch, msg) => {
-      guard model.cloud.epoch == epoch && model.account is Some(account) else {
+      guard model.cloud.epoch == epoch &&
+        model.signed_in_account() is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, cloud_connectors) = @connectors.update(
@@ -2554,7 +2543,7 @@ fn update_msg(
           } else {
             @cmd.none
           },
-          if model.account is Some(_) {
+          if model.signed_in_account() is Some(_) {
             dispatch(CloudConnectors(model.cloud.epoch, Refresh))
           } else {
             @cmd.none
@@ -4650,7 +4639,7 @@ fn update_msg(
     }
     GithubImport(message) => update_github_picker(dispatch, model, message)
     OpenCloudImport => {
-      guard !model.is_guest && model.cloud_account() is Some(account) else {
+      guard model.cloud_account() is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, session_import_dialog) = model.session_import_dialog.open(

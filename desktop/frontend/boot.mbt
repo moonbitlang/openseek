@@ -817,6 +817,7 @@ fn main {
           // must beat embedded editors, xterm, and browser defaults.
           app_shortcut_subscription(emit, model),
           language_subscription(emit),
+          model.account_storage_subscription(),
           // Host event sources follow the device roster. Removing a device
           // therefore unloads its WebSocket immediately; advancing its retry
           // identity replaces only that device's connection.

@@ -86,17 +86,21 @@ async fn BrowserHistoryCache::access(
 }
 
 ///|
-fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
+fn State::cache_account_changed(
+  self : State,
+  cache_catalog~ : Bool,
+) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     guard !native_history_cache() && ios_history_cache() is None else { return }
     let cache = indexed_history_store
     if cache.running is Some(tx) {
       abort_history_transaction(tx)
     }
+    let previous = cache.user
     cache.epoch = self.epoch
-    cache.user = self.user_id
+    cache.user = if cache_catalog { self.user_id } else { None }
     cache.deleted.clear()
-    if self.user_id is None && previous is Some(user) {
+    if cache.user is None && previous is Some(user) {
       @js.Promise::from_async(() => {
         ignore(
           cache.access(
