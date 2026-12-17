@@ -639,10 +639,10 @@ fn Model::work_sidebar_sections(
   [
     @section.Input::{
       id: "openseek.projects",
-      action: picker_owner.map(dev => {
+      action: picker_owner.map(_ => {
         title: @sidebar_messages.text(self.locale, New),
         disabled: false,
-        intent: PickProject(dev.channel),
+        intent: NewWorkConversation,
       }),
       secondary_actions: [],
       project_row_scope: if project_focus {
@@ -2317,17 +2317,23 @@ fn web_topbar(
   model : Model,
   column : ChatColumn,
 ) -> @html.Html {
-  let header = if column is Access(Device(_)) || model.cloud_selected() {
+  let header = if column is Access(Device(_)) ||
+    model.cloud_selected() ||
+    model.session_tray_editable() {
     [
       @html.h1(
         class="topbar-title",
         if column is Access(Device(_)) {
           "MoonBit 365"
-        } else {
+        } else if model.cloud_selected() {
           model.cloud_title()
+        } else {
+          shell_text(model.locale, NewChatLabel)
         },
       ),
-      if model.cloud_selected() && model.cloud_display_status() is Some(status) {
+      if model.cloud_selected() &&
+        !model.session_tray_editable() &&
+        model.cloud_display_status() is Some(status) {
         run_indicator(
           status,
           status is (Starting | Running | Step(_)),
@@ -2370,14 +2376,14 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_sidebar_toggle~ : Bool = false,
   native_chat_header~ : Bool = false,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
+  let (quick_open_html, selection_actions_html) = shell_overlays
   let column = model.chat_column()
   let host_gated = column is Access(Device(_))
   let notice = if !host_gated || model.navigation.phase is Invalid {
@@ -2518,14 +2524,36 @@ fn view(
         )
       Loading => ([conversation_loading_view(locale=model.locale)], Loading)
       Onboarding =>
-        (
-          if model.bridge_state() is Connected {
-            [onboarding_view(dispatch, model), composer_html]
-          } else {
-            [onboarding_view(dispatch, model)]
-          },
-          Ready,
-        )
+        if model.session_tray_editable() {
+          (
+            [
+              @html.section(id="transcript", class="transcript", [
+                @html.div(class="stream", [
+                  @html.div(class="empty", [
+                    @html.div(class="empty-badge", [
+                      @icons.icon(@icons.icon_logo),
+                    ]),
+                    @html.h2(
+                      class="empty-title",
+                      tray_text(
+                        model.locale,
+                        "What would you like to build?",
+                        "想构建什么？",
+                        "想建構什麼？",
+                        "何を作りますか？",
+                        "¿Qué te gustaría construir?",
+                      ),
+                    ),
+                  ]),
+                ]),
+              ]),
+              composer_html,
+            ],
+            Ready,
+          )
+        } else {
+          ([onboarding_view(dispatch, model)], Ready)
+        }
       Transcript(conversation=conv, ..) => {
         let content = [
           transcript_html,
@@ -2722,11 +2750,6 @@ fn view(
       locale=model.locale,
       dispatch.map(msg => ProjectPicker(msg)),
       model.project_picker,
-      location?=if model.is_desktop && model.project_picker is Some(_) {
-        Some(ssh_locations(dispatch, model, project_source_html))
-      } else {
-        None
-      },
     ),
     artifact_followup_dialog(dispatch, model),
     model.self_update.confirm_restart_modal(

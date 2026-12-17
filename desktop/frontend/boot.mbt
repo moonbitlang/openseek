@@ -1154,16 +1154,28 @@ fn main {
         },
       }
     })
+    let session_tray_html = state
+      .map(model => model.session_tray_editable())
+      .switch_by(
+        editable => {
+          if editable {
+            state.map(model => render_editable_session_tray(emit, model))
+          } else {
+            @rabbita.Val::constant(@html.nothing)
+          }
+        },
+        by=editable => editable.to_string(),
+      )
     let (composer_html, composer_quote, command_result) = @composer.component(
       state.map(model => model.locale),
       composer_input,
       emit.map(action => ComposerAction(action)),
-      tray_header=state.map(model => render_session_tray_header(emit, model)),
       native_editor?=if native_composer {
         Some(state.map(model => model.native_editor_presentation()))
       } else {
         None
       },
+      header=session_tray_html,
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
@@ -1373,24 +1385,10 @@ fn main {
         },
       },
     )
-    let project_source_html = @source_selector.component(
-      state.map(model => model.project_sources()),
-      id="project-source",
-      class="project-source-select",
-      @cmd.Emit(source => {
-        match source {
-          Device(channel) => emit(Ssh(Select(channel)))
-          Cloud => @cmd.none
-        }
-      }),
-    )
-    let shell_overlays = @rabbita.Val::map3(
+    let shell_overlays = @rabbita.Val::map2(
       quick_open_html,
       selection_actions_html,
-      project_source_html,
-      (quick_open, selection_actions, project_source) => {
-        (quick_open, selection_actions, project_source)
-      },
+      (quick_open, selection_actions) => (quick_open, selection_actions),
     )
     let shell = state.view8(
       terminal_html,

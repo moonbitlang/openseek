@@ -134,64 +134,30 @@ main>.cloud-icp-filing {
   margin-bottom: var(--space-2);
 }
 
-/* Double-layer Antigravity-style composer tray wrapping the session context
-   header, prompt field surface, and model/permission toolbar. */
-.composer-tray {
-  --composer-tray-padding: 6px;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  max-width: var(--conversation-width);
-  margin: 0 auto;
-  padding: var(--composer-tray-padding);
-  border: 1px solid var(--color-border);
-  border-radius: calc(var(--radius-composer) + var(--composer-tray-padding));
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-surface);
-}
-
-.content.terminal-open .composer-tray {
-  flex: 0 1 auto;
-  min-height: 0;
-}
-
-.composer-tray > .composer-inner {
-  max-width: none;
-  margin: 0;
-  box-shadow: none;
-}
-
-.composer-tray > .composer-toolbar {
-  max-width: none;
-  margin: 4px 0 0;
-  padding: 0 6px 2px;
-}
-
-.composer-tray > .composer-toolbar .custom-select-button:disabled {
+/* Three-menu New Session launcher row mounted directly inside `.composer`
+   above `.composer-inner` ONLY on the New Session page. Active conversation
+   pages mount nothing here. */
+.composer-toolbar .custom-select-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.composer-tray-header {
+.session-tray-bar {
   position: relative;
   container-type: inline-size;
-  width: 100%;
-  min-width: 0;
-}
-
-.composer-tray-header:empty {
-  display: none;
-}
-
-.session-tray-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
+  width: 100%;
+  max-width: var(--conversation-width);
   min-width: 0;
-  padding: 0 6px 5px;
+  margin: 0 auto var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.content.terminal-open .session-tray-bar {
+  flex: none;
 }
 
 .session-tray-menu-slot {
@@ -205,28 +171,26 @@ main>.cloud-icp-filing {
   --icon-size: var(--icon-sm);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-3);
   min-width: 0;
-  max-width: min(240px, 100%);
-  height: 1.75rem;
-  padding: 0 8px;
+  max-width: min(260px, 100%);
+  height: 1.85em;
+  margin: 0;
+  padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: calc(var(--radius-control) - 1px);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-control);
-  line-height: 1;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-normal);
   white-space: nowrap;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
+  cursor: pointer;
 }
 
-.session-tray-pill.primary {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-emphasis);
+.session-tray-pill.muted {
+  color: var(--color-text-muted);
 }
 
 .session-tray-pill:hover:not(:disabled) {
@@ -235,10 +199,9 @@ main>.cloud-icp-filing {
 }
 
 .session-tray-pill.open {
-  border-color: var(--color-border);
-  background-color: var(--color-composer-bg);
+  border-color: transparent;
+  background-color: var(--color-hover-subtle);
   color: var(--color-text-primary);
-  box-shadow: 0 1px 2px light-dark(rgba(20, 23, 26, 0.05), rgba(0, 0, 0, 0.28));
 }
 
 .session-tray-pill:focus-visible {
@@ -261,86 +224,63 @@ main>.cloud-icp-filing {
   align-items: center;
   flex: none;
   color: var(--color-text-muted);
-  transition: transform 140ms ease, color 140ms ease;
+  opacity: 0.78;
+}
+
+.session-tray-pill:hover:not(:disabled) .session-tray-pill-caret,
+.session-tray-pill.open .session-tray-pill-caret {
+  color: var(--color-text-secondary);
+  opacity: 1;
 }
 
 .session-tray-pill.open .session-tray-pill-caret {
   transform: rotate(180deg);
-  color: var(--color-text-secondary);
-}
-
-.session-tray-badge {
-  --icon-size: var(--icon-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: min(240px, 100%);
-  height: 1.625rem;
-  padding: 0 7px;
-  border-radius: calc(var(--radius-control) - 2px);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.session-tray-badge.primary {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-emphasis);
-}
-
-.session-tray-badge.muted {
-  color: var(--color-text-muted);
-}
-
-.session-tray-badge.mono {
-  font-family: var(--font-family-mono);
-  font-size: calc(var(--font-size-xs) * 0.96);
-}
-
-.session-tray-bar.locked .composer-git-button {
-  height: 1.625rem;
-  font-size: var(--font-size-xs);
 }
 
 .session-tray-popover {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 6px);
   left: 0;
   z-index: calc(var(--z-menu) + 2);
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  max-width: min(580px, calc(100vw - 24px));
+  width: max-content;
+  max-width: min(620px, calc(100vw - 24px));
 }
 
 .session-tray-pane {
   display: flex;
   flex-direction: column;
+  flex: none;
   gap: 2px;
-  width: 248px;
-  min-width: 212px;
-  max-width: min(280px, calc(100vw - 24px));
-  max-height: min(23rem, 56dvh);
+  width: 260px;
+  min-width: 220px;
+  max-width: min(296px, calc(100vw - 24px));
+  max-height: min(24rem, 58dvh);
   overflow: hidden;
-  box-shadow: var(--shadow-overlay);
+  border-color: var(--color-composer-border);
 }
 
 .session-tray-subpane {
-  width: 264px;
-  min-width: 224px;
-  max-width: min(300px, calc(100vw - 24px));
+  width: 276px;
+  min-width: 232px;
+  max-width: min(308px, calc(100vw - 24px));
 }
 
 .session-tray-github-pane {
-  width: 296px;
-  max-width: min(324px, calc(100vw - 24px));
+  width: 308px;
+  max-width: min(336px, calc(100vw - 24px));
 }
 
 @container (max-width: 720px) {
   .session-tray-menu-slot:has(.session-tray-subpane) {
     position: static;
+  }
+
+  .session-tray-menu-slot:nth-child(3) > .session-tray-popover {
+    left: auto;
+    right: 0;
   }
 
   .session-tray-popover {
@@ -353,10 +293,16 @@ main>.cloud-icp-filing {
     position: static;
   }
 
+  .session-tray-menu-slot:nth-child(3) > .session-tray-popover {
+    left: 0;
+    right: 0;
+  }
+
   .session-tray-popover {
     right: 0;
     flex-direction: column;
     align-items: stretch;
+    width: auto;
     max-width: 100%;
   }
 
@@ -377,18 +323,22 @@ main>.cloud-icp-filing {
   justify-content: space-between;
   gap: var(--space-2);
   flex: none;
-  padding: 5px 9px 3px;
+  padding: 5px 10px 3px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-emphasis);
-  line-height: 1.2;
+  font-weight: var(--font-weight-control);
+  line-height: 1.25;
+}
+
+.session-tray-subpane-header > .session-tray-section-title {
+  padding: 0;
 }
 
 .session-tray-divider {
   flex: none;
   height: 1px;
-  margin: 4px 2px;
-  background: var(--color-divider);
+  margin: 3px 4px;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
 }
 
 .session-tray-search-box {
@@ -397,13 +347,14 @@ main>.cloud-icp-filing {
   align-items: center;
   gap: 6px;
   flex: none;
-  margin: 2px 3px 4px;
-  padding: 0 8px;
+  margin: 2px 2px 4px;
+  padding: 0 9px;
   height: 1.875rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-control);
   background: var(--color-bg-select);
   color: var(--color-text-muted);
+  transition: border-color 120ms ease, color 120ms ease;
 }
 
 .session-tray-search-box:focus-within {
@@ -411,27 +362,42 @@ main>.cloud-icp-filing {
   color: var(--color-text-secondary);
 }
 
+.session-tray-search-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
 .session-tray-search-input {
   flex: 1 1 auto;
   min-width: 0;
+  width: 100%;
+  height: 100%;
   border: 0;
   padding: 0;
+  margin: 0;
   background: transparent;
   color: var(--color-text-primary);
+  font: inherit;
   font-size: var(--font-size-xs);
+  line-height: 1.25;
 }
 
 .session-tray-filter-row {
-  --app-input-width: auto;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
-  padding: 2px 3px 4px;
+  padding: 2px 2px 4px;
 }
 
 .session-tray-filter-row > * {
   min-width: 0;
+}
+
+.session-tray-filter-row > .session-tray-search-box {
+  flex: 1 1 0%;
+  margin: 0;
 }
 
 .session-tray-owner-picker {
@@ -445,12 +411,13 @@ main>.cloud-icp-filing {
   max-width: 44%;
   height: 1.875rem;
   padding: 0 7px 0 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-control);
   background-color: var(--color-bg-select);
   color: var(--color-text-primary);
   font-size: var(--font-size-xs);
-  line-height: 1.2;
+  line-height: 1.25;
+  transition: border-color 120ms ease;
 }
 
 .session-tray-owner-picker:hover:not(:has(select:disabled)) {
@@ -480,11 +447,11 @@ main>.cloud-icp-filing {
   cursor: pointer;
 }
 
-.session-tray-filter-row input {
-  flex: 1 1 0%;
-  min-width: 0;
-  height: 1.875rem;
-  font-size: var(--font-size-xs);
+@media (max-width: 760px) {
+  .session-tray-search-input,
+  .session-tray-owner-select {
+    font-size: max(16px, var(--font-size-sm));
+  }
 }
 
 .session-tray-scroll-list {
@@ -499,23 +466,28 @@ main>.cloud-icp-filing {
 .session-tray-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   flex: none;
-  padding: 6px 9px;
+  margin: 0;
+  padding: 7px 10px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
   text-align: left;
+  cursor: pointer;
 }
 
 .session-tray-option.compact {
-  padding: 5px 9px;
+  padding: 6px 10px;
 }
 
-.session-tray-option.selected {
-  background: var(--color-bg-subtle);
+.session-tray-option:has(.session-tray-option-desc) {
+  align-items: flex-start;
 }
 
 .session-tray-option.active-sub,
@@ -542,14 +514,20 @@ main>.cloud-icp-filing {
   color: var(--color-text-secondary);
 }
 
-.session-tray-option.selected .session-tray-option-icon {
+.session-tray-option:has(.session-tray-option-desc) > .session-tray-option-icon {
+  height: 1.35em;
+}
+
+.session-tray-option.selected .session-tray-option-icon,
+.session-tray-option:hover:not(:disabled) .session-tray-option-icon,
+.session-tray-option.active-sub .session-tray-option-icon {
   color: var(--color-text-primary);
 }
 
 .session-tray-option-body {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -557,14 +535,18 @@ main>.cloud-icp-filing {
 .session-tray-option-title {
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-control);
-  line-height: 1.25;
+  font-weight: var(--font-weight-regular);
+  line-height: 1.35;
+}
+
+.session-tray-option.action-link .session-tray-option-title {
+  color: inherit;
 }
 
 .session-tray-option-desc {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .session-tray-option-check,
@@ -573,9 +555,21 @@ main>.cloud-icp-filing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   flex: none;
-  width: 14px;
-  color: var(--color-text-secondary);
+  width: 16px;
+}
+
+.session-tray-option-check {
+  color: var(--color-accent);
+}
+
+.session-tray-option-arrow {
+  color: var(--color-text-muted);
+}
+
+.session-tray-option.selected .session-tray-option-arrow {
+  color: var(--color-accent);
 }
 
 .session-tray-status-dot {
@@ -584,6 +578,10 @@ main>.cloud-icp-filing {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+}
+
+.session-tray-option:has(.session-tray-option-desc) > .session-tray-status-dot {
+  margin-top: 0.44em;
 }
 
 .session-tray-status-dot.online {
@@ -599,7 +597,14 @@ main>.cloud-icp-filing {
   padding: 12px 10px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
+  line-height: 1.4;
   text-align: center;
+}
+
+.session-tray-subpane-actions {
+  display: flex;
+  justify-content: center;
+  padding: 2px 10px 8px;
 }
 
 .session-tray-error {
@@ -618,9 +623,9 @@ main>.cloud-icp-filing {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 8px;
+  gap: 6px 8px;
   flex: none;
-  padding: 5px 9px 4px;
+  padding: 5px 10px 4px;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.3;
@@ -634,19 +639,6 @@ main>.cloud-icp-filing {
 
 .session-tray-footer-note .github-detail-link:hover {
   color: var(--color-text-primary);
-  text-decoration: underline;
-}
-
-.session-tray-inline-action {
-  padding: 2px 6px;
-  border-radius: var(--radius-inline);
-  color: var(--color-accent);
-  font-size: var(--font-size-xs);
-  text-decoration: none;
-}
-
-.session-tray-inline-action:hover {
-  background-image: var(--hover-layer);
   text-decoration: underline;
 }
 

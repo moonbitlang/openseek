@@ -11,6 +11,9 @@
 priv enum SessionTrayMsg {
   ToggleEnvironmentMenu
   SetEnvironmentSshOpen(Bool)
+  ScheduleCloseEnvironmentSsh
+  CloseEnvironmentSshIfSeq(Int32)
+  KeepEnvironmentSshOpen
   ChooseLocalEnvironment
   ChooseCloudEnvironment
   ChooseSshEnvironment(String)
@@ -18,6 +21,9 @@ priv enum SessionTrayMsg {
   ToggleProjectMenu
   SetProjectQuery(String)
   SetProjectGithubOpen(Bool)
+  ScheduleCloseProjectGithub
+  CloseProjectGithubIfSeq(Int32)
+  KeepProjectGithubOpen
   ChooseHostProject(@interop.ChannelId, @common.Uri)
   ChooseCloudNoProject
   ChooseGithubRepo(@github_types.Repository)
@@ -74,8 +80,8 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
-/// Whether the composer tray header should render its three interactive
-/// New-Session menus instead of locked read-only badges.
+/// Whether the main area should display the standalone centered New Session
+/// page instead of an active Conversation page.
 fn Model::session_tray_editable(self : Model) -> Bool {
   if self.cloud_draft_identity() is Some(_) {
     return !self.cloud.creating_session()
@@ -84,13 +90,20 @@ fn Model::session_tray_editable(self : Model) -> Bool {
     return true
   }
   if self.cloud_selected() {
-    // Unsigned-in Cloud home on web or desktop before a session is opened.
-    return self.cloud_identity() is None
+    // On desktop (with a local host), unsigned-in Cloud stays on the New
+    // Session page; standalone web without a host keeps the public Cloud gate.
+    return self.cloud_identity() is None && self.has_host()
+  }
+  if self.conversation_load_failure is Some(_) ||
+    !self.selected_conversation_loaded() {
+    return false
   }
   if self.composing_new_chat() {
     return true
   }
-  self.active_conversation() is None && self.selected_conversation is None
+  self.bridge_state() is Connected &&
+  self.active_conversation() is None &&
+  self.selected_conversation is None
 }
 
 ///|
@@ -279,14 +292,68 @@ fn update_session_tray(
       let ssh_default = !model.cloud_selected() && model.focused is Remote(_)
       (
         @cmd.none,
-        model.toggle_select_menu(TrayEnvironmentMenu(ssh_open=ssh_default)),
+        model.toggle_select_menu(
+          TrayEnvironmentMenu(ssh_open=ssh_default, hover_seq=0),
+        ),
       )
     }
     SetEnvironmentSshOpen(ssh_open) =>
-      if model.select_menu is Some(TrayEnvironmentMenu(..)) {
+      if model.select_menu is Some(TrayEnvironmentMenu(hover_seq~, ..)) {
         (
           @cmd.none,
-          { ..model, select_menu: Some(TrayEnvironmentMenu(ssh_open~)), },
+          {
+            ..model,
+            select_menu: Some(
+              TrayEnvironmentMenu(ssh_open~, hover_seq=hover_seq + 1),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    ScheduleCloseEnvironmentSsh =>
+      if model.select_menu
+        is Some(TrayEnvironmentMenu(ssh_open=true, hover_seq~)) {
+        let next_seq = hover_seq + 1
+        (
+          @cmd.delay(
+            dispatch(SessionTray(CloseEnvironmentSshIfSeq(next_seq))),
+            150,
+          ),
+          {
+            ..model,
+            select_menu: Some(
+              TrayEnvironmentMenu(ssh_open=true, hover_seq=next_seq),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    CloseEnvironmentSshIfSeq(seq) =>
+      if model.select_menu
+        is Some(TrayEnvironmentMenu(ssh_open=true, hover_seq~)) &&
+        hover_seq == seq {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(TrayEnvironmentMenu(ssh_open=false, hover_seq~)),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    KeepEnvironmentSshOpen =>
+      if model.select_menu is Some(TrayEnvironmentMenu(ssh_open~, hover_seq~)) {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayEnvironmentMenu(ssh_open~, hover_seq=hover_seq + 1),
+            ),
+          },
         )
       } else {
         (@cmd.none, model)
@@ -321,7 +388,7 @@ fn update_session_tray(
       let github_default = model.cloud_selected() &&
         model.cloud.draft_github_resource() is Some(_)
       let toggled = model.toggle_select_menu(
-        TrayProjectMenu(query="", github_open=github_default),
+        TrayProjectMenu(query="", github_open=github_default, hover_seq=0),
       )
       if toggled.select_menu is Some(TrayProjectMenu(github_open=true, ..)) {
         ensure_github_picker_loaded(dispatch, toggled)
@@ -330,25 +397,81 @@ fn update_session_tray(
       }
     }
     SetProjectQuery(query) =>
-      if model.select_menu is Some(TrayProjectMenu(github_open~, ..)) {
+      if model.select_menu
+        is Some(TrayProjectMenu(github_open~, hover_seq~, ..)) {
         (
           @cmd.none,
-          { ..model, select_menu: Some(TrayProjectMenu(query~, github_open~)), },
+          {
+            ..model,
+            select_menu: Some(TrayProjectMenu(query~, github_open~, hover_seq~)),
+          },
         )
       } else {
         (@cmd.none, model)
       }
     SetProjectGithubOpen(github_open) =>
-      if model.select_menu is Some(TrayProjectMenu(query~, ..)) {
+      if model.select_menu is Some(TrayProjectMenu(query~, hover_seq~, ..)) {
         let next = {
           ..model,
-          select_menu: Some(TrayProjectMenu(query~, github_open~)),
+          select_menu: Some(
+            TrayProjectMenu(query~, github_open~, hover_seq=hover_seq + 1),
+          ),
         }
         if github_open {
           ensure_github_picker_loaded(dispatch, next)
         } else {
           (@cmd.none, next)
         }
+      } else {
+        (@cmd.none, model)
+      }
+    ScheduleCloseProjectGithub =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open=true, hover_seq~)) {
+        let next_seq = hover_seq + 1
+        (
+          @cmd.delay(
+            dispatch(SessionTray(CloseProjectGithubIfSeq(next_seq))),
+            160,
+          ),
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(query~, github_open=true, hover_seq=next_seq),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    CloseProjectGithubIfSeq(seq) =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open=true, hover_seq~)) &&
+        hover_seq == seq {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(query~, github_open=false, hover_seq~),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    KeepProjectGithubOpen =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open~, hover_seq~)) {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(query~, github_open~, hover_seq=hover_seq + 1),
+            ),
+          },
+        )
       } else {
         (@cmd.none, model)
       }
@@ -392,7 +515,11 @@ fn update_session_tray(
     ImportCloudConversation =>
       update(dispatch, OpenCloudImport, { ..model, select_menu: None, })
     NewProject(channel) =>
-      update(dispatch, PickProject(channel), { ..model, select_menu: None, })
+      if model.is_desktop && channel is Remote(id) && !model.ssh_online(id) {
+        update(dispatch, Ssh(Select(channel)), { ..model, select_menu: None, })
+      } else {
+        update(dispatch, PickProject(channel), { ..model, select_menu: None, })
+      }
     ToggleBranchMenu => {
       let toggled = model.toggle_select_menu(TrayBranchMenu)
       guard toggled.select_menu is Some(TrayBranchMenu) else {
@@ -551,7 +678,7 @@ fn render_tray_environment_popover(
         },
         attrs=@html.Attrs::build().on_mouseenter(_ => {
           if ssh_open {
-            emit(SetEnvironmentSshOpen(false))
+            emit(ScheduleCloseEnvironmentSsh)
           } else {
             @cmd.none
           }
@@ -686,23 +813,26 @@ fn render_tray_environment_popover(
   // 3. SSH Host ▸ (Desktop native SSH)
   if model.is_desktop {
     let ssh_active = !is_cloud && model.focused is Remote(_)
+    let mut ssh_btn_class = "session-tray-option"
+    if ssh_open {
+      ssh_btn_class += " active-sub"
+    }
+    if ssh_active {
+      ssh_btn_class += " selected"
+    }
     primary_items.push(@html.div(class="session-tray-divider", @html.nothing))
     primary_items.push(
       @html.button(
         type_="button",
-        class=if ssh_open || ssh_active {
-          "session-tray-option active-sub"
-        } else {
-          "session-tray-option"
-        },
+        class=ssh_btn_class,
         attrs=@html.Attrs::build().on_mouseenter(_ => {
           if !ssh_open {
             emit(SetEnvironmentSshOpen(true))
           } else {
-            @cmd.none
+            emit(KeepEnvironmentSshOpen)
           }
         }),
-        on_click=emit(SetEnvironmentSshOpen(true)),
+        on_click=emit(SetEnvironmentSshOpen(!ssh_open)),
         [
           @html.span(
             class="session-tray-option-icon",
@@ -808,7 +938,7 @@ fn render_tray_environment_popover(
     ssh_rows.push(
       @html.button(
         type_="button",
-        class="session-tray-option action-link",
+        class="session-tray-option compact action-link",
         on_click=emit(AddSshHost),
         [
           @html.span(
@@ -825,6 +955,9 @@ fn render_tray_environment_popover(
     panes.push(
       @html.div(
         class="menu-surface session-tray-pane session-tray-subpane",
+        attrs=@html.Attrs::build().on_mouseenter(_ => {
+          emit(KeepEnvironmentSshOpen)
+        }),
         ssh_rows,
       ),
     )
@@ -851,6 +984,9 @@ fn render_tray_github_subpane(
     let signing_in = model.is_desktop && model.account_controls.login is Some(_)
     return @html.div(
       class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
+      attrs=@html.Attrs::build().on_mouseenter(_ => {
+        tray_emit(KeepProjectGithubOpen)
+      }),
       [
         @html.div(
           class="session-tray-section-title",
@@ -866,7 +1002,7 @@ fn render_tray_github_subpane(
             "Inicia sesión en MoonBit Cloud para elegir y ejecutar repositorios de GitHub.",
           ),
         ),
-        @html.div(class="session-tray-inline-action", [
+        @html.div(class="session-tray-subpane-actions", [
           @rui.button(
             variant=Default,
             disabled=model.account_controls.connecting,
@@ -887,6 +1023,9 @@ fn render_tray_github_subpane(
   guard model.github_import is Some(p) else {
     return @html.div(
       class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
+      attrs=@html.Attrs::build().on_mouseenter(_ => {
+        tray_emit(KeepProjectGithubOpen)
+      }),
       [
         @html.div(
           class="session-tray-empty",
@@ -976,14 +1115,22 @@ fn render_tray_github_subpane(
             }),
           ),
         ]),
-        @rui.input(
-          class="session-tray-search-input",
-          placeholder=filter_placeholder,
-          attrs=@html.Attrs::build().aria_label(filter_placeholder),
-          value=p.query,
-          disabled=busy,
-          on_input=gh_emit.map(q => Search(q)),
-        ),
+        @html.div(class="session-tray-search-box", [
+          @html.span(
+            class="session-tray-search-icon",
+            @icons.icon(@icons.icon_search),
+          ),
+          @html.input(
+            input_type=@html.InputType::Text,
+            class="session-tray-search-input",
+            placeholder=filter_placeholder,
+            value=p.query,
+            on_input=gh_emit.map(q => Search(q)),
+            attrs=@html.Attrs::build()
+              .aria_label(filter_placeholder)
+              .disabled(busy),
+          ),
+        ]),
       ]),
     )
     let q = p.query.to_lower()
@@ -1088,6 +1235,11 @@ fn render_tray_github_subpane(
     )
   }
 
+  let has_auth_footer = (p.authorize is Some(_) && p.connected) ||
+    p.sso is Some(_)
+  if has_auth_footer {
+    rows.push(@html.div(class="session-tray-divider", @html.nothing))
+  }
   if p.authorize is Some(url) && p.connected {
     rows.push(
       @html.div(class="session-tray-footer-note", [
@@ -1127,6 +1279,9 @@ fn render_tray_github_subpane(
 
   @html.div(
     class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
+    attrs=@html.Attrs::build().on_mouseenter(_ => {
+      tray_emit(KeepProjectGithubOpen)
+    }),
     rows,
   )
 }
@@ -1155,7 +1310,7 @@ fn render_tray_project_popover(
         },
         attrs=@html.Attrs::build().on_mouseenter(_ => {
           if github_open {
-            emit(SetProjectGithubOpen(false))
+            emit(ScheduleCloseProjectGithub)
           } else {
             @cmd.none
           }
@@ -1164,7 +1319,7 @@ fn render_tray_project_popover(
         [
           @html.span(
             class="session-tray-option-icon",
-            @icons.icon(@icons.icon_circle),
+            @icons.icon(@icons.icon_comment_discussion),
           ),
           @html.div(class="session-tray-option-body", [
             @html.div(
@@ -1204,13 +1359,19 @@ fn render_tray_project_popover(
     )
     primary.push(
       @html.div(class="session-tray-search-box", [
-        @rui.input(
+        @html.span(
+          class="session-tray-search-icon",
+          @icons.icon(@icons.icon_search),
+        ),
+        @html.input(
+          input_type=@html.InputType::Text,
           class="session-tray-search-input",
           value=query,
-          autofocus=true,
           placeholder=search_placeholder,
           on_input=emit.map(q => SetProjectQuery(q)),
-          attrs=@html.Attrs::build().aria_label(search_placeholder),
+          attrs=@html.Attrs::build()
+            .aria_label(search_placeholder)
+            .autofocus(true),
         ),
       ]),
     )
@@ -1234,7 +1395,7 @@ fn render_tray_project_popover(
             title=uri.path,
             attrs=@html.Attrs::build().on_mouseenter(_ => {
               if github_open {
-                emit(SetProjectGithubOpen(false))
+                emit(ScheduleCloseProjectGithub)
               } else {
                 @cmd.none
               }
@@ -1285,22 +1446,25 @@ fn render_tray_project_popover(
 
   // From GitHub ▸ cascading submenu trigger
   let gh_active = is_cloud && model.cloud.draft_github_resource() is Some(_)
+  let mut gh_btn_class = "session-tray-option"
+  if github_open {
+    gh_btn_class += " active-sub"
+  }
+  if gh_active {
+    gh_btn_class += " selected"
+  }
   primary.push(
     @html.button(
       type_="button",
-      class=if github_open || gh_active {
-        "session-tray-option active-sub"
-      } else {
-        "session-tray-option"
-      },
+      class=gh_btn_class,
       attrs=@html.Attrs::build().on_mouseenter(_ => {
         if !github_open {
           emit(SetProjectGithubOpen(true))
         } else {
-          @cmd.none
+          emit(KeepProjectGithubOpen)
         }
       }),
-      on_click=emit(SetProjectGithubOpen(true)),
+      on_click=emit(SetProjectGithubOpen(!github_open)),
       [
         @html.span(
           class="session-tray-option-icon",
@@ -1318,9 +1482,9 @@ fn render_tray_project_popover(
             @html.div(
               class="session-tray-option-desc",
               tray_text(
-                locale, "Switches to Cloud sandbox", "将在 Cloud 云端沙箱检出运行",
-                "將在 Cloud 雲端沙箱檢出執行", "Cloud サンドボックスに切り替えます",
-                "Cambia al entorno Cloud",
+                locale, "Switches to Cloud sandbox", "在云端沙箱检出运行",
+                "在雲端沙箱檢出執行", "Cloud サンドボックスで実行",
+                "Ejecutar en el entorno Cloud",
               ),
             )
           } else {
@@ -1341,11 +1505,11 @@ fn render_tray_project_popover(
     primary.push(
       @html.button(
         type_="button",
-        class="session-tray-option action-link",
+        class="session-tray-option compact action-link",
         disabled=model.cloud_account() is None,
         attrs=@html.Attrs::build().on_mouseenter(_ => {
           if github_open {
-            emit(SetProjectGithubOpen(false))
+            emit(ScheduleCloseProjectGithub)
           } else {
             @cmd.none
           }
@@ -1370,10 +1534,10 @@ fn render_tray_project_popover(
     primary.push(
       @html.button(
         type_="button",
-        class="session-tray-option action-link",
+        class="session-tray-option compact action-link",
         attrs=@html.Attrs::build().on_mouseenter(_ => {
           if github_open {
-            emit(SetProjectGithubOpen(false))
+            emit(ScheduleCloseProjectGithub)
           } else {
             @cmd.none
           }
@@ -1517,7 +1681,7 @@ fn render_tray_branch_popover(
       [
         @html.span(
           class="session-tray-option-icon",
-          @icons.icon(@icons.icon_repo),
+          @icons.icon(@icons.icon_folder),
         ),
         @html.div(class="session-tray-option-body", [
           @html.div(
@@ -1529,9 +1693,9 @@ fn render_tray_branch_popover(
           @html.div(
             class="session-tray-option-desc",
             tray_text(
-              locale, "Work directly in the current checkout", "直接在当前检出目录中修改",
-              "直接在目前檢出目錄中修改", "現在のチェックアウトで直接作業",
-              "Trabajar directamente en la copia actual",
+              locale, "Modify the current checkout directly", "直接在当前目录中修改",
+              "直接在目前目錄中修改", "現在のディレクトリで直接作業",
+              "Modificar la copia actual directamente",
             ),
           ),
         ]),
@@ -1569,9 +1733,9 @@ fn render_tray_branch_popover(
           @html.div(
             class="session-tray-option-desc",
             tray_text(
-              locale, "Create an isolated Git worktree for this session", "为本次会话创建隔离的 Git Worktree",
-              "為本次會話建立隔離的 Git Worktree", "このチャット用に分離された Git ワークツリーを作成",
-              "Crear un worktree de Git aislado para esta sesión",
+              locale, "Isolated Git worktree for this session", "创建隔离的 Git Worktree",
+              "建立隔離的 Git Worktree", "分離された Git ワークツリーを作成",
+              "Crear un worktree de Git aislado",
             ),
           ),
         ]),
@@ -1641,9 +1805,9 @@ fn render_editable_session_tray(
       type_="button",
       id="session-tray-env-trigger",
       class=if env_open {
-        "session-tray-pill primary open"
+        "session-tray-pill open"
       } else {
-        "session-tray-pill primary"
+        "session-tray-pill"
       },
       attrs=@html.Attrs::build()
         .aria_label(env_aria)
@@ -1671,7 +1835,7 @@ fn render_editable_session_tray(
       ],
     ),
   ]
-  if model.select_menu is Some(TrayEnvironmentMenu(ssh_open~)) {
+  if model.select_menu is Some(TrayEnvironmentMenu(ssh_open~, ..)) {
     menu1_children.push(
       render_tray_environment_popover(dispatch, model, ssh_open),
     )
@@ -1684,7 +1848,7 @@ fn render_editable_session_tray(
       Some((repo, _)) => (@icons.icon_github, repo, false)
       None =>
         (
-          @icons.icon_circle,
+          @icons.icon_comment_discussion,
           tray_text(
             locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
             "Sin proyecto",
@@ -1740,7 +1904,7 @@ fn render_editable_session_tray(
       ],
     ),
   ]
-  if model.select_menu is Some(TrayProjectMenu(query~, github_open~)) {
+  if model.select_menu is Some(TrayProjectMenu(query~, github_open~, ..)) {
     menu2_children.push(
       render_tray_project_popover(dispatch, model, query, github_open),
     )
@@ -1815,8 +1979,10 @@ fn render_editable_session_tray(
     }
     let wt_icon = if wt.choice is @composer.FreshWorktree {
       @icons.icon_worktree
+    } else if conv.shows_git_chip() && conv.branch is Some(_) {
+      @icons.icon_git_branch
     } else {
-      @icons.icon_repo
+      @icons.icon_folder
     }
     let wt_aria = tray_text(
       locale,
@@ -1860,138 +2026,8 @@ fn render_editable_session_tray(
 }
 
 ///|
-fn render_locked_session_tray(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> @html.Html {
-  let locale = model.locale
-  if model.cloud_selected() {
-    guard model.cloud_identity() is Some(owner) else { return @html.nothing }
-    let gh = model.cloud.session_github_resource(owner.session())
-    let badges : Array[@html.Html] = [
-      @html.span(class="session-tray-badge primary", [
-        @html.span(
-          class="session-tray-pill-icon",
-          @icons.icon(@icons.icon_cloud),
-        ),
-        @html.span(class="session-tray-pill-label", "Cloud"),
-      ]),
-    ]
-    match gh {
-      Some((repo, branch)) => {
-        badges.push(
-          @html.span(class="session-tray-badge", title=repo, [
-            @html.span(
-              class="session-tray-pill-icon",
-              @icons.icon(@icons.icon_github),
-            ),
-            @html.span(class="session-tray-pill-label ellipsis-label", repo),
-          ]),
-        )
-        badges.push(
-          @html.span(class="session-tray-badge mono", title=branch, [
-            @html.span(
-              class="session-tray-pill-icon",
-              @icons.icon(@icons.icon_git_branch),
-            ),
-            @html.span(class="session-tray-pill-label ellipsis-label", branch),
-          ]),
-        )
-      }
-      None =>
-        badges.push(
-          @html.span(class="session-tray-badge muted", [
-            @html.span(
-              class="session-tray-pill-icon",
-              @icons.icon(@icons.icon_circle),
-            ),
-            @html.span(
-              class="session-tray-pill-label",
-              tray_text(
-                locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-                "Sin proyecto",
-              ),
-            ),
-          ]),
-        )
-    }
-    return @html.div(class="session-tray-bar locked", badges)
-  }
-
-  guard model.active_conversation() is Some(conv) else { return @html.nothing }
-  let env_icon = match conv.device {
-    Local => @icons.icon_laptop
-    Remote(_) =>
-      if model.is_desktop {
-        @icons.icon_server
-      } else {
-        @icons.icon_laptop
-      }
-  }
-  let badges : Array[@html.Html] = [
-    @html.span(class="session-tray-badge primary", [
-      @html.span(class="session-tray-pill-icon", @icons.icon(env_icon)),
-      @html.span(
-        class="session-tray-pill-label ellipsis-label",
-        model.host_device_display_name(conv.device),
-      ),
-    ]),
-  ]
-
-  let workspace = conv.project()
-  let is_managed_chat = model
-    .device_state(conv.device)
-    .map_or(false, dev => dev.is_chat_workspace(workspace))
-  if !is_managed_chat {
-    badges.push(
-      @html.span(class="session-tray-badge", title=workspace.path, [
-        @html.span(
-          class="session-tray-pill-icon",
-          @icons.icon(@icons.icon_folder),
-        ),
-        @html.span(
-          class="session-tray-pill-label ellipsis-label",
-          @resource.label(workspace),
-        ),
-      ]),
-    )
-  }
-
-  if conv.checkout_location is Worktree(name~, ..) {
-    badges.push(
-      @html.span(class="session-tray-badge", title=name, [
-        @html.span(
-          class="session-tray-pill-icon",
-          @icons.icon(@icons.icon_worktree),
-        ),
-        @html.span(class="session-tray-pill-label ellipsis-label", name),
-      ]),
-    )
-  }
-
-  if conv.git_presentation() is Some(presentation) {
-    let git_control : @composer.GitControl = {
-      presentation,
-      open: model.git_details_open,
-    }
-    let identity : @composer.Identity = {
-      owner: @interop.Host({ channel: conv.device, session: conv.session_id, }),
-      archive_generation: model.composer_entry_changes.length(),
-    }
-    badges.push(
-      git_control.render(
-        locale~,
-        toggle=dispatch(ComposerAction(@composer.GitDetailsToggled(identity~))),
-      ),
-    )
-  }
-
-  @html.div(class="session-tray-bar locked", badges)
-}
-
-///|
 /// Default non-selectable toolbar controls shown while configuring a new Cloud
-/// draft in the launch tray (disappearing once the Cloud conversation starts).
+/// draft on the New Session page (disappearing once the Cloud conversation starts).
 fn Model::cloud_draft_default_status(
   self : Model,
 ) -> Array[@composer.StatusComponent] {
@@ -2046,16 +2082,4 @@ fn Model::cloud_draft_default_status(
       enabled: false,
     }),
   ]
-}
-
-///|
-fn render_session_tray_header(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> @html.Html {
-  if model.session_tray_editable() {
-    render_editable_session_tray(dispatch, model)
-  } else {
-    render_locked_session_tray(dispatch, model)
-  }
 }

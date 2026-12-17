@@ -862,7 +862,6 @@ priv struct View {
   editor : EditorControls
   starting : Bool
   before_inner : Map[String, @html.Html]
-  tray_header : @html.Html
   mentions : Array[@html.Html]
   // The position caption shown while a recalled prompt is in the draft.
   history : String?
@@ -880,6 +879,7 @@ fn View::render(
   self : View,
   emit : @cmd.Emit[Msg],
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   ignore(locale)
   // Key the actions by id. Rabbita diffs array children by position, so Stop
@@ -993,16 +993,11 @@ fn View::render(
   }
   @html.section(class="composer", [
     @html.div(class="composer-context", self.before_inner),
-    @html.div(class="composer-tray", [
-      @html.div(class="composer-tray-header", [self.tray_header]),
-      @html.div(class="composer-inner", attrs~, inner),
-      @html.div(class="composer-toolbar", [
-        @html.div(class="composer-status", self.leading),
-        @html.div(
-          class="composer-status composer-status-trailing",
-          self.trailing,
-        ),
-      ]),
+    header,
+    @html.div(class="composer-inner", attrs~, inner),
+    @html.div(class="composer-toolbar", [
+      @html.div(class="composer-status", self.leading),
+      @html.div(class="composer-status composer-status-trailing", self.trailing),
     ]),
   ])
 }

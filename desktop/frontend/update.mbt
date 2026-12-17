@@ -2970,9 +2970,30 @@ fn update_msg(
       )
     }
     NewChat => {
+      if model.cloud_selected() {
+        return switch_draft_to_host_channel(dispatch, model, model.focused)
+      }
       let model = { ..model, cloud_new_session_pending: false, }
       if model.at_blank_new_page() {
         return (@cmd.none, model)
+      }
+      if model.focused_device() is Some(dev) && dev.active_project is None {
+        match dev.target_project() {
+          Some(ws) =>
+            return update(dispatch, NewChatIn(dev.channel, Some(ws)), model)
+          None => {
+            let model = model.request_new_navigation()
+            return (
+              @cmd.none,
+              {
+                ..model,
+                active_session: "",
+                selected_conversation: None,
+                loading_conversation: None,
+              },
+            )
+          }
+        }
       }
       let model = model.request_new_navigation()
       // A fresh conversation can start at any time: the current one keeps

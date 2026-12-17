@@ -241,8 +241,8 @@ fn Entry::view(
   emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
   input : Input,
-  tray_header~ : @html.Html = @html.nothing,
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   let editor = self.editor_controls(locale, input)
   let locked = editor.disabled
@@ -390,7 +390,6 @@ fn Entry::view(
     editor,
     starting: input.presentation.starting,
     before_inner: context,
-    tray_header,
     mentions: [
       ..self.mention_chips(locale~, emit, disabled=locked),
       ..self.draft.image_previews(locale~, emit, disabled=locked),
@@ -412,7 +411,7 @@ fn Entry::view(
     },
     overlay: completion.map(completion => completion.view(locale~, emit)),
   }
-  view.render(locale~, native~, emit)
+  view.render(locale~, native~, header~, emit)
 }
 
 ///|

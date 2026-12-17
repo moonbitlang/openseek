@@ -28,6 +28,7 @@ async function expectOpened(page, cloud, dialog) {
   await expect(dialog).toBeHidden();
   await expect(cloud.row(importedSession)).toBeVisible();
   await expect(page.locator('main .topbar-title')).toHaveText('Imported chat');
+  await expect(page.locator('.composer > .session-tray-bar')).toHaveCount(0);
   expect(cloud.hostRequests.filter(request => request.method === 'session.import')).toEqual([]);
 }
 

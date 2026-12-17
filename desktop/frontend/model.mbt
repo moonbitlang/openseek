@@ -1307,8 +1307,8 @@ priv enum SelectMenu {
   FontSizeMenu
   LanguageMenu
   NotificationCornerMenu
-  TrayEnvironmentMenu(ssh_open~ : Bool)
-  TrayProjectMenu(query~ : String, github_open~ : Bool)
+  TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(query~ : String, github_open~ : Bool, hover_seq~ : Int32)
   TrayBranchMenu
 }
 
