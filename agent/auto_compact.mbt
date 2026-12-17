@@ -62,6 +62,12 @@ fn AgentLoop::at_hard_context_ceiling(
 }
 
 ///|
+/// Leave room for checkpoint instructions and generation when deciding
+/// whether another tool result fits. This estimate only gates tool calls.
+/// The provider chooses the summary request's default output limit.
+let checkpoint_reserve_tokens : Int32 = 16_384
+
+///|
 /// Whether the NEXT tool call in an executing batch provably fits:
 /// measured usage, plus the batch's results recorded so far (actual
 /// sizes, 1 char >= 1 token for mostly-ASCII tool output), plus one
@@ -77,12 +83,12 @@ fn AgentLoop::next_call_fits(
   usage : @deepseek.Usage,
   spent_result_chars : Int64,
 ) -> Bool {
-  let window = self.client.context_window()
+  let window = self.client.context_window().to_int64()
   usage.total_tokens.to_int64() +
   spent_result_chars +
   max_tool_result_chars.to_int64() +
-  @compact.checkpoint_reserve_tokens(window).to_int64() <
-  window.to_int64()
+  checkpoint_reserve_tokens.to_int64() <
+  window
 }
 
 ///|
@@ -114,7 +120,7 @@ async fn AgentLoop::checkpoint_at_ceiling(
   let session = self.apply_steer_inputs(session, steers)
   @emit.emit(AutoCompactionStarted(from_sequence=1, to_sequence~))
   let summary = @compact.generate_compaction_summary(
-    client=self.summary_client,
+    client=self.client,
     covered,
   ) catch {
     error => {

@@ -429,6 +429,8 @@ async fn run_serve(
           api_key~,
           auth?,
           model~,
+          thinking~,
+          reasoning_effort?,
           api_url?,
           retry_attempts?,
           retry_backoff_ms?,

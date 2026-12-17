@@ -40,34 +40,15 @@ fn compaction_messages(
 }
 
 ///|
-/// A whole-history handoff can outgrow an endpoint's default output limit.
-/// Cap it at 16K. On smaller windows, use at most half the 20% headroom
-/// at the hard ceiling so a step can overshoot before the next usage report.
-fn summary_max_tokens(context_window : Int32) -> Int32 {
-  (context_window / 10).clamp(min=1, max=16_384)
-}
-
-///|
-/// Reserve the requested output plus space for checkpoint instructions
-/// and message wrappers before executing another tool.
-pub fn checkpoint_reserve_tokens(context_window : Int32) -> Int32 {
-  summary_max_tokens(context_window) + 1_024
-}
-
-///|
 /// Generate a handoff summary of the session's projected history through one
-/// model call, failing when the endpoint returns an empty summary. Pass a
-/// `thinking=No` client where the model honors the control (Kimi models
-/// ignore it): a checkpoint summary needs no reasoning budget.
+/// model call, failing when the endpoint returns an empty summary. Keep the
+/// turn's reasoning settings and let the provider choose the output limit.
 pub async fn generate_compaction_summary(
   client~ : @client.Client,
   session : @agent_session.Session,
 ) -> String {
   let messages = compaction_messages(session)
-  let response = client.chat(
-    messages,
-    max_tokens=summary_max_tokens(client.context_window()),
-  )
+  let response = client.chat(messages)
   let summary = response.content.trim().to_owned()
   if summary.is_empty() {
     fail("compaction summary was empty")
@@ -105,6 +86,8 @@ pub async fn compact_session(
   api_key~ : String,
   auth? : @client.AuthSource,
   model~ : @deepseek.Model,
+  thinking? : @deepseek.ThinkingMode,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
@@ -120,7 +103,8 @@ pub async fn compact_session(
     auth?,
     model~,
     api_url?,
-    thinking=No,
+    thinking?,
+    reasoning_effort?,
     retry_attempts?,
     retry_backoff_ms?,
     telemetry_headers={
