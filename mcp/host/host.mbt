@@ -19,6 +19,21 @@ const SendTimeoutMs : Int32 = 5000
 const MaxReplyChars : Int32 = 65536
 
 ///|
+/// Maximum serialized length of one catalog item (with separator comma),
+/// leaving room for the `list_reply` envelope, summary, and cursor.
+const MaxCatalogItemChars : Int32 = MaxReplyChars - 512
+
+///|
+/// Serialized UTF-8 byte cap for a single `describe` reply (1 MiB), large
+/// enough to deliver real-world >16 KiB input schemas intact to scripts while
+/// keeping loopback memory bounded.
+const MaxDescribeReplyBytes : Int32 = 1_048_576
+
+///|
+/// Cap on server instructions or notices synthesized into catalog entries.
+const MaxSyntheticNoteChars : Int32 = 4000
+
+///|
 /// Catalog snapshots kept for listings in progress. A listing takes a few
 /// requests, so only the latest few catalogs are needed.
 const MaxSnapshots : Int32 = 4
@@ -89,11 +104,11 @@ pub async fn Service::start(
         Some(reader.body(headers))
       }) catch {
         _ => {
-          send(
+          send_text(
             conn,
             error_result(
               "Invalid MCP host request: expected bounded HTTP and UTF-8 JSON within 5 seconds; nothing executed",
-            ),
+            ).stringify(),
           )
           return
         }
@@ -123,7 +138,7 @@ pub async fn Service::start(
         ScriptGone => return
         error => raise error
       }
-      send(conn, reply)
+      send_text(conn, reply)
     })
   })
   service.stop = Some(() => {
@@ -163,19 +178,27 @@ pub fn Service::env(self : Service) -> Map[String, String] {
         "version": 1,
         "url": "http://\{self.server.local_addr()}/call",
         "token": self.token,
+        "features": ["describe"],
       } : Json).stringify(),
   }
 }
 
 ///|
-/// The reply to one request body.
-async fn Service::answer(self : Service, input : Json) -> Json {
+/// The serialized JSON reply to one request body.
+async fn Service::answer(self : Service, input : Json) -> String {
   match input {
-    { "version": 1, "list": Object(fields), .. } =>
-      self.list(fields) catch {
+    { "version": 1, "list": Object(fields), .. } => {
+      let reply = self.list(fields) catch {
         InvalidList(message) => error_result(message)
         error => raise error
       }
+      reply.stringify()
+    }
+    {
+      "version": 1,
+      "describe": { "server": String(server), "tool": String(tool), .. },
+      ..
+    } => self.describe(server, tool)
     {
       "version": 1,
       "call": {
@@ -222,8 +245,95 @@ async fn Service::answer(self : Service, input : Json) -> Json {
     }
     _ =>
       error_result(
-        "MCP host requires version=1 and a list or a call (server, tool, arguments)",
+        "MCP host requires version=1 and a list, describe (server, tool), or call (server, tool, arguments)",
+      ).stringify()
+  }
+}
+
+///|
+/// The serialized JSON reply to a `describe` request for `(server, tool)`.
+/// Synthetic `seekmoon / ask_user` resolves immediately before waiting on any
+/// configured device server. Configured servers return their uncapped
+/// description and normalized object `input_schema` (up to
+/// `MaxDescribeReplyBytes` UTF-8 bytes) plus bounded server instructions.
+async fn Service::describe(
+  self : Service,
+  server : String,
+  tool : String,
+) -> String {
+  if server == "seekmoon" && self.ask_user is Some(_) {
+    if tool == "ask_user" {
+      return deliverable_describe({
+        "version": 1,
+        "content": "seekmoon / ask_user",
+        "is_error": false,
+        "data": {
+          "server": "seekmoon",
+          "tool": {
+            "name": "ask_user",
+            "description": @protocol.AskUserDescription,
+            "input_schema": @protocol.ask_user_schema(),
+          },
+        },
+      })
+    }
+    if self.servers.search_by(configured => {
+        configured.config().name() == "seekmoon"
+      })
+      is None {
+      return deliverable(
+        error_result(
+          "MCP server `seekmoon` has no tool `\{brief_name(tool, limit=128)}`; find its tools with `@mcp.search(server=\"seekmoon\")`",
+        ),
       )
+    }
+  }
+  guard self.servers.search_by(configured => {
+      configured.config().name() == server
+    })
+    is Some(index) else {
+    let message = if self.servers.is_empty() && self.ask_user is None {
+      "no MCP server `\{brief_name(server, limit=128)}`: none are configured"
+    } else {
+      let names : Array[String] = []
+      let mut has_seekmoon = false
+      for configured in self.servers {
+        let name = configured.config().name()
+        if name == "seekmoon" {
+          has_seekmoon = true
+        }
+        names.push("`\{brief_name(name, limit=128)}`")
+      }
+      if self.ask_user is Some(_) && !has_seekmoon {
+        names.push("`seekmoon`")
+      }
+      "no MCP server `\{brief_name(server, limit=128)}`; servers: \{brief_list(names, limit=2000)}"
+    }
+    return deliverable(error_result(message))
+  }
+  match self.servers[index].describe(tool) {
+    Found(instructions~, name~, description~, input_schema~) => {
+      let data : Map[String, Json] = {
+        "server": Json(server),
+        "tool": {
+          "name": Json(name),
+          "description": Json(description),
+          "input_schema": input_schema,
+        },
+      }
+      if instructions is Some(text) {
+        data["instructions"] = Json(text)
+      }
+      deliverable_describe({
+        "version": 1,
+        "content": Json(
+          "\{brief_name(server, limit=128)} / \{brief_name(name, limit=128)}",
+        ),
+        "is_error": false,
+        "data": Json::object(data),
+      })
+    }
+    Unavailable(message) => deliverable(error_result(message))
   }
 }
 
@@ -254,24 +364,12 @@ async fn Service::list(self : Service, fields : Map[String, Json]) -> Json {
     }
     @mcptools.settle(self.servers, server?)
     let items = @mcptools.catalog_items(self.servers)
-    if self.ask_user is Some(_) {
-      if !items.any(item => item is { "server": "seekmoon", .. }) {
-        items.push({ "server": "seekmoon" })
-      }
-      items.retain(item => {
-        !(item
-        is { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. })
-      })
-      items.push({
-        "server": "seekmoon",
-        "tool": {
-          "name": "ask_user",
-          "description": @protocol.AskUserDescription,
-          "input_schema": @protocol.ask_user_schema(),
-        },
-      })
+    let items = if self.ask_user is Some(_) {
+      inject_ask_user(items)
+    } else {
+      items
     }
-    self.snapshots.take(items)
+    self.snapshots.take(drop_oversized_items(items))
   }
   list_reply(snapshot, cursor)
 }
@@ -339,12 +437,17 @@ fn list_reply(snapshot : Snapshot, cursor : Int32) -> Json raise InvalidList {
     )
   }
   // Room kept for the envelope, the summary, and the next cursor.
-  let budget = MaxReplyChars - 512
+  let budget = MaxCatalogItemChars
   let listed : Array[Json] = []
   let mut used = 0
   for item in items[cursor:] {
     let size = item.stringify().length() + 1
-    if !listed.is_empty() && used + size > budget {
+    if used + size > budget {
+      if listed.is_empty() {
+        raise InvalidList(
+          "MCP catalog item at index \{cursor} exceeds the host reply limit",
+        )
+      }
       break
     }
     listed.push(item)
@@ -443,17 +546,134 @@ async fn save_image(
 }
 
 ///|
+/// Omit any catalog item that cannot fit a single host reply frame so one
+/// misbehaving server advertising an oversized identifier cannot break catalog
+/// downloads for healthy servers. If a server header item itself is oversized,
+/// its tools are skipped together with it.
+fn drop_oversized_items(items : Array[Json]) -> Array[Json] {
+  let kept : Array[Json] = []
+  let mut skipped_server : String? = None
+  for item in items {
+    let fits = item.stringify().length() + 1 <= MaxCatalogItemChars
+    match item {
+      { "server": String(name), "tool": _, .. } =>
+        if skipped_server != Some(name) && fits {
+          kept.push(item)
+        }
+      { "server": String(name), .. } =>
+        if fits {
+          skipped_server = None
+          kept.push(item)
+        } else {
+          skipped_server = Some(name)
+        }
+      _ => if fits { kept.push(item) }
+    }
+  }
+  kept
+}
+
+///|
+/// Insert the local synthetic `seekmoon / ask_user` tool inside the `seekmoon`
+/// server group (or append a new `seekmoon` group when none is configured),
+/// deduplicating any device-supplied `ask_user`. When a configured `seekmoon`
+/// device server has an `error`, convert it into an available group carrying
+/// the device error in `instructions` so `ask_user` remains discoverable.
+fn inject_ask_user(items : Array[Json]) -> Array[Json] {
+  let ask_tool : Json = {
+    "server": "seekmoon",
+    "tool": {
+      "name": "ask_user",
+      "description": @protocol.AskUserDescription,
+      "input_schema": @protocol.ask_user_schema(),
+    },
+  }
+  let out : Array[Json] = []
+  let mut in_seekmoon = false
+  let mut inserted = false
+  for item in items {
+    match item {
+      { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. } => ()
+      { "server": "seekmoon", "tool": _, .. } => out.push(item)
+      { "server": "seekmoon", .. } => {
+        in_seekmoon = true
+        match item {
+          { "error": String(err), .. } => {
+            let note = brief_name(
+              "Other `seekmoon` device tools are currently unavailable (\{err}); `ask_user` is available.",
+              limit=MaxSyntheticNoteChars,
+            )
+            out.push({ "server": "seekmoon", "instructions": Json(note) })
+          }
+          _ => out.push(item)
+        }
+      }
+      _ => {
+        if in_seekmoon && !inserted {
+          out.push(ask_tool)
+          inserted = true
+          in_seekmoon = false
+        }
+        out.push(item)
+      }
+    }
+  }
+  if in_seekmoon && !inserted {
+    out.push(ask_tool)
+  } else if !inserted {
+    out.push({ "server": "seekmoon" })
+    out.push(ask_tool)
+  }
+  out
+}
+
+///|
 /// `reply` as a script receives it: an explicit error in its place when it is
 /// over `MaxReplyChars` once serialized. The call has already run, so the
 /// error says not to run it again for its output.
-fn deliverable(reply : Json) -> Json {
-  if reply.stringify().length() > MaxReplyChars {
+fn deliverable(reply : Json) -> String {
+  let serialized = reply.stringify()
+  if serialized.length() > MaxReplyChars {
     error_result(
       "MCP tool executed, but its result exceeded the 64K character limit. Do not retry a mutation merely to retrieve output.",
-    )
+    ).stringify()
   } else {
-    reply
+    serialized
   }
+}
+
+///|
+/// Serialized `describe` reply bounded in UTF-8 bytes (`MaxDescribeReplyBytes`),
+/// returning an explicit error when exceeded without double-serializing.
+fn deliverable_describe(reply : Json) -> String {
+  let serialized = reply.stringify()
+  if @utf8.encode(serialized).length() <= MaxDescribeReplyBytes {
+    serialized
+  } else {
+    error_result("MCP tool schema exceeded the 1 MiB describe limit.").stringify()
+  }
+}
+
+///|
+/// Join `items` with `", "` up to `limit` characters, noting how many remain.
+fn brief_list(items : Array[String], limit~ : Int32) -> String {
+  let out = StringBuilder()
+  let mut shown = 0
+  let mut used = 0
+  for item in items {
+    let sep = if shown == 0 { "" } else { ", " }
+    let added = sep.length() + item.length()
+    if shown > 0 && used + added > limit {
+      let remaining = items.length() - shown
+      out.write_string(", … (+\{remaining} more)")
+      return out.to_string()
+    }
+    out.write_string(sep)
+    out.write_string(item)
+    used += added
+    shown += 1
+  }
+  out.to_string()
 }
 
 ///|
@@ -480,12 +700,12 @@ fn error_result(message : String) -> Json {
 }
 
 ///|
-async fn send(conn : @http.ServerConnection, result : Json) -> Unit {
+async fn send_text(conn : @http.ServerConnection, body : String) -> Unit {
   @async.with_timeout(SendTimeoutMs, () => {
     conn.send_response(200, "OK", extra_headers={
       "Content-Type": "application/json",
     })
-    conn.text.write(result.stringify())
+    conn.text.write(body)
     conn.end_response()
   })
 }

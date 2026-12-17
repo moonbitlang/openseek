@@ -83,6 +83,22 @@ pub struct CallOutput {
 }
 
 ///|
+/// What describing one tool on a configured server came to.
+pub enum DescribeOutcome {
+  /// The server is live and offers this tool, with its full description,
+  /// normalized object input schema, and the server's bounded instructions.
+  Found(
+    instructions~ : String?,
+    name~ : String,
+    description~ : String,
+    input_schema~ : Json,
+  )
+  /// The server could not supply the tool (still connecting, unavailable,
+  /// lost its connection, offers no tools, or does not expose the tool).
+  Unavailable(String)
+}
+
+///|
 /// Construct a tool call output.
 pub fn CallOutput::CallOutput(
   content : String,
@@ -327,6 +343,90 @@ pub async fn ServerEntry::call(
         MaxToolOutputChars,
       )
       CallOutput(message, is_error=true)
+    }
+  }
+}
+
+///|
+/// Describe `tool` of this server once it has settled, starting it first if it
+/// has not started. Waits directly on `wait()` so an in-flight OAuth
+/// credential check never returns a stale connection. Returns the server's
+/// full, uncapped description and normalized object `input_schema`, plus
+/// bounded server instructions when present.
+pub async fn Server::describe(
+  self : Server,
+  tool : String,
+  wait_ms~ : Int32 = ConnectWaitMs,
+) -> DescribeOutcome {
+  let server = self.config.name()
+  guard self.wait(timeout_ms=wait_ms) is Some(entry) else {
+    let (message, _) = cap_serialized(
+      "MCP server `\{server}` is still connecting after \{wait_ms / 1000}s; try again later",
+      MaxToolOutputChars,
+    )
+    return Unavailable(message)
+  }
+  entry.describe(tool)
+}
+
+///|
+/// Describe `tool` of this settled server entry, returning its full
+/// description, normalized object `input_schema`, and bounded server
+/// instructions.
+pub fn ServerEntry::describe(
+  self : ServerEntry,
+  tool : String,
+) -> DescribeOutcome {
+  let server = self.server.name()
+  match self.connection {
+    Live(client) if client.is_closed() => {
+      let (message, _) = cap_serialized(
+        "MCP server `\{server}` lost its connection",
+        MaxToolOutputChars,
+      )
+      Unavailable(message)
+    }
+    Live(_) =>
+      match self.tools.iter().find_first(offered => offered.name == tool) {
+        Some(found) => {
+          let instructions = match self.instructions {
+            Some(text) if !text.is_blank() =>
+              Some(cut(text.trim().to_owned(), MaxServerTextChars))
+            _ => None
+          }
+          let input_schema : Json = if found.input_schema is Object(_) {
+            found.input_schema
+          } else {
+            { "type": "object" }
+          }
+          Found(
+            instructions~,
+            name=found.name,
+            description=found.description,
+            input_schema~,
+          )
+        }
+        None => {
+          let (message, _) = cap_serialized(
+            "MCP server `\{server}` has no tool `\{tool}`; find its tools with `@mcp.search(server=\{Json(server).stringify()})`",
+            MaxToolOutputChars,
+          )
+          Unavailable(message)
+        }
+      }
+    NoTools => {
+      let (message, _) = cap_serialized(
+        "MCP server `\{server}` offers no tools",
+        MaxToolOutputChars,
+      )
+      Unavailable(message)
+    }
+    Failed(error) => {
+      let (message, _) = cap_serialized(
+        "MCP server `\{server}` is unavailable: \{error}",
+        MaxToolOutputChars,
+      )
+      Unavailable(message)
     }
   }
 }
