@@ -3055,6 +3055,11 @@ fn initial_model(
   } else {
     ("/console/", false)
   }
+  let language : @i18n.Preference = if !desktop && domestic_site {
+    SimplifiedChinese
+  } else {
+    System
+  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -3113,14 +3118,14 @@ fn initial_model(
     system_dark: host_prefers_dark(desktop),
     display: {
       theme: System,
-      language: System,
+      language,
       app_font_size: None,
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
       work_sidebar_layout: BrowseByProject,
     },
-    locale: English,
+    locale: language.resolve([]),
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
@@ -3304,7 +3309,7 @@ fn Model::is_relay_console(self : Model) -> Bool {
 
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
-  self.is_relay_console() && !self.is_android_app
+  self.is_relay_console() && !self.is_android_app && !self.is_domestic_web()
 }
 
 ///|

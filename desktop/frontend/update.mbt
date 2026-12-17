@@ -1746,7 +1746,7 @@ fn update_msg(
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
-      let language = preference.unwrap_or(@i18n.Preference::System)
+      let language = preference.unwrap_or(model.display.language)
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
@@ -2829,12 +2829,14 @@ fn update_msg(
     }
     SaveApiKey => model.commit_staged_api_key(dispatch, settle_setup=true)
     OpenDownloads => {
+      guard model.show_app_downloads() else { return (@cmd.none, model) }
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
       (cmd, { ..model, downloads, })
     }
     OpenAddDevice => {
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
+        include_downloads=!model.is_domestic_web(),
       )
       (
         cmd,
