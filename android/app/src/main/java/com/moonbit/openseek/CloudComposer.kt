@@ -1,13 +1,12 @@
 package com.moonbit.openseek
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
@@ -33,6 +32,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -131,8 +132,6 @@ private fun ComposerRows(
     focus: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
 ) {
-    val transition = updateTransition(expanded, label = "Composer")
-
     @Composable
     fun Attach() {
         editor.attach?.let { ComposerButton(it, files.reading, files.pick) }
@@ -150,50 +149,73 @@ private fun ComposerRows(
         }
     }
 
+    val progress = animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(ExpansionMillis, easing = FastOutSlowInEasing),
+        label = "ComposerExpand",
+    )
+    val showInline by remember { derivedStateOf { progress.value < 0.99f } }
+    val hasAttach = editor.attach != null
+    val leadingShift = if (hasAttach) ButtonSize + 4.dp - TextInset else 0.dp
+    val leadingShiftPx = with(LocalDensity.current) { leadingShift.toPx() }
+    val trailingReserve = if (editor.actions.isEmpty()) {
+        TextInset
+    } else {
+        ButtonSize * editor.actions.size + 6.dp * (editor.actions.size - 1) + ComposerInset
+    }
+
     Column(Modifier.padding(ComposerInset)) {
-        val showInlineLeading = !expanded && editor.attach != null
-        val showInlineTrailing = !expanded && editor.actions.isNotEmpty()
-        Row(
-            Modifier.padding(
-                start = if (showInlineLeading) 0.dp else TextInset,
-                end = if (showInlineTrailing) 0.dp else TextInset,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            transition.AnimatedVisibility(
-                visible = { !it && editor.attach != null },
-                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.Start),
-                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.Start),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Attach()
-                    Spacer(Modifier.width(4.dp))
-                }
-            }
             MessageField(
                 session = session,
                 editor = editor,
                 files = files,
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(
+                        start = TextInset,
+                        end = if (expanded) TextInset else trailingReserve + leadingShift,
+                    )
+                    .graphicsLayer {
+                        translationX = (1f - progress.value) * leadingShiftPx
+                    }
                     .focusRequester(focus)
                     .onFocusChanged { onFocusChange(it.isFocused) },
             )
-            transition.AnimatedVisibility(
-                visible = { !it && editor.actions.isNotEmpty() },
-                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.End),
-                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.End),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(ComposerInset))
+            if (showInline && hasAttach) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .graphicsLayer {
+                            val p = progress.value
+                            alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
+                        },
+                ) {
+                    Attach()
+                }
+            }
+            if (showInline && editor.actions.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .graphicsLayer {
+                            val p = progress.value
+                            alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
+                        },
+                ) {
                     Actions()
                 }
             }
         }
-        transition.AnimatedVisibility(
-            visible = { it },
-            enter = fadeIn(tween(ExpansionMillis)) + expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-            exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(ExpansionMillis, easing = FastOutSlowInEasing)) +
+                expandVertically(tween(ExpansionMillis, easing = FastOutSlowInEasing), Alignment.Bottom, clip = false),
+            exit = fadeOut(tween(ExpansionMillis / 2)) +
+                shrinkVertically(tween(ExpansionMillis, easing = FastOutSlowInEasing), Alignment.Bottom, clip = false),
         ) {
             Row(
                 modifier = Modifier.padding(top = 6.dp).heightIn(min = ButtonSize),
@@ -235,6 +257,7 @@ private fun MessageField(
                             style = style,
                             color = ConsoleTheme.colors.composerPlaceholder,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     field()
