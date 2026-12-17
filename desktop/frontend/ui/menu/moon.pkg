@@ -4,10 +4,7 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
-}
-
-import {
   "moonbitlang/core/debug",
-} for "wbtest"
+}
 
 supported_targets = "js"
