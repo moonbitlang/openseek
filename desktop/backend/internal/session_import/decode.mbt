@@ -121,7 +121,8 @@ fn has_unsafe_segment_chars(segment : String) -> Bool {
   }
   for ch in segment {
     let code = ch.to_int()
-    if code < 0x20 || ch is (':' | '<' | '>' | '"' | '|' | '?' | '*') {
+    if code < 0x20 ||
+      ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
       return true
     }
   }

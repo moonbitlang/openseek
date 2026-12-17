@@ -135,3 +135,104 @@ async test "ConversationExport::capture caps artifacts and filters non-portable 
     assert_true(store.exists(SessionId(imported_id)))
   })
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "ConversationExport::capture budgets huge titles and share multipart limits accurately" {
+  with_worktree_fork_fixture((manager, repo, store, _checkout) => {
+    let workspace = repo.resource_path()
+    let root = @workspaces.store_root(repo)
+    let artifact_root = root
+      .join("sessions")
+      .join("s-src")
+      .join("scratch")
+      .join("artifact")
+    @fsx.ensure_dir(artifact_root.to_path())
+    // Three 5 MiB plain HTML artifacts alongside a 2 MiB unrenamed title:
+    // total without budgeting would exceed 16 MiB and fail local re-import.
+    let payload_5m = "a".repeat(5 * 1024 * 1024)
+    for name in ["p1.html", "p2.html", "p3.html"] {
+      @fs.write_text(
+        artifact_root.join(name).to_string(),
+        payload_5m,
+        create_mode=CreateOrTruncate,
+      )
+    }
+    let body = [
+      "```openseek-file artifact\nscratch/artifact/p1.html\n```", "```openseek-file artifact\nscratch/artifact/p2.html\n```",
+      "```openseek-file artifact\nscratch/artifact/p3.html\n```",
+    ].join("\n")
+    let saved = store.load(SessionId("s-src"))
+    ignore(store.append(saved, Assistant(AssistantMessage(body))))
+    let huge_title = "T".repeat(2 * 1024 * 1024)
+    let exported = ConversationExport::capture(
+      manager,
+      { session: "s-src", workspace, title: huge_title, archived: false, },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    assert_true(
+      @utf8.encode(exported.json).length() <= @session_import.MaxImportBytes,
+    )
+    let prepared = @session_import.prepare(JsonFile(text=exported.json))
+    assert_eq(prepared[0].artifacts.length(), 2)
+    assert_true(prepared[0].artifacts.get("p1.html") is Some(_))
+    assert_true(prepared[0].artifacts.get("p2.html") is Some(_))
+    assert_true(prepared[0].artifacts.get("p3.html") is None)
+
+    // Multipart upload cap (e.g. share/feedback) must also account for HTML
+    // bundle bytes and `<` -> `\u003c` escaping expansion.
+    let share_id : @agent_session.SessionId = SessionId("s-share")
+    let dense_row = "<rect x=\"1\" y=\"2\"/>"
+    let dense_svg = dense_row.repeat(100_000)
+    store.create(
+      @agent_session.Session(share_id, system_prompt="system")
+      .append(User(UserMessage(Content([Text("draw")]))))
+      .append(
+        Assistant(
+          AssistantMessage(
+            "```openseek-file artifact\nscratch/artifact/dense-1.svg\n```\n```openseek-file artifact\nscratch/artifact/dense-2.svg\n```",
+          ),
+        ),
+      ),
+    )
+    let share_artifact_root = root
+      .join("sessions")
+      .join("s-share")
+      .join("scratch")
+      .join("artifact")
+    @fsx.ensure_dir(share_artifact_root.to_path())
+    @fs.write_text(
+      share_artifact_root.join("dense-1.svg").to_string(),
+      dense_svg,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      share_artifact_root.join("dense-2.svg").to_string(),
+      dense_svg,
+      create_mode=CreateOrTruncate,
+    )
+    let mp_cap = 12 * 1024 * 1024
+    let share_export = ConversationExport::capture(
+      manager,
+      {
+        session: "s-share",
+        workspace,
+        title: "Share cap test",
+        archived: false,
+      },
+      "<html><script src=\"/viz_app.js\"></script></html>",
+      "b".repeat(2 * 1024 * 1024),
+      max_multipart_bytes=mp_cap,
+    )
+    let combined = @utf8.encode(share_export.html).length() +
+      @utf8.encode(share_export.json).length()
+    assert_true(combined <= mp_cap)
+    let share_prepared = @session_import.prepare(
+      JsonFile(text=share_export.json),
+    )
+    assert_eq(share_prepared[0].artifacts.length(), 1)
+    assert_true(share_prepared[0].artifacts.get("dense-1.svg") is Some(_))
+    assert_true(share_prepared[0].artifacts.get("dense-2.svg") is None)
+  })
+}
