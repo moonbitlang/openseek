@@ -40,7 +40,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -398,21 +397,25 @@ internal fun JumpToLatestButton(
         modifier = modifier.size(56.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .consoleFloatingShadow(CircleShape)
-                .background(ConsoleTheme.colors.composerSurface, CircleShape)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
+        ConsoleFloatingSurface(
+            shape = CircleShape,
+            modifier = Modifier.size(40.dp),
+            color = ConsoleTheme.colors.composerSurface,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_down),
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_down),
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -428,12 +431,9 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
                 modifier = Modifier.size(20.dp),
             )
         }
-        DropdownMenu(
+        ConsoleDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.medium,
-            shadowElevation = 6.dp,
         ) {
             actions.forEach { action ->
                 DropdownMenuItem(

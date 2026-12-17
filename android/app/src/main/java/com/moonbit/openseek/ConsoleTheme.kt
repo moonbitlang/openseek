@@ -1,9 +1,15 @@
 package com.moonbit.openseek
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -108,8 +114,17 @@ internal object ConsoleTheme {
         get() = LocalConsoleColors.current
 }
 
+internal object ConsoleElevation {
+    val BorderedFloating = 3.dp
+    val Floating = 5.dp
+    val Menu = 6.dp
+}
+
 @Composable
-internal fun Modifier.consoleFloatingShadow(shape: Shape, elevation: Dp = 5.dp): Modifier {
+internal fun Modifier.consoleFloatingShadow(
+    shape: Shape,
+    elevation: Dp = ConsoleElevation.Floating,
+): Modifier {
     val colors = ConsoleTheme.colors
     return shadow(
         elevation = elevation,
@@ -118,6 +133,62 @@ internal fun Modifier.consoleFloatingShadow(shape: Shape, elevation: Dp = 5.dp):
         ambientColor = colors.shadowAmbient,
         spotColor = colors.shadowSpot,
     )
+}
+
+@Composable
+internal fun ConsoleFloatingSurface(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    color: Color = ConsoleTheme.colors.cardSurface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    elevation: Dp = ConsoleElevation.Floating,
+    border: BorderStroke? = null,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier.consoleFloatingShadow(shape, elevation),
+        shape = shape,
+        color = color,
+        contentColor = contentColor,
+        border = border,
+        content = content,
+    )
+}
+
+@Composable
+internal fun ConsoleDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        shadowElevation = ConsoleElevation.Menu,
+        content = content,
+    )
+}
+
+@Composable
+internal fun ConsoleGroupCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = ConsoleTheme.colors.cardSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+        }
+    }
 }
 
 private val LightColorScheme = lightColorScheme(

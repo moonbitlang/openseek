@@ -148,11 +148,7 @@ internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (row in cards) key(row.id) {
-            Surface(
-                modifier = Modifier.consoleFloatingShadow(MaterialTheme.shapes.large),
-                shape = MaterialTheme.shapes.large,
-                color = ConsoleTheme.colors.cardSurface,
-            ) {
+            ConsoleFloatingSurface(shape = MaterialTheme.shapes.large) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -445,15 +441,13 @@ private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
     val enabled = row.pickerEnabled == true && options.isNotEmpty()
     var expanded by remember(enabled) { mutableStateOf(false) }
     Box {
-        Box(
-            modifier = Modifier
-                .consoleFloatingShadow(CircleShape)
-                .background(ConsoleTheme.colors.cardSurface, CircleShape)
-                .clip(CircleShape)
-                .clickable(enabled = enabled, role = Role.Button) { expanded = true },
-        ) {
+        ConsoleFloatingSurface(shape = CircleShape) {
             Row(
-                modifier = Modifier.height(36.dp).padding(horizontal = 12.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = enabled, role = Role.Button) { expanded = true }
+                    .height(36.dp)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -473,12 +467,9 @@ private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
                 )
             }
         }
-        DropdownMenu(
+        ConsoleDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.medium,
-            shadowElevation = 6.dp,
         ) {
             options.forEach { option ->
                 DropdownMenuItem(

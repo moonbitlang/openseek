@@ -98,10 +98,11 @@ internal fun CloudComposer(
                     Spacer(Modifier.fillMaxWidth().height(40.dp).background(fadeBrush))
                     Spacer(Modifier.fillMaxSize().background(canvasColor))
                 }
-                Surface(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).consoleFloatingShadow(ComposerShape, elevation = 3.dp),
+                ConsoleFloatingSurface(
                     shape = ComposerShape,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     color = themeColors.composerSurface,
+                    elevation = ConsoleElevation.BorderedFloating,
                     border = BorderStroke(1.dp, borderColor),
                 ) {
                     Column {
