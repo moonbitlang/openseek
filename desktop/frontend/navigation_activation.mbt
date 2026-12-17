@@ -61,11 +61,7 @@ fn activate_navigation(
       sidebar_mode: @sidebar.ChatMode,
       navigation: { ..model.navigation, phase: Active, },
     }
-    if next.account is Some(account) &&
-      next.cloud.user_id == Some(account.user.user_id) {
-      return update_cloud(dispatch, @cloud.Create, next)
-    }
-    return (@cmd.none, next)
+    return update_cloud(dispatch, @cloud.Create, next)
   }
   if location.target is CloudSession(account=owner, session~) {
     guard model.account is Some(account) &&

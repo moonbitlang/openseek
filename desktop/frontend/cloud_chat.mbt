@@ -148,8 +148,16 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
-    model.cloud_account() is None {
+  // Reopening an existing draft also uses Create, including during first Send.
+  if (
+      message is @cloud.Create &&
+      model.cloud.creation is None &&
+      !model.can_create_cloud_conversation()
+    ) ||
+    (
+      message is @cloud.SetDraftGithubResource(_) &&
+      model.cloud_account() is None
+    ) {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -437,7 +445,8 @@ fn update_cloud(
           model.cloud_identity() is Some(_) ||
           model.cloud_draft_identity() is Some(_)
         )
-      ) {
+      ) ||
+      (before.epoch != cloud.epoch && model.cloud_draft_identity() is Some(_)) {
       None
     } else if created is Some(session) &&
       model.cloud_draft_identity() is Some(@interop.Cloud(account~, ..)) {
@@ -667,7 +676,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: conversation.queue_edit is None,
+    shell_available: self.account is Some(_) && conversation.queue_edit is None,
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -741,8 +750,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         []
       },
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting: false,
-      disabled: false,
+      starting: self.account is None && self.account_controls.connecting,
+      disabled: self.account is None && self.account_controls.connecting,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -754,10 +763,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
           },
         )
       } else {
-        @composer.Send(
-          available=self.account is Some(_) &&
-            self.cloud.can_send(owner.session()),
-        )
+        @composer.Send(available=self.cloud.can_send(owner.session()))
       },
     },
   })

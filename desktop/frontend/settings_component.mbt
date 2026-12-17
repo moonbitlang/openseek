@@ -47,7 +47,7 @@ fn settings_component(
     .map(m => m.is_desktop)
     .map3(
       state.map(Model::has_host),
-      state.map(m => m.account is Some(_)),
+      state.map(m => m.relay_account() is Some(_)),
       available_settings_sections,
     )
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
@@ -96,7 +96,9 @@ fn settings_section_component(
       let account = state
         .map(m => m.account_controls)
         .view5(
-          state.map(m => m.account).map(session => session.map(a => a.user)),
+          state
+          .map(Model::relay_account)
+          .map(session => session.map(a => a.user)),
           state.map(m => m.is_desktop),
           state.map(m => m.console.busy),
           locale,
@@ -162,7 +164,7 @@ fn settings_section_component(
       let notifications = notifications_select.view3(
         locale,
         state.map(m => {
-          if !m.is_desktop && m.account is Some(_) {
+          if !m.is_desktop && m.relay_account() is Some(_) {
             Some(m.account_controls.web_push)
           } else {
             None
@@ -306,7 +308,7 @@ fn settings_section_component(
         state.map(m => m.console_url),
         state.map(m => m.remote_access),
         state.map(m => m.remote_access_error),
-        state.map(m => m.account is Some(_)),
+        state.map(m => m.relay_account() is Some(_)),
         state.map(m => m.account_controls),
         (locale, url, access, error, signed_in, account) => {
           remote_access_settings(
@@ -340,7 +342,7 @@ fn settings_section_component(
         state.map(m => m.is_desktop),
         state.map(m => m.connectors),
         state.map(m => {
-          if m.account is Some(_) {
+          if m.relay_account() is Some(_) {
             Some(m.cloud.epoch)
           } else {
             None
@@ -373,7 +375,7 @@ fn settings_section_component(
       )
     Data => {
       let privacy = state
-        .map(m => m.account is Some(_))
+        .map(m => m.relay_account() is Some(_))
         .view4(
           state.map(m => m.account_controls),
           state.map(m => m.console.busy),

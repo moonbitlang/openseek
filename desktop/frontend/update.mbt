@@ -1684,6 +1684,7 @@ fn update_msg(
             model.is_desktop,
             model.account_epoch,
             local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
           ),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
@@ -1742,7 +1743,7 @@ fn update_msg(
       guard token == model.account.map(account => account.token) else {
         return (@cmd.none, model)
       }
-      expire_account(dispatch, model)
+      reset_account(dispatch, model)
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
@@ -2328,6 +2329,17 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
+    GuestLoaded(epoch, session, action) =>
+      guest_loaded(dispatch, model, epoch, session, action)
+    GuestReplaced(epoch, account) =>
+      account_loaded(
+        dispatch,
+        model,
+        epoch,
+        Ok(Some(account)),
+        guest=false,
+        replaced_guest=true,
+      )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
@@ -2344,7 +2356,9 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.account is Some(account) else { return (@cmd.none, model) }
+      guard model.relay_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2391,6 +2405,7 @@ fn update_msg(
           model.is_desktop,
           epoch,
           local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
         ),
         {
           ..model,
