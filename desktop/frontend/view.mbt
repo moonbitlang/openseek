@@ -2454,11 +2454,15 @@ fn view(
       dispatch.map(msg => FileShareDialog(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    model.downloads.dialog(
+    if model.show_app_downloads() {
+      model.downloads.dialog(model.locale)
+    } else {
+      @html.nothing
+    },
+    model.downloads.add_device_dialog(
       model.locale,
-      include_android=!model.is_domestic_web(),
+      include_downloads=!model.is_domestic_web(),
     ),
-    model.downloads.add_device_dialog(model.locale),
     ssh_modal(dispatch, model),
     @project_picker.view(
       locale=model.locale,
