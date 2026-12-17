@@ -2079,7 +2079,7 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
-  GuestLoaded(Int32, @protocol.AccountSession?, GuestPrompt?)
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
   GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
@@ -3480,9 +3480,7 @@ fn Model::bridge_state(self : Model) -> BridgeState {
 ///|
 /// The signed-in account's Cloud access, as Cloud requests carry it.
 fn Model::cloud_skills_access(self : Model) -> @cloud_client.Access? {
-  self
-  .signed_in_account()
-  .map(account => { token: account.token, epoch: self.cloud.epoch, })
+  self.account.map(account => { token: account.token, epoch: self.cloud.epoch, })
 }
 
 ///|

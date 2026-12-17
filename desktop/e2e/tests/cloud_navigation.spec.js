@@ -1,7 +1,8 @@
 import { historyCacheRows } from './support/cloud_history_cache.js';
 import { openAccountSettings } from './support/settings.js';
 import { test, expect } from './support/test.js';
-import { CloudHarness, authOrigin, sessionA, sessionC } from './support/cloud_harness.js';
+import { selectAccountMenuItem } from './support/account_menu.js';
+import { CloudHarness, authOrigin, domesticGuest, guest, sessionA, sessionC } from './support/cloud_harness.js';
 
 const sessionURL = id => `${authOrigin}/cloud/session/${id}`;
 const creations = cloud => cloud.requests.filter(r => r.side === 'cloud' && r.path === '/v1/sessions' && r.method === 'POST');
@@ -55,24 +56,7 @@ test('Overseas Cloud keeps the login gate and omits the domestic filing links', 
   expect(cloud.requests.some(r => r.path === '/v1/auth/guest')).toBe(false);
 });
 
-const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
 const storedGuest = { ...guest, is_guest: true };
-
-async function domesticGuest(page, { claimStatus = 201 } = {}) {
-  const cloud = new CloudHarness(page, { cached: false, domestic: true });
-  cloud.sessionIds = [];
-  const claims = [];
-  // Keep all requests on the fixture, including optional release metadata.
-  await page.route('https://moonbit365.cn/**', route => route.fulfill({ status: 404, body: '' }));
-  await cloud.install();
-  await page.route('https://moonbit365.cn/v1/auth/guest', async route => {
-    claims.push({ method: route.request().method(), headers: await route.request().allHeaders() });
-    await route.fulfill({ status: claimStatus, json: claimStatus === 201
-      ? { ...guest, expires_at: new Date(Date.now() + 86400000).toISOString() }
-      : { error: 'guest_limited' } });
-  });
-  return { cloud, claims };
-}
 
 test('Domestic Cloud shows the filing links with and without a signed-in account', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
@@ -97,12 +81,15 @@ test('Domestic Cloud shows the filing links with and without a signed-in account
 
 test('Domestic guests claim on first send, resume Cloud and sign in without transferring the session', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
+  await page.addInitScript(() => localStorage.setItem('openseek.language', 'en'));
   await page.goto('https://moonbit365.cn/cloud');
   await page.context().addCookies([{ name: 'fixture', value: 'unrelated', url: cloud.authOrigin }]);
   await page.locator('aside').getByRole('button', { name: /^(新建|New)$/ }).click();
   const task = page.locator('#task');
   await expect(task).toBeEditable();
   await expect(page.locator('#composer-attach')).toBeVisible();
+  await task.fill('   ');
+  await task.press('Enter');
   await task.fill('Write a short example');
   expect(claims).toHaveLength(0);
   expect(cloud.requests.filter(r => r.side === 'cloud')).toEqual([]);
@@ -131,7 +118,8 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(prompts()).toHaveLength(1);
   cloud.sessionIds = [sessionA];
   const cut = cloud.requests.length;
-  await page.locator('.cloud-sign-in').getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+  await expect(page.locator('.cloud-sign-in')).toHaveCount(0);
+  await selectAccountMenuItem(page, 'Sign in');
   await expect(page).toHaveURL('https://moonbit365.cn/cloud');
   await expect(task).toBeEditable();
   await expect(page.locator('#transcript')).not.toContainText('calculation complete');
@@ -144,16 +132,22 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(creations(cloud)).toHaveLength(1);
 });
 
-test('A guest opening the GitHub picker is offered sign-in without loading account resources', async ({ page }) => {
+test('A restored guest uses the normal Cloud picker, skills and connectors without device or push registration', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
+  const relayRequests = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/v2/devices' || pathname.startsWith('/v2/push/')) relayRequests.push(pathname);
+  });
   await page.addInitScript(session => localStorage.setItem('seekmoon.account.v1', JSON.stringify(session)), storedGuest);
   await page.goto(cloud.authOrigin + '/cloud');
   await expect(page.locator('#task')).toBeEditable();
   await page.locator('#session-tray-project-trigger').click();
   await page.getByText(/^(从 GitHub 仓库导入|From GitHub)$/).hover();
-  await expect(page.locator('.session-tray-github-pane')
-    .getByRole('button', { name: /^(登录|Sign in)$/ })).toBeVisible();
-  expect(cloud.requests.filter(r => r.path.startsWith('/v1/me/'))).toEqual([]);
+  for (const path of ['/v1/me/skills', '/v1/me/github/repos', '/v1/me/connectors/list']) {
+    await expect.poll(() => cloud.requests.find(r => r.path === path)?.headers.authorization).toBe('Bearer ' + guest.token);
+  }
+  expect(relayRequests).toEqual([]);
   expect(claims).toHaveLength(0);
 });
 
@@ -202,7 +196,7 @@ test('First send preserves input when Cloud creation fails and retries without a
   expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(1);
 });
 
-test('A sign-in in another tab cancels a pending claim and never sends the previous draft', async ({ page, context }) => {
+test('Another tab signing in during the first send leaves this tab on the guest until reload', async ({ page, context }) => {
   const { cloud } = await domesticGuest(page);
   const other = await context.newPage();
   const { cloud: signedIn } = await domesticGuest(other);
@@ -214,7 +208,7 @@ test('A sign-in in another tab cancels a pending claim and never sends the previ
   });
   await page.goto(cloud.authOrigin + '/cloud');
   const requested = page.waitForRequest(cloud.authOrigin + '/v1/auth/guest');
-  await page.locator('#task').fill('Do not forward this prompt');
+  await page.locator('#task').fill('Keep this in the guest conversation');
   await page.locator('#task').press('Enter');
   await requested;
   signedIn.accountSignedIn = true;
@@ -222,11 +216,44 @@ test('A sign-in in another tab cancels a pending claim and never sends the previ
   await other.goto(signedIn.authOrigin + '/cloud');
   await expect(other.locator('#task')).toBeEditable();
   release();
-  await expect.poll(() => cloud.requests.some(r => r.path === '/v1/sessions' &&
-    r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(true);
-  await expect(page.locator('#task')).toHaveValue('');
-  expect(creations(cloud)).toHaveLength(0);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(signedIn.account());
+  await expect(page.locator('#transcript')).toContainText('calculation complete');
+  const sends = cloud.requests.filter(r => r.path.endsWith('/commands'));
+  expect(sends).toHaveLength(1);
+  expect(sends[0].headers.authorization).toBe('Bearer ' + guest.token);
+  expect(sends[0].body).toContain('Keep this in the guest conversation');
+  expect(cloud.requests.some(r => r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(false);
+
+  const cut = cloud.requests.length;
+  await page.reload();
+  await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
+    .toBe('Bearer ' + signedIn.account().token);
+  expect(cloud.requests.slice(cut).some(r => r.path.endsWith('/commands'))).toBe(false);
+});
+
+test('An open guest tab uses its own credential until reload reads the newly saved account', async ({ page, context }) => {
+  const { cloud, claims } = await domesticGuest(page);
+  await page.goto(cloud.authOrigin + '/cloud');
+  await expect(page.locator('#task')).toBeEditable();
+  await page.evaluate(session => localStorage.setItem('seekmoon.account.v1', JSON.stringify(session)), storedGuest);
+  await page.reload();
+  await expect(page.locator('#task')).toBeEditable();
+  const other = await context.newPage();
+  const { cloud: signedIn } = await domesticGuest(other);
+  signedIn.accountSignedIn = true;
+  await other.goto(signedIn.authOrigin + '/cloud');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1'))))
+    .toEqual(signedIn.account());
+
+  await page.locator('#task').fill('Still in my guest tab');
+  await page.locator('#task').press('Enter');
+  await expect(page.locator('#transcript')).toContainText('calculation complete');
+  expect(cloud.requests.find(r => r.path.endsWith('/commands')).headers.authorization).toBe('Bearer ' + guest.token);
+  expect(claims).toHaveLength(0);
+  const cut = cloud.requests.length;
+  await page.reload();
+  await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
+    .toBe('Bearer ' + signedIn.account().token);
+  expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
 });
 
 test('Reloading a guest session with an active login cookie switches to the signed-in account at /cloud', async ({ page }) => {

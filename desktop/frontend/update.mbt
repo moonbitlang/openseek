@@ -2329,8 +2329,8 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
-    GuestLoaded(epoch, session, draft) =>
-      guest_loaded(dispatch, model, epoch, session, draft)
+    GuestLoaded(epoch, session, action) =>
+      guest_loaded(dispatch, model, epoch, session, action)
     GuestReplaced(epoch, account) =>
       account_loaded(
         dispatch,
@@ -2356,9 +2356,7 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.signed_in_account() is Some(account) else {
-        return (@cmd.none, model)
-      }
+      guard model.account is Some(account) else { return (@cmd.none, model) }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2529,8 +2527,7 @@ fn update_msg(
         },
       )
     CloudConnectors(epoch, msg) => {
-      guard model.cloud.epoch == epoch &&
-        model.signed_in_account() is Some(account) else {
+      guard model.cloud.epoch == epoch && model.account is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, cloud_connectors) = @connectors.update(
@@ -2564,7 +2561,7 @@ fn update_msg(
           } else {
             @cmd.none
           },
-          if model.signed_in_account() is Some(_) {
+          if model.account is Some(_) {
             dispatch(CloudConnectors(model.cloud.epoch, Refresh))
           } else {
             @cmd.none

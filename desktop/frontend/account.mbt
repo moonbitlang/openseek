@@ -19,7 +19,7 @@ fn fetch_account(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let mut saved_guest = false
+      let mut saved_guest : @protocol.AccountSession? = None
       let result : Result[@protocol.AccountSession?, @account_failure.Failure] = try {
         if desktop {
           Ok(
@@ -35,8 +35,8 @@ fn fetch_account(
             Ok(Some({ session, is_guest: false, })) => Ok(Some(session))
             Ok(_) if local_console => Ok(None)
             Ok(cached) => {
-              if allow_guest && cached is Some({ is_guest: true, .. }) {
-                saved_guest = true
+              if allow_guest && cached is Some({ session, is_guest: true, }) {
+                saved_guest = Some(session)
               }
               let base = match
                 @browser_chrome.resolve_browser_url("/v2/auth/me") {
@@ -84,34 +84,12 @@ fn fetch_account(
             },
           )
       }
-      if allow_guest {
-        match result {
-          Ok(Some(account)) if saved_guest =>
-            scheduler.add(dispatch(GuestReplaced(epoch, account)))
-          Ok(None) =>
-            match load_browser_account() {
-              Ok(Some({ session, is_guest: false, })) =>
-                scheduler.add(
-                  dispatch(
-                    if saved_guest {
-                      GuestReplaced(epoch, session)
-                    } else {
-                      AccountLoaded(epoch, Ok(Some(session)))
-                    },
-                  ),
-                )
-              Ok(Some({ session, is_guest: true, })) =>
-                scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
-              Ok(None) =>
-                scheduler.add(dispatch(AccountLoaded(epoch, Ok(None))))
-              Err(failure) =>
-                scheduler.add(dispatch(AccountLoaded(epoch, Err(failure))))
-            }
-          _ => scheduler.add(dispatch(AccountLoaded(epoch, result)))
-        }
-      } else {
-        scheduler.add(dispatch(AccountLoaded(epoch, result)))
+      let message = match (saved_guest, result) {
+        (Some(_), Ok(Some(account))) => GuestReplaced(epoch, account)
+        (Some(session), Ok(None)) => GuestLoaded(epoch, Some(session), None)
+        _ => AccountLoaded(epoch, result)
       }
+      scheduler.add(dispatch(message))
     })
     |> ignore
   })
@@ -397,32 +375,16 @@ fn account_loaded(
   } else {
     @cmd.custom_cmd(_ => {
       if account is Some(session) {
-        if is_guest &&
-          load_browser_account() is Ok(Some({ is_guest: false, .. })) {
-          return
-        }
         store_browser_account(session, is_guest~)
       } else {
-        // A late expiry must not clear a newer credential saved by another tab.
-        if load_browser_account() is Ok(Some(cached)) &&
-          (
-            cached.is_guest != model.is_guest ||
-            model.account != Some(cached.session)
-          ) {
-          return
-        }
-        if model.is_guest {
-          if model.account is Some(_) {
-            @base_browser.local_storage_remove(BrowserAccountKey) |> ignore
-          }
-        } else {
-          clear_browser_account()
-        }
+        clear_browser_account()
       }
     })
   }
+  // Device discovery and push registration need a signed-in relay account.
+  let relay_account = if is_guest { None } else { account }
   let (console_command, next) = if model.is_relay_console() {
-    match next.signed_in_account() {
+    match relay_account {
       Some(account) =>
         update_console_msg(
           dispatch,
@@ -459,7 +421,7 @@ fn account_loaded(
   // sign-in probes again, and the probe re-registers an existing
   // subscription for it.
   let push_changed = changed && !model.is_desktop
-  let push_command = if push_changed && next.signed_in_account() is Some(_) {
+  let push_command = if push_changed && relay_account is Some(_) {
     @web_push.probe(dispatch.map(msg => WebPush(msg)))
   } else {
     @cmd.none

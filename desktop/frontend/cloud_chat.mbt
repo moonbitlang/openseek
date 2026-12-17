@@ -124,15 +124,6 @@ fn update_cloud(
   message : @cloud.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if model.account is None {
-    match message {
-      @cloud.Submit(owner, draft) =>
-        return start_guest(dispatch, model, owner, draft, [])
-      @cloud.SubmitAttachments(owner, draft, attachments) =>
-        return start_guest(dispatch, model, owner, draft, attachments)
-      _ => ()
-    }
-  }
   if message is @cloud.TerminalReady(epoch, session, shell) {
     guard epoch == model.cloud.epoch &&
       model.cloud.user_id is Some(account) &&
@@ -615,7 +606,7 @@ fn refresh_on_foreground(
   } else {
     @cmd.none
   }
-  guard model.account is Some(_) else { return (reload, model) }
+  guard model.cloud_account() is Some(_) else { return (reload, model) }
   let (refresh, model) = update_cloud(
     dispatch,
     @cloud.ForegroundRefresh(now_ms~),

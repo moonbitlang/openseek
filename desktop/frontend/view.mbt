@@ -2783,7 +2783,7 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
 ///|
 fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   let entries : Array[@section.Entry] = []
-  if self.signed_in_account() is None {
+  if self.account is None {
     let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
     entries.push(
       @section.Placeholder({
@@ -2817,8 +2817,7 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
         }),
       }),
     )
-  }
-  if self.account is Some(_) && self.cloud_list_placeholder() is Some(row) {
+  } else if self.cloud_list_placeholder() is Some(row) {
     entries.push(@section.Placeholder(row))
   }
   for row in ordered_conversations(self.cloud_chat_rows()) {

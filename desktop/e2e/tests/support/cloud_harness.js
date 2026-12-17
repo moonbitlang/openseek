@@ -31,6 +31,24 @@ export function settledResponse(page, predicate) {
   });
 }
 
+export const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
+
+export async function domesticGuest(page, { claimStatus = 201, Harness = CloudHarness } = {}) {
+  const cloud = new Harness(page, { cached: false, domestic: true });
+  cloud.sessionIds = [];
+  const claims = [];
+  // Keep all requests on the fixture, including optional release metadata.
+  await page.route('https://moonbit365.cn/**', route => route.fulfill({ status: 404, body: '' }));
+  await cloud.install();
+  await page.route('https://moonbit365.cn/v1/auth/guest', async route => {
+    claims.push({ method: route.request().method(), headers: await route.request().allHeaders() });
+    await route.fulfill({ status: claimStatus, json: claimStatus === 201
+      ? { ...guest, expires_at: new Date(Date.now() + 86400000).toISOString() }
+      : { error: 'guest_limited' } });
+  });
+  return { cloud, claims };
+}
+
 export class CloudHarness {
   constructor(page, { desktop = false, cached = true, allowShell = false, domestic = false } = {}) {
     this.page = page;
@@ -308,6 +326,7 @@ export class CloudHarness {
       return json(this.device.replyFor({ method: remove ? 'session.artifacts_remove' : 'session.artifacts_list',
         params: { session: artifacts[1], artifact: remove ? request.postDataJSON() : undefined } }));
     }
+    if (path === '/v1/me/github/repos') return json({ connected: true, repos: [], has_more: false, authorize_url: null });
     if (path === '/v1/me/connectors/list') return json({ connectors: [], authorization: null, error: null });
     const moonide = path.match(/^\/v1\/sessions\/[^/]+\/moonide\/(hover|definition|references|diagnostics|codelens)$/);
     if (moonide && request.method() === 'POST') {

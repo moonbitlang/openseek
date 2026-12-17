@@ -44,24 +44,15 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   let (_, blank) = update_cloud(dispatch, @cloud.Create, ready)
   let owner = blank.cloud_draft_identity().unwrap()
   let draft : @composer.Draft = { task: "hello", images: [], mentions: [], }
-  let (_, empty) = update_cloud(
-    dispatch,
-    @cloud.Submit(owner, { ..draft, task: "  ", }),
-    blank,
-  )
-  assert_true(empty == blank)
-  let (_, pending) = update_cloud(dispatch, @cloud.Submit(owner, draft), blank)
+  let identity : @composer.Identity = { owner, archive_generation: 0, }
+  let action = @composer.DraftSubmitted(identity~, draft~)
+  let (_, pending) = update_composer_action(dispatch, action, blank)
   assert_true(pending.account_controls.connecting)
   assert_false(pending.cloud.creating_session())
-  let (_, repeated) = update_cloud(
-    dispatch,
-    @cloud.Submit(owner, draft),
-    pending,
-  )
+  let (_, repeated) = update_composer_action(dispatch, action, pending)
   assert_true(repeated == pending)
   let session = guest_test_session()
-  let prompt : GuestPrompt = { draft, attachments: [], }
-  let reply = GuestLoaded(pending.account_epoch, Some(session), Some(prompt))
+  let reply = GuestLoaded(pending.account_epoch, Some(session), Some(action))
   let (_, sending) = update_msg(dispatch, reply, pending)
   assert_true(sending.account == Some(session) && sending.is_guest)
   assert_true(sending.cloud.user_id == Some(session.user.user_id))
@@ -72,11 +63,11 @@ test "a single guest claim resumes the first draft through normal Cloud creation
     ),
   )
   assert_true(sending.console.auth is AuthSignedOut)
-  assert_true(sending.signed_in_account() is None)
-  assert_true(sending.cloud_account() is None)
+  assert_true(sending.sidebar_account() is None)
+  assert_true(sending.cloud_account() == Some(session.user.user_id))
   let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
-  assert_true(picker.github_import is None)
-  assert_true(sending.cloud_skills_access() is None)
+  assert_true(picker.github_import is Some(_))
+  assert_eq(sending.cloud_skills_access().unwrap().token, session.token)
   assert_true(sending.composer_input().presentation.images_enabled)
   let (_, duplicate) = update_msg(dispatch, reply, sending)
   assert_true(duplicate == sending)
@@ -103,16 +94,16 @@ test "guest first send forwards attachments and clears selection if declined" {
     data_base64="aGk=",
   )
   let draft : @composer.Draft = { task: "", images: [], mentions: [], }
-  let (_, pending) = update_cloud(
-    dispatch,
-    @cloud.SubmitAttachments(owner, draft, [attachment]),
-    blank,
+  let action = @composer.DraftAttachmentsSubmitted(
+    identity={ owner, archive_generation: 0, },
+    draft~,
+    attachments=[attachment],
   )
+  let (_, pending) = update_composer_action(dispatch, action, blank)
   assert_true(pending.account_controls.connecting)
-  let prompt : GuestPrompt = { draft, attachments: [attachment], }
   let (_, declined) = update_msg(
     dispatch,
-    GuestLoaded(pending.account_epoch, None, Some(prompt)),
+    GuestLoaded(pending.account_epoch, None, Some(action)),
     pending,
   )
   assert_false(declined.is_guest)
@@ -120,7 +111,7 @@ test "guest first send forwards attachments and clears selection if declined" {
   let session = guest_test_session()
   let (_, sending) = update_msg(
     dispatch,
-    GuestLoaded(pending.account_epoch, Some(session), Some(prompt)),
+    GuestLoaded(pending.account_epoch, Some(session), Some(action)),
     pending,
   )
   assert_true(sending.cloud.creating_session())
@@ -153,7 +144,7 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
     guest,
   )
   let entries = failed_list.chat_sidebar_sections()[0].entries
-  assert_true(
+  assert_false(
     entries.any(entry => {
       entry is @section.Placeholder({ id: "cloud-sign-in", .. })
     }),
@@ -179,7 +170,7 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
     GuestReplaced(web.account_epoch, regular),
     web,
   )
-  assert_true(replaced.signed_in_account() == Some(regular))
+  assert_true(replaced.account == Some(regular))
   assert_false(replaced.is_guest)
   assert_eq(replaced.console.login_return_to, "/cloud")
   assert_true(replaced.navigation.location is Some({ target: Cloud, .. }))
@@ -191,24 +182,29 @@ test "a late guest result cannot replace a signed-in account or send a guest dra
   let web = { ..hostless_test_model(), domestic_site: true, }
   let session = guest_test_session()
   let regular = cloud_skills_test_account("ts_regular")
-  let (_, guest) = update_msg(
-    dispatch,
-    GuestLoaded(web.account_epoch, Some(session), None),
-    web,
+  let (_, ready) = account_loaded(dispatch, web, web.account_epoch, Ok(None))
+  let (_, blank) = update_cloud(dispatch, @cloud.Create, ready)
+  let action = @composer.DraftSubmitted(
+    identity={
+      owner: blank.cloud_draft_identity().unwrap(),
+      archive_generation: 0,
+    },
+    draft={ task: "Guest only", images: [], mentions: [], },
   )
-  assert_true(guest.account == Some(session) && guest.is_guest)
+  let (_, pending) = update_composer_action(dispatch, action, blank)
+  assert_true(pending.account_controls.connecting)
   let (_, signed_in) = account_loaded(
     dispatch,
-    guest,
-    guest.account_epoch,
+    pending,
+    pending.account_epoch,
     Ok(Some(regular)),
   )
-  assert_true(signed_in.signed_in_account() == Some(regular))
+  assert_true(signed_in.account == Some(regular))
   assert_true(signed_in.cloud.user_id == Some(regular.user.user_id))
   assert_true(signed_in.cloud.creation is None)
   let (_, late) = update_msg(
     dispatch,
-    GuestLoaded(web.account_epoch, Some(session), None),
+    GuestLoaded(pending.account_epoch, Some(session), Some(action)),
     signed_in,
   )
   assert_true(late == signed_in)

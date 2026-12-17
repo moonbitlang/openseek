@@ -109,7 +109,13 @@ fn sign_out_after_deletion(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let (sign_out_cmd, next) = reset_account(dispatch, model)
+  let epoch = model.account_epoch + 1
+  let (sign_out_cmd, next) = account_loaded(
+    dispatch,
+    { ..model, account_epoch: epoch, },
+    epoch,
+    Ok(None),
+  )
   let status_cmd = if next.is_desktop {
     fetch_remote_status(dispatch)
   } else {
@@ -126,7 +132,7 @@ fn update_account_deletion(
 ) -> (@cmd.Cmd, Model) {
   match msg {
     Open => {
-      guard model.signed_in_account() is Some(account) &&
+      guard model.account is Some(account) &&
         !model.account_controls.connecting &&
         !model.console.busy &&
         model.account_controls.deletion is Idle else {
