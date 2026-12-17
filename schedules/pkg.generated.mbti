@@ -20,8 +20,6 @@ pub fn finish(SchedulesReply, String, ScheduleRunStatus, Int64, failure? : @open
 
 pub fn recover(SchedulesReply, Int64) -> SchedulesReply
 
-pub fn run_status(TurnResult?, stop? : StopCause) -> ScheduleRunStatus
-
 pub fn save(SchedulesReply, ScheduleSavePayload, Int64, () -> String raise) -> ScheduleChangeReply raise
 
 pub fn take_due(SchedulesReply, Int64, (ScheduleEntry) -> Bool raise) -> SchedulesReply? raise
@@ -199,20 +197,6 @@ pub(all) struct SchedulesReply {
 pub fn SchedulesReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SchedulesReply
 pub impl @json.ToJson for SchedulesReply
-
-pub(all) enum StopCause {
-  Cancel
-  Timeout
-  Shutdown
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum TurnResult {
-  Completed
-  Interrupted
-  Failed(String)
-  HostFailure(String)
-}
 
 // Type aliases
 

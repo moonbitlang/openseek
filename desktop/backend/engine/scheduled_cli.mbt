@@ -9,8 +9,7 @@ async fn Schedules::execute(
   let run = launch.run
   // Local launches always allocate a log file when reserving the run.
   let log_path = run.log_path.unwrap()
-  let mut terminal : @schedules.TurnResult? = None
-  let mut stop : @schedules.StopCause? = None
+  let mut status : @protocol.ScheduleRunStatus = Stopped
   @async.with_task_group(group => {
     let record_guard = self.manager.begin_record_op(run.session)
     defer self.manager.end_record_op(run.session, record_guard)
@@ -19,7 +18,7 @@ async fn Schedules::execute(
     defer (if self.manager.followers.get(run.session) is Some(follower) {
       discard_follower_startup(self.manager, follower)
     })
-    try {
+    let result : @protocol.ScheduleRunStatus = try {
       @fs.write_text(
         log_path,
         "Starting scheduled task\n",
@@ -28,19 +27,18 @@ async fn Schedules::execute(
       )
       let remaining = launch.deadline - @async.now()
       if remaining <= 0 {
-        stop = Some(Timeout)
+        TimedOut
       } else {
         match
           @async.with_timeout_opt(remaining.to_int(), () => {
             self.run_cli(group, launch, log_path, sink?, on_workspaces?)
           }) {
-          Some(code) =>
-            terminal = Some(scheduled_session_result(run, exit_code=code))
-          None => stop = Some(Timeout)
+          Some(code) => scheduled_session_result(run, exit_code=code)
+          None => TimedOut
         }
       }
     } catch {
-      error => terminal = Some(HostFailure("\{error}"))
+      error => Failed("\{error}")
     }
     if self.manager.followers.get(run.session) is Some(follower) {
       stop_follower_instance(self.manager, follower, writer_exited=true) catch {
@@ -54,14 +52,16 @@ async fn Schedules::execute(
           }
       }
     }
+    status = result
   }) catch {
-    error => terminal = Some(HostFailure("\{error}"))
+    error => status = Failed("\{error}")
   }
   self.processes.remove(run.id)
-  if self.stopped.contains(run.id) {
-    stop = Some(Cancel)
+  let status : @protocol.ScheduleRunStatus = if self.stopped.contains(run.id) {
+    Stopped
+  } else {
+    status
   }
-  let status = @schedules.run_status(terminal, stop?)
   self.stopped.remove(run.id)
   if status is Failed(message) {
     @fs.write_text(
@@ -229,7 +229,7 @@ async fn Schedules::run_cli(
 async fn scheduled_session_result(
   run : @protocol.ScheduleRun,
   exit_code~ : Int32,
-) -> @schedules.TurnResult {
+) -> @protocol.ScheduleRunStatus {
   let workspace = @pathx.Absolute::parse_resource_path(run.workspace)
   let store = @store.SessionStore(@workspaces.store_root(workspace).to_string())
   // A CLI that failed before its first append left no session: that is a
@@ -239,16 +239,16 @@ async fn scheduled_session_result(
       @os_error.OsError(NotFound, ..) => None
       error => raise error
     }
-  cli_turn_result(terminal, exit_code~)
+  schedule_run_status(terminal, exit_code~)
 }
 
 ///|
-fn cli_turn_result(
+fn schedule_run_status(
   terminal : @agent_session.TurnTerminal?,
   exit_code~ : Int32,
-) -> @schedules.TurnResult {
+) -> @protocol.ScheduleRunStatus {
   match terminal {
-    Some(Finished(_)) if exit_code == 0 => Completed
+    Some(Finished(_)) if exit_code == 0 => Succeeded
     Some(Interrupted(_)) => Interrupted
     Some(ContextYield(_)) =>
       Failed(
@@ -257,8 +257,8 @@ fn cli_turn_result(
     Some(MaxStepsExhausted) => Failed(@agent_session.MaxStepsExhaustedMessage)
     Some(Failed(message)) | Some(Aborted(message)) => Failed(message)
     None if exit_code == 0 =>
-      HostFailure("CLI exited without a completed session; see the run log")
+      Failed("CLI exited without a completed session; see the run log")
     Some(Finished(_)) | None =>
-      HostFailure("CLI exited with code \{exit_code}; see the run log")
+      Failed("CLI exited with code \{exit_code}; see the run log")
   }
 }

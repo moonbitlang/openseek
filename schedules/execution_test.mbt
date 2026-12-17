@@ -3,24 +3,13 @@ test "direct and command ticks reserve identical runs and launch options" {
   let entry = schedule_fixture("daily", 1000, Every(1))
   let entry = {
     ..entry,
-    spec: {
-      ..entry.spec,
-      workspace: None,
-      model: Some("custom"),
-      timeout_minutes: 1440,
-    },
+    spec: { ..entry.spec, model: Some("custom"), timeout_minutes: 1440, },
   }
   let state : @schedules.SchedulesReply = { entries: [entry], runs: [], }
-  let reply = @schedules.apply({
-    "version": 2,
-    "now": 1000,
-    "op": "tick",
-    "state": state.to_json(),
-  })
+  let reply = tick_request(state, 1000)
   guard reply
     is {
       "version": 2,
-      "change": { "state": updated, .. },
       "start": [
         {
           "id": String(id),
@@ -39,7 +28,7 @@ test "direct and command ticks reserve identical runs and launch options" {
     } else {
     fail(reply.stringify())
   }
-  let saved : @schedules.SchedulesReply = @json.from_json(updated)
+  let saved = changed_state(reply)
   assert_eq(saved.runs.length(), 1)
   assert_eq(saved.runs[0].id, id)
   assert_eq(saved.runs[0].workspace, session)
@@ -58,12 +47,7 @@ test "direct and command ticks reserve identical runs and launch options" {
   assert_eq(launch.max_steps, 1000)
   assert_eq(@schedules.wake_at(direct, 1000), Some(61000))
   let finished = @schedules.finish(saved, id, Succeeded, 2000).unwrap()
-  let again = @schedules.apply({
-    "version": 2,
-    "now": 61000,
-    "op": "tick",
-    "state": finished.to_json(),
-  })
+  let again = tick_request(finished, 61000)
   guard again
     is { "start": [{ "id": String(id2), "session": String(session2), .. }], .. } else {
     fail("missing next run")
@@ -80,29 +64,24 @@ test "manual requests wait at capacity and wake immediately after settlement" {
     runs: [active("a"), active("b"), active("c"), active("d")],
   }
   assert_eq(@schedules.wake_at(state, 1000), Some(90000))
-  let reply = @schedules.apply({
-    "version": 2,
-    "op": "finish",
-    "now": 2000,
-    "state": state.to_json(),
-    "run_id": "run-a",
-    "outcome": {
-      "task": { "status": "completed", "result": {} },
-      "stop": "timeout",
-    },
+  let reply = finish_request(state, "run-a", {
+    "task": { "status": "completed", "result": {} },
+    "stop": "timeout",
   })
-  guard reply
-    is {
-      "release": ["run-a"],
-      "wake_at": 2000,
-      "change": { "state": raw, .. },
-      ..
-    } else {
-    fail(reply.stringify())
-  }
-  let saved : @schedules.SchedulesReply = @json.from_json(raw)
+  assert_true(reply is { "release": ["run-a"], "wake_at": 2000, .. })
+  let saved = changed_state(reply)
   assert_eq(saved.runs[0].status, Succeeded)
   assert_eq(@schedules.wake_at(saved, 2000), Some(2000))
+}
+
+///|
+fn quota_task() -> Json {
+  failed_task({
+    "event": "turn_failed",
+    "error": "quota",
+    "http_status": 402,
+    "error_code": "insufficient_credits",
+  })
 }
 
 ///|
@@ -118,37 +97,13 @@ test "a committed quota failure beats a late stop but a killed host reports the 
       ("shutdown", Interrupted),
     ] {
     let finish = (task : Json) => {
-      @schedules.apply({
-        "version": 2,
-        "op": "finish",
-        "now": 2000,
-        "state": state.to_json(),
-        "run_id": "run-a",
-        "outcome": { "task": task, "stop": cause },
-      })
+      finish_request(state, "run-a", { "task": task, "stop": cause })
     }
     let killed = finish({ "status": "failed", "reason": "host exited" })
-    guard killed is { "change": { "state": raw, .. }, .. } else {
-      fail(killed.stringify())
-    }
-    let saved : @schedules.SchedulesReply = @json.from_json(raw)
-    assert_eq(saved.runs[0].status, expected)
-    let quota = finish({
-      "status": "failed",
-      "result": {
-        "reason": "balance",
-        "failure": {
-          "event": "turn_failed",
-          "error": "quota",
-          "http_status": 402,
-          "error_code": "insufficient_credits",
-        },
-      },
-    })
-    guard quota is { "wake_at": Null, "change": { "state": paused, .. }, .. } else {
-      fail(quota.stringify())
-    }
-    let paused : @schedules.SchedulesReply = @json.from_json(paused)
+    assert_eq(changed_state(killed).runs[0].status, expected)
+    let quota = finish(quota_task())
+    assert_true(quota is { "wake_at": Null, .. })
+    let paused = changed_state(quota)
     assert_eq(paused.runs[0].status, Failed("balance"))
     assert_eq(paused.entries[0].state, Paused(InsufficientCredits))
   }
@@ -167,18 +122,10 @@ test "session-owned plans reject paths and identify operations requiring access"
         "payload": { "spec": spec.to_json(), "run_now": true },
       } : Json)
   }
-  assert_rejected(save(spec))
-  let reply = @schedules.apply(save({ ..spec, workspace: None, }))
-  guard reply
-    is {
-      "requires_access": true,
-      "wake_at": 1000,
-      "change": { "state": raw, .. },
-      ..
-    } else {
-    fail(reply.stringify())
-  }
-  let state : @schedules.SchedulesReply = @json.from_json(raw)
+  assert_rejected(save({ ..spec, workspace: Some("/workspace"), }))
+  let reply = @schedules.apply(save(spec))
+  assert_true(reply is { "requires_access": true, "wake_at": 1000, .. })
+  let state = changed_state(reply)
   for
     (action, access) in [
       ("pause", false),
@@ -191,7 +138,7 @@ test "session-owned plans reject paths and identify operations requiring access"
       "version": 2,
       "op": "action",
       "now": 1001,
-      "state": raw,
+      "state": state.to_json(),
       "payload": { "id": state.entries[0].id, "action": action },
     })
     guard reply is { "requires_access": required, .. } else {
@@ -214,27 +161,12 @@ test "recovery settles journaled turns before interrupting unresolved runs" {
     "now": 2000,
     "state": state.to_json(),
     "outcomes": [
-      {
-        "run_id": "run-daily",
-        "task": {
-          "status": "failed",
-          "result": {
-            "reason": "balance",
-            "failure": {
-              "event": "turn_failed",
-              "error": "quota",
-              "http_status": 402,
-              "error_code": "insufficient_credits",
-            },
-          },
-        },
-      },
+      { "run_id": "run-daily", "task": quota_task() },
       { "run_id": "run-done", "task": { "status": "completed", "result": {} } },
     ],
   })
   guard reply
     is {
-      "change": { "state": raw, .. },
       "start": [],
       "release": ["run-daily", "run-lost", "run-done"],
       "wake_at": Null,
@@ -242,21 +174,14 @@ test "recovery settles journaled turns before interrupting unresolved runs" {
     } else {
     fail(reply.stringify())
   }
-  let saved : @schedules.SchedulesReply = @json.from_json(raw)
+  let saved = changed_state(reply)
   assert_eq(saved.entries[0].state, Paused(InsufficientCredits))
   assert_eq(saved.runs.map(run => run.status), [
     Failed("balance"),
     Interrupted,
     Succeeded,
   ])
-  let late = @schedules.apply({
-    "version": 2,
-    "op": "finish",
-    "now": 3000,
-    "state": raw,
-    "run_id": "run-daily",
-    "outcome": { "stop": "cancel" },
-  })
+  let late = finish_request(saved, "run-daily", { "stop": "cancel" })
   assert_true(
     late is { "change": { "status": "refused", .. }, "release": [], .. },
   )

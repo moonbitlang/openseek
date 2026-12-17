@@ -68,7 +68,7 @@ async test "a scheduled run that left no session reports its exit code" {
   }
   assert_eq(
     scheduled_session_result(run, exit_code=3),
-    HostFailure("CLI exited with code 3; see the run log"),
+    Failed("CLI exited with code 3; see the run log"),
   )
 }
 
@@ -518,7 +518,7 @@ async test "scheduled run Stop and timeout reap CLI processes" {
   )
   @fs.write_text(
     engine.to_string(),
-    "#!/bin/sh\nexec sleep 30\n",
+    "#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 0.1; done\n",
     create_mode=CreateOrTruncate,
   )
   assert_eq(@process.run("chmod", ["+x", engine.to_string()]).exit_code, 0)
@@ -649,32 +649,32 @@ async test "schedule setup failure creates a readable diagnostic log" {
 
 ///|
 test "scheduled run status reads the turn outcome whatever the exit code" {
-  assert_eq(cli_turn_result(Some(Finished("done")), exit_code=0), Completed)
+  assert_eq(schedule_run_status(Some(Finished("done")), exit_code=0), Succeeded)
   // The CLI exits 1 for an incomplete turn; the reason comes from the session.
   assert_eq(
-    cli_turn_result(Some(MaxStepsExhausted), exit_code=1),
+    schedule_run_status(Some(MaxStepsExhausted), exit_code=1),
     Failed("max steps exhausted"),
   )
   assert_eq(
-    cli_turn_result(Some(Aborted("gave up")), exit_code=1),
+    schedule_run_status(Some(Aborted("gave up")), exit_code=1),
     Failed("gave up"),
   )
   assert_eq(
-    cli_turn_result(Some(Interrupted("cancelled")), exit_code=1),
+    schedule_run_status(Some(Interrupted("cancelled")), exit_code=1),
     Interrupted,
   )
   assert_true(
-    cli_turn_result(Some(ContextYield("[context ceiling] x")), exit_code=1)
+    schedule_run_status(Some(ContextYield("[context ceiling] x")), exit_code=1)
     is Failed(_),
   )
   // No terminal: only the exit code is left to report.
   assert_eq(
-    cli_turn_result(None, exit_code=3),
-    HostFailure("CLI exited with code 3; see the run log"),
+    schedule_run_status(None, exit_code=3),
+    Failed("CLI exited with code 3; see the run log"),
   )
   assert_eq(
-    cli_turn_result(None, exit_code=0),
-    HostFailure("CLI exited without a completed session; see the run log"),
+    schedule_run_status(None, exit_code=0),
+    Failed("CLI exited without a completed session; see the run log"),
   )
 }
 

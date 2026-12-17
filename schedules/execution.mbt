@@ -103,37 +103,3 @@ fn Launch::to_json(self : Launch) -> Json {
     "deadline": self.deadline.to_double(),
   }
 }
-
-///|
-/// A durable turn result or a failure of the host itself.
-#derive(Eq, Debug)
-pub(all) enum TurnResult {
-  Completed
-  Interrupted
-  Failed(String)
-  HostFailure(String)
-}
-
-///|
-/// The host may request termination while the executor is retiring.
-pub(all) enum StopCause {
-  Cancel
-  Timeout
-  Shutdown
-}
-
-///|
-/// A committed result takes precedence over a late stop. A host error
-/// without a committed result may itself be a consequence of cancellation.
-pub fn run_status(result : TurnResult?, stop? : StopCause) -> ScheduleRunStatus {
-  match (result, stop) {
-    (Some(Completed), _) => Succeeded
-    (Some(Interrupted), _) => Interrupted
-    (Some(Failed(message)), _) => Failed(message)
-    (_, Some(Cancel)) => Stopped
-    (_, Some(Timeout)) => TimedOut
-    (_, Some(Shutdown)) => Interrupted
-    (Some(HostFailure(message)), None) => Failed(message)
-    (None, None) => Failed("Scheduled execution failed")
-  }
-}
