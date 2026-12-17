@@ -86,7 +86,7 @@ fn connect_remote(
         }
       }
       match reply {
-        Connected(_) => scheduler.add(fetch_desktop_account(dispatch, epoch))
+        Connected(_) => scheduler.add(fetch_account(dispatch, true, epoch))
         Cancelled => scheduler.add(dispatch(AccountLoginCancelled(epoch)))
         TimedOut => scheduler.add(dispatch(AccountLoginTimedOut(epoch)))
         Failed(message) =>

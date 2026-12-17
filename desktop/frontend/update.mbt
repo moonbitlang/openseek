@@ -1679,7 +1679,13 @@ fn update_msg(
       (
         @cmd.batch([
           downloads_fetch,
-          fetch_account(dispatch, model, model.account_epoch),
+          fetch_account(
+            dispatch,
+            model.is_desktop,
+            model.account_epoch,
+            local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
+          ),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
           load_saved_settings(is_desktop=model.is_desktop, dispatch),
@@ -2367,7 +2373,7 @@ fn update_msg(
         if model.is_desktop &&
           !model.account_controls.connecting &&
           !model.account_controls.deletion.is_busy() {
-          fetch_desktop_account(dispatch, model.account_epoch)
+          fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
         },
@@ -2385,7 +2391,13 @@ fn update_msg(
       }
       let epoch = model.account_epoch + 1
       (
-        fetch_account(dispatch, model, epoch),
+        fetch_account(
+          dispatch,
+          model.is_desktop,
+          epoch,
+          local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
+        ),
         {
           ..model,
           account_epoch: epoch,
@@ -2456,7 +2468,7 @@ fn update_msg(
       }
       if !connect_pending {
         return (
-          fetch_desktop_account(dispatch, epoch),
+          fetch_account(dispatch, true, epoch),
           {
             ..model,
             account_controls: { ..model.account_controls, login: None, },

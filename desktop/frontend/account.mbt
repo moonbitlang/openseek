@@ -2,104 +2,93 @@
 const BrowserAccountKey = "seekmoon.account.v1"
 
 ///|
-fn fetch_desktop_account(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
-  @cmd.perform(result => dispatch(AccountLoaded(epoch, result)), () => {
-    let reply = @interop.bridge_request(
-      Local,
-      @commands.account_session,
-      @protocol.NoPayload,
-    ) catch {
-      error => return Err(Bridge(@interop.bridge_problem(error)))
-    }
-    Ok(reply.session)
-  })
-}
-
-///|
-/// Only the hosted browser can fall back to a guest after checking sign-in.
+/// The native window reads its account through the bridge; browsers own
+/// their independent account in this origin's storage.
 fn fetch_account(
   dispatch : @cmd.Emit[Msg],
-  model : Model,
+  desktop : Bool,
   epoch : Int32,
+  local_console~ : Bool = false,
+  allow_guest~ : Bool = false,
 ) -> @cmd.Cmd {
-  if model.is_desktop {
-    return fetch_desktop_account(dispatch, epoch)
-  }
-  let local_console = model.is_local_console()
-  let allow_guest = model.supports_guest()
-  @cmd.perform(
-    (result : Result[@protocol.AccountSession?, @account_failure.Failure]) => {
-      if result is Ok(None) &&
-        allow_guest &&
-        load_browser_account(key=GuestKey) is Ok(Some(session)) {
-        dispatch(GuestLoaded(epoch, Some(session), None))
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let result : Result[@protocol.AccountSession?, @account_failure.Failure] = try {
+        if desktop {
+          Ok(
+            @interop.bridge_request(
+              Local,
+              @commands.account_session,
+              @protocol.NoPayload,
+            ).session,
+          )
+        } else {
+          match load_browser_account() {
+            Err(failure) => Err(failure)
+            Ok(Some(account)) => Ok(Some(account))
+            Ok(None) if local_console => Ok(None)
+            Ok(None) => {
+              let base = match
+                @browser_chrome.resolve_browser_url("/v2/auth/me") {
+                Ok((url, _)) => url
+                Err(message) => {
+                  scheduler.add(
+                    dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
+                  )
+                  return
+                }
+              }
+              let (me, _) = @http.get(base)
+              match me.code {
+                401 => Ok(None)
+                200 => {
+                  let url = match
+                    @browser_chrome.resolve_browser_url("/v2/auth/session") {
+                    Ok((url, _)) => url
+                    Err(message) => {
+                      scheduler.add(
+                        dispatch(AccountLoaded(epoch, Err(Diagnostic(message)))),
+                      )
+                      return
+                    }
+                  }
+                  let (response, body) = @http.post(url, "")
+                  match response.code {
+                    200 => Ok(Some(@json.from_json(body.json())))
+                    401 => Ok(None)
+                    _ => Err(SignInCheckHttp(response.code))
+                  }
+                }
+                _ => Err(SignInCheckHttp(me.code))
+              }
+            }
+          }
+        }
+      } catch {
+        error =>
+          Err(
+            if desktop {
+              Bridge(@interop.bridge_problem(error))
+            } else {
+              RelayUnreachable(@interop.bridge_error_text(error))
+            },
+          )
+      }
+      // A different tab may have signed in while the cookie check was pending.
+      if allow_guest && result is Ok(None) {
+        let current = load_browser_account()
+        if current is Ok(None) &&
+          load_browser_account(key=GuestKey) is Ok(Some(session)) {
+          scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
+        } else {
+          scheduler.add(dispatch(AccountLoaded(epoch, current)))
+        }
       } else {
-        dispatch(AccountLoaded(epoch, result))
+        scheduler.add(dispatch(AccountLoaded(epoch, result)))
       }
-    },
-    () => {
-      if local_console {
-        return load_browser_account()
-      }
-      browser_sign_in(allow_guest~) catch {
-        error => Err(RelayUnreachable(@interop.bridge_error_text(error)))
-      }
-    },
-  )
-}
-
-///|
-/// The login redirect returns in the same tab. Only that tab should prefer
-/// the newly selected account to a session another tab saved in the meantime.
-fn browser_login_redirect(leaving~ : Bool) -> Bool {
-  @js.Error_::wrap(
-    () => {
-      let storage : @js.Value = @js.globalThis.get_with_string("sessionStorage")
-      let key = "seekmoon.login.pending"
-      if leaving {
-        return storage.apply_with_string("setItem", [key, "1"])
-      }
-      let pending : @js.Value = storage.apply_with_string("getItem", [key])
-      let _ : @js.Value = storage.apply_with_string("removeItem", [key])
-      pending
-    },
-    map_ok=value => !value.is_null() && !value.is_undefined(),
-  ) catch {
-    _ => false
-  }
-}
-
-///|
-async fn browser_sign_in(
-  allow_guest~ : Bool,
-) -> Result[@protocol.AccountSession?, @account_failure.Failure] {
-  let returning = allow_guest && browser_login_redirect(leaving=false)
-  match load_browser_account() {
-    Err(error) => return Err(error)
-    Ok(Some(session)) if !returning => return Ok(Some(session))
-    Ok(_) => ()
-  }
-  let base = match @browser_chrome.resolve_browser_url("/v2/auth/me") {
-    Ok((value, _)) => value
-    Err(message) => return Err(Diagnostic(message))
-  }
-  let (me, _) = @http.get(base)
-  match me.code {
-    // A different tab can sign in while the cookie check is pending.
-    401 => return load_browser_account()
-    200 => ()
-    _ => return Err(SignInCheckHttp(me.code))
-  }
-  let url = match @browser_chrome.resolve_browser_url("/v2/auth/session") {
-    Ok((value, _)) => value
-    Err(message) => return Err(Diagnostic(message))
-  }
-  let (response, body) = @http.post(url, "")
-  match response.code {
-    200 => Ok(Some(@json.from_json(body.json())))
-    401 => Ok(None)
-    _ => Err(SignInCheckHttp(response.code))
-  }
+    })
+    |> ignore
+  })
 }
 
 ///|
@@ -118,9 +107,6 @@ fn begin_account_login(
         load_browser_account() is Ok(Some(cached)) &&
         cached.token == token {
         clear_browser_account()
-      }
-      if model.supports_guest() {
-        ignore(browser_login_redirect(leaving=true))
       }
       let console = if model.is_guest && model.account is Some(_) {
         { ..model.console, login_return_to: "/cloud", }
@@ -281,7 +267,7 @@ fn account_loaded(
     // Both operations settled. Read the host's final account in case sign-in
     // committed just before cancellation reached it.
     return (
-      fetch_desktop_account(dispatch, epoch),
+      fetch_account(dispatch, true, epoch),
       { ..model, account_controls: { ..model.account_controls, login: None, }, },
     )
   }

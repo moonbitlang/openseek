@@ -258,31 +258,20 @@ test('An open guest chat returns home when a different tab signs in', async ({ p
   expect(claims).toHaveLength(1);
 });
 
-test('An explicit login wins over a concurrent sign-in, then refresh keeps the selected account', async ({ page }) => {
+test('A cached account takes precedence over a different cookie and a saved guest', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
-  await page.goto(cloud.authOrigin + '/cloud');
-  await expect(page.locator('#task')).toBeEditable();
-  const concurrent = cloud.account();
+  const cached = cloud.account();
   cloud.userId = '456';
-  const chosen = cloud.account();
-  // Simulate another tab signing in while this one is at the account picker.
-  await page.route(cloud.authOrigin + '/v2/auth/login**', route => {
-    cloud.accountSignedIn = true;
-    const destination = new URL(route.request().url()).searchParams.get('return_to');
-    return route.fulfill({ contentType: 'text/html', body: `<script>
-      localStorage.setItem('seekmoon.account.v1', JSON.stringify(${JSON.stringify(concurrent)}));
-      location.replace(${JSON.stringify(destination)});
-    </script>` });
-  });
-  await page.locator('.cloud-sign-in').getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+  cloud.accountSignedIn = true;
+  await page.addInitScript(({ cached, guest }) => {
+    localStorage.setItem('seekmoon.account.v1', JSON.stringify(cached));
+    localStorage.setItem('seekmoon.guest.v1', JSON.stringify(guest));
+  }, { cached, guest });
+  await page.goto(cloud.authOrigin + '/cloud');
   await expect.poll(() => cloud.requests.find(r => r.path === '/v1/sessions')?.headers.authorization)
-    .toBe('Bearer ' + chosen.token);
-  const cut = cloud.requests.length;
-  cloud.userId = '123';
-  await page.reload();
-  await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
-    .toBe('Bearer ' + chosen.token);
-  expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
+    .toBe('Bearer ' + cached.token);
+  expect(cloud.requests.some(r => r.path === '/v2/auth/me')).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
   expect(claims).toHaveLength(0);
 });
 
