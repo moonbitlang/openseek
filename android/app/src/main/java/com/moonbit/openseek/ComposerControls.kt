@@ -4,7 +4,6 @@ import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -153,7 +152,6 @@ internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -
                 modifier = Modifier.consoleFloatingShadow(MaterialTheme.shapes.large),
                 shape = MaterialTheme.shapes.large,
                 color = ConsoleTheme.colors.cardSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -451,7 +449,6 @@ private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
             modifier = Modifier
                 .consoleFloatingShadow(CircleShape)
                 .background(ConsoleTheme.colors.cardSurface, CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 .clip(CircleShape)
                 .clickable(enabled = enabled, role = Role.Button) { expanded = true },
         ) {
@@ -481,8 +478,7 @@ private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
             onDismissRequest = { expanded = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.medium,
-            shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 6.dp,
         ) {
             options.forEach { option ->
                 DropdownMenuItem(

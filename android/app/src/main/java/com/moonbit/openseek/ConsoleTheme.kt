@@ -20,6 +20,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -78,8 +79,8 @@ private val LightConsoleColors = ConsoleColors(
     composerSurface = MoonBitColors.LightCanvas,
     composerBorder = MoonBitColors.LightOutline,
     composerPlaceholder = Color(0xFF8E95A0),
-    shadowAmbient = Color(0x1F000000),
-    shadowSpot = Color(0x33000000),
+    shadowAmbient = Color(0x33000000),
+    shadowSpot = Color(0x52000000),
     success = MoonBitColors.OnlineGreen,
     warning = MoonBitColors.WarningLight,
     scrim = Color(0x52000000),
@@ -91,8 +92,8 @@ private val DarkConsoleColors = ConsoleColors(
     composerSurface = Color(0xFF303030),
     composerBorder = Color(0xFF434343),
     composerPlaceholder = Color(0xFF979797),
-    shadowAmbient = Color(0x40000000),
-    shadowSpot = Color(0x66000000),
+    shadowAmbient = Color(0x59000000),
+    shadowSpot = Color(0x8A000000),
     success = MoonBitColors.OnlineGreenDark,
     warning = MoonBitColors.WarningDark,
     scrim = Color(0x80000000),
@@ -108,10 +109,10 @@ internal object ConsoleTheme {
 }
 
 @Composable
-internal fun Modifier.consoleFloatingShadow(shape: Shape): Modifier {
+internal fun Modifier.consoleFloatingShadow(shape: Shape, elevation: Dp = 5.dp): Modifier {
     val colors = ConsoleTheme.colors
     return shadow(
-        elevation = 3.dp,
+        elevation = elevation,
         shape = shape,
         clip = false,
         ambientColor = colors.shadowAmbient,

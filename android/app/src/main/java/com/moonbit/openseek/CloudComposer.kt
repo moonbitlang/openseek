@@ -99,7 +99,7 @@ internal fun CloudComposer(
                     Spacer(Modifier.fillMaxSize().background(canvasColor))
                 }
                 Surface(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).consoleFloatingShadow(ComposerShape),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).consoleFloatingShadow(ComposerShape, elevation = 3.dp),
                     shape = ComposerShape,
                     color = themeColors.composerSurface,
                     border = BorderStroke(1.dp, borderColor),
@@ -186,18 +186,20 @@ private fun ComposerRows(
         } else 0f
         val p = maxOf(keyboard, fallback.value)
         val offset = (travel * p).roundToInt()
-        // Keep both slots until the buttons clear the field. Slide the empty
-        // placeholder through the remaining gap, but only rewrap a draft once.
+        // Track expansion 1:1 via placement while keeping the field's measured
+        // width constant across the animation so BasicTextField doesn't re-layout
+        // text at every intermediate pixel width.
         val inset = TextInset.roundToPx()
-        val reserve = when {
-            offset < buttonsHeight -> 1f
-            forced -> 0f
-            else -> (travel - offset).toFloat() / gap
+        val collapsedStart = maxOf(inset, attach.width + 4.dp.roundToPx())
+        val collapsedEnd = maxOf(inset, actions.width + ComposerInset.roundToPx())
+        val reserve = if (forced) 0f else 1f - p
+        val start = inset + ((collapsedStart - inset) * reserve).roundToInt()
+        val fieldWidth = if (!forced && p == 0f) {
+            width - collapsedStart - collapsedEnd
+        } else {
+            width - inset * 2
         }
-        fun slot(size: Int, spacing: Int) = inset + ((size + spacing - inset).coerceAtLeast(0) * reserve).roundToInt()
-        val start = slot(attach.width, 4.dp.roundToPx())
-        val end = slot(actions.width, ComposerInset.roundToPx())
-        val field = children[2].measure(Constraints.fixedWidth((width - start - end).coerceAtLeast(0)))
+        val field = children[2].measure(Constraints.fixedWidth(fieldWidth.coerceAtLeast(0)))
         val rowHeight = maxOf(field.height, buttonsHeight)
         layout(width, rowHeight + offset) {
             field.placeRelative(start, (rowHeight - field.height) / 2)
