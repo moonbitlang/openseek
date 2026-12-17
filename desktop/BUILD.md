@@ -60,8 +60,11 @@ moon run ./desktop/package/dev
 ```
 
 Windows installer builds require NSIS (`makensis.exe` on `PATH`). The release
-workflow and Windows CI install NSIS 3.12.0 through Chocolatey. Windows CI
-tests the installer and uploads the unpacked app. Both jobs set `CL=/bigobj` for MSVC.
+workflow and the installer tests install NSIS 3.12.0 through Chocolatey.
+On relevant pull requests, Windows CI tests the installer with a fixture
+executable. On relevant pushes to `main` and manual runs, it builds the full
+app, verifies that it opens a window, and uploads the unpacked app.
+Both the app build and the release build set `CL=/bigobj` for MSVC.
 The release workflow builds the installer and publishes
 `MoonBit365-windows-x64-setup.exe`; `--target zip` remains available for local
 portable builds.

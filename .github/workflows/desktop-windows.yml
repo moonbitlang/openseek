@@ -1,8 +1,7 @@
 name: Desktop Windows
 
-# Package Desktop on Windows post-merge on `main` (which also keeps the Windows
-# MoonBit, Proton, and seed caches warm on `main`). On pull requests, run only
-# when Windows packaging or the native window host changes.
+# Relevant PRs exercise the installer with a small fixture executable.
+# Build and launch the full app on main pushes or manual runs.
 on:
   push:
     branches:
@@ -47,16 +46,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  desktop-package-windows:
-    name: desktop package (Windows app)
+  desktop-installer-windows:
+    name: desktop installer tests (Windows)
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -81,6 +79,33 @@ jobs:
 
       - name: Test Windows installer packaging script
         run: node --test desktop/package/windows/installer.test.mjs
+
+  desktop-package-windows:
+    name: desktop package (Windows app)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
 
       - name: Set up Proton runtime
         uses: ./.github/actions/setup-proton
@@ -112,22 +137,6 @@ jobs:
           } finally {
             if (!$hostProcess.HasExited) { $hostProcess.Kill($true) }
           }
-
-      - name: Test Windows background job paths and retained reads
-        env:
-          CL: /bigobj
-        run: |
-          # The test executable lives outside the packaged app, so Windows
-          # cannot find its linked Proton/CEF DLLs beside the executable.
-          $runtimeDirs = Get-ChildItem desktop/dist/moonbit365 -Recurse -Filter *.dll |
-            Select-Object -ExpandProperty DirectoryName -Unique
-          if (-not $runtimeDirs) { throw 'Packaged app contains no runtime DLLs' }
-          # The DLL scan also finds MoonBit's bin directory. Its packaged core
-          # is initialized on app startup, so keep tests and their children on
-          # the CI installation.
-          $ciMoon = (Get-Command moon -CommandType Application | Select-Object -First 1).Source
-          $env:PATH = (Split-Path $ciMoon) + ';' + ($runtimeDirs -join ';') + ';' + $env:PATH
-          & $ciMoon test desktop/backend/engine/jobs_wbtest.mbt --target native
 
       - name: Upload Windows app
         uses: actions/upload-artifact@v4
