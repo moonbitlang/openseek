@@ -42,6 +42,16 @@
     <string name="conversation_actions">对话操作</string>
     <string name="item_unavailable">此项目已不可用。</string>
     <string name="ok">好</string>
+    <string name="update_available">发现新版本</string>
+    <string name="update_message">新版本 %1$s 已发布。要立即下载并安装吗？安装期间 MoonBit 365 将关闭，请在安装完成后重新打开。</string>
+    <string name="update_now">更新</string>
+    <string name="update_later">稍后</string>
+    <string name="update_download_title">MoonBit 365 %1$s</string>
+    <string name="update_downloading">正在下载更新</string>
+    <string name="update_download_failed">无法下载更新</string>
+    <string name="update_damaged">下载的更新文件已损坏</string>
+    <string name="update_allow_installs">请允许 MoonBit 365 安装应用以完成更新</string>
+    <string name="update_install_failed">无法安装更新</string>
     <string name="unable_to_sign_in">登录失败</string>
     <string name="complete_sign_in_browser">请在浏览器中完成登录。</string>
     <string name="signing_in">正在登录…</string>

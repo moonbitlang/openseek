@@ -2,7 +2,6 @@ package com.moonbit.openseek
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -45,10 +44,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +63,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -71,6 +75,34 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
+
+@Composable
+private fun ConsoleAlertDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit = onDismiss,
+    dismissLabel: String? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = ConsoleTheme.colors.cardSurface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.onSurface) }
+        },
+        dismissButton = {
+            if (dismissLabel != null) {
+                TextButton(onClick = onDismiss) { Text(dismissLabel, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+    )
+}
 
 /** Remote client only. No native command bridge or local agent runtime. */
 class MainActivity : ComponentActivity() {
@@ -87,6 +119,7 @@ class MainActivity : ComponentActivity() {
     private var loadingCoverVisible by mutableStateOf(false)
     private var loadingSlow by mutableStateOf(false)
     private var loadErrorMessage by mutableStateOf<String?>(null)
+    private var signInErrorMessage by mutableStateOf<String?>(null)
     private var welcomeVisible by mutableStateOf(false)
     private var catalog by mutableStateOf<ConsoleCatalog?>(null)
     private var cloudHistory by mutableStateOf<List<RecentChat>>(emptyList())
@@ -140,13 +173,7 @@ class MainActivity : ComponentActivity() {
             // which this activity took over. Reload it so Sign in works again
             // after a cancellation, denial or failed exchange.
             if (!welcomeVisible && ConsoleOrigin.contains(webView.url)) webView.reload()
-            result.data?.getStringExtra("error")?.let { message ->
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.unable_to_sign_in)
-                    .setMessage(message)
-                    .setPositiveButton(R.string.ok, null)
-                    .show()
-            }
+            signInErrorMessage = result.data?.getStringExtra("error")
         }
     }
 
@@ -333,13 +360,31 @@ class MainActivity : ComponentActivity() {
         }
 
         MoonBitTheme(darkTheme = darkTheme) {
+            val error = signInErrorMessage
+            val offer = updater.pendingOffer
+            if (error != null) {
+                ConsoleAlertDialog(
+                    title = stringResource(R.string.unable_to_sign_in),
+                    message = error,
+                    confirmLabel = stringResource(R.string.ok),
+                    onDismiss = { signInErrorMessage = null },
+                )
+            } else if (offer != null) {
+                ConsoleAlertDialog(
+                    title = stringResource(R.string.update_available),
+                    message = stringResource(R.string.update_message, offer.version),
+                    confirmLabel = stringResource(R.string.update_now),
+                    dismissLabel = stringResource(R.string.update_later),
+                    onDismiss = updater::dismissOffer,
+                    onConfirm = { updater.acceptOffer(offer) },
+                )
+            }
+
             val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
             val drawerState = rememberDrawerState(DrawerValue.Closed)
             val currentCatalog = catalog
             val drawerAllowed = currentCatalog != null && !welcomeVisible && !loadingCoverVisible &&
                 !workspacesOpen && activePanel == null && presentation == "none"
-            val drawerGesturesEnabled = drawerAllowed &&
-                (drawerOpen || drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)
 
             LaunchedEffect(drawerOpen, currentCatalog != null) {
                 if (drawerOpen && currentCatalog != null) {
@@ -350,6 +395,9 @@ class MainActivity : ComponentActivity() {
                 } else if (!drawerOpen && drawerState.isOpen) {
                     drawerState.close()
                 }
+            }
+            LaunchedEffect(drawerState.targetValue) {
+                if (drawerState.targetValue == DrawerValue.Open) hideKeyboard()
             }
             LaunchedEffect(drawerState) {
                 snapshotFlow { drawerState.currentValue to drawerState.isAnimationRunning }
@@ -370,13 +418,25 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val panelSnapshot = activePanel
+                    val density = LocalDensity.current
+                    var overlayHeight by remember(panelSnapshot) {
+                        mutableStateOf(when (panelSnapshot) {
+                            is ConsolePanel.Skills -> if (panelSnapshot.page.tabs.isEmpty()) 56.dp else 104.dp
+                            is ConsolePanel.Settings -> if (panelSnapshot.page.showsWebContent) 56.dp else 0.dp
+                            null -> 0.dp
+                        })
+                    }
+                    // Measure inside statusBarsPadding: the WebView already consumes the system insets.
+                    val measureBar = Modifier.onSizeChanged { size ->
+                        overlayHeight = with(density) { size.height.toDp() }
+                    }
                     val mainContentCovered = drawerOpen || drawerState.isOpen || workspacesOpen ||
                         welcomeVisible || loadingCoverVisible ||
                         (panelSnapshot is ConsolePanel.Settings && !panelSnapshot.page.showsWebContent)
 
                     ModalNavigationDrawer(
                         drawerState = drawerState,
-                        gesturesEnabled = drawerGesturesEnabled,
+                        gesturesEnabled = drawerAllowed,
                         scrimColor = ConsoleTheme.colors.scrim,
                         drawerContent = {
                             if (currentCatalog != null && !welcomeVisible) {
@@ -420,11 +480,7 @@ class MainActivity : ComponentActivity() {
                             val headerActions = header?.actions.orEmpty()
                             val showChatHeader = (nativeToolbar || (headerActions.isNotEmpty() &&
                                 !welcomeVisible && activePanel == null && presentation == "none"))
-                            val topInset = when (val panel = activePanel) {
-                                is ConsolePanel.Skills -> if (panel.page.tabs.isEmpty()) 56.dp else 104.dp
-                                is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
-                                null -> if (showChatHeader) 56.dp else 0.dp
-                            }
+                            val topInset = if (showChatHeader) 56.dp else overlayHeight
                             Box(Modifier.fillMaxSize().padding(top = topInset)) {
                                 AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
                                 val jump = sharedJump
@@ -490,11 +546,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Native Settings or Skills overlays.
-                    when (val panel = activePanel) {
+                    when (val panel = panelSnapshot) {
                         is ConsolePanel.Settings -> {
                             ConsoleSettingsOverlay(
                                 page = panel.page,
-                                darkTheme = darkTheme,
+                                contentModifier = measureBar,
                                 onOverview = { settingsAction(panel, "back") },
                                 onAction = { id -> settingsAction(panel, id) },
                                 modifier = Modifier.align(Alignment.TopStart),
@@ -503,6 +559,7 @@ class MainActivity : ComponentActivity() {
                         is ConsolePanel.Skills -> {
                             ConsoleSkillsBarOverlay(
                                 page = panel.page,
+                                contentModifier = measureBar,
                                 onAction = { id -> skillsAction(panel, id) },
                                 modifier = Modifier.align(Alignment.TopStart),
                             )
@@ -520,7 +577,6 @@ class MainActivity : ComponentActivity() {
                             RemoteWorkspacesScreen(
                                 remote = currentCatalog.remote,
                                 refreshing = workspacesRefreshing,
-                                darkTheme = darkTheme,
                                 onRefresh = { refreshWorkspaces() },
                                 onAction = ::workspaceAction,
                                 onShowSidebar = {
@@ -845,6 +901,7 @@ class MainActivity : ComponentActivity() {
 
     private fun launchSignIn(method: SignInMethod?) {
         val intent = Intent(this, SignInActivity::class.java).apply {
+            putExtra(SignInActivity.EXTRA_THEME_OVERRIDE, themeOverride)
             if (method != null) putExtra(SignInActivity.EXTRA_METHOD, method.extraValue)
         }
         signIn.launch(intent)
