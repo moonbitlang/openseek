@@ -156,7 +156,8 @@ test('a first ! command in a fresh worktree-mode chat handles setup failure and 
   });
   await app.install();
   await app.goto();
-  await page.locator('button.composer-worktree').click();
+  await page.locator('#session-tray-branch-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /New worktree/ }).click();
   await typeCommand(page, '!pwd');
   await expect(page.getByText('the command did not run', { exact: false }).first()).toBeVisible();
   await expect(page.locator('.composer-mode-chip')).toBeVisible();
