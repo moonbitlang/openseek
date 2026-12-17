@@ -190,15 +190,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, LoadingDevice) => "正在載入裝置…"
     (Japanese, LoadingDevice) => "デバイスを読み込み中…"
     (English, NoDevices) =>
-      "No devices yet · Open MoonBit 365, sign in under Settings → General, then enable Remote control under Settings → Remote."
+      "No devices yet · In MoonBit 365, sign in (Settings → General) and enable Remote control (Settings → Remote)."
     (Spanish, NoDevices) =>
-      "Aún no hay dispositivos; abre MoonBit 365, inicia sesión en Configuración → General y activa Control remoto en Configuración → Remoto."
+      "Sin dispositivos · En MoonBit 365, inicia sesión (Ajustes → General) y activa Control remoto (Ajustes → Remoto)."
     (SimplifiedChinese, NoDevices) =>
-      "尚无设备，请打开 MoonBit 365，在「设置 → 通用」中登录，然后在「设置 → 远程」中开启远程控制。"
+      "尚无设备 · 在 MoonBit 365 中登录（设置 → 通用）并开启远程控制（设置 → 远程）。"
     (TraditionalChinese, NoDevices) =>
-      "尚無裝置，請開啟 MoonBit 365，在「設定 → 一般」中登入，然後在「設定 → 遠端」中開啟遠端控制。"
+      "尚無裝置 · 在 MoonBit 365 中登入（設定 → 一般）並開啟遠端控制（設定 → 遠端）。"
     (Japanese, NoDevices) =>
-      "デバイスがありません。MoonBit 365 を開き、「設定 → 一般」でログインしてから、「設定 → リモート」でリモート操作を有効にしてください。"
+      "デバイスなし · MoonBit 365 でログイン（設定 → 一般）し、リモート操作（設定 → リモート）を有効にしてください。"
     (English, NoOnlineDevice) => "No online device — reconnecting…"
     (Spanish, NoOnlineDevice) =>
       "No hay dispositivos en línea; reconectando…"
@@ -260,15 +260,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, OpenProject) => "開啟專案"
     (Japanese, OpenProject) => "プロジェクトを開く"
     (English, ProjectOnboarding) =>
-      "MoonBit 365 works inside a project directory. Add one and its first chat opens here."
+      "Open a project folder to start your first chat."
     (Spanish, ProjectOnboarding) =>
-      "MoonBit 365 trabaja dentro de un directorio de proyecto. Añade uno y su primera conversación se abrirá aquí."
+      "Añade una carpeta de proyecto para abrir tu primer chat."
     (SimplifiedChinese, ProjectOnboarding) =>
-      "MoonBit 365 在项目目录中工作。添加项目后，首个对话将在此处打开。"
+      "添加项目目录，即可开始首个对话。"
     (TraditionalChinese, ProjectOnboarding) =>
-      "MoonBit 365 在專案目錄中工作。新增專案後，首個對話將在此處開啟。"
+      "新增專案目錄，即可開始首個對話。"
     (Japanese, ProjectOnboarding) =>
-      "MoonBit 365 はプロジェクトのディレクトリで作業します。プロジェクトを追加すると、最初のチャットがここに開きます。"
+      "プロジェクトフォルダーを追加して最初のチャットを始めましょう。"
     (English, AddProject) => "Add a project"
     (Spanish, AddProject) => "Añadir un proyecto"
     (SimplifiedChinese, AddProject) => "添加项目"
@@ -360,15 +360,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (TraditionalChinese, DeviceLinkRequired) => "需要裝置連結"
     (Japanese, DeviceLinkRequired) => "デバイスのリンクが必要です"
     (English, DeviceLinkDescription) =>
-      "Open this page from Settings → Remote in MoonBit 365 so the URL identifies one device."
+      "Open this page from MoonBit 365 (Settings → Remote) to select a device."
     (Spanish, DeviceLinkDescription) =>
-      "Abre esta página desde Configuración → Remoto en MoonBit 365 para que la URL identifique un dispositivo."
+      "Abre esta página desde MoonBit 365 (Ajustes → Remoto) para elegir un dispositivo."
     (SimplifiedChinese, DeviceLinkDescription) =>
-      "请从 MoonBit 365 的「设置 → 远程」中打开此页面，以便通过链接识别设备。"
+      "请从 MoonBit 365 的「设置 → 远程」打开此页面以指定设备。"
     (TraditionalChinese, DeviceLinkDescription) =>
-      "請從 MoonBit 365 的「設定 → 遠端」中開啟此頁面，以便透過連結識別裝置。"
+      "請從 MoonBit 365 的「設定 → 遠端」開啟此頁面以指定裝置。"
     (Japanese, DeviceLinkDescription) =>
-      "MoonBit 365 の「設定 → リモート」からこのページを開いてください。リンクによってデバイスを識別します。"
+      "デバイスを識別するため、MoonBit 365 の「設定 → リモート」から開いてください。"
     (English, SigningOut) => "Signing out…"
     (Spanish, SigningOut) => "Cerrando sesión…"
     (SimplifiedChinese, SigningOut) => "正在退出登录…"
@@ -575,74 +575,52 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, DeletePermanently) => "永久删除"
     (TraditionalChinese, DeletePermanently) => "永久刪除"
     (Japanese, DeletePermanently) => "完全に削除"
-    (English, NoEndpoint) => "No endpoint URL configured — Send is disabled."
-    (Spanish, NoEndpoint) =>
-      "No hay una URL de endpoint configurada; Enviar está deshabilitado."
-    (SimplifiedChinese, NoEndpoint) =>
-      "尚未设置端点 URL，无法发送。"
-    (TraditionalChinese, NoEndpoint) =>
-      "尚未設定端點 URL，無法傳送。"
-    (Japanese, NoEndpoint) =>
-      "エンドポイント URL が未設定のため送信できません。"
-    (English, NoGlmKey) => "No GLM API key configured — Send is disabled."
-    (Spanish, NoGlmKey) =>
-      "No hay una clave de API de GLM configurada; Enviar está deshabilitado."
-    (SimplifiedChinese, NoGlmKey) =>
-      "尚未设置 GLM API 密钥，无法发送。"
-    (TraditionalChinese, NoGlmKey) =>
-      "尚未設定 GLM API 金鑰，無法傳送。"
-    (Japanese, NoGlmKey) =>
-      "GLM API キーが未設定のため送信できません。"
-    (English, NoOpenRouterKey) =>
-      "No OpenRouter API key configured — Send is disabled."
+    (English, NoEndpoint) => "Add an endpoint URL to send."
+    (Spanish, NoEndpoint) => "Añade una URL de endpoint para enviar."
+    (SimplifiedChinese, NoEndpoint) => "请先设置端点 URL。"
+    (TraditionalChinese, NoEndpoint) => "請先設定端點 URL。"
+    (Japanese, NoEndpoint) => "送信するにはエンドポイント URL を設定してください。"
+    (English, NoGlmKey) => "Add a GLM API key to send."
+    (Spanish, NoGlmKey) => "Añade una clave de API de GLM para enviar."
+    (SimplifiedChinese, NoGlmKey) => "请先设置 GLM API 密钥。"
+    (TraditionalChinese, NoGlmKey) => "請先設定 GLM API 金鑰。"
+    (Japanese, NoGlmKey) => "送信するには GLM API キーを設定してください。"
+    (English, NoOpenRouterKey) => "Add an OpenRouter API key to send."
     (Spanish, NoOpenRouterKey) =>
-      "No hay una clave de API de OpenRouter configurada; Enviar está deshabilitado."
-    (SimplifiedChinese, NoOpenRouterKey) =>
-      "尚未设置 OpenRouter API 密钥，无法发送。"
-    (TraditionalChinese, NoOpenRouterKey) =>
-      "尚未設定 OpenRouter API 金鑰，無法傳送。"
+      "Añade una clave de API de OpenRouter para enviar."
+    (SimplifiedChinese, NoOpenRouterKey) => "请先设置 OpenRouter API 密钥。"
+    (TraditionalChinese, NoOpenRouterKey) => "請先設定 OpenRouter API 金鑰。"
     (Japanese, NoOpenRouterKey) =>
-      "OpenRouter API キーが未設定のため送信できません。"
-    (English, NoMoonBit365Account) =>
-      "Not signed in to MoonBit 365 — Send is disabled."
-    (Spanish, NoMoonBit365Account) =>
-      "No has iniciado sesión en MoonBit 365; Enviar está deshabilitado."
-    (SimplifiedChinese, NoMoonBit365Account) =>
-      "尚未登录 MoonBit 365 账号，无法发送。"
-    (TraditionalChinese, NoMoonBit365Account) =>
-      "尚未登入 MoonBit 365 帳號，無法傳送。"
+      "送信するには OpenRouter API キーを設定してください。"
+    (English, NoMoonBit365Account) => "Sign in to MoonBit 365 to send."
+    (Spanish, NoMoonBit365Account) => "Inicia sesión en MoonBit 365 para enviar."
+    (SimplifiedChinese, NoMoonBit365Account) => "请先登录 MoonBit 365。"
+    (TraditionalChinese, NoMoonBit365Account) => "請先登入 MoonBit 365。"
     (Japanese, NoMoonBit365Account) =>
-      "MoonBit 365 にログインしていないため送信できません。"
-    (English, NoOpenAIOAuthAccount) =>
-      "Not signed in with ChatGPT — Send is disabled."
-    (Spanish, NoOpenAIOAuthAccount) =>
-      "No has iniciado sesión con ChatGPT; Enviar está deshabilitado."
-    (SimplifiedChinese, NoOpenAIOAuthAccount) =>
-      "尚未登录 ChatGPT，无法发送。"
-    (TraditionalChinese, NoOpenAIOAuthAccount) =>
-      "尚未登入 ChatGPT，無法傳送。"
+      "送信するには MoonBit 365 にログインしてください。"
+    (English, NoOpenAIOAuthAccount) => "Sign in with ChatGPT to send."
+    (Spanish, NoOpenAIOAuthAccount) => "Inicia sesión con ChatGPT para enviar."
+    (SimplifiedChinese, NoOpenAIOAuthAccount) => "请先登录 ChatGPT。"
+    (TraditionalChinese, NoOpenAIOAuthAccount) => "請先登入 ChatGPT。"
     (Japanese, NoOpenAIOAuthAccount) =>
-      "ChatGPT にログインしていないため送信できません。"
-    (English, NoDeepSeekKey) =>
-      "No DeepSeek API key configured — Send is disabled."
+      "送信するには ChatGPT にログインしてください。"
+    (English, NoDeepSeekKey) => "Add a DeepSeek API key to send."
     (Spanish, NoDeepSeekKey) =>
-      "No hay una clave de API de DeepSeek configurada; Enviar está deshabilitado."
-    (SimplifiedChinese, NoDeepSeekKey) =>
-      "尚未设置 DeepSeek API 密钥，无法发送。"
-    (TraditionalChinese, NoDeepSeekKey) =>
-      "尚未設定 DeepSeek API 金鑰，無法傳送。"
+      "Añade una clave de API de DeepSeek para enviar."
+    (SimplifiedChinese, NoDeepSeekKey) => "请先设置 DeepSeek API 密钥。"
+    (TraditionalChinese, NoDeepSeekKey) => "請先設定 DeepSeek API 金鑰。"
     (Japanese, NoDeepSeekKey) =>
-      "DeepSeek API キーが未設定のため送信できません。"
+      "送信するには DeepSeek API キーを設定してください。"
     (English, SubmitFeedback) =>
-      "Include runtime environment details. Anyone with the link can read the full conversation."
+      "Attaches runtime details. Anyone with the link can view this chat."
     (Spanish, SubmitFeedback) =>
-      "Adjunta los datos del entorno de ejecución. Cualquiera con el enlace puede leer la conversación completa."
+      "Adjunta datos del entorno. Cualquiera con el enlace puede ver el chat."
     (SimplifiedChinese, SubmitFeedback) =>
       "附上运行环境。持链接者可查看完整对话。"
     (TraditionalChinese, SubmitFeedback) =>
       "附上執行環境。持連結者可查看完整對話。"
     (Japanese, SubmitFeedback) =>
-      "実行環境の情報を添付します。リンクを知っている人は誰でも会話の全履歴を閲覧できます。"
+      "実行環境を添付します。リンクを知っている人は全履歴を閲覧できます。"
     (English, CompactContext) =>
       "Summarize and shrink this conversation's context"
     (Spanish, CompactContext) =>
@@ -731,15 +709,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, UltraReview) =>
       "複数のレビュアーが並行して変更をレビュー（トークンを大量に消費）"
     (English, GoalPlaceholder) =>
-      "Describe the standing goal for this conversation — Enter sets it, Esc cancels."
+      "Standing goal for this chat — Enter to set, Esc to cancel."
     (Spanish, GoalPlaceholder) =>
-      "Describe el objetivo permanente de esta conversación; Enter lo establece y Esc cancela."
+      "Objetivo permanente del chat: Enter guarda, Esc cancela."
     (SimplifiedChinese, GoalPlaceholder) =>
-      "描述此对话的长期目标，按 Enter 设置，按 Esc 取消。"
+      "此对话的长期目标（Enter 设置，Esc 取消）"
     (TraditionalChinese, GoalPlaceholder) =>
-      "描述此對話的長期目標，按 Enter 設定，按 Esc 取消。"
+      "此對話的長期目標（Enter 設定，Esc 取消）"
     (Japanese, GoalPlaceholder) =>
-      "このチャットの継続的な目標を入力。Enter で設定、Esc でキャンセル。"
+      "このチャットの継続目標（Enter で設定、Esc で取消）"
     (English, EditQueuePlaceholder) =>
       "Edit the queued message — Enter saves it."
     (Spanish, EditQueuePlaceholder) =>
@@ -760,15 +738,15 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Japanese, QueuePlaceholder) =>
       "次のターンへの追加メッセージを入力。"
     (English, SteerPlaceholder) =>
-      "Steer the running task — your message joins it at the next step."
+      "Steer the running task — joins at the next step."
     (Spanish, SteerPlaceholder) =>
-      "Orientar la tarea en curso: tu mensaje se incorporará en el siguiente paso."
+      "Orientar la tarea en curso (se aplica en el siguiente paso)."
     (SimplifiedChinese, SteerPlaceholder) =>
-      "引导正在运行的任务，消息将在下一步加入。"
+      "引导当前任务（下一步生效）。"
     (TraditionalChinese, SteerPlaceholder) =>
-      "引導正在執行的任務，訊息將在下一步加入。"
+      "引導目前任務（下一步生效）。"
     (Japanese, SteerPlaceholder) =>
-      "実行中のタスクに指示します。メッセージは次のステップで追加されます。"
+      "実行中タスクに指示（次のステップで反映）。"
     (English, AskPlaceholder) => "Ask MoonBit 365"
     (Spanish, AskPlaceholder) => "Pregúntale a MoonBit 365"
     (SimplifiedChinese, AskPlaceholder) => "问问 MoonBit 365"
