@@ -8,6 +8,19 @@ const DefaultLimit : Int32 = 8
 const MaxSearchTextBytes : Int32 = 36_000
 
 ///|
+/// Maximum UTF-8 bytes allocated to server instructions on a search page.
+const MaxSearchInstructionsBytes : Int32 = 4_000
+
+///|
+/// Maximum UTF-8 bytes allocated to the unavailable-servers note on a search
+/// page.
+const MaxSearchUnavailableBytes : Int32 = 4_000
+
+///|
+/// Maximum UTF-8 bytes shown for one server or tool identifier in search text.
+const MaxSearchIdBytes : Int32 = 256
+
+///|
 /// Cap on one tool's collapsed description summary in a search listing; the
 /// full description is returned by `@mcp.describe`.
 const MaxSearchDescriptionChars : Int32 = 240
@@ -318,23 +331,47 @@ fn first_line(text : String, limit : Int32) -> String {
 }
 
 ///|
-/// The servers that did not connect, one line each, for a listing of every
-/// tool: without them the model would take a missing service as absent.
+/// The servers that did not connect, one line each, bounded to
+/// `MaxSearchUnavailableBytes` UTF-8 bytes with an omission count when more
+/// servers failed than fit.
 fn Catalog::unavailable_note(self : Catalog) -> String {
-  let lines = StringBuilder()
+  let unavailable : Array[(String, String)] = []
   for source in self.sources {
     if source.availability is Unavailable(error) {
-      lines.write_string(
-        "\n- `\{source.name}`: \{first_line(error, MaxErrorLineChars)}",
-      )
+      unavailable.push((source.name, error))
     }
   }
-  let lines = lines.to_string()
-  if lines == "" {
-    ""
-  } else {
-    "\n\nThese servers are configured but unavailable:\{lines}"
+  if unavailable.is_empty() {
+    return ""
   }
+  let heading = "\n\nThese servers are configured but unavailable:"
+  let total = unavailable.length()
+  let out = StringBuilder()
+  out <+ "\{heading}"
+  let mut left = MaxSearchUnavailableBytes - utf8_bytes(heading)
+  let mut shown = 0
+  for index, pair in unavailable {
+    let (name, error) = pair
+    let shown_name = cap_utf8(name, MaxSearchIdBytes).0
+    let line = "\n- `\{shown_name}`: \{first_line(error, MaxErrorLineChars)}"
+    let remaining_after = total - index - 1
+    let reserve = if remaining_after > 0 {
+      utf8_bytes("\n- ... (+\{total} more unavailable servers)")
+    } else {
+      0
+    }
+    let line_bytes = utf8_bytes(line)
+    if line_bytes + reserve <= left {
+      out <+ "\{line}"
+      left -= line_bytes
+      shown += 1
+    } else {
+      let omitted = total - shown
+      out <+ "\n- ... (+\{omitted} more unavailable servers)"
+      break
+    }
+  }
+  out.to_string()
 }
 
 ///|
@@ -352,18 +389,27 @@ fn instructions_of(source : Source) -> String? {
 /// line description summary. Schemas are omitted here and inspected on demand
 /// via `@mcp.describe`.
 fn render_summary_entry(entry : Entry) -> String {
+  let server = cap_utf8(entry.server, MaxSearchIdBytes).0
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes).0
   let summary = one_line(entry.tool.description, MaxSearchDescriptionChars)
   if summary.is_empty() {
-    "\n- \{entry.server} / \{entry.tool.name}"
+    "\n- \{server} / \{name}"
   } else {
-    "\n- \{entry.server} / \{entry.tool.name} — \{summary}"
+    "\n- \{server} / \{name} — \{summary}"
   }
 }
 
 ///|
 /// Bare fallback entry when even a single summary exceeds the remaining budget.
-fn bare_summary_entry(entry : Entry) -> String {
-  "\n- \{entry.server} / \{entry.tool.name}"
+fn bare_summary_entry(entry : Entry, max_bytes~ : Int32) -> String {
+  let server = cap_utf8(entry.server, MaxSearchIdBytes).0
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes).0
+  let line = "\n- \{server} / \{name}"
+  if utf8_bytes(line) <= max_bytes {
+    line
+  } else {
+    cap_utf8(line, max_bytes).0
+  }
 }
 
 ///|
@@ -378,22 +424,25 @@ const FooterNote : String = "\n\nInspect a tool's full description and arguments
 /// least one entry. `opening` comes before the heading and `closing` after the
 /// entries.
 fn render(
-  opening : String,
-  heading : String,
-  matches : Array[Entry],
-  offset : Int32,
-  limit : Int32,
-  closing : String,
+  opening~ : String,
+  heading~ : String,
+  matches~ : Array[Entry],
+  offset~ : Int32,
+  limit~ : Int32,
+  closing~ : String,
 ) -> (String, Array[Entry], Int32?) {
   let out = StringBuilder()
-  out.write_string(opening)
-  out.write_string(heading)
-  // Room kept for the paging line, separator newline, and trailing newline.
+  let max_paging = "\n\nShowing \{matches.length()}–\{matches.length()} of \{matches.length()}. Pass `offset=\{matches.length()}` for the next ones."
+  let shown_heading = cap_utf8(heading, 512).0
+  out <+ "\{opening}\{shown_heading}"
+  // Exact reservation for heading, opening, closing, paging line, footer, and
+  // the trailing newline from `println`.
   let fixed_bytes = utf8_bytes(opening) +
-    utf8_bytes(heading) +
+    utf8_bytes(shown_heading) +
     utf8_bytes(closing) +
     utf8_bytes(FooterNote) +
-    200
+    utf8_bytes(max_paging) +
+    1
   let budget = if MaxSearchTextBytes > fixed_bytes {
     MaxSearchTextBytes - fixed_bytes
   } else {
@@ -412,30 +461,28 @@ fn render(
     let (chosen, chosen_bytes) = if used + summary_bytes <= budget {
       (summary, summary_bytes)
     } else if listed.is_empty() {
-      let bare = bare_summary_entry(entry)
+      let bare_budget = if budget > gap { budget - gap } else { 0 }
+      let bare = bare_summary_entry(entry, max_bytes=bare_budget)
       (bare, utf8_bytes(bare) + gap)
     } else {
       break
     }
     if !wrote_list_gap {
-      out.write_char('\n')
+      out <+ "\n"
       wrote_list_gap = true
     }
-    out.write_string(chosen)
+    out <+ "\{chosen}"
     listed.push(entry)
     used += chosen_bytes
   }
   let next = offset + listed.length()
   if offset > 0 || next < matches.length() {
-    out.write_string(
-      "\n\nShowing \{offset + 1}–\{next} of \{matches.length()}.",
-    )
+    out <+ "\n\nShowing \{offset + 1}–\{next} of \{matches.length()}."
     if next < matches.length() {
-      out.write_string(" Pass `offset=\{next}` for the next ones.")
+      out <+ " Pass `offset=\{next}` for the next ones."
     }
   }
-  out.write_string(closing)
-  out.write_string(FooterNote)
+  out <+ "\{closing}\{FooterNote}"
   let next_offset = if next < matches.length() { Some(next) } else { None }
   (out.to_string(), listed, next_offset)
 }
@@ -484,8 +531,11 @@ pub fn Catalog::search(
     _ => None
   }
   let opening = match (server, instructions) {
-    (Some(source), Some(text)) =>
-      "Instructions from `\{source.name}`:\n\{text}\n\n"
+    (Some(source), Some(text)) => {
+      let shown_server = cap_utf8(source.name, MaxSearchIdBytes).0
+      let shown_text = cap_utf8(text, MaxSearchInstructionsBytes).0
+      "Instructions from `\{shown_server}`:\n\{shown_text}\n\n"
+    }
     _ => ""
   }
   let closing = if offset == 0 && query is None && server is None {
@@ -500,7 +550,12 @@ pub fn Catalog::search(
       )
     Found(heading~, matches~) => {
       let (text, tools, next_offset) = render(
-        opening, heading, matches, offset, limit, closing,
+        opening~,
+        heading~,
+        matches~,
+        offset~,
+        limit~,
+        closing~,
       )
       { text, instructions, tools, total: matches.length(), next_offset, }
     }
@@ -509,13 +564,23 @@ pub fn Catalog::search(
       raise SearchError(
         "`offset` \{offset} is past the last result; \{message}",
       )
-    Empty(message) =>
+    Empty(message) => {
+      let msg_budget = MaxSearchTextBytes -
+        1 -
+        utf8_bytes(opening) -
+        utf8_bytes(closing)
+      let shown_message = if msg_budget > 0 {
+        cap_utf8(message, msg_budget).0
+      } else {
+        ""
+      }
       {
-        text: opening + message + closing,
+        text: opening + shown_message + closing,
         instructions,
         tools: [],
         total: 0,
         next_offset: None,
       }
+    }
   }
 }

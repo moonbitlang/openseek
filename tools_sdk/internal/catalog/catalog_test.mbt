@@ -462,5 +462,65 @@ test "describe respects UTF-8 byte budget for CJK, emoji, combinators, and huge 
   assert_true(text.contains("[description truncated"))
   assert_true(text.contains("Arguments schema (outline):"))
   assert_true(text.contains("oneOf (2):"))
-  assert_true(text.contains("$defs (1): Alpha"))
+  assert_true(text.contains("$defs (1): \"Alpha\""))
+}
+
+///|
+test "search bounds unavailable servers and huge identifiers within 36000 UTF-8 bytes" {
+  let sources : Array[@catalog.Source] = [
+    Source(name="ok", tools=[tool("t", "Works.", { "type": "object" })]),
+  ]
+  let cjk_err = "错".repeat(160)
+  for index in 0..<100 {
+    sources.push(
+      @catalog.Source::unavailable(name="down_\{index}", error=cjk_err),
+    )
+  }
+  let page = @catalog.Catalog(sources).search()
+  assert_true(@utf8.encode(page.text).length() + 1 <= 36_000)
+  assert_true(page.text.contains("more unavailable servers"))
+  // Empty page (all unavailable) also obeys the UTF-8 byte budget.
+  let empty_sources : Array[@catalog.Source] = []
+  for index in 0..<100 {
+    empty_sources.push(
+      @catalog.Source::unavailable(name="down_\{index}", error=cjk_err),
+    )
+  }
+  let empty_page = @catalog.Catalog(empty_sources).search()
+  assert_true(@utf8.encode(empty_page.text).length() + 1 <= 36_000)
+  assert_true(empty_page.text.contains("more unavailable servers"))
+}
+
+///|
+test "describe bounds huge identifiers and preserves exact schema property names" {
+  let huge_name = "a".repeat(24_000)
+  let rendered_huge = @catalog.render_describe(
+    server="srv",
+    name=huge_name,
+    description="ok",
+    input_schema={ "type": "object" },
+  )
+  assert_true(@utf8.encode(rendered_huge).length() + 1 <= 36_000)
+  assert_true(
+    rendered_huge.contains("@mcp.call(info.server, info.name, arguments)"),
+  )
+  // Exact key preservation: `" id"` and `"id"` remain distinct in outline & required.
+  let tricky : Json = {
+    "type": "object",
+    "required": [" id"],
+    "properties": {
+      " id": { "type": "string", "description": "x".repeat(40_000) },
+      "id": { "type": "integer" },
+    },
+  }
+  let rendered_tricky = @catalog.render_describe(
+    server="s",
+    name="t",
+    description="tricky keys",
+    input_schema=tricky,
+  )
+  assert_true(@utf8.encode(rendered_tricky).length() + 1 <= 36_000)
+  assert_true(rendered_tricky.contains("required: \" id\""))
+  assert_true(rendered_tricky.contains("\" id\" (string"))
+  assert_true(rendered_tricky.contains("\"id\" (integer"))
 }

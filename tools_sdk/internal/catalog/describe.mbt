@@ -5,6 +5,11 @@
 const MaxDescribeTextBytes : Int32 = 36_000
 
 ///|
+/// Maximum UTF-8 bytes shown for a server or tool identifier in rendered
+/// description text (`ToolDescription.server` / `.name` retain raw values).
+const MaxDescribeIdBytes : Int32 = 256
+
+///|
 /// Maximum UTF-8 bytes allocated to server instructions inside `describe`.
 const MaxDescribeInstructionsBytes : Int32 = 4_000
 
@@ -13,8 +18,8 @@ const MaxDescribeInstructionsBytes : Int32 = 4_000
 const MaxDescribeDescriptionBytes : Int32 = 6_000
 
 ///|
-/// Maximum characters shown for one property or definition key in a schema
-/// outline.
+/// Maximum characters shown for one escaped property or definition key in a
+/// schema outline.
 const MaxOutlineKeyChars : Int32 = 80
 
 ///|
@@ -84,11 +89,28 @@ fn cap_utf8(text : String, max_bytes : Int32) -> (String, Bool) {
 }
 
 ///|
+/// Escape a JSON Schema identifier (`properties` key, `required` entry, or
+/// `$defs` name) so leading/trailing whitespace and control characters remain
+/// exact and single-line safe, marking length truncation explicitly.
+fn format_schema_key(key : String) -> String {
+  let escaped = key.escape()
+  if escaped.char_length() <= MaxOutlineKeyChars {
+    escaped
+  } else {
+    let cut = escaped
+      .offset_of_nth_char(MaxOutlineKeyChars)
+      .unwrap_or(escaped.length())
+    "\{escaped[:cut]}… (truncated)"
+  }
+}
+
+///|
 /// Render one tool's detailed description and arguments schema for the model
 /// within `MaxDescribeTextBytes` UTF-8 bytes (leaving 1 byte for `println`'s
-/// trailing newline). When the full serialized `input_schema` exceeds the
-/// remaining byte budget, an incrementally budgeted structural outline is
-/// rendered instead while the caller retains the complete raw `Json`.
+/// trailing newline). Displayed identifiers are bounded while the caller
+/// retains exact `server`, `name`, and `input_schema`. When the full
+/// serialized `input_schema` exceeds the remaining byte budget, an
+/// incrementally budgeted structural outline is rendered instead.
 pub fn render_describe(
   server~ : String,
   name~ : String,
@@ -96,8 +118,15 @@ pub fn render_describe(
   instructions? : String,
   input_schema~ : Json,
 ) -> String {
-  let header = "## \{server} / \{name}"
-  let footer = "\n\nCall with `@mcp.call(\{Json(server).stringify()}, \{Json(name).stringify()}, arguments)` -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`. Check `result.is_error`; read `result.content` for text, or inspect `result.data` when the server returns structured output."
+  let (shown_server, server_cut) = cap_utf8(server, MaxDescribeIdBytes)
+  let (shown_name, name_cut) = cap_utf8(name, MaxDescribeIdBytes)
+  let header = "## \{shown_server} / \{shown_name}"
+  let call_expr = if server_cut || name_cut {
+    "`@mcp.call(info.server, info.name, arguments)`"
+  } else {
+    "`@mcp.call(\{server.escape()}, \{name.escape()}, arguments)`"
+  }
+  let footer = "\n\nCall with \{call_expr} -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`. Check `result.is_error`; read `result.content` for text, or inspect `result.data` when the server returns structured output."
   let fixed_bytes = utf8_bytes(header) + utf8_bytes(footer) + 1
   let mut remaining = if MaxDescribeTextBytes > fixed_bytes {
     MaxDescribeTextBytes - fixed_bytes
@@ -105,12 +134,12 @@ pub fn render_describe(
     0
   }
   let out = StringBuilder()
-  out.write_string(header)
+  out <+ "\{header}"
   // 1. Optional server instructions (clearly attributed as server guidance).
   if instructions is Some(raw_instructions) {
     let trimmed = raw_instructions.trim().to_owned()
     if !trimmed.is_empty() {
-      let prefix = "\n\nInstructions from `\{server}` (server-provided guidance):\n"
+      let prefix = "\n\nInstructions from `\{shown_server}` (server-provided guidance):\n"
       let prefix_bytes = utf8_bytes(prefix)
       let reserve_for_rest = 512
       let allowed = if remaining > prefix_bytes + reserve_for_rest {
@@ -123,7 +152,7 @@ pub fn render_describe(
       if allowed > 0 {
         let (shown, _) = cap_utf8(trimmed, allowed)
         let block = prefix + shown
-        out.write_string(block)
+        out <+ "\{block}"
         remaining -= utf8_bytes(block)
       }
     }
@@ -142,12 +171,12 @@ pub fn render_describe(
     if allowed > 0 {
       if utf8_bytes(trimmed_desc) <= allowed {
         let block = "\n\{trimmed_desc}"
-        out.write_string(block)
+        out <+ "\{block}"
         remaining -= utf8_bytes(block)
       } else if allowed > note_bytes + 3 {
         let (shown, _) = cap_utf8(trimmed_desc, allowed - note_bytes)
         let block = "\n\{shown}\{note}"
-        out.write_string(block)
+        out <+ "\{block}"
         remaining -= utf8_bytes(block)
       }
     }
@@ -158,17 +187,16 @@ pub fn render_describe(
   let raw_schema_bytes = utf8_bytes(raw_schema)
   let full_schema_bytes = utf8_bytes(schema_label) + raw_schema_bytes
   if full_schema_bytes <= remaining {
-    out.write_string(schema_label)
-    out.write_string(raw_schema)
+    out <+ "\{schema_label}\{raw_schema}"
   } else {
     let outline = render_schema_outline(
       input_schema,
       raw_schema_bytes~,
       budget=remaining,
     )
-    out.write_string(outline)
+    out <+ "\{outline}"
   }
-  out.write_string(footer)
+  out <+ "\{footer}"
   out.to_string()
 }
 
@@ -197,7 +225,7 @@ fn render_schema_outline(
   fn try_append(line : String) -> Bool {
     let size = utf8_bytes(line)
     if size <= left {
-      body.write_string(line)
+      body <+ "\{line}"
       left -= size
       true
     } else {
@@ -210,27 +238,26 @@ fn render_schema_outline(
     False => ignore(try_append("\n- rejects all values (false)"))
     Object(fields) => {
       if fields.get("$ref") is Some(String(target)) {
-        ignore(try_append("\n- $ref: \{one_line(target, MaxOutlineKeyChars)}"))
+        ignore(try_append("\n- $ref: \{format_schema_key(target)}"))
       }
-      let top_type = schema_type_label(schema)
-      if !top_type.is_empty() {
+      if schema_type_label(schema) is Some(top_type) {
         ignore(try_append("\n- type: \{top_type}"))
       }
-      // Required fields (incrementally budgeted).
+      // Required fields (incrementally budgeted, preserving exact keys).
       if fields.get("required") is Some(Array(req)) && !req.is_empty() {
         let req_names : Array[String] = []
         for item in req {
           if item is String(name) {
-            req_names.push(one_line(name, MaxOutlineKeyChars))
+            req_names.push(format_schema_key(name))
           }
         }
         if !req_names.is_empty() {
           append_bounded_list(
-            "\n- required: ",
-            req_names,
-            body,
-            left_ref => left = left_ref,
-            left,
+            prefix="\n- required: ",
+            items=req_names,
+            out=body,
+            set_left=left_ref => left = left_ref,
+            initial_left=left,
           )
         }
       }
@@ -250,7 +277,7 @@ fn render_schema_outline(
             let line = format_property_line(key, prop_schema)
             let line_bytes = utf8_bytes(line)
             if line_bytes + omission_reserve <= left {
-              body.write_string(line)
+              body <+ "\{line}"
               left -= line_bytes
               shown += 1
               idx += 1
@@ -272,11 +299,11 @@ fn render_schema_outline(
             summaries.push(branch_summary(branch))
           }
           append_bounded_list(
-            "\n- \{keyword} (\{branches.length()}): ",
-            summaries,
-            body,
-            left_ref => left = left_ref,
-            left,
+            prefix="\n- \{keyword} (\{branches.length()}): ",
+            items=summaries,
+            out=body,
+            set_left=left_ref => left = left_ref,
+            initial_left=left,
           )
         }
       }
@@ -292,19 +319,19 @@ fn render_schema_outline(
         !prefix_items.is_empty() {
         ignore(try_append("\n- prefixItems: \{prefix_items.length()} item(s)"))
       }
-      // `$defs` / `definitions` keys (incrementally budgeted).
+      // `$defs` / `definitions` keys (incrementally budgeted, exact keys).
       for def_key in ["$defs", "definitions"] {
         if fields.get(def_key) is Some(Object(defs)) && !defs.is_empty() {
           let names : Array[String] = []
           for name, _ in defs {
-            names.push(one_line(name, MaxOutlineKeyChars))
+            names.push(format_schema_key(name))
           }
           append_bounded_list(
-            "\n- \{def_key} (\{names.length()}): ",
-            names,
-            body,
-            left_ref => left = left_ref,
-            left,
+            prefix="\n- \{def_key} (\{names.length()}): ",
+            items=names,
+            out=body,
+            set_left=left_ref => left = left_ref,
+            initial_left=left,
           )
         }
       }
@@ -317,7 +344,7 @@ fn render_schema_outline(
 ///|
 /// Format one property entry line for the schema outline.
 fn format_property_line(key : String, prop_schema : Json) -> String {
-  let shown_key = one_line(key, MaxOutlineKeyChars)
+  let shown_key = format_schema_key(key)
   let kind = branch_summary(prop_schema)
   let size = utf8_bytes(prop_schema.stringify())
   let desc = match prop_schema {
@@ -337,25 +364,17 @@ fn branch_summary(schema : Json) -> String {
   match schema {
     True => "any"
     False => "never"
-    { "$ref": String(target), .. } => "$ref \{one_line(target, 48)}"
+    { "$ref": String(target), .. } => "$ref \{format_schema_key(target)}"
     Object(fields) => {
-      let kind = schema_type_label(schema)
-      let label = if !kind.is_empty() {
-        kind
-      } else if fields.contains("oneOf") {
-        "oneOf"
-      } else if fields.contains("anyOf") {
-        "anyOf"
-      } else if fields.contains("allOf") {
-        "allOf"
-      } else if fields.contains("enum") {
-        "enum"
-      } else if fields.contains("const") {
-        "const"
-      } else if fields.contains("properties") {
-        "object"
-      } else {
-        "schema"
+      let label = match schema_type_label(schema) {
+        Some(kind) => kind
+        None if fields.contains("oneOf") => "oneOf"
+        None if fields.contains("anyOf") => "anyOf"
+        None if fields.contains("allOf") => "allOf"
+        None if fields.contains("enum") => "enum"
+        None if fields.contains("const") => "const"
+        None if fields.contains("properties") => "object"
+        None => "schema"
       }
       match fields.get("title") {
         Some(String(title)) if !title.is_blank() =>
@@ -368,32 +387,46 @@ fn branch_summary(schema : Json) -> String {
 }
 
 ///|
-/// The JSON Schema `type` value as a concise string, or "" when absent.
-fn schema_type_label(schema : Json) -> String {
+/// The JSON Schema `type` value as a concise string, or `None` when absent.
+fn schema_type_label(schema : Json) -> String? {
   match schema {
-    { "type": String(t), .. } => one_line(t, 32)
+    { "type": String(t), .. } => {
+      let label = one_line(t, 32)
+      if label.is_empty() {
+        None
+      } else {
+        Some(label)
+      }
+    }
     { "type": Array(types), .. } => {
       let names : Array[String] = []
       for item in types {
         if item is String(t) {
-          names.push(one_line(t, 24))
+          let label = one_line(t, 24)
+          if !label.is_empty() {
+            names.push(label)
+          }
         }
       }
-      names.join("|")
+      if names.is_empty() {
+        None
+      } else {
+        Some(names.join("|"))
+      }
     }
-    _ => ""
+    _ => None
   }
 }
 
 ///|
-/// Append a comma-separated list under `prefix` within `left` UTF-8 bytes,
-/// noting how many trailing entries were omitted if the budget ran out.
+/// Append a comma-separated list under `prefix` within `initial_left` UTF-8
+/// bytes, noting how many trailing entries were omitted if the budget ran out.
 fn append_bounded_list(
-  prefix : String,
-  items : Array[String],
-  out : StringBuilder,
-  set_left : (Int32) -> Unit,
-  initial_left : Int32,
+  prefix~ : String,
+  items~ : Array[String],
+  out~ : StringBuilder,
+  set_left~ : (Int32) -> Unit,
+  initial_left~ : Int32,
 ) -> Unit {
   let prefix_bytes = utf8_bytes(prefix)
   let total = items.length()
@@ -401,7 +434,7 @@ fn append_bounded_list(
   if initial_left < prefix_bytes + max_tail {
     return
   }
-  out.write_string(prefix)
+  out <+ "\{prefix}"
   let mut left = initial_left - prefix_bytes
   let mut shown = 0
   for index, item in items {
@@ -415,7 +448,7 @@ fn append_bounded_list(
     let piece = sep + item
     let piece_bytes = utf8_bytes(piece)
     if piece_bytes + reserve <= left {
-      out.write_string(piece)
+      out <+ "\{piece}"
       left -= piece_bytes
       shown += 1
     } else {
@@ -427,7 +460,7 @@ fn append_bounded_list(
       }
       let tail_bytes = utf8_bytes(tail)
       if tail_bytes <= left {
-        out.write_string(tail)
+        out <+ "\{tail}"
         left -= tail_bytes
       }
       break
