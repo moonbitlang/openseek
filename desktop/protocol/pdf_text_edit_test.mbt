@@ -14,8 +14,16 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     min_y: 705.5,
     max_x: 286.52,
     max_y: 728.62,
+    baseline_x: 72.0,
+    baseline_y: 710.0,
     text: "OpenSeek PDF preview",
     font_size_user: 20.0,
+    font_family: "STSongti-SC-Bold",
+    is_serif: true,
+    is_monospace: false,
+    is_bold: true,
+    is_italic: false,
+    text_color: "#1e3a8a",
     editable: true,
   }
   for
@@ -87,4 +95,23 @@ test "PdfEditableLine decoder rejects inverted bounding boxes and invalid pages"
     _ => None
   }
   assert_true(bad_page is None)
+  let minimal_line : @protocol.PdfEditableLine = @json.from_json({
+    "page": 1,
+    "line_id": "p1:s0:o3-3:l0",
+    "min_x": 72.0,
+    "min_y": 700.0,
+    "max_x": 200.0,
+    "max_y": 720.0,
+    "text": "Minimal",
+    "font_size_user": 16.0,
+    "editable": true,
+  })
+  assert_eq(minimal_line.baseline_x, 72.0)
+  assert_eq(minimal_line.baseline_y, 704.0)
+  assert_eq(minimal_line.font_family, "")
+  assert_false(minimal_line.is_serif)
+  assert_false(minimal_line.is_monospace)
+  assert_false(minimal_line.is_bold)
+  assert_false(minimal_line.is_italic)
+  assert_eq(minimal_line.text_color, "#000000")
 }

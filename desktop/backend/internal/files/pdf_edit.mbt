@@ -202,6 +202,66 @@ fn pdf_textedit_error_message(err : @textedit.PdfTextEditError) -> String {
 }
 
 ///|
+fn clamp_unit_colour_byte(v : Double) -> Int32 {
+  if v.is_nan() || v <= 0.0 {
+    0
+  } else if v >= 1.0 {
+    255
+  } else {
+    (v * 255.0).round().to_int().clamp(min=0, max=255)
+  }
+}
+
+///|
+fn write_hex_colour_byte(buf : StringBuilder, byte : Int32) -> Unit {
+  let digits : ReadOnlyArray[Char] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+  ]
+  let b = byte.clamp(min=0, max=255)
+  buf.write_char(digits[(b >> 4) & 0xF])
+  buf.write_char(digits[b & 0xF])
+}
+
+///|
+fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
+  let buf = StringBuilder()
+  buf.write_char('#')
+  write_hex_colour_byte(buf, r)
+  write_hex_colour_byte(buf, g)
+  write_hex_colour_byte(buf, b)
+  buf.to_string()
+}
+
+///|
+fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
+  match colour {
+    None => "#000000"
+    Some(PdfContentGrey(grey)) => {
+      let v = clamp_unit_colour_byte(grey)
+      pdf_rgb_to_css_hex(v, v, v)
+    }
+    Some(PdfContentRGB(r, g, b)) =>
+      pdf_rgb_to_css_hex(
+        clamp_unit_colour_byte(r),
+        clamp_unit_colour_byte(g),
+        clamp_unit_colour_byte(b),
+      )
+    Some(PdfContentCMYK(c, m, y, k)) => {
+      let cc = if c.is_nan() { 0.0 } else { c.clamp(min=0.0, max=1.0) }
+      let cm = if m.is_nan() { 0.0 } else { m.clamp(min=0.0, max=1.0) }
+      let cy = if y.is_nan() { 0.0 } else { y.clamp(min=0.0, max=1.0) }
+      let ck = if k.is_nan() { 0.0 } else { k.clamp(min=0.0, max=1.0) }
+      let inv_k = 1.0 - ck
+      pdf_rgb_to_css_hex(
+        clamp_unit_colour_byte((1.0 - cc) * inv_k),
+        clamp_unit_colour_byte((1.0 - cm) * inv_k),
+        clamp_unit_colour_byte((1.0 - cy) * inv_k),
+      )
+    }
+  }
+}
+
+///|
 fn extract_protocol_pdf_lines(
   doc : @pdf.PdfDocument,
 ) -> Result[Array[@protocol.PdfEditableLine], String] {
@@ -231,6 +291,18 @@ fn extract_protocol_pdf_lines(
         b.min_y > b.max_y {
         continue
       }
+      let base = line.baseline_origin
+      let baseline_x = if base.x.is_nan() || base.x.is_inf() {
+        b.min_x
+      } else {
+        base.x
+      }
+      let baseline_y = if base.y.is_nan() || base.y.is_inf() {
+        b.min_y + (b.max_y - b.min_y) * 0.2
+      } else {
+        base.y
+      }
+      let profile = line.font_profile
       out.push({
         page,
         line_id: line.line_id,
@@ -238,8 +310,16 @@ fn extract_protocol_pdf_lines(
         min_y: b.min_y,
         max_x: b.max_x,
         max_y: b.max_y,
+        baseline_x,
+        baseline_y,
         text: line.text,
         font_size_user: line.font_size_user,
+        font_family: profile.basefont,
+        is_serif: profile.is_serif,
+        is_monospace: profile.is_monospace,
+        is_bold: profile.is_bold,
+        is_italic: profile.is_italic,
+        text_color: pdf_colour_to_css_hex(line.fill_colour),
         editable: line.status is Editable,
       })
     }

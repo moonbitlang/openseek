@@ -17,6 +17,12 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_eq(lines.length(), 4)
   assert_eq(lines[0].text, "OpenSeek PDF preview")
   assert_true(lines[0].editable)
+  assert_true(!lines[0].font_family.is_empty())
+  assert_eq(lines[0].text_color, "#000000")
+  assert_true(
+    lines[0].baseline_y >= lines[0].min_y &&
+    lines[0].baseline_y <= lines[0].max_y,
+  )
   let saved = @files.edit_pdf_text(
     {
       path: uri_path,

@@ -2,6 +2,7 @@ import {
   "moonbitlang/moon_workspace/watch",
   "moonbitlang/openseek/atomic_file",
   "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content/colour" @pdfcolour,
   "moonbitlang/pdflite/core" @pdfcore,
   "moonbitlang/pdflite/textedit",
   "openseek_desktop/backend/internal/filekind",

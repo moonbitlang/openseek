@@ -682,7 +682,11 @@ fn recover_pdf_edit_failure(
 extern "js" fn clear_pdf_pending_edit_target(surface_id : String) -> Unit =
   #|id => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;
-  #|  if (host) delete host.__openSeekPdfPendingEditTarget;
+  #|  if (!host) return;
+  #|  delete host.__openSeekPdfPendingEditTarget;
+  #|  for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
+  #|    if (el.parentNode) el.parentNode.removeChild(el);
+  #|  }
   #|}
 
 ///|
@@ -711,9 +715,15 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|  const seq = (host.__openSeekPdfHotSwapSeq || 0) + 1;
   #|  host.__openSeekPdfHotSwapSeq = seq;
   #|  host.__openSeekPdfHotSwapping = true;
+  #|  let settled = false;
   #|  const clearHotSwapBusy = () => {
+  #|    if (settled) return;
+  #|    settled = true;
   #|    if (host.__openSeekPdfHotSwapSeq === seq) {
   #|      delete host.__openSeekPdfHotSwapping;
+  #|      for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
+  #|        if (el.parentNode) el.parentNode.removeChild(el);
+  #|      }
   #|      if (typeof host.__openSeekPdfTextEditRelayout === "function") {
   #|        host.__openSeekPdfTextEditRelayout();
   #|      }
@@ -785,27 +795,21 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|      const pageView = session.viewer.getPageView?.(editedPage - 1);
   #|      if (pageView && typeof pageView.reset === "function" && typeof pageView.draw === "function") {
   #|        pageView.pdfPage = newPage;
-  #|        // `keepCanvasWrapper: true` instructs PDFPageView.draw() to render
-  #|        // onto a hidden offscreen canvas and atomically remove `prevCanvas`
-  #|        // only when the new bitmap is painted, avoiding any white flash.
+  #|        // `keepCanvasWrapper: true` renders onto an offscreen canvas and swaps
+  #|        // `prevCanvas` atomically when `draw()` completes; clearing the hot-swap
+  #|        // preview right after `draw()` eliminates any frame of old canvas text.
   #|        pageView.reset({ keepCanvasWrapper: true });
-  #|        clearHotSwapBusy();
   #|        await pageView.draw();
-  #|        if (typeof host.__openSeekPdfTextEditRelayout === "function") {
-  #|          host.__openSeekPdfTextEditRelayout();
-  #|        }
-  #|      } else {
-  #|        clearHotSwapBusy();
   #|      }
   #|      oldTask?.destroy?.().catch(() => {});
   #|    } catch {
   #|      newTask?.destroy?.().catch(() => {});
-  #|      if (host.__openSeekPdfHotSwapSeq === seq) {
-  #|        delete host.__openSeekPdfHotSwapping;
-  #|      }
+  #|      clearHotSwapBusy();
   #|      if (session.alive && host.__officeViewerPdf === session && host.__openSeekPdfHotSwapSeq === seq) {
   #|        onFallbackReload();
   #|      }
+  #|    } finally {
+  #|      clearHotSwapBusy();
   #|    }
   #|  })();
   #|}
@@ -858,27 +862,219 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    committing = Boolean(locked);
   #|    syncBoxDisabledState();
   #|  };
+  #|  const cleanPdfFontName = (raw) => {
+  #|    if (!raw || typeof raw !== "string") return "";
+  #|    let s = raw.trim().replace(/^\//, "");
+  #|    if (/^[A-Z]{6}\+/.test(s)) s = s.slice(7);
+  #|    return s;
+  #|  };
+  #|  const resolveCssFontFamily = (line) => {
+  #|    const clean = cleanPdfFontName(line.font_family);
+  #|    const norm = clean.toLowerCase().replace(/[^a-z0-9]/g, "");
+  #|    const families = [];
+  #|    const push = (...names) => {
+  #|      for (const n of names) {
+  #|        if (n && !families.includes(n)) families.push(n);
+  #|      }
+  #|    };
+  #|    if (norm.includes("pingfang")) {
+  #|      push('"PingFang SC"');
+  #|    } else if (norm.includes("hiraginosans")) {
+  #|      push('"Hiragino Sans GB"', '"PingFang SC"');
+  #|    } else if (norm.includes("stheiti") || norm.includes("simhei") || norm.includes("heiti")) {
+  #|      push('"Heiti SC"', '"STHeiti"', '"SimHei"', '"PingFang SC"');
+  #|    } else if (norm.includes("yahei")) {
+  #|      push('"Microsoft YaHei"', '"PingFang SC"');
+  #|    } else if (norm.includes("dengxian")) {
+  #|      push('"DengXian"', '"PingFang SC"');
+  #|    } else if (
+  #|      norm.includes("songti") ||
+  #|      norm.includes("stsong") ||
+  #|      norm.includes("simsun") ||
+  #|      norm.includes("fandolsong") ||
+  #|      norm.includes("sourcehanserif") ||
+  #|      norm.includes("notoserif")
+  #|    ) {
+  #|      push('"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"');
+  #|    } else if (norm.includes("kaiti") || norm.includes("stkaiti") || norm.includes("fandolkai")) {
+  #|      push('"Kaiti SC"', '"STKaiti"', '"KaiTi"');
+  #|    } else if (norm.includes("fangsong")) {
+  #|      push('"FangSong"', '"STFangsong"');
+  #|    } else if (norm.includes("times")) {
+  #|      push('"Times New Roman"', '"Times"');
+  #|    } else if (
+  #|      norm.includes("libertinus") ||
+  #|      norm.includes("newcm") ||
+  #|      norm.includes("lmroman") ||
+  #|      norm.startsWith("cmr") ||
+  #|      norm.startsWith("cmbx") ||
+  #|      norm.startsWith("cmti")
+  #|    ) {
+  #|      push('"Libertinus Serif"', '"Latin Modern Roman"', '"Times New Roman"');
+  #|    } else if (norm.includes("helveticaneue")) {
+  #|      push('"Helvetica Neue"', '"Helvetica"');
+  #|    } else if (norm.includes("helvetica")) {
+  #|      push('"Helvetica"', '"Helvetica Neue"');
+  #|    } else if (norm.includes("arial")) {
+  #|      push('"Arial"', '"Helvetica Neue"');
+  #|    } else if (norm.includes("calibri") || norm.includes("carlito")) {
+  #|      push('"Calibri"', '"Carlito"');
+  #|    } else if (norm.includes("cambria")) {
+  #|      push('"Cambria"', '"Times New Roman"');
+  #|    } else if (norm.includes("georgia")) {
+  #|      push('"Georgia"', '"Times New Roman"');
+  #|    } else if (norm.includes("menlo")) {
+  #|      push('"Menlo"', '"SFMono-Regular"');
+  #|    } else if (norm.includes("consolas")) {
+  #|      push('"Consolas"', '"Menlo"');
+  #|    } else if (norm.includes("courier")) {
+  #|      push('"Courier New"', '"Courier"');
+  #|    } else if (
+  #|      norm.includes("dejavusansmono") ||
+  #|      norm.includes("firamono") ||
+  #|      norm.includes("firacode") ||
+  #|      norm.includes("jetbrainsmono")
+  #|    ) {
+  #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Light|Book).*$/i, "");
+  #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
+  #|      push('"Menlo"', '"SFMono-Regular"');
+  #|    } else if (clean) {
+  #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Demi|Light|Thin|Black|Heavy|W[0-9]|PSMT|MT).*$/i, "");
+  #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
+  #|    }
+  #|    if (line.is_monospace) {
+  #|      push('"SFMono-Regular"', '"Menlo"', '"Monaco"', '"Consolas"', '"Liberation Mono"', '"Courier New"', '"PingFang SC"', "monospace");
+  #|    } else if (line.is_serif) {
+  #|      push('"Times New Roman"', '"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"', '"Liberation Serif"', "Georgia", "serif");
+  #|    } else {
+  #|      push('"Helvetica Neue"', '"Helvetica"', '"Arial"', '"PingFang SC"', '"Hiragino Sans GB"', '"Heiti SC"', '"Microsoft YaHei"', '"Liberation Sans"', '"Noto Sans SC Variable"', "sans-serif");
+  #|    }
+  #|    return families.join(", ");
+  #|  };
+  #|  const resolveFontWeight = (line) => {
+  #|    const lower = cleanPdfFontName(line.font_family).toLowerCase();
+  #|    if (lower.includes("heavy") || lower.includes("black") || lower.includes("w8") || lower.includes("w9")) return "800";
+  #|    if (line.is_bold || lower.includes("bold") || lower.includes("w7")) return "700";
+  #|    if (lower.includes("semibold") || lower.includes("demi") || lower.includes("w6")) return "600";
+  #|    if (lower.includes("medium") || lower.includes("w5")) return "500";
+  #|    if (lower.includes("light") || lower.includes("w2")) return "300";
+  #|    return "400";
+  #|  };
+  #|  const resolveLineTypography = (line, scale) => {
+  #|    const fontSize = Math.max(4, line.font_size_user * scale);
+  #|    const fontFamily = resolveCssFontFamily(line);
+  #|    const fontWeight = resolveFontWeight(line);
+  #|    const fontStyle = line.is_italic ? "italic" : "normal";
+  #|    const fontShorthand = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+  #|    const textColor = typeof line.text_color === "string" && line.text_color ? line.text_color : "#000000";
+  #|    return { fontSize, fontFamily, fontWeight, fontStyle, fontShorthand, textColor };
+  #|  };
   #|  const measureCanvas = document.createElement("canvas");
   #|  const measureCtx = measureCanvas.getContext("2d");
-  #|  const measureTextPx = (text, fontSize) => {
+  #|  const measureTextPx = (text, typo) => {
   #|    if (measureCtx) {
-  #|      measureCtx.font = `${fontSize}px "Noto Sans SC Variable", "PingFang SC", "Hiragino Sans GB", sans-serif`;
+  #|      measureCtx.font = typo.fontShorthand;
   #|      return measureCtx.measureText(text || "").width;
   #|    }
   #|    let units = 0;
   #|    for (const ch of (text || "")) {
-  #|      units += ch.codePointAt(0) > 0x2E7F ? 1.05 : 0.62;
+  #|      units += ch.codePointAt(0) > 0x2E7F ? 1.0 : 0.58;
   #|    }
-  #|    return units * fontSize;
+  #|    return units * typo.fontSize;
   #|  };
-  #|  const caretIndexFromClick = (text, fontSize, offsetX) => {
+  #|  const measureVerticalMetrics = (typo, fallbackHeight) => {
+  #|    if (measureCtx) {
+  #|      measureCtx.font = typo.fontShorthand;
+  #|      const m = measureCtx.measureText("Hg国");
+  #|      if (
+  #|        typeof m.fontBoundingBoxAscent === "number" &&
+  #|        typeof m.fontBoundingBoxDescent === "number" &&
+  #|        m.fontBoundingBoxAscent + m.fontBoundingBoxDescent > 0
+  #|      ) {
+  #|        return {
+  #|          ascent: m.fontBoundingBoxAscent,
+  #|          descent: m.fontBoundingBoxDescent,
+  #|        };
+  #|      }
+  #|      if (
+  #|        typeof m.actualBoundingBoxAscent === "number" &&
+  #|        typeof m.actualBoundingBoxDescent === "number" &&
+  #|        m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 0
+  #|      ) {
+  #|        return {
+  #|          ascent: m.actualBoundingBoxAscent * 1.08,
+  #|          descent: Math.max(m.actualBoundingBoxDescent * 1.15, typo.fontSize * 0.2),
+  #|        };
+  #|      }
+  #|    }
+  #|    const h = Math.max(fallbackHeight, typo.fontSize * 1.15);
+  #|    return { ascent: h * 0.8, descent: h * 0.2 };
+  #|  };
+  #|  const samplePageBackground = (pageEl, left, top, width, height) => {
+  #|    try {
+  #|      const canvas =
+  #|        pageEl?.querySelector?.(".canvasWrapper canvas:not(.hiddenCanvasElement)") ||
+  #|        pageEl?.querySelector?.(".canvasWrapper canvas");
+  #|      if (!canvas || !canvas.width || !canvas.height) return "#ffffff";
+  #|      const cw = pageEl.clientWidth || canvas.clientWidth;
+  #|      const ch = pageEl.clientHeight || canvas.clientHeight;
+  #|      if (!cw || !ch) return "#ffffff";
+  #|      const ctx = canvas.getContext("2d", { willReadFrequently: true }) || canvas.getContext("2d");
+  #|      if (!ctx) return "#ffffff";
+  #|      const rx = canvas.width / cw;
+  #|      const ry = canvas.height / ch;
+  #|      const padX = Math.max(2, Math.round(3 * rx));
+  #|      const padY = Math.max(2, Math.round(3 * ry));
+  #|      const x0 = Math.max(0, Math.floor(left * rx) - padX);
+  #|      const y0 = Math.max(0, Math.floor(top * ry) - padY);
+  #|      const x1 = Math.min(canvas.width, Math.ceil((left + width) * rx) + padX);
+  #|      const y1 = Math.min(canvas.height, Math.ceil((top + height) * ry) + padY);
+  #|      const w = x1 - x0;
+  #|      const h = y1 - y0;
+  #|      if (w <= 0 || h <= 0) return "#ffffff";
+  #|      const data = ctx.getImageData(x0, y0, w, h).data;
+  #|      const ringX = Math.min(padX, Math.max(1, Math.floor(w / 4)));
+  #|      const ringY = Math.min(padY, Math.max(1, Math.floor(h / 4)));
+  #|      const buckets = new Map();
+  #|      let bestBucket = null;
+  #|      for (let py = 0; py < h; py++) {
+  #|        const onTopOrBottom = py < ringY || py >= h - ringY;
+  #|        for (let px = 0; px < w; px++) {
+  #|          if (!onTopOrBottom && px >= ringX && px < w - ringX) continue;
+  #|          const idx = (py * w + px) * 4;
+  #|          const alpha = data[idx + 3] / 255;
+  #|          const r = Math.round(data[idx] * alpha + 255 * (1 - alpha));
+  #|          const g = Math.round(data[idx + 1] * alpha + 255 * (1 - alpha));
+  #|          const b = Math.round(data[idx + 2] * alpha + 255 * (1 - alpha));
+  #|          const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
+  #|          let entry = buckets.get(key);
+  #|          if (!entry) {
+  #|            entry = { count: 0, sumR: 0, sumG: 0, sumB: 0 };
+  #|            buckets.set(key, entry);
+  #|          }
+  #|          entry.count += 1;
+  #|          entry.sumR += r;
+  #|          entry.sumG += g;
+  #|          entry.sumB += b;
+  #|          if (!bestBucket || entry.count > bestBucket.count) {
+  #|            bestBucket = entry;
+  #|          }
+  #|        }
+  #|      }
+  #|      if (!bestBucket || bestBucket.count === 0) return "#ffffff";
+  #|      return `rgb(${Math.round(bestBucket.sumR / bestBucket.count)}, ${Math.round(bestBucket.sumG / bestBucket.count)}, ${Math.round(bestBucket.sumB / bestBucket.count)})`;
+  #|    } catch {
+  #|      return "#ffffff";
+  #|    }
+  #|  };
+  #|  const caretIndexFromClick = (text, typo, offsetX) => {
   #|    if (!text || offsetX <= 0) return 0;
   #|    let bestIdx = 0;
   #|    let bestDist = offsetX;
   #|    let u16 = 0;
   #|    for (const ch of text) {
   #|      u16 += ch.length;
-  #|      const w = measureTextPx(text.slice(0, u16), fontSize);
+  #|      const w = measureTextPx(text.slice(0, u16), typo);
   #|      const dist = Math.abs(w - offsetX);
   #|      if (dist <= bestDist) {
   #|        bestDist = dist;
@@ -889,6 +1085,50 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    }
   #|    return bestIdx;
   #|  };
+  #|  const baselineCache = new Map();
+  #|  const measureInputBaselineOffset = (layer, typo, inputHeight) => {
+  #|    const key = `${typo.fontShorthand}|${inputHeight}`;
+  #|    const cached = baselineCache.get(key);
+  #|    if (typeof cached === "number") return cached;
+  #|    if (layer && layer.isConnected && typeof layer.getBoundingClientRect === "function") {
+  #|      const wrap = document.createElement("div");
+  #|      wrap.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:nowrap;line-height:0;";
+  #|      const probeInput = document.createElement("input");
+  #|      probeInput.type = "text";
+  #|      probeInput.size = 1;
+  #|      probeInput.value = "Hg国";
+  #|      probeInput.className = "pdf-inplace-edit-input";
+  #|      probeInput.style.position = "static";
+  #|      probeInput.style.display = "inline-block";
+  #|      probeInput.style.verticalAlign = "baseline";
+  #|      probeInput.style.width = "40px";
+  #|      probeInput.style.height = `${inputHeight}px`;
+  #|      probeInput.style.fontFamily = typo.fontFamily;
+  #|      probeInput.style.fontWeight = typo.fontWeight;
+  #|      probeInput.style.fontStyle = typo.fontStyle;
+  #|      probeInput.style.fontSize = `${typo.fontSize}px`;
+  #|      const probeSpan = document.createElement("span");
+  #|      probeSpan.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline;overflow:hidden;";
+  #|      wrap.appendChild(probeInput);
+  #|      wrap.appendChild(probeSpan);
+  #|      layer.appendChild(wrap);
+  #|      const inRect = probeInput.getBoundingClientRect();
+  #|      const spRect = probeSpan.getBoundingClientRect();
+  #|      safeRemove(wrap);
+  #|      if (inRect.height > 0) {
+  #|        const cssScale = inRect.height / inputHeight;
+  #|        const rawDiff = (spRect.top - inRect.top) / (cssScale > 0 ? cssScale : 1);
+  #|        if (Number.isFinite(rawDiff) && rawDiff > 0 && rawDiff <= inputHeight * 1.2) {
+  #|          baselineCache.set(key, rawDiff);
+  #|          return rawDiff;
+  #|        }
+  #|      }
+  #|    }
+  #|    const { ascent, descent } = measureVerticalMetrics(typo, inputHeight);
+  #|    const fallback = (inputHeight - (ascent + descent)) / 2 + ascent;
+  #|    baselineCache.set(key, fallback);
+  #|    return fallback;
+  #|  };
   #|  const stopSurfaceBubble = (ev) => {
   #|    ev.stopPropagation();
   #|  };
@@ -898,6 +1138,59 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    for (const evtName of ["pointerdown", "mousedown", "click", "dblclick", "keydown", "keyup"]) {
   #|      layer.addEventListener(evtName, stopSurfaceBubble);
   #|    }
+  #|  };
+  #|  const computeLineGeometry = (pageEl, viewport, line) => {
+  #|    const cssScaleX = viewport.width > 0 && pageEl.clientWidth > 0 ? pageEl.clientWidth / viewport.width : 1;
+  #|    const cssScaleY = viewport.height > 0 && pageEl.clientHeight > 0 ? pageEl.clientHeight / viewport.height : 1;
+  #|    const [rawX1, rawY1] = viewport.convertToViewportPoint(line.min_x, line.min_y);
+  #|    const [rawX2, rawY2] = viewport.convertToViewportPoint(line.max_x, line.max_y);
+  #|    const baseUserX = typeof line.baseline_x === "number" ? line.baseline_x : line.min_x;
+  #|    const baseUserY = typeof line.baseline_y === "number" ? line.baseline_y : line.min_y + (line.max_y - line.min_y) * 0.2;
+  #|    const [, rawBaseY] = viewport.convertToViewportPoint(baseUserX, baseUserY);
+  #|    const vx1 = rawX1 * cssScaleX;
+  #|    const vy1 = rawY1 * cssScaleY;
+  #|    const vx2 = rawX2 * cssScaleX;
+  #|    const vy2 = rawY2 * cssScaleY;
+  #|    const left = Math.min(vx1, vx2);
+  #|    const top = Math.min(vy1, vy2);
+  #|    const width = Math.max(6, Math.abs(vx2 - vx1));
+  #|    const height = Math.max(4, Math.abs(vy2 - vy1));
+  #|    const baseY = rawBaseY * cssScaleY;
+  #|    const scale = (viewport.scale || 1) * cssScaleY;
+  #|    const typo = resolveLineTypography(line, scale);
+  #|    return { left, top, width, height, baseY, typo };
+  #|  };
+  #|  const applyEditorMetrics = (pageEl, layer, geom, line, input, mask, bg) => {
+  #|    const { left, top, width, height, baseY, typo } = geom;
+  #|    const { ascent, descent } = measureVerticalMetrics(typo, height);
+  #|    const inputHeight = Math.max(Math.ceil(ascent + descent), Math.ceil(height));
+  #|    const baselineOffset = measureInputBaselineOffset(layer, typo, inputHeight);
+  #|    input.style.left = `${left}px`;
+  #|    input.style.top = `${baseY - baselineOffset}px`;
+  #|    input.style.height = `${inputHeight}px`;
+  #|    input.style.fontFamily = typo.fontFamily;
+  #|    input.style.fontWeight = typo.fontWeight;
+  #|    input.style.fontStyle = typo.fontStyle;
+  #|    input.style.fontSize = `${typo.fontSize}px`;
+  #|    input.style.color = typo.textColor;
+  #|    const measured = measureTextPx(input.value, typo);
+  #|    const baseFloor = input.value === line.text ? width : Math.max(Math.ceil(typo.fontSize), 8);
+  #|    const pageWidth = pageEl?.clientWidth || 0;
+  #|    const maxAllowed = pageWidth > left + 24 ? pageWidth - left - 4 : 4096;
+  #|    let nextW = Math.min(maxAllowed, Math.max(baseFloor, Math.ceil(measured + 3)));
+  #|    input.style.width = `${nextW}px`;
+  #|    if (input.isConnected && input.scrollWidth > nextW && nextW < maxAllowed) {
+  #|      nextW = Math.min(maxAllowed, input.scrollWidth + 2);
+  #|      input.style.width = `${nextW}px`;
+  #|    }
+  #|    // Keep the opaque background mask tightly clipped to the PDF line's own
+  #|    // vertical bbox (`top..top + height`) so adjacent lines' descenders or
+  #|    // ascenders are never clipped while still masking extended typed text.
+  #|    mask.style.left = `${left - 0.5}px`;
+  #|    mask.style.top = `${top}px`;
+  #|    mask.style.width = `${Math.max(width, nextW) + 1}px`;
+  #|    mask.style.height = `${height}px`;
+  #|    mask.style.background = bg;
   #|  };
   #|  let activeInput = null;
   #|  const layoutBoxes = () => {
@@ -912,8 +1205,6 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const pageView = viewer.getPageView?.(pageNum - 1);
   #|      const viewport = pageView?.viewport;
   #|      if (!viewport || typeof viewport.convertToViewportPoint !== "function") continue;
-  #|      const cssScaleX = viewport.width > 0 && pageEl.clientWidth > 0 ? pageEl.clientWidth / viewport.width : 1;
-  #|      const cssScaleY = viewport.height > 0 && pageEl.clientHeight > 0 ? pageEl.clientHeight / viewport.height : 1;
   #|      let layer = pageEl.querySelector(":scope > .pdf-inplace-edit-layer");
   #|      if (!layer) {
   #|        layer = document.createElement("div");
@@ -926,18 +1217,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      for (let pageLineIndex = 0; pageLineIndex < pageLines.length; pageLineIndex++) {
   #|        const line = pageLines[pageLineIndex];
   #|        seen.add(line.line_id);
-  #|        const [rawX1, rawY1] = viewport.convertToViewportPoint(line.min_x, line.min_y);
-  #|        const [rawX2, rawY2] = viewport.convertToViewportPoint(line.max_x, line.max_y);
-  #|        const vx1 = rawX1 * cssScaleX;
-  #|        const vy1 = rawY1 * cssScaleY;
-  #|        const vx2 = rawX2 * cssScaleX;
-  #|        const vy2 = rawY2 * cssScaleY;
-  #|        const left = Math.min(vx1, vx2);
-  #|        const top = Math.min(vy1, vy2);
-  #|        const width = Math.max(16, Math.abs(vx2 - vx1));
-  #|        const height = Math.max(14, Math.abs(vy2 - vy1));
-  #|        const scale = (viewport.scale || 1) * cssScaleY;
-  #|        const fontSize = Math.max(10, line.font_size_user * scale * 0.92);
+  #|        const geom = computeLineGeometry(pageEl, viewport, line);
+  #|        const { left, top, width, height } = geom;
   #|        let box = layer.querySelector(`[data-pdf-edit-line="${CSS.escape(line.line_id)}"]`);
   #|        if (!box) {
   #|          box = document.createElement("button");
@@ -950,10 +1231,10 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        box.disabled = !line.editable || isBusy();
   #|        box.title = line.editable ? line.text : readonlyLabel;
   #|        box.setAttribute("aria-label", line.editable ? `${editLabel}: ${line.text}` : `${readonlyLabel}: ${line.text}`);
-  #|        box.style.left = `${left - 2}px`;
-  #|        box.style.top = `${top - 1}px`;
-  #|        box.style.width = `${width + 4}px`;
-  #|        box.style.height = `${height + 2}px`;
+  #|        box.style.left = `${left - 1}px`;
+  #|        box.style.top = `${top}px`;
+  #|        box.style.width = `${width + 2}px`;
+  #|        box.style.height = `${height}px`;
   #|        box.onpointerdown = line.editable ? (ev) => {
   #|          ev.stopPropagation();
   #|          if (disposed || isBusy()) return;
@@ -962,7 +1243,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          // the fresh overlay automatically opens this line once saving completes.
   #|          if (activeInput && activeInput.line.line_id !== line.line_id && activeInput.el.value !== activeInput.line.text) {
   #|            const rect = box.getBoundingClientRect();
-  #|            const clickOffsetX = ev.clientX >= rect.left ? Math.max(0, ev.clientX - rect.left - 2) : null;
+  #|            const clickOffsetX = ev.clientX >= rect.left ? Math.max(0, ev.clientX - rect.left - 1) : null;
   #|            host.__openSeekPdfPendingEditTarget = {
   #|              page: line.page,
   #|              pageLineIndex,
@@ -976,15 +1257,13 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          ev.stopPropagation();
   #|          if (disposed || isBusy()) return;
   #|          const rect = box.getBoundingClientRect();
-  #|          const clickOffsetX = ev.detail > 0 ? Math.max(0, ev.clientX - rect.left - 2) : null;
-  #|          openInlineEditor(layer, box, line, left, top, width, height, fontSize, clickOffsetX);
+  #|          const clickOffsetX = ev.detail > 0 ? Math.max(0, ev.clientX - rect.left - 1) : null;
+  #|          const latestGeom = computeLineGeometry(pageEl, viewport, line);
+  #|          openInlineEditor(pageEl, layer, box, line, latestGeom, clickOffsetX);
   #|        } : null;
   #|        if (activeInput && activeInput.line.line_id === line.line_id && activeInput.el.isConnected) {
-  #|          activeInput.el.style.left = `${left - 3}px`;
-  #|          activeInput.el.style.top = `${top - 2}px`;
-  #|          activeInput.el.style.minWidth = `${Math.max(width + 20, 80)}px`;
-  #|          activeInput.el.style.height = `${height + 4}px`;
-  #|          activeInput.el.style.fontSize = `${fontSize}px`;
+  #|          activeInput.geom = geom;
+  #|          applyEditorMetrics(pageEl, layer, geom, line, activeInput.el, activeInput.mask, activeInput.bg);
   #|        }
   #|      }
   #|      for (const child of Array.from(layer.querySelectorAll("[data-pdf-edit-line]"))) {
@@ -992,46 +1271,56 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      }
   #|    }
   #|  };
-  #|  const closeActiveInput = (restoreFocus) => {
+  #|  const closeActiveInput = (restoreFocus, keepAsHotSwapPreview = false) => {
   #|    if (!activeInput) return;
   #|    const prev = activeInput;
   #|    activeInput = null;
   #|    prev.cancel();
+  #|    if (keepAsHotSwapPreview && prev.el.classList.contains("saving")) {
+  #|      delete prev.el.dataset.pdfEditInput;
+  #|      prev.el.removeAttribute("aria-label");
+  #|      prev.el.classList.add("pdf-inplace-hot-swap-preview");
+  #|      prev.mask.classList.add("pdf-inplace-hot-swap-preview");
+  #|      return;
+  #|    }
+  #|    safeRemove(prev.mask);
   #|    safeRemove(prev.el);
   #|    if (prev.box.isConnected) {
   #|      prev.box.style.visibility = "";
   #|      if (restoreFocus && !disposed) prev.box.focus({ preventScroll: true });
   #|    }
   #|  };
-  #|  const openInlineEditor = (layer, box, line, left, top, width, height, fontSize, clickOffsetX) => {
+  #|  const openInlineEditor = (pageEl, layer, box, line, initialGeom, clickOffsetX) => {
   #|    if (disposed || isBusy()) return;
   #|    if (activeInput && activeInput.line.line_id === line.line_id) return;
   #|    closeActiveInput(false);
   #|    try {
   #|      window.getSelection?.()?.removeAllRanges?.();
   #|    } catch {}
+  #|    const bg = samplePageBackground(
+  #|      pageEl,
+  #|      initialGeom.left,
+  #|      initialGeom.top,
+  #|      initialGeom.width,
+  #|      initialGeom.height,
+  #|    );
+  #|    const mask = document.createElement("div");
+  #|    mask.className = "pdf-inplace-edit-mask";
   #|    const input = document.createElement("input");
   #|    input.type = "text";
+  #|    input.size = 1;
   #|    input.className = "pdf-inplace-edit-input";
   #|    input.dataset.pdfEditInput = line.line_id;
   #|    input.value = line.text;
+  #|    input.spellcheck = false;
+  #|    input.autocomplete = "off";
   #|    input.setAttribute("aria-label", editLabel);
-  #|    input.style.left = `${left - 3}px`;
-  #|    input.style.top = `${top - 2}px`;
-  #|    input.style.minWidth = `${Math.max(width + 20, 80)}px`;
-  #|    input.style.width = `${Math.max(width + 20, 80)}px`;
-  #|    input.style.height = `${height + 4}px`;
-  #|    input.style.fontSize = `${fontSize}px`;
   #|    box.style.visibility = "hidden";
   #|    let composing = false;
   #|    let finished = false;
-  #|    const cancel = () => {
-  #|      finished = true;
-  #|    };
+  #|    const state = { line, box, el: input, mask, bg, geom: initialGeom, cancel: () => { finished = true; } };
   #|    const syncWidth = () => {
-  #|      const measured = measureTextPx(input.value, fontSize) + fontSize * 1.2 + 16;
-  #|      const nextW = Math.max(width + 20, 80, Math.ceil(measured));
-  #|      input.style.width = `${nextW}px`;
+  #|      applyEditorMetrics(pageEl, layer, state.geom, line, input, mask, state.bg);
   #|    };
   #|    const commit = () => {
   #|      if (disposed || finished) return;
@@ -1043,7 +1332,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        return;
   #|      }
   #|      setCommittingState(true);
-  #|      input.disabled = true;
+  #|      input.readOnly = true;
+  #|      input.tabIndex = -1;
   #|      input.classList.add("saving");
   #|      onCommit(line.page, line.line_id, line.text, nextText);
   #|    };
@@ -1069,18 +1359,20 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      if (disposed || finished) return;
   #|      commit();
   #|    });
+  #|    layer.appendChild(mask);
   #|    layer.appendChild(input);
-  #|    activeInput = { line, box, el: input, cancel };
+  #|    activeInput = state;
   #|    syncWidth();
   #|    input.focus({ preventScroll: true });
   #|    if (typeof clickOffsetX === "number") {
-  #|      const caret = caretIndexFromClick(line.text, fontSize, clickOffsetX);
+  #|      const caret = caretIndexFromClick(line.text, state.geom.typo, clickOffsetX);
   #|      try {
   #|        input.setSelectionRange(caret, caret);
   #|      } catch {}
   #|    } else {
   #|      input.select();
   #|    }
+  #|    input.scrollLeft = 0;
   #|  };
   #|  let frame = 0;
   #|  const scheduleLayout = () => {
@@ -1122,18 +1414,12 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const pageEl = host.querySelector(`.pdfViewer .page[data-page-number="${target.page}"]`);
   #|      const layer = pageEl?.querySelector(":scope > .pdf-inplace-edit-layer");
   #|      const box = layer?.querySelector(`[data-pdf-edit-line="${CSS.escape(nextLine.line_id)}"]`);
-  #|      if (layer && box) {
-  #|        const left = Number.parseFloat(box.style.left || "0") + 2;
-  #|        const top = Number.parseFloat(box.style.top || "0") + 1;
-  #|        const width = Math.max(16, Number.parseFloat(box.style.width || "20") - 4);
-  #|        const height = Math.max(14, Number.parseFloat(box.style.height || "16") - 2);
-  #|        const session = host.__officeViewerPdf;
-  #|        const pageView = session?.viewer?.getPageView?.(target.page - 1);
-  #|        const viewport = pageView?.viewport;
-  #|        const cssScaleY = viewport && viewport.height > 0 && pageEl.clientHeight > 0 ? pageEl.clientHeight / viewport.height : 1;
-  #|        const scale = ((viewport?.scale) || 1) * cssScaleY;
-  #|        const fontSize = Math.max(10, nextLine.font_size_user * scale * 0.92);
-  #|        openInlineEditor(layer, box, nextLine, left, top, width, height, fontSize, target.clickOffsetX);
+  #|      const session = host.__officeViewerPdf;
+  #|      const pageView = session?.viewer?.getPageView?.(target.page - 1);
+  #|      const viewport = pageView?.viewport;
+  #|      if (pageEl && layer && box && viewport && typeof viewport.convertToViewportPoint === "function") {
+  #|        const geom = computeLineGeometry(pageEl, viewport, nextLine);
+  #|        openInlineEditor(pageEl, layer, box, nextLine, geom, target.clickOffsetX);
   #|      }
   #|    }
   #|  };
@@ -1153,7 +1439,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (host.__openSeekPdfTextEditFlushPending === flushPendingEditTarget) {
   #|      delete host.__openSeekPdfTextEditFlushPending;
   #|    }
-  #|    closeActiveInput(false);
+  #|    const keepPreview = !removeDom && Boolean(host.__openSeekPdfHotSwapping);
+  #|    closeActiveInput(false, keepPreview);
   #|    if (removeDom) {
   #|      delete host.dataset.pdfEditMode;
   #|      delete host.__openSeekPdfPendingEditTarget;
@@ -1162,8 +1449,16 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        safeRemove(layer);
   #|      }
   #|    } else {
-  #|      for (const staleInput of Array.from(host.querySelectorAll(".pdf-inplace-edit-input"))) {
+  #|      for (const staleInput of Array.from(host.querySelectorAll(".pdf-inplace-edit-input:not(.pdf-inplace-hot-swap-preview)"))) {
   #|        safeRemove(staleInput);
+  #|      }
+  #|      for (const staleMask of Array.from(host.querySelectorAll(".pdf-inplace-edit-mask:not(.pdf-inplace-hot-swap-preview)"))) {
+  #|        safeRemove(staleMask);
+  #|      }
+  #|      if (!keepPreview) {
+  #|        for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
+  #|          safeRemove(el);
+  #|        }
   #|      }
   #|      for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {
   #|        box.style.visibility = "";

@@ -1415,17 +1415,21 @@
   margin: 0;
   box-sizing: border-box;
   background: transparent;
-  border: 1px dashed color-mix(in srgb, var(--color-accent) 45%, transparent);
-  border-radius: 3px;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 28%, transparent);
+  border-radius: 1px;
   cursor: text;
 }
 
 .pdf-inplace-line-box:enabled:hover,
 .pdf-inplace-line-box:enabled:focus-visible {
   border-style: solid;
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 85%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+
+.pdf-inplace-line-box:enabled:focus-visible {
   outline: 1px solid var(--color-accent) !important;
+  outline-offset: 0;
 }
 
 .pdf-inplace-line-box.readonly {
@@ -1433,28 +1437,45 @@
   cursor: not-allowed;
 }
 
-.pdf-inplace-edit-input {
+.pdf-inplace-edit-mask {
   position: absolute;
   z-index: 5;
+  pointer-events: none;
+}
+
+.pdf-inplace-edit-input {
+  position: absolute;
+  z-index: 6;
   pointer-events: auto;
-  box-sizing: border-box;
-  padding: 0 5px;
+  box-sizing: content-box;
+  min-width: 0;
+  padding: 0;
   margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   color-scheme: light;
-  background: rgba(255, 255, 255, 0.96);
-  color: #111827;
-  border: 1.5px solid var(--color-accent);
-  border-radius: var(--radius-control);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
-  font-family: "Noto Sans SC Variable", "PingFang SC", "Hiragino Sans GB", sans-serif;
-  line-height: 1.15;
+  background: transparent;
+  color: #000000;
+  caret-color: var(--color-accent);
+  font-kerning: normal;
+  line-height: normal;
 }
 
 .pdf-inplace-edit-input:focus {
-  outline: 1px solid var(--color-accent) !important;
+  outline: 1px solid color-mix(in srgb, var(--color-accent) 82%, transparent) !important;
+  outline-offset: 0;
 }
 
 .pdf-inplace-edit-input.saving {
-  opacity: 0.65;
+  outline: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent) !important;
+  outline-offset: 0;
   cursor: progress;
+}
+
+.pdf-inplace-hot-swap-preview {
+  pointer-events: none !important;
+  outline: none !important;
 }

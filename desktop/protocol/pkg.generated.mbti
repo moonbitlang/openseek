@@ -1494,8 +1494,16 @@ pub(all) struct PdfEditableLine {
   min_y : Double
   max_x : Double
   max_y : Double
+  baseline_x : Double
+  baseline_y : Double
   text : String
   font_size_user : Double
+  font_family : String
+  is_serif : Bool
+  is_monospace : Bool
+  is_bold : Bool
+  is_italic : Bool
+  text_color : String
   editable : Bool
 }
 pub fn PdfEditableLine::to_json(Self) -> @json.Json

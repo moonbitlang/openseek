@@ -294,8 +294,16 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
     min_y: 700.0,
     max_x: 240.0,
     max_y: 716.0,
+    baseline_x: 72.0,
+    baseline_y: 703.2,
     text: "Original line",
     font_size_user: 12.0,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
     editable: true,
   }
   let (_, loaded) = update_msg(
