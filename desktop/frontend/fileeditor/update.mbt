@@ -2822,7 +2822,11 @@ fn update_inner(
     | PdfFind(_)
     | PdfPasswordChanged(_)
     | PdfPasswordSubmitted
-    | PdfPasswordCancelled => update_pdf(state, ctx, msg)
+    | PdfPasswordCancelled
+    | PdfEditModeToggled
+    | PdfTextLinesLoaded(..)
+    | PdfTextEditCommitted(..)
+    | PdfTextEditFinished(..) => update_pdf(dispatch~, state, ctx, msg)
     OfficeWidthFitted(owner, epoch, path, zoom) => {
       guard ctx.owner == owner &&
         state.owner == Some(owner) &&

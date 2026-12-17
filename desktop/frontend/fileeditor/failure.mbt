@@ -21,6 +21,8 @@ pub(all) enum Failure {
   OfficeSelectionFailed
   OfficePreviewFailed
   PdfPreviewFailed
+  PdfEditEncrypted
+  PdfEditConflict
 }
 
 ///|
@@ -121,5 +123,7 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
     OfficeSelectionFailed => ui(locale, OfficeSelectionFailed)
     OfficePreviewFailed => ui(locale, OfficePreviewFailed)
     PdfPreviewFailed => ui(locale, PdfPreviewFailed)
+    PdfEditEncrypted => ui(locale, PdfEditEncrypted)
+    PdfEditConflict => ui(locale, PdfEditConflict)
   }
 }

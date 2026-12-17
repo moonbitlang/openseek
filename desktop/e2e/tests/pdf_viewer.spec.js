@@ -437,3 +437,66 @@ test('PDF element hover and a slightly moving click attach text, page and screen
   await expect(sent.locator('.mention-chip')).toContainText('report.pdf · p. 1');
   await expect(sent.locator('.msg-content')).toHaveText('Rename this heading');
 });
+
+test('PDF in-place text edit mode edits text across IME composition, preserves page on reload, and cancels on Escape', async ({ page }) => {
+  const app = await setup(page);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+
+  await page.getByRole('spinbutton', { name: 'PDF page number', exact: true }).fill('2');
+  await page.getByRole('spinbutton', { name: 'PDF page number', exact: true }).press('Enter');
+  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
+
+  const editToggle = page.getByRole('button', { name: 'Edit text', exact: true });
+  await editToggle.click();
+  await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
+
+  const lineBox = page.getByRole('button', { name: 'Edit PDF text line: Second page selection', exact: true });
+  await expect(lineBox).toBeVisible();
+  await lineBox.click();
+
+  const inlineInput = page.locator('input[data-pdf-edit-input="p2:s0:o3-3:l0"]');
+  await expect(inlineInput).toBeVisible();
+  await expect(inlineInput).toHaveValue('Second page selection');
+
+  // Escape cancels without calling fs.edit_pdf_text
+  await inlineInput.fill('Discarded draft');
+  await inlineInput.press('Escape');
+  await expect(inlineInput).toHaveCount(0);
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+
+  // Re-open inline editor, verify IME Enter during composition does not prematurely commit, then commit
+  await lineBox.click();
+  await expect(inlineInput).toBeVisible();
+  await inlineInput.evaluate(el => {
+    el.value = 'Second page updated';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+  });
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+
+  await inlineInput.evaluate(el => {
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  await inlineInput.press('Enter');
+
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(1);
+  const editReq = app.requests.find(r => r.method === 'fs.edit_pdf_text').params;
+  expect(editReq).toEqual({
+    path: '/workspace/docs/report.pdf',
+    expected_sig: 'office:pdf',
+    page: 2,
+    line_id: 'p2:s0:o3-3:l0',
+    expected_text: 'Second page selection',
+    replacement_text: 'Second page updated',
+  });
+
+  // PDF.js reloads the updated PDF bytes in place, keeping page 2 and edit mode active
+  await expectPdf(page);
+  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
+  await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page updated');
+  await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments retain source references');
+  await expect(page.getByRole('button', { name: 'Edit PDF text line: Second page updated', exact: true })).toBeVisible();
+});

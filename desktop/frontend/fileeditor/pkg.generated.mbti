@@ -241,6 +241,8 @@ pub(all) enum Failure {
   OfficeSelectionFailed
   OfficePreviewFailed
   PdfPreviewFailed
+  PdfEditEncrypted
+  PdfEditConflict
 }
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
@@ -411,6 +413,10 @@ pub(all) enum Msg {
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
+  PdfEditModeToggled
+  PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
+  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, line_id~ : String, expected_text~ : String, replacement_text~ : String)
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -581,6 +587,9 @@ pub(all) struct PdfDocument {
   search : (Int32, Int32)?
   outline : Array[PdfOutlineItem]
   password : String
+  edit_mode : Bool
+  text_lines : PdfTextLinesState
+  saving_line : String?
 }
 
 #derive(Eq)
@@ -596,6 +605,13 @@ pub(all) enum PdfStatus {
   PdfReady
   PdfPasswordRequired(incorrect~ : Bool)
   PdfFailed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfTextLinesState {
+  PdfTextLinesIdle
+  PdfTextLinesLoading
+  PdfTextLinesReady(Array[@protocol.PdfEditableLine])
 }
 
 #derive(Eq)
@@ -829,6 +845,7 @@ pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bo
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
+pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool
 pub fn State::offer_office_selection(Self, Ctx, String) -> Result[Self, String]
 pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes?
 pub fn State::pending_office_region(Self, Ctx) -> OfficeRegionDraft?

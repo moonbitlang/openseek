@@ -1140,6 +1140,34 @@ pub(all) enum Msg {
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
+  PdfEditModeToggled
+  PdfTextLinesLoaded(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    sig~ : String,
+    generation~ : Int32,
+    result~ : Result[@protocol.InspectPdfTextReply, Failure],
+  )
+  PdfTextEditCommitted(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    sig~ : String,
+    generation~ : Int32,
+    page~ : Int32,
+    line_id~ : String,
+    expected_text~ : String,
+    replacement_text~ : String,
+  )
+  PdfTextEditFinished(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    sig~ : String,
+    generation~ : Int32,
+    result~ : Result[@protocol.EditPdfTextReply, Failure],
+  )
   // Expand or collapse a directory row in the file tree; the first expansion
   // lazily lists the directory through the host.
   ChangeExtensionToggled(String?)

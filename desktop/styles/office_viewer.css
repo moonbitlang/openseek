@@ -1395,3 +1395,65 @@
   fill: #fbbf245c;
   pointer-events: none;
 }
+
+#openseek-office-surface[data-pdf-edit-mode="true"] .textLayer {
+  pointer-events: none;
+  user-select: none;
+}
+
+.pdf-inplace-edit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pdf-inplace-line-box {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 45%, transparent);
+  border-radius: 3px;
+  cursor: text;
+}
+
+.pdf-inplace-line-box:enabled:hover,
+.pdf-inplace-line-box:enabled:focus-visible {
+  border-style: solid;
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  outline: 1px solid var(--color-accent) !important;
+}
+
+.pdf-inplace-line-box.readonly {
+  border-color: transparent;
+  cursor: not-allowed;
+}
+
+.pdf-inplace-edit-input {
+  position: absolute;
+  z-index: 5;
+  pointer-events: auto;
+  box-sizing: border-box;
+  padding: 0 4px;
+  margin: 0;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  border: 1.5px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+  font-family: sans-serif;
+  line-height: 1.15;
+}
+
+.pdf-inplace-edit-input:focus {
+  outline: 1px solid var(--color-accent) !important;
+}
+
+.pdf-inplace-edit-input.saving {
+  opacity: 0.65;
+  cursor: progress;
+}

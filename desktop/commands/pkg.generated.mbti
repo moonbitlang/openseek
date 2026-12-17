@@ -110,7 +110,11 @@ pub let fs_clear_file_search_cache : Command[@protocol.ClearFileSearchCachePaylo
 
 pub let fs_create_directory : Command[@protocol.CreateDirectoryPayload, @protocol.BrowseDirectoryReply]
 
+pub let fs_edit_pdf_text : Command[@protocol.EditPdfTextPayload, @protocol.EditPdfTextReply]
+
 pub let fs_import_attachment : Command[@protocol.PrepareAttachmentPayload, @protocol.ImportAttachmentReply]
+
+pub let fs_inspect_pdf_text : Command[@protocol.InspectPdfTextPayload, @protocol.InspectPdfTextReply]
 
 pub let fs_materialize_semantic_selection : Command[@protocol.MaterializeSemanticSelectionPayload, @protocol.MaterializeSemanticSelectionReply]
 

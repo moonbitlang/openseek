@@ -451,3 +451,111 @@ test "read failure notices do not double-terminate localized failures" {
     "无法加载更改的文件：请求超时。点击“更改”重试。",
   )
 }
+
+///|
+test "PDF in-place text edit mode transitions, saves atomically, and recovers from conflicts" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, paged) = apply_pdf_event(
+    ready,
+    path,
+    pdf_in(ready, path),
+    "{\"status\":\"page\",\"page\":2}",
+  )
+  // Enter edit mode on a ready host PDF
+  let (_, editing) = update_pdf(paged, ctx, PdfEditModeToggled)
+  assert_true(editing.is_pdf_text_editing(ctx))
+  assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 2,
+    line_id: "p2:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 705.5,
+    max_x: 274.34,
+    max_y: 728.62,
+    text: "Second page selection",
+    font_size_user: 20.0,
+    editable: true,
+  }
+  let (_, loaded_lines) = update_pdf(
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="pdf:1", lines=[sample_line])),
+    ),
+  )
+  assert_eq(
+    pdf_in(loaded_lines, path).text_lines,
+    PdfTextLinesReady([sample_line]),
+  )
+  // Commit an inline replacement
+  let (_, saving) = update_pdf(
+    loaded_lines,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=2,
+      line_id="p2:s0:o3-3:l0",
+      expected_text="Second page selection",
+      replacement_text="Second page edited",
+    ),
+  )
+  assert_eq(pdf_in(saving, path).saving_line, Some("p2:s0:o3-3:l0"))
+  // Conflict unlocks saving_line and reports PdfEditConflict without losing edit_mode
+  let (_, conflicted) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextConflict(current_sig="pdf:external")),
+    ),
+  )
+  assert_eq(pdf_in(conflicted, path).saving_line, None)
+  assert_true(conflicted.is_pdf_text_editing(ctx))
+  assert_true(conflicted.error is Some(PdfEditConflict))
+  // Successful save advances sig + generation, keeps page=2 and edit_mode=true
+  let updated_line = { ..sample_line, text: "Second page edited", }
+  let new_pdf = b"%PDF-1.7 edited"
+  let (_, saved) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
+          updated_line,
+        ]),
+      ),
+    ),
+  )
+  assert_true(saved.error is None)
+  guard saved.docs.get(path)
+    is Some({ state: TabPdf(document=after, sig~), .. }) else {
+    fail("expected updated TabPdf")
+  }
+  assert_eq(sig, "pdf:2")
+  assert_eq(after.bytes, new_pdf)
+  assert_eq(after.generation, 8)
+  assert_eq(after.page, 2)
+  assert_true(after.edit_mode)
+  assert_eq(after.text_lines, PdfTextLinesReady([updated_line]))
+}
