@@ -832,12 +832,19 @@ fn settings_account_banner(
       )
   }
   let controls = if account is Some(_) {
+    let disabled = model.connecting || busy || model.deletion.is_busy()
     [
       @rui.button(
         variant=Secondary,
-        disabled=model.connecting || busy,
+        disabled~,
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(locale, SignOut),
+      ),
+      @rui.button(
+        variant=Destructive,
+        disabled~,
+        on_click=dispatch(AccountDeletion(Open)),
+        @settings.text(locale, DeleteAccount),
       ),
     ]
   } else {
@@ -2417,6 +2424,7 @@ fn view(
       ],
     ),
     remove_device_dialog(dispatch, model),
+    delete_account_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
       dispatch,

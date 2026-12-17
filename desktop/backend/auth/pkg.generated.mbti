@@ -23,6 +23,7 @@ type AuthStore
 pub fn AuthStore::account(Self) -> @protocol.AccountSession?
 pub fn AuthStore::cancel_sign_in(Self) -> Bool
 pub async fn AuthStore::cloud_history_cache(Self, @protocol.CloudHistoryCacheRequest) -> @protocol.CloudHistoryCacheReply
+pub async fn AuthStore::delete_account(Self, expected_user_id~ : String) -> @protocol.AccountDeleteReply
 pub fn AuthStore::desired_connector(Self) -> ConnectorConfig?
 pub fn AuthStore::empty() -> Self
 pub async fn AuthStore::expire_account(Self, String) -> Unit

@@ -20,6 +20,7 @@ import {
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/archived_chats",
   "moonbitlang/editor/base/browser" @base_browser,
+  "moonbitlang/async",
   "moonbitlang/async/http",
   "moonbitlang/core/encoding/utf8",
   "openseek_desktop/frontend/sidebar/messages" @sidebar_messages,

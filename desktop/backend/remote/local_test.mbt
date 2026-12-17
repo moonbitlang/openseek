@@ -185,6 +185,7 @@ async test "local browser sign-in and logout are independent of Desktop and keep
   )
   let exchanges : Array[String] = []
   let logouts : Array[String?] = []
+  let deletes : Array[String?] = []
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
       console.run(state, root~, entry="index.html")
@@ -194,7 +195,7 @@ async test "local browser sign-in and logout are independent of Desktop and keep
         let conn = issuer.accept()
         defer conn.close()
         let request = conn.read_request()
-        let body = if request.path == "/v2/auth/account/exchange" {
+        let (code, body) = if request.path == "/v2/auth/account/exchange" {
           guard @json.parse(conn.text.read_all())
             is {
               "code": String("browser-code"),
@@ -204,14 +205,21 @@ async test "local browser sign-in and logout are independent of Desktop and keep
             fail("expected the browser PKCE exchange")
           }
           exchanges.push(verifier)
-          "{\"token\":\"ts_browser-token\",\"user\":{\"user_id\":\"browser\",\"login\":\"browser\",\"avatar_url\":\"\"}}"
+          (
+            200, "{\"token\":\"ts_browser-token\",\"user\":{\"user_id\":\"browser\",\"login\":\"browser\",\"avatar_url\":\"\"}}",
+          )
+        } else if request.path == "/v2/auth/account" {
+          assert_true(request.meth is Delete)
+          deletes.push(request.headers.get("authorization"))
+          assert_eq(request.headers.get("cookie"), None)
+          (202, "{\"status\":\"deleting\"}")
         } else {
           assert_eq(request.path, "/v2/auth/logout")
           logouts.push(request.headers.get("authorization"))
           assert_eq(request.headers.get("cookie"), None)
-          "{}"
+          (200, "{}")
         }
-        conn.send_response(200, "OK", extra_headers={
+        conn.send_response(code, "OK", extra_headers={
           "Content-Type": "application/json",
           "Content-Length": body.length().to_string(),
           "Connection": "close",
@@ -264,6 +272,26 @@ async test "local browser sign-in and logout are independent of Desktop and keep
     })
     assert_eq(signed_out.code, 200)
     assert_eq(logouts, [Some("Bearer ts_browser-token")])
+    let (foreign_delete, _) = @http.request_binary(
+      Delete,
+      origin + "/v2/auth/account",
+      b"",
+      headers={
+        "Origin": "https://other.example",
+        "Authorization": "Bearer ts_browser-token",
+      },
+    )
+    assert_eq(foreign_delete.code, 403)
+    assert_eq(deletes.length(), 0)
+    let (deleted, delete_body) = @http.request_binary(
+      Delete,
+      origin + "/v2/auth/account",
+      b"",
+      headers={ "Origin": origin, "Authorization": "Bearer ts_browser-token" },
+    )
+    assert_eq(deleted.code, 202)
+    assert_eq(delete_body.text(), "{\"status\":\"deleting\"}")
+    assert_eq(deletes, [Some("Bearer ts_browser-token")])
     assert_true(store.account() == Some(desktop_account))
     let (roster, _) = @http.get(origin + "/v1/devices", headers~)
     assert_eq(roster.code, 200)
