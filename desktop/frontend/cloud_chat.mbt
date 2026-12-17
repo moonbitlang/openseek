@@ -124,6 +124,16 @@ fn update_cloud(
   message : @cloud.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if model.is_guest {
+    match message {
+      @cloud.Submit(owner, draft) if model.account is None =>
+        return start_guest(dispatch, model, owner, draft)
+      @cloud.SubmitAttachments(_, _, _)
+      | @cloud.SetDraftGithubResource(_)
+      | @cloud.Edit(edit=@cloud.SetModel(_), ..) => return (@cmd.none, model)
+      _ => ()
+    }
+  }
   if message is @cloud.TerminalReady(epoch, session, shell) {
     guard epoch == model.cloud.epoch &&
       model.cloud.user_id is Some(account) &&
@@ -524,7 +534,20 @@ fn update_cloud(
     )
     return (@cmd.batch([command, open]), next)
   }
-  if cloud.needs_sign_in {
+  let credit_required = match message {
+    @cloud.CreateFailed(epoch, request, Http(402)) =>
+      epoch == before.epoch &&
+      before.creation is Some(creation) &&
+      creation.request == request &&
+      before.creating_session()
+    @cloud.SendFailed(epoch, id, request, Http(402)) =>
+      epoch == before.epoch &&
+      before.conversations.get(id) is Some(conv) &&
+      conv.send_request == request &&
+      conv.pending is Some(_)
+    _ => false
+  }
+  if cloud.needs_sign_in || (model.is_guest && credit_required) {
     let (expired, next) = expire_account(dispatch, next)
     return (@cmd.batch([command, expired]), next)
   }
@@ -667,7 +690,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: conversation.queue_edit is None,
+    shell_available: self.account is Some(_) && conversation.queue_edit is None,
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -701,7 +724,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       @composer.FileIndexEmpty(epoch=self.file_panel.request_epoch)
     },
     presentation: {
-      images_enabled: true,
+      images_enabled: !self.is_guest,
       context: {
         let context = conversation.control_context()
         if !conversation.shell_commands.is_empty() {
@@ -741,8 +764,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         []
       },
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting: false,
-      disabled: false,
+      starting: self.is_guest && self.account_controls.connecting,
+      disabled: self.is_guest && self.account_controls.connecting,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -755,7 +778,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         )
       } else {
         @composer.Send(
-          available=self.account is Some(_) &&
+          available=self.cloud_account() is Some(_) &&
             self.cloud.can_send(owner.session()),
         )
       },

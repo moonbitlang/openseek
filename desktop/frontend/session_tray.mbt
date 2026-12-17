@@ -1005,7 +1005,7 @@ fn render_tray_github_subpane(
     None
   }
 
-  if model.cloud_account() is None {
+  if model.is_guest || model.cloud_account() is None {
     let signing_in = model.is_desktop && model.account_controls.login is Some(_)
     return @html.div(class=pane_cls, attrs=keep_open, [
       @html.div(
@@ -1346,7 +1346,7 @@ fn render_tray_project_popover(
         leading=tray_icon(@icons.icon_chat_import),
         compact=true,
         action_link=true,
-        disabled=model.cloud_account() is None,
+        disabled=model.is_guest || model.cloud_account() is None,
         on_enter=close_gh_on_hover,
         on_click=emit(ImportCloudConversation),
       ),

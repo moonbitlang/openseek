@@ -86,7 +86,7 @@ fn Model::chat_header_actions(
   let actions = []
   if self.cloud_selected() {
     let saved = self.cloud_identity() is Some(_)
-    if saved {
+    if saved && !self.is_guest {
       actions.push(CloudExport)
     }
     if !self.narrow &&

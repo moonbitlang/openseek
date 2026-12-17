@@ -32,8 +32,10 @@ export function settledResponse(page, predicate) {
 }
 
 export class CloudHarness {
-  constructor(page, { desktop = false, cached = true, allowShell = false } = {}) {
+  constructor(page, { desktop = false, cached = true, allowShell = false, domestic = false } = {}) {
     this.page = page;
+    this.authOrigin = domestic ? 'https://moonbit365.cn' : authOrigin;
+    this.cloudOrigin = domestic ? 'https://cloud.moonbit365.cn' : cloudOrigin;
     this.desktop = desktop;
     this.allowShell = allowShell;
     this.cached = cached;
@@ -85,6 +87,7 @@ export class CloudHarness {
   }
 
   async install() {
+    const { authOrigin, cloudOrigin } = this;
     await this.device.install();
     await this.page.exposeFunction('cloudWaitForEvent', index => this.eventPauses?.get(index));
     await this.page.exposeFunction('cloudStreamCancelled', () => this.streamCancellations++);
@@ -217,7 +220,7 @@ export class CloudHarness {
       throw new Error(`Unexpected account request: ${path}`);
     });
     await this.page.route(`${cloudOrigin}/**`, route => this.cloudRequest(route));
-    await this.page.routeWebSocket('wss://cloud.moonbit365.com/v1/sessions/*/mcp', socket => {
+    await this.page.routeWebSocket(cloudOrigin.replace('https:', 'wss:') + '/v1/sessions/*/mcp', socket => {
       const session = new URL(socket.url()).pathname.split('/')[3];
       this.mcpSockets.set(session, socket);
       socket.onMessage(async raw => {
@@ -284,7 +287,7 @@ export class CloudHarness {
   async cloudRequest(route) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Expose-Headers': 'ETag, x-fixture-event-boundaries' };
+    const headers = { 'Access-Control-Allow-Origin': this.authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Expose-Headers': 'ETag, x-fixture-event-boundaries' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     this.requests.push({ side: 'cloud', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });

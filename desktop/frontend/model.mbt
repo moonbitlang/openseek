@@ -1834,6 +1834,8 @@ priv struct Model {
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
+  // Guest mode includes the local draft before the first send obtains a session.
+  is_guest : Bool
   account_epoch : Int32
   account_controls : AccountControls
   remote_access : RemoteAccess?
@@ -2077,6 +2079,7 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Draft?)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,
@@ -3212,6 +3215,7 @@ fn initial_model(
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
     account: None,
+    is_guest: false,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
@@ -3470,7 +3474,9 @@ fn Model::bridge_state(self : Model) -> BridgeState {
 ///|
 /// The signed-in account's Cloud access, as Cloud requests carry it.
 fn Model::cloud_skills_access(self : Model) -> @cloud_client.Access? {
-  self.account.map(account => { token: account.token, epoch: self.cloud.epoch, })
+  self
+  .signed_in_account()
+  .map(account => { token: account.token, epoch: self.cloud.epoch, })
 }
 
 ///|

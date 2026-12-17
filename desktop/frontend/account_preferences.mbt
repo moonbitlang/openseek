@@ -151,7 +151,7 @@ fn sync_account_preferences(
         !previous.settings_dialog_open() ||
         (state.value is None && state.error is None)
       ) &&
-      model.account is Some(account) {
+      model.signed_in_account() is Some(account) {
       let request = state.request + 1
       commands.push(
         request_account_preferences(
@@ -186,7 +186,7 @@ fn change_account_preferences(
   enabled : Bool,
 ) -> (@cmd.Cmd, Model) {
   let preferences = model.account_controls.setting(setting)
-  guard model.account is Some(account) &&
+  guard model.signed_in_account() is Some(account) &&
     !model.account_controls.connecting &&
     !model.console.busy &&
     !preferences.pending &&

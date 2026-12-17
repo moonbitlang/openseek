@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { test, expect } from './support/test.js';
-import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
-
-const bundle = new URL('../../dist/browser/', import.meta.url);
+import { CloudHarness, authOrigin, sessionA, sessionC } from './support/cloud_harness.js';
 
 const sessionURL = id => `${authOrigin}/cloud/session/${id}`;
 const creations = cloud => cloud.requests.filter(r => r.side === 'cloud' && r.path === '/v1/sessions' && r.method === 'POST');
@@ -44,7 +41,7 @@ test('Cloud login returns to the exact deep link without creating a session', as
   expect(creations(cloud)).toEqual([]);
 });
 
-test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async ({ page }) => {
+test('Overseas Cloud keeps the login gate and omits the domestic filing links', async ({ page }) => {
   const cloud = new CloudHarness(page, { cached: false });
   await cloud.install();
   await page.goto(`${authOrigin}/cloud`);
@@ -52,49 +49,33 @@ test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async 
   await expect(page.getByRole('link', { name: '粤ICP备2026176002号' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'support@moonbitlang.com' })).toHaveCount(0);
 
-  let signedIn = false;
-  await page.route('https://moonbit365.cn/**', async route => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/')) {
-      return route.fulfill({ contentType: 'text/html', body: await readFile(new URL('index.html', bundle), 'utf8') });
-    }
-    if (url.pathname.startsWith('/assets/')) {
-      const path = url.pathname.slice(1);
-      const contentType = path.endsWith('.js') || path.endsWith('.mjs') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
-      return route.fulfill({ contentType, body: await readFile(new URL(path, bundle)) });
-    }
-    if (url.pathname === '/desktop/releases/latest.json') {
-      return route.fulfill({ status: 404, body: '' });
-    }
-    if (url.pathname === '/v2/auth/me' || url.pathname === '/v2/auth/session') {
-      return signedIn
-        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cloud.account()) })
-        : route.fulfill({ status: 401, contentType: 'application/json', body: '{}' });
-    }
-    return route.fulfill({ status: 404, body: '' });
-  });
-  await page.route('https://cloud.moonbit365.cn/**', async route => {
-    const headers = {
-      'Access-Control-Allow-Origin': 'https://moonbit365.cn',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
-      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-    };
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/v1/sessions') {
-      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ allow_shell: false, sessions: [{ id: sessionA, title: 'Domestic chat', pull_requests: [], updated_at: 1000, generating: false, archived: false, approval: 'ask', model: 'deepseek-flash', thinking: 'high' }] }) });
-    }
-    if (path === `/v1/sessions/${sessionA}/messages`) {
-      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ messages: [], generating: false, outcome: null, session: { events: [] } }) });
-    }
-    if (path.endsWith('/events')) {
-      return route.fulfill({ status: 200, headers, contentType: 'text/event-stream', body: `event: control_state\ndata: ${JSON.stringify(cloud.controlState(sessionA))}\n\n` });
-    }
-    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: '{}' });
-  });
+  await expect(page.locator('#task')).toHaveCount(0);
+  expect(cloud.requests.some(r => r.path === '/v1/auth/guest')).toBe(false);
+});
 
+const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
+
+async function domesticGuest(page, { claimStatus = 201 } = {}) {
+  const cloud = new CloudHarness(page, { cached: false, domestic: true });
+  cloud.sessionIds = [];
+  const claims = [];
+  // Keep all requests on the fixture, including optional release metadata.
+  await page.route('https://moonbit365.cn/**', route => route.fulfill({ status: 404, body: '' }));
+  await cloud.install();
+  await page.route('https://moonbit365.cn/v1/auth/guest', async route => {
+    claims.push({ method: route.request().method(), headers: await route.request().allHeaders() });
+    await route.fulfill({ status: claimStatus, json: claimStatus === 201
+      ? { ...guest, expires_at: new Date(Date.now() + 86400000).toISOString() }
+      : { error: 'guest_limited' } });
+  });
+  return { cloud, claims };
+}
+
+test('Domestic Cloud shows the filing links with and without a signed-in account', async ({ page }) => {
+  const { cloud, claims } = await domesticGuest(page);
   await page.goto('https://moonbit365.cn/cloud');
-  await expect(page.locator('.cloud-home')).toBeVisible();
+  await expect(page.locator('#task')).toBeEditable();
+  expect(claims).toHaveLength(0);
   const icp = page.getByRole('link', { name: '粤ICP备2026176002号' });
   const support = page.getByRole('link', { name: 'support@moonbitlang.com' });
   await expect(icp).toBeVisible();
@@ -102,7 +83,7 @@ test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async 
   await expect(support).toBeVisible();
   await expect(support).toHaveAttribute('href', 'mailto:support@moonbitlang.com');
 
-  signedIn = true;
+  cloud.accountSignedIn = true;
   await page.goto(`https://moonbit365.cn/cloud/session/${sessionA}`);
   await expect(page.locator('#task')).toBeVisible();
   await expect(icp).toBeVisible();
@@ -111,3 +92,69 @@ test('Cloud views expose the MIIT ICP filing link only on moonbit365.cn', async 
   await expect(support).toHaveAttribute('href', 'mailto:support@moonbitlang.com');
 });
 
+test('Domestic guests claim on first send, resume Cloud and sign in without transferring the session', async ({ page }) => {
+  const { cloud, claims } = await domesticGuest(page);
+  await page.goto('https://moonbit365.cn/cloud');
+  await page.context().addCookies([{ name: 'fixture', value: 'unrelated', url: cloud.authOrigin }]);
+  await page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+  const task = page.locator('#task');
+  await expect(task).toBeEditable();
+  await task.fill('Write a short example');
+  expect(claims).toHaveLength(0);
+  expect(cloud.requests.filter(r => r.side === 'cloud')).toEqual([]);
+  await task.press('Enter');
+  const prompts = () => cloud.requests.filter(r => r.path.endsWith('/commands'));
+  await expect(page.locator('#transcript')).toContainText('calculation complete');
+  expect(prompts()).toHaveLength(1);
+  expect(claims).toHaveLength(1);
+  expect(claims[0].method).toBe('POST');
+  expect(claims[0].headers.authorization).toBeUndefined();
+  expect(claims[0].headers.cookie).toBeUndefined();
+  const installation = claims[0].headers['x-guest-installation'];
+  expect(installation).toMatch(/^[a-z0-9-]{16,128}$/);
+  expect(creations(cloud)).toHaveLength(1);
+  expect(prompts()[0].body).toContain('Write a short example');
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
+  await expect(page).toHaveURL('https://moonbit365.cn/cloud/session/' + sessionC);
+  await page.reload();
+  await expect(page.locator('#transcript')).toContainText('calculation complete');
+  await expect(task).toBeEditable();
+  for (const headers of cloud.requests.filter(r => r.side === 'cloud').map(r => r.headers)) {
+    expect(headers.authorization).toBe('Bearer ' + guest.token);
+  }
+  expect(claims).toHaveLength(1);
+  expect(prompts()).toHaveLength(1);
+  cloud.sessionIds = [sessionA];
+  const cut = cloud.requests.length;
+  await page.locator('.cloud-sign-in').getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL('https://moonbit365.cn/cloud');
+  await expect(task).toBeEditable();
+  await expect(page.locator('#transcript')).not.toContainText('calculation complete');
+  await expect.poll(() => cloud.requests.slice(cut).some(r => r.path === '/v1/sessions' &&
+    r.headers.authorization === 'Bearer ' + cloud.account().token)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.installation.v1'))).toBe(installation);
+  expect(claims).toHaveLength(1);
+  expect(creations(cloud)).toHaveLength(1);
+});
+
+test('A declined guest claim offers login without retrying or creating a session', async ({ page }) => {
+  const { claims, cloud } = await domesticGuest(page, { claimStatus: 429 });
+  await page.goto('https://moonbit365.cn/cloud');
+  await page.locator('#task').fill('hello');
+  await page.locator('#task').press('Enter');
+  await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(claims).toHaveLength(1);
+  expect(creations(cloud)).toHaveLength(0);
+});
+
+test('An expired guest returns to login without a new claim', async ({ page }) => {
+  const { claims, cloud } = await domesticGuest(page);
+  cloud.listStatus = 401;
+  await page.addInitScript(session => localStorage.setItem('seekmoon.guest.v1', JSON.stringify(session)), guest);
+  await page.goto('https://moonbit365.cn/cloud');
+  await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
+  expect(claims).toHaveLength(0);
+  expect(creations(cloud)).toHaveLength(0);
+});

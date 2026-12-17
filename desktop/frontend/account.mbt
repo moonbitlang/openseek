@@ -1,4 +1,7 @@
 ///|
+const BrowserAccountKey = "seekmoon.account.v1"
+
+///|
 /// The native window reads its account through the bridge; browsers own
 /// their independent account in this origin's storage.
 fn fetch_account(
@@ -6,6 +9,7 @@ fn fetch_account(
   desktop : Bool,
   epoch : Int32,
   local_console~ : Bool = false,
+  allow_guest~ : Bool = false,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
@@ -70,7 +74,13 @@ fn fetch_account(
             },
           )
       }
-      scheduler.add(dispatch(AccountLoaded(epoch, result)))
+      if result is Ok(None) &&
+        allow_guest &&
+        load_browser_account(key=GuestKey) is Ok(Some(session)) {
+        scheduler.add(dispatch(GuestLoaded(epoch, Some(session), None)))
+      } else {
+        scheduler.add(dispatch(AccountLoaded(epoch, result)))
+      }
     })
     |> ignore
   })
@@ -93,7 +103,12 @@ fn begin_account_login(
         cached.token == token {
         clear_browser_account()
       }
-      @dom.window().load_url(model.console.login_url())
+      let console = if model.is_guest && model.account is Some(_) {
+        { ..model.console, login_return_to: "/cloud", }
+      } else {
+        model.console
+      }
+      @dom.window().load_url(console.login_url())
     })
   }
   (
@@ -228,6 +243,7 @@ fn account_loaded(
   model : Model,
   epoch : Int32,
   result : Result[@protocol.AccountSession?, @account_failure.Failure],
+  guest? : Bool,
 ) -> (@cmd.Cmd, Model) {
   guard epoch == model.account_epoch else { return (@cmd.none, model) }
   if model.account_controls.login is Some(Cancelling(cancel_pending~, ..)) {
@@ -282,13 +298,18 @@ fn account_loaded(
       )
     }
   }
-  let changed = model.account.map(account => account.token) !=
+  let is_guest = model.supports_guest() && guest.unwrap_or(account is None)
+  let changed = model.is_guest != is_guest ||
+    model.account.map(account => account.token) !=
     account.map(account => account.token)
   let feedback_command = if changed ||
     (model.account_controls.login is Some(Waiting) && account is Some(_)) {
     dispatch(
       ComposerCommandResult(
-        @composer.FeedbackAccountUpdated(signed_in=account is Some(_), changed~),
+        @composer.FeedbackAccountUpdated(
+          signed_in=!is_guest && account is Some(_),
+          changed~,
+        ),
       ),
     )
   } else {
@@ -307,6 +328,7 @@ fn account_loaded(
   let next = {
     ..model,
     account,
+    is_guest,
     export_dialog,
     file_share_dialog,
     account_controls: {
@@ -326,7 +348,14 @@ fn account_loaded(
   let (command, next) = if changed {
     let (acct_cmd, updated) = update_cloud(
       dispatch,
-      @cloud.AccountChanged(account.map(account => account.user.user_id)),
+      @cloud.AccountChanged(
+        if is_guest && account is None {
+          // A local composer owner only. No session or credential until first send.
+          Some("guest-draft")
+        } else {
+          account.map(account => account.user.user_id)
+        },
+      ),
       next,
     )
     if updated.cloud_new_session_pending && account is Some(_) {
@@ -345,19 +374,27 @@ fn account_loaded(
     @cmd.none
   } else {
     @cmd.custom_cmd(_ => {
-      if account is Some(account) {
-        @base_browser.local_storage_set(
-          "seekmoon.account.v1",
-          account.to_json().stringify(),
-        )
+      if account is Some(session) {
+        if model.supports_guest() && !is_guest {
+          @base_browser.local_storage_remove(GuestKey) |> ignore
+        }
+        let key = if is_guest { GuestKey } else { BrowserAccountKey }
+        @base_browser.local_storage_set(key, session.to_json().stringify())
         |> ignore
+      } else if model.is_guest {
+        // A late expiry must not clear a newer credential saved by another tab.
+        if model.account is Some(_) &&
+          load_browser_account(key=GuestKey) is Ok(cached) &&
+          cached == model.account {
+          @base_browser.local_storage_remove(GuestKey) |> ignore
+        }
       } else {
         clear_browser_account()
       }
     })
   }
   let (console_command, next) = if model.is_relay_console() {
-    match account {
+    match next.signed_in_account() {
       Some(account) =>
         update_console_msg(
           dispatch,
@@ -394,7 +431,7 @@ fn account_loaded(
   // sign-in probes again, and the probe re-registers an existing
   // subscription for it.
   let push_changed = changed && !model.is_desktop
-  let push_command = if push_changed && account is Some(_) {
+  let push_command = if push_changed && next.signed_in_account() is Some(_) {
     @web_push.probe(dispatch.map(msg => WebPush(msg)))
   } else {
     @cmd.none
@@ -462,17 +499,16 @@ fn sign_out_account(
 fn clear_browser_account() -> Unit {
   // The account snapshot can also be null while checking a saved session.
   // Only a completed removal should retire a host's durable copy.
-  if @base_browser.local_storage_remove("seekmoon.account.v1") is Ok(_) {
+  if @base_browser.local_storage_remove(BrowserAccountKey) is Ok(_) {
     @mobile_shell.notify_signed_out()
   }
 }
 
 ///|
-fn load_browser_account() -> Result[
-  @protocol.AccountSession?,
-  @account_failure.Failure,
-] {
-  match @base_browser.local_storage_get("seekmoon.account.v1") {
+fn load_browser_account(
+  key~ : String = BrowserAccountKey,
+) -> Result[@protocol.AccountSession?, @account_failure.Failure] {
+  match @base_browser.local_storage_get(key) {
     Err(Unavailable) => Err(StorageUnavailable)
     Err(AccessFailed(detail)) => Err(StorageReadFailed(detail))
     Ok(None) => Ok(None)
@@ -501,6 +537,7 @@ fn expire_account(
       { ..model, account_epoch: epoch, },
       epoch,
       Ok(None),
+      guest=false,
     )
   }
 }

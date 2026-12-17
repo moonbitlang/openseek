@@ -1684,6 +1684,7 @@ fn update_msg(
             model.is_desktop,
             model.account_epoch,
             local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
           ),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
@@ -2328,6 +2329,8 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
+    GuestLoaded(epoch, session, draft) =>
+      guest_loaded(dispatch, model, epoch, session, draft)
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
@@ -2344,7 +2347,9 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.account is Some(account) else { return (@cmd.none, model) }
+      guard model.signed_in_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2391,6 +2396,7 @@ fn update_msg(
           model.is_desktop,
           epoch,
           local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
         ),
         {
           ..model,
@@ -4642,7 +4648,7 @@ fn update_msg(
     }
     GithubImport(message) => update_github_picker(dispatch, model, message)
     OpenCloudImport => {
-      guard model.cloud_account() is Some(account) else {
+      guard !model.is_guest && model.cloud_account() is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, session_import_dialog) = model.session_import_dialog.open(
