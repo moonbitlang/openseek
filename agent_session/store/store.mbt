@@ -1031,6 +1031,32 @@ pub async fn SessionStore::scratch_dir(
 }
 
 ///|
+/// Prospective absolute directory for transient subagent result transport files;
+/// does not materialize a new session.
+pub async fn SessionStore::subagent_results_dir(
+  self : SessionStore,
+  id : @agent_session.SessionId,
+) -> String {
+  @workspace_path.resolve(
+    @fs.realpath("."),
+    "\{self.session_dir(id)}/subagent-results",
+  )
+}
+
+///|
+/// Prospective absolute directory for saved MCP image outputs;
+/// does not materialize a new session.
+pub async fn SessionStore::mcp_images_dir(
+  self : SessionStore,
+  id : @agent_session.SessionId,
+) -> String {
+  @workspace_path.resolve(
+    @fs.realpath("."),
+    "\{self.session_dir(id)}/mcp-images",
+  )
+}
+
+///|
 /// Return the prospective path of a session's instruction inbox without
 /// creating anything: the file a running child reads the instructions its
 /// launcher posts (see `agent_subrun/inbox`). It lives in the session's own

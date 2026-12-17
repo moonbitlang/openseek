@@ -81,14 +81,6 @@ async fn run_serve(
       Some(@setup.SessionWriter(store, id, resolved.session_model(), recorded))
     None => None
   }
-  let ephemeral_scratch = if session_id is None {
-    Some(@fs.tmpdir(prefix="openseek-session-"))
-  } else {
-    None
-  }
-  defer (if ephemeral_scratch is Some(dir) {
-    @async.protect_from_cancel(() => @fs.rmdir(dir, recursive=true))
-  })
   let (store, initial_session) = match durable {
     Some((store, id)) =>
       (
@@ -110,7 +102,6 @@ async fn run_serve(
             matches,
             model,
             workspace_root~,
-            session_scratch_dir?=ephemeral_scratch,
           ),
         ),
       )
@@ -300,7 +291,7 @@ async fn run_serve(
             api_url~,
             workspace_root~,
             children~,
-            result_dir="\{store.scratch_dir(initial_session.id())}/subagent-results",
+            result_dir=store.subagent_results_dir(initial_session.id()),
             session=() => session,
           ),
         )
@@ -308,13 +299,13 @@ async fn run_serve(
     }
     let session_scratch_dir = match store {
       Some(store) => Some(store.scratch_dir(initial_session.id()))
-      None => ephemeral_scratch
+      None => None
     }
-    let mcp_service = mcp.serve(
-      scope,
-      ask_user?,
-      image_directory?=session_scratch_dir.map(dir => "\{dir}/mcp-images"),
-    )
+    let image_directory = match store {
+      Some(store) => Some(store.mcp_images_dir(initial_session.id()))
+      None => None
+    }
+    let mcp_service = mcp.serve(scope, ask_user?, image_directory?)
     let tools = @agent.build_tools(
       runtime,
       scope,

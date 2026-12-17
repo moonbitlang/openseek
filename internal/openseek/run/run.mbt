@@ -228,15 +228,10 @@ async fn run_general(
     None => {
       let resolved = @setup.resolve_chat_runtime(matches, None)
       let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
-      let session_scratch_dir = @fs.tmpdir(prefix="openseek-session-")
-      defer @async.protect_from_cancel(() => {
-        @fs.remove(session_scratch_dir, recursive=true)
-      })
       let system_prompt_text = @setup.configured_system_prompt(
         matches,
         model,
         workspace_root~,
-        session_scratch_dir~,
         resources~,
       )
       let session = @agent_session.Session(
@@ -254,7 +249,6 @@ async fn run_general(
         session,
         turn~,
         append_item=(session, item) => session.append(item),
-        session_scratch_dir~,
         api_key~,
         auth?,
         model~,
@@ -327,6 +321,8 @@ async fn run_general(
         append_item=(session, item) => writer.append(session, item),
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
+        subagent_results_dir=store.subagent_results_dir(id),
+        mcp_images_dir=store.mcp_images_dir(id),
         api_key~,
         auth?,
         model~,
