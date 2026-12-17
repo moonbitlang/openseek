@@ -10,7 +10,6 @@ import { stageDesktopShare, stageWebAssetTree } from "./resources.mjs";
 import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
-import { packageWindowsInstaller } from "./windows/installer.mjs";
 
 const Hosts = {
   darwin: {
@@ -575,6 +574,9 @@ class Build {
     const config = JSON.parse(await readFile(join(this.desktop, "proton.project.json"), "utf8"));
     config.identifier = `${config.identifier}${DevelopmentSuffix}`;
     config.package.product_name = DevelopmentProduct;
+    if (config.platforms?.windows?.package) {
+      config.platforms.windows.package.nsis_include = null;
+    }
     // The generated config has to sit beside the one it derives from: every
     // relative path in a project config — the backend package, icons, staged
     // resources, the signing list, the output directory — resolves against the
@@ -651,22 +653,12 @@ class Build {
       if (error.code !== "ENOENT") throw error;
     }
     try {
-      const build = async (project, targets) => {
-        const args = ["-C", ".", "package", "--config", project];
-        for (const target of new Set(targets)) args.push("--format", target);
-        if (options.release) args.push("--release");
-        if (options.sign) args.push("--sign");
-        if (options.notarize) args.push("--notarize");
-        await this.proton(args, env);
-      };
-      if (this.command === "windows" && !devIdentity && formats.includes("nsis")) {
-        await packageWindowsInstaller({
-          desktop: this.desktop, config, product, targets: formats, build,
-          run: (program, args) => this.commandRun(program, args),
-        });
-      } else {
-        await build(config, formats);
-      }
+      const args = ["-C", ".", "package", "--config", config];
+      for (const target of new Set(formats)) args.push("--format", target);
+      if (options.release) args.push("--release");
+      if (options.sign) args.push("--sign");
+      if (options.notarize) args.push("--notarize");
+      await this.proton(args, env);
     } catch (error) {
       if (options.notarize) {
         try {

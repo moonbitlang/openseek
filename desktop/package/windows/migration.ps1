@@ -51,6 +51,10 @@ function LooksInstalled([string] $path) {
         [IO.File]::Exists("$path\moonbit365.exe") -or [IO.File]::Exists("$path\seekmoon.exe"))
 }
 
+function IsManagedInstall([string] $path) {
+    return [IO.File]::Exists("$path\.moonbit365-install") -or [IO.File]::Exists("$path\.proton-install")
+}
+
 function TouchesData([string] $program, [string[]] $protected) {
     foreach ($tree in @($program, "$program.proton-next", "$program.proton-previous")) {
         foreach ($data in $protected) {
@@ -149,7 +153,7 @@ try {
     $legacy = ''
     if ($Registered) {
         $Registered = FullPath $Registered
-        if ((LooksInstalled $Registered) -and ![IO.File]::Exists("$Registered\.moonbit365-install")) {
+        if ((LooksInstalled $Registered) -and !(IsManagedInstall $Registered)) {
             AssertOrdinaryPath $Registered
             $legacy = $Registered
         }
@@ -166,7 +170,7 @@ try {
     foreach ($tree in @($program, "$program.proton-previous", "$program.proton-next")) {
         AssertOrdinaryPath $tree
         if ([IO.Directory]::Exists($tree) -and [IO.Directory]::GetFileSystemEntries($tree).Count -gt 0 -and
-            ![IO.File]::Exists("$tree\.moonbit365-install")) {
+            !(IsManagedInstall $tree)) {
             throw "Setup cannot replace the existing contents of $tree. Choose an empty directory."
         }
     }

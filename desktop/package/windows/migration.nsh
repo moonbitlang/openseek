@@ -1,7 +1,7 @@
 !define OpenSeekMigrationScript "${__FILEDIR__}\migration.ps1"
 Var OpenSeekLegacy
 
-!macro OpenSeekPrepareInstall
+!macro PROTON_NSIS_HOOK_PREINSTALL
   ; Manual reinstalls and updater handoffs share the same migration and swap.
   ; Keep this handle until setup exits, including when a section aborts.
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\OpenSeek.Desktop.Setup") p .r0 ?e'
@@ -38,14 +38,7 @@ Var OpenSeekLegacy
   StrCpy $INSTDIR $0
 !macroend
 
-!macro OpenSeekMarkStaging
-  ClearErrors
-  FileOpen $0 "$INSTDIR.proton-next\.moonbit365-install" w
-  IfErrors install_failed
-  FileClose $0
-!macroend
-
-!macro OpenSeekRetireLegacy
+!macro PROTON_NSIS_HOOK_POSTINSTALL
   ; The replacement is already installed. Retire the old registered entry
   ; points without invoking its uninstaller (which deletes the data tree).
   ${If} $OpenSeekLegacy != ""

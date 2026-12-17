@@ -4,10 +4,9 @@ import { once } from "node:events";
 import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, parse, resolve } from "node:path";
+import { dirname, join, parse } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { packageWindowsInstaller } from "./installer.mjs";
 
 const script = fileURLToPath(new URL("migration.ps1", import.meta.url));
 
@@ -30,7 +29,7 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
     const env = { ...process.env, ...extra };
     if (!extra.SEEKMOON_STATE_DIR) delete env.SEEKMOON_STATE_DIR;
     return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-      "-File", script, "-Local", root, "-Registered", registered, "-Selected", selected, "-ResultFile", ini],
+      "-File", script, "-Selected", selected, "-Registered", registered, "-Local", root, "-ResultFile", ini],
     { env, encoding: "utf8", windowsHide: true });
   }
   const ok = result => assert.equal(result.status, 0, result.stderr);
@@ -123,6 +122,14 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
   assert.equal(await readFile(join(custom, "launcher-specified/state/login"), "utf8"), "unchanged");
   await put(custom, "MoonBit365/foreign", "occupied");
   assert.notEqual(migrate(custom, {}, custom).status, 0);
+  const managed = join(custom, "MoonBit365");
+  await put(managed, ".proton-install", "community.moonbit.proton.openseek-desktop");
+  ok(migrate(custom, {}, custom));
+  await checkDirectory(managed);
+  await put(managed, "Uninstall.exe");
+  await put(managed, "moonbit365.exe");
+  ok(migrate(managed, {}, managed));
+  await checkDirectory(managed);
   const literalTilde = join(root, "customer~2");
   await mkdir(literalTilde);
   ok(migrate(literalTilde));
@@ -133,8 +140,17 @@ test("Windows install migration, conflict handling and retry", { skip: process.p
 
 test("Silent setup migrates data and leaves the desktop shortcut absent across updates", { skip: process.platform !== "win32" }, async t => {
   const standard = join(process.env["ProgramFiles(x86)"], "NSIS/makensis.exe");
-  const compiler = existsSync(standard) ? standard : "makensis";
-  if (spawnSync(compiler, ["/VERSION"], { windowsHide: true }).status !== 0) return t.skip("NSIS unavailable");
+  const whereResult = existsSync(standard)
+    ? null
+    : spawnSync("where.exe", ["makensis.exe"], { encoding: "utf8", windowsHide: true });
+  const compiler = existsSync(standard)
+    ? standard
+    : whereResult?.status === 0
+      ? whereResult.stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean)
+      : null;
+  if (!compiler || spawnSync(compiler, ["/VERSION"], { windowsHide: true }).status !== 0) {
+    return t.skip("NSIS unavailable");
+  }
   const root = await fixtureRoot("moonbit365-nsis-");
   t.after(() => rm(root, { recursive: true, force: true }));
   const local = join(root, "local");
@@ -144,15 +160,19 @@ test("Silent setup migrates data and leaves the desktop shortcut absent across u
   const desktop = join(root, "desktop");
   const link = join(desktop, "MoonBit365.lnk");
   const nsh = fileURLToPath(new URL("migration.nsh", import.meta.url));
+  const nsisQuote = value => value.replaceAll("$", "$$");
   // Redirect every OS-owned registry/shortcut/data path before executing the
   // installer fixture. Only the fixture's old host may be considered running.
-  const isolated = source => source.replaceAll("$LOCALAPPDATA", local).replaceAll("$SMPROGRAMS", shortcut)
-    .replaceAll("$DESKTOP", desktop)
+  const isolated = source => source
+    .replaceAll("$LOCALAPPDATA", () => nsisQuote(local))
+    .replaceAll("$SMPROGRAMS", () => nsisQuote(shortcut))
+    .replaceAll("$DESKTOP", () => nsisQuote(desktop))
     .replace(/^InstallDirRegKey .+$/gm, "")
     .replace(/^\s*(?:WriteReg(?:Str|DWORD)|DeleteRegKey) .+$/gm, "")
-    .replace(/nsExec::Exec 'taskkill [^']+'/g, 'Push 0');
+    .replace(/^(\s*)ReadRegStr (\$\w+) SHCTX .+$/gm, '$1StrCpy $2 ""');
   const include = isolated(await readFile(nsh, "utf8")).replace(/ReadRegStr \$0 HKCU .+/, () => 'StrCpy $0 "$INSTDIR"');
-  await writeFile(join(root, "migration.nsh"), include);
+  const includeFile = join(root, "migration.nsh");
+  await writeFile(includeFile, include);
   await copyFile(script, join(root, "migration.ps1"));
   await mkdir(shortcut);
   await mkdir(desktop);
@@ -162,34 +182,96 @@ test("Silent setup migrates data and leaves the desktop shortcut absent across u
     await writeFile(join(dir, "seekmoon.exe"), "");
   }
   await writeFile(join(previous, "auth.json"), "account");
-  const config = "proton.project.json";
-  await writeFile(join(root, config), JSON.stringify({ package: { output: "dist" } }));
   function run(command, args, options = {}) {
     const result = spawnSync(command, args, { encoding: "utf8", windowsHide: true, ...options });
     assert.equal(result.status, 0, command + ": " + (result.error ?? result.stderr + result.stdout));
     return result;
   }
-  await packageWindowsInstaller({
-    desktop: root, config, product: "MoonBit365", targets: ["nsis"],
-    async build(project, formats) {
-      const spec = JSON.parse(await readFile(join(root, project), "utf8"));
-      const env = { ...process.env, PATH: dirname(compiler) + ";" + process.env.PATH };
-      const manifest = await readFile(new URL("../../app/moon.mod", import.meta.url), "utf8");
-      const version = manifest.match(/"moonbit-community\/proton@([^"]+)"/)?.[1];
-      assert.ok(version, "desktop/app/moon.mod must pin proton");
-      run("moonx", [`moonbit-community/proton_package@${version}`, "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
-        "--product-name", "MoonBit365", "--identifier", "example.invalid.migration-test", "--version", "1.2.3",
-        ...formats.flatMap(f => ["--format", f]), "--output", resolve(root, spec.package.output)], { env });
-    },
-    async run(_, args) {
-      const path = args.at(-1);
-      const source = isolated(await readFile(path, "utf8")).replace(nsh, () => join(root, "migration.nsh"));
-      assert.doesNotMatch(source + include, /\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\b/i);
-      await writeFile(path, source);
-      run(compiler, args);
+
+  // Intercept Proton's internal `makensis` call so the generated NSIS script
+  // operates exclusively on fixture directories without touching host registry
+  // keys or Start Menu/Desktop shortcuts.
+  const shimDir = join(root, "bin");
+  await mkdir(shimDir);
+  const shimScript = join(root, "isolate-makensis.mjs");
+  const isolatedMarker = join(root, "makensis-isolated.ok");
+  await writeFile(shimScript, [
+    'import assert from "node:assert/strict";',
+    'import { spawnSync } from "node:child_process";',
+    'import { readFile, writeFile } from "node:fs/promises";',
+    `const compiler = ${JSON.stringify(compiler)};`,
+    `const localDir = ${JSON.stringify(local)};`,
+    `const shortcutDir = ${JSON.stringify(shortcut)};`,
+    `const desktopDir = ${JSON.stringify(desktop)};`,
+    `const includePath = ${JSON.stringify(includeFile)};`,
+    `const markerPath = ${JSON.stringify(isolatedMarker)};`,
+    'const args = (process.argv[2] || "").split(",").filter(Boolean).map(p => Buffer.from(p, "base64").toString("utf8"));',
+    'const path = args.at(-1);',
+    'const q = v => v.replaceAll("$", "$$");',
+    'const isolate = s => s',
+    '  .replaceAll("$LOCALAPPDATA", () => q(localDir))',
+    '  .replaceAll("$SMPROGRAMS", () => q(shortcutDir))',
+    '  .replaceAll("$DESKTOP", () => q(desktopDir))',
+    '  .replace(/^InstallDirRegKey .+$/gm, "")',
+    '  .replace(/^\\s*(?:WriteReg(?:Str|DWORD)|DeleteRegKey) .+$/gm, "")',
+    '  .replace(/^(\\s*)ReadRegStr (\\$\\w+) SHCTX .+$/gm, \'$1StrCpy $2 ""\');',
+    'const source = isolate(await readFile(path, "utf8"));',
+    'const include = await readFile(includePath, "utf8");',
+    'assert.doesNotMatch(source + include, /\\b(?:WriteReg(?:Str|DWORD)|DeleteRegKey|ReadRegStr|InstallDirRegKey|taskkill) |\\$(?:SMPROGRAMS|LOCALAPPDATA|DESKTOP)\\b/i);',
+    'await writeFile(path, source);',
+    'await writeFile(markerPath, "ok");',
+    'const res = spawnSync(compiler, args, { stdio: "inherit", windowsHide: true });',
+    'process.exit(res.status ?? 1);',
+  ].join("\n"));
+  const csLiteral = value => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+  const csharp = [
+    "using System;",
+    "using System.Diagnostics;",
+    "using System.Text;",
+    "public class Program {",
+    "  public static int Main(string[] args) {",
+    "    var encoded = new string[args.Length];",
+    "    for (int i = 0; i < args.Length; i++) encoded[i] = Convert.ToBase64String(Encoding.UTF8.GetBytes(args[i]));",
+    `    var psi = new ProcessStartInfo(${csLiteral(process.execPath)});`,
+    "    psi.UseShellExecute = false;",
+    `    psi.Arguments = "\\"" + ${csLiteral(shimScript)} + "\\" " + string.Join(",", encoded);`,
+    "    using (var p = Process.Start(psi)) { p.WaitForExit(); return p.ExitCode; }",
+    "  }",
+    "}",
+  ].join("\n");
+  run("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+    "Add-Type -OutputAssembly $env:QA_SHIM_EXE -OutputType ConsoleApplication -TypeDefinition $env:QA_SHIM_CS",
+  ], {
+    env: {
+      ...process.env,
+      QA_SHIM_EXE: join(shimDir, "makensis.exe"),
+      QA_SHIM_CS: csharp,
     },
   });
-  const setup = join(root, "dist/moonbit365-setup.exe");
+
+  const manifest = await readFile(new URL("../../app/moon.mod", import.meta.url), "utf8");
+  const version = manifest.match(/"moonbit-community\/proton@([^"]+)"/)?.[1];
+  assert.ok(version, "desktop/app/moon.mod must pin proton");
+  const distDir = join(root, "dist");
+  run("moonx", [
+    `moonbit-community/proton_package@${version}`,
+    "--executable", join(process.env.SystemRoot, "System32/whoami.exe"),
+    "--product-name", "MoonBit365",
+    "--identifier", "example.invalid.migration-test",
+    "--version", "1.2.3",
+    "--format", "nsis",
+    "--nsis-include", includeFile,
+    "--output", distDir,
+  ], {
+    env: {
+      ...process.env,
+      PATH: shimDir + ";" + dirname(compiler) + ";" + process.env.PATH,
+    },
+  });
+  assert.equal(existsSync(isolatedMarker), true);
+
+  const setup = join(distDir, "moonbit365-setup.exe");
   run(setup, ["/S", "/D=" + state]);
   const app = join(local, "Programs/MoonBit365");
   assert.equal(existsSync(join(app, "moonbit365.exe")), true);
