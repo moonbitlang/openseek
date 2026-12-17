@@ -1,6 +1,7 @@
 import {
   "moonbitlang/openseek/agent",
   "moonbitlang/openseek/agent_runtime",
+  "moonbitlang/openseek/deepseek/client",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",

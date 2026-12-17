@@ -130,10 +130,13 @@ async test "run_child runs a confined worker to a captured report" {
       guard worker_test_server(group, handle) is Some(url) else { return }
       guard @agent_worker.run_child(
           input,
-          api_key="test-key",
-          model=Deepseek(V4Flash),
+          client=Client(
+            api_key="test-key",
+            model=Deepseek(V4Flash),
+            thinking=Max,
+            api_url=url,
+          ),
           max_steps=8,
-          api_url=url,
         )
         is Ok(Some(report)) else {
         fail("expected a captured report")
@@ -192,10 +195,13 @@ async test "run_child wires the write scope into the file tools" {
       guard worker_test_server(group, handle) is Some(url) else { return }
       guard @agent_worker.run_child(
           input,
-          api_key="test-key",
-          model=Deepseek(V4Flash),
+          client=Client(
+            api_key="test-key",
+            model=Deepseek(V4Flash),
+            thinking=Max,
+            api_url=url,
+          ),
           max_steps=8,
-          api_url=url,
         )
         is Ok(Some(report)) else {
         fail("expected a captured report")
@@ -215,10 +221,13 @@ async test "run_child wires the write scope into the file tools" {
 async test "run_child refuses malformed input without a model call" {
   guard @agent_worker.run_child(
       { "task": "x" },
-      api_key="unused",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="unused",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url="http://127.0.0.1:1/unused",
+      ),
       max_steps=2,
-      api_url="http://127.0.0.1:1/unused",
     )
     is Err(reason) else {
     fail("expected an input rejection")
