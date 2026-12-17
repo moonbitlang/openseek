@@ -847,8 +847,9 @@ Bearer and `{idempotency_key}`. Cloud captures visible history and returns a
 link; the frontend does not fetch files to upload. Downloads retain the
 existing snapshot and native-save operations above.
 
-Publication retains public-content confirmation, seven-day expiry, the 20 MiB
-multipart limit, and immutable files/key for its internal HTTP retry. Public
+Conversation publication allows a 100 MiB multipart body including the title,
+HTML, JSON and framing. Public-content confirmation, seven-day expiry and the
+immutable files and key used for internal HTTP retries are unchanged. Public
 pages, previews and downloads keep `/v1/shares/<id>…` URLs. Signing in never
 automatically publishes. A disconnected outer operation is not resubmitted;
 an explicit new Share click captures anew with a new key. Channel/generation
