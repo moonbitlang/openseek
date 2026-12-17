@@ -1,5 +1,7 @@
 package com.moonbit.openseek
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as FrameworkPaint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
@@ -17,11 +19,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -85,8 +96,8 @@ private val LightConsoleColors = ConsoleColors(
     composerSurface = MoonBitColors.LightCanvas,
     composerBorder = MoonBitColors.LightOutline,
     composerPlaceholder = Color(0xFF8E95A0),
-    shadowAmbient = Color(0x33000000),
-    shadowSpot = Color(0x52000000),
+    shadowAmbient = Color(0x16000000),
+    shadowSpot = Color(0x28000000),
     success = MoonBitColors.OnlineGreen,
     warning = MoonBitColors.WarningLight,
     scrim = Color(0x52000000),
@@ -98,8 +109,8 @@ private val DarkConsoleColors = ConsoleColors(
     composerSurface = Color(0xFF303030),
     composerBorder = Color(0xFF434343),
     composerPlaceholder = Color(0xFF979797),
-    shadowAmbient = Color(0x59000000),
-    shadowSpot = Color(0x8A000000),
+    shadowAmbient = Color(0x45000000),
+    shadowSpot = Color(0x78000000),
     success = MoonBitColors.OnlineGreenDark,
     warning = MoonBitColors.WarningDark,
     scrim = Color(0x80000000),
@@ -117,7 +128,7 @@ internal object ConsoleTheme {
 internal object ConsoleElevation {
     val BorderedFloating = 3.dp
     val Floating = 5.dp
-    val Menu = 6.dp
+    val Menu = 8.dp
 }
 
 @Composable
@@ -126,13 +137,51 @@ internal fun Modifier.consoleFloatingShadow(
     elevation: Dp = ConsoleElevation.Floating,
 ): Modifier {
     val colors = ConsoleTheme.colors
-    return shadow(
-        elevation = elevation,
-        shape = shape,
-        clip = false,
-        ambientColor = colors.shadowAmbient,
-        spotColor = colors.shadowSpot,
-    )
+    val ambientArgb = colors.shadowAmbient.toArgb()
+    val spotArgb = colors.shadowSpot.toArgb()
+    val density = LocalDensity.current
+    val contactBlur = with(density) { 2.dp.toPx().coerceAtLeast(0.5f) }
+    val spreadBlur = with(density) { (elevation.toPx() * 1.4f).coerceAtLeast(1f) }
+    val contactPaint = remember(contactBlur, ambientArgb) {
+        FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG).apply {
+            color = ambientArgb
+            maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    val spreadPaint = remember(spreadBlur, spotArgb) {
+        FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG).apply {
+            color = spotArgb
+            maskFilter = BlurMaskFilter(spreadBlur, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+    return drawBehind {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            fun drawLayer(paint: FrameworkPaint) {
+                when (outline) {
+                    is Outline.Rectangle -> native.drawRect(
+                        outline.rect.left, outline.rect.top, outline.rect.right, outline.rect.bottom, paint,
+                    )
+                    is Outline.Rounded -> {
+                        val rr = outline.roundRect
+                        if (rr.isSimple) {
+                            native.drawRoundRect(
+                                rr.left, rr.top, rr.right, rr.bottom,
+                                rr.topLeftCornerRadius.x, rr.topLeftCornerRadius.y, paint,
+                            )
+                        } else {
+                            native.drawPath(Path().apply { addRoundRect(rr) }.asAndroidPath(), paint)
+                        }
+                    }
+                    is Outline.Generic -> native.drawPath(outline.path.asAndroidPath(), paint)
+                }
+            }
+            // Centered omnidirectional shadow: wide soft halo + tight contact definition.
+            drawLayer(spreadPaint)
+            drawLayer(contactPaint)
+        }
+    }
 }
 
 @Composable
