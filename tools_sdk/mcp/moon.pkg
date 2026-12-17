@@ -19,5 +19,14 @@ options(
 )
 
 import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+} for "test"
+
+import {
   "moonbitlang/core/async/socket",
 } for "wbtest"

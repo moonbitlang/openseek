@@ -1,15 +1,16 @@
 ///|
 /// Async tests in this package run concurrently, and every one of them sets
-/// the process-wide OPENSEEK_MCP and the downloaded catalog; each holds this
-/// lock while it does.
+/// the process-wide `OPENSEEK_MCP`; each holds this lock while it does.
 let environment : @async.Mutex = @async.Mutex()
 
 ///|
-/// Runs `body` with OPENSEEK_MCP pointing at a loopback host that answers each
-/// request with `reply(input)` as `(status, envelope)`, and returns the request
-/// bodies the host received. The body starts without a downloaded catalog, as
-/// a fresh script does. Restores the process environment on success, assertion
-/// failure, or cancellation.
+let next_token : Ref[Int32] = Ref(0)
+
+///|
+/// Runs `body` with `OPENSEEK_MCP` pointing at a fresh loopback host that
+/// answers each request with `reply(input)` as `(status, envelope)`, and
+/// returns the request bodies the host received. Each invocation mints a
+/// distinct token so the SDK's per-handoff catalog cache starts empty.
 async fn with_host(
   reply : (Json) -> (Int32, Json),
   body : async () -> Unit,
@@ -22,7 +23,8 @@ async fn with_host(
     Some(value) => @env.set_env_var("OPENSEEK_MCP", value)
     None => @env.unset_env_var("OPENSEEK_MCP")
   })
-  let token = "mcp-test"
+  next_token.val += 1
+  let token = "mcp-test-\{next_token.val}"
   let received : Array[Json] = []
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
@@ -56,7 +58,6 @@ async fn with_host(
         handoff["features"] = Json(features.map(f => Json(f)))
       }
       @env.set_env_var("OPENSEEK_MCP", Json::object(handoff).stringify())
-      downloaded.val = None
       body()
     })
   })
@@ -90,8 +91,8 @@ async test "MCP calls send the server, tool, and arguments unchanged" {
   }
   let results = []
   let received = with_host(input => ok("issue list", data=input), () => {
-    results.push(call("github", "search_issues", arguments))
-    results.push(call("files", "remove", {}))
+    results.push(@mcp.call("github", "search_issues", arguments))
+    results.push(@mcp.call("files", "remove", {}))
   })
   let expected : Array[Json] = [
     {
@@ -133,7 +134,7 @@ async test "MCP calls return the files the host saved images in" {
           },
         )
       },
-      () => result = Some(call("browser", "screenshot", {})),
+      () => result = Some(@mcp.call("browser", "screenshot", {})),
     ),
   )
   guard result is Some(result) else { fail("no result") }
@@ -145,7 +146,7 @@ async test "MCP tool failures are results, transport failures raise" {
   let mut result = None
   ignore(
     with_host(_ => refused("rate limited"), () => {
-      result = Some(call("github", "search_issues", {}))
+      result = Some(@mcp.call("github", "search_issues", {}))
     }),
   )
   guard result is Some(result) else { fail("no result") }
@@ -155,10 +156,10 @@ async test "MCP tool failures are results, transport failures raise" {
   let mut failed = false
   let received = with_host(_ => (503, "Unavailable"), () => {
     failed = try {
-      ignore(call("github", "create_issue", { "title": "t" }))
+      ignore(@mcp.call("github", "create_issue", { "title": "t" }))
       false
     } catch {
-      TransportError(_) => true
+      @mcp.TransportError(_) => true
       error => raise error
     }
   })
@@ -245,7 +246,7 @@ let paged : Array[Array[Json]] = [
 ///|
 async test "the first search downloads every page of the catalog" {
   let pages = []
-  let received = with_host(catalog_host(paged), () => pages.push(search()))
+  let received = with_host(catalog_host(paged), () => pages.push(@mcp.search()))
   assert_eq(received, [
     { "version": 1, "list": {} },
     { "version": 1, "list": { "cursor": 2, "snapshot": 7 } },
@@ -276,10 +277,10 @@ async test "the first search downloads every page of the catalog" {
 async test "later searches reuse a download that waited for their servers" {
   let pages = []
   let received = with_host(catalog_host(paged), () => {
-    pages.push(search(server="github", limit=1))
-    pages.push(search(server="github", offset=1))
-    pages.push(search(query="events"))
-    pages.push(search(server="calendar"))
+    pages.push(@mcp.search(server="github", limit=1))
+    pages.push(@mcp.search(server="github", offset=1))
+    pages.push(@mcp.search(query="events"))
+    pages.push(@mcp.search(server="calendar"))
   })
   // The first download waited for `github` alone and serves only `github`;
   // the second waited for every server and serves every later search.
@@ -305,13 +306,15 @@ async test "later searches reuse a download that waited for their servers" {
 ///|
 async test "an empty catalog and an unavailable server are ordinary pages" {
   let pages = []
-  ignore(with_host(catalog_host([[]]), () => pages.push(search())))
+  ignore(with_host(catalog_host([[]]), () => pages.push(@mcp.search())))
   assert_eq(pages[0].text, "No MCP servers are configured.")
   inspect(pages[0], content="No MCP servers are configured.")
   assert_true(pages[0].tools.is_empty())
   assert_eq(pages[0].total, 0)
   ignore(
-    with_host(catalog_host(paged), () => pages.push(search(server="billing"))),
+    with_host(catalog_host(paged), () => {
+      pages.push(@mcp.search(server="billing"))
+    }),
   )
   assert_eq(pages[1].text, "`billing` is unavailable: connection refused")
   inspect(pages[1], content="`billing` is unavailable: connection refused")
@@ -319,16 +322,16 @@ async test "an empty catalog and an unavailable server are ordinary pages" {
 }
 
 ///|
-/// Runs `search` against `reply` and returns the `SearchError` it raised.
+/// Runs `run` against `reply` and returns the `SearchError` it raised.
 async fn search_error(
   reply : (Json) -> (Int32, Json),
-  search : async () -> Unit,
+  run : async () -> Unit,
 ) -> String {
   let mut message = None
   ignore(
     with_host(reply, () => {
-      try search() catch {
-        SearchError(reason) => message = Some(reason)
+      try run() catch {
+        @mcp.SearchError(reason) => message = Some(reason)
         error => raise error
       } noraise {
         _ => ()
@@ -342,11 +345,11 @@ async fn search_error(
 ///|
 async test "searches the catalog refuses raise SearchError" {
   assert_eq(
-    search_error(catalog_host(paged), () => ignore(search(server="nope"))),
+    search_error(catalog_host(paged), () => ignore(@mcp.search(server="nope"))),
     "no MCP server `nope`; servers: `github`, `calendar`, `billing`",
   )
   assert_eq(
-    search_error(catalog_host(paged), () => ignore(search(limit=0))),
+    search_error(catalog_host(paged), () => ignore(@mcp.search(limit=0))),
     "`limit` must be a positive integer",
   )
 }
@@ -355,18 +358,20 @@ async test "searches the catalog refuses raise SearchError" {
 async test "every download failure is a SearchError" {
   // A listing the host refuses, with its reason.
   assert_eq(
-    search_error(_ => refused("listing refused"), () => ignore(search())),
+    search_error(_ => refused("listing refused"), () => ignore(@mcp.search())),
     "listing refused",
   )
   // Transport failure.
-  ignore(search_error(_ => (503, "Unavailable"), () => ignore(search())))
+  ignore(search_error(_ => (503, "Unavailable"), () => ignore(@mcp.search())))
   // A successful envelope without items, and a tool before its server.
   assert_eq(
-    search_error(_ => ok("no items"), () => ignore(search())),
+    search_error(_ => ok("no items"), () => ignore(@mcp.search())),
     "Invalid MCP catalog from the MCP host",
   )
   assert_eq(
-    search_error(catalog_host([[tool_item("s", "t")]]), () => ignore(search())),
+    search_error(catalog_host([[tool_item("s", "t")]]), () => {
+      ignore(@mcp.search())
+    }),
     "Invalid MCP catalog from the MCP host",
   )
 }
@@ -386,13 +391,13 @@ async test "a failed download is not kept" {
     },
     () => {
       let failed = try {
-        ignore(search())
+        ignore(@mcp.search())
         false
       } catch {
-        SearchError(_) => true
+        @mcp.SearchError(_) => true
       }
       assert_true(failed)
-      pages.push(search())
+      pages.push(@mcp.search())
     },
   )
   assert_eq(received.length(), 4)
@@ -400,7 +405,7 @@ async test "a failed download is not kept" {
 }
 
 ///|
-async test "without an MCP host, a call raises and a search is a SearchError" {
+async test "without an MCP host, a call raises and search/describe raise SearchError" {
   environment.acquire()
   defer environment.release()
   let previous = @env.get_env_var("OPENSEEK_MCP")
@@ -410,30 +415,29 @@ async test "without an MCP host, a call raises and a search is a SearchError" {
   })
   // What an older host and a run without MCP servers both hand a script.
   @env.unset_env_var("OPENSEEK_MCP")
-  downloaded.val = None
   let missing = "No MCP host: this run has no MCP servers configured."
   // Each error shows its reason, which is what a script that lets it escape
   // prints.
   let raised = try {
-    ignore(call("github", "search_issues", {}))
+    ignore(@mcp.call("github", "search_issues", {}))
     None
   } catch {
-    TransportError(message) as error => Some((message, "\{error}"))
+    @mcp.TransportError(message) as error => Some((message, "\{error}"))
     error => raise error
   }
   assert_eq(raised, Some((missing, "TransportError: \{missing}")))
   let searched = try {
-    ignore(search())
+    ignore(@mcp.search())
     None
   } catch {
-    SearchError(message) as error => Some((message, "\{error}"))
+    @mcp.SearchError(message) as error => Some((message, "\{error}"))
   }
   assert_eq(searched, Some((missing, "SearchError: \{missing}")))
   let described = try {
-    ignore(describe(server="github", tool="list_issues"))
+    ignore(@mcp.describe(server="github", tool="list_issues"))
     None
   } catch {
-    SearchError(message) as error => Some((message, "\{error}"))
+    @mcp.SearchError(message) as error => Some((message, "\{error}"))
   }
   assert_eq(described, Some((missing, "SearchError: \{missing}")))
 }
@@ -447,7 +451,7 @@ async test "describe fetches full input_schema and server instructions" {
     },
     "required": ["body"],
   }
-  let mut result : ToolDescription? = None
+  let mut result : @mcp.ToolDescription? = None
   let received = with_host(
     _ => {
       ok("github / create_issue", data={
@@ -460,7 +464,7 @@ async test "describe fetches full input_schema and server instructions" {
         },
       })
     },
-    () => result = Some(describe(server="github", tool="create_issue")),
+    () => result = Some(@mcp.describe(server="github", tool="create_issue")),
   )
   assert_eq(received, [
     { "version": 1, "describe": { "server": "github", "tool": "create_issue" } },
@@ -483,8 +487,8 @@ async test "describe fails fast on older hosts without the describe feature" {
   let received = with_host(
     _ => refused("must not be called"),
     () => {
-      ignore(describe(server="github", tool="list_issues")) catch {
-        SearchError(msg) => reason = Some(msg)
+      ignore(@mcp.describe(server="github", tool="list_issues")) catch {
+        @mcp.SearchError(msg) => reason = Some(msg)
       }
     },
     features=[],
@@ -497,16 +501,20 @@ async test "describe fails fast on older hosts without the describe feature" {
 ///|
 async test "describe validates blanks, host errors, and echoed tool identity" {
   assert_eq(
-    search_error(_ => ok("unused"), () => ignore(describe(server=" ", tool="t"))),
+    search_error(_ => ok("unused"), () => {
+      ignore(@mcp.describe(server=" ", tool="t"))
+    }),
     "`server` must not be blank",
   )
   assert_eq(
-    search_error(_ => ok("unused"), () => ignore(describe(server="s", tool=""))),
+    search_error(_ => ok("unused"), () => {
+      ignore(@mcp.describe(server="s", tool=""))
+    }),
     "`tool` must not be blank",
   )
   assert_eq(
     search_error(_ => refused("MCP server `s` has no tool `t`"), () => {
-      ignore(describe(server="s", tool="t"))
+      ignore(@mcp.describe(server="s", tool="t"))
     }),
     "MCP server `s` has no tool `t`",
   )
@@ -523,9 +531,9 @@ async test "describe validates blanks, host errors, and echoed tool identity" {
           },
         })
       },
-      () => ignore(describe(server="s", tool="t")),
+      () => ignore(@mcp.describe(server="s", tool="t")),
     ),
-    INVALID_DESCRIPTION,
+    "Invalid MCP tool description from the MCP host",
   )
 }
 
@@ -535,9 +543,9 @@ async test "download rejects non-progressing cursors and snapshot switches" {
   assert_eq(
     search_error(
       _ => ok("page", data={ "items": [], "snapshot": 1, "next_cursor": 0 }),
-      () => ignore(search()),
+      () => ignore(@mcp.search()),
     ),
-    INVALID_CATALOG,
+    "Invalid MCP catalog from the MCP host",
   )
   // Snapshot id changing mid-download is rejected.
   let page_no = Ref(0)
@@ -555,8 +563,8 @@ async test "download rejects non-progressing cursors and snapshot switches" {
           ok("p2", data={ "items": [], "snapshot": 2 })
         }
       },
-      () => ignore(search()),
+      () => ignore(@mcp.search()),
     ),
-    INVALID_CATALOG,
+    "Invalid MCP catalog from the MCP host",
   )
 }

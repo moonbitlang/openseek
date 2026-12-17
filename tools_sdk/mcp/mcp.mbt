@@ -145,12 +145,20 @@ fn decode_description(
 const INVALID_CATALOG = "Invalid MCP catalog from the MCP host"
 
 ///|
-/// The catalog this script downloaded, with the server the host waited for
-/// before listing it (`None` when it waited for every server). The host's
-/// catalog changes only as a server finishes connecting or loses its
-/// connection, and a call to a server still connecting waits for it, so one
-/// download serves every search it waited for.
-let downloaded : Ref[(@catalog.Catalog, String?)?] = Ref(None)
+/// A cached catalog scoped to the `(url, token)` handoff it was downloaded
+/// from, with the server the host waited for before listing it (`None` when it
+/// waited for every server).
+priv struct CachedCatalog {
+  url : String
+  token : String
+  waited : String?
+  catalog : @catalog.Catalog
+}
+
+///|
+/// The catalog this script downloaded. Keyed by `(url, token)` so switching or
+/// clearing `OPENSEEK_MCP` never serves a stale catalog.
+let downloaded : Ref[CachedCatalog?] = Ref(None)
 
 ///|
 /// The host's catalog once `server` (every server when `None`) has settled:
@@ -158,12 +166,22 @@ let downloaded : Ref[(@catalog.Catalog, String?)?] = Ref(None)
 /// or a fresh download. A failed download is not kept, so the next search
 /// tries again.
 async fn catalog(server : String?) -> @catalog.Catalog raise SearchError {
-  if downloaded.val is Some((catalog, waited)) &&
-    (waited is None || waited == server) {
-    return catalog
+  let capability = read_capability() catch {
+    TransportError(message) => raise SearchError(message)
   }
-  let catalog = decode_catalog(download(server))
-  downloaded.val = Some((catalog, server))
+  if downloaded.val is Some(cached) &&
+    cached.url == capability.url &&
+    cached.token == capability.token &&
+    (cached.waited is None || cached.waited == server) {
+    return cached.catalog
+  }
+  let catalog = decode_catalog(download(capability, server))
+  downloaded.val = Some({
+    url: capability.url,
+    token: capability.token,
+    waited: server,
+    catalog,
+  })
   catalog
 }
 
@@ -173,12 +191,16 @@ async fn catalog(server : String?) -> @catalog.Catalog raise SearchError {
 /// it lists the catalog. Every request after the first names the snapshot the
 /// first reply came from, so a catalog that changes meanwhile cannot shift
 /// the pages. Rejects non-progressing cursors and unexpected snapshot switches.
-async fn download(server : String?) -> Array[Json] raise SearchError {
+async fn download(
+  capability : Capability,
+  server : String?,
+) -> Array[Json] raise SearchError {
   let items : Array[Json] = []
   let mut cursor : Int32? = None
   let mut snapshot : Int32? = None
   for ;; {
-    let reply = send(
+    let reply = send_with_capability(
+      capability,
       List(
         cursor~,
         snapshot~,
