@@ -24,8 +24,10 @@ fn Model::signed_in_account(self : Model) -> @protocol.AccountSession? {
 }
 
 ///|
-fn Model::can_compose_cloud(self : Model) -> Bool {
-  self.is_guest || self.cloud_account() is Some(_)
+fn Model::can_create_cloud_conversation(self : Model) -> Bool {
+  (self.is_guest || self.cloud_account() is Some(_)) &&
+  !self.cloud.creating_session() &&
+  !self.account_controls.connecting
 }
 
 ///|

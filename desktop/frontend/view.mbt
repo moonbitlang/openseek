@@ -2781,13 +2781,6 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
 }
 
 ///|
-fn Model::can_create_cloud_conversation(self : Model) -> Bool {
-  self.can_compose_cloud() &&
-  !self.cloud.creating_session() &&
-  !self.account_controls.connecting
-}
-
-///|
 fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
   let entries : Array[@section.Entry] = []
   if self.signed_in_account() is None {

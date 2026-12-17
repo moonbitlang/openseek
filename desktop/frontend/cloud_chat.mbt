@@ -151,7 +151,12 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if (message is @cloud.Create && !model.can_compose_cloud()) ||
+  // Reopening an existing draft also uses Create, including during first Send.
+  if (
+      message is @cloud.Create &&
+      model.cloud.creation is None &&
+      !model.can_create_cloud_conversation()
+    ) ||
     (
       message is @cloud.SetDraftGithubResource(_) &&
       model.cloud_account() is None
@@ -761,10 +766,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
           },
         )
       } else {
-        @composer.Send(
-          available=self.can_compose_cloud() &&
-            self.cloud.can_send(owner.session()),
-        )
+        @composer.Send(available=self.cloud.can_send(owner.session()))
       },
     },
   })
