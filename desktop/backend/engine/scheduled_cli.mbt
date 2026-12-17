@@ -1,13 +1,12 @@
 ///|
 async fn Schedules::execute(
   self : Schedules,
-  entry : @protocol.ScheduleEntry,
-  run : @protocol.ScheduleRun,
+  launch : @schedules.Launch,
   on_finished? : (@protocol.ScheduleRun) -> Unit,
-  timeout_ms? : Int32,
   sink? : EventSink,
   on_workspaces? : (Array[String]) -> Unit,
 ) -> Unit {
+  let run = launch.run
   // Local launches always allocate a log file when reserving the run.
   let log_path = run.log_path.unwrap()
   let mut status : @protocol.ScheduleRunStatus = Stopped
@@ -26,22 +25,17 @@ async fn Schedules::execute(
         create_mode=CreateOrTruncate,
         permission=0o600,
       )
-      match
-        @async.with_timeout_opt(
-          timeout_ms.unwrap_or(entry.spec.timeout_minutes * 60000),
-          () => {
-            self.run_cli(
-              group,
-              entry.spec,
-              run,
-              log_path,
-              sink?,
-              on_workspaces?,
-            )
-          },
-        ) {
-        Some(code) => scheduled_session_result(run, exit_code=code)
-        None => TimedOut
+      let remaining = launch.deadline - @async.now()
+      if remaining <= 0 {
+        TimedOut
+      } else {
+        match
+          @async.with_timeout_opt(remaining.to_int(), () => {
+            self.run_cli(group, launch, log_path, sink?, on_workspaces?)
+          }) {
+          Some(code) => scheduled_session_result(run, exit_code=code)
+          None => TimedOut
+        }
       }
     } catch {
       error => Failed("\{error}")
@@ -123,12 +117,13 @@ async fn Schedules::execute(
 async fn Schedules::run_cli(
   self : Schedules,
   follower_group : @async.TaskGroup,
-  spec : @protocol.ScheduleSpec,
-  run : @protocol.ScheduleRun,
+  launch : @schedules.Launch,
   log_path : String,
   sink? : EventSink,
   on_workspaces? : (Array[String]) -> Unit,
 ) -> Int32 {
+  let spec = launch.spec
+  let run = launch.run
   if spec.workspace is None {
     let directory = @pathx.Absolute::parse_resource_path(run.workspace)
     @fsx.ensure_dir(directory.to_path())
@@ -142,7 +137,7 @@ async fn Schedules::run_cli(
     spec.task,
     self.manager,
     model?=spec.model,
-    max_steps=@schedules.MaxSteps,
+    max_steps=launch.max_steps,
     session=run.session,
     workspace=run.workspace,
   )
@@ -161,7 +156,7 @@ async fn Schedules::run_cli(
     "run",
     "--session=\{run.session}",
     "--dir=.",
-    "--approval=\{@schedules.Approval}",
+    "--approval=\{launch.approval}",
   ]
   if config.session_root is Some(root) {
     args.push("--session-root=\{root}")

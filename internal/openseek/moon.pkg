@@ -1,6 +1,4 @@
 import {
-  "moonbitlang/core/json",
-  "moonbitlang/openseek/schedules",
   "moonbitlang/openseek/installation",
   "moonbitlang/openseek/cli",
   "moonbitlang/core/async/stdio",

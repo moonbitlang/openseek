@@ -174,11 +174,7 @@ pub fn take_due(
   reserve : (ScheduleEntry) -> Bool raise,
 ) -> SchedulesReply? raise {
   // Most ticks find nothing to start; skip the copies below for them.
-  guard state.entries.any(entry => {
-    entry.run_requested || schedule_due(entry, now)
-  }) else {
-    return None
-  }
+  guard wake_at(state, now) is Some(at) && at <= now else { return None }
   let entries = state.entries.copy()
   let mut active = state.runs.count_if(run => run.status is Running)
   let mut changed = false

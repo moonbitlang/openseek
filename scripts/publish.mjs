@@ -8,6 +8,7 @@ import { embedInspectAssets } from "./embed_inspect_assets.mjs";
 
 const modules = {
   root: { directory: ".", name: "moonbitlang/openseek" },
+  schedules: { directory: "schedules", name: "moonbitlang/openseek_schedules" },
   connectors: { directory: "connectors", name: "moonbitlang/openseek_connectors" },
   moon_workspace: { directory: "moon_workspace", name: "moonbitlang/moon_workspace" },
   github_workspace: { directory: "github_workspace", name: "moonbitlang/github_workspace" },
@@ -45,7 +46,7 @@ async function prepareInspect(repository, staged) {
 // These exclusions belong to the root module only. A repository-level
 // .moonignore would also exclude the members when publishing them separately.
 const rootExclusions = [
-  "desktop", "editor", "connectors", "github_workspace", "moon_workspace", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
+  "desktop", "editor", "connectors", "schedules", "github_workspace", "moon_workspace", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
   "tests", "eval", "docs/plans", ".github", ".agents", ".codex",
   "moon.work", "justfile", "AGENTS.md", "agent-improvement-guide.md",
   "improvement.md", "shrink_package.md", "desktop-dev.html", "web/viz_app.js",
@@ -91,7 +92,7 @@ function moon(args, cwd) {
   });
 }
 
-const usage = "Usage: node scripts/publish.mjs <root|connectors|github_workspace|moon_workspace|protocol|tools_sdk|inspect|openseek_tui> [--stage-only <dir>]";
+const usage = "Usage: node scripts/publish.mjs <root|schedules|connectors|github_workspace|moon_workspace|protocol|tools_sdk|inspect|openseek_tui> [--stage-only <dir>]";
 
 async function readManifestMetadata(directory) {
   const manifest = join(directory, "moon.mod");
