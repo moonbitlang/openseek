@@ -118,7 +118,7 @@
   flex: 0 0 auto;
   height: 2rem;
   max-width: min(200px, 100%);
-  padding: 0 var(--space-3) 0 var(--space-5);
+  padding: 0 var(--space-2) 0 var(--space-5);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   border-radius: var(--radius-pill);
@@ -126,14 +126,14 @@
   white-space: nowrap;
 }
 
-.editor-tab:hover {
+.editor-tab:not(.active):hover {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 
 .editor-tab[aria-expanded="true"],
 .editor-tab.active {
-  background-color: var(--color-bg-subtle);
+  background-color: color-mix(in srgb, var(--color-text-primary) 5%, var(--color-bg-canvas));
   color: var(--color-text-primary);
 }
 
@@ -155,7 +155,15 @@
 }
 
 .editor-tab .tab-close {
+  width: 22px;
+  height: 22px;
   border-radius: var(--radius-pill);
+}
+
+.editor-tab .tab-close:enabled:hover {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  color: var(--color-text-primary);
 }
 
 /* Keep viewer and tree mounted across layout changes to preserve viewer state. */
