@@ -579,21 +579,26 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (Spanish, NoEndpoint) => "Añade una URL de endpoint para enviar."
     (SimplifiedChinese, NoEndpoint) => "请先设置端点 URL。"
     (TraditionalChinese, NoEndpoint) => "請先設定端點 URL。"
-    (Japanese, NoEndpoint) => "送信するにはエンドポイント URL を設定してください。"
+    (Japanese, NoEndpoint) =>
+      "送信するにはエンドポイント URL を設定してください。"
     (English, NoGlmKey) => "Add a GLM API key to send."
     (Spanish, NoGlmKey) => "Añade una clave de API de GLM para enviar."
     (SimplifiedChinese, NoGlmKey) => "请先设置 GLM API 密钥。"
     (TraditionalChinese, NoGlmKey) => "請先設定 GLM API 金鑰。"
-    (Japanese, NoGlmKey) => "送信するには GLM API キーを設定してください。"
+    (Japanese, NoGlmKey) =>
+      "送信するには GLM API キーを設定してください。"
     (English, NoOpenRouterKey) => "Add an OpenRouter API key to send."
     (Spanish, NoOpenRouterKey) =>
       "Añade una clave de API de OpenRouter para enviar."
-    (SimplifiedChinese, NoOpenRouterKey) => "请先设置 OpenRouter API 密钥。"
-    (TraditionalChinese, NoOpenRouterKey) => "請先設定 OpenRouter API 金鑰。"
+    (SimplifiedChinese, NoOpenRouterKey) =>
+      "请先设置 OpenRouter API 密钥。"
+    (TraditionalChinese, NoOpenRouterKey) =>
+      "請先設定 OpenRouter API 金鑰。"
     (Japanese, NoOpenRouterKey) =>
       "送信するには OpenRouter API キーを設定してください。"
     (English, NoMoonBit365Account) => "Sign in to MoonBit 365 to send."
-    (Spanish, NoMoonBit365Account) => "Inicia sesión en MoonBit 365 para enviar."
+    (Spanish, NoMoonBit365Account) =>
+      "Inicia sesión en MoonBit 365 para enviar."
     (SimplifiedChinese, NoMoonBit365Account) => "请先登录 MoonBit 365。"
     (TraditionalChinese, NoMoonBit365Account) => "請先登入 MoonBit 365。"
     (Japanese, NoMoonBit365Account) =>

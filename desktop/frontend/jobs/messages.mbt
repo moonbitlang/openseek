@@ -148,15 +148,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, NoJobs) => "尚無背景任務"
     (Japanese, NoJobs) => "バックグラウンドジョブはありません"
     (English, JobsDescription) =>
-      "Commands appear here when they move to the background. Their output files stay with this conversation."
+      "Background commands appear here. Output files stay with this chat."
     (Spanish, JobsDescription) =>
-      "Los comandos aparecen aquí al pasar a segundo plano. Sus archivos de salida se guardan con esta conversación."
+      "Los comandos en segundo plano aparecen aquí; sus salidas quedan en este chat."
     (SimplifiedChinese, JobsDescription) =>
-      "转入后台的命令会显示在此处。输出文件随此对话保留。"
+      "后台命令显示在此，输出文件随本对话保留。"
     (TraditionalChinese, JobsDescription) =>
-      "轉入背景執行的命令會顯示在此處。輸出檔案隨此對話保留。"
+      "背景命令顯示在此，輸出檔案隨本對話保留。"
     (Japanese, JobsDescription) =>
-      "バックグラウンドに移行したコマンドがここに表示されます。出力ファイルはこのチャットとともに保持されます。"
+      "バックグラウンドのコマンドが表示されます。出力ファイルはこのチャットに残ります。"
     (English, HistoryLabel) => "History"
     (Spanish, HistoryLabel) => "Historial"
     (SimplifiedChinese, HistoryLabel) => "历史记录"

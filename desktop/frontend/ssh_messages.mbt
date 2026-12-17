@@ -204,9 +204,12 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (English, ConfigHelp) => "Uses your SSH config; prompts if auth is needed."
     (Spanish, ConfigHelp) =>
       "Usa tu configuración SSH; pide autenticación si es necesaria."
-    (SimplifiedChinese, ConfigHelp) => "使用你的 SSH 配置，需要认证时会提示。"
-    (TraditionalChinese, ConfigHelp) => "使用你的 SSH 設定，需要驗證時會提示。"
-    (Japanese, ConfigHelp) => "SSH 設定を使用。認証が必要な場合のみ入力を求めます。"
+    (SimplifiedChinese, ConfigHelp) =>
+      "使用你的 SSH 配置，需要认证时会提示。"
+    (TraditionalChinese, ConfigHelp) =>
+      "使用你的 SSH 設定，需要驗證時會提示。"
+    (Japanese, ConfigHelp) =>
+      "SSH 設定を使用。認証が必要な場合のみ入力を求めます。"
     (English, Cancel) => "Cancel"
     (Spanish, Cancel) => "Cancelar"
     (SimplifiedChinese, Cancel) => "取消"

@@ -530,7 +530,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "No se puede cambiar el modo de aprobación en ejecución"
     (SimplifiedChinese, ApprovalLocked) => "运行中无法更改审批模式"
     (TraditionalChinese, ApprovalLocked) => "執行中無法更改審批模式"
-    (Japanese, ApprovalLocked) => "実行中は承認モードを変更できません"
+    (Japanese, ApprovalLocked) =>
+      "実行中は承認モードを変更できません"
     (English, KeepWorking) => "Keep working"
     (Spanish, KeepWorking) => "Seguir trabajando"
     (SimplifiedChinese, KeepWorking) => "继续工作"

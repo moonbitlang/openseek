@@ -1374,8 +1374,7 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ModelName) => "模型展示名称"
     (TraditionalChinese, ModelName) => "模型顯示名稱"
     (Japanese, ModelName) => "モデル表示名"
-    (English, ModelNameHint) =>
-      "Shown in the model list; defaults to model ID."
+    (English, ModelNameHint) => "Shown in the model list; defaults to model ID."
     (Spanish, ModelNameHint) =>
       "Nombre en la lista de modelos; por defecto usa el ID."
     (SimplifiedChinese, ModelNameHint) =>
