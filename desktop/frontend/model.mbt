@@ -5222,6 +5222,12 @@ fn Conversation::apply_commit(
   } else {
     self.controls
   }
+  let controls = if changed &&
+    item is (@protocol.RuntimeNotice(_) | @protocol.Summary(_)) {
+    controls.restore_compaction(messages[messages.length() - 1:])
+  } else {
+    controls
+  }
   let conv = { ..self, controls, messages, }.record_user_submission(item)
   (changed, conv)
 }
@@ -5357,7 +5363,9 @@ fn Conversation::adopt_snapshot(
   pending.sort_by((a, b) => a.sequence - b.sequence)
   let mut conv : Conversation = {
     ..self,
-    controls: self.controls.restore_goal(goal, goal_markers),
+    controls: self.controls
+    .restore_goal(goal, goal_markers)
+    .restore_compaction(items),
     prompt_previews: self.prompt_previews.filter(prompt => {
       !user_submissions.contains(prompt.submission_id)
     }),

@@ -61,6 +61,7 @@ pub(all) enum Action {
   GoalSubmitted(identity~ : Identity, draft~ : String, prompt_present~ : Bool)
   StopRequested(identity~ : Identity)
   ContextContinueRequested(identity~ : Identity)
+  CompactionRetryRequested(identity~ : Identity)
   FileIndexEnsured(identity~ : Identity)
   ModelMenuToggled(identity~ : Identity)
   ReasoningMenuToggled(identity~ : Identity)
@@ -130,6 +131,7 @@ pub(all) enum ContextComponent {
   ShellCommandsRunning(commands~ : Array[String])
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
+  CompactionFailure(reason~ : String, retry_available~ : Bool)
   ContextYieldNotice(continue_available~ : Bool)
   WorktreePlacementNotice
   MissingWorktreeNoticeComponent(MissingWorktreeNotice)

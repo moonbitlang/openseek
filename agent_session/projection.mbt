@@ -129,7 +129,8 @@ fn is_covered_by_later_summary(
 /// compaction rules:
 ///
 /// - events covered by a later `Summary` are skipped;
-/// - `User`, `Runtime`, and `Summary` become user-role messages; a summary is
+/// - compaction failure notices are skipped, even on a manual retry;
+/// - other runtime notices, user input and summaries become user messages. A summary is
 ///   emitted where its covered range starts, not where it was appended;
 /// - `Assistant` preserves visible content, tool calls, and reasoning content;
 /// - `Tool` is emitted only when it answers a pending assistant tool call;
@@ -170,6 +171,9 @@ pub fn Session::chat_messages(self : Session) -> Array[@deepseek.ChatMessage] {
     match event.item() {
       // Already emitted at the start of its covered range.
       Summary(_) | QuestionRequested(_) | QuestionResolved(_) => ()
+      Runtime(notice) if notice
+        .content()
+        .has_prefix(@protocol.CompactionFailedPrefix) => ()
       Assistant(message) => {
         flush_pending_tool_calls(pending_tool_calls, messages)
         append_item_message(Assistant(message), messages)

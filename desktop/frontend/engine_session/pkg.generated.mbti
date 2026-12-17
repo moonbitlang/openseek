@@ -81,6 +81,7 @@ pub(all) struct State {
   compaction : CompactionPhase
   compact_request : String?
   automatic_compacting : Bool
+  compaction_error : String?
 }
 pub fn State::act(Self, Action, String, Int32, running~ : Bool) -> (Self, @openseek_protocol.Command?)
 pub fn State::awaits(Self, @openseek_protocol.Command, String) -> Bool
@@ -92,6 +93,7 @@ pub fn State::input(Self) -> @composer.GoalInput
 pub fn State::is_compact_queued(Self) -> Bool
 pub fn State::is_compacting(Self) -> Bool
 pub fn State::observe_compaction(Self, queued~ : Bool, compacting~ : Bool, baseline~ : Bool) -> Self
+pub fn State::restore_compaction(Self, ArrayView[@transcript.TranscriptItem]) -> Self
 pub fn State::restore_goal(Self, @transcript.GoalStanding?, Array[(Int32, @transcript.GoalMarker)]) -> Self
 pub fn State::seed(Self) -> String
 

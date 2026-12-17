@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub const CompactionFailureLabel : String = "compaction failed"
+
 pub fn apply_goal_marker(GoalStanding?, GoalMarker) -> GoalStanding?
 
 pub fn apply_session_item(Array[TranscriptItem], @protocol.SessionItem, ts? : Double, sequence? : Int32) -> Bool

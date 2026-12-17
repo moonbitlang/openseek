@@ -713,6 +713,26 @@ fn ContextComponent::render(
           ),
         ]),
       )
+    CompactionFailure(reason~, retry_available~) => {
+      let row : Array[@html.Html] = [
+        @html.span(
+          class="composer-notice-text",
+          title=reason,
+          "\{ui(locale, CompactionFailedLabel)} · \{reason}",
+        ),
+      ]
+      if retry_available {
+        row.push(
+          @html.button(
+            class="composer-notice-btn",
+            type_="button",
+            on_click=action_emit(CompactionRetryRequested(identity~)),
+            ui(locale, RetryCompactionLabel),
+          ),
+        )
+      }
+      Some(@html.div(class="composer-context-row composer-notice", row))
+    }
     ContextYieldNotice(continue_available~) => {
       let row : Array[@html.Html] = [
         @html.span(class="composer-notice-icon", @icons.icon(@icons.icon_play)),

@@ -189,6 +189,25 @@ fn ContextComponent::native_notice(
         "compaction",
         ui(locale, if queued { CompactionQueued } else { CompactingContext }),
       )
+    CompactionFailure(reason~, retry_available~) =>
+      notice(
+        form,
+        "compaction-failed",
+        ui(locale, CompactionFailedLabel),
+        detail=reason,
+        actions=if retry_available {
+          [
+            notice_button(
+              form,
+              "retry-compaction",
+              ui(locale, RetryCompactionLabel),
+              CompactionRetryRequested(identity~),
+            ),
+          ]
+        } else {
+          []
+        },
+      )
     ContextYieldNotice(continue_available~) =>
       notice(
         form,

@@ -52,9 +52,27 @@ pub async fn generate_compaction_summary(
   let response = client.chat(messages)
   let summary = response.content.trim().to_owned()
   if summary.is_empty() {
-    fail("compaction summary was empty")
+    raise SummaryFailure("The model returned an empty summary.")
   }
   summary
+}
+
+///|
+/// A summary was not generated. Its reason is safe to show in the UI.
+pub suberror SummaryFailure {
+  SummaryFailure(String)
+}
+
+///|
+/// Use the same bounded diagnostic for live failure events and history.
+pub fn failure_diagnostic(
+  error : Error,
+) -> (String, @agent_session.SessionItem) {
+  let reason = match error {
+    SummaryFailure(reason) => reason
+    _ => @client.chat_failure_summary(error)
+  }
+  (reason, Runtime(RuntimeNotice(@protocol.CompactionFailedPrefix + reason)))
 }
 
 ///|
@@ -110,7 +128,14 @@ pub async fn compact_session(
       "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
     },
   )
-  let summary = generate_compaction_summary(client~, session)
+  let summary = generate_compaction_summary(client~, session) catch {
+    error => {
+      guard append_item is Some(append) else { raise error }
+      let (reason, diagnostic) = failure_diagnostic(error)
+      ignore(append(diagnostic))
+      raise SummaryFailure(reason)
+    }
+  }
   // The serve loop can receive question activity while this model call runs.
   // Its writer appends the summary of the original range to the latest log.
   let next = match append_item {

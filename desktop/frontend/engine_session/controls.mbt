@@ -62,6 +62,7 @@ pub(all) struct State {
   compaction : CompactionPhase
   compact_request : String?
   automatic_compacting : Bool
+  compaction_error : String?
 }
 
 ///|
@@ -79,6 +80,7 @@ pub(all) enum Action {
 pub fn composer_action(action : @composer.Action) -> Action? {
   match action {
     @composer.SlashCommand(command~, ..) => slash_action(command)
+    @composer.CompactionRetryRequested(..) => Some(Send(@wire.Compact))
     @composer.GoalEditStarted(..) => Some(EditGoal)
     @composer.GoalCancelled(..) => Some(CloseGoal)
     @composer.GoalSubmitted(draft~, ..) => Some(SetGoal(draft))
@@ -226,6 +228,28 @@ pub fn State::restore_goal(
 }
 
 ///|
+/// A diagnostic stays actionable until a later checkpoint replaces it.
+/// A steer can arrive between the diagnostic and the turn's terminal.
+pub fn State::restore_compaction(
+  self : State,
+  items : ArrayView[@transcript.TranscriptItem],
+) -> State {
+  for i = items.length() - 1; i >= 0; i = i - 1 {
+    match items[i].kind {
+      Summary(_) => return { ..self, compaction_error: None, }
+      Notice(
+        label=@transcript.CompactionFailureLabel,
+        brief~,
+        is_error=true,
+        ..
+      ) => return { ..self, compaction_error: brief, }
+      _ => ()
+    }
+  }
+  self
+}
+
+///|
 /// Live native events settle command state; durable history remains the goal
 /// authority for Local, which already receives per-record commits.
 pub fn State::event(
@@ -235,8 +259,10 @@ pub fn State::event(
 ) -> State {
   let self = match event {
     @wire.AutoCompactionStarted(..) => { ..self, automatic_compacting: true, }
-    @wire.AutoCompactionFinished(..) | @wire.AutoCompactionFailed(..) =>
-      { ..self, automatic_compacting: false, }
+    @wire.AutoCompactionFinished(..) =>
+      { ..self, automatic_compacting: false, compaction_error: None, }
+    @wire.AutoCompactionFailed(error~) =>
+      { ..self, automatic_compacting: false, compaction_error: Some(error), }
     _ => self
   }
   let self = match @transcript.decode_engine_event(event) {
@@ -279,8 +305,20 @@ fn State::progress(self : State, event : @transcript.EngineEvent) -> State {
   match event {
     @transcript.CompactionStarted =>
       { ..self, compaction: Compacting, compact_request: None, }
-    @transcript.CompactionFinished(_) | @transcript.CompactionFailed(_) =>
-      { ..self, compaction: NotCompacting, compact_request: None, }
+    @transcript.CompactionFinished(_) =>
+      {
+        ..self,
+        compaction: NotCompacting,
+        compact_request: None,
+        compaction_error: None,
+      }
+    @transcript.CompactionFailed(reason) =>
+      {
+        ..self,
+        compaction: NotCompacting,
+        compact_request: None,
+        compaction_error: Some(reason),
+      }
     _ => self
   }
 }
@@ -343,6 +381,7 @@ pub fn State::empty() -> State {
     compaction: NotCompacting,
     compact_request: None,
     automatic_compacting: false,
+    compaction_error: None,
   }
 }
 

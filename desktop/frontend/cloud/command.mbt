@@ -139,6 +139,8 @@ fn Conversation::restore_goal(
   })
   {
     ..self,
-    controls: self.controls.restore_goal(view.goal, view.goal_markers),
+    controls: self.controls
+    .restore_goal(view.goal, view.goal_markers)
+    .restore_compaction(view.items),
   }
 }

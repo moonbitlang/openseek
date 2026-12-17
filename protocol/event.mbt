@@ -228,3 +228,8 @@ pub(all) enum Event {
   McpListToolsTimeout(server~ : String)
   McpNoTools(server~ : String)
 }
+
+///|
+/// A diagnostic runtime notice in the session log. Only the sanitized
+/// reason follows this marker. It never becomes input to a model.
+pub const CompactionFailedPrefix : String = "[compaction failed]\n"

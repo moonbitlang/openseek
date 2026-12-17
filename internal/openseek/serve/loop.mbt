@@ -434,6 +434,8 @@ async fn run_serve(
           retry_backoff_ms?,
         ),
       ) catch {
+        @compact.SummaryFailure(reason) =>
+          @emit.emit(CompactionFailed(error=reason))
         error => @emit.emit(CompactionFailed(error="\{error}"))
       }
     }

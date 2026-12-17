@@ -10,6 +10,7 @@ import {
 }
 
 // Values
+pub fn chat_failure_summary(Error) -> String
 
 // Errors
 #derive(Eq, @debug.Debug)
