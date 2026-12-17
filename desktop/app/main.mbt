@@ -218,6 +218,8 @@ fn main {
     )
   }
   let app = app
+    // Keep Chromium's compositor active while the window is covered or on another Space.
+    ..macos_render_when_occluded()
     // Both command extensions are deliberately granted to the configured
     // entry page; registering backend handlers alone does not grant renderer
     // access.
