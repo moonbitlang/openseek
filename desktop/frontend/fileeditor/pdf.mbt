@@ -322,7 +322,11 @@ fn apply_pdf_event(
       }
     }
     { "status": String("selection-error"), "message": String(_), .. } =>
-      return (@cmd.none, { ..state, error: Some(OfficeSelectionFailed), })
+      if document.edit_mode {
+        return (@cmd.none, state)
+      } else {
+        return (@cmd.none, { ..state, error: Some(OfficeSelectionFailed), })
+      }
     // Progress does not erase a password prompt or a ready document. Unknown
     // statuses and malformed events deliberately leave the tab unchanged.
     _ => return (@cmd.none, state)
@@ -354,6 +358,7 @@ fn update_pdf(
         (owner is @interop.Cloud(..) || !state.docs[path].stale) else {
         return (@cmd.none, state)
       }
+      let was_ready = document.status is PdfReady
       let (cmd, next_state) = apply_pdf_event(
         locale=ctx.locale,
         state,
@@ -361,7 +366,8 @@ fn update_pdf(
         document,
         event,
       )
-      if dispatch is Some(emit) &&
+      if !was_ready &&
+        dispatch is Some(emit) &&
         active_pdf_document(next_state, ctx) is Some((_, next_doc, next_sig)) &&
         next_doc.status is PdfReady &&
         next_doc.edit_mode {

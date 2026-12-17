@@ -195,13 +195,31 @@ async fn load_host_system_fonts() -> Array[@textedit.FallbackFontData] {
     return cached
   }
   let loaded : Array[@textedit.FallbackFontData] = []
+  let by_path : Map[String, Bytes] = Map([])
+  let missing : Map[String, Bool] = Map([])
   for item in host_system_font_candidates {
     let (basefont_name, path, face_index) = item
-    let exists = @fs.exists(path) catch { _ => false }
-    if !exists {
+    if missing.contains(path) {
       continue
     }
-    let bytes = @fs.read_binary(path) catch { _ => continue }
+    let bytes = match by_path.get(path) {
+      Some(cached_bytes) => cached_bytes
+      None => {
+        let exists = @fs.exists(path) catch { _ => false }
+        if !exists {
+          missing[path] = true
+          continue
+        }
+        let read = @fs.read_binary(path) catch {
+          _ => {
+            missing[path] = true
+            continue
+          }
+        }
+        by_path[path] = read
+        read
+      }
+    }
     loaded.push({ basefont_name, bytes, face_index, })
   }
   cached_host_system_fonts.val = Some(loaded)
@@ -214,6 +232,11 @@ async fn load_bundled_and_system_fonts(
   include_system_fonts : Bool,
 ) -> Array[@textedit.FallbackFontData] {
   let fonts : Array[@textedit.FallbackFontData] = []
+  if include_system_fonts {
+    for f in load_host_system_fonts() {
+      fonts.push(f)
+    }
+  }
   if bundled_fonts_dir is Some(dir) {
     for item in bundled_office_font_files {
       let (basefont_name, file_name) = item
@@ -224,11 +247,6 @@ async fn load_bundled_and_system_fonts(
       }
       let bytes = @fs.read_binary(path) catch { _ => continue }
       fonts.push({ basefont_name, bytes, face_index: 0, })
-    }
-  }
-  if include_system_fonts {
-    for f in load_host_system_fonts() {
-      fonts.push(f)
     }
   }
   fonts

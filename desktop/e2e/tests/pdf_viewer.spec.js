@@ -529,4 +529,36 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments edited twice');
   await expect(page.getByRole('button', { name: 'Edit PDF text line: PDF attachments edited twice', exact: true })).toBeVisible();
   expect(await scrollContainer.evaluate(el => el.scrollTop)).toBe(scrollBefore);
+
+  // Third consecutive edit: real mouse click + wait beyond PDF.js 90ms selection debounce,
+  // then commit by clicking directly onto the first line box (blur-to-next-line transition)
+  const secondUpdatedBox = page.getByRole('button', {
+    name: 'Edit PDF text line: PDF attachments edited twice',
+    exact: true,
+  });
+  const boxRect = await secondUpdatedBox.boundingBox();
+  await page.mouse.click(boxRect.x + 24, boxRect.y + boxRect.height / 2);
+  await page.waitForTimeout(140);
+  const thirdInput = page.locator('input[data-pdf-edit-input="p2:s0:o5-5:l1"]');
+  await expect(thirdInput).toBeVisible();
+  await thirdInput.fill('PDF attachments edited three times');
+
+  const firstUpdatedBox = page.getByRole('button', {
+    name: 'Edit PDF text line: Second page updated',
+    exact: true,
+  });
+  const firstRect = await firstUpdatedBox.boundingBox();
+  await page.mouse.click(firstRect.x + 20, firstRect.y + firstRect.height / 2);
+
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(3);
+  await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments edited three times');
+  // Clicking directly onto `firstUpdatedBox` auto-opens its inline editor once Edit #3 settles
+  const fourthInput = page.locator('input[data-pdf-edit-input="p2:s0:o3-3:l0"]');
+  await expect(fourthInput).toBeVisible();
+  await fourthInput.fill('Second page fourth edit');
+  await fourthInput.press('Enter');
+
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(4);
+  await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page fourth edit');
+  expect(app.pageErrors).toEqual([]);
 });

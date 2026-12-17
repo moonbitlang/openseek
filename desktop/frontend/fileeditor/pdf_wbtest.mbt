@@ -634,3 +634,49 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   )
   assert_eq(pdf_in(saving_second, path).saving_line, Some("p2:s0:o5-5:l1"))
 }
+
+///|
+test "steady-state PDF runtime events during edit mode do not remount or raise selection errors" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 700.0,
+    max_x: 240.0,
+    max_y: 716.0,
+    text: "Editable line",
+    font_size_user: 12.0,
+    editable: true,
+  }
+  let docs = fixture.docs.copy()
+  docs[path] = {
+    ..docs[path],
+    state: TabPdf(
+      document={
+        ..document,
+        status: PdfReady,
+        pages: Some(2),
+        edit_mode: true,
+        text_lines: PdfTextLinesReady([sample_line]),
+      },
+      sig="pdf:1",
+    ),
+  }
+  let state = { ..fixture, docs, }
+  let (_, after_sel_err) = update_pdf(
+    dispatch=test_emit(),
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"selection-error\",\"message\":\"Transient input selection\"}",
+    ),
+  )
+  assert_true(after_sel_err.error is None)
+  assert_true(after_sel_err.is_pdf_text_editing(ctx))
+}

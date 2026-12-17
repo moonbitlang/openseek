@@ -277,3 +277,55 @@ test "PDF feedback edits are pure and stale checkbox callbacks cannot change Bat
   assert_true(next.file_panel.pdf_capture_batch)
   assert_true(next.file_panel.pdf_capture is Some({ comment: "", .. }))
 }
+
+///|
+test "PDF text edit refusals and conflicts surface a visible error toast" {
+  let (model, ctx, path) = pdf_capture_model()
+  let (_, editing) = update_msg(
+    test_dispatch(),
+    FileEditor(@fileeditor.PdfEditModeToggled),
+    model,
+  )
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 700.0,
+    max_x: 240.0,
+    max_y: 716.0,
+    text: "Original line",
+    font_size_user: 12.0,
+    editable: true,
+  }
+  let (_, loaded) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextLinesLoaded(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        sig="pdf:1",
+        generation=7,
+        result=Ok(PdfTextLines(sig="pdf:1", lines=[sample_line])),
+      ),
+    ),
+    editing,
+  )
+  assert_true(loaded.notifications.is_empty())
+  let (_, refused) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextEditFinished(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        sig="pdf:1",
+        generation=7,
+        page=1,
+        result=Ok(PdfTextRefused(message="Missing glyph U+1F680")),
+      ),
+    ),
+    loaded,
+  )
+  assert_eq(refused.notifications.length(), 1)
+}

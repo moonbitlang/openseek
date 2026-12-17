@@ -233,8 +233,8 @@ fn hot_swap_pdf_after_edit_cmd(
     kind=@cmd.after_render,
   )
   @cmd.batch([
-    overlay_cmd,
     swap_cmd,
+    overlay_cmd,
     office_pages_command(state, pdf_surface_config(state, path)),
   ])
 }
@@ -538,8 +538,8 @@ fn update_pdf_edit_async(
           }
           (cmd, next_state)
         }
-        Ok(PdfTextConflict(..)) =>
-          recover_pdf_edit_failure(
+        Ok(PdfTextConflict(..)) => {
+          let (recover_cmd, next_state) = recover_pdf_edit_failure(
             dispatch,
             state,
             ctx,
@@ -549,6 +549,21 @@ fn update_pdf_edit_async(
             is_active,
             PdfEditConflict,
           )
+          let reload_cmd = if is_active && dispatch is Some(emit) {
+            read_file(
+              emit,
+              owner,
+              state.request_epoch,
+              path,
+              doc.name,
+              range=None,
+              cloud?=ctx.cloud_files,
+            )
+          } else {
+            @cmd.none
+          }
+          (@cmd.batch([recover_cmd, reload_cmd]), next_state)
+        }
         Ok(PdfTextRefused(message~)) =>
           recover_pdf_edit_failure(
             dispatch,
@@ -586,19 +601,32 @@ fn recover_pdf_edit_failure(
     ..state.with_pdf_document(path, next_doc),
     error: Some(failure),
   }
+  let clear_pending = after_render_effect(() => {
+    clear_pdf_pending_edit_target(OfficeSurfaceId)
+  })
   let cmd = if is_active &&
     next_doc.edit_mode &&
     next_doc.status is PdfReady &&
     next_doc.text_lines is PdfTextLinesReady(lines) &&
     dispatch is Some(emit) {
-    mount_pdf_edit_overlay_cmd(
-      emit, next_state, ctx, path, sig, next_doc, lines,
-    )
+    @cmd.batch([
+      clear_pending,
+      mount_pdf_edit_overlay_cmd(
+        emit, next_state, ctx, path, sig, next_doc, lines,
+      ),
+    ])
   } else {
-    @cmd.none
+    clear_pending
   }
   (cmd, next_state)
 }
+
+///|
+extern "js" fn clear_pdf_pending_edit_target(surface_id : String) -> Unit =
+  #|id => {
+  #|  const host = typeof document === "object" ? document.getElementById(id) : null;
+  #|  if (host) delete host.__openSeekPdfPendingEditTarget;
+  #|}
 
 ///|
 extern "js" fn hot_swap_edited_pdf_document(
@@ -625,11 +653,26 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|  }
   #|  const seq = (host.__openSeekPdfHotSwapSeq || 0) + 1;
   #|  host.__openSeekPdfHotSwapSeq = seq;
+  #|  host.__openSeekPdfHotSwapping = true;
+  #|  const clearHotSwapBusy = () => {
+  #|    if (host.__openSeekPdfHotSwapSeq === seq) {
+  #|      delete host.__openSeekPdfHotSwapping;
+  #|      if (typeof host.__openSeekPdfTextEditRelayout === "function") {
+  #|        host.__openSeekPdfTextEditRelayout();
+  #|      }
+  #|      if (typeof host.__openSeekPdfTextEditFlushPending === "function") {
+  #|        host.__openSeekPdfTextEditFlushPending();
+  #|      }
+  #|    }
+  #|  };
   #|  (async () => {
   #|    let newTask = null;
   #|    try {
   #|      const pdfjsUrl = new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href;
   #|      const pdfjs = await import(pdfjsUrl);
+  #|      if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+  #|        pdfjs.GlobalWorkerOptions.workerSrc = new URL("/assets/vendor/pdfjs/build/pdf.worker.js", document.baseURI).href;
+  #|      }
   #|      if (!session.alive || host.__officeViewerPdf !== session || host.__openSeekPdfHotSwapSeq !== seq) return;
   #|      const asset = p => new URL(`/assets/vendor/pdfjs/${p}/`, document.baseURI).href;
   #|      const copy = Uint8Array.from(bytes);
@@ -689,17 +732,20 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|        // onto a hidden offscreen canvas and atomically remove `prevCanvas`
   #|        // only when the new bitmap is painted, avoiding any white flash.
   #|        pageView.reset({ keepCanvasWrapper: true });
-  #|        if (typeof host.__openSeekPdfTextEditRelayout === "function") {
-  #|          host.__openSeekPdfTextEditRelayout();
-  #|        }
+  #|        clearHotSwapBusy();
   #|        await pageView.draw();
   #|        if (typeof host.__openSeekPdfTextEditRelayout === "function") {
   #|          host.__openSeekPdfTextEditRelayout();
   #|        }
+  #|      } else {
+  #|        clearHotSwapBusy();
   #|      }
   #|      oldTask?.destroy?.().catch(() => {});
   #|    } catch {
   #|      newTask?.destroy?.().catch(() => {});
+  #|      if (host.__openSeekPdfHotSwapSeq === seq) {
+  #|        delete host.__openSeekPdfHotSwapping;
+  #|      }
   #|      if (session.alive && host.__officeViewerPdf === session && host.__openSeekPdfHotSwapSeq === seq) {
   #|        onFallbackReload();
   #|      }
@@ -730,12 +776,31 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    lines = [];
   #|  }
   #|  host.dataset.pdfEditMode = "true";
+  #|  let disposed = false;
+  #|  let committing = Boolean(savingLineId);
+  #|  const isBusy = () => committing || Boolean(host.__openSeekPdfHotSwapping);
   #|  const byPage = new Map();
   #|  for (const line of lines) {
   #|    const list = byPage.get(line.page) || [];
   #|    list.push(line);
   #|    byPage.set(line.page, list);
   #|  }
+  #|  const safeRemove = (el) => {
+  #|    if (el && el.parentNode) {
+  #|      el.parentNode.removeChild(el);
+  #|    }
+  #|  };
+  #|  const syncBoxDisabledState = () => {
+  #|    const busy = isBusy();
+  #|    for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {
+  #|      const isReadonly = box.classList.contains("readonly");
+  #|      box.disabled = isReadonly || busy;
+  #|    }
+  #|  };
+  #|  const setCommittingState = (locked) => {
+  #|    committing = Boolean(locked);
+  #|    syncBoxDisabledState();
+  #|  };
   #|  const measureCanvas = document.createElement("canvas");
   #|  const measureCtx = measureCanvas.getContext("2d");
   #|  const measureTextPx = (text, fontSize) => {
@@ -767,8 +832,19 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    }
   #|    return bestIdx;
   #|  };
+  #|  const stopSurfaceBubble = (ev) => {
+  #|    ev.stopPropagation();
+  #|  };
+  #|  const bindEditLayerIsolation = (layer) => {
+  #|    if (layer.dataset.isolated === "true") return;
+  #|    layer.dataset.isolated = "true";
+  #|    for (const evtName of ["pointerdown", "mousedown", "click", "dblclick", "keydown", "keyup"]) {
+  #|      layer.addEventListener(evtName, stopSurfaceBubble);
+  #|    }
+  #|  };
   #|  let activeInput = null;
   #|  const layoutBoxes = () => {
+  #|    if (disposed) return;
   #|    const session = host.__officeViewerPdf;
   #|    const viewer = session?.viewer;
   #|    if (!viewer) return;
@@ -787,9 +863,11 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        layer.className = "pdf-inplace-edit-layer";
   #|        pageEl.appendChild(layer);
   #|      }
+  #|      bindEditLayerIsolation(layer);
   #|      const pageLines = byPage.get(pageNum) || [];
   #|      const seen = new Set();
-  #|      for (const line of pageLines) {
+  #|      for (let pageLineIndex = 0; pageLineIndex < pageLines.length; pageLineIndex++) {
+  #|        const line = pageLines[pageLineIndex];
   #|        seen.add(line.line_id);
   #|        const [rawX1, rawY1] = viewport.convertToViewportPoint(line.min_x, line.min_y);
   #|        const [rawX2, rawY2] = viewport.convertToViewportPoint(line.max_x, line.max_y);
@@ -812,17 +890,34 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          layer.appendChild(box);
   #|        }
   #|        box.className = line.editable ? "pdf-inplace-line-box" : "pdf-inplace-line-box readonly";
-  #|        box.disabled = !line.editable || Boolean(savingLineId);
+  #|        box.disabled = !line.editable || isBusy();
   #|        box.title = line.editable ? line.text : readonlyLabel;
   #|        box.setAttribute("aria-label", line.editable ? `${editLabel}: ${line.text}` : `${readonlyLabel}: ${line.text}`);
   #|        box.style.left = `${left - 2}px`;
   #|        box.style.top = `${top - 1}px`;
   #|        box.style.width = `${width + 4}px`;
   #|        box.style.height = `${height + 2}px`;
+  #|        box.onpointerdown = line.editable ? (ev) => {
+  #|          ev.stopPropagation();
+  #|          if (disposed || isBusy()) return;
+  #|          // If another line's editor is currently open with unsaved edits,
+  #|          // record this clicked line before `blur` commits the first edit so
+  #|          // the fresh overlay automatically opens this line once saving completes.
+  #|          if (activeInput && activeInput.line.line_id !== line.line_id && activeInput.el.value !== activeInput.line.text) {
+  #|            const rect = box.getBoundingClientRect();
+  #|            const clickOffsetX = ev.clientX >= rect.left ? Math.max(0, ev.clientX - rect.left - 2) : null;
+  #|            host.__openSeekPdfPendingEditTarget = {
+  #|              page: line.page,
+  #|              pageLineIndex,
+  #|              prevText: line.text,
+  #|              clickOffsetX,
+  #|            };
+  #|          }
+  #|        } : null;
   #|        box.onclick = line.editable ? (ev) => {
   #|          ev.preventDefault();
   #|          ev.stopPropagation();
-  #|          if (savingLineId) return;
+  #|          if (disposed || isBusy()) return;
   #|          const rect = box.getBoundingClientRect();
   #|          const clickOffsetX = ev.detail > 0 ? Math.max(0, ev.clientX - rect.left - 2) : null;
   #|          openInlineEditor(layer, box, line, left, top, width, height, fontSize, clickOffsetX);
@@ -836,7 +931,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        }
   #|      }
   #|      for (const child of Array.from(layer.querySelectorAll("[data-pdf-edit-line]"))) {
-  #|        if (!seen.has(child.dataset.pdfEditLine)) child.remove();
+  #|        if (!seen.has(child.dataset.pdfEditLine)) safeRemove(child);
   #|      }
   #|    }
   #|  };
@@ -844,15 +939,20 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (!activeInput) return;
   #|    const prev = activeInput;
   #|    activeInput = null;
-  #|    if (prev.el.isConnected) prev.el.remove();
+  #|    prev.cancel();
+  #|    safeRemove(prev.el);
   #|    if (prev.box.isConnected) {
   #|      prev.box.style.visibility = "";
-  #|      if (restoreFocus) prev.box.focus({ preventScroll: true });
+  #|      if (restoreFocus && !disposed) prev.box.focus({ preventScroll: true });
   #|    }
   #|  };
   #|  const openInlineEditor = (layer, box, line, left, top, width, height, fontSize, clickOffsetX) => {
+  #|    if (disposed || isBusy()) return;
   #|    if (activeInput && activeInput.line.line_id === line.line_id) return;
   #|    closeActiveInput(false);
+  #|    try {
+  #|      window.getSelection?.()?.removeAllRanges?.();
+  #|    } catch {}
   #|    const input = document.createElement("input");
   #|    input.type = "text";
   #|    input.className = "pdf-inplace-edit-input";
@@ -868,19 +968,24 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    box.style.visibility = "hidden";
   #|    let composing = false;
   #|    let finished = false;
+  #|    const cancel = () => {
+  #|      finished = true;
+  #|    };
   #|    const syncWidth = () => {
   #|      const measured = measureTextPx(input.value, fontSize) + fontSize * 1.2 + 16;
   #|      const nextW = Math.max(width + 20, 80, Math.ceil(measured));
   #|      input.style.width = `${nextW}px`;
   #|    };
   #|    const commit = () => {
-  #|      if (finished) return;
+  #|      if (disposed || finished) return;
   #|      finished = true;
   #|      const nextText = input.value;
   #|      if (nextText === line.text) {
+  #|        delete host.__openSeekPdfPendingEditTarget;
   #|        closeActiveInput(true);
   #|        return;
   #|      }
+  #|      setCommittingState(true);
   #|      input.disabled = true;
   #|      input.classList.add("saving");
   #|      onCommit(line.page, line.line_id, line.text, nextText);
@@ -893,20 +998,22 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      if (ev.key === "Enter") {
   #|        if (composing || ev.isComposing || ev.keyCode === 229) return;
   #|        ev.preventDefault();
+  #|        delete host.__openSeekPdfPendingEditTarget;
   #|        commit();
   #|      } else if (ev.key === "Escape") {
   #|        if (composing || ev.isComposing || ev.keyCode === 229) return;
   #|        ev.preventDefault();
   #|        finished = true;
+  #|        delete host.__openSeekPdfPendingEditTarget;
   #|        closeActiveInput(true);
   #|      }
   #|    });
   #|    input.addEventListener("blur", () => {
-  #|      if (finished) return;
+  #|      if (disposed || finished) return;
   #|      commit();
   #|    });
   #|    layer.appendChild(input);
-  #|    activeInput = { line, box, el: input };
+  #|    activeInput = { line, box, el: input, cancel };
   #|    syncWidth();
   #|    input.focus({ preventScroll: true });
   #|    if (typeof clickOffsetX === "number") {
@@ -920,7 +1027,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|  };
   #|  let frame = 0;
   #|  const scheduleLayout = () => {
-  #|    if (frame) return;
+  #|    if (disposed || frame) return;
   #|    frame = requestAnimationFrame(() => {
   #|      frame = 0;
   #|      layoutBoxes();
@@ -935,6 +1042,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|  const pdfViewerEl = host.querySelector(".pdfViewer");
   #|  if (pdfViewerEl && typeof MutationObserver === "function") {
   #|    observer = new MutationObserver((records) => {
+  #|      if (disposed) return;
   #|      for (const rec of records) {
   #|        if (rec.target instanceof Element && rec.target.closest(".pdf-inplace-edit-layer")) continue;
   #|        scheduleLayout();
@@ -943,8 +1051,39 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    });
   #|    observer.observe(pdfViewerEl, { childList: true, subtree: true });
   #|  }
+  #|  const flushPendingEditTarget = () => {
+  #|    if (disposed || isBusy() || !host.__openSeekPdfPendingEditTarget) return;
+  #|    const target = host.__openSeekPdfPendingEditTarget;
+  #|    delete host.__openSeekPdfPendingEditTarget;
+  #|    const pageLines = byPage.get(target.page) || [];
+  #|    let nextLine = pageLines.find(l => l.editable && l.text === target.prevText);
+  #|    if (!nextLine && target.pageLineIndex >= 0 && target.pageLineIndex < pageLines.length) {
+  #|      const candidate = pageLines[target.pageLineIndex];
+  #|      if (candidate?.editable) nextLine = candidate;
+  #|    }
+  #|    if (nextLine) {
+  #|      const pageEl = host.querySelector(`.pdfViewer .page[data-page-number="${target.page}"]`);
+  #|      const layer = pageEl?.querySelector(":scope > .pdf-inplace-edit-layer");
+  #|      const box = layer?.querySelector(`[data-pdf-edit-line="${CSS.escape(nextLine.line_id)}"]`);
+  #|      if (layer && box) {
+  #|        const left = Number.parseFloat(box.style.left || "0") + 2;
+  #|        const top = Number.parseFloat(box.style.top || "0") + 1;
+  #|        const width = Math.max(16, Number.parseFloat(box.style.width || "20") - 4);
+  #|        const height = Math.max(14, Number.parseFloat(box.style.height || "16") - 2);
+  #|        const session = host.__officeViewerPdf;
+  #|        const pageView = session?.viewer?.getPageView?.(target.page - 1);
+  #|        const viewport = pageView?.viewport;
+  #|        const cssScaleY = viewport && viewport.height > 0 && pageEl.clientHeight > 0 ? pageEl.clientHeight / viewport.height : 1;
+  #|        const scale = ((viewport?.scale) || 1) * cssScaleY;
+  #|        const fontSize = Math.max(10, nextLine.font_size_user * scale * 0.92);
+  #|        openInlineEditor(layer, box, nextLine, left, top, width, height, fontSize, target.clickOffsetX);
+  #|      }
+  #|    }
+  #|  };
   #|  host.__openSeekPdfTextEditRelayout = layoutBoxes;
+  #|  host.__openSeekPdfTextEditFlushPending = flushPendingEditTarget;
   #|  host.__openSeekPdfTextEditDispose = (removeDom = true) => {
+  #|    disposed = true;
   #|    if (frame) cancelAnimationFrame(frame);
   #|    frame = 0;
   #|    if (eventBus && typeof eventBus.off === "function") {
@@ -954,14 +1093,20 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (host.__openSeekPdfTextEditRelayout === layoutBoxes) {
   #|      delete host.__openSeekPdfTextEditRelayout;
   #|    }
+  #|    if (host.__openSeekPdfTextEditFlushPending === flushPendingEditTarget) {
+  #|      delete host.__openSeekPdfTextEditFlushPending;
+  #|    }
+  #|    closeActiveInput(false);
   #|    if (removeDom) {
   #|      delete host.dataset.pdfEditMode;
+  #|      delete host.__openSeekPdfPendingEditTarget;
+  #|      delete host.__openSeekPdfHotSwapping;
   #|      for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
-  #|        layer.remove();
+  #|        safeRemove(layer);
   #|      }
   #|    } else {
   #|      for (const staleInput of Array.from(host.querySelectorAll(".pdf-inplace-edit-input"))) {
-  #|        staleInput.remove();
+  #|        safeRemove(staleInput);
   #|      }
   #|      for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {
   #|        box.style.visibility = "";
@@ -970,6 +1115,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    delete host.__openSeekPdfTextEditDispose;
   #|  };
   #|  layoutBoxes();
+  #|  flushPendingEditTarget();
   #|}
 
 ///|
@@ -981,8 +1127,11 @@ extern "js" fn dispose_pdf_text_edit_overlay(surface_id : String) -> Unit =
   #|  } else if (host) {
   #|    delete host.dataset.pdfEditMode;
   #|    delete host.__openSeekPdfTextEditRelayout;
+  #|    delete host.__openSeekPdfTextEditFlushPending;
+  #|    delete host.__openSeekPdfPendingEditTarget;
+  #|    delete host.__openSeekPdfHotSwapping;
   #|    for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
-  #|      layer.remove();
+  #|      if (layer.parentNode) layer.parentNode.removeChild(layer);
   #|    }
   #|  }
   #|}
