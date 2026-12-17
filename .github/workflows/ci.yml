@@ -256,6 +256,12 @@ jobs:
           moon test --target native @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Test Desktop background job paths and retained reads
+        shell: pwsh
+        env:
+          CL: /bigobj
+        run: moon test desktop/backend/engine/jobs_wbtest.mbt --target native
+
   # cmd/viz_app is a separate MoonBit module and owns its browser test runner.
   # Keep it out of Desktop's recipe so either application can be tested alone.
   viz-e2e:

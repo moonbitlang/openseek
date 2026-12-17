@@ -191,15 +191,17 @@ jobs:
           run-setup: "false"
           cache-moonbit-seed: "true"
 
+      # Build with the same pinned toolchain as CI and the bundled seed. Run
+      # before stamping so the registry cache key matches un-stamped `main`
+      # manifests (matching release-windows).
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+
       # Stamp only this runner's checkout. The three Desktop module manifests
       # and Proton's package.version must agree before packaging.
       - name: Stamp release version
         shell: bash
         run: node desktop/scripts/release.mjs stamp "$RELEASE_VERSION"
-
-      # Build with the same pinned toolchain as CI and the bundled seed.
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
 
       # GitHub's runner starts without the Developer ID identity available on
       # the developer Mac. Import it into an ephemeral keychain for codesign.

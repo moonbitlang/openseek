@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - "desktop/index.html"
       - "desktop/package/build.mjs"
       - "desktop/.moonbit-version"
       - ".github/actions/setup-moonbit/**"
