@@ -272,7 +272,7 @@ fn reconcile_pre_navigation_invariants(
     !model.settings_section.available(
       desktop=model.is_desktop,
       host=model.has_host(),
-      account=model.account is Some(_),
+      account=model.relay_account() is Some(_),
     ) {
     { ..model, settings_section: General, select_menu: None, }
   } else {

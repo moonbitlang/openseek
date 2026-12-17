@@ -10,6 +10,16 @@ fn Model::supports_guest(self : Model) -> Bool {
 }
 
 ///|
+/// A signed-in relay account, excluding temporary guest credentials.
+fn Model::relay_account(self : Model) -> @protocol.AccountSession? {
+  if self.is_guest {
+    None
+  } else {
+    self.account
+  }
+}
+
+///|
 fn Model::can_create_cloud_conversation(self : Model) -> Bool {
   (self.is_guest || self.cloud_account() is Some(_)) &&
   !self.cloud.creating_session() &&

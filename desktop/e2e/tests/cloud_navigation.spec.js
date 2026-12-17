@@ -139,7 +139,10 @@ test('A restored guest uses the normal Cloud picker, skills and connectors witho
     const { pathname } = new URL(request.url());
     if (pathname === '/v2/devices' || pathname.startsWith('/v2/push/')) relayRequests.push(pathname);
   });
-  await page.addInitScript(session => localStorage.setItem('seekmoon.account.v1', JSON.stringify(session)), storedGuest);
+  await page.addInitScript(session => {
+    localStorage.setItem('openseek.language', 'en');
+    localStorage.setItem('seekmoon.account.v1', JSON.stringify(session));
+  }, storedGuest);
   await page.goto(cloud.authOrigin + '/cloud');
   await expect(page.locator('#task')).toBeEditable();
   await page.locator('#session-tray-project-trigger').click();
@@ -147,6 +150,11 @@ test('A restored guest uses the normal Cloud picker, skills and connectors witho
   for (const path of ['/v1/me/skills', '/v1/me/github/repos', '/v1/me/connectors/list']) {
     await expect.poll(() => cloud.requests.find(r => r.path === path)?.headers.authorization).toBe('Bearer ' + guest.token);
   }
+  const accountSettings = await openAccountSettings(page);
+  await expect(accountSettings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(accountSettings.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+  await expect(accountSettings.getByRole('button', { name: 'Delete account', exact: true })).toHaveCount(0);
+  expect(cloud.requests.filter(r => r.path === '/v1/me/preferences' || r.path === '/v1/me/background-access')).toEqual([]);
   expect(relayRequests).toEqual([]);
   expect(claims).toHaveLength(0);
 });
@@ -222,11 +230,13 @@ test('Another tab signing in during the first send leaves this tab on the guest 
   expect(sends[0].headers.authorization).toBe('Bearer ' + guest.token);
   expect(sends[0].body).toContain('Keep this in the guest conversation');
   expect(cloud.requests.some(r => r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(false);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(signedIn.account());
 
   const cut = cloud.requests.length;
   await page.reload();
   await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
     .toBe('Bearer ' + signedIn.account().token);
+  expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
   expect(cloud.requests.slice(cut).some(r => r.path.endsWith('/commands'))).toBe(false);
 });
 

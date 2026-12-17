@@ -132,7 +132,7 @@ fn update_account_deletion(
 ) -> (@cmd.Cmd, Model) {
   match msg {
     Open => {
-      guard model.account is Some(account) &&
+      guard model.relay_account() is Some(account) &&
         !model.account_controls.connecting &&
         !model.console.busy &&
         model.account_controls.deletion is Idle else {

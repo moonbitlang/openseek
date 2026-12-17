@@ -63,6 +63,7 @@ test "a single guest claim resumes the first draft through normal Cloud creation
     ),
   )
   assert_true(sending.console.auth is AuthSignedOut)
+  assert_true(sending.relay_account() is None)
   assert_true(sending.sidebar_account() is None)
   assert_true(sending.cloud_account() == Some(session.user.user_id))
   let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
@@ -171,6 +172,7 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
     web,
   )
   assert_true(replaced.account == Some(regular))
+  assert_true(replaced.relay_account() == Some(regular))
   assert_false(replaced.is_guest)
   assert_eq(replaced.console.login_return_to, "/cloud")
   assert_true(replaced.navigation.location is Some({ target: Cloud, .. }))

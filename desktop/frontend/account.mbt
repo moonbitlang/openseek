@@ -375,14 +375,33 @@ fn account_loaded(
   } else {
     @cmd.custom_cmd(_ => {
       if account is Some(session) {
+        // A guest claim in this tab must not overwrite a signed-in account saved by another tab.
+        if is_guest &&
+          load_browser_account() is Ok(Some({ is_guest: false, .. })) {
+          return
+        }
         store_browser_account(session, is_guest~)
       } else {
-        clear_browser_account()
+        // A late expiry or declined claim must not clear a newer credential saved by another tab.
+        if load_browser_account() is Ok(Some(cached)) &&
+          (
+            cached.is_guest != model.is_guest ||
+            model.account != Some(cached.session)
+          ) {
+          return
+        }
+        if model.is_guest {
+          if model.account is Some(_) {
+            @base_browser.local_storage_remove(BrowserAccountKey) |> ignore
+          }
+        } else {
+          clear_browser_account()
+        }
       }
     })
   }
   // Device discovery and push registration need a signed-in relay account.
-  let relay_account = if is_guest { None } else { account }
+  let relay_account = next.relay_account()
   let (console_command, next) = if model.is_relay_console() {
     match relay_account {
       Some(account) =>
