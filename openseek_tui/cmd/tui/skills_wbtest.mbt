@@ -9,6 +9,7 @@ fn skills_test_state() -> State {
     cwd: ".",
     max_steps: Some(10),
     max_context_continuations: None,
+    compaction_limit: None,
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,

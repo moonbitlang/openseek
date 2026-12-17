@@ -25,6 +25,9 @@ priv struct AgentLoop {
   /// Remaining automatic context-ceiling checkpoint continuations allowed
   /// inside this turn before sealing with `Terminal(ContextYield(...))`.
   mut context_continuations_remaining : Int32
+  /// Optional positive soft token threshold that triggers automatic context
+  /// compaction at step boundaries, capped by the model's default 70% ceiling.
+  compaction_limit : Int32?
   /// The latest provider response's usage, until `append` records it on the
   /// first non-replay `Assistant` item — so every `usage` event lands in the
   /// log exactly once, whichever path records the response.
@@ -39,6 +42,7 @@ fn AgentLoop::AgentLoop(
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   session~ : @agent_session.Session,
   max_context_continuations~ : Int32,
+  compaction_limit? : Int32,
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
 ) -> AgentLoop {
   {
@@ -67,6 +71,10 @@ fn AgentLoop::AgentLoop(
       max_context_continuations
     } else {
       0
+    },
+    compaction_limit: match compaction_limit {
+      Some(limit) if limit > 0 => Some(limit)
+      _ => None
     },
     unrecorded_usage: None,
   }

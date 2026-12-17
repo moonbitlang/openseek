@@ -145,6 +145,7 @@ pub async fn run_turn_with_append(
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   max_context_continuations~ : Int32 = default_max_context_continuations,
+  compaction_limit? : Int32,
   thinking~ : @deepseek.ThinkingMode = Max,
   reasoning_effort? : String,
   api_url? : String,
@@ -166,6 +167,7 @@ pub async fn run_turn_with_append(
       append_item~,
       max_steps~,
       max_context_continuations~,
+      compaction_limit?,
       thinking~,
       reasoning_effort?,
       api_url?,
@@ -281,6 +283,7 @@ pub async fn run_turn_in_scope(
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   max_context_continuations~ : Int32 = default_max_context_continuations,
+  compaction_limit? : Int32,
   thinking~ : @deepseek.ThinkingMode = Max,
   reasoning_effort? : String,
   api_url? : String,
@@ -331,6 +334,7 @@ pub async fn run_turn_in_scope(
     append_item~,
     session~,
     max_context_continuations~,
+    compaction_limit?,
     on_goal_met?,
   ).run(session, max_steps, question_inputs?)
 }

@@ -65,6 +65,7 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
       let max_context_continuations = @options.max_context_continuations(
         matches,
       )
+      let compaction_limit = @options.compaction_limit(matches)
       // The request is read and checked before the workspace or a session
       // exists, so a bad one leaves nothing behind.
       let request = read_invocation(matches, mode, on_request_id=id => {
@@ -103,6 +104,7 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
               task~,
               max_steps=resolved_max_steps(matches, request.requested_max_steps),
               max_context_continuations~,
+              compaction_limit~,
               workspace_root~,
               review_deadline_ms~,
               approval_policy~,
@@ -208,6 +210,7 @@ async fn run_general(
   task~ : String,
   max_steps~ : Int32?,
   max_context_continuations~ : Int32?,
+  compaction_limit~ : Int32?,
   workspace_root~ : String,
   review_deadline_ms~ : Int32?,
   approval_policy~ : @execution.ApprovalPolicy,
@@ -261,6 +264,7 @@ async fn run_general(
         task~,
         max_steps?,
         max_context_continuations?,
+        compaction_limit?,
         thinking~,
         reasoning_effort?,
         api_url?,
@@ -333,6 +337,7 @@ async fn run_general(
         task~,
         max_steps?,
         max_context_continuations?,
+        compaction_limit?,
         thinking~,
         reasoning_effort?,
         api_url?,

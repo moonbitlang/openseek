@@ -52,6 +52,7 @@ pub async fn run(
   auth? : @client.AuthSource,
   model~ : @deepseek.Model,
   max_steps~ : Int32,
+  compaction_limit? : Int32,
   thinking~ : @deepseek.ThinkingMode = Max,
   api_url? : String,
   retry_attempts? : Int32,
@@ -73,6 +74,7 @@ pub async fn run(
       ])
     },
     max_steps~,
+    compaction_limit?,
     api_key~,
     auth?,
     model~,

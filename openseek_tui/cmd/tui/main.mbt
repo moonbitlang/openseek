@@ -309,6 +309,11 @@ fn parse_config(
         Some(@cli.parse_non_negative_int(input, "--max-context-continuations"))
       _ => None
     },
+    compaction_limit: match matches {
+      { values: { "compaction-limit": [input, ..], .. }, .. } =>
+        Some(@cli.parse_positive_int(input, "--compaction-limit"))
+      _ => None
+    },
     retry_attempts: match matches {
       { values: { "retry-attempts": [input, ..], .. }, .. } =>
         Some(@cli.parse_positive_int(input, "--retry-attempts"))
@@ -893,7 +898,8 @@ test "cli parses and validates thinking controls" {
 test "cli accepts an initial prompt and max steps" {
   let parsed = cli_command().parse(
     argv=[
-      "--max-steps", "5", "--max-context-continuations", "0", "--prompt", "inspect project",
+      "--max-steps", "5", "--max-context-continuations", "0", "--compaction-limit",
+      "200000", "--prompt", "inspect project",
     ],
     env={ "DEEPSEEK": "test-key" },
   )
@@ -901,9 +907,14 @@ test "cli accepts an initial prompt and max steps" {
   let config = parse_config(parsed)
   assert_true(config.max_steps is Some(5))
   assert_true(config.max_context_continuations is Some(0))
+  assert_true(config.compaction_limit is Some(200_000))
   assert_eq(
     engine_extra_env(config).get("OPENSEEK_MAX_CONTEXT_CONTINUATIONS"),
     Some("0"),
+  )
+  assert_eq(
+    engine_extra_env(config).get("OPENSEEK_COMPACTION_LIMIT"),
+    Some("200000"),
   )
 }
 

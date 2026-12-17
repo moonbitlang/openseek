@@ -84,6 +84,13 @@ pub fn max_context_continuations(matches : @argparse.Matches) -> Int32? raise {
 }
 
 ///|
+/// Optional soft token threshold for automatic context compaction. `None` — no
+/// flag, no env — keeps the model's default 70% context-window ceiling.
+pub fn compaction_limit(matches : @argparse.Matches) -> Int32? raise {
+  optional_positive_int(matches, "compaction-limit")
+}
+
+///|
 /// A positive-integer option, or `None` when no value was supplied for `name`.
 /// The rejection message names the flag (`--<name>`), exactly as the
 /// hand-written copies did.
@@ -145,6 +152,9 @@ pub fn export_retry_overrides(matches : @argparse.Matches) -> Unit raise {
   }
   if max_context_continuations(matches) is Some(continuations) {
     @env.set_env_var("OPENSEEK_MAX_CONTEXT_CONTINUATIONS", "\{continuations}")
+  }
+  if compaction_limit(matches) is Some(limit) {
+    @env.set_env_var("OPENSEEK_COMPACTION_LIMIT", "\{limit}")
   }
 }
 

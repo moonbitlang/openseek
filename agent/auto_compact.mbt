@@ -38,15 +38,17 @@ fn AgentLoop::at_context_share(
 /// prompt size; `extra_result_chars` adds the current batch's recorded
 /// results (measured AFTER usage was), so a below-threshold response whose
 /// batch grew the context into the soft band still ends compacted.
+///
+/// An explicit `compaction_limit` lowers the soft ceiling without relaxing the
+/// model's default 70% window ceiling.
 fn AgentLoop::at_soft_context_ceiling(
   self : Self,
   usage : @deepseek.Usage,
   extra_result_chars~ : Int64 = 0,
 ) -> Bool {
-  self.at_context_share(
-    usage.total_tokens.to_int64() + extra_result_chars,
-    soft_context_ceiling_percent,
-  )
+  let tokens = usage.total_tokens.to_int64() + extra_result_chars
+  (self.compaction_limit is Some(limit) && tokens >= limit.to_int64()) ||
+  self.at_context_share(tokens, soft_context_ceiling_percent)
 }
 
 ///|
