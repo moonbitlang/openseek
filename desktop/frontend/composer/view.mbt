@@ -447,14 +447,16 @@ fn api_settings_notice(
   title~ : String,
 ) -> @html.Html {
   @html.div(class="composer-context-row composer-notice", [
-    @html.span(class="composer-notice-text", text),
-    @html.button(
-      class="composer-notice-btn",
-      type_="button",
-      title~,
-      on_click=open_settings,
-      button,
-    ),
+    @html.span(class="composer-notice-text", [
+      @html.text(text),
+      @html.text(" "),
+      @ui.ghost_control(
+        class="composer-notice-inline-action",
+        title~,
+        on_click=open_settings,
+        button,
+      ),
+    ]),
   ])
 }
 
