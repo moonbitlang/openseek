@@ -201,16 +201,12 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (SimplifiedChinese, Preview) => "预览"
     (TraditionalChinese, Preview) => "預覽"
     (Japanese, Preview) => "プレビュー"
-    (English, ConfigHelp) =>
-      "Uses your SSH configuration. You will be prompted if authentication is required."
+    (English, ConfigHelp) => "Uses your SSH config; prompts if auth is needed."
     (Spanish, ConfigHelp) =>
-      "Se utiliza tu configuración SSH. Se te avisará si se requiere autenticación."
-    (SimplifiedChinese, ConfigHelp) =>
-      "使用你的 SSH 配置。需要身份验证时会提示你。"
-    (TraditionalChinese, ConfigHelp) =>
-      "使用你的 SSH 設定。需要身分驗證時會提示你。"
-    (Japanese, ConfigHelp) =>
-      "SSH 設定を使用します。認証が必要な場合は入力を求められます。"
+      "Usa tu configuración SSH; pide autenticación si es necesaria."
+    (SimplifiedChinese, ConfigHelp) => "使用你的 SSH 配置，需要认证时会提示。"
+    (TraditionalChinese, ConfigHelp) => "使用你的 SSH 設定，需要驗證時會提示。"
+    (Japanese, ConfigHelp) => "SSH 設定を使用。認証が必要な場合のみ入力を求めます。"
     (English, Cancel) => "Cancel"
     (Spanish, Cancel) => "Cancelar"
     (SimplifiedChinese, Cancel) => "取消"
@@ -242,15 +238,15 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (TraditionalChinese, RemoveHostQuestion) => "移除 SSH 主機？"
     (Japanese, RemoveHostQuestion) => "SSH ホストを削除しますか？"
     (English, RemoveHostHelp) =>
-      "Removes host and stops active connections/tasks here. Remote files, projects, and chats stay on the host."
+      "Removes this host and stops active tasks here. Remote files and chats stay."
     (Spanish, RemoveHostHelp) =>
-      "Quita el host y detiene conexiones y tareas aquí. Los archivos, proyectos e historial remotos se conservan."
+      "Quita el host y detiene tareas aquí. Los archivos y chats remotos se conservan."
     (SimplifiedChinese, RemoveHostHelp) =>
-      "从此电脑移除主机并停止其连接与任务；远程文件、项目和对话记录保留在主机上。"
+      "从本机移除主机并停止当前连接与任务；远端文件、项目和对话保留。"
     (TraditionalChinese, RemoveHostHelp) =>
-      "從此電腦移除主機並停止其連線與工作；遠端檔案、專案和對話記錄保留在主機上。"
+      "從本機移除主機並停止目前連線與工作；遠端檔案、專案和對話保留。"
     (Japanese, RemoveHostHelp) =>
-      "この PC からホストを削除し、接続とタスクを停止します。リモートのファイル、プロジェクト、履歴は残ります。"
+      "この PC からホストを削除し接続・タスクを停止します。リモートのファイルや履歴は残ります。"
     (English, Removing) => "Removing…"
     (Spanish, Removing) => "Quitando…"
     (SimplifiedChinese, Removing) => "正在移除…"
@@ -345,34 +341,34 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
     (TraditionalChinese, AuthKeys) => "按 Enter 繼續 · 按 Esc 取消"
     (Japanese, AuthKeys) => "Enter で続行 · Esc でキャンセル"
     (English, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "Incompatible protocol with “\{host}” (local needs \{expected}, remote \{remote}). Update local MoonBit 365 and reconnect."
+      "Protocol mismatch with “\{host}” (local \{expected}, remote \{remote}). Update local MoonBit 365 and reconnect."
     (Spanish, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "Protocolo incompatible con «\{host}» (local requiere \{expected}, remoto \{remote}). Actualiza MoonBit 365 local y reconecta."
+      "Protocolo incompatible con «\{host}» (local \{expected}, remoto \{remote}). Actualiza MoonBit 365 local y reconecta."
     (SimplifiedChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端为 \{remote}）。请更新本机 MoonBit 365 后重连。"
+      "与“\{host}”协议不兼容（本机 \{expected}，远端 \{remote}）。请更新本机 MoonBit 365 后重连。"
     (TraditionalChinese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端為 \{remote}）。請更新本機 MoonBit 365 後重連。"
+      "與「\{host}」協定不相容（本機 \{expected}，遠端 \{remote}）。請更新本機 MoonBit 365 後重連。"
     (Japanese, ProtocolRequiresLocalUpdate(host, expected, remote)) =>
-      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート \{remote}）。ローカルの MoonBit 365 を更新して再接続してください。"
+      "「\{host}」とプロトコル不一致（ローカル \{expected}、リモート \{remote}）。本機の MoonBit 365 を更新し再接続してください。"
     (English, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "Incompatible protocol with “\{host}” (local needs \{expected}, remote \{remote}). Update remote openseek-app-server (or check custom SSH command) and reconnect."
+      "Protocol mismatch with “\{host}” (local \{expected}, remote \{remote}). Update remote openseek-app-server (or check SSH command) and reconnect."
     (Spanish, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "Protocolo incompatible con «\{host}» (local requiere \{expected}, remoto \{remote}). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
+      "Protocolo incompatible con «\{host}» (local \{expected}, remoto \{remote}). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
     (SimplifiedChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端为 \{remote}）。请更新远端 openseek-app-server（或检查自定义启动命令）后重连。"
+      "与“\{host}”协议不兼容（本机 \{expected}，远端 \{remote}）。请更新远端 openseek-app-server（或检查 SSH 命令）后重连。"
     (TraditionalChinese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端為 \{remote}）。請更新遠端 openseek-app-server（或檢查自訂啟動命令）後重連。"
+      "與「\{host}」協定不相容（本機 \{expected}，遠端 \{remote}）。請更新遠端 openseek-app-server（或檢查 SSH 指令）後重連。"
     (Japanese, ProtocolRequiresRemoteUpdate(host, expected, remote)) =>
-      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート \{remote}）。リモートの openseek-app-server を更新（またはカスタム起動コマンドを確認）して再接続してください。"
+      "「\{host}」とプロトコル不一致（ローカル \{expected}、リモート \{remote}）。遠隔の openseek-app-server を更新（または SSH コマンド確認）し再接続してください。"
     (English, ProtocolVersionMissing(host, expected)) =>
-      "Incompatible protocol with “\{host}” (local needs \{expected}, remote version missing/invalid). Update remote openseek-app-server (or check custom SSH command) and reconnect."
+      "Protocol mismatch with “\{host}” (local \{expected}, remote version unknown). Update remote openseek-app-server (or check SSH command) and reconnect."
     (Spanish, ProtocolVersionMissing(host, expected)) =>
-      "Protocolo incompatible con «\{host}» (local requiere \{expected}, versión remota ausente o inválida). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
+      "Protocolo incompatible con «\{host}» (local \{expected}, versión remota desconocida). Actualiza openseek-app-server remoto (o revisa el comando SSH) y reconecta."
     (SimplifiedChinese, ProtocolVersionMissing(host, expected)) =>
-      "无法连接“\{host}”：协议不兼容（本机需 \{expected}，远端未提供有效版本）。请更新远端 openseek-app-server（或检查自定义启动命令）后重连。"
+      "与“\{host}”协议不兼容（本机 \{expected}，远端版本无效）。请更新远端 openseek-app-server（或检查 SSH 命令）后重连。"
     (TraditionalChinese, ProtocolVersionMissing(host, expected)) =>
-      "無法連線「\{host}」：協定不相容（本機需 \{expected}，遠端未提供有效版本）。請更新遠端 openseek-app-server（或檢查自訂啟動命令）後重連。"
+      "與「\{host}」協定不相容（本機 \{expected}，遠端版本無效）。請更新遠端 openseek-app-server（或檢查 SSH 指令）後重連。"
     (Japanese, ProtocolVersionMissing(host, expected)) =>
-      "「\{host}」とプロトコル非互換です（ローカル要 \{expected}、リモート版数不明）。リモートの openseek-app-server を更新（またはカスタム起動コマンドを確認）して再接続してください。"
+      "「\{host}」とプロトコル不一致（ローカル \{expected}、リモート版数不明）。遠隔の openseek-app-server を更新（または SSH コマンド確認）し再接続してください。"
   }
 }

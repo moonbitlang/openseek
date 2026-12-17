@@ -177,15 +177,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, LoadingComments) => "GitHub コメントを読み込み中…"
     (Spanish, LoadingComments) => "Cargando comentarios de GitHub…"
     (English, UpdateHint) =>
-      "Update checkout to latest PR to comment inline. Local edits may affect the diff."
+      "Update to latest PR to comment inline. Local edits may shift the diff."
     (SimplifiedChinese, UpdateHint) =>
-      "更新至最新 PR 后可添加行内评论。本地修改可能影响差异对比。"
+      "更新至最新 PR 后可添加行内评论，本地修改可能影响差异。"
     (TraditionalChinese, UpdateHint) =>
-      "更新至最新 PR 後可新增行內留言。本機修改可能影響差異對比。"
+      "更新至最新 PR 後可新增行內留言，本機修改可能影響差異。"
     (Japanese, UpdateHint) =>
-      "行内コメントには最新 PR への更新が必要です。ローカル編集で差分が変わる場合があります。"
+      "行内コメントには最新 PR への更新が必要です（ローカル編集で差分がずれる場合あり）。"
     (Spanish, UpdateHint) =>
-      "Actualiza a la última PR para comentar en línea. Los cambios locales pueden alterar el diff."
+      "Actualiza a la última PR para comentar en línea; los cambios locales pueden alterar el diff."
     (English, UpdatingCheckout) => "Updating checkout…"
     (SimplifiedChinese, UpdatingCheckout) => "正在更新本地检出…"
     (TraditionalChinese, UpdatingCheckout) => "正在更新本機簽出…"
@@ -214,25 +214,25 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "ローカルの下書き · 以前の行または非表示の行"
     (Spanish, EarlierDraft) => "Borrador local · línea anterior u oculta"
     (English, EarlierRevision) =>
-      "This draft belongs to an earlier PR revision. Copy it to a current line before sending."
+      "Draft is from an earlier PR revision. Copy it to a current line to send."
     (SimplifiedChinese, EarlierRevision) =>
-      "此草稿属于较早的 PR 版本。请复制到当前行后再发送。"
+      "此草稿属于旧版 PR，请复制到当前行后再发送。"
     (TraditionalChinese, EarlierRevision) =>
-      "此草稿屬於較早的 PR 版本。請複製到目前的行後再傳送。"
+      "此草稿屬於舊版 PR，請複製到目前行後再傳送。"
     (Japanese, EarlierRevision) =>
-      "この下書きは以前の PR リビジョンのものです。送信前に現在の行にコピーしてください。"
+      "旧 PR リビジョンの下書きです。現在の行にコピーして送信してください。"
     (Spanish, EarlierRevision) =>
-      "Este borrador pertenece a una revisión anterior de la PR. Cópialo a una línea actual antes de enviarlo."
+      "Borrador de una revisión anterior. Cópialo a una línea actual para enviarlo."
     (English, LineOutsideDiff) =>
-      "This line is outside the GitHub PR diff. Choose a current diff line; your draft is kept locally."
+      "Line is outside the PR diff. Pick a current diff line; draft stays local."
     (SimplifiedChinese, LineOutsideDiff) =>
-      "此行不在 GitHub PR 差异中。请选择当前差异中的行；草稿已保留在本地。"
+      "此行不在 PR 差异中。请选择当前差异行，草稿保留在本地。"
     (TraditionalChinese, LineOutsideDiff) =>
-      "此行不在 GitHub PR 差異中。請選擇目前差異中的行；草稿已保留在本機。"
+      "此行不在 PR 差異中。請選擇目前差異行，草稿保留在本機。"
     (Japanese, LineOutsideDiff) =>
-      "この行は GitHub PR の差分に含まれていません。現在の差分の行を選択してください。下書きはローカルに保持されます。"
+      "PR の差分外の行です。現在の差分行を選んでください（下書きはローカル保持）。"
     (Spanish, LineOutsideDiff) =>
-      "Esta línea está fuera de la diferencia de la PR de GitHub. Elige una línea de la diferencia actual; el borrador se conserva localmente."
+      "Línea fuera del diff de la PR. Elige una línea del diff; el borrador sigue local."
     (English, WrongDraftPullRequest) =>
       "Local drafts belong to a different pull request."
     (SimplifiedChinese, WrongDraftPullRequest) =>
