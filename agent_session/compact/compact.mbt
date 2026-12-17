@@ -40,24 +40,18 @@ fn compaction_messages(
 }
 
 ///|
-/// DeepSeek's non-thinking default can truncate a long handoff at 8K.
-/// Other providers keep their own output settings.
-fn summary_max_tokens(model : @deepseek.Model) -> Int32? {
-  if model is Deepseek(_) {
-    Some(16_384)
-  } else {
-    None
-  }
+/// A whole-history handoff can outgrow an endpoint's default output limit.
+/// Cap it at 16K. On smaller windows, use at most half the 20% headroom
+/// at the hard ceiling so a step can overshoot before the next usage report.
+fn summary_max_tokens(context_window : Int32) -> Int32 {
+  (context_window / 10).clamp(min=1, max=16_384)
 }
 
 ///|
-/// Headroom for the summary output plus the checkpoint instructions and
-/// message wrappers. Keep the existing reserve for provider-managed limits.
-pub fn checkpoint_reserve_tokens(model : @deepseek.Model) -> Int32 {
-  match summary_max_tokens(model) {
-    Some(limit) => limit + 1_024
-    None => 16_384
-  }
+/// Reserve the requested output plus space for checkpoint instructions
+/// and message wrappers before executing another tool.
+pub fn checkpoint_reserve_tokens(context_window : Int32) -> Int32 {
+  summary_max_tokens(context_window) + 1_024
 }
 
 ///|
@@ -72,7 +66,7 @@ pub async fn generate_compaction_summary(
   let messages = compaction_messages(session)
   let response = client.chat(
     messages,
-    max_tokens?=summary_max_tokens(client.model),
+    max_tokens=summary_max_tokens(client.context_window()),
   )
   let summary = response.content.trim().to_owned()
   if summary.is_empty() {

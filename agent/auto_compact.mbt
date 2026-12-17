@@ -77,12 +77,12 @@ fn AgentLoop::next_call_fits(
   usage : @deepseek.Usage,
   spent_result_chars : Int64,
 ) -> Bool {
-  let window = self.client.context_window().to_int64()
+  let window = self.client.context_window()
   usage.total_tokens.to_int64() +
   spent_result_chars +
   max_tool_result_chars.to_int64() +
-  @compact.checkpoint_reserve_tokens(self.summary_client.model).to_int64() <
-  window
+  @compact.checkpoint_reserve_tokens(window).to_int64() <
+  window.to_int64()
 }
 
 ///|
