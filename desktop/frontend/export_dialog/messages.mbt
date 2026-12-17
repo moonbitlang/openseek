@@ -54,15 +54,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, ShareFile) => "分享檔案"
     (Japanese, ShareFile) => "ファイルを共有"
     (English, FileShareDescription) =>
-      "Share a snapshot of the original file. Anyone with the link can access it."
+      "Shares a file snapshot. Anyone with the link can access it."
     (Spanish, FileShareDescription) =>
-      "Comparte una instantánea del archivo original. Cualquier persona con el enlace puede acceder a él."
+      "Comparte una copia del archivo. Cualquiera con el enlace podrá verlo."
     (SimplifiedChinese, FileShareDescription) =>
-      "分享原文件的快照。任何获得链接的人都可以访问。"
+      "分享文件快照，持链接者均可访问。"
     (TraditionalChinese, FileShareDescription) =>
-      "分享原始檔案的快照。任何取得連結的人都可以存取。"
+      "分享檔案快照，持連結者均可存取。"
     (Japanese, FileShareDescription) =>
-      "元ファイルのスナップショットを共有します。リンクを知っている人は誰でもアクセスできます。"
+      "ファイルのスナップショットを共有します（リンクを知る全員が閲覧可）。"
     (English, OpenShareLink) => "Open link"
     (Spanish, OpenShareLink) => "Abrir enlace"
     (SimplifiedChinese, OpenShareLink) => "打开链接"
@@ -104,15 +104,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, CloseDialog) => "關閉匯出對話方塊"
     (Japanese, CloseDialog) => "エクスポートダイアログを閉じる"
     (English, ExportDescription) =>
-      "Download saves HTML. Share uploads HTML and JSON (including tool data); anyone with the link can view and download for 7 days. Check for sensitive info first."
+      "Download saves HTML. Share uploads HTML & JSON (with tool data); link valid 7 days. Check for sensitive info."
     (Spanish, ExportDescription) =>
-      "Descargar guarda HTML. Compartir sube HTML y JSON (con datos de herramientas) con acceso por enlace durante 7 días. Revisa si hay datos privados antes."
+      "Descargar guarda HTML. Compartir sube HTML y JSON (con datos de herramientas), válido 7 días. Revisa datos sensibles antes."
     (SimplifiedChinese, ExportDescription) =>
-      "下载保存 HTML；分享上传 HTML 和 JSON（含工具数据），持链接者 7 天内可查看与下载。分享前请检查隐私信息。"
+      "下载保存 HTML；分享上传 HTML 和 JSON（含工具数据），链接 7 天有效。请先检查敏感信息。"
     (TraditionalChinese, ExportDescription) =>
-      "下載儲存 HTML；分享上傳 HTML 和 JSON（含工具資料），持連結者 7 天內可檢視與下載。分享前請檢查隱私資訊。"
+      "下載儲存 HTML；分享上傳 HTML 和 JSON（含工具資料），連結 7 天有效。請先檢查敏感資訊。"
     (Japanese, ExportDescription) =>
-      "ダウンロードは HTML を保存、共有は HTML と JSON（ツール入出力を含む）を 7 日間リンク共有します。共有前に機密情報をご確認ください。"
+      "ダウンロードは HTML 保存、共有は HTML・JSON（ツール出力含む）を 7 日間リンク公開。機密情報をご確認ください。"
     (English, ExportDownloadDescription) => "Download saves HTML."
     (Spanish, ExportDownloadDescription) => "Descargar guarda HTML."
     (SimplifiedChinese, ExportDownloadDescription) => "下载保存 HTML。"

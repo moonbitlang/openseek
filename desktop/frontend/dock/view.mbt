@@ -225,13 +225,6 @@ pub fn tabs_bar(
   let children : Array[@html.Html] = [
     @html.div(class="editor-tabs", tabs),
     @ui.icon_button(
-      ui(locale, CloseAllTabs),
-      @icons.icon(@icons.icon_close_all),
-      class="tab-action",
-      disabled=state.tabs.is_empty(),
-      on_click=close_tabs(All),
-    ),
-    @ui.icon_button(
       ui(locale, NewTab),
       @icons.icon(@icons.icon_add),
       class=if chips.is_empty() {
@@ -245,6 +238,13 @@ pub fn tabs_bar(
         .aria_controls("dock-new-tab-menu")
         .aria_expanded(menu_open.to_string()),
       on_click=menu.toggle(),
+    ),
+    @ui.icon_button(
+      ui(locale, CloseAllTabs),
+      @icons.icon(@icons.icon_close_all),
+      class="tab-action tab-close-all",
+      disabled=state.tabs.is_empty(),
+      on_click=close_tabs(All),
     ),
     @html.button(
       class="panel-toggle panel-expand",

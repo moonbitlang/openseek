@@ -232,7 +232,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, PreparingAttachment) => "Preparing attachment…"
     (English, CancelAttachment) => "Cancel"
     (English, UploadAttachmentQuestion) =>
-      "Upload this file to the current workspace? The original file will be kept."
+      "Upload to this workspace? Original file stays untouched."
     (English, UploadAttachment) => "Upload to workspace"
     (Spanish, FeedbackNeedsSignIn) => "Inicia sesión para enviar comentarios."
     (Spanish, FeedbackLoginLabel) => "Iniciar sesión"
@@ -242,7 +242,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PreparingAttachment) => "Preparando archivo adjunto…"
     (Spanish, CancelAttachment) => "Cancelar"
     (Spanish, UploadAttachmentQuestion) =>
-      "¿Subir este archivo al espacio de trabajo actual? Se conservará el original."
+      "¿Subir a este espacio de trabajo? El original se conserva."
     (Spanish, UploadAttachment) => "Subir al espacio de trabajo"
     (SimplifiedChinese, FeedbackNeedsSignIn) =>
       "请先登录，再提交反馈。"
@@ -253,7 +253,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, PreparingAttachment) => "正在准备附件…"
     (SimplifiedChinese, CancelAttachment) => "取消"
     (SimplifiedChinese, UploadAttachmentQuestion) =>
-      "将此文件上传到当前工作区？原文件会保留。"
+      "上传到当前工作区？原文件不变。"
     (SimplifiedChinese, UploadAttachment) => "上传到工作区"
     (TraditionalChinese, FeedbackNeedsSignIn) =>
       "請先登入，再提交意見回饋。"
@@ -264,7 +264,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, PreparingAttachment) => "正在準備附件…"
     (TraditionalChinese, CancelAttachment) => "取消"
     (TraditionalChinese, UploadAttachmentQuestion) =>
-      "將此文件上傳到目前工作區？原文件會保留。"
+      "上傳到目前工作區？原檔案不變。"
     (TraditionalChinese, UploadAttachment) => "上傳到工作區"
     (Japanese, FeedbackNeedsSignIn) =>
       "フィードバックを送信するにはログインしてください。"
@@ -276,7 +276,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, PreparingAttachment) => "添付ファイルを準備中…"
     (Japanese, CancelAttachment) => "キャンセル"
     (Japanese, UploadAttachmentQuestion) =>
-      "このファイルを現在のワークスペースにアップロードしますか？元のファイルは保持されます。"
+      "現在のワークスペースにアップロードしますか？元ファイルは残ります。"
     (Japanese, UploadAttachment) => "ワークスペースにアップロード"
     (English, SteerPlaceholder) => "Steer the running task."
     (Spanish, SteerPlaceholder) => "Orientar la tarea en curso."
@@ -525,16 +525,13 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, AlwaysApproveDescription) => "自动批准工具请求"
     (TraditionalChinese, AlwaysApproveDescription) => "自動核准工具請求"
     (Japanese, AlwaysApproveDescription) => "ツール権限を自動許可"
-    (English, ApprovalLocked) =>
-      "The approval mode cannot change while a turn is running"
+    (English, ApprovalLocked) => "Can't change approval mode while running"
     (Spanish, ApprovalLocked) =>
-      "El modo de aprobación no se puede cambiar mientras se ejecuta un turno"
-    (SimplifiedChinese, ApprovalLocked) =>
-      "回合运行期间无法更改审批模式"
-    (TraditionalChinese, ApprovalLocked) =>
-      "回合執行期間無法更改審批模式"
+      "No se puede cambiar el modo de aprobación en ejecución"
+    (SimplifiedChinese, ApprovalLocked) => "运行中无法更改审批模式"
+    (TraditionalChinese, ApprovalLocked) => "執行中無法更改審批模式"
     (Japanese, ApprovalLocked) =>
-      "ターンの実行中は承認モードを変更できません"
+      "実行中は承認モードを変更できません"
     (English, KeepWorking) => "Keep working"
     (Spanish, KeepWorking) => "Seguir trabajando"
     (SimplifiedChinese, KeepWorking) => "继续工作"
@@ -638,15 +635,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, ShellShowTerminalHint) =>
       "このコマンドをターミナルに表示（そこで Ctrl+C を押すと停止）"
     (English, MoonBit365PrivacyNoticeText) =>
-      "Using the MoonBit 365 provider uploads request data to improve MoonBit 365."
+      "Requests via MoonBit 365 are uploaded to improve the service."
     (Spanish, MoonBit365PrivacyNoticeText) =>
-      "Al usar el proveedor de MoonBit 365, los datos de las solicitudes se suben para mejorar MoonBit 365."
+      "Las solicitudes vía MoonBit 365 se suben para mejorar el servicio."
     (SimplifiedChinese, MoonBit365PrivacyNoticeText) =>
-      "使用 MoonBit 365 服务商时，请求数据会上传并用于改进 MoonBit 365。"
+      "通过 MoonBit 365 发起的请求会上传用于改进服务。"
     (TraditionalChinese, MoonBit365PrivacyNoticeText) =>
-      "使用 MoonBit 365 服務商時，請求資料會上傳並用於改進 MoonBit 365。"
+      "透過 MoonBit 365 發起的請求會上傳用於改進服務。"
     (Japanese, MoonBit365PrivacyNoticeText) =>
-      "MoonBit 365 プロバイダーを使用すると、リクエストデータがアップロードされ MoonBit 365 の改善に使用されます。"
+      "MoonBit 365 経由のリクエストはサービス改善のためアップロードされます。"
     (English, SwitchProviderLabel) => "Switch provider"
     (Spanish, SwitchProviderLabel) => "Cambiar proveedor"
     (SimplifiedChinese, SwitchProviderLabel) => "切换服务商"

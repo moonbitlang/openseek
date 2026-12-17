@@ -42,15 +42,15 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, DownloadVersion(version)) => "下載 v\{version}"
     (Japanese, DownloadVersion(version)) => "v\{version} をダウンロード"
     (English, RenameReinstallNotice) =>
-      "SeekMoon is now MoonBit 365. Existing users must install it separately instead of updating in place."
+      "SeekMoon is now MoonBit 365. Install it separately instead of updating in place."
     (Spanish, RenameReinstallNotice) =>
-      "SeekMoon ahora es MoonBit 365. Los usuarios anteriores deben instalarlo de nuevo en vez de actualizar."
+      "SeekMoon ahora es MoonBit 365. Instálalo aparte en vez de actualizar."
     (SimplifiedChinese, RenameReinstallNotice) =>
-      "SeekMoon 已更名为 MoonBit 365，旧版无法原地更新，请重新下载安装。"
+      "SeekMoon 已更名为 MoonBit 365，请重新安装（无法原地更新）。"
     (TraditionalChinese, RenameReinstallNotice) =>
-      "SeekMoon 已更名為 MoonBit 365，舊版無法原地更新，請重新下載安裝。"
+      "SeekMoon 已更名為 MoonBit 365，請重新安裝（無法原地更新）。"
     (Japanese, RenameReinstallNotice) =>
-      "SeekMoon は MoonBit 365 になりました。旧版からはアプリ内更新できないため、新規インストールしてください。"
+      "SeekMoon は MoonBit 365 になりました。上書き更新できないため新規インストールしてください。"
     (English, GitHubReleases) => "All releases on GitHub"
     (Spanish, GitHubReleases) => "Todas las versiones en GitHub"
     (SimplifiedChinese, GitHubReleases) => "在 GitHub 查看全部版本"
@@ -87,14 +87,14 @@ fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, RemoteControlStep) =>
       "「設定 → リモート」でリモート操作を有効にします。"
     (English, ListedWhileRunning) =>
-      "The computer then appears online under Settings → Remote whenever MoonBit 365 is running on it."
+      "This computer shows online in Settings → Remote while MoonBit 365 is running."
     (Spanish, ListedWhileRunning) =>
-      "Después, el equipo aparecerá en línea en Configuración → Remoto mientras MoonBit 365 esté abierto en él."
+      "Este equipo aparecerá en línea en Ajustes → Remoto mientras MoonBit 365 esté abierto."
     (SimplifiedChinese, ListedWhileRunning) =>
-      "之后，只要此电脑上的 MoonBit 365 正在运行，它就会在「设置 → 远程」中显示为在线。"
+      "只要本机 MoonBit 365 在运行，它就会在「设置 → 远程」显示在线。"
     (TraditionalChinese, ListedWhileRunning) =>
-      "之後，只要此電腦上的 MoonBit 365 正在執行，它就會在「設定 → 遠端」中顯示為線上。"
+      "只要本機 MoonBit 365 在執行，它就會在「設定 → 遠端」顯示線上。"
     (Japanese, ListedWhileRunning) =>
-      "以降、そのコンピューターで MoonBit 365 が起動している間は「設定 → リモート」にオンラインとして表示されます。"
+      "MoonBit 365 の起動中、この PC は「設定 → リモート」にオンライン表示されます。"
   }
 }

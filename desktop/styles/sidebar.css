@@ -305,6 +305,13 @@
   color: var(--color-text-primary);
 }
 
+.conversation-row .row-archive:hover:not(:disabled, .disabled) {
+  background: light-dark(
+    color-mix(in srgb, var(--color-text-primary) 12%, transparent),
+    var(--color-hover-subtle)
+  );
+}
+
 .row-archive.disabled {
   cursor: default;
   opacity: 0.5;
