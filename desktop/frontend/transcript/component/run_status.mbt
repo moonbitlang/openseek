@@ -22,7 +22,7 @@ fn run_status_dots(stage : @transcript.RunStage) -> @html.Html {
   let dots = match stage {
     Thinking | Compacting | Retrying(..) => "transcript-run-dots working"
     AwaitingApproval | AwaitingAnswer => "transcript-run-dots paused"
-    Starting | Working | Stopping => "transcript-run-dots"
+    Working | Stopping => "transcript-run-dots"
   }
   @html.div(
     class=dots,
@@ -156,11 +156,6 @@ fn run_stage_label(
 ) -> String {
   match (locale, stage) {
     (_, Thinking) => ui(locale, ThinkingLabel)
-    (English, Starting) => "Starting…"
-    (Spanish, Starting) => "Iniciando…"
-    (SimplifiedChinese, Starting) => "正在启动…"
-    (TraditionalChinese, Starting) => "正在啟動…"
-    (Japanese, Starting) => "起動中…"
     (English, Compacting) => "Compacting context…"
     (Spanish, Compacting) => "Compactando el contexto…"
     (SimplifiedChinese, Compacting) => "正在压缩上下文…"

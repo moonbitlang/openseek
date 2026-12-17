@@ -112,9 +112,10 @@ test('cancelling, import failure, and staging failure keep the draft and documen
   expect(imports(app)).toHaveLength(2);
 });
 
-test('DOCX, XLSX and PPTX drops with empty MIME types use original-file previews', async ({ page }) => {
+test('Markdown, DOCX, XLSX and PPTX drops with empty MIME types import as file links and preview original files', async ({ page }) => {
   const app = await open(page);
   const documents = [
+    { name: 'notes.md', bytes: Buffer.from('# Imported Markdown\n\nUnified file link.').toString('base64') },
     { name: 'Report.DOCX', bytes: app.officeFiles['docs/report.docx'].data_base64 },
     { name: 'table.xlsx', bytes: app.officeFiles['docs/book1.xlsx'].data_base64 },
     { name: 'slides.PPTX', bytes: readFileSync(new URL('../fixtures/office/static-slides.pptx', import.meta.url)).toString('base64') },
@@ -129,12 +130,14 @@ test('DOCX, XLSX and PPTX drops with empty MIME types use original-file previews
     return event.defaultPrevented;
   }, documents);
   expect(prevented).toBe(true);
-  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(3);
+  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(4);
   for (const document of documents) {
     await page.locator('.composer-attachment-confirm').filter({ hasText: document.name })
       .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   }
-  await expect(page.locator('.mention-chip')).toHaveCount(3);
+  await expect(page.locator('.mention-chip')).toHaveCount(4);
+  await page.locator('.mention-chip').filter({ hasText: 'notes.md' }).locator('.mention-jump').click();
+  await expect(page.locator('#markdown-viewer-host')).toContainText('Imported Markdown');
   await page.locator('.mention-chip').filter({ hasText: 'Report.DOCX' }).locator('.mention-jump').click();
   await expect(page.locator('.word-page')).toContainText('Walking on imported air');
   await page.evaluate(() => { window.testOfficeRoot = document.getElementById('openseek-office-surface'); });

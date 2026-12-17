@@ -70,6 +70,7 @@ fn update_navigation(
     }
     Browser(snapshot) => apply_browser_navigation(dispatch, snapshot, model)
     Link(request) => follow_navigation_link(dispatch, request, model)
+    CloudHome => follow_page_path(dispatch, "/cloud", model).unwrap()
     Retry => {
       let (catalogs, next) = if model.focused_device() is Some(dev) &&
         !(dev.project_catalog is Some(Ok(_))) {

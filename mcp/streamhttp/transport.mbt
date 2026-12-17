@@ -47,14 +47,11 @@ priv struct HttpTransport {
   url : String
   // User-supplied headers (e.g. Authorization), sent on every request.
   extra_headers : Map[String, String]
-  // Runs one POST's request/response exchange as a cancellable task on the
-  // owning task group.
-  spawn : (async () -> Unit) -> @async.Task[Unit]
-  // In-flight POST tasks by ticket, so `close` can cancel a connecting or
-  // streaming exchange instead of leaving its socket alive on the agent scope.
-  // Each task removes itself on exit, keeping the map bounded.
-  pending_posts : Map[Int32, @async.Task[Unit]]
-  mut next_post : Int32
+  // Outgoing JSON-RPC messages queued by `send` and dispatched by `run_forever`
+  // onto its internal exchange task group.
+  outgoing : @async.Queue[Json]
+  // Number of currently running POST exchanges (bounded by `MaxInFlightExchanges`).
+  mut in_flight : Int32
   // Messages parsed out of POST responses, awaiting the reader.
   inbound : @async.Queue[Json]
   // Fed exactly once, when the `notifications/initialized` POST completes.
@@ -73,27 +70,25 @@ priv struct HttpTransport {
   mut protocol_version : String?
   // Set only by an HTTP discovery response that identifies a legacy peer.
   mut legacy_probe : Bool
-  modern_requests : Map[String, Int32]
+  // Active modern request tasks by stringified JSON-RPC id, so a
+  // `notifications/cancelled` message cancels only that request's POST.
+  modern_requests : Map[String, @async.Task[Unit]]
   tool_schemas : Map[String, Json]
-  mut closed : Bool
 }
 
 ///|
-/// Build a Streamable HTTP transport for the MCP endpoint at `url`. `spawn`
-/// runs one POST exchange as a cancellable task on the connection's group
-/// (`connect` wires it); `extra_headers` (e.g. `Authorization`) are added to
-/// every request.
+/// Build a Streamable HTTP transport for the MCP endpoint at `url`.
+/// `extra_headers` (e.g. `Authorization`) are added to every request. Drive
+/// exchanges by running `run_forever()` beside `@jsonrpc.Client::run()`.
 fn HttpTransport::HttpTransport(
   url : String,
-  spawn~ : (async () -> Unit) -> @async.Task[Unit],
   extra_headers~ : Map[String, String],
 ) -> HttpTransport {
   {
     url,
-    extra_headers,
-    spawn,
-    pending_posts: Map([]),
-    next_post: 0,
+    extra_headers: extra_headers.copy(),
+    outgoing: Queue(kind=Unbounded),
+    in_flight: 0,
     inbound: Queue(kind=Unbounded),
     initialized_gate: None,
     session_id: None,
@@ -102,7 +97,6 @@ fn HttpTransport::HttpTransport(
     legacy_probe: false,
     modern_requests: Map([]),
     tool_schemas: Map([]),
-    closed: false,
   }
 }
 
@@ -200,15 +194,46 @@ fn feed_gate(completion : @async.Queue[Unit]?) -> Unit {
 
 ///|
 impl @jsonrpc.Transport for HttpTransport with fn send(self, message) {
-  guard !self.closed else { fail("transport closed") }
+  self.outgoing.put(message)
+}
+
+///|
+impl @jsonrpc.Transport for HttpTransport with fn recv(self) {
+  Some(self.inbound.get()) catch {
+    _ => None
+  }
+}
+
+///|
+/// Drive outgoing POST exchanges inside a dedicated task group until cancelled
+/// or `outgoing` closes. Cancelling `run_forever` cancels every in-flight POST
+/// and waits for all of them to settle before returning.
+impl @jsonrpc.Transport for HttpTransport with fn run_forever(self) {
+  defer {
+    self.outgoing.close()
+    self.inbound.close()
+  }
+  @async.with_task_group(exchanges => {
+    for ;; {
+      let message = self.outgoing.get() catch { _ => break }
+      self.dispatch_outgoing(exchanges, message)
+    }
+  })
+}
+
+///|
+fn HttpTransport::dispatch_outgoing(
+  self : HttpTransport,
+  exchanges : @async.TaskGroup,
+  message : Json,
+) -> Unit {
   if message
     is {
       "method": "notifications/cancelled",
       "params": { "requestId": id, .. },
       ..
     } {
-    if self.modern_requests.get(id.stringify()) is Some(ticket) &&
-      self.pending_posts.get(ticket) is Some(task) {
+    if self.modern_requests.get(id.stringify()) is Some(task) {
       task.cancel()
     }
     return
@@ -223,7 +248,7 @@ impl @jsonrpc.Transport for HttpTransport with fn send(self, message) {
   // Bounded concurrency, checked before any lifecycle bookkeeping: at the cap,
   // fail a client request fast and drop a flood-driven reply/notification
   // rather than growing tasks and connections without bound.
-  if self.pending_posts.length() >= MaxInFlightExchanges {
+  if self.in_flight >= MaxInFlightExchanges {
     if request_id is Some(id) {
       self.deliver_error(
         id, "too many in-flight MCP exchanges (server flooding or stalling)",
@@ -248,21 +273,20 @@ impl @jsonrpc.Transport for HttpTransport with fn send(self, message) {
   } else {
     None
   }
-  let ticket = self.next_post
-  self.next_post = self.next_post + 1
+  self.in_flight += 1
   // Whether the exchange task already ran to completion: TaskGroup::spawn's
-  // start timing is undefined, so registration below must not resurrect a
-  // ticket whose task finished before `spawn` returned.
+  // start timing is undefined, so registration below must not retain a
+  // task that already finished before `spawn` returned.
   let mut done : Bool = false
-  let task = (self.spawn)(() => {
+  let task = exchanges.spawn(no_wait=true, allow_failure=true, () => {
     // All defers sit at the task-body scope (a defer inside an `if` block
     // would fire at that block's end — i.e. immediately), so they run when the
     // task exits: feeding the gate however this exchange ends means a failed
     // lifecycle notification cannot wedge every later request.
     defer {
       done = true
+      self.in_flight -= 1
     }
-    defer self.pending_posts.remove(ticket)
     defer (if request_id is Some(id) {
       self.modern_requests.remove(id.stringify())
     })
@@ -276,59 +300,32 @@ impl @jsonrpc.Transport for HttpTransport with fn send(self, message) {
     }
     self.run_post(message, request_id)
   })
-  // Register only if the task has not already finished (spawn's start timing is
-  // undefined): inserting a completed task would strand its ticket and consume
-  // the exchange cap forever.
-  if !done {
-    self.pending_posts[ticket] = task
-    if @wire.request_version(message) is Some(_) && request_id is Some(id) {
-      self.modern_requests[id.stringify()] = ticket
-    }
+  if !done &&
+    @wire.request_version(message) is Some(_) &&
+    request_id is Some(id) {
+    self.modern_requests[id.stringify()] = task
   }
 }
 
 ///|
-impl @jsonrpc.Transport for HttpTransport with fn recv(self) {
-  Some(self.inbound.get()) catch {
-    _ => None
+/// Release any server-assigned legacy session with a best-effort bounded
+/// `DELETE` (spec: 405 means the server declines). Called on normal shutdown
+/// after `run_forever` has stopped; skipped when the owning group itself is
+/// cancelled (the session then ends by server-side expiry).
+async fn HttpTransport::close_session(self : HttpTransport) -> Unit {
+  guard self.session_id is Some(session_id) else { return }
+  self.session_id = None
+  let headers : @http.Headers = { "Mcp-Session-Id": session_id }
+  // A strict server enforces the negotiated version on every
+  // post-initialization request, the DELETE included.
+  if self.protocol_version is Some(version) {
+    headers["MCP-Protocol-Version"] = version
   }
-}
-
-///|
-impl @jsonrpc.Transport for HttpTransport with fn close(self) {
-  let already_closed = self.closed
-  self.closed = true
-  self.inbound.close()
-  // Cancel a connecting or streaming exchange rather than leaving its socket
-  // alive on the agent scope. Idempotent: completed tasks removed themselves,
-  // and cancelling twice is a no-op.
-  for _, task in self.pending_posts {
-    task.cancel()
-  }
-  self.pending_posts.clear()
-  // Release the server-assigned session (spec: DELETE with the session header;
-  // 405 means the server declines). Best-effort and bounded, on a detached
-  // task — close() itself must never suspend. When close comes from the owning
-  // group's own termination, the spawned task is cancelled before it can do
-  // I/O; the session then ends by server-side expiry, which the spec requires
-  // servers to handle anyway (clients can vanish at any time).
-  if !already_closed && self.session_id is Some(session_id) {
-    let url = self.url
-    let headers : @http.Headers = { "Mcp-Session-Id": session_id }
-    // A strict server enforces the negotiated version on every
-    // post-initialization request, the DELETE included.
-    if self.protocol_version is Some(version) {
-      headers["MCP-Protocol-Version"] = version
-    }
-    self.add_extra_headers(headers)
-    (self.spawn)(() => {
-      @async.with_timeout_opt(SessionDeleteTimeoutMs, () => {
-        delete_session(url, headers)
-      })
-      |> ignore
-    })
-    |> ignore
-  }
+  self.add_extra_headers(headers)
+  @async.with_timeout_opt(SessionDeleteTimeoutMs, () => {
+    delete_session(self.url, headers)
+  })
+  |> ignore
 }
 
 ///|
@@ -631,7 +628,7 @@ async fn SseLineReader::next_line(self : SseLineReader) -> String? {
     self.start = 0
   }
   for ;; {
-    let mut i = if self.scan > self.start { self.scan } else { self.start }
+    let mut i = self.scan.max(self.start)
     while i < self.buf.length() {
       let byte = self.buf[i]
       if byte == b'\n' {

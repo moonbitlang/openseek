@@ -31,28 +31,6 @@ async function waitForGitRefresh(app) {
   await expect.poll(polls, { timeout: 10000 }).toBeGreaterThan(previous + 1);
 }
 
-test('adding a script hunk to context previews its original and modified lines', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  const file = 'scripts/example.mbtx';
-  const original = 'let message = "old"';
-  const modified = 'let message = "new"';
-  app.gitChanges = [{ path: file, index_status: ' ', worktree_status: 'M', kind: 'modified' }];
-  app.gitFilesByRevision[app.gitBaseline][file] = `${original}\n`;
-  app.workingFiles[file] = `${modified}\n`;
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await app.openReview();
-  await page.locator('#review-changes-body').getByRole('treeitem', { name: /View diff: scripts\/example\.mbtx/ }).click();
-  await clickHunkContext(page);
-  await page.locator('.composer-changes .changes-chip .mention-jump').click();
-  const popup = page.getByRole('dialog', { name: 'Selected changes' });
-  const preview = popup.locator('.editor-diff-preview');
-  await expect(preview.locator('.editor-diff-source')).toHaveText([original, modified]);
-  await expect(preview.locator('.editor-diff-number')).toHaveText(['1', '1']);
-  await expect(preview.locator('.editor-diff-sign')).toHaveText(['−', '+']);
-});
-
 test('review hunk context stays independent and sends only selected snapshots', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const old = ['fn first() -> Int {', '  1', '}', ...Array(24).fill(''), 'fn second() -> Int {', '  2', '}', ''].join('\n');

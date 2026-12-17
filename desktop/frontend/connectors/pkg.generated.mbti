@@ -7,6 +7,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/openseek_connectors/types",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
@@ -18,6 +19,7 @@ pub fn view(@cmd.Emit[Msg], State, @i18n.Locale, cloud? : Bool, disconnected? : 
 
 // Types and methods
 type Form
+pub fn[A] Form::native_rows(Self, @mobile_shell.Form[A], (Msg) -> A) -> Unit
 pub fn Form::resolve(Self, String) -> FormIntent?
 pub impl @json.ToJson for Form
 

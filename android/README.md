@@ -16,9 +16,12 @@ adb shell am start -n com.moonbit.openseek.connect.debug/com.moonbit.openseek.Ma
 ```
 
 This builds the shared frontend from the checkout and packages it in a
-debug-signed Android 8+ APK. CI runs the same build, lint and native tests on
-pull requests and uploads the debug APK as an Actions artifact. The debug app
-has a separate application ID and can coexist with the release.
+debug-signed Android 8+ APK. The debug app has a separate application ID and
+can coexist with the release.
+
+On pull requests, Android CI runs the same build, lint and native tests and
+uploads the debug APK. It also runs R8 without signing to catch missing
+classes and invalid rules before release.
 
 ## Release and homepage downloads
 
@@ -59,6 +62,14 @@ build. Versions follow the release workflow's `major.minor.patch` range
 (major <= 9999, minor/patch <= 99), with a monotonic Android `versionCode` of
 `major * 10000 + minor * 100 + patch + 1`.
 Older releases predating Android remain valid rollback targets.
+
+Release builds use R8 to optimize and obfuscate code and shrink Android
+resources. The Desktop release workflow keeps each build's
+`android/app/build/outputs/mapping/release/mapping.txt` as a separate
+`MoonBit365-android-v<version>-mapping-<attempt>` Actions artifact. Save the
+mapping for the published APK before the artifact expires. To decode a crash
+with the Android SDK command-line tools, run `retrace mapping.txt trace.txt`
+with that build's mapping.
 
 ## Self-update
 
@@ -121,6 +132,12 @@ uses `WebViewAssetLoader` for `/console/android/` and `/assets/` on
 `https://moonbit365.com`. Browser releases and rollbacks do not change the
 installed frontend. To update it, install a new APK.
 
+After an upgrade from an APK with independent Browser updates, Android
+cancels any pending Browser download and removes the `frontend_update`
+preferences and both app-specific `files/frontend/` directories. Cleanup
+runs in the background and retries on a later launch if storage is
+unavailable. It preserves WebView data, the last visited route and APK updates.
+
 Connect HTTP/WebSocket routes use that origin and the shared v2 account token;
 WebSocket connections use single-use Connect tickets. Browser login uses the
 existing `/v2/auth/account/start` and account exchange with S256 PKCE. Instead
@@ -147,6 +164,12 @@ at document start on the trusted console origin. Each document negotiates
 capabilities before the frontend mounts. The `appearance` domain supplies the
 theme preference and canvas RGB channels to Compose. Android does not inject
 CSS; the bundled frontend owns all Web styling.
+
+With the bridge installed, Android keeps the launch screen until it verifies
+the document's handshake. If the document negotiates `page`, Android waits for
+page state before revealing the UI. Otherwise the Web UI handles loading,
+sign-in and recovery. A stalled handshake or main-frame load error still
+offers Retry and Open Cloud.
 
 The shared frontend owns the Web editor, streaming, approvals, stop,
 conversation history and WebSocket reconnection. Android owns keyboard and
@@ -196,3 +219,20 @@ light and dark appearance. Set `SHELL_WEB_SHA256` to the digest
 of the expected `desktop/dist/browser/assets/frontend.js` to verify the served bundle.
 These fixture checks do not establish an end-to-end run on your real computer;
 that requires signing into GitHub and choosing your online device.
+
+### In-place upgrade from the Browser updater
+
+Install a `v0.2.79` debug APK built with `-PfrontendUpdates -PreleaseVersion=0.2.79`
+on a test emulator. Before launch, use `adb shell run-as com.moonbit.openseek.connect.debug`
+to stage a compatible Browser bundle under `files/frontend/0.2.79/releases/test/`
+and write `test` without a newline to `files/frontend/0.2.79/next`. Open a
+test chat and verify the WebView serves the staged `assets/frontend.js`
+by checking its distinct SHA-256 digest. To check download isolation,
+queue a Browser archive and an APK and record their download IDs.
+
+Build the current debug APK with the same key and a higher `-PreleaseVersion`.
+Install it with `adb install -r` and launch it offline. Before running the
+drawer smoke, check the restored route, WebView account storage and cookies.
+Verify that the old files and Browser download are gone while the pending APK
+update survives. Repeat after a cold start and run the drawer smoke with
+`SHELL_WEB_SHA256` set to the new APK's script digest.

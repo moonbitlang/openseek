@@ -8,7 +8,6 @@ import {
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
   "moonbit-community/rabbita/cmd",
-  "moonbit-community/rabbita/dialog",
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",

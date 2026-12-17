@@ -336,7 +336,7 @@ async test "streaming reasoning deltas survive a stream retry and stay transient
         is {
           "event": String("stream_retry"),
           "attempt": Number(2, ..),
-          "max_attempts": Number(5, ..),
+          "max_attempts": Number(8, ..),
           ..
         }
       }),

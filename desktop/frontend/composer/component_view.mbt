@@ -4,7 +4,16 @@ fn Completion::view(
   self : Completion,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  ignore(locale)
+  self
+  .presentation(locale)
+  .render(locale~, index => emit(CompletionPick(index)))
+}
+
+///|
+fn Completion::presentation(
+  self : Completion,
+  locale : @i18n.Locale,
+) -> CompletionView {
   let hint = match self.kind {
     SlashCommands(_) => ui(locale, CommandsLabel)
     SkillMentions => ui(locale, SkillsLabel)
@@ -27,7 +36,7 @@ fn Completion::view(
     } else {
       ui(locale, NoSymbols)
     },
-  }.render(locale~, index => emit(CompletionPick(index)))
+  }
 }
 
 ///|
@@ -144,43 +153,8 @@ fn GoalInput::view(
       ]),
     )
   }
-  let (row_class, text, title, editable) = if self.pending is Some(pending) {
-    match pending {
-      GoalSetting(text) =>
-        (
-          "composer-context-row composer-goal pending",
-          dynamic_text(locale, DSettingGoal(self.first_line(text).to_string())),
-          text,
-          true,
-        )
-      GoalClearing =>
-        (
-          "composer-context-row composer-goal pending",
-          ui(locale, ClearingGoal),
-          ui(locale, WaitingEngine),
-          false,
-        )
-    }
-  } else {
-    guard self.standing is Some(goal) else { return None }
-    if goal.blocked is Some(reason) {
-      (
-        "composer-context-row composer-goal blocked",
-        dynamic_text(locale, DGoalBlocked(self.first_line(reason).to_string())),
-        dynamic_text(
-          locale,
-          DGoalBlockedDetails(goal.text.to_string(), reason.to_string()),
-        ),
-        true,
-      )
-    } else {
-      (
-        "composer-context-row composer-goal",
-        dynamic_text(locale, DGoal(self.first_line(goal.text).to_string())),
-        goal.text,
-        true,
-      )
-    }
+  guard self.summary(locale) is Some((row_class, text, title, editable)) else {
+    return None
   }
   let edit : Array[@html.Html] = if editable {
     [
@@ -220,6 +194,67 @@ fn GoalInput::view(
 }
 
 ///|
+fn GoalInput::summary(
+  self : GoalInput,
+  locale : @i18n.Locale,
+) -> (String, String, String, Bool)? {
+  let row = if self.pending is Some(pending) {
+    match pending {
+      GoalSetting(text) =>
+        (
+          "composer-context-row composer-goal pending",
+          dynamic_text(locale, DSettingGoal(self.first_line(text).to_string())),
+          text,
+          true,
+        )
+      GoalClearing =>
+        (
+          "composer-context-row composer-goal pending",
+          ui(locale, ClearingGoal),
+          ui(locale, WaitingEngine),
+          false,
+        )
+    }
+  } else {
+    guard self.standing is Some(goal) else { return None }
+    if goal.blocked is Some(reason) {
+      (
+        "composer-context-row composer-goal blocked",
+        dynamic_text(locale, DGoalBlocked(self.first_line(reason).to_string())),
+        dynamic_text(
+          locale,
+          DGoalBlockedDetails(goal.text.to_string(), reason.to_string()),
+        ),
+        true,
+      )
+    } else {
+      (
+        "composer-context-row composer-goal",
+        dynamic_text(locale, DGoal(self.first_line(goal.text).to_string())),
+        goal.text,
+        true,
+      )
+    }
+  }
+  Some(row)
+}
+
+///|
+fn FeedbackStatus::presentation(
+  self : FeedbackStatus,
+  locale : @i18n.Locale,
+) -> (String?, String?) {
+  match self {
+    Sending(_, command) => (Some(ui(locale, SubmittingFeedback)), Some(command))
+    Submitted(_) => (Some(ui(locale, FeedbackSubmittedLabel)), None)
+    Failed(SignInRequired, held~) =>
+      (Some(ui(locale, FeedbackNeedsSignIn)), held)
+    Failed(Diagnostic(reason), held~) => (Some(reason), held)
+    RetryReady(command) => (None, Some(command))
+  }
+}
+
+///|
 fn Entry::effective_status(
   self : Entry,
   component : StatusComponent,
@@ -244,6 +279,9 @@ fn Entry::view(
   native~ : Bool = false,
   header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
+  if native && @mobile_shell.owns(ComposerControls) {
+    return @html.nothing
+  }
   let editor = self.editor_controls(locale, input)
   let locked = editor.disabled
   let completion = self.visible_completion(editor.goal_mode, disabled=locked)
@@ -316,15 +354,7 @@ fn Entry::view(
   }
   if self.feedback is Some(status) {
     let content : Array[@html.Html] = []
-    let (label, command) = match status {
-      Sending(_, command) =>
-        (Some(ui(locale, SubmittingFeedback)), Some(command))
-      Submitted(_) => (Some(ui(locale, FeedbackSubmittedLabel)), None)
-      Failed(SignInRequired, held~) =>
-        (Some(ui(locale, FeedbackNeedsSignIn)), held)
-      Failed(Diagnostic(reason), held~) => (Some(reason), held)
-      RetryReady(command) => (None, Some(command))
-    }
+    let (label, command) = status.presentation(locale)
     if label is Some(label) {
       content.push(@html.span(label))
     }
@@ -403,12 +433,9 @@ fn Entry::view(
     leading,
     trailing,
     // A command is not a follow-up: it never steers or queues behind the turn.
-    followup_menu: if editor.shell ||
-      input.feedback_message(self.draft) is Some(_) {
-      None
-    } else {
-      self.followup_menu(locale~, input, emit)
-    },
+    followup_menu: self
+    .followup(input, editor)
+    .map(menu => self.followup_menu(locale~, menu, emit)),
     overlay: completion.map(completion => completion.view(locale~, emit)),
   }
   view.render(locale~, native~, header~, emit)
@@ -443,41 +470,61 @@ fn Entry::submission_choice(self : Entry, input : Input) -> FollowupChoice? {
 }
 
 ///|
-fn Entry::followup_menu(
-  locale~ : @i18n.Locale = English,
+fn followup_groups(locale : @i18n.Locale) -> Array[@select.Group] {
+  [
+    {
+      label: ui(locale, ThisMessage),
+      options: [
+        @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
+        @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
+      ],
+    },
+  ]
+}
+
+///|
+fn FollowupChoice::value(self : FollowupChoice) -> String {
+  match self {
+    SteerNow => "steer"
+    QueueNext => "queue"
+  }
+}
+
+///|
+fn Entry::followup(
   self : Entry,
   input : Input,
-  emit : @cmd.Emit[Msg],
-) -> @html.Html? {
-  guard input.goal.draft is None &&
+  editor : EditorControls,
+) -> (FollowupChoice, Bool)? {
+  guard !editor.shell &&
+    input.feedback_message(self.draft) is None &&
+    !editor.goal_mode &&
     input.presentation.primary_action is Running(steer_available~, ..) &&
     self.submission_choice(input) is Some(choice) else {
     return None
   }
-  Some(
-    @select.Control(
-      id="composer-followup-select",
-      groups=[
-        {
-          label: ui(locale, ThisMessage),
-          options: [
-            @select.ViewOption(value="steer", label=ui(locale, SteerNowLabel)),
-            @select.ViewOption(value="queue", label=ui(locale, QueueNextLabel)),
-          ],
-        },
-      ],
-      selected=match choice {
-        SteerNow => "steer"
-        QueueNext => "queue"
-      },
-      disabled=!steer_available || self.image_reads > 0,
-      open=self.followup_menu_open,
-      toggle=emit(FollowupMenuToggled),
-      dismiss=emit(FollowupMenuDismissed),
-      change=emit.map(value => FollowupSelected(value)),
-      title=ui(locale, FollowupHint),
-      aria_label=ui(locale, FollowupAction),
-      presentation=Composer(@icons.icon(@icons.icon_indent), true),
-    ).render(),
-  )
+  Some((choice, steer_available && self.image_reads == 0))
+}
+
+///|
+fn Entry::followup_menu(
+  locale~ : @i18n.Locale,
+  self : Entry,
+  menu : (FollowupChoice, Bool),
+  emit : @cmd.Emit[Msg],
+) -> @html.Html {
+  let (choice, enabled) = menu
+  @select.Control(
+    id="composer-followup-select",
+    groups=followup_groups(locale),
+    selected=choice.value(),
+    disabled=!enabled,
+    open=self.followup_menu_open,
+    toggle=emit(FollowupMenuToggled),
+    dismiss=emit(FollowupMenuDismissed),
+    change=emit.map(value => FollowupSelected(value)),
+    title=ui(locale, FollowupHint),
+    aria_label=ui(locale, FollowupAction),
+    presentation=Composer(@icons.icon(@icons.icon_indent), true),
+  ).render()
 }

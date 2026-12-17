@@ -218,6 +218,25 @@ fn GoalCadence::record_reminder(self : GoalCadence) -> Unit {
 }
 
 ///|
+/// Re-seed standing-goal cadence after a full-range checkpoint summary. A goal
+/// whose set marker was folded into the summary has `answered_since_set()` true
+/// and is re-surfaced on the next `prepare_step`; a goal set via a steer after
+/// the summary remains verbatim in projection and does not duplicate. The
+/// finish-time check re-arms for the new context-window cycle.
+fn GoalCadence::reset_after_checkpoint(
+  self : GoalCadence,
+  session : @agent_session.Session,
+) -> Unit {
+  let standing = session.current_goal()
+  self.goal = standing.map(goal => goal.text())
+  self.remind_now = standing
+    .map(goal => goal.answered_since_set())
+    .unwrap_or(false)
+  self.finish_checked = false
+  self.durably_blocked = standing.map(goal => goal.blocked()).unwrap_or(false)
+}
+
+///|
 /// Track a durably applied notice steer. A goal set/clear marker updates the
 /// live cadence and reports the new state as a `goal_updated` event. The
 /// event is emitted here — after the durable append, never at queue time —

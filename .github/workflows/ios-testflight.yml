@@ -24,6 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -92,55 +93,36 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Build shared browser frontend
+      - name: Check full iOS integration results for this commit
+        id: integration
         env:
-          SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          staging="$RUNNER_TEMP/seekmoon-browser"
-          node desktop/package/build.mjs browser --release --staging-dir "$staging"
-          test -f "$staging/browser/index.html"
-          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
+          # Check the latest attempt, including failures and runs still in progress.
+          if run_id="$(
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ios-integration.yml/runs" \
+              -f event=workflow_dispatch -f head_sha="$GITHUB_SHA" -F per_page=1 |
+            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .workflow_runs[0]
+              | select(.head_sha == $sha and .head_repository.full_name == $repo
+                       and .event == "workflow_dispatch" and .status == "completed"
+                       and .conclusion == "success")
+              | .id | numbers
+            '
+          )"; then
+            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+            echo "Reusing [full iOS tests]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id) for \`$GITHUB_SHA\`. Running unit and smoke tests." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No confirmed integration result for \`$GITHUB_SHA\`. Running the full iOS suite." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Run iOS unit tests
-        run: |
-          set -euo pipefail
-          sim_id="$(
-            xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          candidates = []
-          for runtime, devices in data.items():
-              if "SimRuntime.iOS-" not in runtime:
-                  continue
-              ver = tuple(int(p) for p in runtime.split("SimRuntime.iOS-")[1].split("-") if p.isdigit())
-              for d in devices:
-                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      candidates.append((ver, d["name"], d["udid"]))
-          if not candidates:
-              sys.exit("No available iPhone simulator found")
-          candidates.sort()
-          print(candidates[-1][2])
-          '
-          )"
-          echo "Testing on simulator $sim_id"
-          xcodebuild test \
-            -project ios/MoonBit365.xcodeproj \
-            -scheme MoonBit365 \
-            -destination "platform=iOS Simulator,id=$sim_id" \
-            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
-            -parallel-testing-enabled NO \
-            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
-            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
+      - name: Test the release candidate
+        uses: ./.github/actions/ios-tests
+        with:
+          version: ${{ steps.config.outputs.version }}
+          build-number: ${{ steps.config.outputs.build_number }}
+          integration-run: ${{ steps.integration.outputs.run_id }}
 
       - name: Archive Release build
         run: |

@@ -110,31 +110,6 @@ test('the changes card lists the checkout and what the agent attached, and remov
   ]);
 });
 
-test('the changes card appears when the agent attaches something to a conversation outside a repository', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const panel = await showOverview(page);
-  // Without a checkout or attachments there is no overview to show.
-  await expect.poll(() => requests(app, 'session.artifacts_list').length).toBe(1);
-  await expect(panel).toHaveCount(0);
-
-  // The host announces a saved change; the page reads the list again.
-  app.sessionArtifacts['session-1'] = [{ type: 'pull_request', url: `${repo}/pull/2030` }];
-  app.notify('session.artifacts_changed', { session: 'session-1' });
-  const card = changesCard(panel);
-  // GitHub has nothing to say about it, so it reads as its address.
-  await expect(card.getByText('#2030', { exact: true })).toBeVisible();
-  await expect(card.getByText('moonbitlang/openseek', { exact: true })).toBeVisible();
-  expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
-
-  // Another session's change is not this card's business.
-  app.notify('session.artifacts_changed', { session: 'another-session' });
-  await page.waitForTimeout(200);
-  expect(requests(app, 'session.artifacts_list')).toHaveLength(2);
-});
-
 test('merged attached pull requests fold into one row that unfolds them', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await page.setViewportSize({ width: 1440, height: 900 });

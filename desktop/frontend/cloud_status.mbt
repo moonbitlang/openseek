@@ -14,7 +14,7 @@ fn Model::cloud_display_status(self : Model) -> Status? {
       if self.cloud.notice is Some(_) {
         Errored
       } else if self.cloud.creating_session() {
-        Starting
+        Running
       } else {
         Ready
       },
@@ -27,7 +27,7 @@ fn Model::cloud_display_status(self : Model) -> Status? {
   if conversation.notice is Some(_) {
     return Some(Errored)
   }
-  if conversation.loading {
+  if conversation.loading && !conversation.is_sending_prompt() {
     return Some(Loading)
   }
   if self.cloud_archived() {
@@ -41,8 +41,8 @@ fn Model::cloud_display_status(self : Model) -> Status? {
       },
     )
   }
-  if conversation.sending && conversation.pending is Some(_) {
-    return Some(Starting)
+  if conversation.is_sending_prompt() {
+    return Some(Running)
   }
   let status = cloud_recorded_status(conversation)
   Some(

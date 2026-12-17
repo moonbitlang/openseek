@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
@@ -16,6 +17,7 @@ enum ComposerInput {
     case edit(Draft)
     case key(Key, Draft)
     case activate(ConsoleComposer.Action, Draft)
+    case control(String, snapshot: String, Draft)
     case paste(ComposerAttachment)
     case pickFile(ComposerAttachment, batch: String, last: Bool)
     case discardFiles(batch: String)
@@ -27,6 +29,11 @@ enum ComposerInput {
             var data = draft.payload
             data["key"] = key.rawValue
             return ("key", data)
+        case let .control(id, snapshot, draft):
+            var data = draft.payload
+            data["snapshot"] = snapshot
+            data["id"] = id
+            return ("control", data)
         case let .activate(action, draft):
             var data = draft.payload
             data["intent"] = action.intent
@@ -57,6 +64,8 @@ enum ComposerInput {
     weak var shell: ConsoleMobileShell?
     weak var web: WKWebView?
     weak var viewport: UIView?
+    let accessories = UIHostingController(rootView: ComposerControlsView())
+    private(set) var controls: ComposerControls?
     let editor = ComposerTextView()
     let attachmentPicker = ConsoleAttachmentPicker()
     private let placeholder = UILabel()
@@ -72,6 +81,11 @@ enum ComposerInput {
         super.init(frame: .zero)
         isHidden = true
         translatesAutoresizingMaskIntoConstraints = false
+        accessories.safeAreaRegions = []
+        accessories.sizingOptions = .intrinsicContentSize
+        accessories.view.backgroundColor = .clear
+        accessories.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(accessories.view)
         let surface: UIVisualEffectView
         if #available(iOS 26.0, *) {
             surface = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
@@ -131,7 +145,10 @@ enum ComposerInput {
         surface.contentView.addSubview(placeholder)
         editorHeight = editor.heightAnchor.constraint(equalToConstant: 44)
         NSLayoutConstraint.activate([
-            surface.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            accessories.view.topAnchor.constraint(equalTo: topAnchor),
+            accessories.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            accessories.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.topAnchor.constraint(equalTo: accessories.view.bottomAnchor, constant: 4),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             surface.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             surface.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
@@ -176,6 +193,7 @@ enum ComposerInput {
         }
         state = next
         isHidden = next == nil || next?.covered == true
+        if changedOwner || isHidden { applyControls(nil) }
         if configureAttachments, let button = buttons["attach"] {
             if let next, next.attachments?.allowsImages == true {
                 let token = next.token
@@ -220,6 +238,29 @@ enum ComposerInput {
         updateTextLayout()
     }
 
+    func applyControls(_ next: ComposerControls?) {
+        if var next {
+            guard !isHidden, state?.token == next.editorToken else { return }
+            if next.images == nil { next.images = controls?.images }
+            controls = next
+        } else {
+            controls = nil
+        }
+        accessories.rootView = ComposerControlsView(panel: controls, limit: accessoryLimit) { [weak self] id, snapshot in
+            self?.activateControl(id, snapshot: snapshot)
+        }
+    }
+
+    func activateControl(_ id: String, snapshot: String) {
+        guard !isHidden, let state, controls?.token == snapshot else { return }
+        editor.unmarkText()
+        call(state.token, .control(id, snapshot: snapshot, draft()))
+    }
+
+    private var accessoryLimit: CGFloat {
+        max(44, min(300, floor((viewport?.bounds.height ?? 600) * 0.42)))
+    }
+
     func revealEnd(token: String) {
         guard state?.token == token, !isHidden, editor.isEditable else { return }
         editor.becomeFirstResponder()
@@ -234,9 +275,12 @@ enum ComposerInput {
 
     func updateTextLayout() {
         guard let state, let font = editor.font else { return }
+        if accessories.rootView.limit != accessoryLimit {
+            accessories.rootView.limit = accessoryLimit
+        }
         let pending = state.sending && !editor.isFirstResponder
         placeholder.font = font
-        placeholder.text = pending ? String(localized: "Sending…") : state.placeholder
+        placeholder.text = state.placeholder
         placeholder.isHidden = !pending && !editor.text.isEmpty
         editor.textColor = pending ? .clear : state.disabled ? .secondaryLabel : .label
         editor.accessibilityLabel = state.placeholder
@@ -292,35 +336,54 @@ enum ComposerInput {
               source == .files || policy.allowsImages,
               let button = buttons["attach"], !button.isHidden, button.isEnabled else { return }
         attachmentPicker.present(source, policy: policy, from: button) { [weak self] files in
-            guard let self, self.state?.token == token else { return }
+            guard let self, self.acceptsAttachments(token, policy) else { return }
             self.readingAttachments += 1
             self.updateEnabledActions()
-            Task {
-                let batch = UUID().uuidString
-                defer { self.finishedReading(token) }
-                do {
-                    for (index, file) in files.enumerated() {
-                        guard self.state?.token == token else { return }
-                        let payload = try await file.payload(for: policy)
-                        let accepted = await withCheckedContinuation { continuation in
-                            self.call(token, .pickFile(payload, batch: batch, last: index == files.count - 1)) {
-                                continuation.resume(returning: $0)
-                            }
-                        }
-                        guard accepted else {
-                            self.call(token, .discardFiles(batch: batch))
-                            return
-                        }
-                    }
-                } catch {
-                    guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
-                    self.call(token, .discardFiles(batch: batch))
-                    let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
-                    presenter.present(alert, animated: true)
-                }
-            }
+            Task { await self.attach(files, token: token, policy: policy) }
         }
+    }
+
+    private func acceptsAttachments(_ token: String, _ policy: ComposerAttachmentPolicy) -> Bool {
+        guard let state, state.token == token, !isHidden, state.attachments == policy else { return false }
+        return state.actions.contains { $0.id == "attach" && $0.enabled }
+    }
+
+    private func attach(_ files: [ComposerPickedFile], token: String, policy: ComposerAttachmentPolicy) async {
+        let batch = UUID().uuidString
+        var partial = false
+        defer {
+            if partial { call(token, .discardFiles(batch: batch)) }
+            finishedReading(token)
+        }
+        do {
+            for (index, file) in files.enumerated() {
+                guard acceptsAttachments(token, policy) else { return }
+                let payload = try await file.payload(for: policy)
+                guard acceptsAttachments(token, policy) else { return }
+                let last = index == files.count - 1
+                let input: ComposerInput
+                if case .paste = file {
+                    input = .paste(payload)
+                } else {
+                    input = .pickFile(payload, batch: batch, last: last)
+                    partial = true
+                }
+                let accepted = await withCheckedContinuation { continuation in
+                    call(token, input) { continuation.resume(returning: $0) }
+                }
+                guard accepted else { return }
+                partial = !last
+            }
+        } catch {
+            guard acceptsAttachments(token, policy) else { return }
+            showAttachmentError(error)
+        }
+    }
+
+    private func showAttachmentError(_ error: Error) {
+        let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        attachmentPicker.presenter?.present(alert, animated: true)
     }
 
     private func key(_ key: ComposerInput.Key) {
@@ -342,44 +405,47 @@ enum ComposerInput {
 
     private func call(_ token: String, _ input: ComposerInput,
                       completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
-        guard state?.token == token, let web, Console.isPage(web.url) else { completion?(false); return }
-        if let shell, shell.capabilities.contains("composer") {
-            shell.send(.composer(input, token: token), web: web, completion: completion)
-        } else {
-            let (action, payload) = input.wire
-            web.callAsyncJavaScript("return await window.consoleComposerV1?.perform(token, action, payload)",
-                arguments: ["token": token, "action": action, "payload": payload], in: nil, in: .page) { result in
-                completion?((try? result.get()) as? Bool == true)
-            }
-        }
+        guard state?.token == token, let web, Console.isPage(web.url), let shell else { completion?(false); return }
+        shell.send(.composer(input, token: token), web: web, completion: completion)
     }
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
         let provider = item.itemProvider
-        guard let state, let policy = state.attachments, state.actions.contains(where: { $0.id == "attach" && $0.enabled })
+        guard let state, let policy = state.attachments, acceptsAttachments(state.token, policy)
         else { item.setDefaultResult(); return }
         let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-        // Let the shared loader report an unsupported image if no accepted representation exists.
-        guard let type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
-        else { item.setDefaultResult(); return }
+        if provider.suggestedName == nil,
+           offered.contains(where: { $0.conforms(to: .plainText) }),
+           !offered.contains(where: { $0.conforms(to: .image) || $0 == .fileURL }) {
+            item.setDefaultResult()
+            return
+        }
+        let type: UTType?
+        if policy.acceptsAny {
+            type = offered.first(where: ComposerAttachmentPolicy.preferredImages.contains)
+                ?? offered.first(where: { $0.conforms(to: .image) })
+                ?? offered.first(where: { $0 != .fileURL && !$0.conforms(to: .plainText) })
+                ?? offered.first(where: { $0 != .fileURL })
+        } else {
+            type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
+        }
+        guard let type else { item.setDefaultResult(); return }
         let token = state.token
         let name = provider.suggestedName ?? "Attachment"
         readingAttachments += 1
         updateEnabledActions()
-        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, _ in
+        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, error in
             Task { @MainActor in
-                guard let self, self.state?.token == token else { item.setNoResult(); return }
-                guard let data else { item.setDefaultResult(); self.finishedReading(token); return }
                 item.setNoResult()
-                let file = name as NSString
-                let filename: String
-                if let ext = type.preferredFilenameExtension, UTType(filenameExtension: file.pathExtension) != type {
-                    filename = file.deletingPathExtension + "." + ext
-                } else {
-                    filename = name
+                guard let self else { return }
+                guard let data else {
+                    self.finishedReading(token)
+                    if self.acceptsAttachments(token, policy) {
+                        self.showAttachmentError(error ?? CocoaError(.fileReadUnknown))
+                    }
+                    return
                 }
-                let attachment = ComposerAttachment(name: filename, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
-                self.call(token, .paste(attachment)) { _ in self.finishedReading(token) }
+                await self.attach([.paste(data, name: name, type: type)], token: token, policy: policy)
             }
         }
     }

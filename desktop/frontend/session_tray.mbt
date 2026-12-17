@@ -1,11 +1,6 @@
-// The Antigravity-style outer composer tray header:
-// - On an unsent New Session draft: three side-by-side upward-opening
-//   cascading menus (Environment [This Computer / Cloud / SSH Host ▸],
-//   Project [scoped projects / No Project / From GitHub ▸ / New Project…],
-//   and Worktree / Branch [Local vs New worktree, or GitHub branch]).
-// - Once a conversation has started (or when viewing a stored conversation):
-//   locks in place into read-only context badges plus the interactive Git/PR
-//   status chip.
+// Three side-by-side upward-opening cascading menus inside `.composer` on an
+// unsent New Session draft (`Environment ▾` | `Project ▾` | `Worktree · Branch ▾`).
+// Active/historical conversations mount `@html.nothing` in this slot.
 
 ///|
 priv enum SessionTrayMsg {
@@ -80,8 +75,7 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
-/// Whether the main area should display the standalone centered New Session
-/// page instead of an active Conversation page.
+/// Whether the composer should display the New Session 3-menu launcher row.
 fn Model::session_tray_editable(self : Model) -> Bool {
   if self.cloud_draft_identity() is Some(_) {
     return !self.cloud.creating_session()
@@ -215,7 +209,6 @@ fn switch_draft_to_host_channel(
     cloud_new_session_pending: false,
     pending_draft_move_from: prev_owner,
   }
-  // Browser console route leaving `/cloud` for a host device.
   let (route_cmd, base) = if base.navigation.location is Some(location) &&
     location.target.is_cloud() {
     let device_param = match channel {
@@ -257,8 +250,6 @@ fn switch_draft_to_host_channel(
       (@cmd.batch([route_cmd, chat_cmd]), next)
     }
     None => {
-      // If an offline SSH host was chosen with zero cached projects, connect
-      // first through `NewChatIn(channel, None)` so `ssh_open_target` starts it.
       if channel is Remote(host_id) &&
         base.is_desktop &&
         base.ssh_ui.hosts.any(h => h.id == host_id) &&
@@ -655,6 +646,172 @@ fn Model::host_projects_for_channel(
 }
 
 ///|
+fn tray_icon(glyph : () -> @html.Html) -> @html.Html {
+  @html.span(class="session-tray-option-icon", @icons.icon(glyph))
+}
+
+///|
+fn tray_dot(online : Bool) -> @html.Html {
+  @html.span(
+    class=if online {
+      "session-tray-status-dot online"
+    } else {
+      "session-tray-status-dot offline"
+    },
+    "",
+  )
+}
+
+///|
+fn tray_divider() -> @html.Html {
+  @html.div(class="session-tray-divider", @html.nothing)
+}
+
+///|
+fn tray_pill(
+  id~ : String,
+  label~ : String,
+  aria_label~ : String,
+  icon~ : () -> @html.Html,
+  open~ : Bool,
+  muted~ : Bool = false,
+  status_dot~ : Bool? = None,
+  on_click~ : @cmd.Cmd,
+) -> @html.Html {
+  let mut cls = "ghost-control session-tray-pill"
+  if muted {
+    cls += " muted"
+  }
+  if open {
+    cls += " open"
+  }
+  @html.button(
+    type_="button",
+    id~,
+    class=cls,
+    attrs=@html.Attrs::build()
+      .aria_label(aria_label)
+      .aria_expanded(open.to_string()),
+    on_click~,
+    [
+      @html.span(class="session-tray-pill-icon", @icons.icon(icon)),
+      @html.span(class="session-tray-pill-label ellipsis-label", label),
+      match status_dot {
+        Some(online) => tray_dot(online)
+        None => @html.nothing
+      },
+      @html.span(
+        class="session-tray-pill-caret",
+        @icons.icon(@icons.icon_chevron_down),
+      ),
+    ],
+  )
+}
+
+///|
+fn tray_option(
+  title~ : String,
+  desc~ : String = "",
+  has_desc~ : Bool = !desc.is_empty(),
+  leading~ : @html.Html = @html.nothing,
+  selected~ : Bool = false,
+  active_sub~ : Bool = false,
+  arrow~ : Bool = false,
+  compact~ : Bool = false,
+  action_link~ : Bool = false,
+  ellipsis~ : Bool = false,
+  disabled~ : Bool = false,
+  tooltip? : String,
+  on_enter? : () -> @cmd.Cmd,
+  on_click~ : @cmd.Cmd,
+) -> @html.Html {
+  let mut cls = "session-tray-option"
+  if compact {
+    cls += " compact"
+  }
+  if action_link {
+    cls += " action-link"
+  }
+  if active_sub {
+    cls += " active-sub"
+  }
+  if selected {
+    cls += " selected"
+  }
+  let attrs = match on_enter {
+    Some(handler) => @html.Attrs::build().on_mouseenter(_ => handler())
+    None => @html.Attrs::build()
+  }
+  let title_cls = if ellipsis {
+    "session-tray-option-title ellipsis-label"
+  } else {
+    "session-tray-option-title"
+  }
+  let desc_cls = if ellipsis {
+    "session-tray-option-desc ellipsis-label"
+  } else {
+    "session-tray-option-desc"
+  }
+  let body = if has_desc {
+    @html.div(class="session-tray-option-body", [
+      @html.div(class=title_cls, title),
+      @html.div(class=desc_cls, desc),
+    ])
+  } else {
+    @html.span(class="session-tray-option-title ellipsis-label", title)
+  }
+  let trailing = if arrow {
+    @html.span(
+      class="session-tray-option-arrow",
+      @icons.icon(@icons.icon_chevron_right),
+    )
+  } else if selected {
+    @html.span(
+      class="session-tray-option-check",
+      @icons.icon(@icons.icon_check),
+    )
+  } else {
+    @html.nothing
+  }
+  @html.button(
+    type_="button",
+    class=cls,
+    disabled~,
+    title?=tooltip,
+    attrs~,
+    on_click~,
+    [leading, body, trailing],
+  )
+}
+
+///|
+fn tray_search_box(
+  value~ : String,
+  placeholder~ : String,
+  autofocus~ : Bool = false,
+  disabled~ : Bool = false,
+  on_input~ : @cmd.Emit[String],
+) -> @html.Html {
+  @html.div(class="session-tray-search-box", [
+    @html.span(
+      class="session-tray-search-icon",
+      @icons.icon(@icons.icon_search),
+    ),
+    @html.input(
+      input_type=@html.InputType::Text,
+      class="session-tray-search-input",
+      value~,
+      placeholder~,
+      on_input~,
+      attrs=@html.Attrs::build()
+        .aria_label(placeholder)
+        .autofocus(autofocus)
+        .disabled(disabled),
+    ),
+  ])
+}
+
+///|
 fn render_tray_environment_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -663,105 +820,54 @@ fn render_tray_environment_popover(
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
   let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let close_ssh_on_hover = () => {
+    if ssh_open {
+      emit(ScheduleCloseEnvironmentSsh)
+    } else {
+      @cmd.none
+    }
+  }
   let primary_items : Array[@html.Html] = []
 
-  // 1. This Computer (or connected relay devices on browser relay)
   if model.is_desktop || model.is_local_console() {
-    let selected = !is_cloud && model.focused is Local
     primary_items.push(
-      @html.button(
-        type_="button",
-        class=if selected {
-          "session-tray-option selected"
-        } else {
-          "session-tray-option"
-        },
-        attrs=@html.Attrs::build().on_mouseenter(_ => {
-          if ssh_open {
-            emit(ScheduleCloseEnvironmentSsh)
-          } else {
-            @cmd.none
-          }
-        }),
+      tray_option(
+        title=@source_selector.local_label(locale),
+        desc=tray_text(
+          locale, "Runs on this machine", "在此电脑本地运行", "在此電腦本機執行",
+          "このコンピュータで実行", "Se ejecuta en este equipo",
+        ),
+        leading=tray_icon(@icons.icon_laptop),
+        selected=!is_cloud && model.focused is Local,
+        on_enter=close_ssh_on_hover,
         on_click=emit(ChooseLocalEnvironment),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_laptop),
-          ),
-          @html.div(class="session-tray-option-body", [
-            @html.div(
-              class="session-tray-option-title",
-              @source_selector.local_label(locale),
-            ),
-            @html.div(
-              class="session-tray-option-desc",
-              tray_text(
-                locale, "Runs on this machine", "在此电脑本地运行", "在此電腦本機執行",
-                "このコンピュータで実行", "Se ejecuta en este equipo",
-              ),
-            ),
-          ]),
-          if selected {
-            @html.span(
-              class="session-tray-option-check",
-              @icons.icon(@icons.icon_check),
-            )
-          } else {
-            @html.nothing
-          },
-        ],
       ),
     )
   } else {
     for device in model.devices {
       if device.state is Some(dev) && dev.online {
-        let selected = !is_cloud && model.focused == device.channel
         let host_id = match device.channel {
           Remote(id) => id
           Local => "host"
         }
         primary_items.push(
-          @html.button(
-            type_="button",
-            class=if selected {
-              "session-tray-option selected"
-            } else {
-              "session-tray-option"
-            },
+          tray_option(
+            title=device.name,
+            desc=device.hostname.unwrap_or(""),
+            has_desc=true,
+            leading=tray_icon(@icons.icon_laptop),
+            selected=!is_cloud && model.focused == device.channel,
             on_click=if device.channel is Local {
               emit(ChooseLocalEnvironment)
             } else {
               emit(ChooseSshEnvironment(host_id))
             },
-            [
-              @html.span(
-                class="session-tray-option-icon",
-                @icons.icon(@icons.icon_laptop),
-              ),
-              @html.div(class="session-tray-option-body", [
-                @html.div(class="session-tray-option-title", device.name),
-                @html.div(
-                  class="session-tray-option-desc",
-                  device.hostname.unwrap_or(""),
-                ),
-              ]),
-              if selected {
-                @html.span(
-                  class="session-tray-option-check",
-                  @icons.icon(@icons.icon_check),
-                )
-              } else {
-                @html.nothing
-              },
-            ],
           ),
         )
       }
     }
   }
 
-  // 2. Cloud
   let cloud_desc = if model.account is Some(_) {
     tray_text(
       locale, "Runs in a cloud environment", "在云端隔离沙箱运行", "在雲端隔離沙箱執行",
@@ -774,92 +880,41 @@ fn render_tray_environment_popover(
     )
   }
   primary_items.push(
-    @html.button(
-      type_="button",
-      class=if is_cloud {
-        "session-tray-option selected"
-      } else {
-        "session-tray-option"
-      },
-      attrs=@html.Attrs::build().on_mouseenter(_ => {
-        if ssh_open {
-          emit(SetEnvironmentSshOpen(false))
-        } else {
-          @cmd.none
-        }
-      }),
+    tray_option(
+      title="Cloud",
+      desc=cloud_desc,
+      leading=tray_icon(@icons.icon_cloud),
+      selected=is_cloud,
+      on_enter=close_ssh_on_hover,
       on_click=emit(ChooseCloudEnvironment),
-      [
-        @html.span(
-          class="session-tray-option-icon",
-          @icons.icon(@icons.icon_cloud),
-        ),
-        @html.div(class="session-tray-option-body", [
-          @html.div(class="session-tray-option-title", "Cloud"),
-          @html.div(class="session-tray-option-desc", cloud_desc),
-        ]),
-        if is_cloud {
-          @html.span(
-            class="session-tray-option-check",
-            @icons.icon(@icons.icon_check),
-          )
-        } else {
-          @html.nothing
-        },
-      ],
     ),
   )
 
-  // 3. SSH Host ▸ (Desktop native SSH)
   if model.is_desktop {
-    let ssh_active = !is_cloud && model.focused is Remote(_)
-    let mut ssh_btn_class = "session-tray-option"
-    if ssh_open {
-      ssh_btn_class += " active-sub"
-    }
-    if ssh_active {
-      ssh_btn_class += " selected"
-    }
-    primary_items.push(@html.div(class="session-tray-divider", @html.nothing))
+    primary_items.push(tray_divider())
     primary_items.push(
-      @html.button(
-        type_="button",
-        class=ssh_btn_class,
-        attrs=@html.Attrs::build().on_mouseenter(_ => {
+      tray_option(
+        title=tray_text(
+          locale, "SSH Host", "SSH 远程主机", "SSH 遠端主機", "SSH ホスト",
+          "Host SSH",
+        ),
+        desc=tray_text(
+          locale, "Runs on a remote Linux machine", "在远程 SSH 主机上运行",
+          "在遠端 SSH 主機上執行", "リモート SSH マシンで実行",
+          "Se ejecuta en un servidor SSH remoto",
+        ),
+        leading=tray_icon(@icons.icon_server),
+        selected=!is_cloud && model.focused is Remote(_),
+        active_sub=ssh_open,
+        arrow=true,
+        on_enter=() => {
           if !ssh_open {
             emit(SetEnvironmentSshOpen(true))
           } else {
             emit(KeepEnvironmentSshOpen)
           }
-        }),
+        },
         on_click=emit(SetEnvironmentSshOpen(!ssh_open)),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_server),
-          ),
-          @html.div(class="session-tray-option-body", [
-            @html.div(
-              class="session-tray-option-title",
-              tray_text(
-                locale, "SSH Host", "SSH 远程主机", "SSH 遠端主機", "SSH ホスト",
-                "Host SSH",
-              ),
-            ),
-            @html.div(
-              class="session-tray-option-desc",
-              tray_text(
-                locale, "Runs on a remote Linux machine", "在远程 SSH 主机上运行",
-                "在遠端 SSH 主機上執行", "リモート SSH マシンで実行",
-                "Se ejecuta en un servidor SSH remoto",
-              ),
-            ),
-          ]),
-          @html.span(
-            class="session-tray-option-arrow",
-            @icons.icon(@icons.icon_chevron_right),
-          ),
-        ],
       ),
     )
   }
@@ -882,74 +937,30 @@ fn render_tray_environment_popover(
     } else {
       for host in model.ssh_ui.hosts {
         let online = model.ssh_online(host.id)
-        let progress = model.ssh_ui.connecting.get(host.id)
-        let selected = !is_cloud && model.focused == Remote(host.id)
-        let status_label = match progress {
+        let status_label = match model.ssh_ui.connecting.get(host.id) {
           Some(phase) => phase.text(locale)
           None =>
-            if online {
-              ssh_text(locale, Connected)
-            } else {
-              ssh_text(locale, Disconnected)
-            }
+            ssh_text(locale, if online { Connected } else { Disconnected })
         }
         ssh_rows.push(
-          @html.button(
-            type_="button",
-            class=if selected {
-              "session-tray-option selected"
-            } else {
-              "session-tray-option"
-            },
+          tray_option(
+            title=host.display_label(),
+            desc=host.connection_label() + " · " + status_label,
+            leading=tray_dot(online),
+            selected=!is_cloud && model.focused == Remote(host.id),
             on_click=emit(ChooseSshEnvironment(host.id)),
-            [
-              @html.span(
-                class=if online {
-                  "session-tray-status-dot online"
-                } else {
-                  "session-tray-status-dot offline"
-                },
-                "",
-              ),
-              @html.div(class="session-tray-option-body", [
-                @html.div(
-                  class="session-tray-option-title",
-                  host.display_label(),
-                ),
-                @html.div(
-                  class="session-tray-option-desc",
-                  host.connection_label() + " · " + status_label,
-                ),
-              ]),
-              if selected {
-                @html.span(
-                  class="session-tray-option-check",
-                  @icons.icon(@icons.icon_check),
-                )
-              } else {
-                @html.nothing
-              },
-            ],
           ),
         )
       }
     }
-    ssh_rows.push(@html.div(class="session-tray-divider", @html.nothing))
+    ssh_rows.push(tray_divider())
     ssh_rows.push(
-      @html.button(
-        type_="button",
-        class="session-tray-option compact action-link",
+      tray_option(
+        title=ssh_text(locale, AddHost),
+        leading=tray_icon(@icons.icon_add),
+        compact=true,
+        action_link=true,
         on_click=emit(AddSshHost),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_add),
-          ),
-          @html.span(
-            class="session-tray-option-title",
-            ssh_text(locale, AddHost),
-          ),
-        ],
       ),
     )
     panes.push(
@@ -974,6 +985,10 @@ fn render_tray_github_subpane(
   let locale = model.locale
   let tray_emit = dispatch.map(m => SessionTray(m))
   let gh_emit = dispatch.map(m => GithubImport(m))
+  let keep_open = @html.Attrs::build().on_mouseenter(_ => {
+    tray_emit(KeepProjectGithubOpen)
+  })
+  let pane_cls = "menu-surface session-tray-pane session-tray-subpane session-tray-github-pane"
   let current_gh = if model.cloud_selected() || model.cloud_new_session_pending {
     model.cloud.draft_github_resource().map(pair => pair.0)
   } else {
@@ -982,74 +997,50 @@ fn render_tray_github_subpane(
 
   if model.cloud_account() is None {
     let signing_in = model.is_desktop && model.account_controls.login is Some(_)
-    return @html.div(
-      class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
-      attrs=@html.Attrs::build().on_mouseenter(_ => {
-        tray_emit(KeepProjectGithubOpen)
-      }),
-      [
-        @html.div(
-          class="session-tray-section-title",
-          @sidebar_messages.text(locale, ImportGithub),
+    return @html.div(class=pane_cls, attrs=keep_open, [
+      @html.div(
+        class="session-tray-section-title",
+        @sidebar_messages.text(locale, ImportGithub),
+      ),
+      @html.div(
+        class="session-tray-empty",
+        tray_text(
+          locale, "Sign in to MoonBit Cloud to browse and run GitHub repositories.",
+          "登录 MoonBit 云端账号后即可选择并运行 GitHub 仓库。",
+          "登入 MoonBit 雲端帳號後即可選擇並執行 GitHub 儲存庫。",
+          "MoonBit Cloud にログインすると GitHub リポジトリを選択して実行できます。",
+          "Inicia sesión en MoonBit Cloud para elegir y ejecutar repositorios de GitHub.",
         ),
-        @html.div(
-          class="session-tray-empty",
-          tray_text(
-            locale, "Sign in to MoonBit Cloud to browse and run GitHub repositories.",
-            "登录 MoonBit 云端账号后即可选择并运行 GitHub 仓库。",
-            "登入 MoonBit 雲端帳號後即可選擇並執行 GitHub 儲存庫。",
-            "MoonBit Cloud にログインすると GitHub リポジトリを選択して実行できます。",
-            "Inicia sesión en MoonBit Cloud para elegir y ejecutar repositorios de GitHub.",
+      ),
+      @html.div(class="session-tray-subpane-actions", [
+        @rui.button(
+          variant=Default,
+          disabled=model.account_controls.connecting,
+          on_click=dispatch(
+            if signing_in {
+              RemoteCancelClicked
+            } else {
+              RemoteConnectClicked
+            },
           ),
+          @settings.text(locale, if signing_in { Cancel } else { SignIn }),
         ),
-        @html.div(class="session-tray-subpane-actions", [
-          @rui.button(
-            variant=Default,
-            disabled=model.account_controls.connecting,
-            on_click=dispatch(
-              if signing_in {
-                RemoteCancelClicked
-              } else {
-                RemoteConnectClicked
-              },
-            ),
-            @settings.text(locale, if signing_in { Cancel } else { SignIn }),
-          ),
-        ]),
-      ],
-    )
+      ]),
+    ])
   }
 
+  let loading_msg = github_text(
+    locale, "Loading…", "正在加载…", "載入中…", "読み込み中…",
+    "Cargando…",
+  )
   guard model.github_import is Some(p) else {
-    return @html.div(
-      class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
-      attrs=@html.Attrs::build().on_mouseenter(_ => {
-        tray_emit(KeepProjectGithubOpen)
-      }),
-      [
-        @html.div(
-          class="session-tray-empty",
-          github_text(
-            locale, "Loading…", "正在加载…", "載入中…", "読み込み中…",
-            "Cargando…",
-          ),
-        ),
-      ],
-    )
+    return @html.div(class=pane_cls, attrs=keep_open, [
+      @html.div(class="session-tray-empty", loading_msg),
+    ])
   }
 
   let busy = p.busy is Some(_)
   let refresh_label = @sidebar_messages.text(locale, Refresh)
-  let refresh_btn = @rui.button(
-    variant=Ghost,
-    size=IconSm,
-    disabled=busy || p.loading_repos,
-    title=refresh_label,
-    attrs=@html.Attrs::build().aria_label(refresh_label),
-    on_click=gh_emit(Refresh),
-    @icons.icon(@icons.icon_sync),
-  )
-
   let rows : Array[@html.Html] = [
     @html.div(class="session-tray-subpane-header", [
       @html.span(
@@ -1059,30 +1050,20 @@ fn render_tray_github_subpane(
           "Repositorios de GitHub",
         ),
       ),
-      refresh_btn,
+      @rui.button(
+        variant=Ghost,
+        size=IconSm,
+        disabled=busy || p.loading_repos,
+        title=refresh_label,
+        attrs=@html.Attrs::build().aria_label(refresh_label),
+        on_click=gh_emit(Refresh),
+        @icons.icon(@icons.icon_sync),
+      ),
     ]),
   ]
 
   if p.connected {
-    let owners : Array[(String, String)] = [
-      (
-        "",
-        github_text(
-          locale, "All owners", "全部所有者", "所有擁有者", "すべての所有者",
-          "Todos los propietarios",
-        ),
-      ),
-    ]
-    if !p.login.is_empty() {
-      owners.push((p.login, p.login))
-    }
-    let seen = Set([p.login])
-    for r in p.repos {
-      if !seen.contains(r.owner) {
-        seen.insert(r.owner)
-        owners.push((r.owner, r.owner))
-      }
-    }
+    let owners = p.owners(locale)
     let filter_placeholder = github_text(
       locale, "Filter repositories…", "筛选仓库…", "篩選儲存庫…",
       "リポジトリを絞り込む…", "Filtrar repositorios…",
@@ -1115,72 +1096,32 @@ fn render_tray_github_subpane(
             }),
           ),
         ]),
-        @html.div(class="session-tray-search-box", [
-          @html.span(
-            class="session-tray-search-icon",
-            @icons.icon(@icons.icon_search),
-          ),
-          @html.input(
-            input_type=@html.InputType::Text,
-            class="session-tray-search-input",
-            placeholder=filter_placeholder,
-            value=p.query,
-            on_input=gh_emit.map(q => Search(q)),
-            attrs=@html.Attrs::build()
-              .aria_label(filter_placeholder)
-              .disabled(busy),
-          ),
-        ]),
+        tray_search_box(
+          value=p.query,
+          placeholder=filter_placeholder,
+          disabled=busy,
+          on_input=gh_emit.map(q => Search(q)),
+        ),
       ]),
     )
-    let q = p.query.to_lower()
-    let filtered = p.repos.filter(r => {
-      (p.owner.is_empty() || p.owner == r.owner) &&
-      (q.is_empty() || r.full_name.to_lower().contains(q))
-    })
-    let repo_buttons : Array[@html.Html] = []
-    for r in filtered {
-      let selected = current_gh == Some(r.full_name)
-      repo_buttons.push(
-        @html.button(
-          type_="button",
-          class=if selected {
-            "session-tray-option compact selected"
-          } else {
-            "session-tray-option compact"
-          },
+    let repo_buttons = p
+      .visible_repos()
+      .map(r => {
+        tray_option(
+          title=r.full_name,
+          leading=tray_icon(@icons.icon_github),
+          selected=current_gh == Some(r.full_name),
+          compact=true,
           disabled=busy,
           on_click=tray_emit(ChooseGithubRepo(r)),
-          [
-            @html.span(
-              class="session-tray-option-icon",
-              @icons.icon(@icons.icon_github),
-            ),
-            @html.span(
-              class="session-tray-option-title ellipsis-label",
-              r.full_name,
-            ),
-            if selected {
-              @html.span(
-                class="session-tray-option-check",
-                @icons.icon(@icons.icon_check),
-              )
-            } else {
-              @html.nothing
-            },
-          ],
-        ),
-      )
-    }
+        )
+      })
     if repo_buttons.is_empty() {
       repo_buttons.push(
         @html.div(
           class="session-tray-empty",
           if p.loading_repos {
-            github_text(
-              locale, "Loading…", "正在加载…", "載入中…", "読み込み中…",
-              "Cargando…",
-            )
+            loading_msg
           } else {
             github_text(
               locale, "No repositories found", "未找到仓库", "找不到儲存庫",
@@ -1205,15 +1146,7 @@ fn render_tray_github_subpane(
       ),
     )
   } else if p.loading_repos {
-    rows.push(
-      @html.div(
-        class="session-tray-empty",
-        github_text(
-          locale, "Loading…", "正在加载…", "載入中…", "読み込み中…",
-          "Cargando…",
-        ),
-      ),
-    )
+    rows.push(@html.div(class="session-tray-empty", loading_msg))
   }
 
   fn external_auth_link(url : String, label : String) -> @html.Html {
@@ -1235,10 +1168,8 @@ fn render_tray_github_subpane(
     )
   }
 
-  let has_auth_footer = (p.authorize is Some(_) && p.connected) ||
-    p.sso is Some(_)
-  if has_auth_footer {
-    rows.push(@html.div(class="session-tray-divider", @html.nothing))
+  if (p.authorize is Some(_) && p.connected) || p.sso is Some(_) {
+    rows.push(tray_divider())
   }
   if p.authorize is Some(url) && p.connected {
     rows.push(
@@ -1277,13 +1208,7 @@ fn render_tray_github_subpane(
     )
   }
 
-  @html.div(
-    class="menu-surface session-tray-pane session-tray-subpane session-tray-github-pane",
-    attrs=@html.Attrs::build().on_mouseenter(_ => {
-      tray_emit(KeepProjectGithubOpen)
-    }),
-    rows,
-  )
+  @html.div(class=pane_cls, attrs=keep_open, rows)
 }
 
 ///|
@@ -1296,135 +1221,65 @@ fn render_tray_project_popover(
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
   let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let close_gh_on_hover = () => {
+    if github_open {
+      emit(ScheduleCloseProjectGithub)
+    } else {
+      @cmd.none
+    }
+  }
   let primary : Array[@html.Html] = []
 
   if is_cloud {
-    let no_project_selected = model.cloud.draft_github_resource() is None
     primary.push(
-      @html.button(
-        type_="button",
-        class=if no_project_selected {
-          "session-tray-option selected"
-        } else {
-          "session-tray-option"
-        },
-        attrs=@html.Attrs::build().on_mouseenter(_ => {
-          if github_open {
-            emit(ScheduleCloseProjectGithub)
-          } else {
-            @cmd.none
-          }
-        }),
+      tray_option(
+        title=tray_text(
+          locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
+          "Sin proyecto",
+        ),
+        desc=tray_text(
+          locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
+          "純淨雲端沙箱環境", "クリーンなクラウド環境", "Entorno limpio en la nube",
+        ),
+        leading=tray_icon(@icons.icon_comment_discussion),
+        selected=model.cloud.draft_github_resource() is None,
+        on_enter=close_gh_on_hover,
         on_click=emit(ChooseCloudNoProject),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_comment_discussion),
-          ),
-          @html.div(class="session-tray-option-body", [
-            @html.div(
-              class="session-tray-option-title",
-              tray_text(
-                locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-                "Sin proyecto",
-              ),
-            ),
-            @html.div(
-              class="session-tray-option-desc",
-              tray_text(
-                locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
-                "純淨雲端沙箱環境", "クリーンなクラウド環境",
-                "Entorno limpio en la nube",
-              ),
-            ),
-          ]),
-          if no_project_selected {
-            @html.span(
-              class="session-tray-option-check",
-              @icons.icon(@icons.icon_check),
-            )
-          } else {
-            @html.nothing
-          },
-        ],
       ),
     )
-    primary.push(@html.div(class="session-tray-divider", @html.nothing))
+    primary.push(tray_divider())
   } else {
     let channel = model.focused
-    let projects = model.host_projects_for_channel(channel)
-    let search_placeholder = tray_text(
-      locale, "Search projects…", "搜索项目…", "搜尋專案…", "プロジェクトを検索…",
-      "Buscar proyectos…",
-    )
     primary.push(
-      @html.div(class="session-tray-search-box", [
-        @html.span(
-          class="session-tray-search-icon",
-          @icons.icon(@icons.icon_search),
+      tray_search_box(
+        value=query,
+        placeholder=tray_text(
+          locale, "Search projects…", "搜索项目…", "搜尋專案…", "プロジェクトを検索…",
+          "Buscar proyectos…",
         ),
-        @html.input(
-          input_type=@html.InputType::Text,
-          class="session-tray-search-input",
-          value=query,
-          placeholder=search_placeholder,
-          on_input=emit.map(q => SetProjectQuery(q)),
-          attrs=@html.Attrs::build()
-            .aria_label(search_placeholder)
-            .autofocus(true),
-        ),
-      ]),
+        autofocus=true,
+        on_input=emit.map(q => SetProjectQuery(q)),
+      ),
     )
     let q = query.trim().to_lower()
     let current_project = model.active_conversation().map(c => c.project())
     let project_rows : Array[@html.Html] = []
-    for uri in projects {
+    for uri in model.host_projects_for_channel(channel) {
       let label = @resource.label(uri)
       if q.is_empty() ||
         label.to_lower().contains(q) ||
         uri.path.to_lower().contains(q) {
-        let selected = current_project == Some(uri)
         project_rows.push(
-          @html.button(
-            type_="button",
-            class=if selected {
-              "session-tray-option compact selected"
-            } else {
-              "session-tray-option compact"
-            },
-            title=uri.path,
-            attrs=@html.Attrs::build().on_mouseenter(_ => {
-              if github_open {
-                emit(ScheduleCloseProjectGithub)
-              } else {
-                @cmd.none
-              }
-            }),
+          tray_option(
+            title=label,
+            desc=uri.path,
+            leading=tray_icon(@icons.icon_folder),
+            selected=current_project == Some(uri),
+            compact=true,
+            ellipsis=true,
+            tooltip=uri.path,
+            on_enter=close_gh_on_hover,
             on_click=emit(ChooseHostProject(channel, uri)),
-            [
-              @html.span(
-                class="session-tray-option-icon",
-                @icons.icon(@icons.icon_folder),
-              ),
-              @html.div(class="session-tray-option-body", [
-                @html.div(
-                  class="session-tray-option-title ellipsis-label",
-                  label,
-                ),
-                @html.div(
-                  class="session-tray-option-desc ellipsis-label",
-                  uri.path,
-                ),
-              ]),
-              if selected {
-                @html.span(
-                  class="session-tray-option-check",
-                  @icons.icon(@icons.icon_check),
-                )
-              } else {
-                @html.nothing
-              },
-            ],
           ),
         )
       }
@@ -1441,121 +1296,63 @@ fn render_tray_project_popover(
       )
     }
     primary.push(@html.div(class="session-tray-scroll-list", project_rows))
-    primary.push(@html.div(class="session-tray-divider", @html.nothing))
+    primary.push(tray_divider())
   }
 
-  // From GitHub ▸ cascading submenu trigger
-  let gh_active = is_cloud && model.cloud.draft_github_resource() is Some(_)
-  let mut gh_btn_class = "session-tray-option"
-  if github_open {
-    gh_btn_class += " active-sub"
-  }
-  if gh_active {
-    gh_btn_class += " selected"
-  }
   primary.push(
-    @html.button(
-      type_="button",
-      class=gh_btn_class,
-      attrs=@html.Attrs::build().on_mouseenter(_ => {
+    tray_option(
+      title=tray_text(
+        locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
+        "GitHub リポジトリから", "Desde GitHub",
+      ),
+      desc=if is_cloud {
+        ""
+      } else {
+        tray_text(
+          locale, "Switches to Cloud sandbox", "在云端沙箱检出运行", "在雲端沙箱檢出執行",
+          "Cloud サンドボックスで実行", "Ejecutar en el entorno Cloud",
+        )
+      },
+      leading=tray_icon(@icons.icon_github),
+      selected=is_cloud && model.cloud.draft_github_resource() is Some(_),
+      active_sub=github_open,
+      arrow=true,
+      on_enter=() => {
         if !github_open {
           emit(SetProjectGithubOpen(true))
         } else {
           emit(KeepProjectGithubOpen)
         }
-      }),
+      },
       on_click=emit(SetProjectGithubOpen(!github_open)),
-      [
-        @html.span(
-          class="session-tray-option-icon",
-          @icons.icon(@icons.icon_github),
-        ),
-        @html.div(class="session-tray-option-body", [
-          @html.div(
-            class="session-tray-option-title",
-            tray_text(
-              locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
-              "GitHub リポジトリから", "Desde GitHub",
-            ),
-          ),
-          if !is_cloud {
-            @html.div(
-              class="session-tray-option-desc",
-              tray_text(
-                locale, "Switches to Cloud sandbox", "在云端沙箱检出运行",
-                "在雲端沙箱檢出執行", "Cloud サンドボックスで実行",
-                "Ejecutar en el entorno Cloud",
-              ),
-            )
-          } else {
-            @html.nothing
-          },
-        ]),
-        @html.span(
-          class="session-tray-option-arrow",
-          @icons.icon(@icons.icon_chevron_right),
-        ),
-      ],
     ),
   )
 
-  // Import conversation… (for Cloud environment)
   if is_cloud {
-    primary.push(@html.div(class="session-tray-divider", @html.nothing))
+    primary.push(tray_divider())
     primary.push(
-      @html.button(
-        type_="button",
-        class="session-tray-option compact action-link",
+      tray_option(
+        title=@sidebar_messages.text(locale, ImportConversation),
+        leading=tray_icon(@icons.icon_chat_import),
+        compact=true,
+        action_link=true,
         disabled=model.cloud_account() is None,
-        attrs=@html.Attrs::build().on_mouseenter(_ => {
-          if github_open {
-            emit(ScheduleCloseProjectGithub)
-          } else {
-            @cmd.none
-          }
-        }),
+        on_enter=close_gh_on_hover,
         on_click=emit(ImportCloudConversation),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_chat_import),
-          ),
-          @html.span(
-            class="session-tray-option-title",
-            @sidebar_messages.text(locale, ImportConversation),
-          ),
-        ],
       ),
     )
-  }
-
-  // + New Project… (for Host environments)
-  if !is_cloud && model.work_available() {
+  } else if model.work_available() {
     primary.push(
-      @html.button(
-        type_="button",
-        class="session-tray-option compact action-link",
-        attrs=@html.Attrs::build().on_mouseenter(_ => {
-          if github_open {
-            emit(ScheduleCloseProjectGithub)
-          } else {
-            @cmd.none
-          }
-        }),
+      tray_option(
+        title=tray_text(
+          locale, "New Project…", "新建 / 添加项目…", "新增專案…",
+          "新しいプロジェクト…", "Nuevo proyecto…",
+        ),
+        leading=tray_icon(@icons.icon_add),
+        compact=true,
+        action_link=true,
+        on_enter=close_gh_on_hover,
         on_click=emit(NewProject(model.focused)),
-        [
-          @html.span(
-            class="session-tray-option-icon",
-            @icons.icon(@icons.icon_add),
-          ),
-          @html.span(
-            class="session-tray-option-title",
-            tray_text(
-              locale, "New Project…", "新建 / 添加项目…", "新增專案…",
-              "新しいプロジェクト…", "Nuevo proyecto…",
-            ),
-          ),
-        ],
       ),
     )
   }
@@ -1602,55 +1399,31 @@ fn render_tray_branch_popover(
           locale, "Branch", "分支", "分支", "ブランチ", "Rama",
         ),
       ),
+      @html.div(
+        class="session-tray-scroll-list",
+        branches.map(b => {
+          tray_option(
+            title=b,
+            leading=tray_icon(@icons.icon_git_branch),
+            selected=b == active_branch,
+            compact=true,
+            on_click=emit(ChooseGithubBranch(b)),
+          )
+        }),
+      ),
     ]
-    let branch_btns : Array[@html.Html] = []
-    for b in branches {
-      let selected = b == active_branch
-      branch_btns.push(
-        @html.button(
-          type_="button",
-          class=if selected {
-            "session-tray-option compact selected"
-          } else {
-            "session-tray-option compact"
-          },
-          on_click=emit(ChooseGithubBranch(b)),
-          [
-            @html.span(
-              class="session-tray-option-icon",
-              @icons.icon(@icons.icon_git_branch),
-            ),
-            @html.span(class="session-tray-option-title ellipsis-label", b),
-            if selected {
-              @html.span(
-                class="session-tray-option-check",
-                @icons.icon(@icons.icon_check),
-              )
-            } else {
-              @html.nothing
-            },
-          ],
-        ),
-      )
-    }
-    rows.push(@html.div(class="session-tray-scroll-list", branch_btns))
     if has_more {
-      rows.push(@html.div(class="session-tray-divider", @html.nothing))
+      rows.push(tray_divider())
       rows.push(
-        @html.button(
-          type_="button",
-          class="session-tray-option action-link",
+        tray_option(
+          title=github_text(
+            locale, "Load more branches", "加载更多分支", "載入更多分支",
+            "ブランチをさらに読み込む", "Cargar más ramas",
+          ),
+          compact=true,
+          action_link=true,
           disabled=busy,
           on_click=dispatch(GithubImport(MoreBranches)),
-          [
-            @html.span(
-              class="session-tray-option-title",
-              github_text(
-                locale, "Load more branches", "加载更多分支", "載入更多分支",
-                "ブランチをさらに読み込む", "Cargar más ramas",
-              ),
-            ),
-          ],
         ),
       )
     }
@@ -1661,7 +1434,6 @@ fn render_tray_branch_popover(
 
   guard model.active_conversation() is Some(conv) else { return @html.nothing }
   let is_worktree = conv.worktree_mode
-  let branch_note = if conv.shows_git_chip() { conv.branch } else { None }
   let rows : Array[@html.Html] = [
     @html.div(
       class="session-tray-section-title",
@@ -1670,88 +1442,36 @@ fn render_tray_branch_popover(
         "Modo de espacio de trabajo",
       ),
     ),
-    @html.button(
-      type_="button",
-      class=if !is_worktree {
-        "session-tray-option selected"
-      } else {
-        "session-tray-option"
-      },
+    tray_option(
+      title=tray_text(
+        locale, "Local", "本地目录", "本地目錄", "ローカル", "Local",
+      ),
+      desc=tray_text(
+        locale, "Modify the current checkout directly", "直接在当前目录中修改",
+        "直接在目前目錄中修改", "現在のディレクトリで直接作業",
+        "Modificar la copia actual directamente",
+      ),
+      leading=tray_icon(@icons.icon_folder),
+      selected=!is_worktree,
       on_click=emit(ChooseWorktreeMode(false)),
-      [
-        @html.span(
-          class="session-tray-option-icon",
-          @icons.icon(@icons.icon_folder),
-        ),
-        @html.div(class="session-tray-option-body", [
-          @html.div(
-            class="session-tray-option-title",
-            tray_text(
-              locale, "Local", "本地目录", "本地目錄", "ローカル", "Local",
-            ),
-          ),
-          @html.div(
-            class="session-tray-option-desc",
-            tray_text(
-              locale, "Modify the current checkout directly", "直接在当前目录中修改",
-              "直接在目前目錄中修改", "現在のディレクトリで直接作業",
-              "Modificar la copia actual directamente",
-            ),
-          ),
-        ]),
-        if !is_worktree {
-          @html.span(
-            class="session-tray-option-check",
-            @icons.icon(@icons.icon_check),
-          )
-        } else {
-          @html.nothing
-        },
-      ],
     ),
-    @html.button(
-      type_="button",
-      class=if is_worktree {
-        "session-tray-option selected"
-      } else {
-        "session-tray-option"
-      },
+    tray_option(
+      title=tray_text(
+        locale, "New worktree", "新建工作树", "新建工作樹", "新規ワークツリー",
+        "Nuevo worktree",
+      ),
+      desc=tray_text(
+        locale, "Isolated Git worktree for this session", "创建隔离的 Git Worktree",
+        "建立隔離的 Git Worktree", "分離された Git ワークツリーを作成",
+        "Crear un worktree de Git aislado",
+      ),
+      leading=tray_icon(@icons.icon_worktree),
+      selected=is_worktree,
       on_click=emit(ChooseWorktreeMode(true)),
-      [
-        @html.span(
-          class="session-tray-option-icon",
-          @icons.icon(@icons.icon_worktree),
-        ),
-        @html.div(class="session-tray-option-body", [
-          @html.div(
-            class="session-tray-option-title",
-            tray_text(
-              locale, "New worktree", "新建工作树", "新建工作樹", "新規ワークツリー",
-              "Nuevo worktree",
-            ),
-          ),
-          @html.div(
-            class="session-tray-option-desc",
-            tray_text(
-              locale, "Isolated Git worktree for this session", "创建隔离的 Git Worktree",
-              "建立隔離的 Git Worktree", "分離された Git ワークツリーを作成",
-              "Crear un worktree de Git aislado",
-            ),
-          ),
-        ]),
-        if is_worktree {
-          @html.span(
-            class="session-tray-option-check",
-            @icons.icon(@icons.icon_check),
-          )
-        } else {
-          @html.nothing
-        },
-      ],
     ),
   ]
-  if branch_note is Some(branch) {
-    rows.push(@html.div(class="session-tray-divider", @html.nothing))
+  if conv.shows_git_chip() && conv.branch is Some(branch) {
+    rows.push(tray_divider())
     rows.push(
       @html.div(class="session-tray-footer-note", [
         @icons.icon(@icons.icon_git_branch),
@@ -1773,7 +1493,7 @@ fn render_editable_session_tray(
   let emit = dispatch.map(m => SessionTray(m))
   let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
 
-  // --- Menu 1: Environment ---
+  // Menu 1: Environment
   let env_open = model.select_menu is Some(TrayEnvironmentMenu(..))
   let (env_icon, env_label, env_dot) : (() -> @html.Html, String, Bool?) = if is_cloud {
     (@icons.icon_cloud, "Cloud", None)
@@ -1792,47 +1512,22 @@ fn render_editable_session_tray(
         }
     }
   }
-  let env_aria = tray_text(
-    locale,
-    "Choose environment, current environment " + env_label,
-    "选择环境，当前环境为 " + env_label,
-    "選擇環境，當前環境為 " + env_label,
-    "環境を選択、現在の環境：" + env_label,
-    "Elegir entorno, entorno actual " + env_label,
-  )
   let menu1_children : Array[@html.Html] = [
-    @html.button(
-      type_="button",
+    tray_pill(
       id="session-tray-env-trigger",
-      class=if env_open {
-        "session-tray-pill open"
-      } else {
-        "session-tray-pill"
-      },
-      attrs=@html.Attrs::build()
-        .aria_label(env_aria)
-        .aria_expanded(env_open.to_string()),
+      label=env_label,
+      aria_label=tray_text(
+        locale,
+        "Choose environment, current environment " + env_label,
+        "选择环境，当前环境为 " + env_label,
+        "選擇環境，當前環境為 " + env_label,
+        "環境を選択、現在の環境：" + env_label,
+        "Elegir entorno, entorno actual " + env_label,
+      ),
+      icon=env_icon,
+      open=env_open,
+      status_dot=env_dot,
       on_click=emit(ToggleEnvironmentMenu),
-      [
-        @html.span(class="session-tray-pill-icon", @icons.icon(env_icon)),
-        @html.span(class="session-tray-pill-label ellipsis-label", env_label),
-        match env_dot {
-          Some(online) =>
-            @html.span(
-              class=if online {
-                "session-tray-status-dot online"
-              } else {
-                "session-tray-status-dot offline"
-              },
-              "",
-            )
-          None => @html.nothing
-        },
-        @html.span(
-          class="session-tray-pill-caret",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
-      ],
     ),
   ]
   if model.select_menu is Some(TrayEnvironmentMenu(ssh_open~, ..)) {
@@ -1841,7 +1536,7 @@ fn render_editable_session_tray(
     )
   }
 
-  // --- Menu 2: Project / From GitHub ---
+  // Menu 2: Project / From GitHub
   let proj_open = model.select_menu is Some(TrayProjectMenu(..))
   let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = if is_cloud {
     match model.cloud.draft_github_resource() {
@@ -1870,38 +1565,23 @@ fn render_editable_session_tray(
         )
     }
   }
-  let mut menu2_btn_class = "session-tray-pill"
-  if proj_muted {
-    menu2_btn_class += " muted"
-  }
-  if proj_open {
-    menu2_btn_class += " open"
-  }
-  let proj_aria = tray_text(
-    locale,
-    "Choose project, current project " + proj_label,
-    "选择项目，当前项目为 " + proj_label,
-    "選擇專案，當前專案為 " + proj_label,
-    "プロジェクトを選択、現在のプロジェクト：" + proj_label,
-    "Elegir proyecto, proyecto actual " + proj_label,
-  )
   let menu2_children : Array[@html.Html] = [
-    @html.button(
-      type_="button",
+    tray_pill(
       id="session-tray-project-trigger",
-      class=menu2_btn_class,
-      attrs=@html.Attrs::build()
-        .aria_label(proj_aria)
-        .aria_expanded(proj_open.to_string()),
+      label=proj_label,
+      aria_label=tray_text(
+        locale,
+        "Choose project, current project " + proj_label,
+        "选择项目，当前项目为 " + proj_label,
+        "選擇專案，當前專案為 " + proj_label,
+        "プロジェクトを選択、現在のプロジェクト：" +
+        proj_label,
+        "Elegir proyecto, proyecto actual " + proj_label,
+      ),
+      icon=proj_icon,
+      open=proj_open,
+      muted=proj_muted,
       on_click=emit(ToggleProjectMenu),
-      [
-        @html.span(class="session-tray-pill-icon", @icons.icon(proj_icon)),
-        @html.span(class="session-tray-pill-label ellipsis-label", proj_label),
-        @html.span(
-          class="session-tray-pill-caret",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
-      ],
     ),
   ]
   if model.select_menu is Some(TrayProjectMenu(query~, github_open~, ..)) {
@@ -1915,42 +1595,25 @@ fn render_editable_session_tray(
     @html.div(class="session-tray-menu-slot", menu2_children),
   ]
 
-  // --- Menu 3: Worktree / Branch ---
+  // Menu 3: Worktree / Branch
   let branch_open = model.select_menu is Some(TrayBranchMenu)
   if is_cloud {
     if model.cloud.draft_github_resource() is Some((_, branch)) {
-      let branch_aria = tray_text(
-        locale,
-        "Choose branch, current branch " + branch,
-        "选择分支，当前分支为 " + branch,
-        "選擇分支，當前分支為 " + branch,
-        "ブランチを選択、現在のブランチ：" + branch,
-        "Elegir rama, rama actual " + branch,
-      )
       let menu3_children : Array[@html.Html] = [
-        @html.button(
-          type_="button",
+        tray_pill(
           id="session-tray-branch-trigger",
-          class=if branch_open {
-            "session-tray-pill open"
-          } else {
-            "session-tray-pill"
-          },
-          attrs=@html.Attrs::build()
-            .aria_label(branch_aria)
-            .aria_expanded(branch_open.to_string()),
+          label=branch,
+          aria_label=tray_text(
+            locale,
+            "Choose branch, current branch " + branch,
+            "选择分支，当前分支为 " + branch,
+            "選擇分支，當前分支為 " + branch,
+            "ブランチを選択、現在のブランチ：" + branch,
+            "Elegir rama, rama actual " + branch,
+          ),
+          icon=@icons.icon_git_branch,
+          open=branch_open,
           on_click=emit(ToggleBranchMenu),
-          [
-            @html.span(
-              class="session-tray-pill-icon",
-              @icons.icon(@icons.icon_git_branch),
-            ),
-            @html.span(class="session-tray-pill-label ellipsis-label", branch),
-            @html.span(
-              class="session-tray-pill-caret",
-              @icons.icon(@icons.icon_chevron_down),
-            ),
-          ],
         ),
       ]
       if branch_open {
@@ -1984,36 +1647,22 @@ fn render_editable_session_tray(
     } else {
       @icons.icon_folder
     }
-    let wt_aria = tray_text(
-      locale,
-      "Choose worktree or branch, current " + full_label,
-      "选择工作树或分支，当前为 " + full_label,
-      "選擇工作樹或分支，當前為 " + full_label,
-      "ワークツリーまたはブランチを選択、現在：" +
-      full_label,
-      "Elegir worktree o rama, actual " + full_label,
-    )
     let menu3_children : Array[@html.Html] = [
-      @html.button(
-        type_="button",
+      tray_pill(
         id="session-tray-branch-trigger",
-        class=if branch_open {
-          "session-tray-pill open"
-        } else {
-          "session-tray-pill"
-        },
-        attrs=@html.Attrs::build()
-          .aria_label(wt_aria)
-          .aria_expanded(branch_open.to_string()),
+        label=full_label,
+        aria_label=tray_text(
+          locale,
+          "Choose worktree or branch, current " + full_label,
+          "选择工作树或分支，当前为 " + full_label,
+          "選擇工作樹或分支，當前為 " + full_label,
+          "ワークツリーまたはブランチを選択、現在：" +
+          full_label,
+          "Elegir worktree o rama, actual " + full_label,
+        ),
+        icon=wt_icon,
+        open=branch_open,
         on_click=emit(ToggleBranchMenu),
-        [
-          @html.span(class="session-tray-pill-icon", @icons.icon(wt_icon)),
-          @html.span(class="session-tray-pill-label ellipsis-label", full_label),
-          @html.span(
-            class="session-tray-pill-caret",
-            @icons.icon(@icons.icon_chevron_down),
-          ),
-        ],
       ),
     ]
     if branch_open {

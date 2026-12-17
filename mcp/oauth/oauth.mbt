@@ -11,25 +11,7 @@ struct DeviceAuthResponse {
 
 ///|
 fn form(fields : Array[(String, String)]) -> String {
-  fn encode(text : String) -> String {
-    let out = StringBuilder()
-    for b in @utf8.encode(text) {
-      let n = b.to_int()
-      if (n >= 65 && n <= 90) ||
-        (n >= 97 && n <= 122) ||
-        (n >= 48 && n <= 57) ||
-        n == 45 ||
-        n == 46 ||
-        n == 95 ||
-        n == 126 {
-        out.write_char(n.unsafe_to_char())
-      } else {
-        out.write_string("%" + n.to_string(radix=16).pad_start(2, '0'))
-      }
-    }
-    out.to_string()
-  }
-  fields.map(p => encode(p.0) + "=" + encode(p.1)).join("&")
+  fields.map(p => "\{@percent.encode(p.0)}=\{@percent.encode(p.1)}").join("&")
 }
 
 ///|

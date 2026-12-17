@@ -43,18 +43,17 @@ async test "host MCP offers one session tool per action" {
   @async.with_task_group(group => {
     state.start_services(group)
     let grant = server.grant("sender")
-    let connection = @streamhttp.connect(
-      group,
-      url=server.url(),
-      headers={
-        "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap(),
-        "X-SeekMoon-Tool-Groups": "session",
-      },
-      client_name="test",
-      client_version="test",
-    )
-    defer connection.shutdown()
-    let client = connection.client()
+    let client = @streamhttp.connect(
+        group,
+        url=server.url(),
+        headers={
+          "Authorization": "Bearer " + grant.get(@mcp.TokenEnv).unwrap(),
+          "X-SeekMoon-Tool-Groups": "session",
+        },
+        client_name="test",
+        client_version="test",
+      ).client
+    defer client.close()
     let names = client.list_tools().map(tool => tool.name)
     assert_eq(names, [
       "session_list", "session_read", "session_send", "session_status", "session_cancel",

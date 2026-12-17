@@ -119,8 +119,8 @@ fn NativePageLifecycle::present(
   page : ConsolePage,
   chat_visible~ : Bool,
   editor~ : Bool,
-) -> (Bool, String?) {
-  guard !@crash_page.is_showing() else { return (false, None) }
+) -> String? {
+  guard !@crash_page.is_showing() else { return None }
   let inline = page is Loading && chat_visible && self.painted is Chat(..)
   let chat = chat_visible && (inline || page is (Chat | ChatError))
   let (state, layout) = match page {
@@ -140,5 +140,5 @@ fn NativePageLifecycle::present(
     Chat => (Chat, None)
   }
   self.report(state, if chat { Chat(editor~) } else { NoChat })
-  (chat, layout)
+  layout
 }

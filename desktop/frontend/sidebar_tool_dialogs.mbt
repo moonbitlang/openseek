@@ -45,6 +45,7 @@ fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
     ..self,
     settings_open: false,
     settings_overview: false,
+    adding_device: false,
     skills_dialog_open: false,
     schedules_dialog_open: false,
     keyboard_shortcuts_open: false,
@@ -79,9 +80,6 @@ fn settings_dialog_view(
   api : @rabbita.Val[ApiSettingsInput],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
-  native_devices~ : Bool,
-  native_mcp~ : Bool,
-  native_navigation~ : Bool,
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
     dev is Some({ bridge: HostIncompatible, .. })
@@ -101,23 +99,10 @@ fn settings_dialog_view(
     incompatible,
     state.map(model => model.delete_confirm is Open(_)),
     state.map(model => {
-      let page = if native_navigation {
-        model.settings_navigation_page()
-      } else {
-        None
-      }
-      let form_marker = if native_devices &&
-        model.settings_devices_account() is Some(_) {
-        Some("native-settings-devices")
-      } else if native_mcp && model.settings_mcp_account() is Some(_) {
-        Some("native-settings-mcp")
-      } else {
-        None
-      }
-      (model.settings_dialog_open(), page, form_marker)
+      model.web_settings_dialog_open() ||
+      model.hosted_settings_section() is Some(_)
     }),
-    (content, locale, incompatible, deleting, native) => {
-      let (open, page, form_marker) = native
+    (content, locale, incompatible, deleting, open) => {
       if @mobile_shell.owns(SettingsNavigation) && !incompatible {
         return if open {
           hosted_tool_body(@settings.text(locale, Settings), content)
@@ -149,30 +134,20 @@ fn settings_dialog_view(
         } else {
           None
         },
-        attrs={
-          let attrs = @html.Attrs::build()
-            .aria_labelledby("settings-dialog-title")
-            .on_submit(event => {
-              // Route the web close button through the same transition as
-              // native Close, before the browser can hide the dialog itself.
-              if !event.get_default_prevented() &&
-                event.target().to_element() is Some(form) &&
-                form.get_attribute("method") == Some("dialog") {
-                event.prevent_default()
-                emit(CloseSettings)
-              } else {
-                @cmd.none
-              }
-            })
-          let attrs = match form_marker {
-            Some(marker) => attrs.data_set(marker, "")
-            None => attrs
-          }
-          match page {
-            Some(page) => attrs.data_set("native-settings-page", page)
-            None => attrs
-          }
-        },
+        attrs=@html.Attrs::build()
+          .aria_labelledby("settings-dialog-title")
+          .on_submit(event => {
+            // Route the web close button through the same transition as
+            // native Close, before the browser can hide the dialog itself.
+            if !event.get_default_prevented() &&
+              event.target().to_element() is Some(form) &&
+              form.get_attribute("method") == Some("dialog") {
+              event.prevent_default()
+              emit(CloseSettings)
+            } else {
+              @cmd.none
+            }
+          }),
         on_cancel=emit(
           if deleting {
             CancelDeleteSession
@@ -208,6 +183,9 @@ fn skills_dialog_views(
   emit : @cmd.Emit[Msg],
   native_toolbar~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[(@html.Html, @html.Html)] {
+  if @mobile_shell.owns(SkillsContent) {
+    return @rabbita.Val::constant((@html.nothing, @html.nothing))
+  }
   let pages = @skills.component(
     state.map(Model::skills_input),
     state.map(model => model.skills),
@@ -242,22 +220,15 @@ fn skills_dialog_views(
       },
     )
   }
-  pages.map3(locale, native_toolbar, (pages, locale, native_toolbar) => {
+  pages.map2(locale, (pages, locale) => {
     let (list, detail) = pages
     let dialog = @rui.dialog(
       id="skills-dialog",
       class="dialog-surface dialog-size-large dialog-scroll-layout",
-      show_close=!native_toolbar,
       close_label=shell_text(locale, DismissLabel),
-      // With a host toolbar, Close and the browser's cancel event already
-      // update the model. WebKit can deliver close after the next opening.
-      on_close?=if native_toolbar {
-        None
-      } else {
-        Some(@cmd.Emit(_ => emit(CloseSkills)))
-      },
+      on_close=@cmd.Emit(_ => emit(CloseSkills)),
       on_cancel=emit(CloseSkills),
-      attrs=skills_dialog_attrs("skills-dialog-title", native_toolbar),
+      attrs=@html.Attrs::build().aria_labelledby("skills-dialog-title"),
       [
         @rui.dialog_header([
           @rui.dialog_title(
@@ -268,7 +239,7 @@ fn skills_dialog_views(
         @html.div(class="dialog-scroll-body dialog-pane-container", list),
       ],
     )
-    (dialog, skills_detail_dialog_view(emit, locale, detail, native_toolbar~))
+    (dialog, skills_detail_dialog_view(emit, locale, detail))
   })
 }
 
@@ -286,6 +257,8 @@ fn schedules_dialog_view(
     incompatible => {
       if incompatible {
         sidebar_tool_host_gate(state, locale, emit)
+      } else if @mobile_shell.owns(Schedules) {
+        @rabbita.Val::constant(@html.nothing)
       } else {
         let projects = device.map(dev => {
           dev.map_or([], dev => dev.workspace_uris())

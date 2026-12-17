@@ -511,16 +511,18 @@ Each quotation chip shows its file, location, and content excerpt, with the
 selected text in its tooltip. PDF quotations retain a complete
 file/hash/parser-bound PDF text-range reference. Image-only pages display
 without OCR or selectable text.
-The composer's **Attach files** action also accepts PDF, DOCX, and XLSX files
-(up to 20 MiB), including clipboard and drop input. A native file already in
-the conversation's workspace becomes a file reference immediately. Otherwise,
-the composer asks before copying the original into
+The composer's **Attach files** action accepts any file, including Markdown,
+images, Office documents, PDFs, and clipboard or drop input. A native file
+already in the conversation's workspace becomes a `<file path="..."/>` reference
+immediately without reading or copying its bytes. Otherwise, the composer asks
+before copying the original (1 B–20 MiB) into
 `.openseek/attachments/<id>/<filename>`; cancelling writes nothing, and the
 source file is retained. Browser and remote attachments upload their bytes
 after the same confirmation. Imported files are present before sending and
 carried into a new task worktree when necessary. Click a file reference to
-preview it and select the content to quote; attaching a document creates no
-extracted-text or JSON sidecar.
+preview it and select the content to quote; attaching a file creates no
+extracted-text or JSON sidecar, and the agent decides how to read or inspect the
+referenced path.
 Browser and desktop packages copy the metric-compatible Office fonts and the
 accompanying copyright, license and modification notices from the pinned
 `moonbit-community/office-viewer` package into the final web resource tree. The

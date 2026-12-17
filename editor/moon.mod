@@ -19,7 +19,7 @@ preferred_target = "js"
 warnings = "+prefer_readonly_array+implicit_impl_as_method+test_unqualified_package"
 
 import {
-  "moonbit-community/cmark@0.4.19",
+  "moonbit-community/cmark@0.4.20",
   "kokic/katex-parser@0.7.4",
   "moonbit-community/moondiff@0.1.5",
   "moonbit-community/prettyprinter@0.4.12",

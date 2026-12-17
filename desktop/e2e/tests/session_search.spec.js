@@ -1,7 +1,7 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { openAccountSettings } from './support/settings.js';
-import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
+import { CloudHarness, sessionA, sessionB } from './support/cloud_harness.js';
 
 async function openSearch(page, app) {
   await app.install();
@@ -122,50 +122,6 @@ test('Chat search includes Cloud live titles, leaves archived ones out, then rem
   await input.fill('matching');
   await expect(rows(page)).toHaveCount(0);
   await input.press('Enter');
-});
-
-
-test('Chat and Work searches isolate Cloud and project history and leave archives out', async ({ page }) => {
-  const cloud = new CloudHarness(page);
-  cloud.titles.set(sessionA, 'Matching Cloud live');
-  cloud.titles.set(sessionB, 'Matching Cloud archive');
-  cloud.archived.add(sessionB);
-  const app = cloud.device;
-  // Retired standalone records must not leak into either search scope.
-  const chat = `${app.chatRoot}/Managed`;
-  app.workspaces = ['/workspace', '/other', chat];
-  app.liveSessions = [
-    { id: 'session-1', title: 'Matching work', workspace: '/workspace', updated_at_ms: 1 },
-    { id: 'other', title: 'No match', workspace: '/other', updated_at_ms: 1 },
-    { id: 'chat', title: 'Matching local chat', workspace: chat, updated_at_ms: 1 },
-  ];
-  app.archivedSessions = [
-    { id: 'work-archive', title: 'Matching work archive', workspace: '/workspace', updated_at_ms: 1 },
-    { id: 'chat-archive', title: 'Matching chat archive', workspace: chat, updated_at_ms: 1 },
-  ];
-  app.sessionGroups = sessions => ({ groups: app.workspaces.map(workspace => ({
-    workspace, name: workspace.split('/').at(-1), session_root: `${workspace}/.openseek`,
-    sessions: sessions.filter(session => session.workspace === workspace), error: '',
-  })) });
-  await cloud.install();
-  await page.goto(`${authOrigin}/console/index.html?device=device-a`);
-  const projects = page.locator('.workspace-disclosure').and(page.getByRole('button'));
-  const input = page.getByRole('textbox', { name: 'Search conversations', exact: true });
-  await input.fill('matching');
-  await expect(rows(page)).toHaveCount(1);
-  await expect(projects).toHaveCount(1);
-  await expect(projects).toHaveText('workspace');
-  await expect(rows(page).filter({ hasText: 'Matching work archive' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cloud', exact: true }).click();
-  await expect(input).toHaveValue('');
-  await input.fill('matching');
-  await expect(rows(page)).toHaveText(['Matching Cloud live']);
-  await expect(projects).toHaveCount(0);
-  await page.getByRole('button', { name: 'Desktop', exact: true }).click();
-  await expect(input).toHaveValue('');
-  await input.fill('matching');
-  await expect(rows(page)).toHaveText(['Matching work']);
-  await expect(projects).toHaveText('workspace');
 });
 
 test('body search finds non-title matches, deduplicates title+body, renders excerpts, and opens via keyboard', async ({ page }) => {

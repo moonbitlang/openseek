@@ -242,9 +242,12 @@ h2 {
 
 @media (width > 760px) {
   @container settings-content (width > 38rem) {
+    .form-row:not(.stack) .setting-select {
+      --setting-select-width: 15.5rem;
+    }
+
     .form-row:not(.stack) .setting-select-button {
       --setting-select-font-size: var(--font-size-sm);
-      width: 15.5rem;
     }
 
     .form-row:not(.stack) input.setting-input {
@@ -538,7 +541,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skills-toolbar>.setting-select {
-  width: min(100%, 11em);
+  --setting-select-width: min(100%, 11em);
 }
 
 .skills-results-region {
@@ -577,20 +580,6 @@ button.archived-chat-open:hover .archived-chat-title {
 @container skills (max-width: 42rem) {
   .skills-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-height: 480px) {
-  .skills-page {
-    overflow: auto;
-    grid-template-rows: auto auto auto;
-    align-content: start;
-  }
-
-  .skills-results-region,
-  .skills-results {
-    display: block;
-    overflow: visible;
   }
 }
 

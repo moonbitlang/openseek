@@ -5,7 +5,6 @@ pub(all) enum AttachmentFailure {
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
   WorkspaceRequired
-  ImagesUnsupported
 }
 
 ///|
@@ -17,15 +16,14 @@ fn AttachmentFailure::text(
     Cloud(failure) => failure.text(locale)
     Bridge(problem) => problem.text(locale)
     Image(failure) => failure.text(locale)
-    ImagesUnsupported => @image_input.Failure::ImagesUnsupported.text(locale)
     WorkspaceRequired =>
       match locale {
-        English => "Choose a workspace before attaching documents"
-        SimplifiedChinese => "请先选择工作区，再添加文档附件"
-        TraditionalChinese => "請先選擇工作區，再新增文件附件"
+        English => "Choose a workspace before attaching files"
+        SimplifiedChinese => "请先选择工作区，再添加文件附件"
+        TraditionalChinese => "請先選擇工作區，再新增檔案附件"
         Japanese =>
-          "ドキュメントを添付する前にワークスペースを選択してください"
-        Spanish => "Elige un espacio de trabajo antes de adjuntar documentos"
+          "ファイルを添付する前にワークスペースを選択してください"
+        Spanish => "Elige un espacio de trabajo antes de adjuntar archivos"
       }
   }
 }

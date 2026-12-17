@@ -10,7 +10,7 @@ test('the shared Cloud command switches between same-title chats by ID', {tag: '
   cloud.userId = 'account-a';
   cloud.titles = new Map([[sessionA, 'Review'], [sessionB, 'Review']]);
   await cloud.install();
-  await installShell(page, [...drawerDomains, 'presentation', 'appearance']);
+  await installShell(page, [...drawerDomains, 'appearance']);
   await page.addInitScript(() => localStorage.setItem('openseek.theme', 'dark'));
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expectShellSnapshot(page, shellFixtures.appearance);
@@ -38,6 +38,7 @@ test('the native drawer opens a Web form and system Back dismisses it once', {ta
   expect(await perform(page, 'sidebar', 'skills', {account, scope})).toBe(true);
   const dialog = page.getByRole('dialog', {name: 'Skills', exact: true});
   await expect(dialog).toBeVisible();
+  expect(await perform(page, 'cloudHistory', 'open', {account, session: sessionB})).toBe(false);
   await page.evaluate(() => document.activeElement.blur());
   expect(await page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', {cancelable: true})))).toBe(true);
   await expect(dialog).toBeHidden();
@@ -69,7 +70,7 @@ test('the drawer retries Cloud history once and retires a signed-out account', {
   const cloud = new CloudHarness(page);
   cloud.listOffline = true;
   await cloud.install();
-  await installShell(page, ['account', 'cloudHistory', 'sidebar', 'workspaces']);
+  await installShell(page, drawerDomains.filter(domain => domain !== 'page'));
   await page.goto(authOrigin + '/device/device-a/chat/session/session-1');
   const catalog = () => snapshot(page, 'sidebar');
   const act = ({account, scope}, action) => perform(page, 'sidebar', action, {account, scope});
@@ -87,6 +88,9 @@ test('the drawer retries Cloud history once and retires a signed-out account', {
   await expect.poll(catalog).toMatchObject({notice: null});
   expect(await act(first, 'scheduled')).toBe(true);
   await expect(page.getByRole('heading', {name: 'Scheduled tasks'})).toBeVisible();
+  expect(await act(first, 'settings')).toBe(false);
+  await page.getByRole('button', {name: 'Dismiss', exact: true}).click();
+  await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'none'});
   expect(await act(first, 'settings')).toBe(true);
   const account = page.getByRole('region', {name: 'MoonBit 365 account', exact: true});
   await account.getByRole('button', {name: 'Sign out', exact: true}).click();
@@ -154,18 +158,25 @@ test('the native drawer opens the last unpinned workspace chat when a pin preced
   await expect(page).toHaveURL(authOrigin + '/device/device-a/chat/session/session-6');
 });
 
-for (const offer of ['detached host', 'missing workspaces']) {
-  test(`the Web drawer can open conversations with a ${offer}`, {tag: '@webkit-layout'}, async ({page}) => {
+for (const missing of [null, 'workspaces', 'presentation']) {
+  const scenario = missing ? 'without ' + missing : 'with a detached host';
+  test(`the Web drawer can open conversations ${scenario}`, {tag: '@webkit-layout'}, async ({page}) => {
     const cloud = new CloudHarness(page);
     await cloud.install();
-    await page.addInitScript(({offer, domains}) => {
-      window.seekMoonMobileShellHost = {version: 2, capabilities:
-        offer === 'missing workspaces' ? domains.filter(domain => domain !== 'workspaces') : domains};
-      window.openseekAndroidMobileShellV2 = {postMessage() {
-        if (offer === 'detached host') throw new Error('detached host');
-      }};
-    }, {offer, domains: drawerDomains});
+    if (missing) {
+      await installShell(page, drawerDomains.filter(domain => domain !== missing));
+    } else {
+      await page.addInitScript(capabilities => {
+        window.seekMoonMobileShellHost = {version: 2, capabilities};
+        window.openseekAndroidMobileShellV2 = {postMessage() { throw new Error('detached host'); }};
+      }, drawerDomains);
+    }
     await page.goto(authOrigin + '/cloud/session/' + sessionA);
+    if (missing) {
+      const selected = await page.evaluate(() => window.shellHello.capabilities);
+      expect(selected).not.toContain('sidebar');
+      expect(selected).not.toContain('workspaces');
+    }
     await page.locator('.sidebar-toggle').click();
     await cloud.row(sessionB).click();
     await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);

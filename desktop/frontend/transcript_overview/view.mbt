@@ -70,6 +70,7 @@ pub fn rail(
     )
   }
   @html.nav(
+    id="transcript-overview",
     class="transcript-overview",
     hidden=entries.length() < 2,
     attrs=@html.Attrs::build()

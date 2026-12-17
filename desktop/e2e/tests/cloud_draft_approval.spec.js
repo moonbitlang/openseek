@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, sessionA, sessionC } from './support/cloud_harness.js';
+import { CloudHarness, sessionC } from './support/cloud_harness.js';
 
 const creations = cloud => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions');
 test('Cloud first send creates with automatic review on Desktop', async ({ page }, testInfo) => {
@@ -20,30 +20,4 @@ test('Cloud first send creates with automatic review on Desktop', async ({ page 
   expect(command.path).toBe(`/v1/sessions/${sessionC}/commands`);
   expect(cloud.requests.indexOf(command)).toBeGreaterThan(cloud.requests.indexOf(creations(cloud)[0]));
   expect(cloud.requests.filter(r => r.method === 'PATCH')).toEqual([]);
-});
-
-test('failed creation retains its approval and draft across navigation and retry', async ({ page }) => {
-  const cloud = new CloudHarness(page);
-  let release;
-  cloud.createStatus = 503;
-  cloud.pauseCreate = new Promise(resolve => { release = resolve; });
-  await cloud.install(); await cloud.goto(); await cloud.create();
-  await page.locator('#task').fill('Keep my draft and approval');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  try {
-    await expect.poll(() => creations(cloud).length).toBe(1);
-    await expect(page.locator('#send')).toBeDisabled();
-    expect(cloud.postCount).toBe(0);
-  } finally { release(); }
-  await expect(page.locator('#send')).toBeEnabled();
-  await expect(page.locator('#task')).toHaveValue('Keep my draft and approval');
-  await cloud.open(sessionA);
-  await cloud.create();
-  await expect(page.locator('#task')).toHaveValue('Keep my draft and approval');
-  cloud.createStatus = 201; cloud.pauseCreate = null;
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => cloud.postCount).toBe(1);
-  expect(creations(cloud).map(r => JSON.parse(r.body))).toEqual([{ approval: 'review' }, { approval: 'review' }]);
-  await expect(page.locator('#task')).toHaveValue('');
-  await cloud.create();
 });

@@ -347,29 +347,37 @@ fn SidebarDispatcher::conversation_open(
   self : SidebarDispatcher,
   id : @conversation.Id,
 ) -> @cmd.Cmd {
+  self.emit(conversation_open_message(id))
+}
+
+///|
+fn conversation_open_message(id : @conversation.Id) -> Msg {
   if id.source() is (@conversation.CloudLive | @conversation.CloudArchived) {
-    return self.emit(
-      OpenCloudConversation(account=id.channel(), session=id.conversation()),
+    return OpenCloudConversation(
+      account=id.channel(),
+      session=id.conversation(),
     )
   }
   guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("open", "channel \{id.channel()}")
+    return HostActionFailed(
+      "Sidebar open has no route for channel \{id.channel()}",
+    )
   }
   match id.source() {
-    @conversation.OpenSeekLive =>
-      self.emit(OpenSession(channel, id.conversation()))
+    @conversation.OpenSeekLive => OpenSession(channel, id.conversation())
     @conversation.OpenSeekArchived => {
       // The row carries the store its record lives in; without one the click
       // would name a session id in no particular store.
       guard id.root() is Some(root) &&
         @resource.of_path(channel, root) is Some(workspace) else {
-        return self.unroutable("open", "archived row with no store")
+        return HostActionFailed(
+          "Sidebar open has no route for archived row with no store",
+        )
       }
-      self.emit(
-        OpenArchivedSession(channel, session=id.conversation(), workspace~),
-      )
+      OpenArchivedSession(channel, session=id.conversation(), workspace~)
     }
-    source => self.unroutable("open", "source \{Repr(source)}")
+    source =>
+      HostActionFailed("Sidebar open has no route for source \{Repr(source)}")
   }
 }
 
@@ -404,24 +412,32 @@ fn SidebarDispatcher::conversation_restore(
   self : SidebarDispatcher,
   id : @conversation.Id,
 ) -> @cmd.Cmd {
+  self.emit(conversation_restore_message(id))
+}
+
+///|
+fn conversation_restore_message(id : @conversation.Id) -> Msg {
   if id.source() is @conversation.CloudArchived {
-    return self.emit(
-      CloudAction(
-        @cloud.Edit(
-          account=id.channel(),
-          session=id.conversation(),
-          edit=Archive(false),
-        ),
+    return CloudAction(
+      @cloud.Edit(
+        account=id.channel(),
+        session=id.conversation(),
+        edit=Archive(false),
       ),
     )
   }
   guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("restore", "channel \{id.channel()}")
+    return HostActionFailed(
+      "Sidebar restore has no route for channel \{id.channel()}",
+    )
   }
   match id.source() {
     @conversation.OpenSeekArchived =>
-      self.emit(UnarchiveSession(channel, id.conversation()))
-    source => self.unroutable("restore", "\{Repr(source)}@\{id.channel()}")
+      UnarchiveSession(channel, id.conversation())
+    source =>
+      HostActionFailed(
+        "Sidebar restore has no route for \{Repr(source)}@\{id.channel()}",
+      )
   }
 }
 
@@ -430,10 +446,13 @@ fn SidebarDispatcher::conversation_delete(
   self : SidebarDispatcher,
   id : @conversation.Id,
 ) -> @cmd.Cmd {
+  self.emit(conversation_delete_message(id))
+}
+
+///|
+fn conversation_delete_message(id : @conversation.Id) -> Msg {
   if id.source() is (@conversation.CloudLive | @conversation.CloudArchived) {
-    return self.emit(
-      DeleteCloudSession(account=id.channel(), session=id.conversation()),
-    )
+    return DeleteCloudSession(account=id.channel(), session=id.conversation())
   }
   let record = match id.source() {
     @conversation.OpenSeekLive => Some(LiveRecord)
@@ -446,11 +465,11 @@ fn SidebarDispatcher::conversation_delete(
     record is Some(record) &&
     id.root() is Some(root) &&
     @resource.of_path(channel, root) is Some(workspace) else {
-    return self.unroutable("delete", "\{Repr(id.source())}@\{id.channel()}")
+    return HostActionFailed(
+      "Sidebar delete has no route for \{Repr(id.source())}@\{id.channel()}",
+    )
   }
-  self.emit(
-    DeleteSession(channel, { session: id.conversation(), workspace, }, record),
-  )
+  DeleteSession(channel, { session: id.conversation(), workspace, }, record)
 }
 
 ///|
@@ -540,16 +559,18 @@ fn SidebarDispatcher::section_action(
   self : SidebarDispatcher,
   intent : @section.Intent,
 ) -> @cmd.Cmd {
-  match intent {
-    @section.ImportGithubRepository => @cmd.none
-    @section.PickProject(channel) => self.emit(PickProject(channel))
-    NewWorkConversation => self.emit(NewChat)
-    NewCloudConversation => self.emit(CloudAction(@cloud.Create))
-    ImportCloudConversation => self.emit(OpenCloudImport)
-    CloudSignIn => self.emit(RemoteConnectClicked)
-    CancelCloudSignIn => self.emit(RemoteCancelClicked)
-    RefreshCloudConversations => self.emit(CloudAction(@cloud.Refresh))
-  }
+  self.emit(
+    match intent {
+      @section.PickProject(channel) => PickProject(channel)
+      NewWorkConversation => NewChat
+      NewCloudConversation => CloudAction(@cloud.Create)
+      ImportGithubRepository => GithubImport(Show)
+      ImportCloudConversation => OpenCloudImport
+      CloudSignIn => RemoteConnectClicked
+      CancelCloudSignIn => RemoteCancelClicked
+      RefreshCloudConversations => CloudAction(@cloud.Refresh)
+    },
+  )
 }
 
 ///|
@@ -629,48 +650,22 @@ fn main {
     .bind(value => (@js.Cast::into(value) : String?))
     .unwrap_or("")
   let android = user_agent.contains(" SeekMoonAndroid/")
-  let ios = user_agent.contains(" SeekMoonIOS/")
-  fn mobile_publisher(
-    domain : @mobile_shell.Domain,
-    ios_channel : String,
-  ) -> ((Json) -> Unit)? {
+  fn mobile_publisher(domain : @mobile_shell.Domain) -> ((Json) -> Unit)? {
     if @mobile_shell.owns(domain) {
       Some(data => @mobile_shell.state(domain, data))
-    } else if ios {
-      @mobile_shell.legacy_publisher(ios_channel)
     } else {
       None
     }
   }
-  let native_page = mobile_publisher(Page, "consolePageV1").map(
-    NativePageLifecycle::new,
-  )
-  let native_history = if ios && !@mobile_shell.owns(CloudHistory) {
-    @mobile_shell.legacy_publisher("consoleCloudHistoryV1")
-  } else {
-    None
-  }
-  let sidebar_publisher = mobile_publisher(Sidebar, "consoleSidebarV1")
-  let native_workspaces = mobile_publisher(Workspaces, "consoleWorkspacesV1")
-  let native_skills = mobile_publisher(Skills, "consoleSkillsV1")
-  let native_header = mobile_publisher(ChatHeader, "consoleChatHeaderV1")
-  let native_jump = mobile_publisher(Transcript, "consoleTranscriptV1")
-  let native_settings_devices = mobile_publisher(
-    SettingsDevices,
-    "consoleSettingsDevicesV1",
-  )
-  let native_settings_mcp = mobile_publisher(
-    SettingsMCP,
-    "consoleSettingsMCPV1",
-  )
-  let native_settings_navigation = mobile_publisher(
-    SettingsNavigation,
-    "consoleSettingsNavigationV1",
-  )
-  let pending_settings_action : Ref[String?] = Ref(None)
-  let native_composer = @mobile_shell.owns(Composer) ||
-    (ios && native_composer_available())
-  let native_sidebar = @mobile_shell.owns(Sidebar) || ios
+  let native_page = mobile_publisher(Page).map(NativePageLifecycle::new)
+  let native_workspaces = mobile_publisher(Workspaces)
+  let native_skills = mobile_publisher(Skills)
+  let native_header = mobile_publisher(ChatHeader)
+  let native_jump = mobile_publisher(Transcript)
+  let native_settings_navigation = @mobile_shell.owns(SettingsNavigation)
+  let pending_panel_action : Ref[String?] = Ref(None)
+  let native_composer = @mobile_shell.owns(Composer)
+  let native_sidebar = @mobile_shell.owns(Sidebar)
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
   let mobile = !desktop && (android || user_agent.contains("Mobi"))
@@ -725,13 +720,16 @@ fn main {
         // A native action can already be queued when recovery retires its owner.
         guard !@crash_page.is_showing() else { return (model, @cmd.none) }
         let (cmd, next) = match msg {
-          ToggleSidebar if sidebar_publisher is Some(publish) &&
+          ToggleSidebar if native_sidebar &&
             model.native_sidebar_opener() is Some(account) =>
             (
               @cmd.custom_cmd(_ => {
-                NativeSidebarEvent::Open(account, model.account_epoch).send(
-                  publish,
-                )
+                @mobile_shell.event(Sidebar, {
+                  "event": "open",
+                  "account": account,
+                  "scope": model.account_epoch.to_string(),
+                })
+                |> ignore
               }),
               model,
             )
@@ -800,10 +798,13 @@ fn main {
           viewport_subscription(model, emit),
           @sub.on_visibility_change(
             @cmd.Emit(hidden => {
+              if !hidden {
+                @mobile_shell.retry_states()
+              }
               let polling = if model.is_desktop {
                 @cmd.none
               } else {
-                emit(PageVisibilityChanged(hidden~))
+                emit(PageVisibilityChanged(hidden~, at_ms=@interop.now_ms()))
               }
               if !hidden && @interop.viewport_width() is Some(width) {
                 @cmd.batch([polling, emit(ViewportResized(width~))])
@@ -887,7 +888,9 @@ fn main {
           }
           subs.push(
             window_focus_subscription(
-              emit.map(focused => WindowFocusChanged(focused)),
+              emit.map(event => {
+                WindowFocusChanged(event.focused, at_ms=event.at_ms)
+              }),
             ),
           )
           subs.push(
@@ -943,41 +946,37 @@ fn main {
         if @mobile_shell.owns(Presentation) {
           subs.push(model.mobile_presentation_subscription())
         }
-        if native_history is Some(_) ||
-          @mobile_shell.owns(CloudHistory) ||
-          @mobile_shell.owns(Account) {
-          subs.push(
-            native_cloud_history_subscription(model, emit, native_history),
-          )
+        if @mobile_shell.owns(CloudHistory) || @mobile_shell.owns(Account) {
+          subs.push(native_cloud_history_subscription(model, emit))
         }
-        if sidebar_publisher is Some(publish) {
-          subs.push(native_sidebar_subscription(model, emit, publish))
+        if native_sidebar {
+          subs.push(native_sidebar_subscription(model, emit))
         }
         if native_header is Some(publish) &&
           model.native_chat_header() is Some(header) {
           subs.push(header.subscription(emit, publish))
         }
-        if native_settings_devices is Some(publish) &&
-          model.native_settings_devices() is Some(devices) {
+        if @mobile_shell.owns(Questions) &&
+          model.conversation_question(model.chat_column()) is Some(page) {
+          subs.push(NativePanel::Question(page).subscription(emit, Ref(None)))
+        }
+        if @mobile_shell.owns(Notifications) &&
+          model.native_notifications() is Some(page) {
+          subs.push(NativePanel::Toasts(page).subscription(emit, Ref(None)))
+        }
+        if model.native_tool_page() is Some(page) {
           subs.push(
-            NativeSettingsComponent::Devices(devices).subscription(
-              emit, publish, pending_settings_action,
-            ),
+            NativePanel::Tool(page).subscription(emit, pending_panel_action),
           )
         }
-        if native_settings_mcp is Some(publish) &&
-          model.native_settings_mcp() is Some(mcp) {
-          subs.push(
-            NativeSettingsComponent::MCP(mcp).subscription(
-              emit, publish, pending_settings_action,
-            ),
-          )
-        }
-        if native_settings_navigation is Some(publish) &&
+        if native_settings_navigation &&
           model.native_settings_navigation() is Some(page) {
+          if model.native_settings_form() is Some(form) {
+            subs.push(form.subscription(emit, pending_panel_action))
+          }
           subs.push(
-            NativeSettingsComponent::Navigation(page).subscription(
-              emit, publish, pending_settings_action,
+            NativePanel::Navigation(page).subscription(
+              emit, pending_panel_action,
             ),
           )
         }
@@ -1122,10 +1121,7 @@ fn main {
           match slot {
             None => @rabbita.Val::constant(@html.nothing)
             Some(slot) => {
-              let show_submissions = native_composer || mobile
-              let input = state.map(model => {
-                model.transcript_input(show_submissions~)
-              })
+              let input = state.map(model => model.transcript_input())
               @transcript_component.component(
                 input,
                 transcript_actions(slot),
@@ -1179,7 +1175,7 @@ fn main {
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let sidebar_html = if @mobile_shell.owns(Sidebar) {
+    let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)
     } else {
       @sidebar.component(
@@ -1418,9 +1414,6 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          native_sidebar_toggle=sidebar_publisher is Some(_) &&
-            model.native_sidebar_opener() is Some(_),
-          native_chat_header=native_header is Some(_),
           native_page?,
           native_editor=native_composer,
         )
@@ -1445,16 +1438,7 @@ fn main {
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
-    let settings = settings_dialog_view(
-      state,
-      device,
-      api,
-      locale,
-      emit,
-      native_devices=native_settings_devices is Some(_),
-      native_mcp=native_settings_mcp is Some(_),
-      native_navigation=native_settings_navigation is Some(_),
-    )
+    let settings = settings_dialog_view(state, device, api, locale, emit)
     let skills = skills_dialog_views(
       state,
       locale,
@@ -1467,18 +1451,24 @@ fn main {
     )
     let schedules = schedules_dialog_view(state, device, locale, emit)
     let api_setup = state
-      .map(model => model.api_setup.is_open())
+      .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
       .switch_by(
         open => {
           if open {
-            api.map(input => Some(input))
+            let provider_select = api_provider_select(
+              api,
+              emit,
+              id="setup-api-provider-select",
+            )
+            api.view2(provider_select, (input, provider_select) => {
+              api_setup_modal(emit, Some(input), provider_select)
+            })
           } else {
-            @rabbita.Val::constant(None)
+            @rabbita.Val::constant(api_setup_modal(emit, None, @html.nothing))
           }
         },
         by=open => open.to_string(),
       )
-      .view(input => api_setup_modal(emit, input))
     shell.view7(
       context_menu,
       subagents,

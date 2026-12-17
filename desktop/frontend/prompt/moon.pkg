@@ -1,10 +1,12 @@
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rui",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/prompt" @content,
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/ui/select",
 }

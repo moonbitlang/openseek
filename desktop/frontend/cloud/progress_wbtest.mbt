@@ -476,7 +476,7 @@ test "Cloud reasoning settles into one canonical assistant and rejects late frag
 test "Cloud stage and usage use validated per-response values rather than cumulative or missing counters" {
   let sending = progress_test_state()
   assert_true(
-    sending.conversations["session"].heartbeat is Some({ stage: Starting, .. }),
+    sending.conversations["session"].heartbeat is Some({ stage: Working, .. }),
   )
   let started = sending.progress_test_event(1, "task_started", {})
   assert_true(
@@ -869,4 +869,138 @@ test "Cloud keeps a joined task's preview until a read that began after its noti
     conversation.items(English)
     is [{ kind: Assistant(prose=Some("Repeated"), ..), sequence: Some(1), .. }],
   )
+}
+
+///|
+test "Cloud promoted queued turn enters visible_items and leaves queue until history lands" {
+  let started = progress_test_state().progress_test_event(1, "task_started", {})
+  let conv = started.conversations["session"]
+  let with_queue = started.replace("session", {
+    ..conv,
+    control: Some({
+      active_task_id: Some("task"),
+      status: Running,
+      paused: false,
+      queue: [
+        { id: "queued-sub", content: Content([Text("Promoted queued turn")]), },
+      ],
+      steers: [],
+      compact_queued: false,
+      compacting: false,
+      questions: None,
+      approval: None,
+    }),
+  })
+  let promoted = metadata_update(
+    with_queue,
+    StreamEvent(1, "session", with_queue.conversations["session"].request, {
+      session_id: "session",
+      task_id: "task-2",
+      seq: 2,
+      kind: "task_started",
+      data: { "submission_id": "queued-sub", "previous_task_id": "task" },
+    }),
+  )
+  let promoted_conv = promoted.conversations["session"]
+  assert_true(promoted_conv.control.unwrap().queue.is_empty())
+  assert_true(
+    promoted_conv
+    .visible_items(English)
+    .any(entry => {
+      entry is Provisional(item, ..) &&
+      item.kind is User(content~) &&
+      content.text() == "Promoted queued turn"
+    }),
+  )
+}
+
+///|
+test "Cloud applied steer stays visible in chronological order until history lands and uncertain control failure stops detaching" {
+  let state = controls_submit(controls_fixture(), @composer.SteerNow)
+  let sending_conv = state.conversations["session"]
+  assert_true(sending_conv.should_detach_pending_submission())
+  let steer_id = sending_conv.control_inputs[0].key
+  let (unknown, _) = state
+    .update_control(
+      ControlFailed(1, "session", "task", steer_id, Unreachable),
+      _ => @cmd.none,
+      Some("token"),
+    )
+    .unwrap()
+  assert_false(
+    unknown.conversations["session"].should_detach_pending_submission(),
+  )
+
+  // Once applied, the steer bridges the gap between leaving PendingSteerPanel
+  // and its durable user record arriving in Loaded, ordered between assistant
+  // steps emitted before and after the steer.
+  let with_first_reply = state.replace(
+    "session",
+    sending_conv.live_progress(
+      @wire.AssistantMessage(content="Step 1 reply"),
+      None,
+    ),
+  )
+  let applied_conv = with_first_reply.conversations["session"]
+    .steer_receipt("task", Some(steer_id), false)
+    .live_progress(@wire.AssistantMessage(content="Step 2 reply"), None)
+  let visible = applied_conv
+    .visible_items(English)
+    .map(entry => {
+      match entry {
+        Durable(item) | Provisional(item, ..) => item
+      }
+    })
+  assert_true(
+    visible
+    is [
+      { kind: Assistant(prose=Some("Step 1 reply"), ..), .. },
+      { kind: User(content~), .. },
+      { kind: Assistant(prose=Some("Step 2 reply"), ..), .. },
+    ] &&
+    content.text() == "Follow up",
+  )
+  let loaded = metadata_update(
+    with_first_reply.replace("session", applied_conv),
+    Loaded(1, "session", applied_conv.request, {
+      etag: None,
+      offset: Some(0),
+      prediction: None,
+      generating: true,
+      session: native_document([
+        { "kind": "assistant", "payload": { "content": "Step 1 reply" } },
+        {
+          "kind": "user",
+          "payload": { "content": "Follow up", "submission_id": steer_id },
+        },
+        { "kind": "assistant", "payload": { "content": "Step 2 reply" } },
+      ]),
+      messages: [
+        {
+          task_id: "task",
+          kind: "assistant_message",
+          data: {},
+          created_at: 1,
+          engine_sequence: Some(1),
+        },
+        {
+          task_id: "task",
+          kind: "user",
+          data: { "content": "Follow up", "submission_id": steer_id },
+          created_at: 2,
+          engine_sequence: Some(2),
+        },
+        {
+          task_id: "task",
+          kind: "assistant_message",
+          data: {},
+          created_at: 3,
+          engine_sequence: Some(3),
+        },
+      ],
+    }),
+  )
+  let settled = loaded.conversations["session"]
+  assert_true(settled.admitted_steers.is_empty())
+  assert_eq(settled.visible_items(English).length(), 3)
 }

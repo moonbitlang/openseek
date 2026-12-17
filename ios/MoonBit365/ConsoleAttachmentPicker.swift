@@ -2,31 +2,23 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct ComposerAttachmentPolicy: Decodable, Equatable {
-    let accept: String
-    let maxBytes: Int
-
-    var types: [UTType] {
-        accept.split(separator: ",").compactMap { value in
-            if value.first == "." { return UTType(filenameExtension: String(value.dropFirst())) }
-            return UTType(mimeType: String(value))
-        }
-    }
-    var allowsImages: Bool { types.contains { $0.conforms(to: .image) } }
-}
-
-struct ComposerAttachment {
-    let name, type, base64: String
-    var payload: [String: String] { ["name": name, "type": type, "base64": base64] }
-}
-
 enum ComposerPickedFile {
     case document(URL), photo(NSItemProvider), camera(UIImage)
+    case paste(Data, name: String, type: UTType)
 
     // A Photos file representation exists only for the provider callback.
     // Read one representation at a time and preserve the batch's selection order.
     func payload(for policy: ComposerAttachmentPolicy) async throws -> ComposerAttachment {
         switch self {
+        case .paste(let data, let name, let type):
+            let file = name as NSString
+            let filename: String
+            if let ext = type.preferredFilenameExtension, UTType(filenameExtension: file.pathExtension) != type {
+                filename = file.deletingPathExtension + "." + ext
+            } else {
+                filename = name
+            }
+            return try ComposerAttachment.encode(data, name: filename, type: type.preferredMIMEType ?? "", limit: policy.maxBytes)
         case .document(let url):
             return try Self.read(url, policy: policy)
         case .camera(let image):
@@ -38,7 +30,7 @@ enum ComposerPickedFile {
                     do {
                         guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
                         let type = Self.type(of: url)
-                        if policy.types.contains(type) {
+                        if policy.acceptsPhotoDirectly(type) {
                             continuation.resume(returning: try Self.read(url, policy: policy, suggestedName: name))
                         } else {
                             // A library can vend HEIC even when a compatible representation was requested.
@@ -60,16 +52,14 @@ enum ComposerPickedFile {
             throw CocoaError(.fileReadTooLarge)
         }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard data.count <= policy.maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let type = type(of: url)
         let filename = suggestedName.map { URL(fileURLWithPath: $0).deletingPathExtension().appendingPathExtension(url.pathExtension).lastPathComponent }
-        return ComposerAttachment(name: filename ?? url.lastPathComponent, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
+        return try ComposerAttachment.encode(data, name: filename ?? url.lastPathComponent, type: type.preferredMIMEType ?? "", limit: policy.maxBytes)
     }
 
     private static func jpeg(_ image: UIImage, name: String, limit: Int) throws -> ComposerAttachment {
         guard let data = image.jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileReadCorruptFile) }
-        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
-        return ComposerAttachment(name: (name as NSString).deletingPathExtension + ".jpg", type: "image/jpeg", base64: data.base64EncodedString())
+        return try ComposerAttachment.encode(data, name: (name as NSString).deletingPathExtension + ".jpg", type: "image/jpeg", limit: limit)
     }
 }
 

@@ -8,6 +8,7 @@ import {
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/protocol",
 }
 
@@ -36,6 +37,7 @@ pub(all) struct HostTarget {
 type Model
 pub fn Model::Model() -> Self
 pub fn Model::is_open(Self) -> Bool
+pub fn Model::native_form(Self, @i18n.Locale) -> @mobile_shell.Form[Msg]
 pub fn Model::open(Self, Target) -> (@cmd.Cmd, Self)
 pub fn Model::update(Self, @cmd.Emit[Msg], Msg, account? : @protocol.AccountSession) -> (@cmd.Cmd, Self, (Target, String)?)
 pub fn Model::view(Self, @i18n.Locale, @cmd.Emit[Msg]) -> @html.Html
@@ -43,6 +45,7 @@ pub fn Model::view(Self, @i18n.Locale, @cmd.Emit[Msg]) -> @html.Html
 pub(all) enum Msg {
   Close
   PickFile
+  ImportFile(String)
   LinkChanged(String)
   ImportLink
   Picked(Int32, Result[String?, Failure])

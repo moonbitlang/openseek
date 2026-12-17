@@ -217,21 +217,25 @@ test('enablement remains independent while updating an initially enabled skill',
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
 });
 
-test('bundled Host built-ins preview normally and lock enablement, update, and uninstall controls', async ({ page }) => {
+test('installed status filter dismisses on outside click and reopens on the next click', async ({ page }) => {
   const app = new SkillsHarness(page, true);
-  app.installedSkills = [{ ...structuredClone(installed), builtin: true, enabled: true }];
-  app.catalogSkills = [{ ...structuredClone(market), version: '0.2.0' }];
-  await app.openDetails('Installed');
-  const detail = page.locator('.skill-detail-page');
-  await expect(detail).toContainText('Built-in');
-  await expect(detail).toContainText('Installed body preview.');
-  expect(app.requests.filter(r => r.method === 'skills.installed_content').map(r => r.params))
-    .toEqual([{ id: installed.id }]);
-  expect(app.requests.filter(r => r.method === 'skills.content')).toHaveLength(0);
-  await expect(details(page).getByRole('switch')).toHaveCount(0);
-  await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toHaveCount(0);
-  await expect(detail.locator('.skill-update-badge')).toHaveCount(0);
-  await details(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(library(page).getByRole('switch')).toHaveCount(0);
-  await expect(library(page).locator('.skill-update-badge')).toHaveCount(0);
+  await app.install();
+  await app.goto();
+  await app.openSkills();
+  await library(page).getByRole('tab', { name: /^Installed/ }).click();
+
+  const status = library(page).getByRole('combobox', { name: 'Skill status', exact: true });
+  await status.click();
+  await expect(status).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('option', { name: 'Disabled', exact: true })).toBeVisible();
+
+  await library(page).getByRole('heading', { name: 'Skills', exact: true }).click();
+  await expect(status).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('option', { name: 'Disabled', exact: true })).toBeHidden();
+
+  await status.click();
+  await expect(status).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('option', { name: 'Disabled', exact: true }).click();
+  await expect(status).toContainText('Disabled');
+  await expect(library(page).locator('.skills-empty')).toBeVisible();
 });

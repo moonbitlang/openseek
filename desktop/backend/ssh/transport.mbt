@@ -1,7 +1,6 @@
 ///|
 struct TcpTransport {
   socket : @websocket.Conn
-  teardown : () -> Unit
 }
 
 ///|
@@ -26,10 +25,4 @@ pub impl @jsonrpc.Transport for TcpTransport with fn recv(self) {
 }
 
 ///|
-pub impl @jsonrpc.Transport for TcpTransport with fn close(self) {
-  self.socket.close()
-  (self.teardown)()
-}
-
-///|
-pub extend TcpTransport with @jsonrpc.Transport::{send, recv, close}
+pub extend TcpTransport with @jsonrpc.Transport::{send, recv}

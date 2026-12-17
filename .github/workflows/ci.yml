@@ -109,10 +109,25 @@ jobs:
         run: moon run tests/integration/workflows
 
       - name: Test native target
-        # The Proton window host builds in its own desktop/app/moon.work, so
-        # nothing in this workspace links libproton or needs the CEF runtime.
+        # Avoid linking test binaries for packages with no tests. Discover
+        # skipped tests too, but keep the normal skip policy when running.
         if: matrix.target == 'native'
-        run: moon test --target native
+        run: |
+          set -euo pipefail
+          moon test --target native --outline --include-skipped > "$RUNNER_TEMP/native-outline"
+          # Each outline row starts with "1. owner/module/package file:line".
+          # Never use a partial package list if Moon changes the format.
+          if awk '
+            $1 != NR "." || $2 !~ /^[[:alnum:]_-]+\/[[:alnum:]_.\/-]+$/ { exit 1 }
+            !seen[$2]++ { print $2 }
+            END { if (!NR) exit 1 }
+          ' "$RUNNER_TEMP/native-outline" > "$RUNNER_TEMP/native-packages"; then
+            mapfile -t packages < "$RUNNER_TEMP/native-packages"
+            moon test --target native -p "${packages[@]}"
+          else
+            echo "::warning::Unexpected Moon test outline. Running all native packages."
+            moon test --target native
+          fi
 
       - name: Test JS target
         # Run JS-only package tests from the same root workspace.

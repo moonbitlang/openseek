@@ -74,6 +74,7 @@ async fn run_serve(
   let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
+  let max_context_continuations = @options.max_context_continuations(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
@@ -591,6 +592,7 @@ async fn run_serve(
           question_inputs?=mcp_service.map(service => service.begin_turn()),
           append_item=(_, item) => append_session_item(item),
           max_steps?,
+          max_context_continuations?,
           thinking~,
           reasoning_effort?,
           api_url?,
@@ -603,7 +605,7 @@ async fn run_serve(
             // reported as a terminal wire event so the controller can close
             // the run. (A cancelled turn never gets here — cancellation
             // bypasses catch and the errdefer above reports it.)
-            @emit.emit(TurnFailed(error="\{error}"))
+            @emit.emit(turn_failure(error))
             ignore(steps.try_put(TurnDone(finished=false)) catch { _ => false })
             return
           }
@@ -1047,4 +1049,21 @@ async fn run_serve(
       }
     }
   })
+}
+
+///|
+/// Keep provider metadata separate from the human-readable diagnostic.
+fn turn_failure(error : Error) -> @protocol.Event {
+  let (http_status, error_code) = match error {
+    @client.HttpError(status~, body~, ..) => {
+      let body = @json.parse(body) catch { _ => @json.null }
+      let code = match body {
+        { "error": { "code": String(code), .. }, .. } => Some(code)
+        _ => None
+      }
+      (Some(status), code)
+    }
+    _ => (None, None)
+  }
+  TurnFailed(error="\{error}", http_status~, error_code~)
 }

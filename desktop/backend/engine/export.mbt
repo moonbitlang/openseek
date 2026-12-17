@@ -106,8 +106,13 @@ async fn SessionExport::artifacts(
     _ => None
   }
   for event in @session_log.parse_events(events).events {
-    if event.item() is Assistant(message) {
-      for part in @workspace_file_ref.markdown_parts(message.content()) {
+    let text = match event.item() {
+      Assistant(message) => Some(message.content())
+      Terminal(Finished(message)) => Some(message)
+      _ => None
+    }
+    if text is Some(content) {
+      for part in @workspace_file_ref.markdown_parts(content) {
         if part is File(reference) &&
           reference.artifact &&
           reference.extension is Some("html" | "htm" | "svg") &&

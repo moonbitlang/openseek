@@ -1,4 +1,5 @@
 "Welcome to MoonBit 365" = "欢迎来到 MoonBit 365";
+"Couldn’t save your answer. Please enter it again." = "未能保存回答，请重新输入。";
 "Continue with email" = "使用邮箱登录";
 "Continue with GitHub" = "使用 GitHub 登录";
 "Workspaces" = "工作区";
@@ -52,8 +53,11 @@
 "Touch and hold for conversation actions." = "长按可使用当前对话的操作。";
 "Settings" = "设置";
 "Done" = "完成";
+"Cancel" = "取消";
+"Review request" = "查看请求";
 "Sending…" = "正在发送…";
 "Dismiss keyboard" = "收起键盘";
+"Discard unsaved value" = "丢弃未保存的输入";
 "Photo Library" = "照片图库";
 "Take Photo" = "拍照";
 "Choose Files" = "选取文件";

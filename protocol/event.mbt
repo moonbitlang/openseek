@@ -26,7 +26,8 @@ pub(all) enum Event {
   AgentAborted(reason~ : String)
   AgentFinished(answer~ : String)
   MaxStepsExhausted
-  TurnFailed(error~ : String)
+  /// HTTP details are absent for non-provider errors and older emitters.
+  TurnFailed(error~ : String, http_status~ : Int32?, error_code~ : String?)
   AssistantDelta(content~ : String)
   /// One transient provider reasoning fragment. Consumers may render or ignore
   /// these high-volume progress events; completed reasoning still emits once

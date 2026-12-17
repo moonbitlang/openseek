@@ -36,17 +36,9 @@ fn native_editor_sink(
   edit : (String, () -> Unit) -> Unit,
   key : (String) -> Bool,
   activate : (String) -> Bool,
+  control : (Msg) -> Unit,
   attach : (FixedArray[@image_input.BrowserFile], (Bool) -> Unit) -> Unit,
 ) -> EditorSink {
-  guard @mobile_shell.owns(Composer) else {
-    let publish = native_editor_publisher(edit, key, activate, attach)
-    return {
-      present: (owner, editor) => {
-        publish(owner, ToJson::to_json(editor).stringify())
-      },
-      close: hide_native_editor,
-    }
-  }
   let mut editor : NativeEditor? = None
   let mut owner = ""
   let mut path = ""
@@ -54,6 +46,7 @@ fn native_editor_sink(
   let mut revision = 0
   let mut acknowledged = 0
   let mut visible = false
+  let mut panel : (String, NativeControls, @mobile_shell.Form[Msg])? = None
   let mut pending : PendingEdit? = None
   let batches : Map[String, Array[@image_input.BrowserFile]] = Map([])
   fn resolve(rendered : Bool) -> Unit {
@@ -70,6 +63,7 @@ fn native_editor_sink(
     revision = 0
     acknowledged = 0
     batches.clear()
+    panel = None
     resolve(false)
   }
   fn publish() -> Unit {
@@ -78,6 +72,22 @@ fn native_editor_sink(
       fields["revision"] = ToJson::to_json(acknowledged)
       fields["covered"] = ToJson::to_json(!visible)
       @mobile_shell.state(Composer, Json::object(fields))
+      if visible && current.accessories is Some(controls) {
+        if panel is Some((_, previous, _)) && previous == controls {
+          return
+        }
+        let snapshot = @uuid.mint()
+        let form = controls.form()
+        panel = Some((snapshot, controls, form))
+        @mobile_shell.state(ComposerControls, {
+          "editorToken": token,
+          "token": snapshot,
+          "items": form.items,
+          "images": controls.images.map(image => image.url),
+        })
+      } else {
+        @mobile_shell.state(ComposerControls, Json::null())
+      }
     }
   }
   fn available(id : String) -> Bool {
@@ -137,6 +147,21 @@ fn native_editor_sink(
           // committed text. Its intent can change (e.g. Send becomes Queue).
           let execute : (EditorControls) -> Bool = match action {
             Edit => _ => true
+            Control(snapshot~, id=button) => {
+              guard panel is Some((active, _, form)) &&
+                active == snapshot &&
+                form.resolve(button, None) is Some(msg) else {
+                return false
+              }
+              // Committing marked text can replace a completion or invalidate an action.
+              _ => {
+                guard panel is Some((fresh, _, _)) && fresh == snapshot else {
+                  return false
+                }
+                control(msg)
+                true
+              }
+            }
             Key(k) => controls => !controls.disabled && key(k)
             Activate(button~, intent~) => {
               guard current.controls.actions.any(a => {
@@ -213,6 +238,13 @@ fn native_editor_sink(
         replace_owner()
       }
       editor = Some(next)
+      // The edit callback publishes the rendered draft with its acknowledged
+      // revision before resolving commands waiting on that revision.
+      if pending is Some(p) &&
+        !next.controls.disabled &&
+        p.draft.text == next.controls.value {
+        return
+      }
       publish()
     },
     close: () => {
@@ -221,6 +253,7 @@ fn native_editor_sink(
       replace_owner()
       shell_editor_focus.val = None
       @mobile_shell.state(Composer, Json::null())
+      @mobile_shell.state(ComposerControls, Json::null())
     },
   }
 }

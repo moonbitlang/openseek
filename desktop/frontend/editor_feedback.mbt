@@ -1,7 +1,7 @@
 ///|
 fn Model::editor_feedback_enabled(self : Model) -> Bool {
   match self.cloud_identity() {
-    Some(@interop.Cloud(session~, ..)) => self.cloud.can_compose(session)
+    Some(@interop.Cloud(session~, ..)) => !self.cloud.is_archived(session)
     _ => !self.cloud_selected()
   }
 }

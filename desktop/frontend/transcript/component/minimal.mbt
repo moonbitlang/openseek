@@ -610,7 +610,7 @@ fn MinimalActivity::render(
           } else {
             [
               @html.details(class="minimal-image-call", open=true, [
-                @html.summary(class="minimal-activity-summary", heading),
+                @html.summary(class="minimal-image-summary", heading),
                 @html.div(
                   class="minimal-image-body",
                   call.image_urls.map(url => image_content_view(locale~, url)),

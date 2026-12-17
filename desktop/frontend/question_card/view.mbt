@@ -57,19 +57,23 @@ fn label(locale : @i18n.Locale, key : Label) -> String {
 }
 
 ///|
-pub fn Model::view(
+priv struct Step {
+  disabled : Bool
+  error : String?
+  last : Bool
+  action_disabled : Bool
+  action : Action
+  label : String
+}
+
+///|
+fn Model::step(
   self : Model,
   questions : Array[Question],
-  request_id : String,
   locale : @i18n.Locale,
-  disabled~ : Bool = false,
-  emit : @cmd.Emit[Action],
-) -> @html.Html {
+  disabled : Bool,
+) -> Step {
   let sending = self.is_sending()
-  let error = match self.submission {
-    Editing(error) => error
-    Sending => None
-  }
   let disabled = disabled || sending
   let last = self.current == questions.length() - 1
   let answered = questions
@@ -79,21 +83,119 @@ pub fn Model::view(
       .get(question.id)
       .map_or(false, answer => !answer.text().is_blank())
     })
-  let action_disabled = disabled ||
-    (if last { !self.complete(questions) } else { !answered })
-  let action = emit(
-    if last {
+  {
+    disabled,
+    last,
+    error: if self.submission is Editing(error) {
+      error
+    } else {
+      None
+    },
+    action_disabled: disabled ||
+    (if last { !self.complete(questions) } else { !answered }),
+    action: if last {
       Submit(skip=false)
     } else {
       Navigate(index=self.current + 1)
     },
-  )
+    label: label(
+      locale,
+      if sending {
+        Sending
+      } else if last {
+        Send
+      } else {
+        Next
+      },
+    ),
+  }
+}
+
+///|
+pub fn Model::native_form(
+  self : Model,
+  questions : Array[Question],
+  locale : @i18n.Locale,
+  disabled~ : Bool,
+) -> @mobile_shell.Form[Action] {
+  let form = @mobile_shell.Form::new()
+  guard questions.get(self.current) is Some(question) else { return form }
+  let step = self.step(questions, locale, disabled)
+  let draft = self.answers.get(question.id)
+  let enabled = !step.disabled
+  if enabled {
+    form.register_edit("answer", text => Edit(question=question.id, text~))
+  }
+  let choices : Array[Json] = question.options.mapi((index, option) => {
+    "action": form.control(
+      "option:" + index.to_string(),
+      option.label,
+      Select(question=question.id, option=option.label),
+      enabled~,
+    ),
+    "selected": draft is Some(Chosen(value)) && value == option.label,
+    "detail": option.description,
+  })
+  form.items.push({
+    "heading": label(locale, Heading),
+    "index": self.current,
+    "count": questions.length(),
+    "title": question.title,
+    "choices": choices,
+    "answer": if draft is Some(Written(text)) {
+      text
+    } else {
+      ""
+    },
+    "placeholder": label(locale, Answer),
+    "enabled": enabled,
+    "error": step.error.map_or(Json::null(), Json::string),
+    "back": form.control(
+      "back",
+      label(locale, PreviousQuestion),
+      Navigate(index=self.current - 1),
+      enabled=enabled && self.current > 0,
+    ),
+    "forward": form.control(
+      "forward",
+      label(locale, NextQuestion),
+      Navigate(index=self.current + 1),
+      enabled=enabled && !step.last,
+    ),
+    "skip": form.control(
+      "skip",
+      label(locale, Skip),
+      Submit(skip=true),
+      enabled~,
+    ),
+    "primary": form.control(
+      "primary",
+      step.label,
+      step.action,
+      enabled=!step.action_disabled,
+    ),
+  })
+  form
+}
+
+///|
+pub fn Model::view(
+  self : Model,
+  questions : Array[Question],
+  request_id : String,
+  locale : @i18n.Locale,
+  disabled~ : Bool = false,
+  emit : @cmd.Emit[Action],
+) -> @html.Html {
+  let step = self.step(questions, locale, disabled)
+  let { disabled, error, last, action_disabled, .. } = step
+  let action = emit(step.action)
   let actions = @html.div(class="user-question-actions", [
     @rui.button(
       variant=Outline,
       disabled=action_disabled,
       on_click=action,
-      label(locale, if sending { Sending } else if last { Send } else { Next }),
+      step.label,
     ),
   ])
   let fields = if questions.get(self.current) is Some(question) {

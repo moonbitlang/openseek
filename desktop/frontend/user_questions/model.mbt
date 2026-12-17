@@ -1,6 +1,6 @@
 ///|
 #derive(Debug, Eq)
-priv struct Card {
+struct Card {
   request : @protocol.PendingUserQuestion
   draft : @question_card.Model
 }
@@ -56,7 +56,7 @@ pub fn Model::apply_snapshot(
 }
 
 ///|
-fn Model::card_for(self : Model, session : String) -> Card? {
+pub fn Model::card_for(self : Model, session : String) -> Card? {
   self.cards.iter().find_first(card => card.request.session == session)
 }
 

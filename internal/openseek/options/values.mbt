@@ -72,6 +72,18 @@ pub fn max_steps(matches : @argparse.Matches) -> Int32? raise {
 }
 
 ///|
+/// `None` — no flag, no env — keeps the engine's default automatic
+/// context-checkpoint continuation budget (`20`); `Some(0)` stops at the first
+/// context window.
+pub fn max_context_continuations(matches : @argparse.Matches) -> Int32? raise {
+  match matches.values.get("max-context-continuations") {
+    Some([input, ..]) =>
+      Some(@cli.parse_non_negative_int(input, "--max-context-continuations"))
+    _ => None
+  }
+}
+
+///|
 /// A positive-integer option, or `None` when no value was supplied for `name`.
 /// The rejection message names the flag (`--<name>`), exactly as the
 /// hand-written copies did.
@@ -130,6 +142,9 @@ pub fn export_retry_overrides(matches : @argparse.Matches) -> Unit raise {
   match reasoning_effort(matches) {
     Some(effort) => @env.set_env_var("OPENSEEK_REASONING_EFFORT", effort)
     None => ()
+  }
+  if max_context_continuations(matches) is Some(continuations) {
+    @env.set_env_var("OPENSEEK_MAX_CONTEXT_CONTINUATIONS", "\{continuations}")
   }
 }
 

@@ -19,14 +19,7 @@ impl @jsonrpc.Transport for BlockedTransport with fn recv(self) {
 }
 
 ///|
-impl @jsonrpc.Transport for BlockedTransport with fn close(self) {
-  self.sent.close()
-  self.incoming.close()
-  self.release_send.close()
-}
-
-///|
-async test "cancelling a blocked writer closes the client and settles its request" {
+async test "cancelling a blocked client closes it and settles its request" {
   @async.with_timeout(2000, () => {
     @async.with_task_group(group => {
       let transport : BlockedTransport = {
@@ -35,8 +28,7 @@ async test "cancelling a blocked writer closes the client and settles its reques
         release_send: Queue(kind=Unbounded),
       }
       let client = @jsonrpc.Client(transport)
-      group.spawn_bg(no_wait=true, () => client.run_message_pump())
-      let writer = group.spawn(() => client.run_writer())
+      let runner = group.spawn(() => client.run())
       let request = group.spawn(() => {
         try
           client.request(method_="blocked", params=Json::empty_object())
@@ -48,12 +40,12 @@ async test "cancelling a blocked writer closes the client and settles its reques
         }
       })
       ignore(transport.sent.get())
-      writer.cancel()
-      try writer.wait() catch {
+      runner.cancel()
+      try runner.wait() catch {
         @async.WaitedTaskAlreadyCancelled => ()
         error => raise error
       } noraise {
-        _ => fail("writer should propagate cancellation")
+        _ => fail("runner should propagate cancellation")
       }
       assert_true(client.is_closed())
       assert_true(request.wait())
@@ -72,10 +64,7 @@ async test "request cancellation survives a full outbox and preserves the connec
       }
       let client = @jsonrpc.Client(transport)
       defer client.close()
-      group.spawn_bg(no_wait=true, allow_failure=true, () => {
-        client.run_message_pump()
-      })
-      group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+      group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
       let request = group.spawn(no_wait=true, () => {
         client.request(method_="tools/call", params={}, cancel_on_exit=true)
       })
@@ -118,10 +107,7 @@ async test "cancelling an unsent request never sends a cancellation before its I
       }
       let client = @jsonrpc.Client(transport)
       defer client.close()
-      group.spawn_bg(no_wait=true, allow_failure=true, () => {
-        client.run_message_pump()
-      })
-      group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+      group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
       client.notify(method_="block-writer", params={})
       ignore(transport.sent.get())
       let request = group.spawn(no_wait=true, () => {

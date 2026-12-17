@@ -55,8 +55,9 @@ runs:
       with:
         path: |
           ~/.proton/store
+          ~/.proton/subprocesses
           ~/.proton/helpers
-        key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
+        key: proton-runtime-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
 
     - name: Restore Proton runtime
       id: cef-cache
@@ -65,8 +66,9 @@ runs:
       with:
         path: |
           ~/.proton/store
+          ~/.proton/subprocesses
           ~/.proton/helpers
-        key: proton-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
+        key: proton-runtime-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.proton.outputs.version }}
 
     - name: Cache MoonBit toolchain seed
       if: inputs.cache-moonbit-seed == 'true'
@@ -82,15 +84,17 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install --yes libgtk-3-dev libx11-dev
+        sudo apt-get install --yes --no-install-recommends libgtk-3-dev libx11-dev
 
     # `setup` installs the release-selected runtime and subprocess helper into
-    # Proton's user-level immutable store. Setup is idempotent after a cache hit.
+    # Proton's user-level immutable store. An exact-key cache hit already
+    # restores both `~/.proton/store` and `~/.proton/subprocesses`.
     - name: Assemble Proton CEF runtime
-      if: inputs.run-setup == 'true'
+      if: inputs.run-setup == 'true' && steps.cef-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         PROTON_VERSION: ${{ steps.proton.outputs.version }}
+        PROTON_NO_UPDATE_CHECK: "1"
       run: moonx "moonbit-community/proton_cli@$PROTON_VERSION" setup
 
     # Save immediately after setup so subsequent retries reuse the runtime even
@@ -101,5 +105,6 @@ runs:
       with:
         path: |
           ~/.proton/store
+          ~/.proton/subprocesses
           ~/.proton/helpers
         key: ${{ steps.cef-cache.outputs.cache-primary-key }}

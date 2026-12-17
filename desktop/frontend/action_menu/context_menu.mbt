@@ -68,6 +68,7 @@ priv enum ContextMsg {
   Released(String?)
   Cancelled
   Closed(ContextOpen)
+  Invoke(NativeContext, @cmd.Cmd, (@mobile_shell.Outcome) -> Unit)
 }
 
 ///|
@@ -179,8 +180,25 @@ fn context_item(
 }
 
 ///|
-fn copy_item(label : String, title : String, text : String) -> Entry {
-  context_item(label, title, @icons.icon_copy(), @clipboard.copy(Text(text)))
+priv struct ContentMenu {
+  entries : Array[Entry]
+  copy_label : String
+  copy_title : String
+  text : String
+}
+
+///|
+fn ContentMenu::web(self : ContentMenu, locale : @i18n.Locale) -> Definition {
+  let copy = context_item(
+    self.copy_label,
+    self.copy_title,
+    @icons.icon_copy(),
+    @clipboard.copy(Text(self.text)),
+  )
+  {
+    label: ui(locale, ContextMenu),
+    entries: [..self.entries, Separator, copy],
+  }
 }
 
 ///|
@@ -202,17 +220,24 @@ fn context_definition(
   input : ContextInput,
   request : ContextTarget,
   actions : ContextActions,
-) -> Definition? {
+) -> ContentMenu? {
   let navigation : Array[Entry] = []
-  let clipboard : Array[Entry] = []
-  match request {
-    NoTarget => ()
+  let (copy_label, copy_title, text) = match request {
+    NoTarget => return None
     WebLink(url) => {
       if input.platform is Web {
+        let label = ui(
+          locale,
+          if @mobile_shell.owns(ContextMenu) {
+            OpenLabel
+          } else {
+            OpenNewTab
+          },
+        )
         navigation.push(
           context_item(
-            ui(locale, OpenNewTab),
-            ui(locale, OpenNewTab),
+            label,
+            label,
             @icons.icon_link_external(),
             (actions.open_link)(url),
           ),
@@ -237,9 +262,7 @@ fn context_definition(
           ),
         )
       }
-      clipboard.push(
-        copy_item(ui(locale, CopyLink), ui(locale, CopyLinkAddress), url),
-      )
+      (ui(locale, CopyLink), ui(locale, CopyLinkAddress), url)
     }
     EmailLink(url~, address~) => {
       navigation.push(
@@ -250,9 +273,7 @@ fn context_definition(
           (actions.open_link)(url),
         ),
       )
-      clipboard.push(
-        copy_item(ui(locale, CopyEmail), ui(locale, CopyEmailHint), address),
-      )
+      (ui(locale, CopyEmail), ui(locale, CopyEmailHint), address)
     }
     FileLink(path, workspace_file~) => {
       navigation.push(
@@ -308,17 +329,10 @@ fn context_definition(
           ),
         )
       }
-      clipboard.push(
-        copy_item(ui(locale, CopyPath), ui(locale, CopyFilePath), path),
-      )
+      (ui(locale, CopyPath), ui(locale, CopyFilePath), path)
     }
   }
-  guard !navigation.is_empty() || !clipboard.is_empty() else { return None }
-  if !navigation.is_empty() && !clipboard.is_empty() {
-    navigation.push(Separator)
-  }
-  navigation.append(clipboard)
-  Some({ label: ui(locale, ContextMenu), entries: navigation, })
+  Some({ entries: navigation, copy_label, copy_title, text, })
 }
 
 ///|
@@ -416,6 +430,11 @@ fn context_subscription(emit : @cmd.Emit[ContextMsg]) -> @sub.Sub {
   ) => {
     guard payload is ContextSubscription(emit) else { return None }
     let mut emit = emit
+    let stop_touch = if @mobile_shell.owns(ContextMenu) {
+      install_context_press()
+    } else {
+      () => ()
+    }
     let target = @dom.document().as_event_target()
     let window = @dom.window().as_event_target()
     let listener : @dom.Listener = event => {
@@ -439,6 +458,7 @@ fn context_subscription(emit : @cmd.Emit[ContextMsg]) -> @sub.Sub {
     window.add_event_listener("blur", cancel)
     Some({
       unload: _ => {
+        stop_touch()
         target.remove_event_listener(ContentContextEvent, listener)
         target.remove_event_listener_with_options(
           "mouseup",
@@ -464,10 +484,28 @@ pub fn context_component(
   input : @rabbita.Val[ContextInput],
   actions : ContextActions,
 ) -> @rabbita.Val[@html.Html] {
+  // Local subscriptions refresh on messages. Retire a native action sheet
+  // immediately when its conversation changes, even without a menu message.
+  if @mobile_shell.owns(ContextMenu) {
+    input.switch_by(_ => context_region(locale, input, actions), by=current => {
+      current.scope
+    })
+  } else {
+    context_region(locale, input, actions)
+  }
+}
+
+///|
+fn context_region(
+  locale : @rabbita.Val[@i18n.Locale],
+  input : @rabbita.Val[ContextInput],
+  actions : ContextActions,
+) -> @rabbita.Val[@html.Html] {
   let (state, emit) = @rabbita.create_state_with_input(
-    input~,
+    input=input.map2(locale, (input, locale) => (input, locale)),
     init=(_, _) => (NoContextMenu, @cmd.none),
-    update=(state, input, msg, _) => {
+    update=(state, pair, msg, _) => {
+      let (input, _) = pair
       match msg {
         Requested(open, wait_for_release~) =>
           (
@@ -500,6 +538,18 @@ pub fn context_component(
             },
             @cmd.none,
           )
+        Invoke(menu, command, finish) => {
+          guard state is Visible(_, open) && menu.context == open else {
+            return (state, @cmd.custom_cmd(_ => finish(Rejected)))
+          }
+          guard menu.input == input && @mobile_shell.allows(ContextMenu) else {
+            return (NoContextMenu, @cmd.custom_cmd(_ => finish(Rejected)))
+          }
+          (
+            NoContextMenu,
+            @cmd.batch([command, @cmd.custom_cmd(_ => finish(Completed))]),
+          )
+        }
         Closed(open) =>
           (
             if state is Visible(_, current) && current == open {
@@ -511,21 +561,30 @@ pub fn context_component(
           )
       }
     },
-    subscriptions=(state, _, emit) => {
+    subscriptions=(state, pair, emit) => {
+      let (input, locale) = pair
       let requests = context_subscription(emit)
-      if state is Visible(_, open) {
-        @sub.batch([
+      if state is Visible(scope, open) {
+        let subs = [
           requests,
           @dismiss.on_back("content-context-back", level=TopLayer, _ => {
             emit(Closed(open))
           }),
           @sub.on_resize(_ => emit(Closed(open))),
-        ])
+        ]
+        if @mobile_shell.owns(ContextMenu) && scope == input.scope {
+          let menu : NativeContext = { input, locale, context: open, }
+          subs.push(menu.subscription(actions, emit))
+        }
+        @sub.batch(subs)
       } else {
         requests
       }
     },
   )
+  if @mobile_shell.owns(ContextMenu) {
+    return @rabbita.Val::constant(@html.nothing)
+  }
   state.switch_by(
     current => {
       guard current is Visible(scope, context) else {
@@ -537,7 +596,9 @@ pub fn context_component(
         pair => {
           let (input, locale) = pair
           if input.scope == scope {
-            context_definition(locale~, input, context.request, actions)
+            context_definition(locale~, input, context.request, actions).map(menu => {
+              menu.web(locale)
+            })
           } else {
             None
           }

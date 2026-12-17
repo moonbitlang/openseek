@@ -14,16 +14,46 @@ fn submitted_row(
 ///|
 fn cloud_transcript_rows(
   conversation : @cloud.Conversation?,
-  items : Array[@transcript.TranscriptItem],
-  show_submissions : Bool,
+  locale : @i18n.Locale,
 ) -> Array[@transcript_component.VisibleRow] {
-  let rows = @transcript_component.VisibleRow::history(items)
-  if show_submissions && conversation is Some(conversation) {
-    for preview in conversation.prompt_previews() {
-      rows.push(submitted_row("pending-cloud-\{preview.0}", preview.1))
+  guard conversation is Some(conversation) else { return [] }
+  let projected = conversation.visible_items(locale)
+  let durable : Array[@transcript.TranscriptItem] = []
+  for entry in projected {
+    if entry is @cloud.Durable(item) {
+      durable.push(item)
     }
   }
-  rows
+  let history = @transcript_component.VisibleRow::history(durable)
+  let mut history_index = 0
+  projected.map(entry => {
+    match entry {
+      @cloud.Provisional(id~, item) =>
+        { identity: id, item, turn: None, streaming: false, }
+      @cloud.Durable(_) => {
+        let row = history[history_index]
+        history_index += 1
+        row
+      }
+    }
+  })
+}
+
+///|
+fn host_transcript_rows(
+  content : TranscriptContent,
+  conversation : Conversation?,
+) -> Array[@transcript_component.VisibleRow] {
+  match conversation {
+    Some({ prompt_previews, .. }) if !prompt_previews.is_empty() =>
+      [
+        ..content.items,
+        ..prompt_previews.map(prompt => {
+          submitted_row(prompt.submission_id, prompt.composer_draft())
+        }),
+      ]
+    _ => content.items
+  }
 }
 
 ///|
@@ -118,6 +148,7 @@ fn Model::chat_column(self : Model) -> ChatColumn {
       }
     }
     if conversation.loading &&
+      !conversation.is_sending_prompt() &&
       conversation.document.events.map_or(true, events => events.is_empty()) {
       return Loading
     }
@@ -237,18 +268,12 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
 }
 
 ///|
-fn Model::transcript_input(
-  self : Model,
-  show_submissions~ : Bool = false,
-) -> @transcript_component.Input {
+fn Model::transcript_input(self : Model) -> @transcript_component.Input {
   let font_size = self.display.app_font_size
     .map(size => size.base_pixels())
     .unwrap_or(AppFontSizeDefaultPixels)
   if self.cloud_draft_identity() is Some(owner) {
     let conversation = self.cloud.conversations.get(owner.session())
-    let items = conversation.map_or([], conversation => {
-      conversation.items(self.locale)
-    })
     return @transcript_component.Input(
       locale=self.locale,
       dark_mode=self.display.theme.is_dark(self.system_dark),
@@ -264,7 +289,7 @@ fn Model::transcript_input(
       project_menu_open=false,
       project_query="",
       root=None,
-      items=cloud_transcript_rows(conversation, items, show_submissions),
+      items=cloud_transcript_rows(conversation, self.locale),
       run?=conversation.bind(conversation => cloud_transcript_run(conversation)),
       streaming_response=None,
       streaming_identity="idle",
@@ -292,7 +317,7 @@ fn Model::transcript_input(
       project_menu_open=false,
       project_query="",
       root=None,
-      items=cloud_transcript_rows(Some(conversation), items, show_submissions),
+      items=cloud_transcript_rows(Some(conversation), self.locale),
       older_history=conversation.can_load_older_history(),
       loading_older_history=conversation.history_older_request is Some(_),
       run?=if self.cloud_archived() {
@@ -334,15 +359,7 @@ fn Model::transcript_input(
     project_menu_open=false,
     project_query="",
     root=content.root,
-    items=if show_submissions &&
-      conversation is Some({ prompt_preview: Some(prompt), .. }) {
-      [
-        ..content.items,
-        submitted_row(prompt.submission_id, prompt.composer_draft()),
-      ]
-    } else {
-      content.items
-    },
+    items=host_transcript_rows(content, conversation),
     can_fork=conversation
       .map(conversation => conversation.can_fork())
       .unwrap_or(false),
@@ -409,7 +426,7 @@ fn cloud_transcript_run(
   conversation : @cloud.Conversation,
   awaiting_answer~ : Bool = false,
 ) -> @transcript.RunHeartbeat? {
-  let run = if conversation.sending || conversation.generating {
+  let run = if conversation.is_sending_prompt() || conversation.generating {
     Some(
       conversation
       .run_heartbeat()

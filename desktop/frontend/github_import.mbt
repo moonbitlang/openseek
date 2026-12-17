@@ -3,12 +3,14 @@
 priv enum GithubRequest {
   Repositories(Int32)
   Branches(@github_types.Repository, Int32)
+  Create(String, String, String)
 }
 
 ///|
 #derive(Eq)
 priv struct GithubPicker {
   dialog_id : String
+  native_open : Bool
   loading_repos : Bool
   busy : GithubRequest?
   connected : Bool
@@ -23,15 +25,21 @@ priv struct GithubPicker {
   branches : Array[String]
   next_branch_page : Int32?
   branch : String
+  creation_id : String?
   error : String?
 }
 
 ///|
 priv enum GithubPickerMsg {
+  Show
+  Close
   Refresh
   Search(String)
   Owner(String)
+  Select(@github_types.Repository)
   MoreBranches
+  Branch(String)
+  Confirm
   Received(String, GithubRequest, Result[Json, @cloud_client.Failure])
 }
 
@@ -129,6 +137,7 @@ fn GithubPicker::list_reply(
 fn GithubPicker::fresh() -> GithubPicker {
   {
     dialog_id: @repo_uuid.mint(),
+    native_open: false,
     loading_repos: false,
     busy: None,
     connected: false,
@@ -143,6 +152,7 @@ fn GithubPicker::fresh() -> GithubPicker {
     branches: [],
     next_branch_page: None,
     branch: "",
+    creation_id: None,
     error: None,
   }
 }
@@ -153,12 +163,41 @@ fn update_github_picker(
   model : Model,
   msg : GithubPickerMsg,
 ) -> (@cmd.Cmd, Model) {
-  guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
+  guard model.cloud_account() is Some(account) else {
+    return (@cmd.none, model)
+  }
+  if msg is Show {
+    if @mobile_shell.owns(Transfers) {
+      let picker = { ..GithubPicker::fresh(), native_open: true, }
+      let (cmd, next) = picker.load(Repositories(1), dispatch, model)
+      return (
+        @cmd.batch([cmd, dispatch(CloudConnectors(model.cloud.epoch, Refresh))]),
+        next,
+      )
+    } else {
+      let (cloud_cmd, cloud_draft) = switch_draft_to_cloud(dispatch, model)
+      let opened = {
+        ..cloud_draft,
+        select_menu: Some(
+          TrayProjectMenu(query="", github_open=true, hover_seq=0),
+        ),
+      }
+      let (gh_cmd, loaded) = ensure_github_picker_loaded(dispatch, opened)
+      return (@cmd.batch([cloud_cmd, gh_cmd]), loaded)
+    }
+  }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     (@cmd.none, { ..model, github_import: Some(p), })
   }
   match msg {
+    Show => (@cmd.none, model)
+    Close if p.busy is Some(Create(_, _, _)) => (@cmd.none, model)
+    Close =>
+      (
+        @cmd.none,
+        { ..model, github_import: Some({ ..p, native_open: false, }), },
+      )
     Received(id, request, reply) => {
       guard id == p.dialog_id else { return (@cmd.none, model) }
       // Repository pages can arrive while loading branches or creating a chat.
@@ -211,6 +250,24 @@ fn update_github_picker(
               },
             })
           }
+          Create(_, _, _) => {
+            guard json is { "id": String(session), .. } else {
+              raise @cloud_client.RequestError(Malformed)
+            }
+            let (refresh, next) = update_cloud(dispatch, @cloud.Refresh, {
+              ..model,
+              github_import: None,
+            })
+            let (open, next) = update_msg(
+              dispatch,
+              OpenCloudConversation(account~, session~),
+              {
+                ..next.close_sidebar_tool_dialogs(),
+                chat_navigation_generation: next.chat_navigation_generation + 1,
+              },
+            )
+            (@cmd.batch([refresh, open]), next)
+          }
         }
       } catch {
         _ =>
@@ -220,14 +277,40 @@ fn update_github_picker(
     _ if p.busy is Some(_) => (@cmd.none, model)
     Refresh if p.loading_repos => (@cmd.none, model)
     Refresh => p.load(Repositories(1), dispatch, model)
-    Search(query) => save({ ..p, query, selected: None, branch: "", })
-    Owner(owner) => save({ ..p, owner, selected: None, branch: "", })
+    Search(query) =>
+      save({ ..p, query, selected: None, branch: "", creation_id: None, })
+    Owner(owner) =>
+      save({ ..p, owner, selected: None, branch: "", creation_id: None, })
+    Select(repo) =>
+      {
+        ..p,
+        selected: Some(repo),
+        branch: repo.default_branch,
+        branches: [repo.default_branch],
+        next_branch_page: None,
+        creation_id: None,
+      }.load(Branches(repo, 1), dispatch, model)
+    Branch(branch) => save({ ..p, branch, creation_id: None, })
     MoreBranches =>
       if p.selected is Some(repo) && p.next_branch_page is Some(page) {
         p.load(Branches(repo, page), dispatch, model)
       } else {
         (@cmd.none, model)
       }
+    Confirm => {
+      guard p.selected is Some(repo) && !p.branch.is_empty() else {
+        return (@cmd.none, model)
+      }
+      let key = match p.creation_id {
+        Some(key) => key
+        None => @repo_uuid.mint()
+      }
+      { ..p, creation_id: Some(key), }.load(
+        Create(key, repo.full_name, p.branch),
+        dispatch,
+        model,
+      )
+    }
   }
 }
 

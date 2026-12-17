@@ -1,65 +1,37 @@
 import SwiftUI
 
-struct ConsoleSettingsNavigation: Decodable {
-    struct Section: Decodable, Identifiable {
-        let id, label: String
-    }
-    let token, page: String
-    let sections: [Section]
-}
+enum ConsoleSettingsForm {
+    case tool(MobileCommand.Control, ConsoleToolForm)
+    case appearance(ConsoleSettingsAppearance)
+    case devices(ConsoleSettingsDevices)
+    case mcp(ConsoleSettingsMCP)
 
-struct ConsoleSettings: Decodable {
-    struct Control: Decodable, Identifiable {
-        enum Kind: String, Decodable { case button, link, destructive }
-        let id, label: String
-        let kind: Kind
-        let enabled: Bool
-
-        var danger: Bool { kind == .destructive }
-        var disabled: Bool { !enabled }
-    }
-    struct Row: Decodable, Identifiable {
-        struct Status: Decodable {
-            enum Kind: String, Decodable { case status, success, error, code }
-            let text: String
-            let kind: Kind
+    var target: (domain: MobileCommand.Control, token: String) {
+        switch self {
+        case .tool(let domain, let form): (domain, form.page.token)
+        case .appearance(let form): (.settingsAppearance, form.token)
+        case .devices(let form): (.settingsDevices, form.token)
+        case .mcp(let form): (.settingsMCP, form.token)
         }
-        let id, title: String
-        let detail: String?
-        let values: [String]?
-        let statuses: [Status]
-        let controls: [Control]
     }
-    let section, theme: String
-    let hosted: Bool
-    let nativeDevices, nativeMCP: Bool?
-    let canvas: [CGFloat]?
-
-    var overview: Bool { section == "overview" }
-    var showsWebContent: Bool { hosted && !overview }
-    var showsDevices: Bool { nativeDevices == true && section == "remote" }
-    var showsMCP: Bool { nativeMCP == true && section == "connectors" }
-}
-
-struct ConsoleSettingsMCP: Decodable {
-    struct Form: Decodable {
-        let heading: String
-        let refresh: ConsoleSettings.Control
-        let rows: [ConsoleSettings.Row]
-    }
-    let token: String
-    let form: Form
 }
 
 struct ConsoleSettingsScreen: View {
-    let page: ConsoleSettings
     let navigation: ConsoleSettingsNavigation
     var identity: ConsoleCatalog.Identity?
-    var devices: ConsoleSettingsDevices?
-    var mcp: ConsoleSettingsMCP?
+    let nativeForm: ConsoleSettingsForm?
     let navigate: (String) -> Void
-    let performDevice: (String, String) -> Void
-    let performMCP: (String, String) -> Void
+    let performControl: (String) -> Void
+
+    var showsWebContent: Bool { navigation.page != "overview" && nativeForm == nil }
+
+    var devices: ConsoleSettingsDevices? {
+        if case .devices(let value) = nativeForm { value } else { nil }
+    }
+
+    var mcp: ConsoleSettingsMCP? {
+        if case .mcp(let value) = nativeForm { value } else { nil }
+    }
 
     private enum Level: Hashable { case section }
 
@@ -69,10 +41,7 @@ struct ConsoleSettingsScreen: View {
         })
     }
 
-    private var hostedBackground: Color {
-        guard let rgb = page.canvas, rgb.count == 3 else { return Color(uiColor: .systemBackground) }
-        return Color(red: rgb[0]/255, green: rgb[1]/255, blue: rgb[2]/255)
-    }
+    private let hostedBackground = Color(uiColor: .systemBackground)
 
     var body: some View {
         let title = navigation.sections.first { $0.id == navigation.page }?.label ?? String(localized: "Settings")
@@ -88,7 +57,7 @@ struct ConsoleSettingsScreen: View {
                 }
                 .navigationDestination(for: Level.self) { _ in
                     Group {
-                        if page.showsWebContent {
+                        if showsWebContent {
                             if #available(iOS 26.0, *) {
                                 Color.clear.toolbarBackground(.hidden, for: .navigationBar)
                             } else {
@@ -96,6 +65,10 @@ struct ConsoleSettingsScreen: View {
                                     .toolbarBackground(hostedBackground, for: .navigationBar)
                                     .toolbarBackground(.visible, for: .navigationBar)
                             }
+                        } else if case .tool(_, let content) = nativeForm {
+                            content
+                        } else if case .appearance(let appearance) = nativeForm {
+                            ConsoleAppearanceForm(settings: appearance, select: performControl)
                         } else {
                             form
                         }
@@ -227,13 +200,8 @@ struct ConsoleSettingsScreen: View {
                 }
             }.padding(16)
         }
-        .id(page.section)
+        .id(navigation.page)
         .background(Color(uiColor: .systemGroupedBackground))
-    }
-
-    func performControl(_ id: String) {
-        if let mcp { performMCP(mcp.token, id) }
-        else if let devices { performDevice(devices.token, id) }
     }
 
     @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {

@@ -168,38 +168,16 @@ main>.cloud-icp-filing {
 }
 
 .session-tray-pill {
-  --icon-size: var(--icon-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
   min-width: 0;
   max-width: min(260px, 100%);
-  height: 1.85em;
-  margin: 0;
-  padding: 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
   color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--line-height-normal);
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .session-tray-pill.muted {
   color: var(--color-text-muted);
 }
 
-.session-tray-pill:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-
 .session-tray-pill.open {
-  border-color: transparent;
   background-color: var(--color-hover-subtle);
   color: var(--color-text-primary);
 }
@@ -537,6 +515,11 @@ main>.cloud-icp-filing {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
   line-height: 1.35;
+}
+
+.session-tray-option > .session-tray-option-title {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .session-tray-option.action-link .session-tray-option-title {

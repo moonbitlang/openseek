@@ -24,7 +24,7 @@ test('Cloud hides the terminal button for an account without Shell access', asyn
   await expect(show(page)).toHaveCount(0);
 });
 
-test('a Cloud draft shows its terminal button only after Shell permission arrives', async ({ page }) => {
+test('a Cloud draft shows its terminal button while Shell permission is pending', async ({ page }) => {
   const cloud = new CloudHarness(page, { allowShell: true });
   let release;
   cloud.pauseList = new Promise(resolve => { release = resolve; });
@@ -32,7 +32,7 @@ test('a Cloud draft shows its terminal button only after Shell permission arrive
   await page.goto(authOrigin + '/cloud');
   try {
     await cloud.create();
-    await expect(show(page)).toHaveCount(0);
+    await expect(show(page)).toBeVisible();
   } finally {
     release();
   }

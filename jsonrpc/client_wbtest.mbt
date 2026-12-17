@@ -1,12 +1,10 @@
 // Round-trip tests over in-memory transports (queues), so the client is
-// exercised with no framing and no process. Every test that issues a request
-// spawns both standing tasks — `run_message_pump` (reader) and `run_writer`
-// (writer) — the client requires.
+// exercised with no framing and no process.
 
 ///|
 /// A `Transport` backed by two queues: `inbound` carries peer->client messages
 /// the client reads, `outbound` collects client->peer messages the fake peer
-/// reads. `close` closes both, ending the stream and unblocking a parked reader.
+/// reads.
 struct FakeTransport {
   inbound : @async.Queue[Json]
   outbound : @async.Queue[Json]
@@ -25,19 +23,13 @@ impl Transport for FakeTransport with fn recv(self) {
 }
 
 ///|
-impl Transport for FakeTransport with fn close(self) {
-  self.inbound.close()
-  self.outbound.close()
-}
-
-///|
 fn new_transport() -> FakeTransport {
   { inbound: Queue(kind=Unbounded), outbound: Queue(kind=Unbounded), }
 }
 
 ///|
-/// A `Transport` whose `send` always fails and whose `recv` blocks until closed,
-/// to exercise the close-on-send path and reader wake-up.
+/// A `Transport` whose `send` always fails and whose `recv` blocks until
+/// cancelled, to exercise the close-on-send path and reader wake-up.
 struct SendFailTransport {
   inbound : @async.Queue[Json]
 }
@@ -56,17 +48,9 @@ impl Transport for SendFailTransport with fn recv(self) {
 }
 
 ///|
-impl Transport for SendFailTransport with fn close(self) {
-  self.inbound.close()
-}
-
-///|
-/// Spawn the two standing tasks the client needs: reader and writer.
+/// Spawn the client's reader/writer runner task.
 fn spawn_client(group : @async.TaskGroup, client : Client) -> Unit {
-  group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    client.run_message_pump()
-  })
-  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+  group.spawn_bg(no_wait=true, allow_failure=true, () => client.run())
 }
 
 ///|
@@ -247,24 +231,26 @@ async test "a batched array reply routes each element" {
 }
 
 ///|
-async test "peer notifications reach the installed handler" {
+async test "peer notifications are delivered by recv" {
   @async.with_task_group(group => {
     let transport = new_transport()
-    let client = Client::Client(transport)
-    let mut seen : String = ""
-    client.set_notification_handler((method_, _params) => seen = method_)
+    let client = Client::Client(transport, inbound_capacity=4)
     spawn_client(group, client)
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
       let request = transport.outbound.get()
       transport.inbound.put({
         "jsonrpc": "2.0",
         "method": "notifications/message",
-        "params": Json::empty_object(),
+        "params": { "text": "hello" },
       })
       transport.inbound.put(reply_for(request))
     })
     client.request(method_="ping", params=Json::empty_object()) |> ignore
-    assert_eq(seen, "notifications/message")
+    guard client.recv() is Some(Notification(notification)) else {
+      fail("expected a notification")
+    }
+    assert_eq(notification.method_name(), "notifications/message")
+    assert_true(notification.params() is { "text": "hello", .. })
   })
 }
 
@@ -330,13 +316,7 @@ async test "a peer method has no owner until a request handler is installed" {
 async test "an accepted peer request can be answered asynchronously" {
   @async.with_task_group(group => {
     let transport = new_transport()
-    let client = Client::Client(transport)
-    let requests : @async.Queue[PeerRequest] = Queue(kind=Blocking(1))
-    client.set_request_handler(request => {
-      requests.try_put(request) catch {
-        _ => false
-      }
-    })
+    let client = Client::Client(transport, inbound_capacity=1)
     spawn_client(group, client)
     transport.inbound.put({
       "jsonrpc": "2.0",
@@ -344,7 +324,9 @@ async test "an accepted peer request can be answered asynchronously" {
       "method": "item/commandExecution/requestApproval",
       "params": { "reason": "needs approval" },
     })
-    let request = requests.get()
+    guard client.recv() is Some(Request(request)) else {
+      fail("expected a peer request")
+    }
     assert_eq(request.method_name(), "item/commandExecution/requestApproval")
     assert_true(request.params() is { "reason": "needs approval", .. })
     client.respond(request, { "decision": "decline" })
@@ -357,62 +339,49 @@ async test "an accepted peer request can be answered asynchronously" {
 }
 
 ///|
-async test "a rejected peer request receives server busy without blocking routing" {
-  @async.with_task_group(group => {
-    let transport = new_transport()
-    let client = Client::Client(transport)
-    client.set_request_handler(_ => false)
-    spawn_client(group, client)
-    transport.inbound.put({
-      "jsonrpc": "2.0",
-      "id": 44,
-      "method": "item/tool/requestUserInput",
-      "params": Json::empty_object(),
+async test "a full inbound queue applies backpressure without dropping notifications or requests" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let transport = new_transport()
+      let client = Client::Client(transport, inbound_capacity=1)
+      spawn_client(group, client)
+      // Send two notifications and one request into a 1-slot inbound queue;
+      // backpressure must preserve all three in order once the consumer drains.
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "method": "notifications/first",
+        "params": Json::empty_object(),
+      })
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "method": "notifications/second",
+        "params": Json::empty_object(),
+      })
+      transport.inbound.put({
+        "jsonrpc": "2.0",
+        "id": 44,
+        "method": "item/tool/requestUserInput",
+        "params": Json::empty_object(),
+      })
+      guard client.recv() is Some(Notification(first)) else {
+        fail("expected first notification")
+      }
+      assert_eq(first.method_name(), "notifications/first")
+      guard client.recv() is Some(Notification(second)) else {
+        fail("expected second notification")
+      }
+      assert_eq(second.method_name(), "notifications/second")
+      guard client.recv() is Some(Request(req)) else {
+        fail("expected peer request")
+      }
+      assert_eq(req.method_name(), "item/tool/requestUserInput")
+      client.respond(req, { "ok": true })
+      let reply = transport.outbound.get()
+      assert_true(
+        reply is { "id": Number(44, ..), "result": { "ok": True, .. }, .. },
+      )
+      assert_false(client.is_closed())
     })
-    let reply = transport.outbound.get()
-    assert_true(
-      reply
-      is {
-        "id": Number(44, ..),
-        "error": { "code": Number(-32000, ..), "message": "Server busy", .. },
-        ..
-      },
-    )
-  })
-}
-
-///|
-async test "a failing peer request handler receives internal error and keeps routing" {
-  @async.with_task_group(group => {
-    let transport = new_transport()
-    let client = Client::Client(transport)
-    client.set_request_handler(fn(_) raise { fail("malformed peer parameters") })
-    spawn_client(group, client)
-    transport.inbound.put({
-      "jsonrpc": "2.0",
-      "id": 45,
-      "method": "item/tool/requestUserInput",
-      "params": { "unexpected": true },
-    })
-    let failure = transport.outbound.get()
-    assert_true(
-      failure
-      is {
-        "id": Number(45, ..),
-        "error": { "code": Number(-32603, ..), "message": "Internal error", .. },
-        ..
-      },
-    )
-    group.spawn_bg(no_wait=true, allow_failure=true, () => {
-      let request = transport.outbound.get()
-      transport.inbound.put(reply_for(request))
-    })
-    let result = client.request(
-      method_="still-alive",
-      params=Json::empty_object(),
-    )
-    assert_true(result is { "method": "still-alive", .. })
-    assert_false(client.is_closed())
   })
 }
 
@@ -432,35 +401,32 @@ async test "a request fails with Closed when the transport ends without a reply"
 }
 
 ///|
-/// A failed send closes the client and unblocks the parked reader, so both
-/// standing tasks return and the in-flight request fails with `Closed`.
+/// A failed send closes the client and unblocks the parked reader, so `run()`
+/// returns and the in-flight request fails with `Closed`.
 async test "a failed send closes the client and stops both tasks" {
   @async.with_task_group(group => {
     let client = Client::Client(SendFailTransport::{
       inbound: Queue(kind=Unbounded),
     })
-    let pump = group.spawn(() => client.run_message_pump())
-    let writer = group.spawn(() => client.run_writer())
+    let runner = group.spawn(() => client.run())
     let outcome = request_outcome(client, "ping")
     assert_eq(outcome, "closed")
     assert_true(client.is_closed())
-    pump.wait()
-    writer.wait()
+    runner.wait()
   })
 }
 
 ///|
-/// Regression guard: cancelling the reader must close the client (not leave a
+/// Regression guard: cancelling the runner must close the client (not leave a
 /// zombie whose `is_closed` lies) and fail every in-flight request with `Closed`.
 async test "cancelling the reader closes the client and fails in-flight requests" {
   @async.with_task_group(group => {
     let transport = new_transport()
     let client = Client::Client(transport)
     // Reader with nothing to read (peer never answers); writer drains sends.
-    let pump = group.spawn(() => client.run_message_pump())
-    group.spawn_bg(no_wait=true, allow_failure=true, () => client.run_writer())
+    let runner = group.spawn(() => client.run())
     let request = group.spawn(() => request_outcome(client, "ping"))
-    pump.cancel()
+    runner.cancel()
     assert_eq(request.wait(), "closed")
     assert_true(client.is_closed())
   })
@@ -496,15 +462,69 @@ async test "notify enqueues an id-less message the writer sends" {
 }
 
 ///|
-/// The peer ending the stream closes the client, and the close handler runs
-/// exactly once even when the owner closes it again afterwards.
-async test "the close handler runs once when the peer ends the stream" {
-  let transport = new_transport()
-  let client = Client::Client(transport)
-  let mut closes = 0
-  client.set_close_handler(() => closes += 1)
-  transport.inbound.close()
-  client.run_message_pump()
-  client.close()
-  assert_eq(closes, 1)
+/// The peer ending the stream wakes `wait_closed()`, preserves notifications
+/// buffered before EOF for `recv()` to drain, and then makes `recv()` return
+/// `None`.
+async test "wait_closed wakes and recv drains buffered notifications before returning None" {
+  @async.with_task_group(group => {
+    let transport = new_transport()
+    let client = Client::Client(transport, inbound_capacity=4)
+    let closed = group.spawn(() => client.wait_closed())
+    transport.inbound.put({
+      "jsonrpc": "2.0",
+      "method": "notifications/final",
+      "params": { "code": 0 },
+    })
+    transport.inbound.close()
+    client.run_message_pump()
+    closed.wait()
+    guard client.recv() is Some(Notification(notification)) else {
+      fail("expected buffered notification before EOF")
+    }
+    assert_eq(notification.method_name(), "notifications/final")
+    assert_true(client.recv() is None)
+  })
+}
+
+///|
+struct RunFailTransport {
+  inbound : @async.Queue[Json]
+  outbound : @async.Queue[Json]
+}
+
+///|
+impl Transport for RunFailTransport with fn send(self, message) {
+  self.outbound.put(message)
+}
+
+///|
+impl Transport for RunFailTransport with fn recv(self) {
+  Some(self.inbound.get()) catch {
+    _ => None
+  }
+}
+
+///|
+impl Transport for RunFailTransport with fn run_forever(_self) {
+  @async.pause()
+  fail("background loop failed")
+}
+
+///|
+/// A failing `Transport::run_forever` must close the client and fail in-flight
+/// requests immediately rather than leaving them waiting until an outer timeout.
+async test "a failing transport run_forever closes the client and settles requests" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let client = Client::Client(RunFailTransport::{
+        inbound: Queue(kind=Unbounded),
+        outbound: Queue(kind=Unbounded),
+      })
+      let runner = group.spawn(() => client.run())
+      let outcome = request_outcome(client, "ping")
+      assert_eq(outcome, "closed")
+      assert_true(client.is_closed())
+      runner.wait()
+    })
+  })
 }

@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/openseek/schedules",
   "tonyfettes/url",
   "openseek_desktop/backend/internal/session_import",
   "moonbitlang/x/crypto",
@@ -23,7 +24,7 @@ import {
   "openseek_desktop/backend/internal/files",
   "openseek_desktop/backend/moonbit",
   "openseek_desktop/backend/mcp",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/internal/processx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/internal/search",

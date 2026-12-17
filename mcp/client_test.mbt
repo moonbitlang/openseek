@@ -21,12 +21,6 @@ impl @jsonrpc.Transport for FakeTransport with fn recv(self) {
 }
 
 ///|
-impl @jsonrpc.Transport for FakeTransport with fn close(self) {
-  self.inbound.close()
-  self.outbound.close()
-}
-
-///|
 fn new_transport() -> FakeTransport {
   { inbound: Queue(kind=Unbounded), outbound: Queue(kind=Unbounded), }
 }
@@ -109,8 +103,7 @@ fn fake_client(
 ) -> @mcp.McpClient {
   let transport = new_transport()
   let rpc = @jsonrpc.Client(transport)
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_message_pump())
-  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run_writer())
+  group.spawn_bg(no_wait=true, allow_failure=true, () => rpc.run())
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     for ;; {
       let request = transport.outbound.get()

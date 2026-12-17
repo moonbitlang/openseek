@@ -9,12 +9,12 @@ test "language restore and selection project the effective locale into child inp
   assert_eq(restored.display.language, @i18n.Preference::SimplifiedChinese)
   assert_eq(restored.locale, @i18n.Locale::SimplifiedChinese)
   assert_eq(restored.sidebar_component_input().locale, restored.locale)
-  let (_, selected) = update(dispatch, LanguageChanged("en", ["zh-CN"]), {
-    ..restored,
-    select_menu: Some(LanguageMenu),
-  })
+  let (_, selected) = update(
+    dispatch,
+    LanguageChanged("en", ["zh-CN"]),
+    restored,
+  )
   assert_eq(selected.locale, @i18n.Locale::English)
-  assert_true(selected.select_menu is None)
   let (_, invalid) = update(
     dispatch,
     LanguageChanged("invalid", ["zh-CN"]),

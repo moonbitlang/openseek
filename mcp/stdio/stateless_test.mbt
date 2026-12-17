@@ -19,12 +19,12 @@ async test "stdio modern server receives discovery and self-contained tool reque
       client_name="test",
       client_version="1",
     )
-    defer connection.shutdown()
-    assert_eq(connection.init().protocol_version, "2026-07-28")
-    assert_eq(connection.init().server_name, Some("stdio-modern"))
-    assert_eq(connection.client().list_tools().length(), 1)
+    defer connection.client.close()
+    assert_eq(connection.init.protocol_version, "2026-07-28")
+    assert_eq(connection.init.server_name, Some("stdio-modern"))
+    assert_eq(connection.client.list_tools().length(), 1)
     assert_eq(
-      connection.client().call_tool(name="echo", arguments={}).render_text(),
+      connection.client.call_tool(name="echo", arguments={}).render_text(),
       "ok",
     )
   })
@@ -59,9 +59,9 @@ async test "stdio falls back for varied legacy discovery errors and a silent pro
         client_version="1",
         handshake_timeout_ms=2000,
       )
-      defer connection.shutdown()
-      assert_eq(connection.init().protocol_version, "2025-11-25")
-      assert_eq(connection.client().list_tools().length(), 0)
+      defer connection.client.close()
+      assert_eq(connection.init.protocol_version, "2025-11-25")
+      assert_eq(connection.client.list_tools().length(), 0)
     })
   }
 }

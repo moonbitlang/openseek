@@ -40,7 +40,6 @@ fn step(
   desired? : Int32,
   is_desktop~ : Bool = true,
   owner? : @interop.ConversationIdentity,
-  can_compose~ : Bool = true,
 ) -> (@browser_chrome.State, @preview.State, @browser_chrome.Effect?) raise {
   let (_, once, preview_once, effect_once) = state.update(
     noop_emit,
@@ -50,7 +49,6 @@ fn step(
     desired?,
     is_desktop~,
     owner?,
-    can_compose~,
   )
   let (_, twice, preview_twice, effect_twice) = state.update(
     noop_emit,
@@ -60,7 +58,6 @@ fn step(
     desired?,
     is_desktop~,
     owner?,
-    can_compose~,
   )
   assert_true(once == twice)
   assert_true(preview_once == preview_twice)
@@ -232,8 +229,6 @@ test "annotation lifecycle starts, picks, fails, cancels, and reconciles" {
     Annotation(Start),
     preview~,
     active_browser=id,
-    owner=default_owner,
-    can_compose=false,
   )
   assert_true(blocked.annotation() is Idle)
   assert_true(

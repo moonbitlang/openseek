@@ -186,7 +186,7 @@ fn TextRenderer::render(
       self.flush(progress)
       line(progress, "aborted: \{reason}")
     }
-    TurnFailed(error~) => {
+    TurnFailed(error~, ..) => {
       self.flush(progress)
       line(progress, "error: \{error}")
     }

@@ -6,7 +6,6 @@
     --mobile-light-canvas: #ffffff;
     --mobile-dark-canvas: #000000;
     --ios-chat-canvas: Canvas;
-    --ios-dialog-dim: 50%;
     --ios-glass: color-mix(in srgb, var(--color-bg-surface) 81%, transparent);
     --ios-blur: saturate(155%) blur(18px);
     --ios-edge: color-mix(in srgb, var(--color-text-primary) 14%, transparent);
@@ -54,25 +53,7 @@
     border-radius: 24px; background: var(--ios-glass); box-shadow: var(--ios-shadow); pointer-events: none;
 }
 
-.app.sidebar-collapsed:has(#native-sidebar-toggle) {
-    --ios-navigation-size: max(36px, var(--titlebar-control-size));
-    --sidebar-toggle-reserved-width: calc(var(--sidebar-toggle-inline-inset) + var(--ios-navigation-size) + var(--sidebar-toggle-trailing-gap));
-}
-.sidebar-collapsed #native-sidebar-toggle {
-    --titlebar-control-size: var(--ios-navigation-size);
-}
-.sidebar-collapsed #native-sidebar-toggle > * { display: none; }
-/* Keep the web anchor measurable while UIKit draws its Liquid Glass button. */
-.sidebar-toggle[data-ios-native-menu] { opacity: 0 !important; }
-.sidebar-collapsed #native-sidebar-toggle::before {
-    content: ''; width: 20px; height: 11px;
-    background: linear-gradient(currentColor, currentColor) left top / 20px 2px no-repeat,
-                linear-gradient(currentColor, currentColor) left bottom / 13px 2px no-repeat;
-}
-.sidebar-collapsed #native-sidebar-toggle::after {
-    content: ''; position: absolute; width: max(100%, 44px); height: max(100%, 44px);
-}
-.sidebar-collapsed #native-sidebar-toggle, .topbar button.panel-toggle, .right-panel-toggle,
+.topbar button.panel-toggle, .right-panel-toggle,
 :is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
@@ -130,18 +111,6 @@ main > .composer .composer-inner::before {
     }
 }
 
-/* The native list header contains the two live catalog tabs. The detail
-   header takes one row and leaves the whole document available for reading. */
-dialog[data-native-skills-toolbar][open] {
-    --color-bg-canvas: var(--ios-chat-canvas);
-    grid-template-rows: var(--ios-skills-header, 56px) minmax(0, 1fr);
-    border: 0 !important;
-}
-#skills-dialog[data-native-skills-toolbar] { --ios-skills-header: 104px; }
-dialog[data-native-skills-toolbar] [data-slot="dialog-header"] {
-    visibility: hidden;
-}
-
 .skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
 .skill-detail-page :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
     border: 1px solid var(--ios-edge) !important; box-shadow: var(--ios-shadow);
@@ -168,7 +137,7 @@ dialog[data-native-skills-toolbar] [data-slot="dialog-header"] {
 }
 
 /* Hosted controls retain their own actions, accents, text and focus rings. */
-.app :is(.menu-surface, .jump-latest, [data-native-transcript-jump], .editor-tabsbar),
+.app :is(.menu-surface, .jump-latest, .editor-tabsbar),
 dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
@@ -180,8 +149,7 @@ dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export
 dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
     border-radius: 22px !important;
 }
-:is(.jump-latest, [data-native-transcript-jump]) { transform: translateY(-48px); }
-[data-ios-jump] { opacity: 0; }
+.jump-latest { transform: translateY(-48px); }
 
 /* The file tab strip paints over UIKit. The tree and preview keep their canvas. */
 html[data-ios-file-glass],
@@ -192,7 +160,7 @@ html[data-ios-file-glass] .content.panel-open > .editor {
     background: linear-gradient(to bottom, transparent var(--ios-file-bar-height), var(--color-bg-canvas) var(--ios-file-bar-height));
 }
 html[data-ios-file-glass] .editor-tabsbar,
-html[data-ios-transfer-glass="shown"] dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog):modal {
+html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
     background: transparent !important; border-color: transparent !important; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;
 }
@@ -217,35 +185,18 @@ html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 
 
 /* Match the sidebar's system background; keep raised surfaces and message
    bubbles on their own palette. The document also supplies WebKit's under-page fill. */
-main:has(> :is(#transcript, .transcript, .composer)), [data-native-chat-layout] > main { --color-bg-canvas: var(--ios-chat-canvas); }
-html:has([data-native-chat-layout]), html:has([data-native-chat-layout]) body { background-color: var(--ios-chat-canvas); }
-html[data-ios-chat-dialog] dialog:modal::backdrop { background: rgb(0 0 0 / var(--ios-dialog-dim, 50%)); }
-html[data-ios-chat-dialog]:not([data-ios-covered-menu]) {
-    background-color: color-mix(in srgb, black var(--ios-dialog-dim), var(--ios-chat-canvas));
-}
-
-/* Reserve the navigation button's row above the transcript. UIKit offers
-   the available chat actions on a long press of that same button. */
-.content[data-native-chat-layout][data-native-chat-header] > main > .topbar,
-.content[data-native-chat-layout][data-native-chat-header] > .right-panel-toggle { visibility: hidden; }
-
-.content[data-native-chat-layout] .conversation-load-state.failed {
+main:has(> :is(#transcript, .transcript, .composer)), .mobile-chat-content { --color-bg-canvas: var(--ios-chat-canvas); }
+html:has(.mobile-chat-content), html:has(.mobile-chat-content) body { background-color: var(--ios-chat-canvas); }
+.mobile-chat-content .conversation-load-state.failed {
     gap: 8px; padding: 20px 28px; box-sizing: border-box;
     font: -apple-system-body; color: var(--color-text-primary);
 }
-.content[data-native-chat-layout] .conversation-load-state.failed strong { font: -apple-system-title3; font-weight: 600; }
-.content[data-native-chat-layout] .conversation-load-state-message { color: var(--color-text-secondary); text-wrap: balance; }
-.content[data-native-chat-layout] .conversation-load-state.failed button {
+.mobile-chat-content .conversation-load-state.failed strong { font: -apple-system-title3; font-weight: 600; }
+.mobile-chat-content .conversation-load-state-message { color: var(--color-text-secondary); text-wrap: balance; }
+.mobile-chat-content .conversation-load-state.failed button {
     min-height: 44px; margin-top: 12px; padding-inline: 24px !important; border-radius: 22px !important;
     font: -apple-system-headline !important; color: var(--color-text-primary);
     background: var(--ios-glass); border: 1px solid var(--ios-edge);
-}
-
-/* The modal scrim also covers the native menu and continues into the safe areas. */
-.content[data-native-chat-layout]::before { color: var(--ios-chat-canvas); }
-html[data-ios-covered-menu],
-html[data-ios-covered-menu] :is(body, #app, .app, .content, main, main > .composer) {
-    background-color: transparent !important;
 }
 
 /* UIKit lays out the editing row below this viewport. The remaining chips,
@@ -267,10 +218,11 @@ main > .composer #composer-followup-select:focus-visible { outline: 2px solid va
     flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px;
 }
 
-/* The 56pt hosted header reserves space for native Settings navigation. */
-html[data-ios-settings-bar] #settings-dialog :is([data-slot="dialog-header"], [data-slot="dialog-close"]) {
-    visibility: hidden;
+/* Leave text selection and ordinary links outside the shared menu to WebKit. */
+:root[data-seekmoon-mobile-shell~="contextMenu"] :is(
+  [data-content-context="transcript"] a[href]:not([download]),
+  [data-content-context] [data-context-file]
+) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
 }
-html[data-ios-settings-bar] #settings-dialog .settings-tab-list { display: none !important; }
-html[data-ios-settings-bar] #settings-dialog .settings-tabs { --settings-rows: minmax(0,1fr); }
-html[data-ios-settings-bar] #settings-dialog .form-layout > h2:first-child { display: none; }

@@ -39,6 +39,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -64,6 +67,9 @@ val bundleConsole by tasks.registering(Sync::class) {
     // URLs, which the WebView answers from this bundle's assets directory.
     from(bundle) {
         exclude("cloud.html", "**/*.br", "**/*.gz")
+        filesMatching("index.html") {
+            filter { line: String -> line.replace("interactive-widget=resizes-content", "interactive-widget=overlays-content") }
+        }
     }
     into(layout.buildDirectory.dir("generated/consoleAssets"))
     doFirst {

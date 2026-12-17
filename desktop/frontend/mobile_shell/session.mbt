@@ -8,9 +8,13 @@ priv struct Binding {
 priv struct Session {
   id : String
   capabilities : Array[Domain]
+  composer_cloud_only : Bool
   post : (Json) -> Bool
   bindings : Map[Domain, Binding]
   snapshots : Map[Domain, Json]
+  undelivered : Map[Domain, Json]
+  mut cancel_retry : (() -> Unit)?
+  mut retry_index : Int32
   pending : Map[String, Command]
   mut retired : Bool
 }
@@ -23,16 +27,26 @@ fn Session::new(
   id : String,
   capabilities : Array[Domain],
   post : (Json) -> Bool,
+  composer_cloud_only~ : Bool = false,
 ) -> Session {
   {
     id,
     capabilities,
+    composer_cloud_only,
     post,
     bindings: {},
     snapshots: {},
+    undelivered: {},
+    cancel_retry: None,
+    retry_index: 0,
     pending: {},
     retired: false,
   }
+}
+
+///|
+pub fn composer_cloud_only() -> Bool {
+  session.val is Some({ composer_cloud_only: true, .. })
 }
 
 ///|
@@ -51,20 +65,19 @@ fn active_session(domain : Domain) -> Session? {
 }
 
 ///|
-/// Only snapshots and request-scoped results are safe to repeat. Retry once
-/// in order, before a newer presentation or its controls can overtake them.
+/// Retry idempotent messages once, in order, before a newer presentation
+/// or its controls can overtake them.
 fn Session::deliver(self : Session, body : Json) -> Bool {
   (self.post)(body) || (self.post)(body)
 }
 
 ///|
-pub fn state(domain : Domain, data : Json) -> Unit {
-  let data = presentation_data(domain, data)
-  if active_session(domain) is Some(current) &&
-    current.snapshots.get(domain) != Some(data) &&
-    current.deliver(message(current.id, "state", domain, data)) {
-    current.snapshots[domain] = data
-  }
+/// iOS checks its current credential before clearing it, so a duplicate
+/// sign-out is safe even if the first post reached the host before failing.
+pub fn notify_signed_out() -> Unit {
+  guard active_session(Account) is Some(current) else { return }
+  let body = message(current.id, "event", Account, { "event": "signedOut" })
+  ignore(current.deliver(body))
 }
 
 ///|
@@ -76,7 +89,7 @@ pub(all) enum EventDelivery {
 
 ///|
 /// Returns Unavailable without posting if the domain has no active session.
-/// Never replay a failed event, which may already have opened an external URL.
+/// Never replay a one-shot event, which may already have opened an external URL.
 pub fn event(domain : Domain, data : Json) -> EventDelivery {
   guard active_session(domain) is Some(current) else { return Unavailable }
   if (current.post)(message(current.id, "event", domain, data)) {
@@ -171,6 +184,8 @@ pub fn[A] Endpoint::bind(
 pub fn retire() -> Unit {
   if session.val is Some(current) && !current.retired {
     current.retired = true
+    current.undelivered.clear()
+    current.stop_retry()
     stop_hosted_surfaces()
     current.bindings.clear()
     for command in current.pending.values().to_array() {

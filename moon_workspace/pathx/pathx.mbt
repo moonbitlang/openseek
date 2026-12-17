@@ -1,8 +1,5 @@
-// Filesystem paths are interpreted with the current host's rules. `@path.Path`
-// performs that interpretation and may render with backslashes on Windows,
-// while URIs, manifests, and the frontend speak forward slashes. `Absolute`
-// and `Relative` therefore expose a forward-slash normalized form for those
-// boundaries after applying the host's path normalization.
+// Host path operations use core/path. Convert separators when crossing
+// from a host spelling into a workspace-relative path.
 
 ///|
 /// A path spelling that has not been classified as absolute or relative.
@@ -200,13 +197,13 @@ pub fn Path::to_absolute(self : Path) -> Absolute? {
 }
 
 ///|
-/// Convert a path when it is not absolute according to the current host. This
-/// classifies input-boundary text before it is appended with `Path::join`.
+/// Classify a host spelling without resolving dot segments. Windows
+/// separators become slashes. POSIX backslashes are filename characters.
 pub fn Path::to_relative(self : Path) -> Relative? {
   if self.is_host_absolute() {
     None
   } else {
-    Some(Relative(self.0))
+    Some(Relative(forward_slashes(self.0)))
   }
 }
 
@@ -218,84 +215,45 @@ pub fn Path::normalize(self : Path) -> Path {
 }
 
 ///|
-/// A workspace-relative path with forward-slash separators — the form
-/// conversations, mention chips, and the file panel name files by. `Relative`
-/// asserts provenance rather than validating it: construct it where the path
-/// is known relative (a host reply, a tree join), or through
-/// `Absolute::relative_to`, the one blessed absolute→relative conversion.
-#derive(Debug, Eq, Hash)
-pub(all) struct Relative(String)
-
-///|
-/// Render the relative spelling at serialization boundaries.
-pub impl Show for Relative with fn output(self, logger) {
-  logger.write_string(self.0)
-}
-
-///|
-/// Forget the relative classification while retaining the spelling.
+/// Return the workspace spelling as a path usable by the host.
 pub fn Relative::to_path(self : Relative) -> Path {
   Path(self.0)
-}
-
-///|
-/// The zero-segment relative path: the workspace root itself. Not a sentinel
-/// — `""` is the value `relative_to` yields for the root and the parent
-/// `child_path`-style joins build from, so it is the root's canonical name.
-pub fn Relative::root() -> Relative {
-  Relative("")
-}
-
-///|
-/// Whether this is the workspace root (the zero-segment path).
-pub fn Relative::is_root(self : Relative) -> Bool {
-  self.0.is_empty()
-}
-
-///|
-/// Normalize the relative path using the current host's rules, then render it
-/// with forward slashes. The zero-segment root remains `Relative("")` rather
-/// than the host path library's `"."` spelling.
-pub fn Relative::normalize(self : Relative) -> Relative {
-  let normalized = Path(self.0).normalize().0
-  if normalized == "." {
-    Relative::root()
-  } else if @path.sep == '\\' {
-    // Windows renders its actual separators as backslashes; the frontend and
-    // serialized relative form use forward slashes.
-    Relative(normalized.replace_all(old="\\", new="/"))
-  } else {
-    // A backslash is a valid filename character on POSIX, not a separator.
-    Relative(normalized)
-  }
-}
-
-///|
-/// Whether `path` is this relative path or one of its descendants, comparing
-/// after resolving dot segments and redundant separators with the host's path
-/// rules.
-pub fn Relative::contains(self : Relative, path : Relative) -> Bool {
-  Path(self.0).contains(Path(path.0))
 }
 
 ///|
 /// Normalize the absolute path using the current host's rules, then render it
 /// with forward slashes for serialization and comparison.
 pub fn Absolute::normalize(self : Absolute) -> Absolute {
-  let normalized = Path(self.0).normalize().0
-  if @path.sep == '\\' {
-    Absolute(normalized.replace_all(old="\\", new="/"))
-  } else {
-    Absolute(normalized)
-  }
+  Absolute(forward_slashes(self.to_path().normalize().0))
 }
 
 ///|
 /// Whether `path` is this absolute path or one of its descendants, comparing
 /// after resolving dot segments and redundant separators with the host's path
-/// rules.
+/// rules, without distinguishing trailing slashes.
 pub fn Absolute::contains(self : Absolute, path : Absolute) -> Bool {
-  Path(self.0).contains(Path(path.0))
+  let root = trim_non_root_trailing_slash(self.normalize().0)
+  let target = trim_non_root_trailing_slash(path.normalize().0)
+  if target == root {
+    return true
+  }
+  guard target.strip_prefix(root) is Some(rest) else { return false }
+  root.has_suffix("/") || rest.has_prefix("/")
+}
+
+///|
+fn trim_non_root_trailing_slash(path : String) -> StringView {
+  if path == "/" {
+    return path
+  }
+  if path is [drive, ':', '/'] && drive.is_ascii_alphabetic() {
+    return path
+  }
+  if path is [.. rest, '/'] {
+    rest
+  } else {
+    path
+  }
 }
 
 ///|
@@ -319,38 +277,20 @@ pub fn Absolute::relative_to(
     // Windows returns the absolute target when roots/drives differ.
     return None
   }
-  let relative = if @path.sep == '\\' {
-    relative.0.replace_all(old="\\", new="/")
-  } else {
-    relative.0
-  }
-  if relative == ".." || relative.has_prefix("../") {
+  if relative.0 == ".." || relative.0.has_prefix("../") {
     None
   } else {
-    Some(Relative(relative))
+    Some(relative)
   }
 }
 
 ///|
-/// The unclassified implementation shared by the public absolute and relative
-/// containment methods. Keeping it private prevents callers from comparing
-/// paths whose classifications do not agree.
-fn Path::contains(self : Path, path : Path) -> Bool {
-  // Prefix comparison uses one separator after host normalization so the same
-  // code works with POSIX and Windows renderings. On POSIX a backslash remains
-  // a filename character and must not be interpreted as a separator.
-  let path = path.normalize().0
-  let root = self.normalize().0
-  let (path, root) = if @path.sep == '\\' {
-    (path.replace_all(old="\\", new="/"), root.replace_all(old="\\", new="/"))
+fn forward_slashes(path : String) -> String {
+  if @path.sep == '\\' {
+    path.replace_all(old="\\", new="/")
   } else {
-    (path, root)
+    path
   }
-  if path == root {
-    return true
-  }
-  let prefix = if root.has_suffix("/") { root } else { "\{root}/" }
-  path.strip_prefix(prefix) is Some(_)
 }
 
 ///|
@@ -358,6 +298,3 @@ pub extend Absolute with Show::{output, to_string}
 
 ///|
 pub extend Path with Show::{output, to_string}
-
-///|
-pub extend Relative with Show::{output, to_string}

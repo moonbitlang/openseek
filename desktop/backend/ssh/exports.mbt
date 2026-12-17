@@ -433,32 +433,15 @@ pub async fn Connection::run(
           })
         },
       )
-      let stopped : @async.Queue[Unit] = Queue(kind=Blocking(1))
-      let rpc = @jsonrpc.Client(TcpTransport::{
-        socket: ws,
-        teardown: () => {
-          bootstrap.cancel()
-          tunnel.cancel()
-          ignore(stopped.try_put(())) catch {
-            _ => ()
-          }
-        },
-      })
+      let rpc = @jsonrpc.Client(
+        TcpTransport::{ socket: ws, },
+        inbound_capacity=256,
+      )
       defer rpc.close()
-      let readiness : @async.Queue[Json] = Queue(kind=Blocking(1))
-      rpc.set_notification_handler((method_, params) => {
-        if self.rpc is Some(_) {
-          emit({ "method": method_, "params": params })
-        } else if method_ == "agent.connected" {
-          // Initialization and notifications share a reader. Retain the real
-          // host revision even when readiness arrives before request() resumes.
-          ignore(readiness.try_put(params)) catch {
-            _ => ()
-          }
-        }
+      group.spawn_bg(() => {
+        defer ws.close()
+        rpc.run()
       })
-      group.spawn_bg(() => rpc.run_message_pump())
-      group.spawn_bg(() => rpc.run_writer())
       let reply = @async.with_timeout(10_000, () => {
         rpc.request(method_="initialize", params={
           "protocol": 1,
@@ -473,18 +456,59 @@ pub async fn Connection::run(
       // EOF now ends the bootstrap shell without cancelling the remote service.
       released = true
       lifetime.close()
-      let bootstrap_code = @async.with_timeout(10_000, () => bootstrap.wait())
+      let bootstrap_code = @async.with_timeout(10_000, () => {
+        @async.any([
+          () => bootstrap.wait(),
+          () => {
+            rpc.wait_closed()
+            raise SshError("Remote app-server closed during startup")
+          },
+        ])
+      })
       guard bootstrap_code == 0 else {
         raise SshError("SSH bootstrap exited \{bootstrap_code}")
       }
+      // Notifications arriving during `initialize` / `bootstrap.wait()` stay
+      // buffered in `rpc`'s inbound queue, so read directly until `agent.connected`.
       let connected = @async.with_timeout(
         10_000,
         error=SshError("Remote app-server did not announce its host protocol"),
-        () => readiness.get(),
+        () => {
+          while rpc.recv() is Some(msg) {
+            match msg {
+              Notification(notification) =>
+                if notification.method_name() == "agent.connected" {
+                  return notification.params()
+                }
+              Request(request) =>
+                rpc.respond_error(
+                  request,
+                  code=-32601,
+                  message="Method not found",
+                )
+            }
+          }
+          raise SshError(
+            "Remote app-server closed before announcing its host protocol",
+          )
+        },
       )
+      guard !rpc.is_closed() else {
+        raise SshError("Remote app-server closed during startup")
+      }
       self.rpc = Some(rpc)
       emit({ "method": "agent.connected", "params": connected })
-      stopped.get()
+      while rpc.recv() is Some(msg) {
+        match msg {
+          Notification(notification) =>
+            emit({
+              "method": notification.method_name(),
+              "params": notification.params(),
+            })
+          Request(request) =>
+            rpc.respond_error(request, code=-32601, message="Method not found")
+        }
+      }
       group.return_immediately()
     })
     Ok(())

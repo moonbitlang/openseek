@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn detail_cells(Lane) -> (String?, String?)
+
 pub fn dock(Array[Lane]) -> @html.Html
 
 pub fn owned_by(Array[Lane], String) -> Array[Lane]

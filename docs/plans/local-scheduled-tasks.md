@@ -15,15 +15,16 @@ proposal for scheduled continuation of existing conversations.
   plan cannot overlap itself. Periodic occurrences at capacity are skipped;
   explicit Run now requests wait for capacity.
 - Missed times are not replayed. Startup advances expired intervals to their
-  next future time and disables expired one-time plans. A tick more than a
+  next future time and completes expired one-time plans. A tick more than a
   minute late is skipped, covering sleep/wake gaps.
 - Save and run now atomically saves the plan and queues an extra immediate run.
-  It keeps the scheduled deadline; saving alone does not execute. An edit
-  that leaves the timing unchanged keeps the pending deadline.
+  Editing preserves pending manual requests, skip reasons and unchanged deadlines.
+  A paused plan stays paused even after a timing change. A completed one-time
+  plan can be scheduled again by setting a new future time or interval.
 - A plan that cannot start (no automatic folder can be named, for example)
   is skipped with a reason; other due plans still launch on that tick.
-- Run now preserves the plan's enabled state and future deadline. Pause stops
-  future and queued launches; Stop run cancels the current process. A running
+- Run now preserves the plan's automatic state and future deadline. Pause stops
+  future and queued launches. Stop run cancels the current process. A running
   plan must be stopped before it can be deleted. History is retained.
 - Automatic folders live at `~/OpenSeek/Scheduled/<plan-id>`.
   The host creates and indexes the plain folder before the first CLI launch,
@@ -63,9 +64,12 @@ flowchart LR
   Session --> Viewer[Existing session viewer]
 ```
 
-The host service lives in `desktop/backend/engine/schedules.mbt`, beside the
-existing run configuration and process environment helpers. It does not add
-scheduling, deduplication, or a new execution protocol to the core agent/CLI.
+The host service in `desktop/backend/engine/schedules.mbt` owns persistence,
+workspace resolution and process management. It calls the same MoonBit
+[scheduling package](../../schedules/README.md) as `openseek schedules apply`.
+The package distinguishes active, paused and completed plans. Hosts supplying
+a structured HTTP 402 `insufficient_credits` failure can pause the affected
+plan until the user resumes it.
 The primary host starts it from `ApiState::start_services` in
 `desktop/backend/api/services.mbt`; `desktop/backend/api` exposes
 `schedules.list`, `schedules.save`, and `schedules.action`. Explicit protocol
@@ -78,7 +82,11 @@ store stay errors. An entry records why its last occurrence did not launch as
 a `ScheduleSkip`, and the frontend renders refusals and skips in the page
 language.
 
-State lives in `<host-runtime>/schedules/schedules.json`, with a schema version.
+State lives in `<host-runtime>/schedules/schedules.json`. Only the owner
+rewrites a version 1 file as version 2 on first load. A disabled one-time plan
+whose deadline has passed becomes completed. Other disabled plans become
+manually paused because version 1 did not record a reason. Older hosts
+cannot read version 2. Desktop protocol revision 28 carries the new states.
 A mutex serializes modifications. A temporary file is synced and renamed
 before publishing the new in-memory state. Corrupt or unreadable state is an
 error, never an empty plan list. Running records are persisted before process

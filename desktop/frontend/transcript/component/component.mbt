@@ -367,7 +367,8 @@ fn Model::update(
         // window. Reveal only an actual active-turn change so rail scrolling
         // itself cannot feed back into another write.
         ActiveChanged(_) =>
-          if next.overview.active == previous_active {
+          if next.overview.active is None ||
+            next.overview.active == previous_active {
             (next, @cmd.none)
           } else {
             (next, reveal_active_overview_tick())
@@ -396,13 +397,8 @@ pub fn component(
   let synced_artifact_context = Ref(("", "", 0))
   let jump = native_jump.map(publish => {
     (
-      {
-        publish,
-        action: None,
-        label: None,
-        exposed: !@mobile_shell.owns(Transcript),
-        mounted: true,
-      } : NativeJump)
+      { publish, action: None, label: None, exposed: false, mounted: true, } :
+      NativeJump)
   })
   let mounted = () => jump.map_or(true, binding => binding.mounted)
   let (state, emit) = @rabbita.create_state_with_input(
@@ -561,6 +557,15 @@ pub fn component(
         input.locale,
       )
     }
+    if jump is Some(binding) {
+      binding.present(
+        if state.pinned {
+          None
+        } else {
+          Some(ui(input.locale, JumpLatest))
+        },
+      )
+    }
     transcript_view(
       locale=input.locale,
       input,
@@ -583,7 +588,7 @@ pub fn component(
               )
             )
           input.run.bind(run => {
-            if streaming_prose && run.stage is (Starting | Thinking | Working) {
+            if streaming_prose && run.stage is (Thinking | Working) {
               None
             } else {
               Some(run_status_row(input.locale, run, clock_ms))
@@ -592,15 +597,6 @@ pub fn component(
         },
       ),
       on_jump_latest=emit(JumpToLatest),
-      native_jump_token?=jump.bind(binding => {
-        binding.present(
-          if state.pinned {
-            None
-          } else {
-            Some(ui(input.locale, JumpLatest))
-          },
-        )
-      }),
     )
   })
 }
@@ -677,15 +673,11 @@ fn reveal_active_overview_tick() -> @cmd.Cmd {
 ///|
 /// The user turn under the reading line, as the overview names it.
 fn visible_turn(transcript : @dom.Element) -> @transcript_overview.TurnKey? {
-  visible_turn_anchor(transcript).bind(
-    @transcript_overview.TurnKey::from_anchor,
-  )
-}
-
-///|
-/// The user turn under the reading line, expressed through the same anchor
-/// attached to its bubble and overview tick.
-fn visible_turn_anchor(transcript : @dom.Element) -> String? {
+  guard @dom.document().get_element_by_id("transcript-overview").to_option()
+    is Some(overview) &&
+    overview.get_client_height() > 0.0 else {
+    return None
+  }
   let reference = transcript.get_bounding_client_rect().get_top() +
     transcript.get_client_height() * 0.35
   let bubbles = transcript.query_selector_all(".msg.user")
@@ -707,7 +699,11 @@ fn visible_turn_anchor(transcript : @dom.Element) -> String? {
     }
   }
   guard found is Some(index) else { return None }
-  bubbles.item(index.to_double()).unwrap().get_attribute("id")
+  bubbles
+  .item(index.to_double())
+  .unwrap()
+  .get_attribute("id")
+  .bind(@transcript_overview.TurnKey::from_anchor)
 }
 
 ///|

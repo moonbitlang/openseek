@@ -10,25 +10,6 @@ async function open(page) {
   return app;
 }
 
-test('ultrareview stays a command in the composer and sends the swarm prompt', async ({ page }) => {
-  const app = await open(page);
-  const task = page.locator('#task');
-  await task.fill('/ultrareview');
-  await expect(page.locator('.completion-item').filter({ hasText: 'ultrareview' }).first()).toBeVisible();
-  await task.press('Enter');
-  await expect(task).toHaveValue('/ultrareview ');
-  await expect(task).toBeFocused();
-  await page.keyboard.type('the parser');
-  expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain('Focus: the parser');
-  const sent = app.requests.find(r => r.method === 'agent.start').params.task;
-  expect(sent).toContain('"@builtin/review.mbtx"');
-  expect(sent).toContain('"--swarm"');
-  // The composer clears as for any sent prompt; the expansion is not left behind.
-  await expect(task).toHaveValue('');
-});
-
 test('Local native goal and compact commands share input and wait for engine confirmation', async ({ page }) => {
   const app = await open(page);
   await app.openSession();

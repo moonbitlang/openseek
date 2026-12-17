@@ -15,7 +15,14 @@ Before the first TestFlight upload:
    - `ASC_ISSUER_ID`
    - `ASC_KEY_P8` (raw `.p8` PEM text or base64-encoded `.p8`)
 
-To upload from GitHub Actions, trigger **Actions → iOS TestFlight** (`workflow_dispatch`). Leave `version` empty to use `MARKETING_VERSION` from the Release build settings, and `build_number` defaults to `github.run_number`. Uncheck `upload` for a dry run that runs unit tests and verifies the Release archive without touching App Store Connect.
+To upload from GitHub Actions, trigger **Actions → iOS TestFlight** (`workflow_dispatch`). Leave `version` empty to use `MARKETING_VERSION` from the Release build settings, and `build_number` defaults to `github.run_number`. Uncheck `upload` to exercise the same test selection and verify the unsigned Release archive without contacting App Store Connect.
+
+To run the full simulator suite ahead of a release, start [iOS Integration](../.github/workflows/ios-integration.yml) on the candidate branch or tag. This manual workflow runs without distribution credentials. After it passes, dispatch [iOS TestFlight](../.github/workflows/ios-testflight.yml) on the same commit.
+
+- If the latest iOS Integration run for that exact commit passed, TestFlight runs the Swift unit tests on macOS and four simulator smoke tests covering signed-out startup, browser resources, composer input and native import, and distribution metadata.
+- If the commit changed, the latest run is unfinished or unsuccessful, or GitHub cannot confirm the result, TestFlight runs the full simulator suite, including the unit tests.
+
+Both paths build a fresh browser bundle with the requested version and build number and use it for testing and archiving. The run summary records the selected path and links to any reused result. The ordinary iOS PR check does not start either workflow.
 
 To upload manually from Xcode, select **Any iOS Device (arm64)**, run **Product → Archive**, and choose **Distribute App → App Store Connect**.
 
@@ -29,29 +36,56 @@ The app offers `SeekMoonMobileShell/2` to each document before the frontend moun
 
 Choose **Workspaces** for the full-screen remote project list. The top-left menu in a remote conversation opens this list directly. Select **All** or a computer to filter its projects, tap a conversation to resume it, or use the pencil beside a project to start a draft there. Pull down to refresh the device list and reconnect to computers that have come back online. A computer with an incompatible host protocol shows the same status as **Settings → Device**. The top-left sidebar button opens the main menu and the close button returns to the current conversation.
 
-The [workspaces component](../desktop/frontend/native_workspaces.mbt) publishes devices, projects, conversation previews and the current selection. Project actions carry the account scope, device channel and project root. Opening a chat also requires its session ID. Pulling again during a refresh joins the active roster request.
+The [workspaces component](../desktop/frontend/native_workspaces.mbt) publishes devices, projects, conversation previews and the current selection. Project actions carry the account scope, device channel and project root. Opening a chat also requires its session ID. Refresh becomes available again once the current roster request finishes.
 
 The negotiated [page lifecycle](../desktop/frontend/native_page.mbt) works independently of the sidebar, header and composer. Each snapshot includes `href` and `state`. A first load or account check reports `loading` with `inline: false`. Switching from a painted chat to another loading chat reports `inline: true`. After paint, `chat` or `ready` reveals the page.
 
-With V2 Page, the host presents account checks, the welcome screen (`signIn`), and recovery for missing or invalid routes (`unavailable` with a localized reason). The mobile root skips the corresponding Web controls. An account-check failure or an offline device reports `ready` so the user can retry or return to Cloud from the Web page. Ordinary browsers and V1 shells retain the Web access pages. [Access gates](../desktop/frontend/access_gate.mbt)
+With V2 Page, the host presents account checks, the welcome screen (`signIn`), and recovery for missing or invalid routes (`unavailable` with a localized reason). The mobile root skips the corresponding Web controls. An account-check failure or an offline device reports `ready`. The `recovery` capability supplies native retry and return actions. Hosts without it keep Web recovery. Without `page`, the Web app presents its own access pages. [Access gates](../desktop/frontend/access_gate.mbt)
 
-If the renderer shows its recovery page, it immediately reports `crashed` for the current URL and revokes that document’s native commands. The host dismisses native controls, reveals the web Reload button and ignores further state from that document. Reload commits a new document with fresh commands.
+If the renderer reports `crashed`, the host revokes that document’s commands. With `recovery`, UIKit offers Retry and Open Cloud independently of the failed renderer. Retry loads the bundled archive at the current route. Hosts without this capability can use the Web Reload button.
 
 The [chat header](../desktop/frontend/native_chat_header.mbt) publishes a token and available actions. UIKit presents these actions on long press. The [transcript](../desktop/frontend/transcript/component/native_jump.mbt) offers a jump action while the reader is away from the latest message. UIKit positions both controls. Changing chats or covering the conversation retires the old actions.
 
 [Settings navigation](../desktop/frontend/native_settings_navigation.mbt), [Devices](../desktop/frontend/native_settings_devices.mbt), [MCP](../desktop/frontend/connectors/form.mbt) and [Skills](../desktop/frontend/skills/native_toolbar.mbt) share the current presentation identity. A covered form withdraws its controls and receives a fresh token when it returns. MCP authorization opens the browser for the selected server and attempt.
 
-The app loads its packaged archive on cold start and Reload. For older archives or partial negotiation, the shell retains the corresponding `console…V1` handlers. Retire a handler only when every supported archive and recovery path uses its V2 domain or a verified Web fallback. Android has a separate [Browser update and rollback policy](../android/README.md#mobile-shell-compatibility).
+## Archive compatibility
+
+Cold start, Reload and recovery load the same `Console.webarchive` bundled with the app. Build the shell and Browser release from the same checkout, including when supplying `SEEKMOON_BROWSER_DIR`. The app supports the bundled V2 frontend only. It does not download or roll back to earlier archives. Android has a separate [Browser update and rollback policy](../android/README.md#mobile-shell-compatibility).
+
+| Negotiated capabilities | Behavior |
+| --- | --- |
+| `page` | UIKit waits for the current document’s page state. Without it, a verified V2 handshake releases the launch cover. |
+| `account` | After removing a credential, the frontend sends `signedOut` and retries once if posting fails. The `signIn` page also triggers a credential check. Without `page`, a transition from a known account to an empty account triggers that check. An empty startup snapshot does not. |
+| `account`, `cloudHistory`, `sidebar`, `workspaces` and `presentation` | The native drawer requires all five capabilities so it can disable the menu and edge gesture while a Web dialog is open. An incomplete set keeps Web navigation. |
+| `presentation` and individual controls | The composer, chat menu, transcript jump, Skills and Settings navigation each require presentation state. Each settings form requires Settings navigation. See the [page registration table](../desktop/frontend/mobile_shell/README.md#register-a-page) for the dependencies of each optional capability. Unclaimed controls stay on the Web. |
+| `questions`, `notifications`, `contextMenu` | Each requires `presentation`. The host can claim question cards, in-app notifications and content menus separately. |
+| `hostedSurfaces` with `presentation` and `transcript` | On iOS 26 and later, UIKit can back the Web file toolbar and any remaining Web transfer forms with glass. Without this capability, the Web controls remain interactive and native editing still works. |
+
+Each document negotiates independently. Sign-in, history caching and downloads keep their existing platform integrations.
+
+## Controls and editing
+
+The [Appearance form](MoonBit365/ConsoleSettingsAppearance.swift) uses SwiftUI pickers for theme, text size, file tree layout and conversation detail. The [shared settings model](../desktop/frontend/settings_appearance.mbt) supplies the same localized options and preferences to Web and native controls. See the [mobile shell contract](../desktop/frontend/mobile_shell/README.md) for how the form is registered.
 
 The app bundles the [shared mobile content styles](../desktop/styles/mobile_content.css) alongside the [iPhone overrides](MoonBit365/ConsoleMobile.css). WebKit injects them in that order only in trusted console documents. Keep glass, keyboard and UIKit overlay adjustments in the iPhone sheet.
 
-Skills and other available tools have their own rows. Tap the account avatar in the sidebar footer to open Settings with the account, available sections and account preferences. Use Back within Settings and the close button to return to the chat. The Devices list and supported MCP forms use native controls. MCP shows each server’s authorization status and any device code. In Archived chats, search by conversation or group name, tap a chat to open it, or use its menu to restore or delete it. Deletion asks for confirmation. Archived chats and the other web settings editors share the native navigation bar. The Skills library and skill detail use a full-screen iPhone layout. Touch and hold the chat’s top-left menu for available actions such as export or opening the file panel. Opening the sidebar shifts the live conversation to the right. On iOS 26 the sidebar, chat menu, chat input, jump-to-latest button, the file toolbar, and native settings cards use system Liquid Glass. Composer choices use the iPhone system picker. Import, export, and file-share dialogs keep their live web forms over native glass, with a web material fallback. Reduce Transparency gives these forms an opaque surface. The welcome buttons, sidebar search, account controls, and recovery actions also use system glass. Tap the exposed conversation or swipe left to close the sidebar. If the console layout is unrecognized, its original menu remains available. Returning to the foreground keeps the current web view; after process termination the app reopens the last saved Cloud or device page (path only). Unsaved drafts across process termination are not guaranteed.
+Tap the account avatar in the sidebar footer to open Settings. The iPhone renders the account, appearance, engine, devices, MCP and data sections in SwiftUI when available. In Archived conversations, search by conversation or group, tap a chat to open it, or use its menu to restore or delete it. Deletion asks for confirmation. Back returns to the settings list and Close returns to the chat.
 
-The chat input uses a native multiline text view. It grows with your draft and stays above the keyboard. Return submits or accepts the current completion. Shift-Return on a hardware keyboard inserts a new line. Tap the keyboard button beside the draft to dismiss the keyboard. The attachment, send and stop buttons use the active conversation’s actions. The shared console owns draft storage, upload progress, attachment previews, model selection and message delivery.
+Skills uses a native list and detail view. On supported hosts you can edit schedules and view run history. The [native forms](MoonBit365/ConsoleToolForm.swift) also present device changes, initial engine setup, GitHub and conversation import, export and file sharing. On a computer with no projects, choose **Add project** to browse or create folders on that computer. The shared frontend supplies the content and handles each command. The iPhone owns the local file picker, text editing and system share sheet.
 
-The `composer` domain of `SeekMoonMobileShell/2` publishes text, available actions and attachment policy to UIKit. UIKit owns selection, marked text and undo. Edits, Return and Send carry the active editor token and draft revision. When a tap includes newly committed text, the shared editor waits for that revision to render before applying the action. Changing the conversation, goal or covering presentation retires the token and pending file batches. Older Web bundles use `consoleComposerV1`. [Shared editor](../desktop/frontend/composer/shell_editor.mbt)
+Touch and hold the chat’s top-left menu for available actions such as export or opening the file panel. Tap the exposed conversation or swipe left to close the sidebar. Returning to the foreground keeps the current WebView. After process termination the app reopens the last saved Cloud or device page by path. Unsaved drafts across process termination are not guaranteed.
 
-The `appearance` snapshot supplies the theme preference and canvas RGB channels independently of navigation. On iOS 26 and later, `hostedSurfaces` lets the Web file toolbar and transfer forms register their bounds. UIKit acknowledges a captured backdrop with the form’s token. The Web form keeps handling focus and input, including while the keyboard moves or the viewport is zoomed. [Hosted layout](../desktop/frontend/mobile_shell/hosted_surfaces.mbt)
+The chat input uses a native multiline text view. It grows with your draft and stays above the keyboard. Return submits or accepts the current completion. Shift-Return on a hardware keyboard inserts a new line. Tap the keyboard button beside the draft to dismiss the keyboard. The attachment, send and stop buttons use the active conversation’s actions. The [SwiftUI controls](MoonBit365/ConsoleComposerControls.swift) above the text view show completions, attachment previews, approvals, queued messages and notices. Swipe the toolbar horizontally for more options in a workspace chat. Cloud chats keep the options offered by the shared console.
+
+The `composer` domain of `SeekMoonMobileShell/2` publishes text, available actions and attachment policy to UIKit. UIKit owns selection, marked text and undo. Edits, Return and Send carry the active editor token and draft revision. When a tap includes newly committed text, the shared editor waits for that revision to render before applying the action. Changing the conversation, goal or covering presentation retires the token and pending file batches. [Shared editor](../desktop/frontend/composer/shell_editor.mbt)
+
+The iPhone also registers [`composerControls`](../desktop/frontend/mobile_shell/README.md#composer-controls). MoonBit owns the draft, available choices, uploads and message delivery. Each tap carries the current editor revision and the token of the panel that supplied the action.
+
+Tap an approval card to review the complete tool request or outgoing message before deciding. The [question sheet](MoonBit365/ConsoleQuestions.swift) opens from the prompt above the input. Choose an option or type your own answer. **Done** closes the sheet and retains the draft. **Skip** tells the agent to continue without answers.
+
+Touch and hold a transcript link or file reference for its available actions. [In-app notifications](MoonBit365/ConsoleNotifications.swift) follow the configured corner. Tap a transient message to dismiss it early. These controls use the [conversation panel protocol](../desktop/frontend/mobile_shell/README.md#conversation-panels).
+
+The `appearance` snapshot supplies the theme preference and canvas RGB channels independently of navigation. On iOS 26 and later, `hostedSurfaces` lets the Web file toolbar register its bounds. A host that omits `transfers` can also register Web transfer forms. UIKit acknowledges a captured backdrop with the form’s token. The Web form keeps handling focus and input, including while the keyboard moves or the viewport is zoomed. [Hosted layout](../desktop/frontend/mobile_shell/hosted_surfaces.mbt)
 
 ## Sign-in
 
@@ -61,7 +95,18 @@ Keep the authentication sheet in the foreground while signing in. A dedicated, s
 
 ## Check the prototype
 
-From the repository root, list installed devices with `xcrun simctl list devices available`. Substitute an installed iPhone name for `iPhone 17` if necessary:
+The [iOS pull request workflow](../.github/workflows/ios.yml) lints Swift and resources, runs native unit tests on macOS, and packages the simulator app without booting a simulator. Run the unit tests from the repository root with `swift test --package-path ios`.
+
+Put logic that can run without the app host in [MoonBit365/Core](MoonBit365/Core) and its tests in [MoonBit365Tests/Core](MoonBit365Tests/Core). SwiftPM builds just these directories. Xcode includes the same files in the app and the full test suite. Both test environments use the [shared protocol fixture](../desktop/frontend/mobile_shell/fixtures/protocol.json).
+
+To reproduce the lint checks with SwiftLint 0.65.1, run these commands from `ios/`:
+
+```sh
+swiftlint lint --strict
+plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
+```
+
+To run all UIKit and WKWebView integration tests on GitHub, use **Actions → iOS Integration**. To run locally, list installed devices with `xcrun simctl list devices available` and use an available iPhone name in this command from the repository root.
 
 ```sh
 xcodebuild -project ios/MoonBit365.xcodeproj -scheme MoonBit365 \

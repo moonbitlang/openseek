@@ -28,11 +28,7 @@ fn pick_attachments(
     Some(host) if host.channel == @interop.Local &&
       input.root is Some(_) &&
       @interop.openseek_api() is Some(_) => host
-    _ =>
-      return @image_input.pick(
-        allow_images=input.presentation.images_enabled,
-        emit,
-      )
+    _ => return @image_input.pick(emit)
   }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {

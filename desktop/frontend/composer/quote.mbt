@@ -44,7 +44,6 @@ pub fn Input::quote_target(self : Input) -> Identity? {
 /// Move to the message input and show the end of its text.
 extern "js" fn reveal_message_end(id : String) -> Unit =
   #| id => {
-  #|   if (globalThis.consoleComposerV1?.focus()) return
   #|   const input = document.getElementById(id)
   #|   if (!(input instanceof HTMLTextAreaElement)) return
   #|   input.focus({ preventScroll: true })
@@ -157,7 +156,8 @@ pub fn focus_message_end() -> @cmd.Cmd {
     _ => {
       if shell_editor_focus.val is Some(focus) {
         focus()
-      } else if !@mobile_shell.owns(Composer) {
+      } else if !@mobile_shell.owns(Composer) ||
+        @mobile_shell.composer_cloud_only() {
         reveal_message_end(MessageInputId)
       }
     },

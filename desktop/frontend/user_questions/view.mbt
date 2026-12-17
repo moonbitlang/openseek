@@ -1,24 +1,31 @@
 ///|
-pub fn Model::view(
-  self : Model,
-  session : String,
+pub fn Card::same_request(self : Card, other : Card) -> Bool {
+  self.request == other.request
+}
+
+///|
+pub fn Card::native_form(
+  self : Card,
+  locale : @i18n.Locale,
+  connected : Bool,
+) -> @mobile_shell.Form[Msg] {
+  self.draft
+  .native_form(self.questions(), locale, disabled=!connected)
+  .map(action => Interact(request=self.request.id, action))
+}
+
+///|
+pub fn Card::view(
+  self : Card,
   locale : @i18n.Locale,
   connected : Bool,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  // Keep one stable sibling slot and show one request at a time.
-  let children = if self.card_for(session) is Some(card) {
-    [
-      card.draft.view(
-        card.questions(),
-        card.request.id,
-        locale,
-        disabled=!connected,
-        emit.map(action => Interact(request=card.request.id, action)),
-      ),
-    ]
-  } else {
-    []
-  }
-  @html.div(class="user-question-region", children)
+  self.draft.view(
+    self.questions(),
+    self.request.id,
+    locale,
+    disabled=!connected,
+    emit.map(action => Interact(request=self.request.id, action)),
+  )
 }

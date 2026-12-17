@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
@@ -35,6 +36,7 @@ pub fn Model::can_submit(Self, Array[Question], skip~ : Bool) -> Bool
 pub fn Model::complete(Self, Array[Question]) -> Bool
 pub fn Model::failed(Self, String) -> Self
 pub fn Model::is_sending(Self) -> Bool
+pub fn Model::native_form(Self, Array[Question], @i18n.Locale, disabled~ : Bool) -> @mobile_shell.Form[Action]
 pub fn Model::reconnecting(Self) -> Self
 pub fn Model::update(Self, Array[Question], Action) -> Self
 pub fn Model::view(Self, Array[Question], String, @i18n.Locale, disabled? : Bool, @cmd.Emit[Action]) -> @html.Html

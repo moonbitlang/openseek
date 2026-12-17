@@ -83,7 +83,7 @@ jobs:
           node desktop/package/build.mjs browser --release
           test -f desktop/dist/browser/index.html
           test -f desktop/dist/browser/assets/frontend.js
-          # openseek-api serves these .br/.gz copies by Accept-Encoding.
+          # openseek-api serves these .br copies by Accept-Encoding.
           node desktop/package/precompress.mjs desktop/dist/browser
           test -f desktop/dist/browser/assets/frontend.js.br
           tar -C desktop/dist -czf desktop/dist/SeekMoon.browser.tar.gz browser

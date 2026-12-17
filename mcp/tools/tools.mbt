@@ -150,11 +150,11 @@ pub fn Server::Server(
           discovery_timeout_ms~,
         )
         if on_change is Some(on_change) {
-          // The close handler goes on first, so a connection that closes
-          // from here on reports itself, and one already closed shows as
-          // lost.
           if entry.connection is Live(client) {
-            client.set_close_handler(on_change)
+            group.spawn_bg(no_wait=true, allow_failure=true, () => {
+              client.wait_closed()
+              on_change()
+            })
           }
           on_change()
         }
@@ -426,16 +426,15 @@ async fn connect_server(
     { server, connection, instructions: None, tools: [], }
   }
 
-  // A connected server, normalized across transports: the initialized client
-  // and its initialization result; closing the client tears the transport
-  // (and, for stdio, the process) down.
-  let (client, init) : (@mcp.McpClient, @mcp.InitializeResult) = try {
+  // A connected server: closing `client` tears the transport (and, for stdio,
+  // the process) down.
+  let connection : @mcp.Connection = try {
     match server {
       // A stdio server runs in the agent's workspace, not openseek's invocation
       // directory, so cwd-sensitive servers and relative args target the same
       // tree the built-in tools do.
-      Stdio(command~, args~, env~, ..) => {
-        let connection = @stdio.connect(
+      Stdio(command~, args~, env~, ..) =>
+        @stdio.connect(
           group,
           command~,
           args~,
@@ -444,8 +443,6 @@ async fn connect_server(
           client_name~,
           client_version~,
         )
-        (connection.client(), connection.init())
-      }
       Http(url~, headers~, headers_helper~, oauth~, ..) => {
         // Resolve configuration before connecting. The transport receives only
         // ordinary headers; helper output overrides static keys regardless of case.
@@ -467,14 +464,13 @@ async fn connect_server(
           }
           resolved["authorization"] = "Bearer \{token}"
         }
-        let connection = @streamhttp.connect(
+        @streamhttp.connect(
           group,
           url~,
           headers=resolved,
           client_name~,
           client_version~,
         )
-        (connection.client(), connection.init())
       }
     }
   } catch {
@@ -484,6 +480,8 @@ async fn connect_server(
       return unavailable(Failed(error))
     }
   }
+  let client = connection.client
+  let init = connection.init
   let discovered = try {
     errdefer client.close()
     @async.with_timeout(discovery_timeout_ms, () => discover(name, client))

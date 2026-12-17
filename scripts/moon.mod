@@ -3,7 +3,7 @@ name = "moonbitlang/openseek-scripts"
 version = "0.1.0"
 
 import {
-  "moonbit-community/cmark@0.4.19",
+  "moonbit-community/cmark@0.4.20",
   "moonbit-community/casefold@0.1.7",
 }
 

@@ -90,7 +90,7 @@ fn Model::chat_header_actions(
       actions.push(CloudExport)
     }
     if !self.narrow &&
-      self.cloud.allow_shell &&
+      self.cloud.allow_shell != Some(false) &&
       self.account is Some(_) &&
       !self.cloud_archived() &&
       (saved || self.cloud_draft_identity() is Some(_)) {
