@@ -673,7 +673,8 @@ export class CloudHarness {
     } else {
       await expect(dismiss).toHaveCount(0);
     }
-    await this.page.getByRole('button', { name: 'Cloud', exact: true }).click();
+    await this.page.locator('#session-tray-env-trigger').click();
+    await this.page.locator('.session-tray-popover').getByRole('button', { name: /^Cloud/ }).click();
     if (this.cached && !this.archived.has(sessionA)) await this.row(sessionA).waitFor();
   }
 
@@ -695,9 +696,16 @@ export class CloudHarness {
   }
 
   async create() {
-    // Resolve New only after the mode render; the old list's button stays mounted.
-    await expect(this.page.getByRole('button', { name: 'Cloud', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+    if (!new URL(this.page.url()).pathname.startsWith('/cloud')) {
+      const envTrigger = this.page.locator('#session-tray-env-trigger');
+      if (await envTrigger.count() === 0) {
+        await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+      }
+      await envTrigger.click();
+      await this.page.locator('.session-tray-popover').getByRole('button', { name: /^Cloud/ }).click();
+    } else {
+      await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+    }
     await expect(this.page.locator('main .topbar-title')).toHaveText('New chat');
     await expect(this.page.locator('#task')).toBeEnabled();
   }

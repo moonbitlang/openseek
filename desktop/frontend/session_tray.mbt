@@ -180,11 +180,7 @@ fn switch_draft_to_cloud(
     !location.target.is_cloud() {
     enter_location(
       dispatch,
-      {
-        ..base,
-        cloud_new_session_pending: true,
-        sidebar_mode: @sidebar.ChatMode,
-      },
+      { ..base, cloud_new_session_pending: true, },
       { device: None, target: Cloud, },
       replace=false,
     )
@@ -194,7 +190,6 @@ fn switch_draft_to_cloud(
       {
         ..base,
         cloud_new_session_pending: true,
-        sidebar_mode: @sidebar.ChatMode,
         selected_conversation: None,
         loading_conversation: None,
         screen: Chat,
@@ -215,7 +210,6 @@ fn switch_draft_to_host_channel(
   let base = {
     ..model,
     select_menu: None,
-    sidebar_mode: @sidebar.WorkMode,
     cloud_new_session_pending: false,
     pending_draft_move_from: prev_owner,
   }

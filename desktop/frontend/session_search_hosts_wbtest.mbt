@@ -1,19 +1,17 @@
 ///|
-test "HostSessionSearchState fences generations, discards stale replies, and resets on mode switch" {
+test "HostSessionSearchState fences generations, discards stale replies, and resets on empty query" {
   let local_dev = Device::active({
     ..empty_device_state(@interop.ChannelId::Local),
     bridge: BridgeState::Connected,
   })
-  let state = HostSessionSearchState::empty().reconcile(
-    WorkMode,
-    "ceramic gasket",
-    [local_dev],
-  )
+  let state = HostSessionSearchState::empty().reconcile("ceramic gasket", [
+    local_dev,
+  ])
   assert_eq(state.generation, 1)
   assert_eq(state.query, "ceramic gasket")
   assert_true(state.hosts.get(Local) is Some(Pending))
   // Narrowing query increments generation and resets host to Pending.
-  let next = state.reconcile(WorkMode, "ceramic gasket v2", [local_dev])
+  let next = state.reconcile("ceramic gasket v2", [local_dev])
   assert_eq(next.generation, 2)
   assert_true(next.hosts.get(Local) is Some(Pending))
   // A stale reply for generation 1 is discarded.
@@ -67,8 +65,8 @@ test "HostSessionSearchState fences generations, discards stale replies, and res
       Ready(has_more=true, body_error=Some({ code: "rg_unavailable", .. }), ..),
     ),
   )
-  // Switching to ChatMode clears host search state and bumps generation.
-  let cleared = after_fresh.reconcile(ChatMode, "ceramic gasket v2", [local_dev])
+  // Clearing query clears host search state and bumps generation.
+  let cleared = after_fresh.reconcile("", [local_dev])
   assert_eq(cleared.generation, 3)
   assert_eq(cleared.query, "")
   assert_true(cleared.hosts.is_empty())
@@ -114,11 +112,7 @@ test "sidebar body search deduplicates title+body hits, keeps live-only scope, a
       },
     ],
   }
-  let model = {
-    ..initial_model(desktop=true),
-    sidebar_mode: WorkMode,
-    devices: [Device::active(dev)],
-  }
+  let model = { ..initial_model(desktop=true), devices: [Device::active(dev)], }
   let (_, model) = update(
     dispatch,
     SessionSearch(Changed("ceramic gasket")),

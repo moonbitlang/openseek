@@ -52,8 +52,17 @@ pub(all) enum DropPlacement {
 
 ///|
 #derive(Debug, Eq)
+pub(all) enum Kind {
+  Workspace
+  CloudGithub
+  CloudChats
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
+  kind : Kind
   title : String
   label : String
   host : Host?
@@ -287,11 +296,27 @@ pub fn disclosure_label(
   collapsed~ : Bool,
   toggle : @cmd.Cmd,
   channel? : String,
+  kind~ : Kind = Workspace,
 ) -> @html.Html {
   let attrs = @html.Attrs::build()
   let attrs = match channel {
     Some(channel) => attrs.data_set("channel", channel)
     None => attrs
+  }
+  let lead = match kind {
+    Workspace => @html.nothing
+    CloudGithub =>
+      @html.span(
+        class="workspace-lead-icon",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [@icons.icon(@icons.icon_github)],
+      )
+    CloudChats =>
+      @html.span(
+        class="workspace-lead-icon",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [@icons.icon(@icons.icon_cloud)],
+      )
   }
   @html.div(
     class="workspace-content",
@@ -320,6 +345,7 @@ pub fn disclosure_label(
           @cmd.none
         }),
       [
+        lead,
         @html.span(class="sidebar-label", label),
         @html.span(
           class="workspace-chevron",
@@ -505,6 +531,15 @@ pub fn component(
           ),
         ]),
       )
+    } else if input.kind is CloudGithub {
+      trailing.push(
+        @html.span(
+          class="workspace-host workspace-cloud-badge",
+          title=@messages.text(locale, Cloud),
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          [@icons.icon(@icons.icon_cloud)],
+        ),
+      )
     }
     let controls : Array[@html.Html] = []
     // Keep the action order aligned with the sidebar: menu first, new chat last.
@@ -525,6 +560,7 @@ pub fn component(
       revision: Repr::Repr(
         (
           input.id,
+          input.kind,
           input.label,
           input.title,
           collapsed,
@@ -544,6 +580,7 @@ pub fn component(
           toggle
         },
         channel=input.id.channel(),
+        kind=input.kind,
       ),
       definition: if input.managed {
         Some({

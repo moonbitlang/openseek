@@ -148,13 +148,20 @@ test "failed Cloud creation retains the composer owner and retries only on submi
 ///|
 test "signed-out Cloud New stays disabled and sign-in does not resume creation" {
   let initial = integrated_cloud_model()
-  let model = { ..initial, account: None, cloud: @cloud.State::empty(), }
+  let model = {
+    ..initial,
+    is_desktop: false,
+    console: { ..initial.console, page_device: None, },
+    devices: [],
+    account: None,
+    cloud: @cloud.State::empty(),
+  }
   assert_true(
     model
-    .chat_sidebar_sections()
+    .unified_sidebar_sections()
     .any(section => {
       section.action
-      is Some({ intent: NewCloudConversation, disabled: true, .. })
+      is Some({ intent: UnifiedNewConversation, disabled: true, .. })
     }),
   )
   let (_, ignored) = update(test_dispatch(), CloudAction(@cloud.Create), model)
@@ -171,28 +178,16 @@ test "signed-out Cloud New stays disabled and sign-in does not resume creation" 
 }
 
 ///|
-test "Cloud blank selection survives a trip to Work and Settings" {
+test "Cloud blank selection survives a trip to Settings" {
   let initial = integrated_cloud_model().with_active_project(
     Some(@interop.ChannelId::Local.test_project()),
   )
   let (_, blank) = update(test_dispatch(), CloudAction(@cloud.Create), initial)
-  assert_true(blank.sidebar_mode is ChatMode)
   let identity = blank.composer_input().identity.owner
-  let (_, work) = update(test_dispatch(), SidebarModeSelected(WorkMode), blank)
-  assert_true(work.sidebar_mode is WorkMode)
-  assert_false(work.cloud_selected())
-  let (_, browsed) = update(
-    test_dispatch(),
-    SidebarModeSelected(ChatMode),
-    work,
-  )
-  assert_true(browsed.cloud_selected())
-  assert_true(browsed.active_conversation() is None)
-  assert_eq(browsed.composer_input().identity.owner, identity)
-  let (_, repeated) = update(test_dispatch(), NewChatRequested, browsed)
+  let (_, repeated) = update(test_dispatch(), NewChatRequested, blank)
   assert_true(repeated.cloud_selected())
   assert_eq(repeated.composer_input().identity.owner, identity)
-  let (_, settings) = update(test_dispatch(), OpenSetup, browsed)
+  let (_, settings) = update(test_dispatch(), OpenSetup, blank)
   let (_, back) = update(test_dispatch(), CloseSettings, settings)
   assert_true(back.screen is Chat && back.cloud_selected())
   assert_eq(back.composer_input().identity.owner, identity)

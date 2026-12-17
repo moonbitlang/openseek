@@ -60,6 +60,7 @@ pub(all) struct Input {
 #derive(Eq, @debug.Debug)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  UnifiedNewConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation

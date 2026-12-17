@@ -16,15 +16,24 @@ priv struct NativeCloudChat {
   id : @mobile_shell.CloudChatId
   title : String
   current : Bool
+  repository : String?
+  branch : String?
 }
 
 ///|
 impl ToJson for NativeCloudChat with fn to_json(self) {
-  {
+  let fields : Map[String, Json] = {
     "id": ToJson::to_json(self.id),
-    "title": self.title,
-    "current": self.current,
+    "title": Json::string(self.title),
+    "current": Json::boolean(self.current),
   }
+  if self.repository is Some(repo) {
+    fields["repository"] = Json::string(repo)
+  }
+  if self.branch is Some(branch) {
+    fields["branch"] = Json::string(branch)
+  }
+  Json::object(fields)
 }
 
 ///|
@@ -85,11 +94,14 @@ fn NativeCloudHistoryInput::chats(
   ordered_by_recency(
     [
       for session in self.sessions if !session.archived => {
+        let grouped = session.github_resource is Some(_)
         let chat : NativeCloudChat = {
           id: { account, session: session.id, },
-          title: cloud_chat_title(session, self.locale),
+          title: cloud_chat_title(session, self.locale, grouped~),
           current: self.current ==
           Some(@interop.Cloud(account~, session=session.id)),
+          repository: session.github_resource.map(pair => pair.0),
+          branch: session.github_resource.map(pair => pair.1),
         }
         (cloud_chat_stamp(session), chat)
       }

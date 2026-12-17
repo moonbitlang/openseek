@@ -441,6 +441,7 @@ class MainActivity : ComponentActivity() {
             recentChats = cloudHistory,
             onOpenChat = ::openRecentChat,
             onAction = { performAction(it, currentCatalog) },
+            onNewCloudChat = { repository -> performNewCloud(repository, currentCatalog) },
             onOpenWorkspaces = {
                 hideKeyboard()
                 workspacesOpen = true
@@ -906,6 +907,16 @@ class MainActivity : ComponentActivity() {
         hideKeyboard()
         bridge.shell.command(MobileCommand.sidebar(owner, name)) { handled ->
             finishNavigation(handled, close = name != "retry")
+        }
+    }
+
+    private fun performNewCloud(repository: String?, source: ConsoleCatalog) {
+        val owner = source.owner
+        if (owner != drawerAccount || owner != catalog?.owner) return
+        if (source.tools.none { it.id == "newCloud" && it.enabled }) return
+        hideKeyboard()
+        bridge.shell.command(MobileCommand.sidebar(owner, "newCloud", repository = repository)) { handled ->
+            finishNavigation(handled, close = true)
         }
     }
 

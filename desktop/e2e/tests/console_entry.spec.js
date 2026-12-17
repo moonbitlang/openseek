@@ -112,9 +112,8 @@ test('device management lists connection states, refreshes the roster, and expla
   expect(manifestRequests).toBe(1);
 });
 
-test('a signed-out visitor lands on Chat despite saved Work preference and finds app downloads', async ({ page }) => {
+test('a signed-out visitor lands on Chat and finds app downloads', async ({ page }) => {
   const app = await installConsole(page);
-  await page.addInitScript(() => localStorage.setItem('openseek.sidebar_mode', 'work'));
   await page.route('**/v2/auth/me', route => route.fulfill({ status: 401 }));
   let manifestRequests = 0;
   await page.route('**/desktop/releases/latest.json', route => {
@@ -136,8 +135,6 @@ test('a signed-out visitor lands on Chat despite saved Work preference and finds
   await expect(page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   // Device choice lives in the signed-in sidebar, not on the Cloud home.
   await expect(page.getByRole('main').getByRole('link', { name: 'Choose a device' })).toHaveCount(0);
-  // The phone drawer starts closed, so query the mode switch by markup.
-  await expect(page.locator('.sidebar-mode-option[aria-label="Cloud"]')).toHaveAttribute('aria-pressed', 'true');
   expect(app.socket).toBeNull();
   const inline = page.getByRole('main').getByRole('region', { name: 'Download apps' });
   await expect(inline.getByText('Download v0.3.1', { exact: true })).toHaveCount(1);
