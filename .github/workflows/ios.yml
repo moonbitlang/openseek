@@ -1,0 +1,76 @@
+name: iOS
+
+# Xcode packages the browser release through ios/package-browser.py.
+# Frontend changes are covered by Desktop CI.
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "desktop/index.html"
+      - "desktop/package/build.mjs"
+      - "desktop/.moonbit-version"
+      - ".github/actions/setup-moonbit/**"
+      - ".github/workflows/ios.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS App
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Lint Swift and iOS resources
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          version=0.65.1
+          archive="$RUNNER_TEMP/swiftlint.zip"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/realm/SwiftLint/releases/download/$version/portable_swiftlint.zip"
+          echo "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  $archive" | shasum -a 256 -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/swiftlint"
+
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict
+          plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
+
+      - name: Run Swift unit tests on macOS
+        run: swift test --package-path ios
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: ./.github/actions/setup-moonbit
+
+      - name: Build and package the simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ios/MoonBit365.xcodeproj \
+            -scheme MoonBit365 \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived-sim"
+
+          app="$RUNNER_TEMP/derived-sim/Build/Products/Debug-iphonesimulator/MoonBit365.app"
+          test -s "$app/Console.webarchive"
+          test -f "$app/PrivacyInfo.xcprivacy"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/MoonBit365.app.zip"
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoonBit365-ios-simulator-${{ github.sha }}
+          path: ${{ runner.temp }}/MoonBit365.app.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

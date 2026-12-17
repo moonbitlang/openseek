@@ -429,6 +429,8 @@ async fn run_serve(
           api_key~,
           auth?,
           model~,
+          thinking~,
+          reasoning_effort?,
           api_url?,
           retry_attempts?,
           retry_backoff_ms?,
@@ -605,7 +607,7 @@ async fn run_serve(
             // reported as a terminal wire event so the controller can close
             // the run. (A cancelled turn never gets here — cancellation
             // bypasses catch and the errdefer above reports it.)
-            @emit.emit(TurnFailed(error="\{error}"))
+            @emit.emit(turn_failure(error))
             ignore(steps.try_put(TurnDone(finished=false)) catch { _ => false })
             return
           }
@@ -1049,4 +1051,21 @@ async fn run_serve(
       }
     }
   })
+}
+
+///|
+/// Keep provider metadata separate from the human-readable diagnostic.
+fn turn_failure(error : Error) -> @protocol.Event {
+  let (http_status, error_code) = match error {
+    @client.HttpError(status~, body~, ..) => {
+      let body = @json.parse(body) catch { _ => @json.null }
+      let code = match body {
+        { "error": { "code": String(code), .. }, .. } => Some(code)
+        _ => None
+      }
+      (Some(status), code)
+    }
+    _ => (None, None)
+  }
+  TurnFailed(error="\{error}", http_status~, error_code~)
 }

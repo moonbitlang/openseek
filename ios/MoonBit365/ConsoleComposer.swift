@@ -280,7 +280,7 @@ enum ComposerInput {
         }
         let pending = state.sending && !editor.isFirstResponder
         placeholder.font = font
-        placeholder.text = pending ? String(localized: "Sending…") : state.placeholder
+        placeholder.text = state.placeholder
         placeholder.isHidden = !pending && !editor.text.isEmpty
         editor.textColor = pending ? .clear : state.disabled ? .secondaryLabel : .label
         editor.accessibilityLabel = state.placeholder
@@ -336,35 +336,54 @@ enum ComposerInput {
               source == .files || policy.allowsImages,
               let button = buttons["attach"], !button.isHidden, button.isEnabled else { return }
         attachmentPicker.present(source, policy: policy, from: button) { [weak self] files in
-            guard let self, self.state?.token == token else { return }
+            guard let self, self.acceptsAttachments(token, policy) else { return }
             self.readingAttachments += 1
             self.updateEnabledActions()
-            Task {
-                let batch = UUID().uuidString
-                defer { self.finishedReading(token) }
-                do {
-                    for (index, file) in files.enumerated() {
-                        guard self.state?.token == token else { return }
-                        let payload = try await file.payload(for: policy)
-                        let accepted = await withCheckedContinuation { continuation in
-                            self.call(token, .pickFile(payload, batch: batch, last: index == files.count - 1)) {
-                                continuation.resume(returning: $0)
-                            }
-                        }
-                        guard accepted else {
-                            self.call(token, .discardFiles(batch: batch))
-                            return
-                        }
-                    }
-                } catch {
-                    guard self.state?.token == token, let presenter = self.attachmentPicker.presenter else { return }
-                    self.call(token, .discardFiles(batch: batch))
-                    let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
-                    presenter.present(alert, animated: true)
-                }
-            }
+            Task { await self.attach(files, token: token, policy: policy) }
         }
+    }
+
+    private func acceptsAttachments(_ token: String, _ policy: ComposerAttachmentPolicy) -> Bool {
+        guard let state, state.token == token, !isHidden, state.attachments == policy else { return false }
+        return state.actions.contains { $0.id == "attach" && $0.enabled }
+    }
+
+    private func attach(_ files: [ComposerPickedFile], token: String, policy: ComposerAttachmentPolicy) async {
+        let batch = UUID().uuidString
+        var partial = false
+        defer {
+            if partial { call(token, .discardFiles(batch: batch)) }
+            finishedReading(token)
+        }
+        do {
+            for (index, file) in files.enumerated() {
+                guard acceptsAttachments(token, policy) else { return }
+                let payload = try await file.payload(for: policy)
+                guard acceptsAttachments(token, policy) else { return }
+                let last = index == files.count - 1
+                let input: ComposerInput
+                if case .paste = file {
+                    input = .paste(payload)
+                } else {
+                    input = .pickFile(payload, batch: batch, last: last)
+                    partial = true
+                }
+                let accepted = await withCheckedContinuation { continuation in
+                    call(token, input) { continuation.resume(returning: $0) }
+                }
+                guard accepted else { return }
+                partial = !last
+            }
+        } catch {
+            guard acceptsAttachments(token, policy) else { return }
+            showAttachmentError(error)
+        }
+    }
+
+    private func showAttachmentError(_ error: Error) {
+        let alert = UIAlertController(title: String(localized: "Couldn’t attach files"), message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        attachmentPicker.presenter?.present(alert, animated: true)
     }
 
     private func key(_ key: ComposerInput.Key) {
@@ -392,30 +411,41 @@ enum ComposerInput {
 
     func textPasteConfigurationSupporting(_ supporting: UITextPasteConfigurationSupporting, transform item: UITextPasteItem) {
         let provider = item.itemProvider
-        guard let state, let policy = state.attachments, state.actions.contains(where: { $0.id == "attach" && $0.enabled })
+        guard let state, let policy = state.attachments, acceptsAttachments(state.token, policy)
         else { item.setDefaultResult(); return }
         let offered = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-        // Let the shared loader report an unsupported image if no accepted representation exists.
-        guard let type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
-        else { item.setDefaultResult(); return }
+        if provider.suggestedName == nil,
+           offered.contains(where: { $0.conforms(to: .plainText) }),
+           !offered.contains(where: { $0.conforms(to: .image) || $0 == .fileURL }) {
+            item.setDefaultResult()
+            return
+        }
+        let type: UTType?
+        if policy.acceptsAny {
+            type = offered.first(where: ComposerAttachmentPolicy.preferredImages.contains)
+                ?? offered.first(where: { $0.conforms(to: .image) })
+                ?? offered.first(where: { $0 != .fileURL && !$0.conforms(to: .plainText) })
+                ?? offered.first(where: { $0 != .fileURL })
+        } else {
+            type = offered.first(where: policy.types.contains) ?? offered.first(where: { $0.conforms(to: .image) })
+        }
+        guard let type else { item.setDefaultResult(); return }
         let token = state.token
         let name = provider.suggestedName ?? "Attachment"
         readingAttachments += 1
         updateEnabledActions()
-        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, _ in
+        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, error in
             Task { @MainActor in
-                guard let self, self.state?.token == token else { item.setNoResult(); return }
-                guard let data else { item.setDefaultResult(); self.finishedReading(token); return }
                 item.setNoResult()
-                let file = name as NSString
-                let filename: String
-                if let ext = type.preferredFilenameExtension, UTType(filenameExtension: file.pathExtension) != type {
-                    filename = file.deletingPathExtension + "." + ext
-                } else {
-                    filename = name
+                guard let self else { return }
+                guard let data else {
+                    self.finishedReading(token)
+                    if self.acceptsAttachments(token, policy) {
+                        self.showAttachmentError(error ?? CocoaError(.fileReadUnknown))
+                    }
+                    return
                 }
-                let attachment = ComposerAttachment(name: filename, type: type.preferredMIMEType ?? "", base64: data.base64EncodedString())
-                self.call(token, .paste(attachment)) { _ in self.finishedReading(token) }
+                await self.attach([.paste(data, name: name, type: type)], token: token, policy: policy)
             }
         }
     }

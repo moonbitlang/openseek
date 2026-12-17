@@ -12,6 +12,7 @@ fn Model::cloud_selected(self : Model) -> Bool {
   (
     self.cloud_identity() is Some(_) ||
     self.cloud_draft_identity() is Some(_) ||
+    self.cloud_new_session_pending ||
     (
       self.selected_conversation is None &&
       self.navigation.location.map_or(false, location => {
@@ -128,7 +129,7 @@ fn update_cloud(
       model.cloud.user_id is Some(account) &&
       model.account.map(credentials => credentials.user.user_id) ==
       Some(account) &&
-      model.cloud.can_compose(session) else {
+      !model.cloud.is_archived(session) else {
       return (@cmd.none, model)
     }
     let owner = @interop.Cloud(account~, session~)
@@ -147,7 +148,8 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if message is @cloud.Create && model.cloud_account() is None {
+  if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
+    model.cloud_account() is None {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -298,12 +300,17 @@ fn update_cloud(
     changes = refreshed
     file_commands.push(cmd)
   }
-  if message is @cloud.Listed(epoch, request, _, ..) &&
+  // A list ETag covers PR URLs, not their GitHub status. Mandatory reads
+  // still refresh badges on 304. Foreground reads only check new URLs.
+  let foreground = before.list_status is @cloud.ForegroundRefreshing
+  if message
+    is (@cloud.Listed(epoch, request, _, ..)
+    | @cloud.ListUnchanged(epoch, request, ..)) &&
+    !(foreground && message is @cloud.ListUnchanged(_, _, ..)) &&
     epoch == cloud.epoch &&
     request == before.list_request &&
     model.account is Some(auth) &&
     cloud.user_id == Some(auth.user.user_id) {
-    let foreground = before.list_status is @cloud.ForegroundRefreshing
     let previous_sessions : Map[String, @cloud.Session] = if foreground {
       let map : Map[String, @cloud.Session] = Map(
         [],
@@ -370,10 +377,16 @@ fn update_cloud(
     docks,
     pending_previews,
     file_panel,
-    screen: if message is @cloud.Create {
+    screen: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       Chat
     } else {
       model.screen
+    },
+    cloud_new_session_pending: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+      false
+    } else {
+      model.cloud_new_session_pending
     },
     cloud,
     navigation,
@@ -386,7 +399,8 @@ fn update_cloud(
     } else {
       model.select_menu
     },
-    sidebar_mode: if message is @cloud.Create {
+    sidebar_mode: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       @sidebar.ChatMode
     } else {
       model.sidebar_mode
@@ -397,7 +411,7 @@ fn update_cloud(
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup: if message is @cloud.Create {
+    api_setup: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       model.api_setup.close()
     } else {
       model.api_setup
@@ -411,7 +425,8 @@ fn update_cloud(
       other => other
     },
     composer_entry_changes: retirements,
-    selected_conversation: if message is @cloud.Create &&
+    selected_conversation: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
       cloud.draft_identity() is Some(@interop.Cloud(account~, session=id)) {
       Some(CloudDraftSelection(account~, id~))
     } else if removed_selection ||
@@ -597,11 +612,12 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     Some(owner) => Some(owner)
     None => self.cloud_identity()
   }
-  guard owner is Some(owner) else { return None }
+  guard owner is Some(owner) && !self.cloud.is_archived(owner.session()) else {
+    return None
+  }
   guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {
     return None
   }
-  let starting = self.cloud_composer_starting(owner, conversation)
   let native_users = Map([])
   for event in conversation.document.events.unwrap_or([]) {
     if event.item is @protocol.User(user) {
@@ -651,8 +667,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: conversation.queue_edit is None &&
-    self.cloud.can_compose(owner.session()),
+    shell_available: conversation.queue_edit is None,
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -664,11 +679,9 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     ),
     turn_id: conversation.task,
     goal: conversation.controls.input(),
-    slash_commands: if !self.cloud.can_compose(owner.session()) {
-      []
-    } else {
-      self.openseek_commands(editing_queue=conversation.queue_edit is Some(_))
-    },
+    slash_commands: self.openseek_commands(
+      editing_queue=conversation.queue_edit is Some(_),
+    ),
     history,
     root: file_ctx(self).root(),
     cloud_access: self.account.map(account => {
@@ -681,6 +694,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     active_file: self.active_workspace_file(),
     installed_skills: self.cloud_skills,
     submission_sequence: conversation.submission_sequence,
+    detach_pending_submission: conversation.should_detach_pending_submission(),
     file_index: if self.file_panel.owner == Some(owner) {
       self.composer_file_index()
     } else {
@@ -720,10 +734,15 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         }
         context
       },
-      status: [],
+      status: if self.cloud_draft_identity() == Some(owner) &&
+        self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting,
-      disabled: starting || !self.cloud.can_compose(owner.session()),
+      starting: false,
+      disabled: false,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {

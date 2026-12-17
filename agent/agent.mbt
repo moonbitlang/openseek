@@ -311,19 +311,6 @@ pub async fn run_turn_in_scope(
       "X-MoonBit-Turn-Id": trace_turn_id,
     },
   )
-  let summary_client = @client.Client(
-    api_key~,
-    auth?,
-    model~,
-    api_url?,
-    thinking=No,
-    retry_attempts?,
-    retry_backoff_ms?,
-    telemetry_headers={
-      "X-MoonBit-Session-Id": trace_session_id,
-      "X-MoonBit-Turn-Id": trace_turn_id,
-    },
-  )
   let tools = try {
     match tools {
       Some(tools) => tools
@@ -340,7 +327,6 @@ pub async fn run_turn_in_scope(
   AgentLoop(
     runtime~,
     client~,
-    summary_client~,
     tools~,
     append_item~,
     session~,

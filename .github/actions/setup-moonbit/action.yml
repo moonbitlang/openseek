@@ -1,5 +1,5 @@
 name: Set up MoonBit
-description: Install the pinned MoonBit toolchain, optionally cache the package registry, and update dependencies.
+description: Install the pinned MoonBit toolchain, optionally cache the toolchain and package registry, and update dependencies.
 
 inputs:
   version-file:
@@ -7,7 +7,7 @@ inputs:
     required: false
     default: desktop/.moonbit-version
   cache:
-    description: Whether to cache ~/.moon/registry/cache across runs.
+    description: Whether to cache the MoonBit toolchain (~/.moon) and package registry (~/.moon/registry/cache) across runs.
     required: false
     default: "true"
   update:
@@ -22,8 +22,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install MoonBit (Unix)
-      if: runner.os != 'Windows'
+    - name: Resolve pinned MoonBit version
+      id: moonbit
       shell: bash
       env:
         VERSION_FILE: ${{ inputs.version-file }}
@@ -34,21 +34,52 @@ runs:
           echo "::error::$VERSION_FILE is empty"
           exit 1
         fi
-        curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$version"
-        echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    # Cache the installed toolchain and pre-bundled core libraries before
+    # restoring registry archives or running `moon update`, so the saved
+    # archive stays immutable and free of registry/credential state.
+    - name: Restore MoonBit toolchain
+      id: toolchain-cache
+      if: inputs.cache == 'true' && steps.moonbit.outputs.version != 'latest' && steps.moonbit.outputs.version != 'nightly'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.moon
+        key: moon-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.moonbit.outputs.version }}
+
+    - name: Install MoonBit (Unix)
+      if: runner.os != 'Windows' && steps.toolchain-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        MOONBIT_VERSION: ${{ steps.moonbit.outputs.version }}
+      run: |
+        set -euo pipefail
+        curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$MOONBIT_VERSION"
 
     - name: Install MoonBit (Windows)
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && steps.toolchain-cache.outputs.cache-hit != 'true'
       shell: pwsh
       env:
-        VERSION_FILE: ${{ inputs.version-file }}
+        MOONBIT_INSTALL_VERSION: ${{ steps.moonbit.outputs.version }}
       run: |
-        $versionPath = Join-Path $env:GITHUB_WORKSPACE $env:VERSION_FILE
-        $env:MOONBIT_INSTALL_VERSION = (Get-Content -LiteralPath $versionPath -Raw -ErrorAction Stop).Trim()
-        if (-not $env:MOONBIT_INSTALL_VERSION) {
-          throw "$env:VERSION_FILE is empty"
-        }
         Invoke-RestMethod https://cli.moonbitlang.com/install/powershell.ps1 | Invoke-Expression
+
+    - name: Save MoonBit toolchain
+      if: inputs.cache == 'true' && steps.moonbit.outputs.version != 'latest' && steps.moonbit.outputs.version != 'nightly' && steps.toolchain-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.moon
+        key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
+
+    - name: Add MoonBit to PATH (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+    - name: Add MoonBit to PATH (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
         "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
 
     - name: Show MoonBit version

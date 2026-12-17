@@ -74,12 +74,136 @@ fn Conversation::admit_prompt(
 }
 
 ///|
+/// Retain a queued follow-up in the transcript when the server promotes it to a
+/// new task before the next history page lands its authoritative user record.
+fn Conversation::promote_queued_prompt(
+  self : Conversation,
+  task : String,
+  request : Int32,
+  submission_id? : String,
+  next_queue? : Array[QueueEntry],
+) -> (Conversation, Bool) {
+  guard !self.records.any(record => {
+      record.kind == "user" && record.task_id == task
+    }) &&
+    !self.admitted_prompts.any(prompt => prompt.task == task) else {
+    return (self, false)
+  }
+  let promoted_content : @wire.Content? = match submission_id {
+    Some(id) =>
+      match
+        self.control.bind(ctrl => {
+          ctrl.queue.iter().find_first(item => item.id == id)
+        }) {
+        Some(entry) => Some(entry.content)
+        None =>
+          self.control_inputs
+          .iter()
+          .find_first(input => {
+            input.submission_id() == id && input.operation is QueueAdd(..)
+          })
+          .bind(input => {
+            match input.operation {
+              QueueAdd(content~, ..) => Some(content)
+              _ => None
+            }
+          })
+      }
+    None =>
+      match (self.control, next_queue) {
+        (Some(prev_ctrl), Some(after)) =>
+          prev_ctrl.queue
+          .get(0)
+          .filter(head => !after.any(item => item.id == head.id))
+          .map(head => head.content)
+        _ => None
+      }
+  }
+  guard promoted_content is Some(content) else { return (self, false) }
+  (
+    {
+      ..self,
+      admitted_prompts: [
+        ..self.admitted_prompts,
+        {
+          task,
+          request,
+          draft: control_draft(content),
+          next_history_offset: self.history_window.first_prompt_offset(),
+        },
+      ],
+    },
+    true,
+  )
+}
+
+///|
+fn has_recorded_steer(
+  records : Array[Record],
+  events : Array[@protocol.SessionEvent],
+  task : String,
+  submission_id : String,
+) -> Bool {
+  records.any(record => {
+    record.task_id == task &&
+    (
+      record.kind == "task_finished" ||
+      (
+        record.kind == "user" &&
+        record.data is { "submission_id": String(id), .. } &&
+        id == submission_id
+      )
+    )
+  }) ||
+  events.any(event => {
+    event.item is @protocol.User({ submission_id: Some(id), .. }) &&
+    id == submission_id
+  })
+}
+
+///|
+/// Keep an applied mid-turn steer visible in the transcript after it leaves the
+/// composer's pending-steer panel until history returns its durable user record.
+fn Conversation::admit_steer(
+  self : Conversation,
+  task : String,
+  input : ControlInput,
+) -> Conversation {
+  let submission_id = input.submission_id()
+  guard input.draft is Some(draft) &&
+    !self.admitted_steers.any(steer => steer.submission_id == submission_id) &&
+    !has_recorded_steer(
+      self.records,
+      self.document.events.unwrap_or([]),
+      task,
+      submission_id,
+    ) else {
+    return self
+  }
+  {
+    ..self,
+    admitted_steers: [
+      ..self.admitted_steers,
+      {
+        task,
+        submission_id,
+        draft: prompt_preview(draft, input.attachments),
+        after_pending_assistants: self.pending_assistants.length(),
+      },
+    ],
+  }
+}
+
+///|
 fn Conversation::acknowledge_prompts(
   self : Conversation,
   records : Array[Record],
+  events~ : Array[@protocol.SessionEvent] = [],
   skipped_offset? : Int32,
 ) -> Conversation {
-  guard !self.admitted_prompts.is_empty() else { return self }
+  guard !self.admitted_prompts.is_empty() || !self.admitted_steers.is_empty() else {
+    return self
+  }
   let admitted_prompts = self.admitted_prompts.filter_map(prompt => {
     if records.any(record => {
         record.kind == "user" && record.task_id == prompt.task
@@ -95,7 +219,14 @@ fn Conversation::acknowledge_prompts(
       Some(prompt)
     }
   })
-  { ..self, admitted_prompts, }
+  let admitted_steers = if skipped_offset is Some(_) {
+    self.admitted_steers
+  } else {
+    self.admitted_steers.filter(steer => {
+      !has_recorded_steer(records, events, steer.task, steer.submission_id)
+    })
+  }
+  { ..self, admitted_prompts, admitted_steers, }
 }
 
 ///|
@@ -134,6 +265,15 @@ fn State::submit_command(
     { ..conversation, outgoing: Some(submission), notice: None, },
   )
   if self.creation is Some(creation) && creation.id == session {
+    let body : Json = match creation.github_resource {
+      Some((repo, branch)) =>
+        {
+          "creation_id": Json(creation.creation_id),
+          "approval": Json(creation.approval),
+          "github_resource": { "repo": Json(repo), "branch": Json(branch) },
+        }
+      None => { "approval": Json(creation.approval) }
+    }
     return (
       {
         ..next,
@@ -144,9 +284,7 @@ fn State::submit_command(
           self.epoch,
           submission.request,
           required_string(
-            request(cloud_origin, "/v1/sessions", Post, token~, body={
-              "approval": Json(creation.approval),
-            }),
+            request(cloud_origin, "/v1/sessions", Post, token~, body~),
             "id",
           ),
         ) catch {
@@ -207,7 +345,7 @@ fn State::send_pending(
         send_request: request,
         sending: true,
         heartbeat: Some({
-          stage: @transcript.Starting,
+          stage: @transcript.Working,
           step: None,
           started_ms: None,
           tokens: 0,

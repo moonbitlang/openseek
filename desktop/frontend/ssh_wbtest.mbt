@@ -380,19 +380,19 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
   let payloads : Array[(Json, String, String)] = [
     (
       { "protocol": @protocol.HostProtocolRevision + 1 },
-      "远端为 \{@protocol.HostProtocolRevision + 1}",
+      "远端 \{@protocol.HostProtocolRevision + 1}",
       "请更新本机 MoonBit 365",
     ),
-    ({ "protocol": 0 }, "远端为 0", "请更新远端 openseek-app-server"),
-    ({}, "远端未提供有效版本", "请更新远端 openseek-app-server"),
+    ({ "protocol": 0 }, "远端 0", "请更新远端 openseek-app-server"),
+    ({}, "远端版本无效", "请更新远端 openseek-app-server"),
     (
       { "protocol": Json::null() },
-      "远端未提供有效版本",
+      "远端版本无效",
       "请更新远端 openseek-app-server",
     ),
     (
       { "protocol": "invalid" },
-      "远端未提供有效版本",
+      "远端版本无效",
       "请更新远端 openseek-app-server",
     ),
   ]
@@ -439,8 +439,8 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
       assert_false(rejected.ssh_ui.attempts.contains(id))
       assert_false(rejected.ssh_ui.connecting.contains(id))
       let error = rejected.ssh_ui.host_errors.get(id).unwrap()
-      assert_true(error.contains("无法连接“demo”"))
-      assert_true(error.contains("本机需 \{@protocol.HostProtocolRevision}"))
+      assert_true(error.contains("与“demo”协议不兼容"))
+      assert_true(error.contains("本机 \{@protocol.HostProtocolRevision}"))
       assert_true(error.contains(reported))
       assert_true(error.contains(action))
       assert_eq(rejected.ssh_ui.error, Some(error))

@@ -4,6 +4,7 @@ fn Model::native_editor_presentation(
 ) -> @composer.NativeEditorPresentation {
   guard self.screen is Chat &&
     self.navigation.phase is Active &&
+    (!@mobile_shell.composer_cloud_only() || self.cloud_selected()) &&
     !self.sidebar_open() &&
     !self.file_panel_visible() &&
     !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
@@ -15,13 +16,7 @@ fn Model::native_editor_presentation(
     | Some(CloudDraftSelection(id=session, ..)) =>
       self.cloud.conversations
       .get(session)
-      .map_or(false, conversation => {
-        conversation.notice is None &&
-        (
-          conversation.sending ||
-          conversation.outgoing is Some({ input: Prompt(..), .. })
-        )
-      })
+      .map_or(false, conversation => conversation.is_sending_prompt())
     Some(HostSelection(_)) =>
       self
       .active_conversation()
@@ -124,13 +119,15 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       enabled: !conv.is_running(),
     }),
   )
-  if conv.git_presentation() is Some(presentation) {
-    status.push(
-      @composer.GitStatus({ presentation, open: self.git_details_open, }),
-    )
-  }
-  if self.worktree_control(conv) is Some(control) {
-    status.push(@composer.WorktreeStatus(control))
+  if !self.session_tray_editable() {
+    if conv.git_presentation() is Some(presentation) {
+      status.push(
+        @composer.GitStatus({ presentation, open: self.git_details_open, }),
+      )
+    }
+    if self.worktree_control(conv) is Some(control) {
+      status.push(@composer.WorktreeStatus(control))
+    }
   }
   // The composer owns the stable container and every context view. The root
   // projects only typed state, so no caller-owned DOM or command can alter
@@ -356,6 +353,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       _ => None
     },
     submission_sequence: self.submission_sequence,
+    detach_pending_submission: false,
     entry_changes: self.composer_entry_changes,
     prediction: conv.prediction,
     prediction_source: if self.screen is Chat &&
@@ -460,6 +458,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     context_generation: self.composer_context_generation,
     turn_id: None,
     submission_sequence: self.submission_sequence,
+    detach_pending_submission: false,
     entry_changes: self.composer_entry_changes,
     prediction_source: None,
     prediction: None,
@@ -470,8 +469,34 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     presentation: {
       images_enabled: false,
       context: [],
-      status: [],
-      placeholder: "",
+      status: if self.cloud_selected() && self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
+      placeholder: if self.session_tray_editable() {
+        if self.cloud_selected() && self.cloud_account() is None {
+          tray_text(
+            self.locale,
+            "Sign in above to start a Cloud conversation, or choose another environment below…",
+            "请先在上方登录以使用 Cloud，或在下方切换运行环境…",
+            "請先在上方登入以使用 Cloud，或在下方切換執行環境…",
+            "上でサインインして Cloud を使用するか、下で実行環境を切り替えてください…",
+            "Inicia sesión arriba para usar Cloud, o elige otro entorno abajo…",
+          )
+        } else {
+          tray_text(
+            self.locale,
+            "Choose a project folder below to start a conversation…",
+            "请先在下方选择项目文件夹以开始新对话…",
+            "請先在下方選擇專案資料夾以開始新對話…",
+            "下でプロジェクトフォルダを選択して会話を開始してください…",
+            "Elige una carpeta de proyecto abajo para iniciar una conversación…",
+          )
+        }
+      } else {
+        ""
+      },
       disabled: true,
       starting: false,
       primary_action: @composer.Send(available=false),
@@ -492,23 +517,31 @@ fn Conversation::sent_prompts(
   shell~ : Bool,
 ) -> Array[String] {
   let prompts : Array[String] = []
-  for item in self.messages {
-    guard item.kind is User(content~) else { continue }
+  fn push_prompt(content : @deepseek.Content) {
     let text = content.text()
     let shown = if @command_context.parse(text) is Some(result) {
       if !shell {
-        continue
+        return
       }
       "!\{result.command}"
     } else {
       let shown = user_display_text(text)
       if shown.has_prefix("!") {
-        continue
+        return
       }
       shown
     }
     if !shown.is_blank() && prompts.last() != Some(shown) {
       prompts.push(shown)
+    }
+  }
+  for item in self.messages {
+    guard item.kind is User(content~) else { continue }
+    push_prompt(content)
+  }
+  for prompt in self.prompt_previews {
+    if prompt.composer_draft().user_item() is User(content~) {
+      push_prompt(content)
     }
   }
   prompts

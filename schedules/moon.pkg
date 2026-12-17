@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/x/uuid" @x_uuid,
+  "moonbitlang/core/json",
+  "moonbitlang/openseek_protocol" @protocol,
+}
+
+import {
+  "moonbitlang/openseek_schedules" @schedules,
+  "moonbitlang/core/debug",
+} for "test"

@@ -17,37 +17,14 @@ pub fn presentation_id() -> String? {
 
 ///|
 fn presentation_data(domain : Domain, data : Json) -> Json {
-  match (domain, data, foreground.val) {
-    (
-      Skills
-      | Recovery
-      | SkillsContent
-      | Schedules
-      | Transfers
-      | ApiSetup
-      | DeviceDialogs
-      | ProjectPicker
-      | SettingsGeneral
-      | SettingsData
-      | SettingsEngine
-      | SettingsNavigation
-      | SettingsAppearance
-      | SettingsDevices
-      | SettingsMCP
-      | ChatHeader
-      | Questions
-      | Notifications
-      | ContextMenu
-      | Transcript,
-      Object(fields),
-      Some(layer),
-    ) => {
-      let scoped = fields.copy()
-      scoped["presentationId"] = Json::string(layer.id)
-      Json::object(scoped)
-    }
-    _ => data
+  guard domain.presentation_scoped() &&
+    data is Object(fields) &&
+    foreground.val is Some(layer) else {
+    return data
   }
+  let scoped = fields.copy()
+  scoped["presentationId"] = Json::string(layer.id)
+  Json::object(scoped)
 }
 
 ///|
@@ -157,6 +134,30 @@ pub fn present(
   }
   foreground.val = Some(layer)
   if new_presentation {
+    if session.val is Some(current) {
+      let pending = current.undelivered
+      let account_changed = previous is Some(old) &&
+        old.account_epoch != account_epoch
+      if pending.get(Composer) is Some(Object(_) as editor) {
+        // Moving between covering pages won't trigger another visibility callback.
+        // Keep the hide, but never carry an old account's draft into the new one.
+        if layer.visible(Composer) || !(editor is { "covered": True, .. }) {
+          pending.remove(Composer)
+        } else if account_changed {
+          pending[Composer] = Json::null()
+        }
+      }
+      pending.retain((domain, data) => {
+        if data is { "presentationId": _, .. } ||
+          (domain == ComposerControls && data is Object(_)) {
+          return false
+        }
+        if account_changed {
+          return !(domain is (Account | CloudHistory | Sidebar | Workspaces))
+        }
+        true
+      })
+    }
     let snapshot : Map[String, Json] = {
       "kind": kind,
       "presentationId": id,

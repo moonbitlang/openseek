@@ -100,8 +100,8 @@ async test "stateless HTTP has per-request metadata mirrored headers no initiali
       client_name="test",
       client_version="1",
     )
-    assert_eq(connection.init().protocol_version, "2026-07-28")
-    let client = connection.client()
+    assert_eq(connection.init.protocol_version, "2026-07-28")
+    let client = connection.client
     assert_eq(client.list_tools().map(tool => tool.name), ["你好"])
     assert_eq(
       client
@@ -109,7 +109,7 @@ async test "stateless HTTP has per-request metadata mirrored headers no initiali
       .render_text(),
       "ok",
     )
-    connection.shutdown()
+    client.close()
     @async.sleep(20)
     assert_eq(requests.length(), 3)
     for (request, message) in requests {
@@ -208,9 +208,9 @@ async test "HTTP legacy fallback preserves session handshake after plain 400" {
       client_name="test",
       client_version="1",
     )
-    defer connection.shutdown()
-    assert_eq(connection.init().protocol_version, "2025-11-25")
-    connection.client().list_tools() |> ignore
+    defer connection.client.close()
+    assert_eq(connection.init.protocol_version, "2025-11-25")
+    connection.client.list_tools() |> ignore
     assert_eq(seen.session_id, "session-123")
   })
 }
@@ -276,13 +276,13 @@ async test "cancelling a modern HTTP call closes its stream while another call c
       client_name="test",
       client_version="1",
     )
-    defer connection.shutdown()
+    defer connection.client.close()
     let pending = group.spawn(() => {
-      connection.client().call_tool(name="wait", arguments={})
+      connection.client.call_tool(name="wait", arguments={})
     })
     @async.with_timeout(1000, () => started.get())
     assert_eq(
-      connection.client().call_tool(name="fast", arguments={}).render_text(),
+      connection.client.call_tool(name="fast", arguments={}).render_text(),
       "done",
     )
     pending.cancel()

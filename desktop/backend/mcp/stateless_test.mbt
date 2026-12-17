@@ -256,17 +256,15 @@ async test "HTTP client discovers header schemas before a direct tool call" {
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => server.run())
     let grant = grant(server, "caller")
-    let connection = @streamhttp.connect(
-      group,
-      url=grant.url,
-      headers={ "Authorization": grant.authorization },
-      client_name="test",
-      client_version="1",
-    )
-    defer connection.shutdown()
-    let result = connection
-      .client()
-      .call_tool(name="echo", arguments={ "tenant": "a" })
+    let client = @streamhttp.connect(
+        group,
+        url=grant.url,
+        headers={ "Authorization": grant.authorization },
+        client_name="test",
+        client_version="1",
+      ).client
+    defer client.close()
+    let result = client.call_tool(name="echo", arguments={ "tenant": "a" })
     assert_eq(result.render_text(), "ok")
   })
 }

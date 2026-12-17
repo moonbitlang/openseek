@@ -1,0 +1,203 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_schedules"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/openseek_protocol",
+}
+
+// Values
+pub const Approval : String = "never"
+
+pub const MaxSteps : Int32 = 1000
+
+pub fn action(SchedulesReply, ScheduleActionPayload, Int64, (String) -> Unit) -> ScheduleChangeReply
+
+pub fn apply(@json.Json) -> @json.Json raise
+
+pub fn finish(SchedulesReply, String, ScheduleRunStatus, Int64, failure? : @openseek_protocol.Event) -> SchedulesReply?
+
+pub fn recover(SchedulesReply, Int64) -> SchedulesReply
+
+pub fn save(SchedulesReply, ScheduleSavePayload, Int64, () -> String raise) -> ScheduleChangeReply raise
+
+pub fn take_due(SchedulesReply, Int64, (ScheduleEntry) -> Bool raise) -> SchedulesReply? raise
+
+pub fn tick(SchedulesReply, Int64, (ScheduleEntry, String) -> RunTarget? raise) -> (SchedulesReply?, Array[Launch]) raise
+
+pub fn wake_at(SchedulesReply, Int64) -> Int64?
+
+// Errors
+
+// Types and methods
+pub(all) struct Launch {
+  run : ScheduleRun
+  spec : ScheduleSpec
+  approval : String
+  max_steps : Int32
+  deadline : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PauseReason {
+  Manual
+  InsufficientCredits
+}
+
+pub(all) struct RunTarget {
+  session : String
+  workspace : String
+  log_path : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleAction {
+  Pause
+  Resume
+  Run
+  Stop
+  Delete
+}
+pub fn ScheduleAction::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleAction
+pub impl @json.ToJson for ScheduleAction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScheduleActionPayload {
+  id : String
+  action : ScheduleAction
+}
+pub fn ScheduleActionPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleActionPayload
+pub impl @json.ToJson for ScheduleActionPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleChangeReply {
+  Changed(SchedulesReply)
+  Refused(ScheduleRefusal)
+}
+pub fn ScheduleChangeReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleChangeReply
+pub impl @json.ToJson for ScheduleChangeReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScheduleEntry {
+  id : String
+  spec : ScheduleSpec
+  state : ScheduleState
+  run_requested : Bool
+  skipped : ScheduleSkip?
+}
+pub fn ScheduleEntry::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleEntry
+pub impl @json.ToJson for ScheduleEntry
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleRefusal {
+  ForeignOwner
+  Missing
+  UnattachedProject
+  PastTime
+  AlreadyRunning
+  AlreadyQueued
+  StopBeforeDelete
+}
+pub fn ScheduleRefusal::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleRefusal
+pub impl @json.ToJson for ScheduleRefusal
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScheduleRun {
+  id : String
+  schedule_id : String
+  name : String
+  workspace : String
+  session : String
+  started_at : Int64
+  finished_at : Int64?
+  status : ScheduleRunStatus
+  log_path : String?
+}
+pub fn ScheduleRun::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleRun
+pub impl @json.ToJson for ScheduleRun
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleRunStatus {
+  Running
+  Succeeded
+  Failed(String)
+  Stopped
+  TimedOut
+  Interrupted
+}
+pub fn ScheduleRunStatus::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleRunStatus
+pub impl @json.ToJson for ScheduleRunStatus
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScheduleSavePayload {
+  id : String?
+  spec : ScheduleSpec
+  run_now : Bool
+}
+pub fn ScheduleSavePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleSavePayload
+pub impl @json.ToJson for ScheduleSavePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleSkip {
+  PreviousRunActive
+  CapacityFull
+  MissedTime
+  WorkspaceUnavailable
+}
+pub fn ScheduleSkip::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleSkip
+pub impl @json.ToJson for ScheduleSkip
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScheduleSpec {
+  name : String
+  workspace : String?
+  task : String
+  model : String?
+  timing : ScheduleTiming
+  timeout_minutes : Int32
+}
+pub fn ScheduleSpec::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleSpec
+pub impl @json.ToJson for ScheduleSpec
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleState {
+  Active(next_at~ : Int64)
+  Paused(PauseReason)
+  Completed
+}
+pub fn ScheduleState::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleState
+pub impl @json.ToJson for ScheduleState
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ScheduleTiming {
+  Once(Int64)
+  Every(Int32)
+}
+pub fn ScheduleTiming::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ScheduleTiming
+pub impl @json.ToJson for ScheduleTiming
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SchedulesReply {
+  entries : Array[ScheduleEntry]
+  runs : Array[ScheduleRun]
+}
+pub fn SchedulesReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SchedulesReply
+pub impl @json.ToJson for SchedulesReply
+
+// Type aliases
+
+// Traits

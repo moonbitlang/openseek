@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -15,7 +16,6 @@ import {
   "openseek_desktop/frontend/image_input",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
-  "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",
   "openseek_desktop/frontend/transcript",
@@ -23,7 +23,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation], header? : @rabbita.Val[@html.Html]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
 
 pub fn dirty_paths_preview(Array[String], Int32) -> String
 
@@ -107,7 +107,6 @@ pub(all) enum AttachmentFailure {
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
   WorkspaceRequired
-  ImagesUnsupported
 }
 
 pub(all) enum CommandResult {
@@ -250,6 +249,7 @@ pub(all) struct Input {
   installed_skills : Array[@skills.InstalledItem]
   context_generation : Int32
   submission_sequence : Int32
+  detach_pending_submission : Bool
   entry_changes : Array[EntryChange]
   file_candidates : Array[@pathx.Relative]
   open_files : Array[@pathx.Relative]

@@ -8,7 +8,7 @@ import {
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/moonbit",
   "openseek_desktop/backend/internal/opener",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "openseek_desktop/backend/internal/pattern_repair",
   "openseek_desktop/backend/internal/language",
   "openseek_desktop/backend/internal/search",

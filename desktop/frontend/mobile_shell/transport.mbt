@@ -85,51 +85,14 @@ pub fn start() -> Unit {
     return
   }
   let offered = host.capabilities()
-  let drawer = [Account, CloudHistory, Sidebar, Workspaces, Presentation].all(domain => {
-    offered.contains(domain.name())
-  })
-  let capabilities = domains.filter(domain => {
-    guard offered.contains(domain.name()) else { return false }
-    match domain {
-      Sidebar | Workspaces => drawer
-      Recovery => offered.contains("page") && offered.contains("presentation")
-      HostedSurfaces =>
-        offered.contains("transcript") && offered.contains("presentation")
-      SkillsContent =>
-        offered.contains("presentation") && offered.contains("skills")
-      ComposerControls =>
-        offered.contains("presentation") && offered.contains("composer")
-      Composer
-      | Questions
-      | Notifications
-      | ContextMenu
-      | ChatHeader
-      | Transcript
-      | Skills
-      | SettingsNavigation
-      | Schedules
-      | Transfers
-      | ProjectPicker
-      | ApiSetup => offered.contains("presentation")
-      DeviceDialogs =>
-        offered.contains("presentation") &&
-        offered.contains("settingsNavigation") &&
-        offered.contains("settingsDevices")
-      SettingsGeneral
-      | SettingsData
-      | SettingsEngine
-      | SettingsAppearance
-      | SettingsDevices
-      | SettingsMCP =>
-        offered.contains("presentation") &&
-        offered.contains("settingsNavigation")
-      _ => true
-    }
-  })
+  let capabilities = negotiate(offered)
   guard !capabilities.is_empty() else { return }
-  let current = Session::new(@uuid.mint(), capabilities, value => {
-    host.send(value)
-  })
+  let current = Session::new(
+    @uuid.mint(),
+    capabilities,
+    value => host.send(value),
+    composer_cloud_only=offered.contains("composerCloudOnly"),
+  )
   session.val = Some(current)
   let uninstall = install(
     current.id,
@@ -144,31 +107,8 @@ pub fn start() -> Unit {
   }
   // Unmounted optional components still have an initial snapshot.
   for domain in capabilities {
-    match domain {
-      Skills
-      | Recovery
-      | SkillsContent
-      | Schedules
-      | Transfers
-      | ApiSetup
-      | DeviceDialogs
-      | ProjectPicker
-      | SettingsGeneral
-      | SettingsData
-      | SettingsEngine
-      | SettingsNavigation
-      | SettingsAppearance
-      | SettingsDevices
-      | SettingsMCP
-      | Transcript
-      | Composer
-      | ComposerControls
-      | Questions
-      | Notifications
-      | ContextMenu
-      | HostedSurfaces
-      | ChatHeader => state(domain, Json::null())
-      _ => ()
+    if domain.initially_empty() {
+      state(domain, Json::null())
     }
   }
   if owns(HostedSurfaces) {

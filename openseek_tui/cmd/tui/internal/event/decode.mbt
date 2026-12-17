@@ -64,7 +64,7 @@ pub fn decode_event(object : Json) -> AgentEvent? {
     AgentSetupFailed(error~) => Some(AgentError("agent setup failed: \{error}"))
     // A serve-mode turn that died with a non-cancellation error. Terminal for
     // the run even though the engine process lives on.
-    TurnFailed(error~) => Some(AgentError("turn failed: \{error}"))
+    TurnFailed(error~, ..) => Some(AgentError("turn failed: \{error}"))
     // The engine rejected a command and keeps serving (no terminal event of its
     // own). Whether this should end a run depends on which command was rejected
     // — only the controller knows the active operation — so this stays a

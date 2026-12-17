@@ -417,8 +417,15 @@ fn reconcile_transient_overlays(
   // A registry refresh can retire the title control without changing the
   // active session. Do not leave its root menu flag hiding a native Browser
   // view after the control itself has disappeared.
-  let model = if model.select_menu is Some(ProjectMenu(..)) &&
-    !model.can_choose_new_chat_project() {
+  let model = if (
+      model.select_menu is Some(ProjectMenu(..)) &&
+      !model.can_choose_new_chat_project()
+    ) ||
+    (
+      model.select_menu
+      is Some(TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+      !model.session_tray_editable()
+    ) {
     { ..model, select_menu: None, }
   } else {
     model

@@ -1,30 +1,34 @@
 package com.moonbit.openseek
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,8 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,12 +51,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +68,6 @@ import androidx.compose.ui.unit.dp
 internal fun RemoteWorkspacesScreen(
     remote: CatalogRemote,
     refreshing: Boolean,
-    darkTheme: Boolean = isSystemInDarkTheme(),
     onRefresh: () -> Unit,
     onAction: (CatalogProject, WorkspaceAction) -> Unit,
     onShowSidebar: () -> Unit,
@@ -88,58 +94,33 @@ internal fun RemoteWorkspacesScreen(
                 (projects.isEmpty() || notice.kind != ProjectNotice.Kind.LOADING)
         }
     }
-    val onlineColor = if (darkTheme) MoonBitColors.OnlineGreenDark else MoonBitColors.OnlineGreen
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = ConsoleTheme.colors.groupedBackground,
         topBar = {
-            Column {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.remote_workspaces),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onShowSidebar) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_sidebar_left),
-                                contentDescription = stringResource(R.string.open_sidebar),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    },
-                    actions = {
-                        if (remote.canRefresh) IconButton(onClick = onRefresh, enabled = !refreshing) {
-                            Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.refresh))
-                        }
-                        IconButton(onClick = onClose) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.back_to_chat),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
+            ConsoleTopBar(
+                title = stringResource(R.string.remote_workspaces),
+                leading = {
+                    ConsoleBarButton(R.drawable.ic_sidebar_left, stringResource(R.string.open_sidebar), onShowSidebar)
+                },
+                trailing = {
+                    if (remote.canRefresh) {
+                        ConsoleBarButton(R.drawable.ic_refresh, stringResource(R.string.refresh), onRefresh, !refreshing)
+                    }
+                    ConsoleBarButton(R.drawable.ic_close, stringResource(R.string.back_to_chat), onClose)
+                },
+            )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = { if (remote.canRefresh) onRefresh() },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding(),
+        val refreshState = rememberPullToRefreshState()
+        Box(
+            Modifier.fillMaxSize().padding(innerPadding).pullToRefresh(
+                isRefreshing = refreshing,
+                state = refreshState,
+                enabled = remote.canRefresh,
+                onRefresh = onRefresh,
+            ),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -147,65 +128,23 @@ internal fun RemoteWorkspacesScreen(
             ) {
                 item(key = "device_filters") {
                     LazyRow(
+                        modifier = Modifier.selectableGroup(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item(key = "filter_all") {
-                            FilterChip(
+                            DeviceFilter(
+                                label = stringResource(R.string.all),
                                 selected = selectedDeviceId == null,
                                 onClick = { selectedDeviceId = null },
-                                label = { Text(stringResource(R.string.all)) },
                             )
                         }
-                        items(remote.devices, key = { "filter_${it.id}" }) { device ->
-                            val selected = selectedDeviceId == device.id
-                            FilterChip(
-                                selected = selected,
+                        items(remote.devices, key = { "device_${it.id}" }) { device ->
+                            DeviceFilter(
+                                label = remote.displayName(device),
+                                device = device,
+                                selected = selectedDeviceId == device.id,
                                 onClick = { selectedDeviceId = device.id },
-                                leadingIcon = {
-                                    if (device.projectNotice?.kind == ProjectNotice.Kind.INCOMPATIBLE) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_warning),
-                                            contentDescription = null,
-                                            tint = MoonBitColors.WarningAmber,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (device.online) onlineColor
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                                ),
-                                        )
-                                    }
-                                },
-                                label = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_laptop),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = remote.displayName(device),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (!device.online) {
-                                            Text(
-                                                text = stringResource(R.string.offline),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                },
                             )
                         }
                     }
@@ -213,33 +152,32 @@ internal fun RemoteWorkspacesScreen(
 
                 if (remote.error != null) {
                     item(key = "remote_error") {
-                        Text(
-                            text = remote.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                        )
+                        WorkspaceCard {
+                            Text(
+                                text = remote.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
                     }
                 }
 
                 items(devicesWithNotices, key = { "notice_${it.id}" }) { device ->
                     val notice = device.projectNotice ?: return@items
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    WorkspaceCard {
                         if (selectedDeviceId == null && remote.devices.size > 1) {
                             Text(
                                 text = remote.displayName(device),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                             )
                         }
                         if (notice.kind == ProjectNotice.Kind.LOADING) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(16.dp),
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Text(
@@ -251,6 +189,7 @@ internal fun RemoteWorkspacesScreen(
                         } else {
                             Text(
                                 text = notice.text,
+                                modifier = Modifier.padding(16.dp),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -300,15 +239,73 @@ internal fun RemoteWorkspacesScreen(
 
                 if (projects.isEmpty() && devicesWithNotices.isEmpty() && remote.error == null) {
                     item(key = "empty_state") {
-                        WorkspaceEmptyState(
-                            remote = remote,
-                            selectedDeviceId = selectedDeviceId,
-                        )
+                        WorkspaceCard { WorkspaceEmptyState(remote, selectedDeviceId) }
                     }
                 }
             }
+            if (remote.canRefresh || refreshing) {
+                PullToRefreshDefaults.Indicator(
+                    state = refreshState,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun DeviceFilter(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    device: CatalogDevice? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = if (selected) colors.surface else colors.onSurface
+    val offline = if (device?.online == false) stringResource(R.string.offline) else null
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) colors.onSurface else ConsoleTheme.colors.cardSurface)
+            .then(if (selected) Modifier else Modifier.border(1.dp, colors.outlineVariant, CircleShape))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { if (offline != null) stateDescription = offline }
+            .heightIn(min = 38.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (device != null) {
+            if (device.projectNotice?.kind == ProjectNotice.Kind.INCOMPATIBLE) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_warning),
+                    contentDescription = null,
+                    tint = if (selected) foreground else ConsoleTheme.colors.warning,
+                    modifier = Modifier.size(16.dp),
+                )
+            } else {
+                val dot = when {
+                    !device.online -> foreground.copy(alpha = 0.4f)
+                    selected -> foreground
+                    else -> ConsoleTheme.colors.success
+                }
+                Box(Modifier.size(8.dp).background(dot, CircleShape))
+            }
+        }
+        Text(
+            text = label,
+            color = if (offline != null) foreground.copy(alpha = 0.65f) else foreground,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceCard(content: @Composable () -> Unit) {
+    ConsoleGroupCard(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), content)
 }
 
 @Composable
@@ -322,11 +319,11 @@ private fun WorkspaceProjectSection(
     onOpenChat: (String) -> Unit,
     onShowMore: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-    ) {
+    val disclosure = if (hasChats) stringResource(
+        if (expanded) androidx.compose.material3.R.string.m3c_dropdown_menu_expanded
+        else androidx.compose.material3.R.string.m3c_dropdown_menu_collapsed,
+    ) else null
+    WorkspaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -334,16 +331,16 @@ private fun WorkspaceProjectSection(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 56.dp)
+                    .semantics { if (disclosure != null) stateDescription = disclosure }
                     .clickable(enabled = hasChats || project.canCreate, role = Role.Button, onClick = onToggle)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
                     painter = painterResource(
-                        if (expanded || project.current) R.drawable.ic_folder else R.drawable.ic_folder_outline
+                        if (project.current) R.drawable.ic_folder else R.drawable.ic_folder_outline
                     ),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
@@ -366,6 +363,17 @@ private fun WorkspaceProjectSection(
                         )
                     }
                 }
+                if (hasChats) {
+                    val angle = animateFloatAsState(
+                        if (expanded) 90f else 0f, tween(180), label = "ProjectDisclosure",
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = angle.value },
+                    )
+                }
             }
             IconButton(
                 onClick = onNewChat,
@@ -381,11 +389,16 @@ private fun WorkspaceProjectSection(
             }
         }
 
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(180)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(120)),
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 34.dp, end = 4.dp),
+                    .padding(start = 40.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 project.chats.forEach { chat ->
@@ -463,6 +476,5 @@ private fun WorkspaceEmptyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(4.dp))
     }
 }

@@ -3,6 +3,7 @@ name = "openseek_desktop/app"
 version = "0.1.5"
 
 import {
+  "moonbitlang/moon_workspace@0.1.0",
   "moonbitlang/async@0.22.11",
   "moonbit-community/proton@0.11.4",
   "moonbit-community/proton_ext@0.11.4",

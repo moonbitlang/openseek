@@ -179,19 +179,7 @@ test "late background archives preserve navigation and archived Cloud has no sen
   assert_true(archived.cloud.creation is None)
   assert_true(archived.cloud_archived())
   assert_true(archived.quote_screen() is None)
-  assert_true(
-    archived.cloud_composer_input()
-    is Some(
-      {
-        presentation: {
-          disabled: true,
-          primary_action: @composer.Send(available=false),
-          ..
-        },
-        ..
-      },
-    ),
-  )
+  assert_true(archived.cloud_composer_input() is None)
 }
 
 ///|

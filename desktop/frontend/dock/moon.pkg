@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/svg",
-  "openseek_desktop/frontend/pathx",
+  "moonbitlang/moon_workspace/pathx",
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/icons",

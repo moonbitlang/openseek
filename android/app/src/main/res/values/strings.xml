@@ -42,6 +42,16 @@
     <string name="conversation_actions">Conversation actions</string>
     <string name="item_unavailable">This item is no longer available.</string>
     <string name="ok">OK</string>
+    <string name="update_available">Update available</string>
+    <string name="update_message">Version %1$s is available. Download and install it now? MoonBit 365 closes while it installs; open it again afterwards.</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_download_title">MoonBit 365 %1$s</string>
+    <string name="update_downloading">Downloading the update</string>
+    <string name="update_download_failed">Unable to download the update</string>
+    <string name="update_damaged">The downloaded update is damaged</string>
+    <string name="update_allow_installs">Allow installs from MoonBit 365 to update it</string>
+    <string name="update_install_failed">Unable to install the update</string>
     <string name="unable_to_sign_in">Unable to sign in</string>
     <string name="complete_sign_in_browser">Complete sign-in in your browser.</string>
     <string name="signing_in">Signing in…</string>
@@ -55,4 +65,5 @@
     <string name="download_no_app">No app can save this download</string>
     <string name="unable_to_connect">Unable to connect</string>
     <string name="home">Home</string>
+    <string name="composer_attach_failed">Unable to attach files</string>
 </resources>

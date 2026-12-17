@@ -5,6 +5,7 @@ import {
   "moonbit-community/proton_contract",
   "moonbitlang/core/json",
   "moonbitlang/openseek_protocol",
+  "moonbitlang/openseek_schedules",
   "openseek_desktop/protocol",
 }
 
@@ -215,11 +216,11 @@ pub let pattern_repair : Command[@protocol.PatternRepairPayload, @protocol.Patte
 
 pub let remote_access_set : Command[@protocol.RemoteAccessPayload, @protocol.AuthActionReply]
 
-pub let schedules_action : Command[@protocol.ScheduleActionPayload, @protocol.ScheduleChangeReply]
+pub let schedules_action : Command[@openseek_schedules.ScheduleActionPayload, @openseek_schedules.ScheduleChangeReply]
 
-pub let schedules_list : Command[@protocol.EmptyPayload, @protocol.SchedulesReply]
+pub let schedules_list : Command[@protocol.EmptyPayload, @openseek_schedules.SchedulesReply]
 
-pub let schedules_save : Command[@protocol.ScheduleSavePayload, @protocol.ScheduleChangeReply]
+pub let schedules_save : Command[@openseek_schedules.ScheduleSavePayload, @openseek_schedules.ScheduleChangeReply]
 
 pub let session_archive : Command[@protocol.SessionPayload, @protocol.ArchiveReply]
 

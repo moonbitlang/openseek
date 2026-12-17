@@ -79,8 +79,18 @@ test('a ! command runs in a terminal tab and its output becomes a card', async (
   await expect(page.locator('.terminal-tab')).toHaveCount(0);
   await expect(page.locator('.terminal-panel.open')).toHaveCount(0);
   // The output arrives as the durable user message the engine appended.
+  const start = app.requests.find(r => r.method === 'agent.start').params;
   const text = sentResult(app);
-  const event = { sequence: 18, item: { kind: 'user', payload: { content: [{ type: 'text', text }] } } };
+  const event = {
+    sequence: 18,
+    item: {
+      kind: 'user',
+      payload: {
+        content: [{ type: 'text', text }],
+        submission_id: start.submission_id,
+      },
+    },
+  };
   app.sessionEvents.push(event);
   app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 18, event });
   const card = page.locator('.user-bubble .user-shell-command');
@@ -146,7 +156,8 @@ test('a first ! command in a fresh worktree-mode chat handles setup failure and 
   });
   await app.install();
   await app.goto();
-  await page.locator('button.composer-worktree').click();
+  await page.locator('#session-tray-branch-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /New worktree/ }).click();
   await typeCommand(page, '!pwd');
   await expect(page.getByText('the command did not run', { exact: false }).first()).toBeVisible();
   await expect(page.locator('.composer-mode-chip')).toBeVisible();

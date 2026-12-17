@@ -17,6 +17,7 @@ on:
           - protocol
           - editor
           - connectors
+          - schedules
           - github_workspace
           - moon_workspace
           - tools_sdk

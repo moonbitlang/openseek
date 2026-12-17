@@ -114,7 +114,7 @@ pub(all) enum Event {
   AgentAborted(reason~ : String)
   AgentFinished(answer~ : String)
   MaxStepsExhausted
-  TurnFailed(error~ : String)
+  TurnFailed(error~ : String, http_status~ : Int32?, error_code~ : String?)
   AssistantDelta(content~ : String)
   ReasoningDelta(content~ : String)
   AssistantMessage(content~ : String)

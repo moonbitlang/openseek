@@ -58,26 +58,6 @@
   color: var(--color-accent);
 }
 
-.file-reveal-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.file-reveal-button:enabled:hover {
-  background: var(--color-hover-subtle);
-  color: var(--color-text-primary);
-}
-
 .editor {
   anchor-name: --editor-edge;
   display: flex;
@@ -121,7 +101,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -134,30 +114,31 @@
 .editor-tab {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   flex: 0 0 auto;
+  height: 2rem;
   max-width: min(200px, 100%);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
-  font-size: var(--font-size-md);
+  padding: 0 var(--space-2) 0 var(--space-5);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.editor-tab:hover {
+.editor-tab:not(.active):hover {
   background-image: var(--hover-layer);
   color: var(--color-text-primary);
 }
 
-.editor-tab[aria-expanded="true"]:not(.active) {
-  background-color: var(--color-bg-subtle);
+.editor-tab[aria-expanded="true"],
+.editor-tab.active {
+  background-color: color-mix(in srgb, var(--color-text-primary) 5%, var(--color-bg-canvas));
   color: var(--color-text-primary);
 }
 
 .editor-tab.active {
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
+  font-weight: var(--font-weight-control);
 }
 
 /* A tab whose file vanished from disk keeps its place, struck through
@@ -173,8 +154,16 @@
   text-overflow: ellipsis;
 }
 
-.editor-tab.active .tab-close {
-  color: var(--color-text-muted);
+.editor-tab .tab-close {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+}
+
+.editor-tab .tab-close:enabled:hover {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  color: var(--color-text-primary);
 }
 
 /* Keep viewer and tree mounted across layout changes to preserve viewer state. */
@@ -448,12 +437,12 @@
 }
 
 /* Match ui/select's surface and escape clipping by the sidebar.
-   Grow left from +, flipping sides when the viewport has more room there. */
+   Grow right from +, flipping sides when the viewport has more room there. */
 .dock-menu {
   position: fixed;
   position-anchor: --dock-menu-trigger;
   position-visibility: anchors-visible;
-  position-area: block-end span-inline-start;
+  position-area: block-end span-inline-end;
   position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
   inset: auto;
   margin: var(--space-3) 0 0;
@@ -804,11 +793,26 @@
   height: 2.5rem;
   padding: 0 var(--space-6) 0 var(--space-5);
   border-bottom: 1px solid var(--color-seam);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: visible;
   background: var(--color-bg-canvas);
+}
+
+.viewer-breadcrumb .breadcrumb-action,
+.viewer-breadcrumb .panel-toggle {
+  --icon-button-size: calc(var(--font-size-base) * 26 / var(--type-ref));
+  --panel-toggle-size: var(--icon-button-size);
+  flex: none;
+}
+
+.viewer-breadcrumb .breadcrumb-action {
+  color: var(--color-text-muted);
+}
+
+.viewer-breadcrumb .breadcrumb-action:enabled:hover {
+  color: var(--color-text-primary);
 }
 
 /* A review keeps path/navigation and comparison settings on separate rows.
@@ -835,24 +839,36 @@
   border-bottom: 1px solid var(--color-seam);
 }
 
+/* Start the scrollport at the filename without reversing the path itself. */
 .crumb-path {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  direction: rtl;
+}
+
+.crumb-path::-webkit-scrollbar {
+  display: none;
+}
+
+.crumb-path-track {
+  direction: ltr;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: max-content;
+  min-width: 100%;
 }
 
 .crumb {
+  flex: 0 0 auto;
   appearance: none;
   padding: 0;
   border: 0;
   background: transparent;
   font: inherit;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--color-text-muted);
   cursor: pointer;
 }
@@ -863,8 +879,8 @@
 }
 
 .crumb-file {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-emphasis);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-control);
   cursor: default;
 }
 
@@ -875,6 +891,7 @@
 .crumb-sep {
   flex: 0 0 auto;
   color: var(--color-text-muted);
+  opacity: 0.6;
 }
 
 /* The tab already identifies an Office file. Keep its folder breadcrumb and

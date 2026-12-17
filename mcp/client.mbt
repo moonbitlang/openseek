@@ -12,6 +12,24 @@ struct McpClient {
 }
 
 ///|
+/// A live, initialized MCP connection over any transport (`stdio` or Streamable
+/// HTTP). Its transport tasks run on the task group passed to `connect`; close
+/// the connection eagerly via `client.close()`.
+pub struct Connection {
+  client : McpClient
+  init : InitializeResult
+}
+
+///|
+/// Pair an initialized `McpClient` with its handshake result.
+pub fn Connection::Connection(
+  client~ : McpClient,
+  init~ : InitializeResult,
+) -> Connection {
+  { client, init, }
+}
+
+///|
 /// Wrap a connected JSON-RPC client. Its message pump must already be running
 /// (spawned by the transport/connect layer) so replies are routed.
 /// HTTP transports enable `list_before_call` to obtain header annotations before
@@ -37,14 +55,10 @@ pub fn McpClient::is_closed(self : McpClient) -> Bool {
 }
 
 ///|
-/// Install the handler run once when the connection ends, for any reason.
-/// It runs synchronously on whichever task closed the client, so it must not
-/// block.
-pub fn McpClient::set_close_handler(
-  self : McpClient,
-  handler : () -> Unit,
-) -> Unit {
-  self.rpc.set_close_handler(handler)
+/// Wait until the connection ends, for any reason (peer EOF, transport error,
+/// or local `close()`). Returns immediately if already closed.
+pub async fn McpClient::wait_closed(self : McpClient) -> Unit {
+  self.rpc.wait_closed()
 }
 
 ///|

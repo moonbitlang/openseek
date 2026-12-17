@@ -45,7 +45,7 @@ priv enum UiMessage {
   EmptySchedules
   OnceLabel
   NextLabel
-  WaitingLabel
+  CreditPauseStatus
   PausedStatus
   FinishedStatus
   QueuedLabel
@@ -65,7 +65,7 @@ priv enum UiMessage {
   SkippedPreviousRunActive
   SkippedCapacityFull
   SkippedMissedTime
-  SkippedAutomaticFolderUnavailable
+  SkippedWorkspaceUnavailable
   RefusedForeignOwner
   RefusedMissing
   RefusedUnattachedProject
@@ -311,15 +311,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
     (English, EmptySchedules) =>
-      "No schedules yet. Create one to run a task later or at a fixed interval."
+      "No schedules yet. Create one to run tasks later or on a schedule."
     (Spanish, EmptySchedules) =>
-      "Aún no hay programaciones. Crea una para ejecutar una tarea más tarde o a intervalos fijos."
+      "Sin programaciones. Crea una para ejecutar tareas luego o periódicamente."
     (SimplifiedChinese, EmptySchedules) =>
-      "尚无定时计划。创建计划，让任务稍后执行或定期运行。"
+      "尚无定时计划，可创建定时或周期任务。"
     (TraditionalChinese, EmptySchedules) =>
-      "尚無定時計劃。建立計劃，讓任務稍後執行或定期執行。"
+      "尚無定時計劃，可建立定時或週期任務。"
     (Japanese, EmptySchedules) =>
-      "スケジュールがありません。タスクを後で、または定期的に実行するスケジュールを作成してください。"
+      "スケジュールがありません。タスクを後で、または定期実行できます。"
     (English, OnceLabel) => "Once · "
     (Spanish, OnceLabel) => "Una vez · "
     (SimplifiedChinese, OnceLabel) => "一次 · "
@@ -330,11 +330,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, NextLabel) => "下次："
     (TraditionalChinese, NextLabel) => "下次："
     (Japanese, NextLabel) => "次回："
-    (English, WaitingLabel) => "Waiting"
-    (Spanish, WaitingLabel) => "En espera"
-    (SimplifiedChinese, WaitingLabel) => "等待中"
-    (TraditionalChinese, WaitingLabel) => "等待中"
-    (Japanese, WaitingLabel) => "待機中"
+    (English, CreditPauseStatus) => "Paused · Insufficient credits"
+    (Spanish, CreditPauseStatus) => "En pausa · Saldo insuficiente"
+    (SimplifiedChinese, CreditPauseStatus) => "已暂停 · 额度不足"
+    (TraditionalChinese, CreditPauseStatus) => "已暫停 · 額度不足"
+    (Japanese, CreditPauseStatus) => "一時停止中 · 残高不足"
     (English, PausedStatus) => "Paused"
     (Spanish, PausedStatus) => "En pausa"
     (SimplifiedChinese, PausedStatus) => "已暂停"
@@ -446,26 +446,26 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "已略過：主機錯過了計劃時間"
     (Japanese, SkippedMissedTime) =>
       "スキップ：ホストが予定時刻に間に合いませんでした"
-    (English, SkippedAutomaticFolderUnavailable) =>
-      "Skipped: the host could not prepare this task's automatic folder"
-    (Spanish, SkippedAutomaticFolderUnavailable) =>
-      "Omitido: el host no pudo preparar el directorio de trabajo creado automáticamente para esta tarea"
-    (SimplifiedChinese, SkippedAutomaticFolderUnavailable) =>
-      "已跳过：主机无法为此任务准备自动工作目录"
-    (TraditionalChinese, SkippedAutomaticFolderUnavailable) =>
-      "已略過：主機無法為此任務準備自動工作目錄"
-    (Japanese, SkippedAutomaticFolderUnavailable) =>
-      "スキップ：ホストがこのタスク用の自動作業ディレクトリを準備できませんでした"
+    (English, SkippedWorkspaceUnavailable) =>
+      "Skipped · Working directory unavailable"
+    (Spanish, SkippedWorkspaceUnavailable) =>
+      "Omitido · Directorio de trabajo no disponible"
+    (SimplifiedChinese, SkippedWorkspaceUnavailable) =>
+      "已跳过 · 工作目录不可用"
+    (TraditionalChinese, SkippedWorkspaceUnavailable) =>
+      "已略過 · 工作目錄無法使用"
+    (Japanese, SkippedWorkspaceUnavailable) =>
+      "スキップ · 作業ディレクトリが利用できません"
     (English, RefusedForeignOwner) =>
-      "Schedules are run by another MoonBit 365 open on this computer; change them there"
+      "Managed by another open MoonBit 365 window on this computer; edit there"
     (Spanish, RefusedForeignOwner) =>
-      "Otra instancia de MoonBit 365 abierta en este equipo ejecuta las programaciones; cámbialas allí"
+      "Gestionado por otra ventana de MoonBit 365 abierta aquí; edítalo allí"
     (SimplifiedChinese, RefusedForeignOwner) =>
-      "计划由这台电脑上另一个打开的 MoonBit 365 窗口运行，请在那里修改"
+      "由本机另一个打开的 MoonBit 365 窗口运行，请在那里修改"
     (TraditionalChinese, RefusedForeignOwner) =>
-      "計劃由這台電腦上另一個開啟的 MoonBit 365 視窗執行，請在那裡修改"
+      "由本機另一個開啟的 MoonBit 365 視窗執行，請在那裡修改"
     (Japanese, RefusedForeignOwner) =>
-      "スケジュールはこのコンピューターで開いている別の MoonBit 365 が実行しています。そちらで変更してください"
+      "この PC の別の MoonBit 365 ウィンドウが管理中です。そちらで編集してください"
     (English, RefusedMissing) => "This schedule no longer exists"
     (Spanish, RefusedMissing) => "Esta programación ya no existe"
     (SimplifiedChinese, RefusedMissing) => "此计划已不存在"
@@ -533,7 +533,7 @@ fn schedule_skip_text(
       PreviousRunActive => SkippedPreviousRunActive
       CapacityFull => SkippedCapacityFull
       MissedTime => SkippedMissedTime
-      AutomaticFolderUnavailable => SkippedAutomaticFolderUnavailable
+      WorkspaceUnavailable => SkippedWorkspaceUnavailable
     },
   )
 }

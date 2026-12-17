@@ -7,6 +7,7 @@ import {
   "moonbitlang/async/aqueue",
   "moonbitlang/async/http",
   "moonbitlang/core/json",
+  "moonbitlang/core/set",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -55,6 +56,14 @@ pub struct AdmittedPrompt {
   request : Int32
   draft : @composer.Draft
   next_history_offset : Int32
+}
+
+#derive(Eq)
+pub struct AdmittedSteer {
+  task : String
+  submission_id : String
+  draft : @composer.Draft
+  after_pending_assistants : Int32
 }
 
 #derive(Eq)
@@ -186,6 +195,7 @@ pub(all) struct Conversation {
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
+  admitted_steers : Array[AdmittedSteer]
   client_tools_ready : Bool
   outgoing : PendingCommand?
   stream : StreamLease?
@@ -213,12 +223,15 @@ pub fn Conversation::can_load_older_history(Self) -> Bool
 pub fn Conversation::control_context(Self) -> Array[@composer.ContextComponent]
 pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @composer.PrimaryAction
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
+pub fn Conversation::is_sending_prompt(Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
 pub fn Conversation::job_connection(Self, String, String) -> JobConnection?
 pub fn Conversation::prediction_source(Self, ready~ : Bool) -> Int32?
 pub fn Conversation::prompt_previews(Self) -> Array[(Int32, @composer.Draft)]
 pub fn Conversation::published_approval(Self, Self) -> ControlApproval?
 pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
+pub fn Conversation::should_detach_pending_submission(Self) -> Bool
+pub fn Conversation::visible_items(Self, @i18n.Locale) -> Array[VisibleItem]
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
 pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
 pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
@@ -226,6 +239,8 @@ pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
 #derive(Eq)
 pub struct Creation {
   id : String
+  creation_id : String
+  github_resource : (String, String)?
   request : Int32
   navigation : Int32
   approval : String
@@ -290,6 +305,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
+  SetDraftGithubResource((String, String)?)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -301,7 +317,8 @@ pub(all) enum Msg {
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
   SubmitAttachments(@interop.ConversationIdentity, @composer.Draft, Array[@protocol.AttachmentSource])
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool, at_ms~ : Double)
+  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool?, etag~ : String?, at_ms~ : Double)
+  ListUnchanged(Int32, Int32, at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, @cloud_client.Failure)
   Created(Int32, Int32, String)
@@ -418,13 +435,15 @@ pub(all) struct State {
   epoch : Int32
   needs_sign_in : Bool
   sessions : Array[Session]
+  unlisted_archives : @set.Set[String]
   cached_sessions : Array[Session]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
   list_request : Int32
+  list_etag : String?
   list_listed_at_ms : Double?
-  allow_shell : Bool
+  allow_shell : Bool?
   list_status : SessionListStatus
   deletions : Map[String, Int32]
   metadata_saves : Map[String, MetadataSave]
@@ -433,16 +452,17 @@ pub(all) struct State {
   notice : Notice?
 }
 pub fn State::can_choose_settings(Self, String) -> Bool
-pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
+pub fn State::draft_github_resource(Self) -> (String, String)?
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
 pub fn State::replace(Self, String, Conversation) -> Self
+pub fn State::session_github_resource(Self, String) -> (String, String)?
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
 
@@ -482,6 +502,12 @@ pub struct Submission {
 pub struct UploadedAttachment {
   source : @protocol.AttachmentSource
   path : String
+}
+
+#derive(Eq)
+pub(all) enum VisibleItem {
+  Durable(@transcript.TranscriptItem)
+  Provisional(id~ : String, @transcript.TranscriptItem)
 }
 
 #derive(Eq)

@@ -17,31 +17,32 @@ async function start(page) {
   return app;
 }
 
-test('the project source selector connects only on confirmation and keeps the current browse', async ({ page }) => {
+test('the simplified project picker omits SSH hosts and the environment menu connects only on confirmation', async ({ page }) => {
   const app = new SshBrowserHarness(page);
   app.workspaces = [];
   await app.install();
   await app.goto();
-  await page.getByRole('main').getByRole('button', { name: 'Add a project', exact: true }).click();
+  await expect(page.locator('.composer > .session-tray-bar')).toBeVisible();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: 'New Project…', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await expect(picker.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
-  const select = picker.getByRole('combobox', { name: 'Project location', exact: true });
-  const local = picker.getByRole('option', { name: 'This computer', exact: true });
-  const remote = picker.getByRole('option', { name: /^Demonstration SSH workstation.*Disconnected/ });
+  await expect(picker.getByRole('combobox', { name: 'Project location' })).toHaveCount(0);
+  await expect(picker.locator('#ssh-add-host')).toHaveCount(0);
   const browses = () => app.requests.filter(r => r.method === 'fs.browse').length;
   const initialBrowses = browses();
-
-  await select.click();
-  await local.click();
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(picker).toBeHidden();
   expect(browses()).toBe(initialBrowses);
 
-  // Moving to the remote source must not connect until it is confirmed.
-  await select.press('ArrowDown');
-  await local.press('ArrowDown');
+  // Opening the SSH Host submenu on the New Session page must not connect until a host is clicked.
+  await page.locator('#session-tray-env-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /SSH Host/ }).click();
+  const remote = page.locator('.session-tray-subpane').getByRole('button', { name: /Demonstration SSH workstation/ });
+  await expect(remote).toBeVisible();
   expect(app.attempt).toBe(0);
-  await remote.press('Enter');
+  await remote.click();
   await expect.poll(() => app.attempt).toBe(1);
-  await expect(picker).toBeHidden();
   expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);
 });
 

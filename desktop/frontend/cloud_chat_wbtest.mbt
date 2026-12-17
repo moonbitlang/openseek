@@ -110,7 +110,7 @@ test "a second identical prompt survives pagination until its own Cloud history 
     records: [previous],
   }
   fn copies(conversation : @cloud.Conversation) -> Int32 {
-    cloud_transcript_rows(Some(conversation), conversation.items(English), true)
+    cloud_transcript_rows(Some(conversation), English)
     .filter(row => row.item.kind is User(content~) && content.text() == text)
     .length()
   }
@@ -484,7 +484,8 @@ test "same-account sign-out retires old composer actions, while the new entry ca
         epoch,
         signed_in.cloud.list_request,
         model.cloud.sessions,
-        allow_shell=false,
+        allow_shell=Some(false),
+        etag=None,
         at_ms=0.0,
       ),
     ),
@@ -893,7 +894,8 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
         returned.cloud.epoch,
         settled_request,
         returned.cloud.sessions,
-        allow_shell=false,
+        allow_shell=Some(false),
+        etag=None,
         at_ms=10_000.0,
       ),
     ),

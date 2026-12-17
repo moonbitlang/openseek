@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/openseek_protocol",
+  "moonbitlang/openseek_schedules",
 }
 
 // Values
@@ -12,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 27
+pub const HostProtocolRevision : Int32 = 28
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1656,144 +1657,6 @@ pub impl @json.FromJson for RunsReply
 pub impl @json.ToJson for RunsReply
 
 #derive(Eq, @debug.Debug)
-pub(all) enum ScheduleAction {
-  Pause
-  Resume
-  Run
-  Stop
-  Delete
-}
-pub fn ScheduleAction::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleAction
-pub impl @json.ToJson for ScheduleAction
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ScheduleActionPayload {
-  id : String
-  action : ScheduleAction
-}
-pub fn ScheduleActionPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleActionPayload
-pub impl @json.ToJson for ScheduleActionPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ScheduleChangeReply {
-  Changed(SchedulesReply)
-  Refused(ScheduleRefusal)
-}
-pub fn ScheduleChangeReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleChangeReply
-pub impl @json.ToJson for ScheduleChangeReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ScheduleEntry {
-  id : String
-  spec : ScheduleSpec
-  enabled : Bool
-  run_requested : Bool
-  skipped : ScheduleSkip?
-  next_at : Int64?
-}
-pub fn ScheduleEntry::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleEntry
-pub impl @json.ToJson for ScheduleEntry
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ScheduleRefusal {
-  ForeignOwner
-  Missing
-  UnattachedProject
-  PastTime
-  AlreadyRunning
-  AlreadyQueued
-  StopBeforeDelete
-}
-pub fn ScheduleRefusal::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleRefusal
-pub impl @json.ToJson for ScheduleRefusal
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ScheduleRun {
-  id : String
-  schedule_id : String
-  name : String
-  workspace : String
-  session : String
-  started_at : Int64
-  finished_at : Int64?
-  status : ScheduleRunStatus
-  log_path : String
-}
-pub fn ScheduleRun::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleRun
-pub impl @json.ToJson for ScheduleRun
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ScheduleRunStatus {
-  Running
-  Succeeded
-  Failed(String)
-  Stopped
-  TimedOut
-  Interrupted
-}
-pub fn ScheduleRunStatus::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleRunStatus
-pub impl @json.ToJson for ScheduleRunStatus
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ScheduleSavePayload {
-  id : String?
-  spec : ScheduleSpec
-  run_now : Bool
-}
-pub fn ScheduleSavePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleSavePayload
-pub impl @json.ToJson for ScheduleSavePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ScheduleSkip {
-  PreviousRunActive
-  CapacityFull
-  MissedTime
-  AutomaticFolderUnavailable
-}
-pub fn ScheduleSkip::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleSkip
-pub impl @json.ToJson for ScheduleSkip
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ScheduleSpec {
-  name : String
-  workspace : String?
-  task : String
-  model : String?
-  timing : ScheduleTiming
-  timeout_minutes : Int32
-}
-pub fn ScheduleSpec::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleSpec
-pub impl @json.ToJson for ScheduleSpec
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ScheduleTiming {
-  Once(Int64)
-  Every(Int32)
-}
-pub fn ScheduleTiming::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ScheduleTiming
-pub impl @json.ToJson for ScheduleTiming
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SchedulesReply {
-  entries : Array[ScheduleEntry]
-  runs : Array[ScheduleRun]
-}
-pub fn SchedulesReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for SchedulesReply
-pub impl @json.ToJson for SchedulesReply
-
-#derive(Eq, @debug.Debug)
 pub(all) struct SearchFilesPayload {
   path : String
   cache_key : String
@@ -3199,7 +3062,35 @@ pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
 
 pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
 
+pub using @openseek_schedules {type PauseReason}
+
 pub using @openseek_protocol {type PendingUserQuestion}
+
+pub using @openseek_schedules {type ScheduleAction}
+
+pub using @openseek_schedules {type ScheduleActionPayload}
+
+pub using @openseek_schedules {type ScheduleChangeReply}
+
+pub using @openseek_schedules {type ScheduleEntry}
+
+pub using @openseek_schedules {type ScheduleRefusal}
+
+pub using @openseek_schedules {type ScheduleRun}
+
+pub using @openseek_schedules {type ScheduleRunStatus}
+
+pub using @openseek_schedules {type ScheduleSavePayload}
+
+pub using @openseek_schedules {type ScheduleSkip}
+
+pub using @openseek_schedules {type ScheduleSpec}
+
+pub using @openseek_schedules {type ScheduleState}
+
+pub using @openseek_schedules {type ScheduleTiming}
+
+pub using @openseek_schedules {type SchedulesReply}
 
 pub using @moonbitlang/moon_workspace/types {type SymbolItem}
 

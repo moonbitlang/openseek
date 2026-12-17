@@ -10,9 +10,16 @@ fn absolute_fixture(text : String, loc~ : SourceLoc) -> @pathx.Absolute raise {
 ///|
 test "absolute and relative containment use normalized component boundaries" {
   let root = @pathx.Path(".").resolve().join("proj")
+  let root_with_slash = absolute_fixture("\{root}/")
   assert_true(root.contains(root))
+  assert_true(root.contains(root_with_slash))
+  assert_true(root_with_slash.contains(root))
   assert_true(root.contains(absolute_fixture("\{root}/tmp/../src/a.mbt")))
+  assert_true(
+    root_with_slash.contains(absolute_fixture("\{root}/tmp/../src/a.mbt")),
+  )
   assert_false(root.contains(absolute_fixture("\{root}ect/a.mbt")))
+  assert_false(root_with_slash.contains(absolute_fixture("\{root}ect/a.mbt")))
   assert_true(@pathx.Relative("src").contains(Relative("tmp/../src/a.mbt")))
   assert_false(@pathx.Relative("src").contains(Relative("src/../src2/a.mbt")))
 }
@@ -36,12 +43,21 @@ test "path classification distinguishes Windows absolute and drive-relative path
 }
 
 ///|
-test "relative conversion preserves spelling and rejects absolute paths" {
+test "relative conversion preserves dot segments and rejects absolute paths" {
   assert_eq(
     @pathx.Path("src/../main.mbt").to_relative(),
     Some(Relative("src/../main.mbt")),
   )
   assert_true(@pathx.Path("/workspace").to_relative() is None)
+}
+
+///|
+#cfg(not(platform="windows"))
+test "POSIX relative conversion keeps backslashes in filenames" {
+  assert_eq(
+    @pathx.Path("dir\\name/./file").to_relative(),
+    Some(Relative("dir\\name/./file")),
+  )
 }
 
 ///|
@@ -71,6 +87,7 @@ test "relative_to ignores Windows root case and keeps relative component spellin
   assert_true(
     absolute_fixture("C:\\workspace\\a.mbt").relative_to(root~) is None,
   )
+  assert_true(absolute_fixture("D:\\ws\\a.mbt").relative_to(root~) is None)
 }
 
 ///|
@@ -82,11 +99,12 @@ test "relative paths name the root with zero segments" {
 
 ///|
 #cfg(platform="windows")
-test "typed normalized paths use forward slashes on Windows" {
-  assert_eq(
-    @pathx.Relative("src\\tmp\\..\\main.mbt").normalize(),
-    Relative("src/main.mbt"),
-  )
+test "Windows host paths convert separators before workspace normalization" {
+  guard @pathx.Path("src\\tmp\\..\\main.mbt").to_relative() is Some(relative) else {
+    fail("expected a relative host path")
+  }
+  assert_eq(relative, Relative("src/tmp/../main.mbt"))
+  assert_eq(relative.normalize(), Relative("src/main.mbt"))
   assert_true(
     absolute_fixture("C:\\a\\.\\b\\..\\c").normalize() is Absolute("C:/a/c"),
   )

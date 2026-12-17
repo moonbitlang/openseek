@@ -38,7 +38,6 @@ priv struct EditorControls {
   history : Bool
   actions : Array[ActionButton]
   can_attach : Bool
-  allow_images : Bool
 }
 
 ///|
@@ -113,8 +112,7 @@ fn Entry::editor_controls(
   let prediction = self.prediction_text(input)
   let shell_command = input.shell_command(self.draft)
   let can_attach = (
-      input.presentation.images_enabled ||
-      (input.identity.owner.host() is Some(_) && input.root is Some(_))
+      input.identity.owner is @interop.Cloud(..) || input.root is Some(_)
     ) &&
     !input.presentation.disabled &&
     !goal_mode &&
@@ -154,7 +152,6 @@ fn Entry::editor_controls(
     },
     actions: self.action_buttons(locale~, input),
     can_attach,
-    allow_images: input.presentation.images_enabled,
   }
 }
 
@@ -187,7 +184,9 @@ fn Entry::action_buttons(
       if feedback_button is Some(button) {
         return [button]
       }
-      guard !self.draft.is_blank() || !self.attachment_requests.is_empty() else {
+      guard !self.draft.is_blank() ||
+        !self.attachment_requests.is_empty() ||
+        self.detached_submission is Some(_) else {
         return []
       }
       let label = if input.presentation.primary_action is SaveQueuedInput(..) {
@@ -206,6 +205,7 @@ fn Entry::action_buttons(
           },
           title: ui(locale, label),
           disabled: !available ||
+          self.detached_submission is Some(_) ||
           self.image_reads > 0 ||
           !self.attachment_requests.all(request => {
             request.phase is AttachmentStaged(_)

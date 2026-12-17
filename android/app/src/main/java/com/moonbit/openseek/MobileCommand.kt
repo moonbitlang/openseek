@@ -42,6 +42,8 @@ internal class MobileCommand private constructor(
             }
         }
 
+        fun composer(action: String, data: JSONObject) = MobileCommand("composer", action, data)
+
         fun control(domain: ControlDomain, token: String, id: String) =
             MobileCommand(domain.wire, id, JSONObject().put("token", token))
 

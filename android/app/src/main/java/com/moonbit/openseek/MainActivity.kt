@@ -2,7 +2,6 @@ package com.moonbit.openseek
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -11,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -22,60 +22,92 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.viewpager2.widget.ViewPager2
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
-import kotlin.math.roundToInt
+
+@Composable
+private fun ConsoleAlertDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit = onDismiss,
+    dismissLabel: String? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = ConsoleTheme.colors.cardSurface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.onSurface) }
+        },
+        dismissButton = {
+            if (dismissLabel != null) {
+                TextButton(onClick = onDismiss) { Text(dismissLabel, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+    )
+}
 
 /** Remote client only. No native command bridge or local agent runtime. */
 class MainActivity : ComponentActivity() {
-    private lateinit var webView: WebView
+    private lateinit var webView: TranscriptWebView
     private lateinit var bridge: ConsoleBridge
     private var bridgeInstalled = false
     private var fileResult: ValueCallback<Array<Uri>>? = null
@@ -83,31 +115,55 @@ class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val statePrefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
 
+    // Count transitions, not just final values: opening then closing a drawer also
+    // invalidates an outstanding Back even though the screen looks the same again.
+    private var navigationGeneration = 0L
+    private var backRequestId = 0L
+    private var pendingBack: Long? = null
+    private var imeOnScreen: () -> Boolean = { false }
+
+    private inner class NavigationState<T>(initial: T) {
+        private var current by mutableStateOf(initial)
+        operator fun getValue(owner: MainActivity, property: kotlin.reflect.KProperty<*>): T = current
+        operator fun setValue(owner: MainActivity, property: kotlin.reflect.KProperty<*>, value: T) {
+            if (current != value) {
+                navigationGeneration++
+                current = value
+            }
+        }
+    }
+
     // Reactive shell UI state rendered by Compose over the persistent WebView.
-    private var isLaunching by mutableStateOf(true)
-    private var loadingCoverVisible by mutableStateOf(false)
-    private var loadingSlow by mutableStateOf(false)
-    private var loadErrorMessage by mutableStateOf<String?>(null)
-    private var welcomeVisible by mutableStateOf(false)
+    private var isLaunching = true
+    private var loadingCoverVisible by NavigationState(false)
+    private var launchCover by mutableStateOf(LaunchCoverModel(isLaunching = true))
+    private val loadErrorMessage get() = if (loadingCoverVisible) launchCover.errorMessage else null
+    private var signInErrorMessage by mutableStateOf<String?>(null)
+    private var welcomeVisible by NavigationState(false)
     private var catalog by mutableStateOf<ConsoleCatalog?>(null)
     private var cloudHistory by mutableStateOf<List<RecentChat>>(emptyList())
     private val accountHistory = MobileAccountHistory()
     private var sharedSidebar: ConsoleCatalog? = null
     private var drawerAccount: MobileAccount? = null
     private var sharedWorkspaces: MobileShellViews.Workspaces? = null
-    private var sharedPresentation by mutableStateOf<MobileShellPanels.Presentation?>(null)
+    private var sharedPresentation by NavigationState<MobileShellPanels.Presentation?>(null)
     private val presentation get() = sharedPresentation?.kind ?: "web"
     private var sharedHeader by mutableStateOf<MobileShellPanels.Header?>(null)
     private var sharedJump by mutableStateOf<MobileShellPanels.Jump?>(null)
+    private val composer = ComposerSession { command, done -> bridge.shell.command(command, done) }
+    private val composerControls = ComposerControls()
+    private var focusToken by mutableStateOf<String?>(null)
     private var sharedSkills: ConsolePanel.Skills? = null
     private var sharedNavigation: MobileShellPanels.Navigation? = null
     private var sharedDevices: MobileShellPanels.Form? = null
     private var sharedMCP: MobileShellPanels.Form? = null
     private var themeOverride by mutableStateOf("")
     private var canvasRgb by mutableStateOf<List<Int>?>(null)
-    private var activePanel by mutableStateOf<ConsolePanel?>(null)
-    private var drawerOpen by mutableStateOf(false)
-    private var workspacesOpen by mutableStateOf(false)
+    private var activePanel by NavigationState<ConsolePanel?>(null)
+    private var paging by mutableStateOf(false)
+    private var overlayHeight by mutableStateOf(0)
+    private var drawerOpen by NavigationState(false)
+    private var workspacesOpen by NavigationState(false)
     private var workspacesRefreshing by mutableStateOf(false)
 
     private var failedPage: String? = null
@@ -116,7 +172,7 @@ class MainActivity : ComponentActivity() {
 
     private val slowLoadRunnable = Runnable {
         if (loadingCoverVisible && loadErrorMessage == null) {
-            loadingSlow = true
+            launchCover = launchCover.copy(slow = true)
         }
     }
 
@@ -138,13 +194,7 @@ class MainActivity : ComponentActivity() {
             // which this activity took over. Reload it so Sign in works again
             // after a cancellation, denial or failed exchange.
             if (!welcomeVisible && ConsoleOrigin.contains(webView.url)) webView.reload()
-            result.data?.getStringExtra("error")?.let { message ->
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.unable_to_sign_in)
-                    .setMessage(message)
-                    .setPositiveButton(R.string.ok, null)
-                    .show()
-            }
+            signInErrorMessage = result.data?.getStringExtra("error")
         }
     }
 
@@ -158,12 +208,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        webView = WebView(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        }
+        webView = TranscriptWebView(this)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         webView.settings.apply {
             javaScriptEnabled = true
@@ -189,7 +234,7 @@ class MainActivity : ComponentActivity() {
 
         val downloads = BlobDownloads(this, webView)
         val deviceLocation = DeviceLocationBridge(this, webView)
-        bridge = ConsoleBridge(webView) { event ->
+        bridge = ConsoleBridge(webView, lifecycleScope) { event ->
             runOnUiThread { handleBridgeEvent(event) }
         }
 
@@ -225,6 +270,8 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                navigationGeneration++
+                pendingBack = null
                 downloads.documentReplaced()
                 deviceLocation.documentReplaced()
                 bridge.shell.navigationStarted()
@@ -299,9 +346,7 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        setContent {
-            ConsoleShellContent()
-        }
+        installShell()
 
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
             val savedRoute = ConsoleOrigin.restorableUrl(statePrefs.getString(KEY_LAST_PAGE, null))
@@ -316,202 +361,303 @@ class MainActivity : ComponentActivity() {
         LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
-    @Composable
-    private fun ConsoleShellContent() {
-        val darkTheme = isConsoleDarkTheme(themeOverride)
-        val windowBgColor = canvasRgb?.let { rgb ->
-            Color(red = rgb[0] / 255f, green = rgb[1] / 255f, blue = rgb[2] / 255f)
+    private val drawerAllowed get() = catalog != null && !welcomeVisible && !loadingCoverVisible &&
+        !workspacesOpen && activePanel == null && presentation == "none"
+
+    @OptIn(ExperimentalLayoutApi::class)
+    private fun shellContent(id: Int, content: @Composable (Boolean, Color) -> Unit) = ComposeView(this).apply {
+        this.id = id
+        // Do not consume insets before sibling pages/overlays see them on Android 10 and below.
+        consumeWindowInsets = false
+        setContent {
+            val dark = isConsoleDarkTheme(themeOverride)
+            MoonBitTheme(darkTheme = dark) {
+                val canvas = canvasRgb?.let { Color(it[0], it[1], it[2]) } ?: MaterialTheme.colorScheme.background
+                content(dark, canvas)
+            }
         }
+    }
 
-        SideEffect {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = !darkTheme
-            controller.isAppearanceLightNavigationBars = !darkTheme
+    private fun installShell() {
+        val root = FrameLayout(this)
+        val sidebar = FrameLayout(this).apply {
+            addView(shellContent(R.id.sidebar_content) { _, _ -> SidebarContent() })
         }
-
-        MoonBitTheme(darkTheme = darkTheme) {
-            val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = backgroundColor,
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent WebView inset cleanly for system bars, display cutouts, and smooth IME animations.
-                    val webInsets = WindowInsets.systemBars
-                        .union(WindowInsets.displayCutout)
-                        .union(WindowInsets.ime)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(webInsets),
-                    ) {
-                        val nativeToolbar = catalog?.owner != null && !welcomeVisible && activePanel == null && presentation == "none"
-                        val topInset = when (val panel = activePanel) {
-                            is ConsolePanel.Skills -> if (panel.page.tabs.isEmpty()) 56.dp else 104.dp
-                            is ConsolePanel.Settings -> if (panel.page.showsWebContent) 56.dp else 0.dp
-                            null -> if (nativeToolbar) 52.dp else 0.dp
-                        }
-                        AndroidView(
-                            factory = { webView },
-                            modifier = Modifier.fillMaxSize().padding(top = topInset),
-                        )
-
-                        if (nativeToolbar && !drawerOpen && !workspacesOpen && !loadingCoverVisible) {
-                            FloatingMenuButton(
-                                onClick = ::openNavigation,
-                                modifier = Modifier.offset(x = 8.dp, y = 4.dp),
-                            )
-                        }
-                        val jump = sharedJump
-                        val header = sharedHeader
-                        if ((header != null || jump != null) && presentation == "none" && !drawerOpen && !workspacesOpen &&
-                            activePanel == null && !welcomeVisible && !loadingCoverVisible) {
-                            Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp)) {
-                                if (jump != null) TextButton(onClick = {
-                                    if (sharedJump == jump && presentation == "none") {
-                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
-                                    }
-                                }) { Text(jump.label) }
-                                if (header != null && header.actions.isNotEmpty()) ChatActionsMenu(header.actions) { id ->
-                                    if (sharedHeader == header && presentation == "none") {
-                                        bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Native Settings or Skills overlays.
-                    when (val panel = activePanel) {
-                        is ConsolePanel.Settings -> {
-                            ConsoleSettingsOverlay(
-                                page = panel.page,
-                                darkTheme = darkTheme,
-                                onOverview = { settingsAction(panel, "back") },
-                                onAction = { id -> settingsAction(panel, id) },
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
-                        }
-                        is ConsolePanel.Skills -> {
-                            ConsoleSkillsBarOverlay(
-                                page = panel.page,
-                                onAction = { id -> skillsAction(panel, id) },
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
-                        }
-                        null -> Unit
-                    }
-
-                    // Full-screen Remote Workspaces browser.
-                    val currentCatalog = catalog
-                    AnimatedVisibility(
-                        visible = workspacesOpen && currentCatalog != null && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        if (currentCatalog != null) {
-                            RemoteWorkspacesScreen(
-                                remote = currentCatalog.remote,
-                                refreshing = workspacesRefreshing,
-                                darkTheme = darkTheme,
-                                onRefresh = { refreshWorkspaces() },
-                                onAction = ::workspaceAction,
-                                onShowSidebar = {
-                                    workspacesOpen = false
-                                    drawerOpen = true
-                                },
-                                onClose = { workspacesOpen = false },
-                            )
-                        }
-                    }
-
-                    // Native slide-over Sidebar Drawer with scrim and swipe-to-close.
-                    AnimatedVisibility(
-                        visible = drawerOpen && currentCatalog != null && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.36f))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { drawerOpen = false },
-                                ),
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = drawerOpen && currentCatalog != null && !welcomeVisible,
-                        enter = slideInHorizontally(initialOffsetX = { -it }),
-                        exit = slideOutHorizontally(targetOffsetX = { -it }),
-                    ) {
-                        if (currentCatalog != null) {
-                            var dragOffsetX by remember { mutableFloatStateOf(0f) }
-                            val dismissThresholdPx = with(LocalDensity.current) { 88.dp.toPx() }
-                            SidebarDrawerPanel(
-                                catalog = currentCatalog,
-                                recentChats = cloudHistory,
-                                onOpenChat = ::openRecentChat,
-                                onAction = { performAction(it, currentCatalog) },
-                                onOpenWorkspaces = {
-                                    drawerOpen = false
-                                    workspacesOpen = true
-                                },
-                                onClose = { drawerOpen = false },
-                                modifier = Modifier
-                                    .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
-                                    .pointerInput(Unit) {
-                                        detectHorizontalDragGestures(
-                                            onDragEnd = {
-                                                if (dragOffsetX <= -dismissThresholdPx) {
-                                                    drawerOpen = false
-                                                }
-                                                dragOffsetX = 0f
-                                            },
-                                            onDragCancel = { dragOffsetX = 0f },
-                                            onHorizontalDrag = { _, dragAmount ->
-                                                dragOffsetX = (dragOffsetX + dragAmount).coerceAtMost(0f)
-                                            },
-                                        )
-                                    },
-                            )
-                        }
-                    }
-
-                    // Native Welcome screen when signed out.
-                    AnimatedVisibility(
-                        visible = welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        WelcomeScreen(onSignIn = { method -> launchSignIn(method) })
-                    }
-
-                    // Cold-launch rabbit cover and slow/error recovery screen.
-                    AnimatedVisibility(
-                        visible = loadingCoverVisible && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        LaunchCover(
-                            isLaunching = isLaunching,
-                            slow = loadingSlow,
-                            errorMessage = loadErrorMessage,
-                            onRetry = {
-                                val target = failedPage ?: ConsoleOrigin.HOME_URL
-                                showLoading(target)
-                                webView.loadUrl(target)
-                            },
-                            onOpenCloud = {
-                                showLoading(ConsoleOrigin.HOME_URL)
-                                webView.loadUrl(ConsoleOrigin.HOME_URL)
-                            },
-                        )
-                    }
+        val chat = FrameLayout(this).apply {
+            addView(webView)
+            addView(shellContent(R.id.chat_controls) { dark, canvas -> ChatControls(dark, canvas) })
+        }
+        val pager = ViewPager2(this).apply {
+            orientation = ViewPager2.ORIENTATION_HORIZONTAL
+            offscreenPageLimit = 1
+            isUserInputEnabled = drawerAllowed
+            adapter = ShellPages(sidebar, chat)
+            setCurrentItem(1, false)
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageSelected(position: Int) {
+                    drawerOpen = position == 0
+                    if (drawerOpen) hideKeyboard()
                 }
+
+                override fun onPageScrollStateChanged(state: Int) {
+                    paging = state != ViewPager2.SCROLL_STATE_IDLE
+                    if (state == ViewPager2.SCROLL_STATE_DRAGGING) hideKeyboard()
+                }
+            })
+        }
+        root.addView(pager)
+        var wasInWorkspaces = false
+        root.addView(shellContent(R.id.shell_overlays) { dark, canvas ->
+            val allowed = drawerAllowed
+            val target = if (drawerOpen) 0 else 1
+            val inWorkspaces = workspacesOpen
+            val covered = overlayCoversChat
+            SideEffect {
+                root.setBackgroundColor(canvas.toArgb())
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
+                pager.importantForAccessibility = if (covered) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                pager.isUserInputEnabled = allowed
+                // Change the underlay before the first exit frame, never during entry.
+                if (!inWorkspaces && pager.currentItem != target) {
+                    pager.setCurrentItem(target, !wasInWorkspaces && !covered)
+                }
+                wasInWorkspaces = inWorkspaces
+            }
+            ShellOverlays()
+        })
+        setContentView(root)
+    }
+
+    @Composable
+    private fun SidebarContent() {
+        val currentCatalog = catalog ?: return
+        if (welcomeVisible) return
+        SidebarDrawerPanel(
+            open = drawerOpen && drawerAllowed,
+            catalog = currentCatalog,
+            recentChats = cloudHistory,
+            onOpenChat = ::openRecentChat,
+            onAction = { performAction(it, currentCatalog) },
+            onOpenWorkspaces = {
+                hideKeyboard()
+                workspacesOpen = true
+            },
+            onClose = { drawerOpen = false },
+        )
+    }
+
+    private val overlayCoversChat: Boolean
+        get() = workspacesOpen || welcomeVisible || loadingCoverVisible ||
+            (activePanel as? ConsolePanel.Settings)?.page?.showsWebContent == false
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun ChatControls(darkTheme: Boolean, backgroundColor: Color) {
+        val currentCatalog = catalog
+        val panelSnapshot = activePanel
+        val mainContentCovered = (drawerOpen && !paging) || overlayCoversChat
+
+        val showComposer = composer.editor?.covered == false && presentation == "none" &&
+            !mainContentCovered
+        val ime = WindowInsets.ime
+        val density = LocalDensity.current
+        SideEffect { imeOnScreen = { ime.getBottom(density) > 0 } }
+        val composerIme = showComposer && WindowInsets.isImeVisible
+        LaunchedEffect(composerIme) {
+            if (ConsoleOrigin.contains(webView.url)) {
+                webView.evaluateJavascript(
+                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme);" +
+                        "requestAnimationFrame(()=>{const t=document.getElementById('transcript');" +
+                        "if(t)t.dispatchEvent(new Event('scroll'));});",
+                    null,
+                )
+            }
+        }
+        val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(safeInsets)
+                .then(if (mainContentCovered) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            val header = sharedHeader
+            val headerActions = header?.actions.orEmpty()
+            val nativeToolbar = currentCatalog?.owner != null
+            val showChatHeader = (nativeToolbar || headerActions.isNotEmpty()) &&
+                !welcomeVisible && panelSnapshot == null && presentation == "none"
+            var headerHeight by remember { mutableStateOf(0) }
+            val topInset = when {
+                showChatHeader -> headerHeight
+                panelSnapshot is ConsolePanel.Skills -> overlayHeight
+                panelSnapshot is ConsolePanel.Settings && panelSnapshot.page.showsWebContent -> overlayHeight
+                else -> 0
+            }
+            if (!overlayCoversChat) SideEffect { webView.barHeight = topInset }
+
+            val jump = sharedJump
+            var lastJumpLabel by remember { mutableStateOf("") }
+            if (jump != null) lastJumpLabel = jump.label
+            val showJump = jump != null && presentation == "none" &&
+                !mainContentCovered && activePanel == null
+            Box(
+                Modifier.matchParentSize().padding(top = with(density) { topInset.toDp() })
+                    .imePadding().clipToBounds(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(
+                        visible = showJump,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120)),
+                        modifier = Modifier.zIndex(1f),
+                    ) {
+                        JumpToLatestButton(
+                            label = jump?.label ?: lastJumpLabel,
+                            onClick = {
+                                if (jump != null && sharedJump == jump && presentation == "none") {
+                                    bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
+                                }
+                            },
+                            modifier = Modifier.padding(bottom = if (showComposer) 4.dp else 76.dp),
+                        )
+                    }
+                    CloudComposer(
+                        composer, composerControls,
+                        visible = showComposer,
+                        darkTheme = darkTheme,
+                        canvasColor = backgroundColor,
+                        focusToken = focusToken,
+                        consumeFocus = { focusToken = null },
+                    )
+                }
+            }
+            if (showChatHeader && !loadingCoverVisible) {
+                val currentChatTitle = cloudHistory.firstOrNull { it.current }?.title
+                    ?: currentCatalog?.remote?.projects?.asSequence()
+                        ?.flatMap { it.chats.asSequence() }
+                        ?.firstOrNull { it.current }?.title
+                    ?: stringResource(R.string.app_name)
+                ChatTopBar(
+                    title = currentChatTitle,
+                    backgroundColor = backgroundColor,
+                    showNavigation = nativeToolbar,
+                    onOpenNavigation = ::openNavigation,
+                    actions = headerActions,
+                    onAction = { id ->
+                        if (header != null && sharedHeader == header && presentation == "none") {
+                            bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.TopStart).onSizeChanged { headerHeight = it.height },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ShellOverlays() {
+        val error = signInErrorMessage
+        val offer = updater.pendingOffer
+        if (error != null) {
+            ConsoleAlertDialog(
+                title = stringResource(R.string.unable_to_sign_in),
+                message = error,
+                confirmLabel = stringResource(R.string.ok),
+                onDismiss = { signInErrorMessage = null },
+            )
+        } else if (offer != null) {
+            ConsoleAlertDialog(
+                title = stringResource(R.string.update_available),
+                message = stringResource(R.string.update_message, offer.version),
+                confirmLabel = stringResource(R.string.update_now),
+                dismissLabel = stringResource(R.string.update_later),
+                onDismiss = updater::dismissOffer,
+                onConfirm = { updater.acceptOffer(offer) },
+            )
+        }
+
+        val currentCatalog = catalog
+        val measureBar = Modifier.onSizeChanged { overlayHeight = it.height }
+        Box(Modifier.fillMaxSize()) {
+            // Native Settings or Skills overlays.
+            when (val panel = activePanel) {
+                is ConsolePanel.Settings -> {
+                    ConsoleSettingsOverlay(
+                        page = panel.page,
+                        contentModifier = measureBar,
+                        onOverview = { settingsAction(panel, "back") },
+                        onAction = { id -> settingsAction(panel, id) },
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                is ConsolePanel.Skills -> {
+                    ConsoleSkillsBarOverlay(
+                        page = panel.page,
+                        contentModifier = measureBar,
+                        onAction = { id -> skillsAction(panel, id) },
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                null -> Unit
+            }
+
+            // Full-screen Remote Workspaces browser.
+            AnimatedVisibility(
+                visible = workspacesOpen && currentCatalog != null && !welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                if (currentCatalog != null) {
+                    RemoteWorkspacesScreen(
+                        remote = currentCatalog.remote,
+                        refreshing = workspacesRefreshing,
+                        onRefresh = { refreshWorkspaces() },
+                        onAction = ::workspaceAction,
+                        onShowSidebar = {
+                            workspacesOpen = false
+                            drawerOpen = true
+                        },
+                        onClose = {
+                            drawerOpen = false
+                            workspacesOpen = false
+                        },
+                    )
+                }
+            }
+
+            // Native Welcome screen when signed out.
+            AnimatedVisibility(
+                visible = welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                WelcomeScreen(onSignIn = { method -> launchSignIn(method) })
+            }
+
+            // Cold-launch rabbit cover and slow/error recovery screen.
+            AnimatedVisibility(
+                visible = loadingCoverVisible && !welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                LaunchCover(
+                    model = launchCover,
+                    onRetry = {
+                        val target = failedPage ?: ConsoleOrigin.HOME_URL
+                        showLoading(target)
+                        webView.loadUrl(target)
+                    },
+                    onOpenCloud = {
+                        showLoading(ConsoleOrigin.HOME_URL)
+                        webView.loadUrl(ConsoleOrigin.HOME_URL)
+                    },
+                )
             }
         }
     }
@@ -521,8 +667,6 @@ class MainActivity : ComponentActivity() {
             is ConsoleBridgeEvent.Loading -> {
                 if (event.inline && !isLaunching) {
                     loadingCoverVisible = false
-                    loadingSlow = false
-                    loadErrorMessage = null
                     mainHandler.removeCallbacks(slowLoadRunnable)
                 } else {
                     showLoading(event.href.ifEmpty { webView.url ?: ConsoleOrigin.HOME_URL })
@@ -626,10 +770,18 @@ class MainActivity : ComponentActivity() {
                     sharedMCP = MobileShellPanels.connectors(scopedControls(event.data))
                     updateSharedPanel()
                 }
+                "composer" -> {
+                    composer.update(event.data)
+                    if (composer.editor?.token != focusToken) focusToken = null
+                }
+                "composerControls" -> composerControls.update(event.data)
                 "chatHeader" -> sharedHeader = MobileShellPanels.header(scopedControls(event.data))
                 "transcript" -> sharedJump = MobileShellPanels.jump(scopedControls(event.data))
             }
             is ConsoleBridgeEvent.ShellEvent -> {
+                if (event.domain == "composer" && event.data.opt("event") == "focus" && !drawerOpen && !workspacesOpen) {
+                    focusToken = composer.editor?.token?.takeIf { it == event.data.opt("token") }
+                }
                 if (event.domain == "sidebar" && event.data.opt("event") == "open" &&
                     presentation == "none" && catalog?.owner != null && MobileAccount.decode(event.data, "account") == catalog?.owner) openNavigation()
                 if (event.domain == "settingsMCP" && event.data.opt("event") == "openAuthorization") {
@@ -650,6 +802,9 @@ class MainActivity : ComponentActivity() {
         sharedPresentation = null
         sharedHeader = null
         sharedJump = null
+        composer.update(null)
+        composerControls.clear()
+        focusToken = null
         sharedSkills = null
         sharedNavigation = null
         sharedDevices = null
@@ -783,6 +938,7 @@ class MainActivity : ComponentActivity() {
 
     private fun launchSignIn(method: SignInMethod?) {
         val intent = Intent(this, SignInActivity::class.java).apply {
+            putExtra(SignInActivity.EXTRA_THEME_OVERRIDE, themeOverride)
             if (method != null) putExtra(SignInActivity.EXTRA_METHOD, method.extraValue)
         }
         signIn.launch(intent)
@@ -790,8 +946,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showLoading(pageUrl: String) {
         failedPage = if (ConsoleOrigin.isPage(pageUrl)) pageUrl else ConsoleOrigin.HOME_URL
-        loadErrorMessage = null
-        loadingSlow = false
+        launchCover = LaunchCoverModel(isLaunching)
         loadingCoverVisible = true
         mainHandler.removeCallbacks(slowLoadRunnable)
         mainHandler.postDelayed(slowLoadRunnable, SLOW_LOAD_TIMEOUT_MS)
@@ -804,9 +959,8 @@ class MainActivity : ComponentActivity() {
 
     private fun finishLoading() {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        // Keep the last displayed model alive through AnimatedVisibility's exit.
         loadingCoverVisible = false
-        loadingSlow = false
-        loadErrorMessage = null
         isLaunching = false
     }
 
@@ -815,8 +969,7 @@ class MainActivity : ComponentActivity() {
         resetTransientOverlays()
         if (ConsoleOrigin.isPage(url)) failedPage = url
         isLaunching = false
-        loadingSlow = false
-        loadErrorMessage = message
+        launchCover = LaunchCoverModel(isLaunching = false, errorMessage = message)
         loadingCoverVisible = true
     }
 
@@ -827,6 +980,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleBack() {
+        // MIUI can forward the same Back after the IME has started hiding. The
+        // target is already hidden then, but the animated inset is still nonzero.
+        if (imeOnScreen()) {
+            hideKeyboard()
+            return
+        }
         val panel = activePanel
         if (panel is ConsolePanel.Settings && !panel.page.showsWebContent) {
             settingsAction(panel, if (panel.page.overview) panel.page.close else "back")
@@ -841,8 +1000,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (ConsoleOrigin.contains(webView.url)) {
+            if (pendingBack != null) return
+            val generation = navigationGeneration
+            val request = ++backRequestId
+            pendingBack = request
             bridge.dispatchWebBack { handled ->
-                if (handled || panel != activePanel) return@dispatchWebBack
+                if (pendingBack != request) return@dispatchWebBack
+                pendingBack = null
+                if (handled || generation != navigationGeneration || isFinishing || isDestroyed) return@dispatchWebBack
                 when (panel) {
                     is ConsolePanel.Settings -> settingsAction(panel, "back")
                     is ConsolePanel.Skills -> skillsAction(panel, panel.page.close.id)
@@ -901,6 +1066,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(slowLoadRunnable)
         bridge.shell.navigationStarted()
         fileResult?.onReceiveValue(null)
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }

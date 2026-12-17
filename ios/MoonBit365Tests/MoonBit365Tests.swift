@@ -65,11 +65,6 @@ private let pageFixtureHTML = """
         await fulfillment(of: [settled], timeout: 8)
     }
 
-    private func shellFixture() throws -> Data {
-        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
-        return try Data(contentsOf: url)
-    }
-
     func testTypedCommandsMatchSharedWireExamples() throws {
         let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: shellFixture()) as? [String: ConsoleMobileShell.Message])
         func check(_ key: String, _ command: MobileCommand) throws {
@@ -144,136 +139,6 @@ private let pageFixtureHTML = """
         try check("paste", .composer(.paste(file), token: editor.token))
         try check("pickFile", .composer(.pickFile(file, batch: "b", last: true), token: editor.token))
         try check("discardFiles", .composer(.discardFiles(batch: "b"), token: editor.token))
-    }
-
-    func testQuestionCoalescesEditsBeforeOneSubmitAndStopsOnRejection() {
-        let queue = ConsoleFormQueue()
-        var sent: [String] = []
-        var complete: ((Bool) -> Void)?
-        queue.submit = { id, value, done in
-            sent.append(value ?? id)
-            complete = done
-        }
-        queue.enqueue("answer", value: "A")
-        queue.enqueue("answer", value: "AB")
-        queue.enqueue("answer", value: "ABC")
-        queue.enqueue("primary")
-        queue.enqueue("primary")
-        XCTAssertEqual(sent, ["A"])
-        complete?(true)
-        XCTAssertEqual(sent, ["A", "ABC"])
-        complete?(true)
-        XCTAssertEqual(sent, ["A", "ABC", "primary"])
-        complete?(true)
-        queue.enqueue("answer", value: "D")
-        queue.enqueue("primary")
-        complete?(false)
-        XCTAssertEqual(sent, ["A", "ABC", "primary", "D"])
-    }
-
-    private func makeQuestionSession() throws -> QuestionSession {
-        struct Fixture: Decodable {
-            struct Snapshot: Decodable { let data: ConsoleQuestions }
-            let questions: Snapshot
-        }
-        let panel = try JSONDecoder().decode(Fixture.self, from: shellFixture()).questions.data
-        return QuestionSession(panel, step: try XCTUnwrap(panel.items.first))
-    }
-
-    private func publishAnswer(_ text: String, token: String, to session: QuestionSession, index: Int = 0) {
-        let original = session.step
-        let step = ConsoleQuestions.Step(heading: original.heading, title: original.title, answer: text,
-            placeholder: original.placeholder, index: index, count: 2, enabled: true, error: nil,
-            choices: [], back: original.back, forward: original.forward, skip: original.skip, primary: original.primary)
-        session.update(.init(token: token, request: session.request, items: [step]), step: step)
-    }
-
-    func testQuestionDismissalKeepsTheLatestEditAndCancelsQueuedTaps() throws {
-        let session = try makeQuestionSession()
-        var sent: [String] = []
-        var complete: ((Bool) -> Void)?
-        session.queue.submit = { [weak session] id, value, done in
-            if let session { sent.append(session.token + ":" + (value ?? id)) }
-            complete = done
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.isSheetPresented = true
-        session.edit("AB")
-        session.edit("ABC")
-        session.queue.enqueue("primary")
-        session.isSheetPresented = false
-        XCTAssertEqual(sent, ["first:AB"])
-
-        session.isSheetPresented = true
-        XCTAssertEqual(session.text, "ABC")
-        publishAnswer("AB", token: "second", to: session)
-        complete?(true)
-        XCTAssertEqual(session.text, "ABC")
-        XCTAssertEqual(sent, ["first:AB", "second:ABC"])
-        publishAnswer("ABC", token: "third", to: session)
-        complete?(true)
-        XCTAssertEqual(sent, ["first:AB", "second:ABC"])
-        session.queue.enqueue("primary")
-        XCTAssertEqual(sent, ["first:AB", "second:ABC", "third:primary"])
-    }
-
-    func testQuestionEditRejectedWhileClosedRestoresTheConfirmedAnswerOnReopen() throws {
-        let session = try makeQuestionSession()
-        var edits: [String: (Bool) -> Void] = [:]
-        session.queue.submit = { _, value, done in
-            if let value { edits[value] = done }
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.isSheetPresented = true
-        session.edit("AB")
-        session.edit("ABC")
-        session.isSheetPresented = false
-        publishAnswer("AB", token: "second", to: session)
-        try XCTUnwrap(edits["AB"])(true)
-        try XCTUnwrap(edits["ABC"])(false)
-        session.isSheetPresented = true
-        XCTAssertEqual(session.text, "AB")
-        XCTAssertTrue(session.editFailed)
-    }
-
-    func testQuestionRejectsQueuedSubmitAndRestoresTheLatestSharedAnswer() throws {
-        let session = try makeQuestionSession()
-        var complete: ((Bool) -> Void)?
-        var submits: [String] = []
-        session.queue.submit = { [weak session] id, _, done in
-            if id == "primary", let session { submits.append(session.token + ":" + session.step.answer) }
-            complete = done
-        }
-        publishAnswer("A", token: "first", to: session)
-        session.edit("B")
-        session.queue.enqueue("primary")
-        complete?(false)
-        XCTAssertTrue(submits.isEmpty)
-        XCTAssertEqual(session.text, "A")
-        XCTAssertTrue(session.editFailed)
-
-        session.edit("C")
-        session.queue.enqueue("primary")
-        session.queue.enqueue("primary")
-        publishAnswer("C", token: "latest", to: session)
-        complete?(true)
-        XCTAssertEqual(submits, ["latest:C"])
-        XCTAssertFalse(session.editFailed)
-        complete?(true)
-
-        session.edit("late")
-        let stale = try XCTUnwrap(complete)
-        session.queue.enqueue("primary")
-        publishAnswer("next", token: "second", to: session, index: 1)
-        session.edit("new")
-        stale(false)
-        XCTAssertEqual(session.text, "new")
-        XCTAssertFalse(session.editFailed)
-        session.resetEdits()
-        complete?(false)
-        XCTAssertEqual(session.text, "next")
-        XCTAssertFalse(session.editFailed)
-        XCTAssertEqual(submits, ["latest:C"])
     }
 
     func testInvalidCapabilitiesCannotClaimTheShellDocument() async throws {
@@ -522,6 +387,37 @@ private let pageFixtureHTML = """
         await fulfillment(of: [recoverable], timeout: 5)
     }
 
+    func testPackagedChatReleasesCoverAfterTwoFailedStatePosts() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            (() => {
+                const handler = Object.getPrototypeOf(window.webkit.messageHandlers.consoleMobileShellV2);
+                const post = handler.postMessage;
+                window.lostPageStates = 0;
+                handler.postMessage = function(message) {
+                    if (message?.domain === 'page' && message.data?.state === 'chat' && lostPageStates < 2) {
+                        lostPageStates++;
+                        throw Error('lost chat state');
+                    }
+                    return post.call(this, message);
+                };
+            })()
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
+        try await waitForFrontend(web, at: Console.home)
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            cover.isHidden
+        }, object: nil)], timeout: 8)
+        let lost = try await web.evaluateJavaScript("lostPageStates") as? Int
+        XCTAssertEqual(lost, 2)
+    }
+
     func testRendererCrashRevealsRecoveryUntilReloadRebindsTheComposer() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
@@ -666,6 +562,23 @@ private let pageFixtureHTML = """
         await waitUntil { composer.state?.text == draft + "!" }
     }
 
+    func testPasteAndDocumentAcceptTheByteLimitAndRejectOneByteOver() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = Data("Hi".utf8)
+        try data.write(to: url)
+        for source in [ComposerPickedFile.paste(data, name: "note", type: .plainText), .document(url)] {
+            let file = try await source.payload(for: .init(accept: "text/plain", maxBytes: data.count))
+            XCTAssertEqual(file.base64, "SGk=")
+            do {
+                _ = try await source.payload(for: .init(accept: "text/plain", maxBytes: data.count - 1))
+                XCTFail("Oversized attachment accepted")
+            } catch let error as CocoaError {
+                XCTAssertEqual(error.code, .fileReadTooLarge)
+            }
+        }
+    }
+
     func testCameraAndPhotoLibraryProduceSupportedImageAttachments() async throws {
         let policy = ComposerAttachmentPolicy(accept: "image/png,image/jpeg", maxBytes: 1024 * 1024)
         let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { ctx in
@@ -747,24 +660,28 @@ private let pageFixtureHTML = """
         let urls = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png") }
         defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
         for url in urls { try png.write(to: url) }
-        func attachedImages(_ count: Int) async throws -> [[String: String]] {
-            let until = ContinuousClock.now + .seconds(8)
-            while ContinuousClock.now < until {
-                if let panel = composer.controls, let images = panel.images, images.count == count {
-                    return panel.items.compactMap { item in
-                        guard let index = item.image, images.indices.contains(index) else { return nil }
-                        return ["name": item.title, "src": images[index]]
-                    }
-                }
-                try await Task.sleep(for: .milliseconds(50))
+        func attachments(_ count: Int, line: UInt = #line) async throws -> [ComposerControls.Item] {
+            func current() -> [ComposerControls.Item]? {
+                let items = composer.controls?.items.filter { $0.id.hasPrefix("attachment:") }
+                return items?.count == count ? items : nil
             }
-            XCTFail("Expected \(count) attached images, got \(composer.controls?.images?.count ?? 0)")
-            return []
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in current() != nil }, object: nil)
+            _ = await XCTWaiter.fulfillment(of: [ready], timeout: 8)
+            return try XCTUnwrap(current(), "Expected \(count) attachments", line: line)
         }
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
-        let selected = try await attachedImages(2)
-        XCTAssertEqual(selected, urls.map { ["name": $0.lastPathComponent, "src": "data:image/png;base64," + png.base64EncodedString()] })
+        let selected = try await attachments(2)
+        XCTAssertEqual(selected.map(\.title), urls.map(\.lastPathComponent))
         await waitUntil { controller.presentedViewController == nil }
+
+        // Send stays disabled until every file is confirmed. Each confirmation replaces the panel token.
+        for file in selected {
+            let panel = try XCTUnwrap(composer.controls)
+            let item = try XCTUnwrap(panel.items.first { $0.id == file.id })
+            let confirm = try XCTUnwrap(item.actions?.first { $0.id == file.id + ":upload" && $0.enabled })
+            composer.activateControl(confirm.id, snapshot: panel.token)
+            await waitUntil { composer.controls?.items.contains { $0.id == file.id && $0.kind == .chip } == true }
+        }
 
         let editor = composer.editor
         func canTapAboveKeyboard(_ control: UIView) -> Bool {
@@ -775,6 +692,18 @@ private let pageFixtureHTML = """
         }
         let dismiss = try XCTUnwrap(composer.buttons["dismissKeyboard"])
         let send = try XCTUnwrap(composer.buttons["send"])
+        func dismissKeyboard() async -> Bool {
+            dismiss.sendActions(for: .primaryActionTriggered)
+            // Resigning is usually synchronous. Don't depend on another predicate
+            // callback while the simulator is busy tearing down the input view.
+            if editor.isFirstResponder {
+                let resigned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    !editor.isFirstResponder
+                }, object: nil)
+                _ = await XCTWaiter.fulfillment(of: [resigned], timeout: 30)
+            }
+            return !editor.isFirstResponder
+        }
         XCTAssertTrue(editor.becomeFirstResponder())
         editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
         await waitUntil { editor.markedTextRange != nil && composer.buttons["send"]?.isHidden == false }
@@ -785,8 +714,7 @@ private let pageFixtureHTML = """
         await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
         let draft = "你好 🌙\n这是第二行。"
         XCTAssertEqual(editor.text, draft)
-        dismiss.sendActions(for: .primaryActionTriggered)
-        await waitUntil { !editor.isFirstResponder }
+        guard await dismissKeyboard() else { return XCTFail("Keyboard dismissal left the editor focused after text input") }
         let original = UIInterfaceOrientationMask(rawValue: 1 << scene.interfaceOrientation.rawValue)
         defer { scene.requestGeometryUpdate(.iOS(interfaceOrientations: original)) }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -814,17 +742,16 @@ private let pageFixtureHTML = """
         }
         provider.suggestedName = "sample.tiff"
         editor.paste(itemProviders: [provider])
-        let pasted = try await attachedImages(3)
-        XCTAssertEqual(pasted.last, ["name": "sample.png", "src": "data:image/png;base64," + image.base64EncodedString()])
+        let pasted = try await attachments(3)
+        XCTAssertEqual(pasted.last?.title, "sample.png")
         let panel = try XCTUnwrap(composer.controls)
-        let remove = try XCTUnwrap(panel.items.first { $0.image == 0 }?.remove)
+        let cancel = try XCTUnwrap(pasted.last?.actions?.first { $0.id.hasSuffix(":cancel") && $0.enabled })
         let currentText = editor.text
-        composer.activateControl(remove.id, snapshot: panel.token)
-        let remaining = try await attachedImages(2)
-        XCTAssertEqual(remaining, Array(pasted.dropFirst()))
+        composer.activateControl(cancel.id, snapshot: panel.token)
+        let remaining = try await attachments(2)
+        XCTAssertEqual(remaining.map(\.title), selected.map(\.title))
         XCTAssertEqual(editor.text, currentText)
-        dismiss.sendActions(for: .primaryActionTriggered)
-        await waitUntil { !editor.isFirstResponder }
+        guard await dismissKeyboard() else { return XCTFail("Keyboard dismissal left the editor focused after attachment removal") }
     }
 
     func testPackagedAppearanceUpdatesNativeKeyboard() async throws {
@@ -1458,17 +1385,28 @@ private let pageFixtureHTML = """
         XCTAssertEqual(assetsLoaded as? Bool, true)
     }
 
-    private func waitForFrontend(_ web: WKWebView, at url: URL) async throws {
-        let deadline = ContinuousClock.now + .seconds(25)
-        while ContinuousClock.now < deadline {
-            if !web.isLoading, web.url == url,
-               (try? await web.evaluateJavaScript("!window.beforeReload && document.querySelector('#app')?.childElementCount > 0 && document.styleSheets.length > 0")) as? Bool == true {
-                return
+    private func waitForFrontend(
+        _ web: WKWebView, at url: URL, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        // A cold WebContent process can take over 40 seconds to start on a CI simulator.
+        let firstLoad = web.url == nil || web.url?.absoluteString == "about:blank"
+        let rendered = XCTestExpectation(description: "Render \(url)")
+        let probe = Task {
+            while !Task.isCancelled {
+                if !web.isLoading, web.url == url,
+                   (try? await web.evaluateJavaScript("!window.beforeReload && document.querySelector('#app')?.childElementCount > 0 && document.styleSheets.length > 0")) as? Bool == true {
+                    rendered.fulfill()
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
             }
-            try await Task.sleep(for: .milliseconds(100))
         }
-        let state = try? await web.evaluateJavaScript("[location.href, document.readyState, document.body?.innerText?.slice(0, 150), window.beforeReload ?? false]")
-        XCTFail("Packaged frontend did not render at \(url): \(String(describing: state))")
+        defer { probe.cancel() }
+        // Bound the wait even if WebKit stops answering JavaScript calls.
+        let result = await XCTWaiter.fulfillment(of: [rendered], timeout: firstLoad ? 60 : 25)
+        _ = try XCTUnwrap(result == .completed ? web.url : nil,
+            "Packaged frontend did not render at \(url) (current: \(web.url?.absoluteString ?? "nil"), loading: \(web.isLoading))",
+            file: file, line: line)
     }
 
     func testAttachmentCameraPurposeIsInAppBundle() throws {
@@ -1584,42 +1522,6 @@ private let pageFixtureHTML = """
         XCTAssertEqual(repeated.statusCode, 404)
     }
 
-    func testEmailAndGitHubReturnToTheSamePKCEAccountStart() throws {
-        let flow = AccountFlow(scheme: "com.example.seekmoon.test")
-        let start = flow.startURL(port: 49152)
-        for (method, path) in [(SignInMethod.email, "/v2/auth/login"), (.github, "/v2/auth/github")] {
-            let url = flow.startURL(port: 49152, method: method)
-            XCTAssertTrue(Console.owns(url))
-            XCTAssertEqual(url.path, path)
-            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
-            XCTAssertEqual(query.first { $0.name == "prompt" }?.value, "select_account")
-            let target = try XCTUnwrap(query.first { $0.name == "return_to" }?.value)
-            XCTAssertEqual(URL(string: target, relativeTo: Console.origin)?.absoluteURL, start)
-            XCTAssertFalse(url.absoluteString.contains(flow.verifier))
-        }
-    }
-
-    func testDeclineAndUnrelatedCallbackNeverProduceAnAuthorizationCode() throws {
-        let flow = AccountFlow(scheme: "com.example.seekmoon.test")
-        let denied = try XCTUnwrap(flow.browserReturn(target: "/cb?state=\(flow.state)&error=access_denied"))
-        XCTAssertThrowsError(try flow.code(from: denied)) { XCTAssertEqual($0 as? SignInError, .denied) }
-        XCTAssertNil(flow.browserReturn(target: "/cb?state=\(flow.state)&code=a&code=b"))
-        let wrongHost = try XCTUnwrap(URL(string: "\(flow.scheme)://other/complete?state=\(flow.state)&code=test"))
-        XCTAssertThrowsError(try flow.code(from: wrongHost))
-    }
-
-    func testRemoteWorkspaceFiltersCanDistinguishComputersWithTheSameName() {
-        let east = ConsoleWorkspaces.Device(id: "remote.a", name: "Mac", hostname: "east.local", online: true, projectNotice: nil)
-        let west = ConsoleWorkspaces.Device(id: "remote.b", name: "Mac", hostname: "west.local", online: true, projectNotice: nil)
-        let offline = ConsoleWorkspaces.Device(id: "remote.c", name: "Office", hostname: nil, online: false, projectNotice: nil)
-        let remote = ConsoleWorkspaces(account: "123", devices: [east, west, offline], projects: [], loading: false, inWorkspace: false, error: nil, actions: [])
-        XCTAssertEqual(remote.displayName(for: east), "Mac · east.local")
-        XCTAssertEqual(remote.displayName(for: west), "Mac · west.local")
-        XCTAssertEqual(remote.displayName(for: offline), "Office")
-    }
-
-    private struct Snapshot<T: Decodable>: Decodable { let data: T }
-
     func testDrawerAndPanelActionsDecodeTheSharedFixture() throws {
         struct Fixture: Decodable {
             let sidebar: Snapshot<ConsoleCatalog>
@@ -1658,22 +1560,10 @@ private let pageFixtureHTML = """
         XCTAssertEqual(fixture.composer.data.text, "你好")
         XCTAssertEqual(fixture.composer.data.actions.first { $0.id == "send" }?.intent, "send")
         let policy = try XCTUnwrap(fixture.composer.data.attachments)
-        XCTAssertTrue(policy.types.contains(.pdf))
+        XCTAssertTrue(policy.acceptsAny)
+        XCTAssertEqual(policy.types, [.item])
         XCTAssertGreaterThan(policy.maxBytes, 0)
         XCTAssertEqual(fixture.hostedSurfaces.data.transfer?.token, "transfer-1")
-    }
-
-    func testWorkspaceActionsFromSharedShellFixture() throws {
-        struct Fixture: Decodable {
-            let workspaces: Snapshot<ConsoleWorkspaces>
-        }
-        let remote = try JSONDecoder().decode(Fixture.self, from: shellFixture()).workspaces.data
-        let project = try XCTUnwrap(remote.projects.first)
-        XCTAssertEqual(remote.devices.first?.id, project.id.channel)
-        XCTAssertEqual(remote.account, project.id.account)
-        XCTAssertTrue(remote.offersRefresh && project.offersNewChat && project.offersMore)
-        XCTAssertEqual(Set(project.chats.map(\.session)).count, project.chats.count)
-        XCTAssertTrue(project.chats.allSatisfy(\.offersOpen))
     }
 
     func testEmptyWorkspacesCanPullToRefresh() async throws {

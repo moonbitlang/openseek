@@ -324,11 +324,20 @@ fn account_loaded(
     (@cmd.none, next)
   }
   let (command, next) = if changed {
-    update_cloud(
+    let (acct_cmd, updated) = update_cloud(
       dispatch,
       @cloud.AccountChanged(account.map(account => account.user.user_id)),
       next,
     )
+    if updated.cloud_new_session_pending && account is Some(_) {
+      let (create_cmd, created) = update_cloud(dispatch, @cloud.Create, {
+        ..updated,
+        cloud_new_session_pending: false,
+      })
+      (@cmd.batch([acct_cmd, create_cmd]), created)
+    } else {
+      (acct_cmd, updated)
+    }
   } else {
     (@cmd.none, next)
   }

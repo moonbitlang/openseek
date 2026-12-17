@@ -109,7 +109,7 @@ fn apply_app_font_size(font_size : AppFontSize?) -> @cmd.Cmd {
     }
     scheduler.add(
       @fileeditor.apply_font_size(
-        AppFontSize::current().base_pixels().to_double(),
+        (AppFontSize::current().base_pixels() - 1).to_double(),
       ),
     )
     // The terminal intentionally uses the compact scale, not the code/diff

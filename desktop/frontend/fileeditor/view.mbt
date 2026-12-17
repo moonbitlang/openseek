@@ -2222,6 +2222,11 @@ fn office_viewer_toolbar(
 }
 
 ///|
+fn crumb_path(crumbs : Array[@html.Html]) -> @html.Html {
+  @html.div(class="crumb-path", @html.span(class="crumb-path-track", crumbs))
+}
+
+///|
 /// The breadcrumb under the tab bar: the active file's path as
 /// `dir › dir › file` (the file segment emphasized) behind a leading
 /// ui(locale, WorkspaceLabel) crumb. Every crumb but the last opens a VS Code-style picker
@@ -2246,7 +2251,7 @@ pub fn breadcrumb_view(
       class="viewer-breadcrumb review-toolbar history-breadcrumb",
       [
         @html.div(class="viewer-breadcrumb-row", [
-          @html.div(class="crumb-path", [
+          crumb_path([
             @html.span(
               class="crumb history-commit-crumb",
               short_commit(diff.commit),
@@ -2331,21 +2336,19 @@ pub fn breadcrumb_view(
       )
   }
   let review = review_toolbar_visible(state, ctx)
-  let path_row : Array[@html.Html] = [@html.div(class="crumb-path", crumbs)]
+  let path_row : Array[@html.Html] = [crumb_path(crumbs)]
   path_row.push(
     @html.span(
       if preview is Some(command) &&
         ctx.active_file is Some(path) &&
         is_html_file(path.path) &&
         (!(ctx.owner is @interop.Cloud(..)) || ctx.relative(path) is Some(_)) {
-        let label = ui(locale, PreviewHtml)
-        @html.button(
-          type_="button",
-          class="file-reveal-button",
-          title=label,
-          attrs=@html.Attrs::build().aria_label(label),
+        @ui.icon_button(
+          ui(locale, PreviewHtml),
+          @icons.icon_eye(),
+          compact=true,
+          class="breadcrumb-action",
           on_click=command,
-          [@icons.icon_eye(), @html.text(label)],
         )
       } else {
         @html.nothing
@@ -2380,14 +2383,12 @@ pub fn breadcrumb_view(
           !(ctx.owner is @interop.Cloud(..)) ||
           ctx.cloud_file_target(path) is Some(_)
         ) {
-        let label = ui(locale, ShareFile)
-        @html.button(
-          type_="button",
-          class="file-reveal-button",
-          title=label,
-          attrs=@html.Attrs::build().aria_label(label),
+        @ui.icon_button(
+          ui(locale, ShareFile),
+          @icons.icon_link(),
+          compact=true,
+          class="breadcrumb-action",
           on_click=command,
-          [@icons.icon_link(), @html.text(label)],
         )
       } else {
         @html.nothing
@@ -2400,13 +2401,12 @@ pub fn breadcrumb_view(
     path_row.push(download_button(locale~, dispatch, state, path, desktop~))
   } else if reveal is Some((label, command)) {
     path_row.push(
-      @html.button(
-        type_="button",
-        class="file-reveal-button",
-        title=label,
+      @ui.icon_button(
+        label,
+        @icons.icon_link_external(),
+        compact=true,
+        class="breadcrumb-action",
         on_click=command,
-        attrs=@html.Attrs::build().aria_label(label),
-        [icon(@icons.icon_folder_opened), @html.text(label)],
       ),
     )
   }

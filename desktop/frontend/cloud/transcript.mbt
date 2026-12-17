@@ -105,12 +105,73 @@ fn interrupt_answers(
 }
 
 ///|
-pub fn Conversation::items(
+/// Whether an unretired prompt is currently being created or sent over HTTP.
+pub fn Conversation::is_sending_prompt(self : Conversation) -> Bool {
+  self.notice is None &&
+  (
+    self.outgoing is Some({ input: Prompt(..), .. }) ||
+    (self.sending && self.pending is Some(_))
+  )
+}
+
+///|
+/// Whether the composer should detach its unacknowledged draft while Cloud HTTP
+/// transport is actively in flight. Once an uncertain failure sets `sending` to
+/// `false` or `input.unknown` to `true`, this drops to `false` so the composer
+/// immediately restores the editable draft while keeping `pending_submission`
+/// eligible for a late server acknowledgement.
+pub fn Conversation::should_detach_pending_submission(
+  self : Conversation,
+) -> Bool {
+  self.is_sending_prompt() ||
+  self.control_inputs.any(input => {
+    Some(input.task_id) == self.task &&
+    !input.acknowledged &&
+    !input.unknown &&
+    input.result_id is None &&
+    input.draft is Some(_) &&
+    !(input.operation is QueueSteer(..))
+  })
+}
+
+///|
+fn Conversation::project_items(
   self : Conversation,
   locale : @i18n.Locale,
-) -> Array[@transcript.TranscriptItem] {
+  include_previews~ : Bool,
+) -> Array[VisibleItem] {
   let native = self.document.events.unwrap_or([])
   let items : Array[@transcript.TranscriptItem] = []
+  let provisional_ids : Map[Int32, String] = Map([])
+  let placed_ids : Set[String] = Set([])
+  fn push_provisional(id : String, draft : @composer.Draft) {
+    if !include_previews || placed_ids.contains(id) {
+      return
+    }
+    placed_ids.insert(id)
+    provisional_ids[items.length()] = id
+    items.push({ kind: draft.user_item(), ts: None, sequence: None, })
+  }
+  fn flush_task_prompts(target_task : String) {
+    for prompt in self.admitted_prompts {
+      if prompt.task == target_task {
+        push_provisional("pending-cloud-\{prompt.request}", prompt.draft)
+      }
+    }
+  }
+  fn flush_task_steers(target_task : String, max_assistant_index : Int32?) {
+    for steer in self.admitted_steers {
+      if steer.task == target_task &&
+        max_assistant_index.map_or(true, limit => {
+          steer.after_pending_assistants <= limit
+        }) {
+        push_provisional(
+          "pending-cloud-steer-\{steer.submission_id}",
+          steer.draft,
+        )
+      }
+    }
+  }
   let service = self.records.map(record => {
     (
       record.task_id,
@@ -179,12 +240,22 @@ pub fn Conversation::items(
       if native_failure {
         continue
       }
+      flush_task_prompts(task_id)
+      flush_task_steers(task_id, None)
     }
     ignore(@transcript.apply_session_item(items, item, ts?))
   }
   ignore(append_native(items, native, cursor, native.length()))
-  for pending in self.pending_assistants {
+  for index, pending in self.pending_assistants {
+    flush_task_prompts(pending.task)
+    flush_task_steers(pending.task, Some(index))
     items.push(pending.item)
+  }
+  for preview in self.prompt_previews() {
+    push_provisional("pending-cloud-\{preview.0}", preview.1)
+  }
+  for steer in self.admitted_steers {
+    push_provisional("pending-cloud-steer-\{steer.submission_id}", steer.draft)
   }
   if (self.history_cached || !self.history_required) &&
     self.notice is Some(message) {
@@ -194,5 +265,32 @@ pub fn Conversation::items(
       sequence: None,
     })
   }
-  items
+  items.mapi((index, item) => {
+    match provisional_ids.get(index) {
+      Some(id) => Provisional(id~, item)
+      None => Durable(item)
+    }
+  })
+}
+
+///|
+pub fn Conversation::items(
+  self : Conversation,
+  locale : @i18n.Locale,
+) -> Array[@transcript.TranscriptItem] {
+  self
+  .project_items(locale, include_previews=false)
+  .map(entry => {
+    match entry {
+      Durable(item) | Provisional(item, ..) => item
+    }
+  })
+}
+
+///|
+pub fn Conversation::visible_items(
+  self : Conversation,
+  locale : @i18n.Locale,
+) -> Array[VisibleItem] {
+  self.project_items(locale, include_previews=true)
 }

@@ -312,22 +312,22 @@ test "remote document selections retain bytes for confirmation instead of sendin
     ImageRead(
       input.identity,
       input.root,
-      @image_input.DocumentsReady(images=[], documents=[
+      @image_input.DocumentsReady([
         {
-          name: "report.pdf",
-          data_base64: "JVBERg==",
-          native_path: Some("/workspace/report.pdf"),
+          name: "notes.md",
+          data_base64: "IyBOb3Rlcw==",
+          native_path: Some("/workspace/notes.md"),
         },
       ]),
     ),
   )
   assert_true(
     prepared.active(input).attachment_requests[0].source
-    is @protocol.AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
+    is @protocol.AttachmentBytes(name="notes.md", data_base64="IyBOb3Rlcw=="),
   )
   assert_true(
     prepared.active(input).attachment_requests[0].phase
-    is AttachmentConfirming(name="report.pdf"),
+    is AttachmentConfirming(name="notes.md"),
   )
 }
 
@@ -353,7 +353,7 @@ test "blank Cloud confirms bytes locally and submits them without a workspace or
     ImageRead(
       input.identity,
       None,
-      @image_input.DocumentsReady(images=[], documents=[
+      @image_input.DocumentsReady([
         {
           name: "report.pdf",
           data_base64: "JVBERg==",
@@ -588,9 +588,10 @@ test "running follow-up acknowledgement preserves newer draft text images and re
     }
     let submitted = attachment_step(Model(input), input, SubmitRequested)
     let edited = attachment_step(submitted, input, TextChanged("next draft"))
-    let next_image : Image = {
-      name: "next.png",
-      url: "data:image/png;base64,Yg==",
+    let next_file : @image_input.Document = {
+      name: "next.md",
+      data_base64: "bmV4dA==",
+      native_path: None,
     }
     let edited = attachment_step(
       edited,
@@ -603,7 +604,7 @@ test "running follow-up acknowledgement preserves newer draft text images and re
       ImageRead(
         input.identity,
         input.root,
-        @image_input.Ready([(next_image.name, next_image.url)]),
+        @image_input.DocumentsReady([next_file]),
       ),
     )
     let next_reference : Mention = { ref_: File(path="next.txt"), range: None, }
@@ -615,9 +616,12 @@ test "running follow-up acknowledgement preserves newer draft text images and re
     }
     let entry = edited.active(acknowledged)
     assert_eq(entry.draft.task, "next draft")
-    assert_eq(entry.draft.images, [next_image])
+    assert_true(entry.draft.images.is_empty())
     assert_eq(entry.draft.mentions, [next_reference])
-    assert_true(entry.attachment_requests.is_empty())
+    assert_eq(entry.attachment_requests.length(), 1)
+    assert_true(
+      entry.attachment_requests[0].phase is AttachmentConfirming(name="next.md"),
+    )
     assert_true(entry.pending_submission is None)
   }
 }

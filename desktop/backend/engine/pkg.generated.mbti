@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/moon_workspace/pathx",
   "moonbitlang/openseek/viz_export",
+  "moonbitlang/openseek_schedules",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/backend/internal/worktree",
   "openseek_desktop/backend/mcp",
@@ -161,10 +162,10 @@ pub(all) struct ProxyAccount {
 
 type Schedules
 pub fn Schedules::Schedules(EngineManager, @pathx.Path?) -> Self
-pub async fn Schedules::action(Self, @protocol.ScheduleActionPayload) -> @protocol.ScheduleChangeReply
-pub async fn Schedules::list(Self) -> @protocol.SchedulesReply
-pub async fn Schedules::run(Self, on_run_changed~ : (@protocol.ScheduleRun) -> Unit, sink~ : EventSink, on_workspaces~ : (Array[String]) -> Unit) -> Unit
-pub async fn Schedules::save(Self, @protocol.ScheduleSavePayload) -> @protocol.ScheduleChangeReply
+pub async fn Schedules::action(Self, @openseek_schedules.ScheduleActionPayload) -> @openseek_schedules.ScheduleChangeReply
+pub async fn Schedules::list(Self) -> @openseek_schedules.SchedulesReply
+pub async fn Schedules::run(Self, on_run_changed~ : (@openseek_schedules.ScheduleRun) -> Unit, sink~ : EventSink, on_workspaces~ : (Array[String]) -> Unit) -> Unit
+pub async fn Schedules::save(Self, @openseek_schedules.ScheduleSavePayload) -> @openseek_schedules.ScheduleChangeReply
 
 pub(all) struct SettingsPatch {
   provider : String?

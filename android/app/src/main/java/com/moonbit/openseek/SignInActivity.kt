@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,8 +56,15 @@ class SignInActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val themeOverride = intent.getStringExtra(EXTRA_THEME_OVERRIDE).orEmpty()
         setContent {
-            MoonBitTheme {
+            val darkTheme = isConsoleDarkTheme(themeOverride)
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+            MoonBitTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -168,5 +177,6 @@ class SignInActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_METHOD = "method"
+        const val EXTRA_THEME_OVERRIDE = "themeOverride"
     }
 }

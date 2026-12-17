@@ -54,16 +54,7 @@ fn State::list(
       },
     },
     run(emit, () => {
-      try {
-        let (sessions, allow_shell) = list_sessions(token)
-        Listed(
-          self.epoch,
-          request,
-          sessions,
-          allow_shell~,
-          at_ms=@interop.now_ms(),
-        )
-      } catch {
+      list_sessions(token, self.list_etag, self.epoch, request) catch {
         @cloud_client.RequestError(error) =>
           ListFailed(self.epoch, request, error)
         _ => ListFailed(self.epoch, request, Unreachable)
@@ -315,10 +306,12 @@ pub fn State::can_delete(self : State, id : String) -> Bool {
 pub fn State::can_edit(self : State, id : String, edit : SessionEdit) -> Bool {
   guard !self.retired.contains(id) &&
     !self.deletions.contains(id) &&
-    !self.metadata_saves.contains(id) &&
-    self.sessions.iter().find_first(session => session.id == id)
-    is Some(session) else {
+    !self.metadata_saves.contains(id) else {
     return false
+  }
+  guard self.sessions.iter().find_first(session => session.id == id)
+    is Some(session) else {
+    return edit is Archive(false) && self.unlisted_archives.contains(id)
   }
   match edit {
     Rename(_) => !session.archived
@@ -357,21 +350,26 @@ pub fn State::can_choose_settings(self : State, id : String) -> Bool {
 }
 
 ///|
-pub fn State::is_archived(self : State, id : String) -> Bool {
-  self.sessions.any(session => session.id == id && session.archived)
+fn State::known_archives(self : State) -> Set[String] {
+  let ids = self.unlisted_archives.copy()
+  for item in self.sessions {
+    if item.archived {
+      ids.insert(item.id)
+    }
+  }
+  ids
 }
 
 ///|
-/// Direct links can load history before the catalog confirms editability.
-pub fn State::can_compose(self : State, id : String) -> Bool {
-  self.is_draft(id) ||
-  self.sessions.any(session => session.id == id && !session.archived)
+pub fn State::is_archived(self : State, id : String) -> Bool {
+  self.unlisted_archives.contains(id) ||
+  self.sessions.any(session => session.id == id && session.archived)
 }
 
 ///|
 pub fn State::can_send(self : State, id : String) -> Bool {
   self.conversations.get(id) is Some(conversation) &&
-  self.can_compose(id) &&
+  !self.is_archived(id) &&
   !self.deletions.contains(id) &&
   // The next turn starts with saved options, never a pending edit.
   !(self.metadata_saves.get(id)
@@ -397,9 +395,13 @@ fn State::forget(self : State, id : String) -> State {
   deletions.remove(id)
   let metadata_saves = self.metadata_saves.copy()
   metadata_saves.remove(id)
+  let unlisted_archives = self.unlisted_archives.copy()
+  unlisted_archives.remove(id)
   {
     ..self,
     sessions: self.sessions.filter(session => session.id != id),
+    unlisted_archives,
+    list_etag: None,
     cached_sessions: self.cached_sessions.filter(session => session.id != id),
     conversations,
     deletions,
@@ -469,8 +471,19 @@ pub fn update(
     }
     AccountChanged(user_id) => {
       let cache_catalog = user_id is Some(_) && token is Some(_)
+      let same_account = user_id is Some(_) && user_id == state.user_id
       let next = {
         ..State::empty(),
+        allow_shell: if same_account {
+          state.allow_shell
+        } else {
+          None
+        },
+        unlisted_archives: if same_account {
+          state.known_archives()
+        } else {
+          Set([])
+        },
         history_view: state.history_view,
         client_tools,
         client_id,
@@ -513,7 +526,7 @@ pub fn update(
       })
       guard state.list_status is Idle &&
         state.deletions.is_empty() &&
-        state.metadata_saves.is_empty() &&
+        state.metadata_saves.values().all(save => save.confirming) &&
         !state.creating_session() &&
         !cooling else {
         return (state, @cmd.none, None)
@@ -521,57 +534,78 @@ pub fn update(
       let (next, command) = state.list(token, emit, foreground=true)
       (next, command, None)
     }
-    Listed(epoch, request, sessions, allow_shell~, at_ms~) => {
+    Listed(epoch, request, _, at_ms~, ..)
+    | ListUnchanged(epoch, request, at_ms~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
         return (state, @cmd.none, None)
       }
-      let mut next = state
-      for item in state.sessions {
-        if !sessions.any(session => session.id == item.id) {
-          next = next.forget(item.id)
-        }
+      let metadata_saves = state.metadata_saves.copy()
+      let mut next = {
+        ..state,
+        metadata_saves,
+        list_status: Idle,
+        list_listed_at_ms: Some(at_ms),
       }
-      let sessions = sessions.filter(item => !next.retired.contains(item.id))
-      let metadata_saves = next.metadata_saves.copy()
-      for id, save in next.metadata_saves {
-        if save.confirming && request > save.request {
-          metadata_saves.remove(id)
-        }
-      }
-      let history : Array[@cmd.Cmd] = [next.cache_titles(token, sessions)]
-      if !next.conversations.is_empty() {
-        let previously_archived : Set[String] = Set([])
+      guard msg is Listed(_, _, rows, allow_shell~, etag~, ..) else {
+        // A 304 confirms the saved options only for previously listed sessions.
         for item in state.sessions {
-          if item.archived {
-            previously_archived.insert(item.id)
+          if metadata_saves.get(item.id) is Some(save) &&
+            save.confirming &&
+            request > save.request {
+            metadata_saves.remove(item.id)
           }
         }
-        for session in sessions {
-          guard next.conversations.contains(session.id) else { continue }
-          if session.archived && !previously_archived.contains(session.id) {
-            let (archived, command) = next.fence_archived_history(
-              session.id,
-              request,
-              token,
-              emit,
-            )
-            next = archived
-            history.push(command)
+        return (next, @cmd.none, None)
+      }
+      // A missing row neither deletes a conversation nor restores an archive.
+      let unlisted_archives = state.known_archives()
+      let history = []
+      let sessions = []
+      let mut list_etag = etag
+      for item in rows {
+        guard !state.retired.contains(item.id) else { continue }
+        let was_archived = unlisted_archives.remove_and_check(item.id)
+        match metadata_saves.get(item.id) {
+          Some({ edit: Archive(false), .. }) => {
+            // A 304 must not preserve a local override if the restore fails.
+            list_etag = None
+            sessions.push({ ..item, archived: true, generating: false, })
+            continue
           }
+          Some(save) if save.confirming && request > save.request =>
+            metadata_saves.remove(item.id)
+          _ => ()
+        }
+        sessions.push(item)
+        if item.archived &&
+          !was_archived &&
+          next.conversations.contains(item.id) {
+          let (archived, command) = next.fence_archived_history(
+            item.id,
+            request,
+            token,
+            emit,
+          )
+          next = archived
+          history.push(command)
         }
       }
+      history.push(next.cache_titles(token, sessions))
       (
         {
           ..next,
           sessions,
-          allow_shell,
-          metadata_saves,
+          unlisted_archives,
+          allow_shell: if allow_shell is None {
+            state.allow_shell
+          } else {
+            allow_shell
+          },
+          list_etag,
           cached_sessions: [],
           cached_catalog_pending: false,
-          list_status: Idle,
-          list_listed_at_ms: Some(at_ms),
         },
         @cmd.batch(history),
         None,
@@ -611,7 +645,7 @@ pub fn update(
             github_resource: None,
             pull_requests: [],
             generating: false,
-            archived: false,
+            archived: state.unlisted_archives.contains(entry.session),
             approval: "ask",
             model: V4Flash,
             thinking: ThinkingHigh,
@@ -639,6 +673,50 @@ pub fn update(
         sequence: request,
         creation: Some({
           id,
+          creation_id: @uuid.mint(),
+          github_resource: None,
+          request,
+          navigation,
+          approval: "review",
+          model: V4Flash,
+          thinking: ThinkingHigh,
+        }),
+        notice: None,
+      }.replace(id, {
+        ..Conversation::empty(),
+        loading: false,
+        history_required: false,
+      })
+      (next, @cmd.none, None)
+    }
+    SetDraftGithubResource(github_resource) => {
+      if state.creation is Some(creation) {
+        guard !state.creating_session() else { return (state, @cmd.none, None) }
+        let next_creation = if creation.github_resource == github_resource {
+          { ..creation, navigation, }
+        } else {
+          {
+            ..creation,
+            github_resource,
+            creation_id: @uuid.mint(),
+            navigation,
+          }
+        }
+        return (
+          { ..state, creation: Some(next_creation), notice: None, },
+          @cmd.none,
+          None,
+        )
+      }
+      let request = state.sequence + 1
+      let id = "draft:\{request}"
+      let next = {
+        ..state,
+        sequence: request,
+        creation: Some({
+          id,
+          creation_id: @uuid.mint(),
+          github_resource,
           request,
           navigation,
           approval: "review",
@@ -657,7 +735,7 @@ pub fn update(
       guard owner is @interop.Cloud(account~, session=id) &&
         state.user_id == Some(account) &&
         token is Some(token) &&
-        state.can_compose(id) &&
+        !state.is_archived(id) &&
         !state.retired.contains(id) &&
         state.conversations.get(id) is Some(conversation) &&
         conversation.outgoing is None else {
@@ -687,7 +765,7 @@ pub fn update(
           id,
           title: None,
           updated_at: None,
-          github_resource: None,
+          github_resource: creation.github_resource,
           pull_requests: [],
           generating: false,
           archived: false,
@@ -703,6 +781,7 @@ pub fn update(
       let (next, command) = {
         ..state,
         sessions,
+        list_etag: None,
         conversations,
         creation: None,
       }.list(token, emit)
@@ -824,7 +903,19 @@ pub fn update(
       })
       // The new list request fences every inventory that began before the
       // completed PATCH, including reads issued while the save was pending.
-      let next = { ..state, sessions, metadata_saves, }
+      let next = { ..state, sessions, list_etag: None, metadata_saves, }
+      let next = if save.edit is Archive(archived) &&
+        !sessions.any(item => item.id == id) {
+        let unlisted_archives = state.unlisted_archives.copy()
+        if archived {
+          unlisted_archives.insert(id)
+        } else {
+          unlisted_archives.remove(id)
+        }
+        { ..next, unlisted_archives, }
+      } else {
+        next
+      }
       let (next, history) = if save.edit is Archive(true) {
         next.fence_archived_history(id, request, token, emit)
       } else {
@@ -976,6 +1067,16 @@ pub fn update(
           let (conversation, admitted) = conversation.admit_prompt(
             snapshot.task_id,
           )
+          let (state, conversation, promoted) = match
+            (admitted, snapshot.task_id) {
+            (false, Some(new_task)) if conversation.task != Some(new_task) =>
+              state.promote_queued_task(
+                conversation,
+                new_task,
+                next_queue=snapshot.data.queue,
+              )
+            _ => (state, conversation, false)
+          }
           let refresh_history = baseline &&
             conversation.history_resume_baseline is Some((task, seq)) &&
             (snapshot.task_id != task || seq != Some(snapshot.seq))
@@ -1021,6 +1122,7 @@ pub fn update(
             return (next, command, None)
           }
           if admitted ||
+            promoted ||
             (baseline && conversation.watch_status == Reconnecting) ||
             refresh_history {
             let (next, command) = next.load(id, token, emit)
@@ -1374,15 +1476,23 @@ pub fn update(
         },
       }
       let next = state.replace(id, restored.with_prediction(history.prediction))
-      let next = {
-        ..next,
-        sessions: next.sessions.map(session => {
-          if session.id == id {
-            { ..session, generating: next.conversations[id].generating, }
-          } else {
-            session
-          }
-        }),
+      let generating = next.conversations[id].generating
+      let next = if next.sessions.any(s => {
+          s.id == id && s.generating != generating
+        }) {
+        {
+          ..next,
+          list_etag: None,
+          sessions: next.sessions.map(session => {
+            if session.id == id {
+              { ..session, generating, }
+            } else {
+              session
+            }
+          }),
+        }
+      } else {
+        next
       }
       let refresh = if history.generating &&
         !conversation.stream.map_or(false, stream => stream.active) {
@@ -1555,33 +1665,61 @@ pub fn update(
           None,
         )
       }
-      let conversation = if event.kind == "task_started" {
-        let (conversation, _) = conversation.admit_prompt(Some(event.task_id))
-        {
-          ..conversation.clear_streams(),
-          reasoning_frontier: conversation.durable_frontier(),
-          notification_answer: None,
-          heartbeat: Some({
-            stage: @transcript.Working,
-            step: None,
-            started_ms: None,
-            tokens: 0,
-          }),
-          retrying: None,
+      let promoted_id = if event.kind == "task_started" {
+        match event.data {
+          { "submission_id": String(sub_id), .. } => Some(sub_id)
+          _ => None
         }
-      } else if event.kind == "task_finished" {
-        conversation.clear_progress()
       } else {
-        conversation
+        None
+      }
+      let (state, conversation) = if event.kind == "task_started" {
+        let (conversation, admitted) = conversation.admit_prompt(
+          Some(event.task_id),
+        )
+        let (state, conversation, _) = if !admitted &&
+          promoted_id is Some(sub_id) {
+          state.promote_queued_task(
+            conversation,
+            event.task_id,
+            submission_id=sub_id,
+          )
+        } else {
+          (state, conversation, false)
+        }
+        (
+          state,
+          {
+            ..conversation.clear_streams(),
+            reasoning_frontier: conversation.durable_frontier(),
+            notification_answer: None,
+            heartbeat: Some({
+              stage: @transcript.Working,
+              step: None,
+              started_ms: None,
+              tokens: 0,
+            }),
+            retrying: None,
+          },
+        )
+      } else if event.kind == "task_finished" {
+        (state, conversation.clear_progress())
+      } else {
+        (state, conversation)
       }
       let conversation = conversation.control_receipt(event)
       let control = conversation.control.map(control => {
         if event.kind == "task_started" {
+          let queue = match promoted_id {
+            Some(sub_id) => control.queue.filter(item => item.id != sub_id)
+            None => control.queue
+          }
           {
             ..control,
             active_task_id: Some(event.task_id),
             status: Running,
             paused: false,
+            queue,
             steers: [],
           }
         } else if event.kind == "task_finished" {
@@ -1735,6 +1873,28 @@ pub fn update(
   }
   let (next, history) = next.load(id, token, emit)
   (next, @cmd.batch([command, history]), select)
+}
+
+///|
+fn State::promote_queued_task(
+  self : State,
+  conversation : Conversation,
+  task : String,
+  submission_id? : String,
+  next_queue? : Array[QueueEntry],
+) -> (State, Conversation, Bool) {
+  let (conversation, promoted) = conversation.promote_queued_prompt(
+    task,
+    self.sequence + 1,
+    submission_id?,
+    next_queue?,
+  )
+  let next = if promoted {
+    { ..self, sequence: self.sequence + 1, }
+  } else {
+    self
+  }
+  (next, conversation, promoted)
 }
 
 ///|

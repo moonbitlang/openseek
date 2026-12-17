@@ -824,19 +824,25 @@ priv struct Conversation {
   // competing run replaces that phase and the refusal that competition causes
   // arrives after it.
   pending_prompt : PendingPrompt?
-  // What the user sees until their tagged user commit arrives. A start
-  // receipt may settle draft recovery before it settles this row.
-  prompt_preview : PendingPrompt?
+  // User prompts submitted or applied on this client that still await their
+  // tagged durable `User` commit. Includes the turn's initial prompt, a
+  // promoted queued follow-up, and any mid-run steers applied before the
+  // follower delivers their commit.
+  prompt_previews : Array[PendingPrompt]
+  // Tagged `User` submission IDs already reflected in `messages`, preventing a
+  // `SteerApplied` or `Started` event that arrives after its durable commit
+  // from re-inserting a duplicate provisional bubble.
+  seen_user_submissions : Array[String]
   // A large semantic-search selection is being materialized for a submitted
   // prompt. This is separate from `mentions`: the user may change the visible
   // search selection while the Host prepares the captured snapshot, but that
   // edit must never cancel or alter the prompt already in flight.
   pending_semantic_submission : PendingSemanticSubmission?
-  // The durable transcript: exactly what `session.load` snapshots and
-  // `session.event` commits said, nothing else — this is also everything the
-  // transcript shows. Every failure the record will never carry is reported
-  // to the user directly instead, so no client-local row has to be placed in
-  // a chronology it does not belong to. Copy-on-write.
+  // The durable transcript: what `session.load` snapshots and `session.event`
+  // commits said, nothing else (`prompt_previews` holds provisional user rows
+  // until their tagged commits land). Every failure the record will never carry
+  // is reported to the user directly instead, so no client-local failure row has
+  // to be placed in a chronology it does not belong to. Copy-on-write.
   messages : Array[@transcript.TranscriptItem]
   // The highest durable sequence `messages` reflects: commits at or below it
   // are already applied, `watermark + 1` applies next, and anything later is
@@ -931,6 +937,58 @@ priv struct PendingPrompt {
 ///|
 fn PendingPrompt::composer_draft(self : PendingPrompt) -> @composer.Draft {
   { task: self.draft, mentions: self.mentions, images: self.images, }
+}
+
+///|
+fn Conversation::with_provisional_prompt(
+  self : Conversation,
+  prompt : PendingPrompt,
+) -> Conversation {
+  if self.seen_user_submissions.contains(prompt.submission_id) ||
+    self.prompt_previews.any(existing => {
+      existing.submission_id == prompt.submission_id
+    }) {
+    self
+  } else {
+    { ..self, prompt_previews: [..self.prompt_previews, prompt], }
+  }
+}
+
+///|
+fn Conversation::without_provisional_prompt(
+  self : Conversation,
+  submission_id : String,
+) -> Conversation {
+  if !self.prompt_previews.any(existing => {
+      existing.submission_id == submission_id
+    }) {
+    self
+  } else {
+    {
+      ..self,
+      prompt_previews: self.prompt_previews.filter(existing => {
+        existing.submission_id != submission_id
+      }),
+    }
+  }
+}
+
+///|
+fn Conversation::record_user_submission(
+  self : Conversation,
+  item : @protocol.SessionItem,
+) -> Conversation {
+  match item {
+    @protocol.User({ submission_id: Some(id), .. }) => {
+      let next = self.without_provisional_prompt(id)
+      if next.seen_user_submissions.contains(id) {
+        next
+      } else {
+        { ..next, seen_user_submissions: [..next.seen_user_submissions, id], }
+      }
+    }
+    _ => self
+  }
 }
 
 ///|
@@ -1303,12 +1361,17 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
+  TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(query~ : String, github_open~ : Bool, hover_seq~ : Int32)
+  TrayBranchMenu
 }
 
 ///|
 fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
   match (self, other) {
     (ProjectMenu(..), ProjectMenu(..)) => true
+    (TrayEnvironmentMenu(..), TrayEnvironmentMenu(..)) => true
+    (TrayProjectMenu(..), TrayProjectMenu(..)) => true
     _ => self == other
   }
 }
@@ -1521,6 +1584,8 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  pending_draft_move_from : @interop.ConversationIdentity?
+  cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -1970,6 +2035,7 @@ priv enum Msg {
   CloseSelectMenu
   ProjectMenuQueryChanged(String)
   ProjectMenuProjectChosen(@common.Uri)
+  SessionTray(SessionTrayMsg)
   // A pick in the unified model chip, as a `ModelChoice` wire value. Within
   // the visible conversation's own agent it selects that conversation's
   // model; on a composing conversation a cross-agent pick hands the fresh
@@ -2908,7 +2974,8 @@ fn empty_conversation(
     queue_edit: None,
     pending_approval: None,
     pending_prompt: None,
-    prompt_preview: None,
+    prompt_previews: [],
+    seen_user_submissions: [],
     pending_semantic_submission: None,
     messages: [],
     watermark: 0,
@@ -3137,6 +3204,8 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    pending_draft_move_from: None,
+    cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,
@@ -3207,6 +3276,10 @@ fn Model::project_menu_query(self : Model) -> String {
 ///|
 fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
   if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
+    return self
+  }
+  if menu is (TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+    !self.session_tray_editable() {
     return self
   }
   let select_menu = if self.select_menu is Some(open_menu) &&
@@ -3986,8 +4059,7 @@ fn Model::display_status(self : Model) -> Status {
         Some(NoRun(ended=Some(RunFailed))) => Failed
         Some(NoRun(ended=Some(RunErrored))) => Errored
         Some(NoRun(ended=Some(RunFinished(outcome)))) => Finished(outcome)
-        Some(Starting(..)) => Starting
-        Some(Open(stage=Opened, ..)) => Running
+        Some(Starting(..)) | Some(Open(stage=Opened, ..)) => Running
         Some(Open(stage=AtStep(step), ..)) => Step(step)
         Some(Open(stage=Cancelling, ..)) => Cancelling
       }
@@ -4830,8 +4902,7 @@ fn Conversation::run_heartbeat(
 ) -> @transcript.RunHeartbeat? {
   let (stage, step) : (@transcript.RunStage, Int32?) = match self.run {
     NoRun(..) => return None
-    Starting(..) => (Starting, None)
-    Open(stage=Opened, ..) => (Working, None)
+    Starting(..) | Open(stage=Opened, ..) => (Working, None)
     Open(stage=AtStep(step), ..) => (Working, step)
     Open(stage=Cancelling, ..) => (Stopping, None)
   }
@@ -5075,11 +5146,10 @@ fn Conversation::reject_pending_prompt(
     return (self, false)
   }
   (
-    { ..self, pending_prompt: None, prompt_preview: None, }.restore_submission(
-      pending.draft,
-      pending.mentions,
-      pending.images,
-    ),
+    {
+      ..self.without_provisional_prompt(pending.submission_id),
+      pending_prompt: None,
+    }.restore_submission(pending.draft, pending.mentions, pending.images),
     true,
   )
 }
@@ -5098,18 +5168,12 @@ fn Conversation::settle_pending_prompt(
     pending.submission_id == submission_id else {
     return (self, false)
   }
-  (
-    {
-      ..self,
-      pending_prompt: None,
-      prompt_preview: if admitted {
-        self.prompt_preview
-      } else {
-        None
-      },
-    },
-    true,
-  )
+  let next = if admitted {
+    self
+  } else {
+    self.without_provisional_prompt(submission_id)
+  }
+  ({ ..next, pending_prompt: None, }, true)
 }
 
 ///|
@@ -5122,16 +5186,11 @@ fn Conversation::forget_awaiting_inputs(self : Conversation) -> Conversation {
     return self
   }
   let pending_steers : Array[PendingSteer] = []
-  {
-    ..self,
-    pending_steers,
-    pending_prompt: None,
-    prompt_preview: if self.pending_prompt is Some(_) {
-      None
-    } else {
-      self.prompt_preview
-    },
+  let next = match self.pending_prompt {
+    Some(pending) => self.without_provisional_prompt(pending.submission_id)
+    None => self
   }
+  { ..next, pending_steers, pending_prompt: None, }
 }
 
 ///|
@@ -5182,12 +5241,7 @@ fn Conversation::apply_commit(
   } else {
     self.controls
   }
-  let prompt_preview = match (self.prompt_preview, item) {
-    (Some(prompt), @protocol.User({ submission_id: Some(id), .. })) if id ==
-      prompt.submission_id => None
-    _ => self.prompt_preview
-  }
-  let conv = { ..self, controls, messages, prompt_preview, }
+  let conv = { ..self, controls, messages, }.record_user_submission(item)
   (changed, conv)
 }
 
@@ -5323,9 +5377,10 @@ fn Conversation::adopt_snapshot(
   let mut conv : Conversation = {
     ..self,
     controls: self.controls.restore_goal(goal, goal_markers),
-    prompt_preview: self.prompt_preview.filter(prompt => {
+    prompt_previews: self.prompt_previews.filter(prompt => {
       !user_submissions.contains(prompt.submission_id)
     }),
+    seen_user_submissions: user_submissions.copy(),
     messages: items,
     watermark,
     sync: Synced,
@@ -5333,6 +5388,7 @@ fn Conversation::adopt_snapshot(
   let leftover : Array[BufferedCommit] = []
   for commit in pending {
     if commit.sequence <= conv.watermark {
+      conv = conv.record_user_submission(commit.item)
       continue
     }
     if commit.sequence == conv.watermark + 1 && leftover.is_empty() {
@@ -5353,7 +5409,7 @@ fn Conversation::adopt_snapshot(
     !conv.is_running() {
     // A closed run can end without recording its prompt. Only the final
     // snapshot can establish that absence once all buffered commits apply.
-    ({ ..conv, prompt_preview: None, }, false)
+    ({ ..conv, prompt_previews: [], }, false)
   } else {
     (conv, false)
   }
@@ -5472,7 +5528,6 @@ priv enum Status {
   ReadOnly
   SetupRequired
   ApiKeyRequired
-  Starting
   Running
   Cancelling
   // The engine's 1-based step counter; `None` for an engine build that does
@@ -5494,7 +5549,6 @@ fn Status::label(self : Status, locale~ : @i18n.Locale = English) -> String {
     ReadOnly => shell_text(locale, ArchivedReadOnly)
     SetupRequired => shell_text(locale, StatusSetupRequired)
     ApiKeyRequired => shell_text(locale, StatusApiKeyRequired)
-    Starting => shell_text(locale, StatusStarting)
     Running => shell_text(locale, StatusRunning)
     Cancelling => shell_text(locale, StatusCancelling)
     Step(step) => shell_text(locale, StatusStep(step))
@@ -5510,12 +5564,7 @@ fn Status::kind(self : Status) -> StatusKind {
   match self {
     WaitingBridge | Reconnecting | Loading | ReadOnly => Neutral
     Ready => Ok
-    SetupRequired
-    | ApiKeyRequired
-    | Starting
-    | Running
-    | Cancelling
-    | Step(_) => Warn
+    SetupRequired | ApiKeyRequired | Running | Cancelling | Step(_) => Warn
     Failed | Errored | Unavailable(_) => Danger
     Finished(outcome) => if outcome is Completed { Ok } else { Warn }
   }

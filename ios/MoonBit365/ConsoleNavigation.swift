@@ -2,24 +2,6 @@ import SwiftUI
 import WebKit
 
 @MainActor final class ConsoleNavigation: NSObject, WKScriptMessageHandler, UIGestureRecognizerDelegate {
-    private enum PageState: String { case loading, ready, chat, signIn, unavailable, crashed }
-
-    private struct ChatHeaderMenu: Decodable, Equatable {
-        struct Item: Decodable, Equatable {
-            let id: String
-            let title: String
-        }
-        let token: String
-        let actions: [Item]
-    }
-
-    private struct Presentation: Decodable {
-        enum Kind: String, Decodable { case none, web, skills, settings, schedules, transfers, apiSetup, deviceDialogs, projectPicker }
-        let kind: Kind
-        let page: String?
-        let presentationId: String
-    }
-
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
     private lazy var shell: ConsoleMobileShell = {
@@ -33,15 +15,6 @@ import WebKit
     }()
     private var transferToken: String?
     private var transferKeyboard = (moving: false, visible: false)
-    struct Appearance: Decodable {
-        enum Mode: String, Decodable { case system, light, dark }
-        let mode: Mode
-        let canvas: [Int]
-        var rgb: [CGFloat]? {
-            guard canvas.count == 3, canvas.allSatisfy({ (0...255).contains($0) }) else { return nil }
-            return canvas.map { CGFloat($0) }
-        }
-    }
     private var presentation: Presentation?
     private var skills: ConsoleSkillsBar.Page?
     private var jump: ConsoleTranscriptButton?
@@ -77,10 +50,6 @@ import WebKit
     private var cloudChats: [ConsoleCloudChat] = []
     private var accountID: String?
     private var accountScope: String?
-    private struct History: Decodable {
-        let account: String?
-        let chats: [ConsoleCloudChat]
-    }
     private var pendingHistory: History?
     private var pendingCatalog: ConsoleCatalog?
     private var pendingWorkspaces: ConsoleWorkspaces?
@@ -170,86 +139,67 @@ import WebKit
     }
 
     private func receive(_ type: String, domain: String, payload: Any?) {
-        guard let page = web?.url else { return }
-        if type == "event" {
-            let event = payload as? [String: Any]
-            if domain == "account", event?["event"] as? String == "signedOut" {
-                parent?.retireAccountIfSignedOut()
-            }
-            if domain == "composer", event?["event"] as? String == "focus", let token = event?["token"] as? String {
-                parent?.composer.revealEnd(token: token)
-            }
-            if domain == "hostedSurfaces", event?["event"] as? String == "backdrop" {
-                transferToken = event?["token"] as? String
-                hostedGlass?.captureBackdrop(for: transferToken)
-                if transferToken != nil { updateTransferKeyboard(moving: transferKeyboard.moving, visible: transferKeyboard.visible) }
-            }
-            if domain == "sidebar", event?["event"] as? String == "open", let model,
-               event?["account"] as? String == model.catalog.account,
-               event?["scope"] as? String == model.catalog.scope { openNavigation() }
-            if domain == "settingsMCP", let event, event["event"] as? String == "openAuthorization" { openAuthorization(event) }
-            return
-        }
-        switch domain {
-        case "appearance":
-            let state = Self.decode(Appearance.self, payload).flatMap { $0.rgb == nil ? nil : $0 }
-            setAppearance(mode: state?.mode.rawValue, rgb: state?.rgb)
-        case "composer":
-            parent?.setComposer(Self.decode(ConsoleComposer.State.self, payload))
-        case "composerControls":
-            parent?.composer.applyControls(Self.decode(ComposerControls.self, payload))
-        case "hostedSurfaces":
-            hostedGlass?.update(Self.decode(ConsoleHostedGlass.Placement.self, payload))
+        guard let page = web?.url, let route = Self.route(type, domain: domain, payload: payload) else { return }
+        switch route {
+        case .signedOut: parent?.retireAccountIfSignedOut()
+        case .focus(let token): parent?.composer.revealEnd(token: token)
+        case .backdrop(let token):
+            transferToken = token
+            hostedGlass?.captureBackdrop(for: token)
+            if token != nil { updateTransferKeyboard(moving: transferKeyboard.moving, visible: transferKeyboard.visible) }
+        case .openDrawer(let account, let scope):
+            if let model, account == model.catalog.account, scope == model.catalog.scope { openNavigation() }
+        case .authorize(let token, let url):
+            if token == settings?.rootView.mcp?.token, settingsNavigation?.page == "connectors" { parent?.openConsoleLink(url) }
+        case .appearance(let state): setAppearance(mode: state?.mode.rawValue, rgb: state?.rgb)
+        case .composer(let state): parent?.setComposer(state)
+        case .controls(let state): parent?.composer.applyControls(state)
+        case .hosted(let placement):
+            hostedGlass?.update(placement)
             updateWebBacking()
-        case "page": receivePage(payload, at: page)
-        case "account":
+        case .page(let rendered): receivePage(rendered, at: page)
+        case .account(let id, let scope, let cleared):
             // Without Page, a transition out of a known account can recover a
             // lost signedOut event. The initial null during startup cannot.
-            if !shell.capabilities.contains("page"), accountID != nil, payload is NSNull {
-                parent?.retireAccountIfSignedOut()
-            }
-            let id = (payload as? [String: Any])?["id"] as? String
-            setAccount(id.flatMap { $0.isEmpty ? nil : $0 }, scope: (payload as? [String: Any])?["scope"] as? String)
-        case "cloudHistory":
-            guard let body = payload as? [String: Any], body["account"] != nil,
-                  let history = Self.decode(History.self, body),
-                  history.chats.allSatisfy({ $0.id.account == history.account }),
-                  Set(history.chats.map(\.id)).count == history.chats.count else {
+            if !shell.capabilities.contains("page"), accountID != nil, cleared { parent?.retireAccountIfSignedOut() }
+            setAccount(id, scope: scope)
+        case .history(let history):
+            guard let history else {
                 pendingHistory = nil
                 setCloudChats([])
                 return
             }
             if !shell.capabilities.contains("account") || history.account == accountID { setCloudChats(history.chats) }
             else { pendingHistory = history }
-        case "sidebar":
-            let catalog = Self.decode(ConsoleCatalog.self, payload)
-            receiveCatalog(catalog?.scope.isEmpty == false ? catalog : nil)
-        case "workspaces":
-            let state = Self.decode(ConsoleWorkspaces.self, payload)
-            guard let state, state.account?.isEmpty == false, state.scope?.isEmpty == false,
-                  state.projects.allSatisfy({ project in
-                      project.id.account == state.account
-                  }) else {
+        case .sidebar(let catalog): receiveCatalog(catalog)
+        case .workspaces(let state):
+            guard let state else {
                 pendingWorkspaces = nil
                 setWorkspaces(nil)
                 return
             }
             if state.account == accountID && state.scope == accountScope { setWorkspaces(state) }
             else { pendingWorkspaces = state }
-        case "presentation":
-            let next = Self.decode(Presentation.self, payload).flatMap { $0.presentationId.isEmpty ? nil : $0 }
+        case .presentation(let next):
             if presentation?.presentationId != next?.presentationId {
                 clearPresentationControls()
             }
             presentation = next
             updatePresentation()
         default:
-            let scope = (payload as? [String: Any])?["presentationId"] as? String
-            receivePresentationState(domain, scope != nil && scope == presentation?.presentationId ? payload : nil)
+            if let scope = (payload as? [String: Any])?["presentationId"] as? String {
+                guard scope == presentation?.presentationId else { return }
+                receivePresentationState(domain, payload)
+            } else {
+                receivePresentationState(domain, nil)
+            }
         }
     }
+}
 
-    private func clearPresentationControls() {
+// All controls below are retired together on a presentation change or reset.
+private extension ConsoleNavigation {
+    func clearPresentationControls() {
         hideRecovery()
         jump?.action = nil
         setChatHeader(nil)
@@ -263,7 +213,7 @@ import WebKit
         settingsForm = nil
     }
 
-    private func receivePresentationState(_ domain: String, _ payload: Any?) {
+    func receivePresentationState(_ domain: String, _ payload: Any?) {
         switch domain {
         case "questions" where conversationExposed:
             setQuestion(Self.decode(ConsoleQuestions.self, payload))
@@ -311,15 +261,7 @@ import WebKit
         }
     }
 
-    private func openAuthorization(_ event: [String: Any]) {
-        guard let token = event["token"] as? String, token == settings?.rootView.mcp?.token,
-              settingsNavigation?.page == "connectors",
-              let href = event["url"] as? String, let url = URL(string: href), url.host != nil,
-              ["https", "http"].contains(url.scheme?.lowercased()) else { return }
-        parent?.openConsoleLink(url)
-    }
-
-    private func updatePresentation() {
+    func updatePresentation() {
         if !conversationExposed && !acting { drawer?.settle(open: false) }
         showToolScreen()
         showSkillsBar(currentSkills)
@@ -327,29 +269,22 @@ import WebKit
         layoutControls()
     }
 
-    private var currentSkills: ConsoleSkillsBar.Page? {
+    var currentSkills: ConsoleSkillsBar.Page? {
         guard presentation?.kind == .skills, let skills else { return nil }
         if let page = presentation?.page, page != (skills.list == nil ? "detail" : "list") { return nil }
         return skills
     }
+}
 
-    private static func decode<T: Decodable>(_ type: T.Type, _ payload: Any?) -> T? {
-        guard let payload, JSONSerialization.isValidJSONObject(payload),
-              let json = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
-        return try? JSONDecoder().decode(type, from: json)
-    }
-
-    private func receivePage(_ payload: Any?, at page: URL) {
-        let body = payload as? [String: Any]
-        guard let raw = body?["state"] as? String, let state = PageState(rawValue: raw),
-              let href = body?["href"] as? String, let rendered = URL(string: href), Console.isPage(rendered),
-              state != .loading || body?["inline"] is Bool,
-              state != .unavailable || body?["reason"] is String else {
+extension ConsoleNavigation {
+    private func receivePage(_ rendered: RenderedPage?, at page: URL) {
+        guard let rendered else {
             showWelcome(false)
             parent?.showLoading(for: page)
             return
         }
-        guard rendered.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
+        guard rendered.url.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
+        let state = rendered.state
         switch state {
         case .crashed:
             if shell.capabilities.contains("recovery") {
@@ -360,12 +295,12 @@ import WebKit
             }
         case .loading:
             if welcome != nil { showWelcome(false) }
-            parent?.showLoading(for: page, inline: body?["inline"] as? Bool == true)
+            parent?.showLoading(for: page, inline: rendered.inline)
         case .ready, .chat, .signIn, .unavailable:
             if state == .signIn { parent?.retireAccountIfSignedOut() }
             if (welcome != nil) != (state == .signIn) { showWelcome(state == .signIn) }
             updateTransparency()
-            parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? body?["reason"] as? String : nil,
+            parent?.consoleDidRenderPage(page, unavailable: state == .unavailable ? rendered.reason : nil,
                                          chat: state == .chat)
         }
     }

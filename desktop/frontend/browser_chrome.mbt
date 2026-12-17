@@ -150,16 +150,11 @@ fn apply_browser_chrome(
   } else {
     None
   }
-  let owner = if msg is (NavigateSubmitted | Annotation(Start | Picked(_, ..))) {
-    Some(model.dock_owner())
-  } else {
-    None
-  }
-  let can_compose = if msg is Annotation(Start) && owner is Some(owner) {
-    !owner.session().is_empty() &&
-    (!(owner is @interop.Cloud(..)) || model.cloud.can_compose(owner.session()))
-  } else {
-    false
+  let owner = match msg {
+    NavigateSubmitted => Some(model.dock_owner())
+    Annotation(Start | Picked(_, ..)) if !model.cloud_archived() =>
+      Some(model.dock_owner()).filter(owner => !owner.session().is_empty())
+    _ => None
   }
   let (cmd, browser_chrome, preview, effect) = model.browser_chrome.update(
     dispatch.map(m => Browser(m)),
@@ -170,7 +165,6 @@ fn apply_browser_chrome(
     is_desktop=model.is_desktop,
     dark=model.display.theme.is_dark(model.system_dark),
     owner?,
-    can_compose~,
   )
   let next = if physical_equal(browser_chrome, model.browser_chrome) &&
     physical_equal(preview, model.preview) {

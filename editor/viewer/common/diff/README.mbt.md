@@ -66,7 +66,7 @@ records and closures replace TypeScript interfaces.
 
 | Behavior or invariant | Pinned source | Disposition | Evidence |
 |---|---|---|---|
-| Weighted DP for short line/scalar sequences; Myers fallback | `defaultLinesDiffComputer.ts:67-94,221-225`; `dynamicProgrammingDiffing.ts` | Implemented with `<1700` and `<500` thresholds | `advanced_diff_reference_wbtest.mbt`; all existing reconstruction tests |
+| Weighted DP for short line/scalar sequences; Myers fallback | `defaultLinesDiffComputer.ts:67-94,221-225`; `dynamicProgrammingDiffing.ts` | Implemented with `<1700` and `<500` thresholds | `advanced_diff_reference_test.mbt`; all existing reconstruction tests |
 | Two-pass join, boundary-scored shift, `100` shift cap | `heuristicSequenceOptimizations.ts:12-180` | Implemented for line and Unicode-scalar sequences | `shifting-parameters` and `ts-diff-word-split` reference cases |
 | Merge substantial hunks around at most four non-whitespace UTF-16 units; merge scalar matches of length at most two | `heuristicSequenceOptimizations.ts:183-206,321-369` | Implemented | deterministic structural-refactor reference case |
 | Whole-word refinement without splitting shared identifiers | `heuristicSequenceOptimizations.ts:208-319`; `linesSliceCharSequence.ts:104-129` | Implemented over Unicode-scalar storage and ASCII word classification | `word-shared-letters` reference case; `Array` to `FixedArray` regression case |

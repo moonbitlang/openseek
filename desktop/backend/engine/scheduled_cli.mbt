@@ -1,13 +1,14 @@
 ///|
 async fn Schedules::execute(
   self : Schedules,
-  entry : @protocol.ScheduleEntry,
-  run : @protocol.ScheduleRun,
+  launch : @schedules.Launch,
   on_finished? : (@protocol.ScheduleRun) -> Unit,
-  timeout_ms? : Int32,
   sink? : EventSink,
   on_workspaces? : (Array[String]) -> Unit,
 ) -> Unit {
+  let run = launch.run
+  // Local launches always allocate a log file when reserving the run.
+  let log_path = run.log_path.unwrap()
   let mut status : @protocol.ScheduleRunStatus = Stopped
   @async.with_task_group(group => {
     let record_guard = self.manager.begin_record_op(run.session)
@@ -19,18 +20,22 @@ async fn Schedules::execute(
     })
     let result : @protocol.ScheduleRunStatus = try {
       @fs.write_text(
-        run.log_path,
+        log_path,
         "Starting scheduled task\n",
         create_mode=CreateOrTruncate,
         permission=0o600,
       )
-      match
-        @async.with_timeout_opt(
-          timeout_ms.unwrap_or(entry.spec.timeout_minutes * 60000),
-          () => self.run_cli(group, entry.spec, run, sink?, on_workspaces?),
-        ) {
-        Some(code) => scheduled_session_result(run, exit_code=code)
-        None => TimedOut
+      let remaining = launch.deadline - @async.now()
+      if remaining <= 0 {
+        TimedOut
+      } else {
+        match
+          @async.with_timeout_opt(remaining.to_int(), () => {
+            self.run_cli(group, launch, log_path, sink?, on_workspaces?)
+          }) {
+          Some(code) => scheduled_session_result(run, exit_code=code)
+          None => TimedOut
+        }
       }
     } catch {
       error => Failed("\{error}")
@@ -60,7 +65,7 @@ async fn Schedules::execute(
   self.stopped.remove(run.id)
   if status is Failed(message) {
     @fs.write_text(
-      run.log_path,
+      log_path,
       "\nFailed: \{message}\n",
       create_mode=OpenOrCreate,
       append=true,
@@ -81,17 +86,12 @@ async fn Schedules::execute(
       self.lock.acquire()
       defer self.lock.release()
       let state = self.load()
-      let settled = { ..run, status, finished_at: Some(@async.now()), }
-      let runs = state.runs.map(item => {
-        if item.id == run.id {
-          settled
-        } else {
-          item
+      if @schedules.finish(state, run.id, status, @async.now()) is Some(next) {
+        self.commit(next)
+        if on_finished is Some(notify) &&
+          next.runs.search_by(item => item.id == run.id) is Some(index) {
+          notify(next.runs[index])
         }
-      })
-      self.commit({ ..state, runs, })
-      if on_finished is Some(notify) {
-        notify(settled)
       }
     }) catch {
       error => {
@@ -117,11 +117,13 @@ async fn Schedules::execute(
 async fn Schedules::run_cli(
   self : Schedules,
   follower_group : @async.TaskGroup,
-  spec : @protocol.ScheduleSpec,
-  run : @protocol.ScheduleRun,
+  launch : @schedules.Launch,
+  log_path : String,
   sink? : EventSink,
   on_workspaces? : (Array[String]) -> Unit,
 ) -> Int32 {
+  let spec = launch.spec
+  let run = launch.run
   if spec.workspace is None {
     let directory = @pathx.Absolute::parse_resource_path(run.workspace)
     @fsx.ensure_dir(directory.to_path())
@@ -135,7 +137,7 @@ async fn Schedules::run_cli(
     spec.task,
     self.manager,
     model?=spec.model,
-    max_steps=1000,
+    max_steps=launch.max_steps,
     session=run.session,
     workspace=run.workspace,
   )
@@ -150,7 +152,12 @@ async fn Schedules::run_cli(
     bundled_resources=self.manager.bundled_resources,
     source=self.manager.moonbit,
   )
-  let args = ["run", "--session=\{run.session}", "--dir=.", "--approval=never"]
+  let args = [
+    "run",
+    "--session=\{run.session}",
+    "--dir=.",
+    "--approval=\{launch.approval}",
+  ]
   if config.session_root is Some(root) {
     args.push("--session-root=\{root}")
   }
@@ -170,7 +177,7 @@ async fn Schedules::run_cli(
   // File redirection keeps memory bounded and never leaves a pipe undrained.
   // It appends after the header `execute` wrote when the run started.
   let output = @process.redirect_to_file(
-    run.log_path,
+    log_path,
     append=true,
     create_mode=OpenOrCreate,
     permission=0o600,

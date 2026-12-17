@@ -25,15 +25,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Title) => "已歸檔對話"
     (Japanese, Title) => "アーカイブ済みの会話"
     (English, Description) =>
-      "Hidden from the sidebar. Restore a conversation anytime, or delete it permanently."
+      "Hidden from the sidebar. Restore anytime or delete permanently."
     (Spanish, Description) =>
-      "Ocultas en la barra lateral. Restaura una conversación cuando quieras o elimínala definitivamente."
+      "Ocultas de la barra lateral. Restáuralas cuando quieras o elimínalas."
     (SimplifiedChinese, Description) =>
-      "已归档的对话会从侧边栏隐藏，可随时恢复继续，或永久删除。"
+      "已从侧边栏隐藏，可随时恢复或永久删除。"
     (TraditionalChinese, Description) =>
-      "已歸檔的對話會從側邊欄隱藏，可隨時還原繼續，或永久刪除。"
+      "已從側邊欄隱藏，可隨時還原或永久刪除。"
     (Japanese, Description) =>
-      "サイドバーには表示されません。会話はいつでも復元でき、完全に削除することもできます。"
+      "サイドバーから非表示です。いつでも復元・完全削除できます。"
     (English, ArchivedCount(count)) =>
       if count == 1 {
         "1 archived conversation"

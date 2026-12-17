@@ -78,20 +78,12 @@ fn native_editor_sink(
         }
         let snapshot = @uuid.mint()
         let form = controls.form()
-        // Keep large image bodies off the bridge during completion and run updates.
-        let images : Json = if !controls.images.is_empty() &&
-          panel is Some((_, previous, _)) &&
-          previous.images == controls.images {
-          Json::null()
-        } else {
-          ToJson::to_json(controls.images.map(image => image.url))
-        }
         panel = Some((snapshot, controls, form))
         @mobile_shell.state(ComposerControls, {
           "editorToken": token,
           "token": snapshot,
           "items": form.items,
-          "images": images,
+          "images": controls.images.map(image => image.url),
         })
       } else {
         @mobile_shell.state(ComposerControls, Json::null())
@@ -246,6 +238,13 @@ fn native_editor_sink(
         replace_owner()
       }
       editor = Some(next)
+      // The edit callback publishes the rendered draft with its acknowledged
+      // revision before resolving commands waiting on that revision.
+      if pending is Some(p) &&
+        !next.controls.disabled &&
+        p.draft.text == next.controls.value {
+        return
+      }
       publish()
     },
     close: () => {

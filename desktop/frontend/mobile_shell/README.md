@@ -1,11 +1,39 @@
 # Mobile shell V2
 
 Each host offers its capabilities at document start. Use the set returned by
-[negotiation](transport.mbt) for that document. A host can adopt one settings
+[negotiation](protocol.mbt) for that document. A host can adopt one settings
 page at a time while the other pages keep their Web forms. The iOS host
 [registers the native pages](../../../ios/MoonBit365/ConsoleNavigation.swift).
 Other clients can keep their current offers unchanged. Registration never
 depends on a platform name.
+
+## Add a capability
+
+1. Add a `Domain` and its entry in the [V2 registry](protocol.mbt). The wire
+   name and registry order are observable. List every required domain in the
+   original host offer, including transitive requirements. Sidebar and
+   Workspaces require each other. Unknown and repeated offers are harmless.
+2. Pick the feature that owns the lifetime. Document and Navigation publish
+   their own initial state. Other features start with a null snapshot.
+   Conversation, Overlay, Preferences, Tool and RecoveryPanel bind each
+   non-null snapshot to a presentation. Editor uses the composer owner.
+   Effects follows hosted Web surfaces. Keep dynamic visibility in
+   [presentation.mbt](presentation.mbt) and permissions in the component.
+3. Bind an [endpoint](commands.mbt) in the component that owns the action.
+   Publish the current view with `state` and clear it on close. Keep side
+   effects out of snapshots. Preserve the Web path whenever negotiation
+   omits the feature. Add representative states and commands to
+   [protocol.json](fixtures/protocol.json) and exercise both ownership paths.
+4. On iOS, decode in [ConsoleShellRoute](../../../ios/MoonBit365/ConsoleShellRoute.swift)
+   and apply or retire controls in [ConsoleNavigation](../../../ios/MoonBit365/ConsoleNavigation.swift).
+   Register the offer there once rendering and command dispatch work. Other
+   hosts can adopt the same domain independently using the Android steps below.
+
+Editor and Controls share [one owner and command handler](../composer/shell_editor.mbt).
+The editor owns the draft revision, IME commits and send intent. Controls have
+their own snapshot token so a draft edit can leave the toolbar unchanged.
+Approval actions follow the editor. Questions follow the active question
+request and can coexist with an approval.
 
 ## Register a page
 
