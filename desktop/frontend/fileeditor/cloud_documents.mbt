@@ -52,6 +52,34 @@ fn State::invalidate_cloud_documents(
 }
 
 ///|
+priv enum CloudPruneScope {
+  OneSession(String?)
+  AccountRetirement(Array[String])
+}
+
+///|
+fn[V] prune_cloud_uri_map(
+  entries : Map[@common.Uri, V],
+  scope : CloudPruneScope,
+) -> Map[@common.Uri, V] {
+  let kept : Map[@common.Uri, V] = Map([])
+  for uri, value in entries {
+    let text = uri.to_string()
+    let drop = match scope {
+      OneSession(Some(prefix)) => text.has_prefix(prefix)
+      OneSession(None) => false
+      AccountRetirement(surviving_roots) =>
+        text.has_prefix("openseek-cloud://") &&
+        !surviving_roots.any(prefix => text.has_prefix(prefix))
+    }
+    if !drop {
+      kept[uri] = value
+    }
+  }
+  kept
+}
+
+///|
 /// Account retirement clears every parked strip; deletion clears one session.
 /// Only document data and saved reading positions live beyond the active view.
 pub fn forget_cloud_files(
@@ -85,6 +113,45 @@ pub fn forget_cloud_files(
       commands.push(forget_cloud_view_states(root))
     }
   }
+  let prune_scope = match session {
+    Some(id) =>
+      OneSession(
+        @resource.cloud_root(@cloud.cloud_origin, account, id).map(root => {
+          root.to_string()
+        }),
+      )
+    None => {
+      let surviving_roots : Array[String] = []
+      for owner in cloud_documents.keys() {
+        if owner is @interop.Cloud(account=owner_account, session=owner_session) &&
+          @resource.cloud_root(
+            @cloud.cloud_origin, owner_account, owner_session,
+          )
+          is Some(root) {
+          surviving_roots.push(root.to_string())
+        }
+      }
+      if !active &&
+        state.owner
+        is Some(@interop.Cloud(account=owner_account, session=owner_session)) &&
+        @resource.cloud_root(@cloud.cloud_origin, owner_account, owner_session)
+        is Some(root) {
+        surviving_roots.push(root.to_string())
+      }
+      AccountRetirement(surviving_roots)
+    }
+  }
+  let office_outlines = prune_cloud_uri_map(state.office_outlines, prune_scope)
+  let office_slide_notes = prune_cloud_uri_map(
+    state.office_slide_notes,
+    prune_scope,
+  )
+  let office_slides = prune_cloud_uri_map(state.office_slides, prune_scope)
+  let office_zoom_preferences = prune_cloud_uri_map(
+    state.office_zoom_preferences,
+    prune_scope,
+  )
+  let clear_search = active || session is None
   (
     {
       ..state,
@@ -94,6 +161,55 @@ pub fn forget_cloud_files(
         state.download
       },
       cloud_documents,
+      office_outlines,
+      office_slide_notes,
+      office_slides,
+      office_zoom_preferences,
+      office_query: if clear_search {
+        ""
+      } else {
+        state.office_query
+      },
+      office_search_match: if clear_search {
+        None
+      } else {
+        state.office_search_match
+      },
+      office_navigation: if active {
+        None
+      } else {
+        state.office_navigation
+      },
+      office_selection: if active {
+        None
+      } else {
+        state.office_selection
+      },
+      office_selection_comment: if active {
+        None
+      } else {
+        state.office_selection_comment
+      },
+      excel_copy_selection: if active {
+        None
+      } else {
+        state.excel_copy_selection
+      },
+      office_region_request: if active {
+        None
+      } else {
+        state.office_region_request
+      },
+      office_region: if active {
+        None
+      } else {
+        state.office_region
+      },
+      pdf_capture: if active {
+        None
+      } else {
+        state.pdf_capture
+      },
       docs: if active {
         Map([])
       } else {

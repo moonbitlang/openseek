@@ -57,9 +57,44 @@ async test "interactive reads can exceed the editor default with an explicit byt
     @files.read_file({ path, root: None, max_bytes: Some(100), }),
     Oversized,
   )
-  for limit in [0, -1] {
+  for limit in [0, -1, @files.MaxOfficeFileBytes + 1] {
     let refused = try {
       ignore(@files.read_file({ path, root: None, max_bytes: Some(limit), }))
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused)
+  }
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "capture rejects workspace-escaping symlinks and directories" {
+  let outer = @fs.tmpdir(prefix="openseek-capture-security-")
+  defer @fs.remove(outer, recursive=true)
+  let secret = "\{outer}/secret.txt"
+  @fs.write_text(secret, "top-secret", create_mode=CreateOrTruncate)
+  let workspace = "\{outer}/workspace"
+  @fs.mkdir("\{workspace}/subdir", recursive=true)
+  @fs.write_text(
+    "\{workspace}/deck.pptx",
+    "slide-bytes",
+    create_mode=CreateOrTruncate,
+  )
+  @fs.symlink(target="\{workspace}/deck.pptx", "\{workspace}/inside-link.pptx")
+  @fs.symlink(target=secret, "\{workspace}/escape.pptx")
+  let root = @pathx.Path(@fs.realpath(workspace)).resolve().resource_path()
+  let (name, bytes) = @files.capture({
+    root: Some(root),
+    path: "inside-link.pptx",
+    max_bytes: None,
+  })
+  assert_eq(name, "inside-link.pptx")
+  assert_eq(bytes, b"slide-bytes")
+  for bad in ["escape.pptx", "subdir"] {
+    let refused = try {
+      ignore(@files.capture({ root: Some(root), path: bad, max_bytes: None, }))
       false
     } catch {
       _ => true

@@ -1229,7 +1229,21 @@ pub fn close_document(
   moon_mod_view_modes.remove(path)
   let package_graphs = state.package_graphs.copy()
   package_graphs.remove(path)
-  let state = { ..state, mbti_view_modes, moon_mod_view_modes, package_graphs, }
+  let office_outlines = state.office_outlines.copy()
+  office_outlines.remove(path)
+  let office_slide_notes = state.office_slide_notes.copy()
+  office_slide_notes.remove(path)
+  let office_slides = state.office_slides.copy()
+  office_slides.remove(path)
+  let state = {
+    ..state,
+    mbti_view_modes,
+    moon_mod_view_modes,
+    package_graphs,
+    office_outlines,
+    office_slide_notes,
+    office_slides,
+  }
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.

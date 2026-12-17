@@ -38,6 +38,78 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+internal fun parseAcceptedMimeTypes(
+    accept: String,
+    extensionToMime: (String) -> String? = { ext ->
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+    },
+): Array<String> = accept.split(',').mapNotNull { entry ->
+    val type = entry.trim().lowercase()
+    when {
+        type.isEmpty() -> null
+        type.startsWith('.') -> extensionToMime(type.drop(1))?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        else -> type.substringBefore(';').trim().takeIf { it.isNotEmpty() }
+    }
+}.toTypedArray()
+
+internal fun mimeTypeMatches(mimeType: String, accepted: String): Boolean {
+    val normalized = mimeType.substringBefore(';').trim().lowercase()
+    if (normalized.isEmpty()) return false
+    val pattern = accepted.substringBefore(';').trim().lowercase()
+    return when {
+        pattern == "*/*" -> true
+        pattern.endsWith("/*") -> normalized.startsWith(pattern.dropLast(1))
+        else -> normalized == pattern
+    }
+}
+
+internal fun acceptsMimeType(mimeType: String, acceptedTypes: Array<String>): Boolean =
+    acceptedTypes.any { mimeTypeMatches(mimeType, it) }
+
+internal fun acceptsImages(acceptedTypes: Array<String>): Boolean =
+    acceptedTypes.any { raw ->
+        val pattern = raw.substringBefore(';').trim().lowercase()
+        pattern == "*/*" || pattern == "image/*" || pattern.startsWith("image/")
+    }
+
+internal fun resolveAttachmentMimeType(
+    name: String?,
+    resolverType: String?,
+    acceptedTypes: Array<String>,
+    paste: Boolean,
+    extensionToMime: (String) -> String? = { ext ->
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+    },
+): String? {
+    val trimmedName = name?.trim()
+    val ext = trimmedName?.takeIf { '.' in it }?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotEmpty() }
+    val fromExtension = ext?.let(extensionToMime)?.substringBefore(';')?.trim()?.lowercase()
+        ?.takeIf { it.isNotEmpty() && !it.contains('*') }
+    val fromResolver = resolverType?.substringBefore(';')?.trim()?.lowercase()
+        ?.takeIf { it.isNotEmpty() && !it.contains('*') }
+    fun allowed(candidate: String?): Boolean =
+        candidate != null && acceptsMimeType(candidate, acceptedTypes) && (!paste || candidate.startsWith("image/"))
+    return when {
+        allowed(fromExtension) -> fromExtension
+        allowed(fromResolver) -> fromResolver
+        !paste && acceptedTypes.any { it.substringBefore(';').trim().lowercase() == "*/*" } -> "application/octet-stream"
+        else -> null
+    }
+}
+
+internal fun fallbackAttachmentName(
+    name: String?,
+    mimeType: String,
+    mimeToExtension: (String) -> String? = { mime ->
+        MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+    },
+): String {
+    val trimmed = name?.trim()?.takeIf { it.isNotEmpty() }
+    if (trimmed != null) return trimmed
+    val ext = mimeToExtension(mimeType)?.trim()?.takeIf { it.isNotEmpty() }
+    return if (ext != null) "Attachment.$ext" else "Attachment"
+}
+
 internal class ComposerAttachments(
     val pick: () -> Unit,
     val modifier: Modifier,
@@ -60,13 +132,7 @@ internal fun rememberComposerAttachments(session: ComposerSession): ComposerAtta
     return key(session, token, policy) {
         val scope = rememberCoroutineScope()
         var reads by remember { mutableIntStateOf(0) }
-        val types = remember {
-            policy.accept.split(',').mapNotNull { entry ->
-                val type = entry.trim().lowercase()
-                if (type.startsWith('.')) MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.drop(1))
-                else type
-            }.toTypedArray()
-        }
+        val types = remember { parseAcceptedMimeTypes(policy.accept) }
         fun failed() = Toast.makeText(context, R.string.composer_attach_failed, Toast.LENGTH_SHORT).show()
 
         fun receive(uris: List<Uri>, paste: Boolean) {
@@ -111,7 +177,7 @@ internal fun rememberComposerAttachments(session: ComposerSession): ComposerAtta
         }
 
         val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { receive(it, paste = false) }
-        val imagesAllowed = types.any { it.startsWith("image/") }
+        val imagesAllowed = acceptsImages(types)
         // Compose 1.7's TextFieldValue overload reads only getText(), even for toolbar paste.
         val fieldClipboard = if (!imagesAllowed) clipboard else object : ClipboardManager by clipboard {
             override fun hasText() = clipboard.hasText() ||
@@ -141,10 +207,14 @@ internal fun rememberComposerAttachments(session: ComposerSession): ComposerAtta
             remainder
         }
         ComposerAttachments({
-            try {
-                picker.launch(types)
-            } catch (_: android.content.ActivityNotFoundException) {
+            if (types.isEmpty()) {
                 failed()
+            } else {
+                try {
+                    picker.launch(types)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    failed()
+                }
             }
         }, modifier, fieldClipboard, reading = reads > 0)
     }
@@ -160,10 +230,8 @@ private suspend fun ContentResolver.readAttachment(
         if (size >= 0 && !it.isNull(size)) require(it.getLong(size) <= limit)
         it.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { index -> index >= 0 }?.let(it::getString)
     }
-    val mime = MimeTypeMap.getSingleton()
-    val type = mime.getMimeTypeFromExtension(name?.substringAfterLast('.', "")?.lowercase().orEmpty())
-        ?.takeIf { it in types } ?: getType(uri)
-    require(type != null && type in types && (!paste || type.startsWith("image/")))
+    val type = resolveAttachmentMimeType(name, getType(uri), types, paste)
+    require(type != null)
     val encoded = ByteArrayOutputStream()
     requireNotNull(openInputStream(uri)).use { input ->
         Base64OutputStream(encoded, Base64.NO_WRAP).use { output ->
@@ -179,6 +247,6 @@ private suspend fun ContentResolver.readAttachment(
             }
         }
     }
-    return JSONObject().put("name", name ?: "Attachment.${mime.getExtensionFromMimeType(type)}")
+    return JSONObject().put("name", fallbackAttachmentName(name, type))
         .put("type", type).put("base64", encoded.toString("US-ASCII"))
 }

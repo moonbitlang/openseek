@@ -43,3 +43,32 @@ async test "multipart size preflight matches encoded framing at the byte limit" 
     _ => fail("one byte over the encoded limit must be refused")
   }
 }
+
+///|
+test "file share snapshot validates key, title, and size limit" {
+  for bad_key in ["", "bad key", "a\r\nb", "a".repeat(71)] {
+    try Snapshot::file(name="deck.pptx", bytes=b"ok", key=bad_key) catch {
+      InvalidKey => ()
+      error => raise error
+    } noraise {
+      _ => fail("invalid share key must be rejected")
+    }
+  }
+  let valid_key = "a".repeat(64)
+  try Snapshot::file(name="   ", bytes=b"ok", key=valid_key) catch {
+    EmptyTitle => ()
+    error => raise error
+  } noraise {
+    _ => fail("blank file title must be rejected")
+  }
+  try Snapshot::file(name="bad\nname.pptx", bytes=b"ok", key=valid_key) catch {
+    InvalidFilename => ()
+    error => raise error
+  } noraise {
+    _ => fail("newline in filename must be rejected")
+  }
+  let long_name = "中".repeat(400) + ".pptx"
+  let snap = Snapshot::file(name=long_name, bytes=b"ok", key=valid_key)
+  let (_, title) = snap.parts[0]
+  assert_true(@utf8.encode(title).length() <= 1024)
+}

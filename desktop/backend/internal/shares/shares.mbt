@@ -13,6 +13,7 @@ pub(all) suberror ShareError {
   EmptyTitle
   Oversized
   InvalidFilename
+  InvalidKey
 }
 
 ///|
@@ -22,11 +23,31 @@ const ConversationLimitMiB = 100
 const FeedbackLimitMiB = 20
 
 ///|
+const FileLimitMiB = 100
+
+///|
+fn is_valid_share_key(key : String) -> Bool {
+  guard !key.is_empty() && key.length() <= 70 else { return false }
+  for ch in key {
+    let ok = (ch >= 'a' && ch <= 'z') ||
+      (ch >= 'A' && ch <= 'Z') ||
+      (ch >= '0' && ch <= '9') ||
+      ch == '-' ||
+      ch == '_'
+    if !ok {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// The text the export dialog shows for each refusal.
 pub impl Show for ShareError with fn output(self, logger) {
   logger.write_string(
     match self {
       InvalidFilename => "The filename cannot contain line breaks."
+      InvalidKey => "The share idempotency key is invalid."
       EmptyTitle => "The conversation title must not be empty."
       Oversized =>
         "This export exceeds the \{ConversationLimitMiB} MiB share limit. Use Download instead."
@@ -54,6 +75,7 @@ fn Snapshot::conversation(
   key~ : String,
   feedback~ : Json?,
 ) -> Snapshot raise ShareError {
+  guard is_valid_share_key(key) else { raise InvalidKey }
   // The API limits the title to 1024 UTF-8 bytes, and a generated title may
   // be the entire first prompt. A UTF-16 code unit encodes to at most three
   // UTF-8 bytes, so 341 units can never exceed the limit; the slice keeps
@@ -290,18 +312,36 @@ async fn Snapshot::write_body(self : Snapshot, target : &@io.Writer) -> Unit {
 
 ///|
 /// File content is already captured by its host. Unlike conversation exports,
-/// file uploads have no client preview limit and are never retried implicitly.
+/// file uploads are never retried implicitly.
 pub fn Snapshot::file(
   name~ : String,
   bytes~ : Bytes,
   key~ : String,
 ) -> Snapshot raise ShareError {
+  guard is_valid_share_key(key) else { raise InvalidKey }
   guard !name.contains("\r") && !name.contains("\n") else {
     raise InvalidFilename
   }
+  let title = name.trim()[:1024 / 3].to_owned()
+  guard !title.is_empty() else { raise EmptyTitle }
+  let max_bytes = FileLimitMiB * 1024 * 1024
+  let escaped_name = name
+    .replace_all(old="\\", new="\\\\")
+    .replace_all(old="\"", new="\\\"")
+  let title_headers = "Content-Disposition: form-data; name=\"title\"\r\n"
+  let file_headers = "Content-Disposition: form-data; name=\"file\"; filename=\"\{escaped_name}\"\r\nContent-Type: application/octet-stream\r\n"
+  let overhead = (key.length() + 6).to_int64() +
+    (key.length() + 8).to_int64() +
+    @utf8.encode(title_headers).length().to_int64() +
+    @utf8.encode(title).length().to_int64() +
+    (key.length() + 8).to_int64() +
+    @utf8.encode(file_headers).length().to_int64()
+  guard overhead + bytes.length().to_int64() <= max_bytes.to_int64() else {
+    raise Oversized
+  }
   {
     key,
-    parts: [({ "Content-Disposition": "form-data; name=\"title\"" }, name)],
+    parts: [({ "Content-Disposition": "form-data; name=\"title\"" }, title)],
     file: Some((name, bytes)),
   }
 }

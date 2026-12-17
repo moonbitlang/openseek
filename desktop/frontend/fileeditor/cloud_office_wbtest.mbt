@@ -135,3 +135,72 @@ test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owne
     Some({ fit_width: true, fit_page: false, zoom: 118, }),
   )
 }
+
+///|
+test "forget_cloud_files purges office outlines, slide notes, slides, and zoom preferences" {
+  let uri_a1 = cloud_ctx("acct-a", "sess-1", 1)
+    .resource(Relative("board.pptx"))
+    .unwrap()
+  let uri_a2 = cloud_ctx("acct-a", "sess-2", 1)
+    .resource(Relative("memo.docx"))
+    .unwrap()
+  let uri_b1 = cloud_ctx("acct-b", "sess-1", 1)
+    .resource(Relative("other.pptx"))
+    .unwrap()
+  let host_uri = @common.Uri::parse("file:///workspace/local.pptx")
+  let owner_b1 = @interop.Cloud(account="acct-b", session="sess-1")
+  let initial = {
+    ..State::empty(),
+    owner: Some(owner_b1),
+    cloud_documents: Map([
+      (@interop.Cloud(account="acct-a", session="sess-1"), Map([])),
+    ]),
+    office_outlines: Map([
+      (uri_a1, []),
+      (uri_a2, []),
+      (uri_b1, []),
+      (host_uri, []),
+    ]),
+    office_slide_notes: Map([
+      (uri_a1, Map([(1, "secret a1")])),
+      (uri_a2, Map([(1, "secret a2")])),
+      (uri_b1, Map([(1, "keep b1")])),
+      (host_uri, Map([(1, "keep host")])),
+    ]),
+    office_slides: Map([(uri_a1, 3), (uri_a2, 2), (uri_b1, 4), (host_uri, 5)]),
+    office_query: "confidential term",
+    office_search_match: Some((1, 3)),
+    office_zoom_preferences: Map([
+      (uri_a1, { fit_width: true, fit_page: false, zoom: 100, }),
+      (uri_a2, { fit_width: true, fit_page: false, zoom: 100, }),
+      (uri_b1, { fit_width: true, fit_page: false, zoom: 100, }),
+      (host_uri, { fit_width: true, fit_page: false, zoom: 100, }),
+    ]),
+  }
+  // Deleting one session removes only that session's entries.
+  let (after_session, _) = forget_cloud_files(
+    initial,
+    "acct-a",
+    session="sess-1",
+  )
+  assert_false(after_session.office_outlines.contains(uri_a1))
+  assert_false(after_session.office_slide_notes.contains(uri_a1))
+  assert_false(after_session.office_slides.contains(uri_a1))
+  assert_false(after_session.office_zoom_preferences.contains(uri_a1))
+  assert_true(after_session.office_slide_notes.contains(uri_a2))
+  assert_true(after_session.office_slide_notes.contains(uri_b1))
+  assert_true(after_session.office_slide_notes.contains(host_uri))
+  // Full account retirement also purges already-closed sessions (uri_a2)
+  // and clears office_query while keeping surviving other-account (uri_b1) and local host entries.
+  let (after_account, _) = forget_cloud_files(after_session, "acct-a")
+  assert_eq(after_account.office_query, "")
+  assert_eq(after_account.office_search_match, None)
+  assert_false(after_account.office_outlines.contains(uri_a2))
+  assert_false(after_account.office_slide_notes.contains(uri_a2))
+  assert_false(after_account.office_slides.contains(uri_a2))
+  assert_false(after_account.office_zoom_preferences.contains(uri_a2))
+  assert_true(after_account.office_slide_notes.contains(uri_b1))
+  assert_true(after_account.office_slides.contains(uri_b1))
+  assert_true(after_account.office_slide_notes.contains(host_uri))
+  assert_true(after_account.office_slides.contains(host_uri))
+}
