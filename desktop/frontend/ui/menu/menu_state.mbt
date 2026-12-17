@@ -3,6 +3,8 @@
 priv struct Session[T] {
   target : T
   anchor : Anchor
+  // Only a toggle button handles its own click after pointerdown.
+  toggle_id : String?
   placement : Placement
   rev : Int32
 }
@@ -19,6 +21,7 @@ priv enum Msg[T] {
   Open(
     target~ : T,
     anchor~ : Anchor,
+    toggle_id~ : String?,
     placement~ : Placement,
     focus_last~ : Bool,
   )
@@ -51,10 +54,16 @@ fn[T] update_model(
   msg : Msg[T],
 ) -> (Model[T], @cmd.Cmd) {
   match msg {
-    Open(target~, anchor~, placement~, focus_last~) => {
+    Open(target~, anchor~, toggle_id~, placement~, focus_last~) => {
       let was_open = model.session is Some(_)
       let rev = model.next_rev + 1
-      let next_session : Session[T] = { target, anchor, placement, rev, }
+      let next_session : Session[T] = {
+        target,
+        anchor,
+        toggle_id,
+        placement,
+        rev,
+      }
       let next_model : Model[T] = {
         session: Some(next_session),
         next_rev: rev,
@@ -65,7 +74,7 @@ fn[T] update_model(
         FirstItem
       }
       let cmd = @cmd.batch([
-        capture_return_focus_cmd(content_id~, anchor~, was_open~),
+        capture_return_focus_cmd(content_id~, toggle_id~, was_open~),
         open_and_position_menu_cmd(
           content_id~,
           anchor~,
@@ -82,7 +91,7 @@ fn[T] update_model(
     }
     ToggleElement(target~, element_id~, placement~) =>
       match model.session {
-        Some(cur) if cur.anchor == Element(element_id) =>
+        Some(cur) if cur.toggle_id == Some(element_id) =>
           update_model(
             content_id~,
             on_open_change~,
@@ -97,6 +106,7 @@ fn[T] update_model(
             Open(
               target~,
               anchor=Element(element_id),
+              toggle_id=Some(element_id),
               placement~,
               focus_last=false,
             ),

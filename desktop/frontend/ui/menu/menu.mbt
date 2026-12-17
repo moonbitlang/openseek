@@ -1,8 +1,8 @@
 ///|
 /// Opaque controller handle for a headless `Menu[T]` instance.
 ///
-/// One `Menu[T]` can be shared across any number of triggers (`Element` button
-/// triggers and `Point` context-menu triggers) while owning a single floating
+/// One `Menu[T]` can be shared across button and context-menu triggers,
+/// positioned at an element or a point, while owning a single floating
 /// surface, keyboard roving-focus loop, automatic focus restoration, and
 /// outside-click / external-scroll dismissal.
 struct Menu[T] {
@@ -55,8 +55,8 @@ pub fn[T : Eq] Menu::target(self : Menu[T]) -> @rabbita.Val[T?] {
 ///|
 /// Open (or reposition) the menu at `anchor` for `target`.
 ///
-/// Focus restoration is captured automatically from `document.activeElement`
-/// (with `Element(id)` fallback when focus is on `body`).
+/// The anchor only determines placement. Focus is captured from the active
+/// element. Use `toggle` for a button that also closes the menu on click.
 pub fn[T] Menu::open(
   self : Menu[T],
   target~ : T,
@@ -72,6 +72,7 @@ pub fn[T] Menu::open(
     Open(
       target~,
       anchor~,
+      toggle_id=None,
       placement=default_placement(
         side~,
         align~,
@@ -85,8 +86,8 @@ pub fn[T] Menu::open(
 }
 
 ///|
-/// Toggle the menu for `element_id`: closes if currently anchored to the same
-/// element, otherwise opens (or switches) to `element_id`.
+/// Close if this button opened the menu. Otherwise open it for this button,
+/// even if a context menu was already positioned at the same element.
 pub fn[T] Menu::toggle(
   self : Menu[T],
   target~ : T,
@@ -148,16 +149,12 @@ pub fn[T : Eq] root(
       match current.session {
         None => @sub.none
         Some(sess) => {
-          let ignore_trigger_id = match sess.anchor {
-            Element(el_id) => Some(el_id)
-            Point(_, _) => None
-          }
           let close_with_focus = emit(Close(restore_focus=true))
           let subs : Array[@sub.Sub] = [
             on_menu_outside_dismiss(
               key=content_id + "-outside",
               content_id~,
-              ignore_trigger_id~,
+              toggle_id=sess.toggle_id,
               on_dismiss=@cmd.Emit(_ => emit(Close(restore_focus=false))),
             ),
             @sub.on_resize(
@@ -394,29 +391,22 @@ pub fn[T] Menu::trigger_attrs(
       @cmd.none
     } else {
       match event.key() {
-        "ArrowDown" | "Enter" | " " => {
+        "ArrowDown" | "Enter" | " " | "ArrowUp" => {
           event.prevent_default()
-          self.open(
-            target~,
-            anchor=Element(element_id),
-            side~,
-            align~,
-            side_offset~,
-            align_offset~,
-            margin~,
-          )
-        }
-        "ArrowUp" => {
-          event.prevent_default()
-          self.open(
-            target~,
-            anchor=Element(element_id),
-            side~,
-            align~,
-            side_offset~,
-            align_offset~,
-            margin~,
-            focus_last=true,
+          (self.emit)(
+            Open(
+              target~,
+              anchor=Element(element_id),
+              toggle_id=Some(element_id),
+              placement=default_placement(
+                side~,
+                align~,
+                side_offset~,
+                align_offset~,
+                margin~,
+              ),
+              focus_last=event.key() == "ArrowUp",
+            ),
           )
         }
         _ => @cmd.none

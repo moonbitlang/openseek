@@ -129,13 +129,11 @@ fn is_focus_unowned(content_id : String) -> Bool {
 }
 
 ///|
-/// Capture the currently focused DOM element (or fallback `Element(id)`
-/// trigger when focus is on `body`, such as macOS Safari button clicks) right
-/// when a menu opens so closing can restore focus automatically without any
-/// caller-supplied `id`.
+/// Safari can leave focus on the body after a button click. In that case,
+/// return focus to the toggle button, if any.
 fn capture_return_focus_cmd(
   content_id~ : String,
-  anchor~ : Anchor,
+  toggle_id~ : String?,
   was_open~ : Bool,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
@@ -146,23 +144,14 @@ fn capture_return_focus_cmd(
       } else {
         None
       }
-      match anchor {
-        Element(anchor_id) =>
-          match active_outside {
-            Some(el) => return_focus_elements[content_id] = el
-            None =>
-              if doc.get_element_by_id(anchor_id).to_option() is Some(el) &&
-                el.to_html_element() is Some(html) {
-                return_focus_elements[content_id] = html
-              } else if !was_open {
-                return_focus_elements.remove(content_id)
-              }
-          }
-        Point(_, _) =>
-          match active_outside {
-            Some(el) => return_focus_elements[content_id] = el
-            None => if !was_open { return_focus_elements.remove(content_id) }
-          }
+      if active_outside is Some(el) {
+        return_focus_elements[content_id] = el
+      } else if toggle_id is Some(id) &&
+        doc.get_element_by_id(id).to_option() is Some(el) &&
+        el.to_html_element() is Some(html) {
+        return_focus_elements[content_id] = html
+      } else if !was_open {
+        return_focus_elements.remove(content_id)
       }
     },
     kind=@cmd.immediately,
@@ -371,18 +360,18 @@ priv suberror MenuDismissSub {
 fn on_menu_outside_dismiss(
   key~ : String,
   content_id~ : String,
-  ignore_trigger_id~ : String?,
+  toggle_id~ : String?,
   on_dismiss~ : @cmd.Emit[Unit],
 ) -> @sub.Sub {
   @sub.custom_sub(
     key,
     Global,
-    MenuDismissSub(content_id, ignore_trigger_id, on_dismiss),
+    MenuDismissSub(content_id, toggle_id, on_dismiss),
     (payload, scheduler) => {
       match payload {
-        MenuDismissSub(init_content_id, init_ignore_id, init_emit) => {
+        MenuDismissSub(init_content_id, init_toggle_id, init_emit) => {
           let mut cur_content_id = init_content_id
-          let mut cur_ignore_id = init_ignore_id
+          let mut cur_toggle_id = init_toggle_id
           let mut cur_emit = init_emit
           let doc_target = @dom.document().as_event_target()
           let pointer_listener : (@dom.Event) -> Unit = event => {
@@ -390,7 +379,7 @@ fn on_menu_outside_dismiss(
               if is_node_inside_element(node, cur_content_id) {
                 return
               }
-              if cur_ignore_id is Some(trig_id) &&
+              if cur_toggle_id is Some(trig_id) &&
                 is_node_inside_element(node, trig_id) {
                 return
               }
@@ -429,11 +418,11 @@ fn on_menu_outside_dismiss(
             },
             update_tagger: next_payload => {
               guard next_payload
-                is MenuDismissSub(next_content_id, next_ignore_id, next_emit) else {
+                is MenuDismissSub(next_content_id, next_toggle_id, next_emit) else {
                 return
               }
               cur_content_id = next_content_id
-              cur_ignore_id = next_ignore_id
+              cur_toggle_id = next_toggle_id
               cur_emit = next_emit
             },
           })

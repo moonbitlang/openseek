@@ -168,6 +168,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   guard m1.session is Some(s1) else { fail("expected open session") }
   @debug.assert_eq(s1.target, "row-1")
   @debug.assert_eq(s1.anchor, Element("btn-1"))
+  @debug.assert_eq(s1.toggle_id, Some("btn-1"))
   @debug.assert_eq(s1.rev, 1)
   @debug.assert_eq(transitions, [true])
 
@@ -179,6 +180,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
     Open(
       target="row-2",
       anchor=Point(240, 310),
+      toggle_id=None,
       placement=default_placement(margin=8),
       focus_last=true,
     ),
@@ -186,6 +188,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
   guard m2.session is Some(s2) else { fail("expected open session") }
   @debug.assert_eq(s2.target, "row-2")
   @debug.assert_eq(s2.anchor, Point(240, 310))
+  @debug.assert_eq(s2.toggle_id, None)
   @debug.assert_eq(s2.rev, 2)
   @debug.assert_eq(transitions, [true])
 
@@ -222,7 +225,7 @@ test "update_model handles Element and Point open, switch, toggle, focus_last, a
 }
 
 ///|
-test "update_model Reposition preserves current session" {
+test "Reposition preserves the session and an element anchor alone does not toggle" {
   let m0 : Model[String] = initial_model()
   let (m_open, _) = update_model(
     content_id="m-content",
@@ -231,6 +234,7 @@ test "update_model Reposition preserves current session" {
     Open(
       target="s1",
       anchor=Element("btn-s1"),
+      toggle_id=None,
       placement=default_placement(),
       focus_last=false,
     ),
@@ -242,4 +246,22 @@ test "update_model Reposition preserves current session" {
     Reposition,
   )
   @debug.assert_eq(m_repositioned == m_open, true)
+  // A keyboard context menu uses the row for placement, not as a toggle.
+  guard m_repositioned.session is Some(context) else {
+    fail("expected context menu")
+  }
+  @debug.assert_eq(context.toggle_id, None)
+  let (m_button, _) = update_model(
+    content_id="m-content",
+    on_open_change=None,
+    m_repositioned,
+    ToggleElement(
+      target="s1",
+      element_id="btn-s1",
+      placement=default_placement(),
+    ),
+  )
+  guard m_button.session is Some(button) else { fail("expected button menu") }
+  @debug.assert_eq(button.anchor, context.anchor)
+  @debug.assert_eq(button.toggle_id, Some("btn-s1"))
 }
