@@ -100,20 +100,29 @@ fn Model::chat_header_actions(
       actions.push(Overview(open=self.overview_open))
     }
   } else if !self.is_console_gated() {
-    let source = match column {
-      Transcript(conversation=conv, ..) if self.screen is Chat &&
-        !conv.messages.is_empty() =>
-        Some(
-          (conv.device, conv.export_source(self.selected_conversation_title())),
-        )
-      _ => None
-    }
-    actions.push(HostExport(source))
-    if column is Transcript(..) {
-      if !self.narrow {
+    if self.session_tray_editable() {
+      if column is Transcript(..) && !self.narrow {
         actions.push(Terminal(open=self.terminal.is_open()))
       }
-      actions.push(Overview(open=self.overview_open))
+    } else {
+      let source = match column {
+        Transcript(conversation=conv, ..) if self.screen is Chat &&
+          !conv.messages.is_empty() =>
+          Some(
+            (
+              conv.device,
+              conv.export_source(self.selected_conversation_title()),
+            ),
+          )
+        _ => None
+      }
+      actions.push(HostExport(source))
+      if column is Transcript(..) {
+        if !self.narrow {
+          actions.push(Terminal(open=self.terminal.is_open()))
+        }
+        actions.push(Overview(open=self.overview_open))
+      }
     }
   }
   actions

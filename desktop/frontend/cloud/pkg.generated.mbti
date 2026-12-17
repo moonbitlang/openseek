@@ -237,6 +237,8 @@ pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
 #derive(Eq)
 pub struct Creation {
   id : String
+  creation_id : String
+  github_resource : (String, String)?
   request : Int32
   navigation : Int32
   approval : String
@@ -301,6 +303,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
+  SetDraftGithubResource((String, String)?)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -451,11 +454,13 @@ pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
+pub fn State::draft_github_resource(Self) -> (String, String)?
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
 pub fn State::replace(Self, String, Conversation) -> Self
+pub fn State::session_github_resource(Self, String) -> (String, String)?
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
 

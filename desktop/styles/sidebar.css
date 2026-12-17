@@ -648,12 +648,8 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   flex: none;
 }
 
-.picker-content> :is(.ssh-locations, .picker-location-bar, .picker-browser) {
+.picker-content> :is(.picker-location-bar, .picker-browser) {
   padding-inline: 1rem;
-}
-
-.picker-content>.ssh-locations {
-  padding-block-start: var(--space-5);
 }
 
 :is(#project-picker-dialog, #github-import-dialog) .picker-footer {
@@ -769,9 +765,7 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   background-image: var(--hover-layer);
 }
 
-.picker-content :is(.project-source-select [data-slot="select-trigger"],
-  .ssh-add-host,
-  .picker-crumb,
+.picker-content :is(.picker-crumb,
   .picker-path-editor-cancel,
   .picker-new-folder):focus-visible {
   box-shadow: inset 0 0 0 2px var(--color-focus-ring);

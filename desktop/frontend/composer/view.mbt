@@ -924,6 +924,7 @@ fn View::render(
   self : View,
   emit : @cmd.Emit[Msg],
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   ignore(locale)
   // Key the actions by id. Rabbita diffs array children by position, so Stop
@@ -1033,6 +1034,7 @@ fn View::render(
   }
   @html.section(class="composer", [
     @html.div(class="composer-context", self.before_inner),
+    header,
     @html.div(class="composer-inner", attrs~, inner),
     @html.div(class="composer-toolbar", [
       @html.div(class="composer-status", self.leading),

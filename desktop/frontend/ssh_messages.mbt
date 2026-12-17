@@ -17,7 +17,6 @@ priv enum SshMessage {
   NoHosts
   AddHost
   ConnectionsLocal
-  ProjectLocation
   RenameHost
   RenameHelp
   AddHostHelp
@@ -151,11 +150,6 @@ fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
       "連線僅保留在此電腦上。"
     (Japanese, ConnectionsLocal) =>
       "接続情報はこのコンピュータにのみ保存されます。"
-    (English, ProjectLocation) => "Project location"
-    (Spanish, ProjectLocation) => "Ubicación del proyecto"
-    (SimplifiedChinese, ProjectLocation) => "项目位置"
-    (TraditionalChinese, ProjectLocation) => "專案位置"
-    (Japanese, ProjectLocation) => "プロジェクトの場所"
     (English, RenameHost) => "Rename SSH host"
     (Spanish, RenameHost) => "Cambiar nombre del host SSH"
     (SimplifiedChinese, RenameHost) => "重命名 SSH 主机"

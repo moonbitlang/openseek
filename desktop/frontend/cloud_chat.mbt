@@ -12,6 +12,7 @@ fn Model::cloud_selected(self : Model) -> Bool {
   (
     self.cloud_identity() is Some(_) ||
     self.cloud_draft_identity() is Some(_) ||
+    self.cloud_new_session_pending ||
     (
       self.selected_conversation is None &&
       self.navigation.location.map_or(false, location => {
@@ -147,7 +148,8 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if message is @cloud.Create && model.cloud_account() is None {
+  if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
+    model.cloud_account() is None {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -375,10 +377,16 @@ fn update_cloud(
     docks,
     pending_previews,
     file_panel,
-    screen: if message is @cloud.Create {
+    screen: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       Chat
     } else {
       model.screen
+    },
+    cloud_new_session_pending: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+      false
+    } else {
+      model.cloud_new_session_pending
     },
     cloud,
     navigation,
@@ -391,7 +399,8 @@ fn update_cloud(
     } else {
       model.select_menu
     },
-    sidebar_mode: if message is @cloud.Create {
+    sidebar_mode: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       @sidebar.ChatMode
     } else {
       model.sidebar_mode
@@ -402,7 +411,7 @@ fn update_cloud(
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup: if message is @cloud.Create {
+    api_setup: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       model.api_setup.close()
     } else {
       model.api_setup
@@ -416,7 +425,8 @@ fn update_cloud(
       other => other
     },
     composer_entry_changes: retirements,
-    selected_conversation: if message is @cloud.Create &&
+    selected_conversation: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
       cloud.draft_identity() is Some(@interop.Cloud(account~, session=id)) {
       Some(CloudDraftSelection(account~, id~))
     } else if removed_selection ||
@@ -724,7 +734,12 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         }
         context
       },
-      status: [],
+      status: if self.cloud_draft_identity() == Some(owner) &&
+        self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
       placeholder: shell_text(self.locale, AskPlaceholder),
       starting: false,
       disabled: false,

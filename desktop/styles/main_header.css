@@ -50,7 +50,7 @@ main {
 
   .transcript > :is(.stream, .transcript-loading-older, .jump-latest-wrap),
   .composer > :is(
-    .composer-context, .composer-inner, .composer-toolbar, .archived-read-only-bar
+    .composer-context, .session-tray-bar, .composer-inner, .composer-toolbar, .archived-read-only-bar
   ),
   main > .cloud-icp-filing > .cloud-icp-filing-inner,
   .user-question-region > .user-question-card {

@@ -19,7 +19,7 @@ fn Model::native_chat_header(self : Model) -> NativeChatHeader? {
     !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
     !(self.narrow && self.sidebar.drawer_open) &&
     !self.sidebar_tool_dialog_open() &&
-    self.github_import is None &&
+    !(self.github_import is Some({ native_open: true, .. })) &&
     self.native_toolbar_uncovered() else {
     return None
   }

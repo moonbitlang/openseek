@@ -352,6 +352,7 @@ fn update_cloud_composer_action(
     | @composer.ReasoningMenuToggled(identity~) => {
       guard model.screen is Chat &&
         selected &&
+        model.cloud_draft_identity() != Some(identity.owner) &&
         model.cloud.can_choose_settings(identity.owner.session()) else {
         return (@cmd.none, model)
       }

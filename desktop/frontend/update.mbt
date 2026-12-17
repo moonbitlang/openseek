@@ -1731,6 +1731,8 @@ fn update_msg(
         pending_project_adoption: None,
         project_picker: None,
         sidebar_mode: @sidebar.ChatMode,
+        cloud_new_session_pending: false,
+        pending_draft_move_from: None,
         select_menu: None,
       })
       (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
@@ -1956,14 +1958,13 @@ fn update_msg(
         model.new_chat_project() is Ok(Some(current)) else {
         return (@cmd.none, closed)
       }
-      // The selected row is still actionable so keyboard and pointer behavior
-      // are uniform, but choosing it must not rotate a second empty session.
       if current == workspace {
         (@cmd.none, closed)
       } else {
         update_msg(dispatch, NewChatIn(model.focused, Some(workspace)), closed)
       }
     }
+    SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
     ModelPicked(value) => {
       guard ModelChoice::parse(value) is Some(OpenSeekModel(parsed_model)) else {
         return (@cmd.none, model)
@@ -2982,7 +2983,8 @@ fn update_msg(
         .conversation_selection()
         .map(selection => (selection.channel, selection.workspace))
       let mode : @sidebar.Mode = if model.cloud_identity() is Some(_) ||
-        model.cloud_draft_identity() is Some(_) {
+        model.cloud_draft_identity() is Some(_) ||
+        model.cloud_new_session_pending {
         ChatMode
       } else if target is Some((channel, project)) {
         if model
@@ -3038,8 +3040,30 @@ fn update_msg(
       )
     }
     NewChat => {
+      if model.cloud_selected() {
+        return switch_draft_to_host_channel(dispatch, model, model.focused)
+      }
+      let model = { ..model, cloud_new_session_pending: false, }
       if model.at_blank_new_page() {
         return (@cmd.none, model)
+      }
+      if model.focused_device() is Some(dev) && dev.active_project is None {
+        match dev.target_project() {
+          Some(ws) =>
+            return update(dispatch, NewChatIn(dev.channel, Some(ws)), model)
+          None => {
+            let model = model.request_new_navigation()
+            return (
+              @cmd.none,
+              {
+                ..model,
+                active_session: "",
+                selected_conversation: None,
+                loading_conversation: None,
+              },
+            )
+          }
+        }
       }
       let model = model.request_new_navigation()
       // A fresh conversation can start at any time: the current one keeps
@@ -3052,6 +3076,7 @@ fn update_msg(
       )
     }
     NewChatIn(channel, workspace) => {
+      let model = { ..model, cloud_new_session_pending: false, }
       let blank = model.at_blank_new_page()
       let current_project = model
         .active_conversation()
@@ -3233,15 +3258,17 @@ fn update_msg(
           conv
         }
       })
-      (
-        @cmd.none,
-        {
-          ..activated,
-          conversations,
-          screen: Chat,
-          loading_conversation: None,
-        },
+      let activated = {
+        ..activated,
+        conversations,
+        screen: Chat,
+        loading_conversation: None,
+        cloud_new_session_pending: false,
+      }.with_composer_draft_moved(
+        model.pending_draft_move_from,
+        @interop.Host(owner),
       )
+      (@cmd.none, { ..activated, pending_draft_move_from: None, })
     }
     Ssh(msg) => update_ssh(dispatch, msg, model)
     PickProject(channel) => {
@@ -3732,6 +3759,8 @@ fn update_msg(
           ..model,
           selected_conversation: Some(HostSelection(target)),
           conversation_load_failure: None,
+          cloud_new_session_pending: false,
+          pending_draft_move_from: None,
           screen: Chat,
         }
         let (cmd, model) = open_session_on(dispatch, channel, model, session_id)
@@ -3784,6 +3813,8 @@ fn update_msg(
           HostSelection({ channel, session, workspace, record: ArchivedRecord, }),
         ),
         conversation_load_failure: None,
+        cloud_new_session_pending: false,
+        pending_draft_move_from: None,
         screen: Chat,
       }
       let (cmd, model) = model.open_archived_session_on(

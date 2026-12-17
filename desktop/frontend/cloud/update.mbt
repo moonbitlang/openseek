@@ -673,6 +673,50 @@ pub fn update(
         sequence: request,
         creation: Some({
           id,
+          creation_id: @uuid.mint(),
+          github_resource: None,
+          request,
+          navigation,
+          approval: "review",
+          model: V4Flash,
+          thinking: ThinkingHigh,
+        }),
+        notice: None,
+      }.replace(id, {
+        ..Conversation::empty(),
+        loading: false,
+        history_required: false,
+      })
+      (next, @cmd.none, None)
+    }
+    SetDraftGithubResource(github_resource) => {
+      if state.creation is Some(creation) {
+        guard !state.creating_session() else { return (state, @cmd.none, None) }
+        let next_creation = if creation.github_resource == github_resource {
+          { ..creation, navigation, }
+        } else {
+          {
+            ..creation,
+            github_resource,
+            creation_id: @uuid.mint(),
+            navigation,
+          }
+        }
+        return (
+          { ..state, creation: Some(next_creation), notice: None, },
+          @cmd.none,
+          None,
+        )
+      }
+      let request = state.sequence + 1
+      let id = "draft:\{request}"
+      let next = {
+        ..state,
+        sequence: request,
+        creation: Some({
+          id,
+          creation_id: @uuid.mint(),
+          github_resource,
           request,
           navigation,
           approval: "review",
@@ -721,7 +765,7 @@ pub fn update(
           id,
           title: None,
           updated_at: None,
-          github_resource: None,
+          github_resource: creation.github_resource,
           pull_requests: [],
           generating: false,
           archived: false,

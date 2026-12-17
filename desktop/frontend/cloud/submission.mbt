@@ -260,6 +260,15 @@ fn State::submit_command(
     { ..conversation, outgoing: Some(submission), notice: None, },
   )
   if self.creation is Some(creation) && creation.id == session {
+    let body : Json = match creation.github_resource {
+      Some((repo, branch)) =>
+        {
+          "creation_id": Json(creation.creation_id),
+          "approval": Json(creation.approval),
+          "github_resource": { "repo": Json(repo), "branch": Json(branch) },
+        }
+      None => { "approval": Json(creation.approval) }
+    }
     return (
       {
         ..next,
@@ -270,9 +279,7 @@ fn State::submit_command(
           self.epoch,
           submission.request,
           required_string(
-            request(cloud_origin, "/v1/sessions", Post, token~, body={
-              "approval": Json(creation.approval),
-            }),
+            request(cloud_origin, "/v1/sessions", Post, token~, body~),
             "id",
           ),
         ) catch {

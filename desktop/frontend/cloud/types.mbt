@@ -260,6 +260,8 @@ fn Conversation::empty() -> Conversation {
 pub struct Creation {
   // A page-local composer entry, never sent as a Cloud session ID.
   id : String
+  creation_id : String
+  github_resource : (String, String)?
   request : Int32
   navigation : Int32
   approval : String
@@ -393,6 +395,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
+  SetDraftGithubResource((String, String)?)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -630,4 +633,22 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
   } else {
     None
   }
+}
+
+///|
+pub fn State::draft_github_resource(self : State) -> (String, String)? {
+  self.creation.bind(creation => creation.github_resource)
+}
+
+///|
+pub fn State::session_github_resource(
+  self : State,
+  id : String,
+) -> (String, String)? {
+  for item in self.sidebar_sessions() {
+    if item.id == id {
+      return item.github_resource
+    }
+  }
+  None
 }

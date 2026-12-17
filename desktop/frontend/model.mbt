@@ -1361,12 +1361,17 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
+  TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(query~ : String, github_open~ : Bool, hover_seq~ : Int32)
+  TrayBranchMenu
 }
 
 ///|
 fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
   match (self, other) {
     (ProjectMenu(..), ProjectMenu(..)) => true
+    (TrayEnvironmentMenu(..), TrayEnvironmentMenu(..)) => true
+    (TrayProjectMenu(..), TrayProjectMenu(..)) => true
     _ => self == other
   }
 }
@@ -1579,6 +1584,8 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  pending_draft_move_from : @interop.ConversationIdentity?
+  cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -2028,6 +2035,7 @@ priv enum Msg {
   CloseSelectMenu
   ProjectMenuQueryChanged(String)
   ProjectMenuProjectChosen(@common.Uri)
+  SessionTray(SessionTrayMsg)
   // A pick in the unified model chip, as a `ModelChoice` wire value. Within
   // the visible conversation's own agent it selects that conversation's
   // model; on a composing conversation a cross-agent pick hands the fresh
@@ -3191,6 +3199,8 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    pending_draft_move_from: None,
+    cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,
@@ -3261,6 +3271,10 @@ fn Model::project_menu_query(self : Model) -> String {
 ///|
 fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
   if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
+    return self
+  }
+  if menu is (TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+    !self.session_tray_editable() {
     return self
   }
   let select_menu = if self.select_menu is Some(open_menu) &&
