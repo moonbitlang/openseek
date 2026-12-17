@@ -77,11 +77,11 @@ jobs:
           cd "$staged"
           MOON_WORK=off moon check --target native .
 
-      - name: Test standalone workspace and connector modules
+      - name: Test standalone shared modules
         if: matrix.target == 'native'
         run: |
           set -euo pipefail
-          for mod in github_workspace moon_workspace connectors; do
+          for mod in github_workspace moon_workspace connectors schedules; do
             staged="$RUNNER_TEMP/${mod}-standalone"
             node scripts/publish.mjs "$mod" --stage-only "$staged"
             (cd "$staged" && MOON_WORK=off moon test --target native --deny-warn)

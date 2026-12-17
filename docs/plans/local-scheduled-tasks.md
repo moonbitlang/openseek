@@ -65,9 +65,10 @@ flowchart LR
 ```
 
 The host service in `desktop/backend/engine/schedules.mbt` owns persistence,
-workspace resolution and process management. It calls the same MoonBit
-[scheduling package](../../schedules/README.md) as `openseek schedules apply`.
-The package distinguishes active, paused and completed plans. Hosts supplying
+workspace resolution and process management. It imports the MoonBit365
+[scheduling module](../../schedules/README.md) directly. OpenSeek runs each
+selected task through the ordinary `run` command.
+The scheduling module distinguishes active, paused and completed plans. Hosts supplying
 a structured HTTP 402 `insufficient_credits` failure can pause the affected
 plan until the user resumes it.
 The primary host starts it from `ApiState::start_services` in

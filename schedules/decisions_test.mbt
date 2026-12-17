@@ -9,7 +9,7 @@ fn schedule_fixture(
     spec: {
       name: id,
       task: "inspect the project",
-      workspace: Some("/workspace"),
+      workspace: None,
       model: None,
       timing,
       timeout_minutes: 1,
@@ -92,36 +92,56 @@ test "tick agrees with the direct caller and keeps queued requests at capacity" 
   assert_true(next.entries[0].skipped is Some(PreviousRunActive))
   assert_true(next.entries[2].run_requested)
   assert_true(next.entries[3].skipped is Some(CapacityFull))
-  let reply = @schedules.apply({
-    "version": 1,
-    "op": "tick",
-    "now": 10000,
-    "state": state.to_json(),
-  })
-  guard reply
-    is {
-      "change": { "state": updated, .. },
-      "start": [
-        {
-          "schedule_id": "ready",
-          "approval": "never",
-          "max_steps": 1000,
-          "timeout_minutes": 1,
-          ..
-        },
-      ],
-      "stop": [],
-      ..
-    } else {
-    fail(reply.stringify())
-  }
-  @debug.assert_eq((@json.from_json(updated) : @schedules.SchedulesReply), next)
+  let reply = tick_request(state, 10000)
+  let reserved = changed_state(reply)
+  @debug.assert_eq(reserved.entries, next.entries)
+  assert_eq(reserved.runs.length(), 4)
+  assert_eq(reserved.runs[3].schedule_id, "ready")
   let free = { ..next, runs: [], }
   guard @schedules.take_due(free, 10001, _ => true) is Some(manual) else {
     fail("manual start lost")
   }
   assert_false(manual.entries[2].run_requested)
   assert_true(manual.entries[2].state is Paused(Manual))
+}
+
+///|
+fn changed_state(reply : Json) -> @schedules.SchedulesReply raise {
+  guard reply is { "change": { "status": "changed", "state": state, .. }, .. } else {
+    fail(reply.stringify())
+  }
+  @json.from_json(state)
+}
+
+///|
+fn tick_request(state : @schedules.SchedulesReply, now : Int64) -> Json raise {
+  @schedules.apply({
+    "version": 2,
+    "op": "tick",
+    "now": now.to_double(),
+    "state": state.to_json(),
+  })
+}
+
+///|
+fn finish_request(
+  state : @schedules.SchedulesReply,
+  id : String,
+  outcome : Json,
+) -> Json raise {
+  @schedules.apply({
+    "version": 2,
+    "op": "finish",
+    "now": 2000,
+    "state": state.to_json(),
+    "run_id": id,
+    "outcome": outcome,
+  })
+}
+
+///|
+fn failed_task(failure : Json) -> Json {
+  { "status": "failed", "result": { "reason": "balance", "failure": failure } }
 }
 
 ///|
@@ -138,25 +158,16 @@ test "finish pauses only the affected plan on a structured exhausted balance" {
       (429, "insufficient_credits", false),
       (500, "unknown", false),
     ] {
-    let reply = @schedules.apply({
-      "version": 1,
-      "op": "finish",
-      "now": 2000,
-      "state": state.to_json(),
-      "run_id": "run-first",
-      "status": { "kind": "failed", "message": "insufficient_credits" },
-      "failure": {
-        "event": "turn_failed",
-        "error": "model request failed",
-        "http_status": http,
-        "error_code": code,
-        "extra": true,
-      },
+    let task = failed_task({
+      "event": "turn_failed",
+      "error": "model request failed",
+      "http_status": http,
+      "error_code": code,
+      "extra": true,
     })
-    guard reply is { "change": { "state": updated, .. }, .. } else {
-      fail(reply.stringify())
-    }
-    let next : @schedules.SchedulesReply = @json.from_json(updated)
+    let next = changed_state(
+      finish_request(state, "run-first", { "task": task }),
+    )
     if paused {
       assert_true(next.entries[0].state is Paused(InsufficientCredits))
     } else {
@@ -166,29 +177,6 @@ test "finish pauses only the affected plan on a structured exhausted balance" {
     assert_eq(next.runs[0].finished_at, Some(2000))
     assert_true(@schedules.finish(next, "run-first", Succeeded, 3000) is None)
   }
-}
-
-///|
-test "legacy text-only failure settles without a quota pause" {
-  let state : @schedules.SchedulesReply = {
-    entries: [schedule_fixture("a", 60000, Every(1))],
-    runs: [active("a")],
-  }
-  let reply = @schedules.apply({
-    "version": 1,
-    "op": "finish",
-    "now": 2000,
-    "state": state.to_json(),
-    "run_id": "run-a",
-    "status": { "kind": "failed", "message": "insufficient_credits" },
-    "failure": { "event": "turn_failed", "error": "insufficient_credits" },
-  })
-  guard reply is { "change": { "state": updated, .. }, .. } else {
-    fail(reply.stringify())
-  }
-  let next : @schedules.SchedulesReply = @json.from_json(updated)
-  assert_true(next.entries[0].state is Active(..))
-  assert_eq(next.runs[0].finished_at, Some(2000))
 }
 
 ///|
@@ -202,7 +190,7 @@ test "stop refers to the active execution even with prior history" {
     ],
   }
   let reply = @schedules.apply({
-    "version": 1,
+    "version": 2,
     "op": "action",
     "now": 1200,
     "state": state.to_json(),
@@ -220,7 +208,7 @@ fn assert_rejected(request : Json) -> Unit raise {
 }
 
 ///|
-test "malformed failures cannot settle a running execution" {
+test "text-only and malformed failures settle without pausing the plan" {
   let state : @schedules.SchedulesReply = {
     entries: [schedule_fixture("a", 60000, Every(1))],
     runs: [active("a")],
@@ -228,6 +216,7 @@ test "malformed failures cannot settle a running execution" {
   for
     failure in (
       [
+        { "event": "turn_failed", "error": "insufficient_credits" },
         "bogus",
         { "event": "agent_finished", "answer": "done" },
         { "event": "turn_failed" },
@@ -237,15 +226,11 @@ test "malformed failures cannot settle a running execution" {
         { "event": "turn_failed", "error": "failed", "http_status": 99 },
         { "event": "turn_failed", "error": "failed", "http_status": 600 },
       ] : Array[Json]) {
-    assert_rejected({
-      "version": 1,
-      "op": "finish",
-      "now": 2000,
-      "state": state.to_json(),
-      "run_id": "run-a",
-      "status": { "kind": "failed", "message": "failed" },
-      "failure": failure,
-    })
+    let next = changed_state(
+      finish_request(state, "run-a", { "task": failed_task(failure) }),
+    )
+    assert_eq(next.runs[0].status, Failed("balance"))
+    assert_true(next.entries[0].state is Active(..))
   }
 }
 
@@ -260,7 +245,7 @@ test "ambiguous snapshots fail before selecting starts or settling runs" {
         { entries: [entry], runs: [run, run], },
       ] : Array[@schedules.SchedulesReply]) {
     assert_rejected({
-      "version": 1,
+      "version": 2,
       "op": "tick",
       "now": 1000,
       "state": state.to_json(),
@@ -271,28 +256,18 @@ test "ambiguous snapshots fail before selecting starts or settling runs" {
 ///|
 test "apply rejects unknown operations and invalid times" {
   for
-    request in (
-      [
-        {
-          "version": 1,
-          "op": "invalid",
-          "now": 0,
-          "state": { "entries": [], "runs": [] },
-        },
-        {
-          "version": 1,
-          "op": "tick",
-          "now": 1.5,
-          "state": { "entries": [], "runs": [] },
-        },
-        {
-          "version": 2,
-          "op": "recover",
-          "now": 0,
-          "state": { "entries": [], "runs": [] },
-        },
-      ] : Array[Json]) {
-    assert_rejected(request)
+    (version, op, now) in [
+      (1, "recover", 0.0),
+      (3, "recover", 0.0),
+      (2, "invalid", 0.0),
+      (2, "tick", 1.5),
+    ] {
+    assert_rejected({
+      "version": version,
+      "op": op,
+      "now": now,
+      "state": { "entries": [], "runs": [] },
+    })
   }
 }
 
@@ -300,46 +275,37 @@ test "apply rejects unknown operations and invalid times" {
 test "save, pause, request once and recover through the command contract" {
   let spec = schedule_fixture("a", 0, Every(5)).spec
   let reply = @schedules.apply({
-    "version": 1,
+    "version": 2,
     "op": "save",
     "now": 1000,
-    "new_id": "a",
     "state": { "entries": [], "runs": [] },
     "payload": { "spec": spec.to_json(), "run_now": false },
   })
-  guard reply is { "change": { "state": saved, .. }, .. } else {
-    fail(reply.stringify())
-  }
-  let state : @schedules.SchedulesReply = @json.from_json(saved)
-  assert_eq(state.entries[0].id, "a")
-  assert_eq(state.entries[0].state, Active(next_at=301000))
-  let mut snapshot = saved
+  let mut paused = changed_state(reply)
+  let id = paused.entries[0].id
+  assert_false(id.is_empty())
+  assert_eq(paused.entries[0].state, Active(next_at=301000))
   for action in ["pause", "run"] {
-    let change = @schedules.apply({
-      "version": 1,
-      "op": "action",
-      "now": 2000,
-      "state": snapshot,
-      "payload": { "id": "a", "action": action },
-    })
-    guard change is { "change": { "state": next, .. }, .. } else {
-      fail(change.stringify())
-    }
-    snapshot = next
+    paused = changed_state(
+      @schedules.apply({
+        "version": 2,
+        "op": "action",
+        "now": 2000,
+        "state": paused.to_json(),
+        "payload": { "id": id, "action": action },
+      }),
+    )
   }
-  let paused : @schedules.SchedulesReply = @json.from_json(snapshot)
   assert_true(paused.entries[0].state is Paused(Manual))
   assert_true(paused.entries[0].run_requested)
   let restarted = @schedules.apply({
-    "version": 1,
+    "version": 2,
     "op": "recover",
     "now": 500000,
-    "state": snapshot,
+    "state": paused.to_json(),
   })
-  guard restarted is { "change": { "state": recovered, .. }, "start": [], .. } else {
-    fail(restarted.stringify())
-  }
-  let next : @schedules.SchedulesReply = @json.from_json(recovered)
+  assert_true(restarted is { "start": [], .. })
+  let next = changed_state(restarted)
   assert_true(next.entries[0].state is Paused(Manual))
   assert_false(next.entries[0].run_requested)
 }
@@ -473,9 +439,10 @@ test "a full tick advances an automatic deadline but leaves a manual request que
 
 ///|
 test "unavailable workspaces leave the last slot for another plan in both interfaces" {
+  let a = schedule_fixture("a", 1000, Every(1))
   let state : @schedules.SchedulesReply = {
     entries: [
-      schedule_fixture("a", 1000, Every(1)),
+      { ..a, spec: { ..a.spec, workspace: Some("/missing"), }, },
       schedule_fixture("b", 1000, Every(1)),
     ],
     runs: [active("c"), active("d"), active("e")],
@@ -484,22 +451,10 @@ test "unavailable workspaces leave the last slot for another plan in both interf
     fail("missing decision")
   }
   assert_eq(next.entries[0].skipped, Some(WorkspaceUnavailable))
-  let reply = @schedules.apply({
-    "version": 1,
-    "op": "tick",
-    "now": 1000,
-    "state": state.to_json(),
-    "unavailable_schedule_ids": ["a"],
-  })
-  guard reply
-    is {
-      "change": { "state": updated, .. },
-      "start": [{ "schedule_id": "b", .. }],
-      ..
-    } else {
-    fail(reply.stringify())
-  }
-  @debug.assert_eq((@json.from_json(updated) : @schedules.SchedulesReply), next)
+  let reserved = changed_state(tick_request(state, 1000))
+  @debug.assert_eq(reserved.entries, next.entries)
+  assert_eq(reserved.runs.length(), 4)
+  assert_eq(reserved.runs[3].schedule_id, "b")
 }
 
 ///|
@@ -515,7 +470,7 @@ test "reject incomplete or inconsistent plan states before ticking" {
       ] : Array[(@schedules.ScheduleTiming, Json)]) {
     let spec = schedule_fixture("a", 1000, timing).spec
     assert_rejected({
-      "version": 1,
+      "version": 2,
       "op": "tick",
       "now": 1000,
       "state": {

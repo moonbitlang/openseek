@@ -17,6 +17,7 @@ on:
       - "github_workspace/**"
       - "moon_workspace/**"
       - "connectors/**"
+      - "schedules/**"
       - "editor/**"
       - "indexeddb/**"
       - "protocol/**"
