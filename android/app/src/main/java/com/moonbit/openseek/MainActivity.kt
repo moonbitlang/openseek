@@ -31,6 +31,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,24 +46,23 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -381,35 +381,17 @@ class MainActivity : ComponentActivity() {
             }
 
             val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
-            val drawerState = rememberDrawerState(DrawerValue.Closed)
+            val drawer = remember { SidebarMotion() }
+            val drawerVisible by remember { derivedStateOf { drawer.progress > 0f || drawer.dragging } }
             val currentCatalog = catalog
             val drawerAllowed = currentCatalog != null && !welcomeVisible && !loadingCoverVisible &&
                 !workspacesOpen && activePanel == null && presentation == "none"
-
-            LaunchedEffect(drawerOpen, currentCatalog != null) {
-                if (drawerOpen && currentCatalog != null) {
-                    if (!drawerState.isOpen) {
-                        hideKeyboard()
-                        drawerState.open()
-                    }
-                } else if (!drawerOpen && drawerState.isOpen) {
-                    drawerState.close()
+            val targetOpen = drawerOpen && drawerAllowed
+            LaunchedEffect(targetOpen, drawer.dragging) {
+                if (!drawer.dragging) {
+                    if (targetOpen) hideKeyboard()
+                    drawer.settle(targetOpen)
                 }
-            }
-            LaunchedEffect(drawerState.targetValue) {
-                if (drawerState.targetValue == DrawerValue.Open) hideKeyboard()
-            }
-            LaunchedEffect(drawerState) {
-                snapshotFlow { drawerState.currentValue to drawerState.isAnimationRunning }
-                    .collect { (value, animating) ->
-                        if (!animating) {
-                            val settledOpen = value == DrawerValue.Open
-                            if (drawerOpen != settledOpen) {
-                                if (settledOpen) hideKeyboard()
-                                drawerOpen = settledOpen
-                            }
-                        }
-                    }
             }
 
             Surface(
@@ -430,32 +412,13 @@ class MainActivity : ComponentActivity() {
                     val measureBar = Modifier.onSizeChanged { size ->
                         overlayHeight = with(density) { size.height.toDp() }
                     }
-                    val mainContentCovered = drawerOpen || drawerState.isOpen || workspacesOpen ||
+                    val mainContentCovered = drawerOpen || drawerVisible || workspacesOpen ||
                         welcomeVisible || loadingCoverVisible ||
                         (panelSnapshot is ConsolePanel.Settings && !panelSnapshot.page.showsWebContent)
 
-                    ModalNavigationDrawer(
-                        drawerState = drawerState,
-                        gesturesEnabled = drawerAllowed,
-                        scrimColor = ConsoleTheme.colors.scrim,
-                        drawerContent = {
-                            if (currentCatalog != null && !welcomeVisible) {
-                                SidebarDrawerPanel(
-                                    catalog = currentCatalog,
-                                    recentChats = cloudHistory,
-                                    onOpenChat = ::openRecentChat,
-                                    onAction = { performAction(it, currentCatalog) },
-                                    onOpenWorkspaces = {
-                                        drawerOpen = false
-                                        workspacesOpen = true
-                                    },
-                                    onClose = { drawerOpen = false },
-                                )
-                            }
-                        },
-                    ) {
+                    Box(Modifier.fillMaxSize()) {
                         val showComposer = composer.editor?.covered == false && presentation == "none" &&
-                            !welcomeVisible && !loadingCoverVisible && !drawerOpen && !workspacesOpen
+                            !mainContentCovered
                         val composerIme = showComposer && WindowInsets.isImeVisible
                         LaunchedEffect(composerIme) {
                             if (ConsoleOrigin.contains(webView.url)) {
@@ -482,13 +445,21 @@ class MainActivity : ComponentActivity() {
                                 !welcomeVisible && activePanel == null && presentation == "none"))
                             val topInset = if (showChatHeader) 56.dp else overlayHeight
                             Box(Modifier.fillMaxSize().padding(top = topInset)) {
-                                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                                AndroidView(
+                                    factory = { webView },
+                                    modifier = Modifier.fillMaxSize().sidebarSwipeGesture(
+                                        motion = drawer,
+                                        enabled = drawerAllowed && !drawerOpen,
+                                        webView = webView,
+                                        onStart = ::hideKeyboard,
+                                        onSettle = { drawerOpen = it },
+                                    ),
+                                )
                                 val jump = sharedJump
                                 var lastJumpLabel by remember { mutableStateOf("") }
                                 if (jump != null) lastJumpLabel = jump.label
                                 val showJump = jump != null && presentation == "none" &&
-                                    !drawerOpen && !workspacesOpen && activePanel == null &&
-                                    !welcomeVisible && !loadingCoverVisible
+                                    !mainContentCovered && activePanel == null
                                 Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
@@ -542,6 +513,40 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.align(Alignment.TopStart),
                                 )
                             }
+                        }
+
+                        if (drawerVisible) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .graphicsLayer { alpha = drawer.progress }
+                                    .background(ConsoleTheme.colors.scrim)
+                                    .pointerInput(Unit) {},
+                            )
+                        }
+                        // Keep the list measured offscreen so its first composition doesn't
+                        // block motion events during a short opening fling.
+                        if (currentCatalog != null && !welcomeVisible) {
+                            SidebarDrawerPanel(
+                                open = targetOpen,
+                                catalog = currentCatalog,
+                                recentChats = cloudHistory,
+                                onOpenChat = ::openRecentChat,
+                                onAction = { performAction(it, currentCatalog) },
+                                onOpenWorkspaces = {
+                                    drawerOpen = false
+                                    workspacesOpen = true
+                                },
+                                onClose = { drawerOpen = false },
+                                modifier = Modifier
+                                    .graphicsLayer { translationX = (drawer.progress - 1f) * size.width }
+                                    .then(if (drawerVisible) Modifier else Modifier.clearAndSetSemantics {}),
+                                swipeModifier = Modifier.sidebarSwipeGesture(
+                                    motion = drawer,
+                                    enabled = targetOpen,
+                                    onStart = ::hideKeyboard,
+                                    onSettle = { drawerOpen = it },
+                                ),
+                            )
                         }
                     }
 

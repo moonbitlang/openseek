@@ -486,6 +486,7 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
 
 @Composable
 internal fun SidebarDrawerPanel(
+    open: Boolean,
     catalog: ConsoleCatalog,
     recentChats: List<RecentChat>,
     onOpenChat: (RecentChatId) -> Unit,
@@ -493,6 +494,7 @@ internal fun SidebarDrawerPanel(
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    swipeModifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
@@ -524,7 +526,7 @@ internal fun SidebarDrawerPanel(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
             Row(
-                modifier = Modifier
+                modifier = swipeModifier
                     .fillMaxWidth()
                     .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -554,7 +556,7 @@ internal fun SidebarDrawerPanel(
                     enabled = newChatTool.enabled,
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    modifier = Modifier
+                    modifier = swipeModifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp)
                         .padding(bottom = 8.dp)
@@ -575,7 +577,7 @@ internal fun SidebarDrawerPanel(
                 }
             }
 
-            // Search bar
+            // Leave search gestures to the text field (cursor, selection and scrolling).
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -613,6 +615,7 @@ internal fun SidebarDrawerPanel(
                             )
                         }
                         BasicTextField(
+                            enabled = open,
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
@@ -644,7 +647,7 @@ internal fun SidebarDrawerPanel(
             }
 
             LazyColumn(
-                modifier = Modifier
+                modifier = swipeModifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -734,7 +737,7 @@ internal fun SidebarDrawerPanel(
             // Footer account & settings bar
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(
-                modifier = Modifier
+                modifier = swipeModifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
