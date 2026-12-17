@@ -352,7 +352,7 @@ fn Catalog::unavailable_note(self : Catalog) -> String {
   let mut shown = 0
   for index, pair in unavailable {
     let (name, error) = pair
-    let shown_name = cap_utf8(name, MaxSearchIdBytes).0
+    let shown_name = cap_utf8(name, MaxSearchIdBytes)
     let line = "\n- `\{shown_name}`: \{first_line(error, MaxErrorLineChars)}"
     let remaining_after = total - index - 1
     let reserve = if remaining_after > 0 {
@@ -389,8 +389,8 @@ fn instructions_of(source : Source) -> String? {
 /// line description summary. Schemas are omitted here and inspected on demand
 /// via `@mcp.describe`.
 fn render_summary_entry(entry : Entry) -> String {
-  let server = cap_utf8(entry.server, MaxSearchIdBytes).0
-  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes).0
+  let server = cap_utf8(entry.server, MaxSearchIdBytes)
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes)
   let summary = one_line(entry.tool.description, MaxSearchDescriptionChars)
   if summary.is_empty() {
     "\n- \{server} / \{name}"
@@ -402,14 +402,9 @@ fn render_summary_entry(entry : Entry) -> String {
 ///|
 /// Bare fallback entry when even a single summary exceeds the remaining budget.
 fn bare_summary_entry(entry : Entry, max_bytes~ : Int32) -> String {
-  let server = cap_utf8(entry.server, MaxSearchIdBytes).0
-  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes).0
-  let line = "\n- \{server} / \{name}"
-  if utf8_bytes(line) <= max_bytes {
-    line
-  } else {
-    cap_utf8(line, max_bytes).0
-  }
+  let server = cap_utf8(entry.server, MaxSearchIdBytes)
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes)
+  cap_utf8("\n- \{server} / \{name}", max_bytes)
 }
 
 ///|
@@ -433,7 +428,7 @@ fn render(
 ) -> (String, Array[Entry], Int32?) {
   let out = StringBuilder()
   let max_paging = "\n\nShowing \{matches.length()}–\{matches.length()} of \{matches.length()}. Pass `offset=\{matches.length()}` for the next ones."
-  let shown_heading = cap_utf8(heading, 512).0
+  let shown_heading = cap_utf8(heading, 512)
   out <+ "\{opening}\{shown_heading}"
   // Exact reservation for heading, opening, closing, paging line, footer, and
   // the trailing newline from `println`.
@@ -532,8 +527,8 @@ pub fn Catalog::search(
   }
   let opening = match (server, instructions) {
     (Some(source), Some(text)) => {
-      let shown_server = cap_utf8(source.name, MaxSearchIdBytes).0
-      let shown_text = cap_utf8(text, MaxSearchInstructionsBytes).0
+      let shown_server = cap_utf8(source.name, MaxSearchIdBytes)
+      let shown_text = cap_utf8(text, MaxSearchInstructionsBytes)
       "Instructions from `\{shown_server}`:\n\{shown_text}\n\n"
     }
     _ => ""
@@ -569,11 +564,7 @@ pub fn Catalog::search(
         1 -
         utf8_bytes(opening) -
         utf8_bytes(closing)
-      let shown_message = if msg_budget > 0 {
-        cap_utf8(message, msg_budget).0
-      } else {
-        ""
-      }
+      let shown_message = cap_utf8(message, msg_budget)
       {
         text: opening + shown_message + closing,
         instructions,

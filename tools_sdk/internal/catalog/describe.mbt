@@ -49,43 +49,29 @@ fn char_utf8_bytes(ch : Char) -> Int32 {
 }
 
 ///|
-/// Prefix of `text` fitting within `max_bytes` UTF-8 bytes on whole-character
-/// boundaries, returning `(kept, truncated)`.
-fn truncate_utf8(text : String, max_bytes : Int32) -> (String, Bool) {
+/// Clamp `text` to at most `max_bytes` UTF-8 bytes on whole-character
+/// boundaries, appending `…` (3 UTF-8 bytes) when truncated.
+fn cap_utf8(text : String, max_bytes : Int32) -> String {
   if max_bytes <= 0 {
-    return ("", !text.is_empty())
+    return ""
   }
   if utf8_bytes(text) <= max_bytes {
-    return (text, false)
+    return text
   }
+  let suffix = if max_bytes >= 3 { "…" } else { "" }
+  let limit = max_bytes - utf8_bytes(suffix)
   let kept = StringBuilder()
   let mut used = 0
   for ch in text {
     let size = char_utf8_bytes(ch)
-    if used + size > max_bytes {
-      return (kept.to_string(), true)
+    if used + size > limit {
+      break
     }
     kept.write_char(ch)
     used += size
   }
-  (kept.to_string(), false)
-}
-
-///|
-/// Clamp `text` to at most `max_bytes` UTF-8 bytes, appending `…` (3 UTF-8
-/// bytes) when truncated.
-fn cap_utf8(text : String, max_bytes : Int32) -> (String, Bool) {
-  if max_bytes <= 0 {
-    return ("", !text.is_empty())
-  }
-  if utf8_bytes(text) <= max_bytes {
-    return (text, false)
-  }
-  if max_bytes < 3 {
-    return truncate_utf8(text, max_bytes)
-  }
-  let (prefix, _) = truncate_utf8(text, max_bytes - 3)
-  ("\{prefix}…", true)
+  kept <+ "\{suffix}"
+  kept.to_string()
 }
 
 ///|
@@ -118,10 +104,10 @@ pub fn render_describe(
   instructions? : String,
   input_schema~ : Json,
 ) -> String {
-  let (shown_server, server_cut) = cap_utf8(server, MaxDescribeIdBytes)
-  let (shown_name, name_cut) = cap_utf8(name, MaxDescribeIdBytes)
+  let shown_server = cap_utf8(server, MaxDescribeIdBytes)
+  let shown_name = cap_utf8(name, MaxDescribeIdBytes)
   let header = "## \{shown_server} / \{shown_name}"
-  let call_expr = if server_cut || name_cut {
+  let call_expr = if shown_server != server || shown_name != name {
     "`@mcp.call(info.server, info.name, arguments)`"
   } else {
     "`@mcp.call(\{server.escape()}, \{name.escape()}, arguments)`"
@@ -150,8 +136,7 @@ pub fn render_describe(
         0
       }
       if allowed > 0 {
-        let (shown, _) = cap_utf8(trimmed, allowed)
-        let block = prefix + shown
+        let block = prefix + cap_utf8(trimmed, allowed)
         out <+ "\{block}"
         remaining -= utf8_bytes(block)
       }
@@ -174,8 +159,7 @@ pub fn render_describe(
         out <+ "\{block}"
         remaining -= utf8_bytes(block)
       } else if allowed > note_bytes + 3 {
-        let (shown, _) = cap_utf8(trimmed_desc, allowed - note_bytes)
-        let block = "\n\{shown}\{note}"
+        let block = "\n\{cap_utf8(trimmed_desc, allowed - note_bytes)}\{note}"
         out <+ "\{block}"
         remaining -= utf8_bytes(block)
       }
@@ -214,8 +198,7 @@ fn render_schema_outline(
   let heading_bytes = utf8_bytes(heading)
   let note_bytes = utf8_bytes(closing_note)
   if budget <= note_bytes {
-    let (short_note, _) = cap_utf8(closing_note, budget)
-    return short_note
+    return cap_utf8(closing_note, budget)
   }
   if budget < heading_bytes + note_bytes {
     return closing_note
