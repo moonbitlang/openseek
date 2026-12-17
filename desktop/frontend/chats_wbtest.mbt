@@ -62,6 +62,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   assert_true(model.dev().is_chat_workspace(managed))
   assert_true(!model.dev().is_chat_workspace(named))
   assert_true(!model.dev().is_chat_workspace(prefix_sibling))
+  assert_true(!model.can_choose_new_chat_project())
   assert_eq(model.transcript_projects().length(), 2)
   let work_roots = model
     .work_overview_entries(model.dev())

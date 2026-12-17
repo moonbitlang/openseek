@@ -75,8 +75,18 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
+/// Native iOS and Android shells own their own drawer and composer surfaces, so
+/// the Web New Session 3-menu tray stays disabled inside native mobile shells.
+fn native_mobile_shell() -> Bool {
+  @mobile_shell.owns(Sidebar) || @mobile_shell.owns(Composer)
+}
+
+///|
 /// Whether the composer should display the New Session 3-menu launcher row.
 fn Model::session_tray_editable(self : Model) -> Bool {
+  if native_mobile_shell() {
+    return false
+  }
   if self.cloud_draft_identity() is Some(_) {
     return !self.cloud.creating_session()
   }

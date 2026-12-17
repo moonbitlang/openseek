@@ -337,6 +337,8 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     )
   }
   let content = self.transcript_content()
+  let tray_editable = self.session_tray_editable()
+  let can_choose_project = !tray_editable && self.can_choose_new_chat_project()
   let conversation = self.active_conversation()
   @transcript_component.Input(
     locale=self.locale,
@@ -350,14 +352,17 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       .map(conv => conv.is_archived_read_only())
       .unwrap_or(false),
     scroll=self.remembered_scroll(),
-    project_label?=content.project.bind(project => {
-      self.project_display_label(project)
-    }),
+    project_label?=if tray_editable {
+      None
+    } else {
+      content.project.bind(project => self.project_display_label(project))
+    },
     current_project=content.project,
     projects=self.transcript_projects(),
-    can_choose_project=false,
-    project_menu_open=false,
-    project_query="",
+    can_choose_project~,
+    project_menu_open=can_choose_project &&
+      self.select_menu is Some(ProjectMenu(..)),
+    project_query=self.project_menu_query(),
     root=content.root,
     items=host_transcript_rows(content, conversation),
     can_fork=conversation

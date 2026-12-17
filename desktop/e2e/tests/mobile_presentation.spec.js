@@ -218,15 +218,13 @@ test('only the owning editor can invalidate a partial file selection', {tag: '@w
 
 test('an editor and transfer acknowledgements expire when their presentation closes', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = await openChat(page, new CloudHarness(page), ['composer', 'hostedSurfaces']);
-  const {account, scope} = await snapshot(page, 'sidebar');
-  expect(await perform(page, 'sidebar', 'newCloud', {account, scope})).toBe(true);
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, disabled: false});
   const {token} = await snapshot(page, 'composer');
   const text = '保留草稿';
   expect(await perform(page, 'composer', 'edit', {token, text, revision: 1})).toBe(true);
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({text, revision: 1});
-  await page.locator('#session-tray-project-trigger').tap();
-  await page.getByRole('button', {name: 'Import conversation', exact: true}).tap();
+  const {account, scope} = await snapshot(page, 'sidebar');
+  expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
   const form = page.getByRole('dialog', {name: 'Import conversation', exact: true});
   await expect(form).toBeVisible();
   const {transfer} = await expectShellSnapshot(page, shellFixtures.hostedSurfaces);
@@ -242,8 +240,7 @@ test('an editor and transfer acknowledgements expire when their presentation clo
   await expect.poll(() => snapshot(page, 'composer')).toMatchObject({covered: false, text});
   expect(await perform(page, 'composer', 'send', {token, text, revision: 1, intent: 'send'})).toBe(false);
   expect(cloud.postCount).toBe(0);
-  await page.locator('#session-tray-project-trigger').tap();
-  await page.getByRole('button', {name: 'Import conversation', exact: true}).tap();
+  expect(await perform(page, 'sidebar', 'importCloud', {account, scope})).toBe(true);
   await expect(form).toBeVisible();
   await expect.poll(() => snapshot(page, 'hostedSurfaces')).toMatchObject({transfer: {token: expect.not.stringMatching(transfer.token)}});
   expect(await perform(page, 'hostedSurfaces', 'prepared', {token: transfer.token, available: false})).toBe(false);

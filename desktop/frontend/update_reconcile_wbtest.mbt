@@ -1,4 +1,37 @@
 ///|
+test "ToggleSelectMenu closes ProjectMenu even with a non-empty filter query" {
+  let dispatch = test_dispatch()
+  let current = @interop.ChannelId::Local.test_project()
+  let other = @interop.ChannelId::Local.test_resource("/work/beta")
+  let base = test_model().with_dev(dev => {
+    ..dev.with_workspaces([current, other]),
+    active_project: Some(current),
+  })
+  let (_, opened) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    base,
+  )
+  let (_, filtered) = update(dispatch, ProjectMenuQueryChanged("bet"), opened)
+  assert_eq(filtered.project_menu_query(), "bet")
+  let (_, closed) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    filtered,
+  )
+  assert_true(closed.select_menu is None)
+  assert_eq(closed.project_menu_query(), "")
+  // Reopening starts with an empty query because query lives inside ProjectMenu.
+  let (_, reopened) = update(
+    dispatch,
+    ToggleSelectMenu(ProjectMenu(query="")),
+    closed,
+  )
+  assert_true(reopened.select_menu == Some(ProjectMenu(query="")))
+  assert_eq(reopened.project_menu_query(), "")
+}
+
+///|
 test "artifact followup modal counts as a covering overlay and hides native browser views" {
   let dispatch = test_dispatch()
   let model = desktop_model()

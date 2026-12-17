@@ -2424,6 +2424,7 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
+    github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
