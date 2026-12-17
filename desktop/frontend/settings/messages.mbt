@@ -16,6 +16,14 @@ pub(all) enum Message {
   Status
   Account
   SignOut
+  DeleteAccount
+  DeletingAccount
+  DeleteAccountWarning
+  DeleteAccountReauthRequired
+  DeleteAccountBusyRetryAfter(Int32)
+  DeleteAccountBusy
+  DeleteAccountUnavailable
+  DeleteAccountTimedOut
   Devices
   DeviceOffline
   RemoveDevice
@@ -1706,5 +1714,75 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "尚未載入 OpenAI 模型。請在設定中登入或重試。"
     (Japanese, OpenAIOAuthModelsMissingNotice) =>
       "OpenAI モデル未取得です。設定でログインまたは再試行してください。"
+    (English, DeleteAccount) => "Delete account"
+    (Spanish, DeleteAccount) => "Eliminar cuenta"
+    (SimplifiedChinese, DeleteAccount) => "删除账号"
+    (TraditionalChinese, DeleteAccount) => "刪除帳號"
+    (Japanese, DeleteAccount) => "アカウントを削除"
+    (English, DeletingAccount) => "Deleting…"
+    (Spanish, DeletingAccount) => "Eliminando…"
+    (SimplifiedChinese, DeletingAccount) => "正在删除…"
+    (TraditionalChinese, DeletingAccount) => "正在刪除…"
+    (Japanese, DeletingAccount) => "削除中…"
+    (English, DeleteAccountWarning) =>
+      "Permanently deletes this MoonBit 365 account. All sessions will sign out, connected devices will disconnect, Cloud conversations will be removed, shared and feedback links will be revoked, and remaining free credits will be forfeited. This cannot be undone."
+    (Spanish, DeleteAccountWarning) =>
+      "Elimina permanentemente esta cuenta de MoonBit 365. Todas las sesiones se cerrarán, los dispositivos conectados se desconectarán, se eliminarán las conversaciones en la nube, se revocarán los enlaces compartidos y de comentarios, y se perderán los créditos gratuitos restantes. Esta acción no se puede deshacer."
+    (SimplifiedChinese, DeleteAccountWarning) =>
+      "将永久删除此 MoonBit 365 账号。所有会话将退出登录，已连接设备将断开，云端对话将被清除，分享和反馈链接将失效，剩余免费额度将作废。此操作无法撤销。"
+    (TraditionalChinese, DeleteAccountWarning) =>
+      "將永久刪除此 MoonBit 365 帳號。所有工作階段將退出登入，已連線裝置將中斷，雲端對話將被清除，分享和回饋連結將失效，剩餘免費額度將作廢。此操作無法復原。"
+    (Japanese, DeleteAccountWarning) =>
+      "この MoonBit 365 アカウントを完全に削除します。すべてのセッションがサインアウトされ、接続中のデバイスが切断され、クラウド会話が削除され、共有およびフィードバックのリンクが無効になり、残りの無料クレジットも失効します。この操作は元に戻せません。"
+    (English, DeleteAccountReauthRequired) =>
+      "Account deletion requires signing in within the last 10 minutes. Sign out, sign in again, and try again."
+    (Spanish, DeleteAccountReauthRequired) =>
+      "Para eliminar la cuenta debes haber iniciado sesión en los últimos 10 minutos. Cierra sesión, vuelve a iniciar sesión e inténtalo de nuevo."
+    (SimplifiedChinese, DeleteAccountReauthRequired) =>
+      "删除账号需要最近 10 分钟内重新登录。请先退出账号，重新登录后再试。"
+    (TraditionalChinese, DeleteAccountReauthRequired) =>
+      "刪除帳號需要最近 10 分鐘內重新登入。請先退出帳號，重新登入後再試。"
+    (Japanese, DeleteAccountReauthRequired) =>
+      "アカウントを削除するには過去10分以内のサインインが必要です。一度サインアウトして再度サインインしてからお試しください。"
+    (English, DeleteAccountBusyRetryAfter(seconds)) =>
+      "Account deletion failed. Try again in \{seconds}s."
+    (Spanish, DeleteAccountBusyRetryAfter(seconds)) =>
+      "No se pudo eliminar la cuenta. Inténtalo de nuevo en \{seconds} s."
+    (SimplifiedChinese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "删除账号失败，请 \{seconds} 秒后重试。"
+    (TraditionalChinese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "刪除帳號失敗，請於 \{seconds} 秒後重試。"
+    (Japanese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "アカウントを削除できませんでした。\{seconds} 秒後に再試行してください。"
+    (English, DeleteAccountBusy) =>
+      "Account deletion failed. Try again in a moment."
+    (Spanish, DeleteAccountBusy) =>
+      "No se pudo eliminar la cuenta. Inténtalo de nuevo en un momento."
+    (SimplifiedChinese, DeleteAccountBusy) =>
+      "删除账号失败，请稍后重试。"
+    (TraditionalChinese, DeleteAccountBusy) =>
+      "刪除帳號失敗，請稍後重試。"
+    (Japanese, DeleteAccountBusy) =>
+      "アカウントを削除できませんでした。しばらくしてから再試行してください。"
+    (English, DeleteAccountUnavailable) =>
+      "Account deletion is currently unavailable."
+    (Spanish, DeleteAccountUnavailable) =>
+      "La eliminación de la cuenta no está disponible en este momento."
+    (SimplifiedChinese, DeleteAccountUnavailable) =>
+      "当前暂不支持删除账号。"
+    (TraditionalChinese, DeleteAccountUnavailable) =>
+      "目前暫不支援刪除帳號。"
+    (Japanese, DeleteAccountUnavailable) =>
+      "現在、アカウント削除は利用できません。"
+    (English, DeleteAccountTimedOut) =>
+      "Account deletion timed out. Check your connection and try again."
+    (Spanish, DeleteAccountTimedOut) =>
+      "La eliminación de la cuenta agotó el tiempo de espera. Comprueba tu conexión e inténtalo de nuevo."
+    (SimplifiedChinese, DeleteAccountTimedOut) =>
+      "删除账号请求超时，请检查网络后重试。"
+    (TraditionalChinese, DeleteAccountTimedOut) =>
+      "刪除帳號請求逾時，請檢查網路後重試。"
+    (Japanese, DeleteAccountTimedOut) =>
+      "アカウント削除のリクエストがタイムアウトしました。接続を確認して再試行してください。"
   }
 }

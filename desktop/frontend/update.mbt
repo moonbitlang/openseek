@@ -2365,7 +2365,9 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.account_controls.connecting {
+        if model.is_desktop &&
+          !model.account_controls.connecting &&
+          !model.account_controls.deletion.is_busy() {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -2479,6 +2481,7 @@ fn update_msg(
       )
     }
     RemoteDisconnectClicked => sign_out_account(dispatch, model)
+    AccountDeletion(msg) => update_account_deletion(dispatch, msg, model)
     RemoteAccessSetFailed(message) =>
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>

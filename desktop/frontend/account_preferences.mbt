@@ -143,6 +143,7 @@ fn sync_account_preferences(
     }
     if model.settings_dialog_open() &&
       !controls.connecting &&
+      !controls.deletion.is_busy() &&
       !model.console.busy &&
       !state.pending &&
       (

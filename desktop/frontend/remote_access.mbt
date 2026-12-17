@@ -157,6 +157,36 @@ fn disconnect_remote(dispatch : @cmd.Emit[Msg], epoch : Int32) -> @cmd.Cmd {
 }
 
 ///|
+fn delete_account_desktop(
+  dispatch : @cmd.Emit[Msg],
+  expected_user_id : String,
+  token : String,
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let reply = @interop.bridge_request(
+        Local,
+        @commands.auth_delete_account,
+        @protocol.AccountDeletePayload::{ expected_user_id, },
+      ) catch {
+        error => {
+          scheduler.add(
+            dispatch(
+              AccountDeletion(
+                Finished(token, Err(Bridge(@interop.bridge_problem(error)))),
+              ),
+            ),
+          )
+          return
+        }
+      }
+      scheduler.add(dispatch(AccountDeletion(Finished(token, Ok(reply)))))
+    })
+    |> ignore
+  })
+}
+
+///|
 fn set_remote_access(dispatch : @cmd.Emit[Msg], enabled : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {

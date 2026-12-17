@@ -51,6 +51,26 @@ pub suberror SshCommandError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AccountDeletePayload {
+  expected_user_id : String
+}
+pub impl @json.FromJson for AccountDeletePayload
+pub impl @json.ToJson for AccountDeletePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AccountDeleteReply {
+  Deleting(cleanup_error~ : String?)
+  ReauthenticationRequired
+  Busy(retry_after_seconds~ : Int32?)
+  Unavailable
+  Unauthorized(cleanup_error~ : String?)
+  TimedOut
+  Failed(String)
+}
+pub impl @json.FromJson for AccountDeleteReply
+pub impl @json.ToJson for AccountDeleteReply
+
 #derive(Eq)
 pub(all) struct AccountSession {
   token : String

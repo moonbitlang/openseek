@@ -12,7 +12,9 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "tonyfettes/xlog",
 }
 
@@ -21,6 +23,7 @@ warnings = "+missing_doc+test_unqualified_package+unnecessary_annotation+unneces
 supported_targets = "+native"
 
 import {
+  "moonbitlang/core/debug",
   "openseek_desktop/backend/internal/processx",
 } for "wbtest"
 

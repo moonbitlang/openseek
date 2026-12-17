@@ -172,6 +172,102 @@ fn sign_out(dispatch : @cmd.Emit[Msg], token? : String) -> @cmd.Cmd {
 }
 
 ///|
+fn parse_delete_error_code(body : String) -> String? {
+  guard (@json.parse(body) catch { _ => return None }) is Object(fields) else {
+    return None
+  }
+  @jsonx.json_text(fields, "error")
+}
+
+///|
+fn parse_retry_after_header(
+  headers : Map[@http.CaseInsensitiveString, String],
+) -> Int32? {
+  guard headers.get("retry-after") is Some(raw) else { return None }
+  let parsed = @string.parse_int(raw.trim()) catch { _ => return None }
+  if parsed >= 0 {
+    Some(parsed)
+  } else {
+    None
+  }
+}
+
+///|
+const AccountDeleteTimeoutMs : Int32 = 15_000
+
+///|
+/// DELETE `/v2/auth/account` for the signed-in browser/mobile account.
+/// `@async.with_timeout_opt` aborts the underlying fetch via AbortController
+/// when the timeout expires.
+fn delete_account_http(dispatch : @cmd.Emit[Msg], token : String) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let url = match @browser_chrome.resolve_browser_url("/v2/auth/account") {
+        Ok((url, _)) => url
+        Err(message) => {
+          scheduler.add(
+            dispatch(AccountDeletion(Finished(token, Err(Diagnostic(message))))),
+          )
+          return
+        }
+      }
+      let headers : Map[@http.CaseInsensitiveString, String] = {
+        "Authorization": "Bearer " + token,
+      }
+      let reply = @async.with_timeout_opt(AccountDeleteTimeoutMs, () => {
+        @http.request(url, Delete, headers, "")
+      }) catch {
+        error => {
+          scheduler.add(
+            dispatch(
+              AccountDeletion(
+                Finished(token, Err(RelayUnreachable(error.to_string()))),
+              ),
+            ),
+          )
+          return
+        }
+      }
+      let result : Result[
+        @protocol.AccountDeleteReply,
+        @account_failure.Failure,
+      ] = match reply {
+        None => Ok(TimedOut)
+        Some((response, body)) => {
+          let text = @utf8.decode_lossy(body.binary(), ignore_bom=true)
+          match response.code {
+            202 => Ok(Deleting(cleanup_error=None))
+            401 => Ok(Unauthorized(cleanup_error=None))
+            403 =>
+              match parse_delete_error_code(text) {
+                Some("reauthentication_required") =>
+                  Ok(ReauthenticationRequired)
+                _ => Err(sign_out_error(response.code, text))
+              }
+            503 =>
+              match parse_delete_error_code(text) {
+                Some("account_busy") =>
+                  Ok(
+                    Busy(
+                      retry_after_seconds=parse_retry_after_header(
+                        response.headers,
+                      ),
+                    ),
+                  )
+                Some("account deletion unavailable") => Ok(Unavailable)
+                _ => Err(sign_out_error(response.code, text))
+              }
+            _ => Err(sign_out_error(response.code, text))
+          }
+        }
+      }
+      scheduler.add(dispatch(AccountDeletion(Finished(token, result))))
+    })
+    |> ignore
+  })
+}
+
+///|
 fn parse_console_roster(body : String) -> Array[DeviceMeta]? {
   guard (@json.parse(body) catch { _ => return None }) is Object(fields) else {
     return None

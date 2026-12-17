@@ -1850,6 +1850,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  deletion : AccountDeletion
   preferences : AccountPreferences
   background_access : AccountPreferences
   web_push : @web_push.State
@@ -1861,6 +1862,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    deletion: Idle,
     preferences: AccountPreferences::empty(),
     background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
@@ -2106,6 +2108,7 @@ priv enum Msg {
   AccountCancelFinished(Int32)
   // The account's Sign out button.
   RemoteDisconnectClicked
+  AccountDeletion(AccountDeletionMsg)
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)

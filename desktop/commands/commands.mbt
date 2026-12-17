@@ -265,6 +265,12 @@ pub let auth_cancel : Command[
 ] = Command("auth.cancel")
 
 ///|
+pub let auth_delete_account : Command[
+  @protocol.AccountDeletePayload,
+  @protocol.AccountDeleteReply,
+] = Command("auth.delete_account")
+
+///|
 pub let openai_auth_status : Command[
   @protocol.EmptyPayload,
   @protocol.OpenAIOAuthStatusPayload,
