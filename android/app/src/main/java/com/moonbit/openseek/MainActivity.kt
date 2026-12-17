@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -21,21 +22,21 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,13 +48,11 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,18 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.viewpager2.widget.ViewPager2
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 
@@ -106,7 +104,7 @@ private fun ConsoleAlertDialog(
 
 /** Remote client only. No native command bridge or local agent runtime. */
 class MainActivity : ComponentActivity() {
-    private lateinit var webView: WebView
+    private lateinit var webView: TranscriptWebView
     private lateinit var bridge: ConsoleBridge
     private var bridgeInstalled = false
     private var fileResult: ValueCallback<Array<Uri>>? = null
@@ -141,6 +139,8 @@ class MainActivity : ComponentActivity() {
     private var themeOverride by mutableStateOf("")
     private var canvasRgb by mutableStateOf<List<Int>?>(null)
     private var activePanel by mutableStateOf<ConsolePanel?>(null)
+    private var paging by mutableStateOf(false)
+    private var overlayHeight by mutableStateOf(0)
     private var drawerOpen by mutableStateOf(false)
     private var workspacesOpen by mutableStateOf(false)
     private var workspacesRefreshing by mutableStateOf(false)
@@ -187,12 +187,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        webView = WebView(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        }
+        webView = TranscriptWebView(this)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         webView.settings.apply {
             javaScriptEnabled = true
@@ -328,9 +323,7 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        setContent {
-            ConsoleShellContent()
-        }
+        installShell()
 
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
             val savedRoute = ConsoleOrigin.restorableUrl(statePrefs.getString(KEY_LAST_PAGE, null))
@@ -345,285 +338,289 @@ class MainActivity : ComponentActivity() {
         LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
+    private val drawerAllowed get() = catalog != null && !welcomeVisible && !loadingCoverVisible &&
+        !workspacesOpen && activePanel == null && presentation == "none"
+
+    @OptIn(ExperimentalLayoutApi::class)
+    private fun shellContent(id: Int, content: @Composable (Boolean, Color) -> Unit) = ComposeView(this).apply {
+        this.id = id
+        // Do not consume insets before sibling pages/overlays see them on Android 10 and below.
+        consumeWindowInsets = false
+        setContent {
+            val dark = isConsoleDarkTheme(themeOverride)
+            MoonBitTheme(darkTheme = dark) {
+                val canvas = canvasRgb?.let { Color(it[0], it[1], it[2]) } ?: MaterialTheme.colorScheme.background
+                content(dark, canvas)
+            }
+        }
+    }
+
+    private fun installShell() {
+        val root = FrameLayout(this)
+        val sidebar = FrameLayout(this).apply {
+            addView(shellContent(R.id.sidebar_content) { _, _ -> SidebarContent() })
+        }
+        val chat = FrameLayout(this).apply {
+            addView(webView)
+            addView(shellContent(R.id.chat_controls) { dark, canvas -> ChatControls(dark, canvas) })
+        }
+        val pager = ViewPager2(this).apply {
+            orientation = ViewPager2.ORIENTATION_HORIZONTAL
+            offscreenPageLimit = 1
+            isUserInputEnabled = drawerAllowed
+            adapter = ShellPages(sidebar, chat)
+            setCurrentItem(1, false)
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageSelected(position: Int) {
+                    drawerOpen = position == 0 && drawerAllowed
+                    if (drawerOpen) hideKeyboard()
+                }
+
+                override fun onPageScrollStateChanged(state: Int) {
+                    paging = state != ViewPager2.SCROLL_STATE_IDLE
+                    if (state == ViewPager2.SCROLL_STATE_DRAGGING) hideKeyboard()
+                }
+            })
+        }
+        root.addView(pager)
+        root.addView(shellContent(R.id.shell_overlays) { dark, canvas ->
+            val allowed = drawerAllowed
+            val target = if (allowed && drawerOpen) 0 else 1
+            val covered = overlayCoversChat
+            SideEffect {
+                root.setBackgroundColor(canvas.toArgb())
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
+                pager.importantForAccessibility = if (covered) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                pager.isUserInputEnabled = allowed
+                if (pager.currentItem != target) pager.setCurrentItem(target, allowed)
+            }
+            ShellOverlays()
+        })
+        setContentView(root)
+    }
+
+    @Composable
+    private fun SidebarContent() {
+        val currentCatalog = catalog ?: return
+        if (welcomeVisible) return
+        SidebarDrawerPanel(
+            open = drawerOpen && drawerAllowed,
+            catalog = currentCatalog,
+            recentChats = cloudHistory,
+            onOpenChat = ::openRecentChat,
+            onAction = { performAction(it, currentCatalog) },
+            onOpenWorkspaces = {
+                drawerOpen = false
+                workspacesOpen = true
+            },
+            onClose = { drawerOpen = false },
+        )
+    }
+
+    private val overlayCoversChat: Boolean
+        get() = workspacesOpen || welcomeVisible || loadingCoverVisible ||
+            (activePanel as? ConsolePanel.Settings)?.page?.showsWebContent == false
+
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun ConsoleShellContent() {
-        val darkTheme = isConsoleDarkTheme(themeOverride)
-        val windowBgColor = canvasRgb?.let { rgb ->
-            Color(red = rgb[0] / 255f, green = rgb[1] / 255f, blue = rgb[2] / 255f)
-        }
+    private fun ChatControls(darkTheme: Boolean, backgroundColor: Color) {
+        val currentCatalog = catalog
+        val panelSnapshot = activePanel
+        val mainContentCovered = (drawerOpen && !paging) || overlayCoversChat
 
-        SideEffect {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = !darkTheme
-            controller.isAppearanceLightNavigationBars = !darkTheme
-        }
-
-        MoonBitTheme(darkTheme = darkTheme) {
-            val error = signInErrorMessage
-            val offer = updater.pendingOffer
-            if (error != null) {
-                ConsoleAlertDialog(
-                    title = stringResource(R.string.unable_to_sign_in),
-                    message = error,
-                    confirmLabel = stringResource(R.string.ok),
-                    onDismiss = { signInErrorMessage = null },
-                )
-            } else if (offer != null) {
-                ConsoleAlertDialog(
-                    title = stringResource(R.string.update_available),
-                    message = stringResource(R.string.update_message, offer.version),
-                    confirmLabel = stringResource(R.string.update_now),
-                    dismissLabel = stringResource(R.string.update_later),
-                    onDismiss = updater::dismissOffer,
-                    onConfirm = { updater.acceptOffer(offer) },
+        val showComposer = composer.editor?.covered == false && presentation == "none" &&
+            !mainContentCovered
+        val composerIme = showComposer && WindowInsets.isImeVisible
+        LaunchedEffect(composerIme) {
+            if (ConsoleOrigin.contains(webView.url)) {
+                webView.evaluateJavascript(
+                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme);" +
+                        "requestAnimationFrame(()=>{const t=document.getElementById('transcript');" +
+                        "if(t)t.dispatchEvent(new Event('scroll'));});",
+                    null,
                 )
             }
-
-            val backgroundColor = windowBgColor ?: MaterialTheme.colorScheme.background
-            val drawer = remember { SidebarMotion() }
-            val drawerVisible by remember { derivedStateOf { drawer.progress > 0f || drawer.dragging } }
-            val currentCatalog = catalog
-            val drawerAllowed = currentCatalog != null && !welcomeVisible && !loadingCoverVisible &&
-                !workspacesOpen && activePanel == null && presentation == "none"
-            val targetOpen = drawerOpen && drawerAllowed
-            LaunchedEffect(targetOpen, drawer.dragging) {
-                if (!drawer.dragging) {
-                    if (targetOpen) hideKeyboard()
-                    drawer.settle(targetOpen)
-                }
+        }
+        val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(safeInsets)
+                .then(if (mainContentCovered) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            val header = sharedHeader
+            val headerActions = header?.actions.orEmpty()
+            val nativeToolbar = currentCatalog?.owner != null
+            val showChatHeader = (nativeToolbar || headerActions.isNotEmpty()) &&
+                !welcomeVisible && panelSnapshot == null && presentation == "none"
+            var headerHeight by remember { mutableStateOf(0) }
+            val topInset = when {
+                showChatHeader -> headerHeight
+                panelSnapshot is ConsolePanel.Skills -> overlayHeight
+                panelSnapshot is ConsolePanel.Settings && panelSnapshot.page.showsWebContent -> overlayHeight
+                else -> 0
             }
+            SideEffect { webView.barHeight = topInset }
 
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = backgroundColor,
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val panelSnapshot = activePanel
-                    val density = LocalDensity.current
-                    var overlayHeight by remember(panelSnapshot) {
-                        mutableStateOf(when (panelSnapshot) {
-                            is ConsolePanel.Skills -> if (panelSnapshot.page.tabs.isEmpty()) 56.dp else 104.dp
-                            is ConsolePanel.Settings -> if (panelSnapshot.page.showsWebContent) 56.dp else 0.dp
-                            null -> 0.dp
-                        })
-                    }
-                    // Measure inside statusBarsPadding: the WebView already consumes the system insets.
-                    val measureBar = Modifier.onSizeChanged { size ->
-                        overlayHeight = with(density) { size.height.toDp() }
-                    }
-                    val mainContentCovered = drawerOpen || drawerVisible || workspacesOpen ||
-                        welcomeVisible || loadingCoverVisible ||
-                        (panelSnapshot is ConsolePanel.Settings && !panelSnapshot.page.showsWebContent)
-
-                    Box(Modifier.fillMaxSize()) {
-                        val showComposer = composer.editor?.covered == false && presentation == "none" &&
-                            !mainContentCovered
-                        val composerIme = showComposer && WindowInsets.isImeVisible
-                        LaunchedEffect(composerIme) {
-                            if (ConsoleOrigin.contains(webView.url)) {
-                                webView.evaluateJavascript(
-                                    "document.documentElement.toggleAttribute('data-composer-ime', $composerIme);" +
-                                        "requestAnimationFrame(()=>{const t=document.getElementById('transcript');" +
-                                        "if(t)t.dispatchEvent(new Event('scroll'));});",
-                                    null,
-                                )
-                            }
-                        }
-                        val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(safeInsets)
-                                .then(if (mainContentCovered) Modifier.clearAndSetSemantics {} else Modifier),
-                        ) {
-                            val nativeToolbar = catalog?.owner != null && !welcomeVisible &&
-                                activePanel == null && presentation == "none"
-                            val header = sharedHeader
-                            val headerActions = header?.actions.orEmpty()
-                            val showChatHeader = (nativeToolbar || (headerActions.isNotEmpty() &&
-                                !welcomeVisible && activePanel == null && presentation == "none"))
-                            val topInset = if (showChatHeader) 56.dp else overlayHeight
-                            Box(Modifier.fillMaxSize().padding(top = topInset)) {
-                                AndroidView(
-                                    factory = { webView },
-                                    modifier = Modifier.fillMaxSize().sidebarSwipeGesture(
-                                        motion = drawer,
-                                        enabled = drawerAllowed && !drawerOpen,
-                                        webView = webView,
-                                        onStart = ::hideKeyboard,
-                                        onSettle = { drawerOpen = it },
-                                    ),
-                                )
-                                val jump = sharedJump
-                                var lastJumpLabel by remember { mutableStateOf("") }
-                                if (jump != null) lastJumpLabel = jump.label
-                                val showJump = jump != null && presentation == "none" &&
-                                    !mainContentCovered && activePanel == null
-                                Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        AnimatedVisibility(
-                                            visible = showJump,
-                                            enter = fadeIn(tween(150)),
-                                            exit = fadeOut(tween(120)),
-                                            modifier = Modifier.zIndex(1f),
-                                        ) {
-                                            JumpToLatestButton(
-                                                label = jump?.label ?: lastJumpLabel,
-                                                onClick = {
-                                                    if (jump != null && sharedJump == jump && presentation == "none") {
-                                                        bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
-                                                    }
-                                                },
-                                                modifier = Modifier.padding(bottom = if (showComposer) 4.dp else 76.dp),
-                                            )
-                                        }
-                                        CloudComposer(
-                                            composer, composerControls,
-                                            visible = showComposer,
-                                            darkTheme = darkTheme,
-                                            canvasColor = backgroundColor,
-                                            focusToken = focusToken,
-                                            consumeFocus = { focusToken = null },
-                                        )
-                                    }
+            val jump = sharedJump
+            var lastJumpLabel by remember { mutableStateOf("") }
+            if (jump != null) lastJumpLabel = jump.label
+            val showJump = jump != null && presentation == "none" &&
+                !mainContentCovered && activePanel == null
+            Box(Modifier.matchParentSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(
+                        visible = showJump,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120)),
+                        modifier = Modifier.zIndex(1f),
+                    ) {
+                        JumpToLatestButton(
+                            label = jump?.label ?: lastJumpLabel,
+                            onClick = {
+                                if (jump != null && sharedJump == jump && presentation == "none") {
+                                    bridge.shell.command(MobileCommand.jumpToLatest(jump.token))
                                 }
-                            }
-
-                            if (showChatHeader && !loadingCoverVisible) {
-                                val currentChatTitle = cloudHistory.firstOrNull { it.current }?.title
-                                    ?: currentCatalog?.remote?.projects?.asSequence()
-                                        ?.flatMap { it.chats.asSequence() }
-                                        ?.firstOrNull { it.current }?.title
-                                    ?: stringResource(R.string.app_name)
-                                ChatTopBar(
-                                    title = currentChatTitle,
-                                    backgroundColor = backgroundColor,
-                                    showNavigation = nativeToolbar,
-                                    onOpenNavigation = ::openNavigation,
-                                    actions = if (presentation == "none") headerActions else emptyList(),
-                                    onAction = { id ->
-                                        if (header != null && sharedHeader == header && presentation == "none") {
-                                            bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
-                                        }
-                                    },
-                                    modifier = Modifier.align(Alignment.TopStart),
-                                )
-                            }
-                        }
-
-                        if (drawerVisible) {
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .graphicsLayer { alpha = drawer.progress }
-                                    .background(ConsoleTheme.colors.scrim)
-                                    .pointerInput(Unit) {},
-                            )
-                        }
-                        // Keep the list measured offscreen so its first composition doesn't
-                        // block motion events during a short opening fling.
-                        if (currentCatalog != null && !welcomeVisible) {
-                            SidebarDrawerPanel(
-                                open = targetOpen,
-                                catalog = currentCatalog,
-                                recentChats = cloudHistory,
-                                onOpenChat = ::openRecentChat,
-                                onAction = { performAction(it, currentCatalog) },
-                                onOpenWorkspaces = {
-                                    drawerOpen = false
-                                    workspacesOpen = true
-                                },
-                                onClose = { drawerOpen = false },
-                                modifier = Modifier
-                                    .graphicsLayer { translationX = (drawer.progress - 1f) * size.width }
-                                    .then(if (drawerVisible) Modifier else Modifier.clearAndSetSemantics {}),
-                                swipeModifier = Modifier.sidebarSwipeGesture(
-                                    motion = drawer,
-                                    enabled = targetOpen,
-                                    onStart = ::hideKeyboard,
-                                    onSettle = { drawerOpen = it },
-                                ),
-                            )
-                        }
-                    }
-
-                    // Native Settings or Skills overlays.
-                    when (val panel = panelSnapshot) {
-                        is ConsolePanel.Settings -> {
-                            ConsoleSettingsOverlay(
-                                page = panel.page,
-                                contentModifier = measureBar,
-                                onOverview = { settingsAction(panel, "back") },
-                                onAction = { id -> settingsAction(panel, id) },
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
-                        }
-                        is ConsolePanel.Skills -> {
-                            ConsoleSkillsBarOverlay(
-                                page = panel.page,
-                                contentModifier = measureBar,
-                                onAction = { id -> skillsAction(panel, id) },
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
-                        }
-                        null -> Unit
-                    }
-
-                    // Full-screen Remote Workspaces browser.
-                    AnimatedVisibility(
-                        visible = workspacesOpen && currentCatalog != null && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        if (currentCatalog != null) {
-                            RemoteWorkspacesScreen(
-                                remote = currentCatalog.remote,
-                                refreshing = workspacesRefreshing,
-                                onRefresh = { refreshWorkspaces() },
-                                onAction = ::workspaceAction,
-                                onShowSidebar = {
-                                    workspacesOpen = false
-                                    drawerOpen = true
-                                },
-                                onClose = { workspacesOpen = false },
-                            )
-                        }
-                    }
-
-                    // Native Welcome screen when signed out.
-                    AnimatedVisibility(
-                        visible = welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        WelcomeScreen(onSignIn = { method -> launchSignIn(method) })
-                    }
-
-                    // Cold-launch rabbit cover and slow/error recovery screen.
-                    AnimatedVisibility(
-                        visible = loadingCoverVisible && !welcomeVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        LaunchCover(
-                            isLaunching = isLaunching,
-                            slow = loadingSlow,
-                            errorMessage = loadErrorMessage,
-                            onRetry = {
-                                val target = failedPage ?: ConsoleOrigin.HOME_URL
-                                showLoading(target)
-                                webView.loadUrl(target)
                             },
-                            onOpenCloud = {
-                                showLoading(ConsoleOrigin.HOME_URL)
-                                webView.loadUrl(ConsoleOrigin.HOME_URL)
-                            },
+                            modifier = Modifier.padding(bottom = if (showComposer) 4.dp else 76.dp),
                         )
                     }
+                    CloudComposer(
+                        composer, composerControls,
+                        visible = showComposer,
+                        darkTheme = darkTheme,
+                        canvasColor = backgroundColor,
+                        focusToken = focusToken,
+                        consumeFocus = { focusToken = null },
+                    )
                 }
+            }
+            if (showChatHeader && !loadingCoverVisible) {
+                val currentChatTitle = cloudHistory.firstOrNull { it.current }?.title
+                    ?: currentCatalog?.remote?.projects?.asSequence()
+                        ?.flatMap { it.chats.asSequence() }
+                        ?.firstOrNull { it.current }?.title
+                    ?: stringResource(R.string.app_name)
+                ChatTopBar(
+                    title = currentChatTitle,
+                    backgroundColor = backgroundColor,
+                    showNavigation = nativeToolbar,
+                    onOpenNavigation = ::openNavigation,
+                    actions = headerActions,
+                    onAction = { id ->
+                        if (header != null && sharedHeader == header && presentation == "none") {
+                            bridge.shell.command(MobileCommand.control(ControlDomain.CHAT_HEADER, header.token, id))
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.TopStart).onSizeChanged { headerHeight = it.height },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ShellOverlays() {
+        val error = signInErrorMessage
+        val offer = updater.pendingOffer
+        if (error != null) {
+            ConsoleAlertDialog(
+                title = stringResource(R.string.unable_to_sign_in),
+                message = error,
+                confirmLabel = stringResource(R.string.ok),
+                onDismiss = { signInErrorMessage = null },
+            )
+        } else if (offer != null) {
+            ConsoleAlertDialog(
+                title = stringResource(R.string.update_available),
+                message = stringResource(R.string.update_message, offer.version),
+                confirmLabel = stringResource(R.string.update_now),
+                dismissLabel = stringResource(R.string.update_later),
+                onDismiss = updater::dismissOffer,
+                onConfirm = { updater.acceptOffer(offer) },
+            )
+        }
+
+        val currentCatalog = catalog
+        val measureBar = Modifier.onSizeChanged { overlayHeight = it.height }
+        Box(Modifier.fillMaxSize()) {
+            // Native Settings or Skills overlays.
+            when (val panel = activePanel) {
+                is ConsolePanel.Settings -> {
+                    ConsoleSettingsOverlay(
+                        page = panel.page,
+                        contentModifier = measureBar,
+                        onOverview = { settingsAction(panel, "back") },
+                        onAction = { id -> settingsAction(panel, id) },
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                is ConsolePanel.Skills -> {
+                    ConsoleSkillsBarOverlay(
+                        page = panel.page,
+                        contentModifier = measureBar,
+                        onAction = { id -> skillsAction(panel, id) },
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                null -> Unit
+            }
+
+            // Full-screen Remote Workspaces browser.
+            AnimatedVisibility(
+                visible = workspacesOpen && currentCatalog != null && !welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                if (currentCatalog != null) {
+                    RemoteWorkspacesScreen(
+                        remote = currentCatalog.remote,
+                        refreshing = workspacesRefreshing,
+                        onRefresh = { refreshWorkspaces() },
+                        onAction = ::workspaceAction,
+                        onShowSidebar = {
+                            workspacesOpen = false
+                            drawerOpen = true
+                        },
+                        onClose = { workspacesOpen = false },
+                    )
+                }
+            }
+
+            // Native Welcome screen when signed out.
+            AnimatedVisibility(
+                visible = welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                WelcomeScreen(onSignIn = { method -> launchSignIn(method) })
+            }
+
+            // Cold-launch rabbit cover and slow/error recovery screen.
+            AnimatedVisibility(
+                visible = loadingCoverVisible && !welcomeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                LaunchCover(
+                    isLaunching = isLaunching,
+                    slow = loadingSlow,
+                    errorMessage = loadErrorMessage,
+                    onRetry = {
+                        val target = failedPage ?: ConsoleOrigin.HOME_URL
+                        showLoading(target)
+                        webView.loadUrl(target)
+                    },
+                    onOpenCloud = {
+                        showLoading(ConsoleOrigin.HOME_URL)
+                        webView.loadUrl(ConsoleOrigin.HOME_URL)
+                    },
+                )
             }
         }
     }
@@ -1025,6 +1022,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(slowLoadRunnable)
         bridge.shell.navigationStarted()
         fileResult?.onReceiveValue(null)
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }

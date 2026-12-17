@@ -18,13 +18,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -494,7 +492,6 @@ internal fun SidebarDrawerPanel(
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    swipeModifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
@@ -521,12 +518,10 @@ internal fun SidebarDrawerPanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             Row(
-                modifier = swipeModifier
+                modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -556,7 +551,7 @@ internal fun SidebarDrawerPanel(
                     enabled = newChatTool.enabled,
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    modifier = swipeModifier
+                    modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp)
                         .padding(bottom = 8.dp)
@@ -647,7 +642,7 @@ internal fun SidebarDrawerPanel(
             }
 
             LazyColumn(
-                modifier = swipeModifier
+                modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -737,7 +732,7 @@ internal fun SidebarDrawerPanel(
             // Footer account & settings bar
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(
-                modifier = swipeModifier
+                modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {

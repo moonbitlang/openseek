@@ -1,0 +1,5 @@
+<resources>
+    <item name="sidebar_content" type="id" />
+    <item name="chat_controls" type="id" />
+    <item name="shell_overlays" type="id" />
+</resources>
