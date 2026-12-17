@@ -19,6 +19,11 @@ const SendTimeoutMs : Int32 = 5000
 const MaxReplyChars : Int32 = 65536
 
 ///|
+/// Maximum serialized length of one catalog item (with separator comma),
+/// leaving room for the `list_reply` envelope, summary, and cursor.
+const MaxCatalogItemChars : Int32 = MaxReplyChars - 512
+
+///|
 /// Serialized UTF-8 byte cap for a single `describe` reply (1 MiB), large
 /// enough to deliver real-world >16 KiB input schemas intact to scripts while
 /// keeping loopback memory bounded.
@@ -364,7 +369,7 @@ async fn Service::list(self : Service, fields : Map[String, Json]) -> Json {
     } else {
       items
     }
-    self.snapshots.take(items)
+    self.snapshots.take(drop_oversized_items(items))
   }
   list_reply(snapshot, cursor)
 }
@@ -432,7 +437,7 @@ fn list_reply(snapshot : Snapshot, cursor : Int32) -> Json raise InvalidList {
     )
   }
   // Room kept for the envelope, the summary, and the next cursor.
-  let budget = MaxReplyChars - 512
+  let budget = MaxCatalogItemChars
   let listed : Array[Json] = []
   let mut used = 0
   for item in items[cursor:] {
@@ -538,6 +543,34 @@ async fn save_image(
   } noraise {
     _ => Ok(path)
   }
+}
+
+///|
+/// Omit any catalog item that cannot fit a single host reply frame so one
+/// misbehaving server advertising an oversized identifier cannot break catalog
+/// downloads for healthy servers. If a server header item itself is oversized,
+/// its tools are skipped together with it.
+fn drop_oversized_items(items : Array[Json]) -> Array[Json] {
+  let kept : Array[Json] = []
+  let mut skipped_server : String? = None
+  for item in items {
+    let fits = item.stringify().length() + 1 <= MaxCatalogItemChars
+    match item {
+      { "server": String(name), "tool": _, .. } =>
+        if skipped_server != Some(name) && fits {
+          kept.push(item)
+        }
+      { "server": String(name), .. } =>
+        if fits {
+          skipped_server = None
+          kept.push(item)
+        } else {
+          skipped_server = Some(name)
+        }
+      _ => if fits { kept.push(item) }
+    }
+  }
+  kept
 }
 
 ///|

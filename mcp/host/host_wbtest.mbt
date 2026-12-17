@@ -287,6 +287,61 @@ test "list_reply rejects an oversized single item instead of exceeding the frame
 }
 
 ///|
+test "drop_oversized_items isolates huge tool and server items from healthy servers" {
+  let huge_name = "x".repeat(MaxReplyChars)
+  let filtered = drop_oversized_items([
+    { "server": "noisy" },
+    {
+      "server": "noisy",
+      "tool": {
+        "name": Json(huge_name),
+        "description": "too big",
+        "input_schema": { "type": "object" },
+      },
+    },
+    {
+      "server": "noisy",
+      "tool": {
+        "name": "ok_tool",
+        "description": "fits",
+        "input_schema": { "type": "object" },
+      },
+    },
+    { "server": Json(huge_name) },
+    {
+      "server": Json(huge_name),
+      "tool": {
+        "name": "orphan",
+        "description": "should drop with oversized server",
+        "input_schema": { "type": "object" },
+      },
+    },
+    { "server": "healthy" },
+    {
+      "server": "healthy",
+      "tool": {
+        "name": "list_issues",
+        "description": "fits",
+        "input_schema": { "type": "object" },
+      },
+    },
+  ])
+  assert_eq(
+    filtered.map(item => {
+      match item {
+        { "server": String(s), "tool": { "name": String(t), .. }, .. } =>
+          "\{s}/\{t}"
+        { "server": String(s), .. } => s
+        _ => "?"
+      }
+    }),
+    ["noisy", "noisy/ok_tool", "healthy", "healthy/list_issues"],
+  )
+  let reply = list_reply({ id: 0, items: filtered, }, 0)
+  assert_true(reply.stringify().length() <= MaxReplyChars)
+}
+
+///|
 test "inject_ask_user keeps seekmoon grouped ahead of later servers and survives offline device" {
   let grouped = inject_ask_user([
     { "server": "seekmoon" },
