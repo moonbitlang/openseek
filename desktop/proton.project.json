@@ -23,11 +23,6 @@
           "binaries": ["seekmoon/**"]
         }
       }
-    },
-    "windows": {
-      "package": {
-        "nsis_include": "package/windows/migration.nsh"
-      }
     }
   }
 }

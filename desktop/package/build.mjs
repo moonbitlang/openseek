@@ -574,9 +574,6 @@ class Build {
     const config = JSON.parse(await readFile(join(this.desktop, "proton.project.json"), "utf8"));
     config.identifier = `${config.identifier}${DevelopmentSuffix}`;
     config.package.product_name = DevelopmentProduct;
-    if (config.platforms?.windows?.package) {
-      config.platforms.windows.package.nsis_include = null;
-    }
     // The generated config has to sit beside the one it derives from: every
     // relative path in a project config — the backend package, icons, staged
     // resources, the signing list, the output directory — resolves against the
