@@ -4413,32 +4413,74 @@ fn update_inner(
           Office(data_base64~, media_type~, sig~) =>
             if media_type == "application/pdf" {
               match previous {
-                TabPdf(document=prev_doc, sig=prev_sig) if prev_sig == sig &&
-                  !(prev_doc.status is PdfFailed(_)) => {
-                  // An in-flight watcher read returning the exact signature
-                  // already committed by an in-place PDF save must not destroy
-                  // the live PDF.js session or reset edit_mode.
+                TabPdf(document=prev_doc, sig=prev_sig) if prev_doc.saving_line
+                  is Some(_) => {
+                  // An in-place PDF save RPC is currently in flight; its own
+                  // PdfTextEditFinished reply owns the updated bytes, signature,
+                  // and line geometry, so an older watcher read must not clobber it.
                   reused_mounted_pdf = true
-                  TabPdf(document=prev_doc, sig~)
+                  TabPdf(document=prev_doc, sig=prev_sig)
                 }
-                TabPdf(document=prev_doc, ..) =>
+                TabPdf(document=prev_doc, sig=prev_sig) if (
+                    prev_sig == sig || prev_doc.known_sigs.contains(sig)
+                  ) &&
+                  !(prev_doc.status is PdfFailed(_)) => {
+                  // An in-flight watcher read returning the active or an
+                  // already-superseded self-save signature must neither roll the
+                  // tab backwards nor destroy the live PDF.js session.
+                  reused_mounted_pdf = true
+                  TabPdf(
+                    document={
+                      ..prev_doc,
+                      known_sigs: push_known_pdf_sig(
+                        prev_doc.known_sigs,
+                        prev_sig,
+                      ),
+                    },
+                    sig=prev_sig,
+                  )
+                }
+                TabPdf(document=prev_doc, sig=prev_sig) =>
                   match
-                    decode_pdf_document(data_base64, state.pdf_generation + 1) {
+                    decode_pdf_document(
+                      data_base64,
+                      state.pdf_generation + 1,
+                      sig~,
+                    ) {
                     Ok(document) =>
-                      TabPdf(
-                        document={
-                          ..document,
-                          page: prev_doc.page,
-                          rotation: prev_doc.rotation,
-                          edit_mode: prev_doc.edit_mode,
-                        },
-                        sig~,
-                      )
+                      if document.bytes == prev_doc.bytes &&
+                        !(prev_doc.status is PdfFailed(_)) {
+                        // Metadata-only drift (such as Spotlight, iCloud Drive,
+                        // or Finder updating extended attributes and st_ctime
+                        // without altering PDF content bytes): adopt the new
+                        // signature in place without reloading PDF.js or
+                        // disturbing active inline editing.
+                        reused_mounted_pdf = true
+                        let known_sigs = push_known_pdf_sig(
+                          push_known_pdf_sig(prev_doc.known_sigs, prev_sig),
+                          sig,
+                        )
+                        TabPdf(document={ ..prev_doc, known_sigs, }, sig~)
+                      } else {
+                        TabPdf(
+                          document={
+                            ..document,
+                            page: prev_doc.page,
+                            rotation: prev_doc.rotation,
+                            edit_mode: prev_doc.edit_mode,
+                          },
+                          sig~,
+                        )
+                      }
                     Err(failure) => TabReadFailed(failure)
                   }
                 _ =>
                   match
-                    decode_pdf_document(data_base64, state.pdf_generation + 1) {
+                    decode_pdf_document(
+                      data_base64,
+                      state.pdf_generation + 1,
+                      sig~,
+                    ) {
                     Ok(document) => TabPdf(document~, sig~)
                     Err(failure) => TabReadFailed(failure)
                   }
@@ -5034,7 +5076,9 @@ fn update_inner(
             // owns the updated bytes, signature, and line geometry; ignore
             // watcher stats until that save settles.
             TabPdf(document~, sig~) =>
-              document.saving_line is None && sig != current_sig
+              document.saving_line is None &&
+              sig != current_sig &&
+              !document.known_sigs.contains(current_sig)
             // A deleted file whose signature came back ordinarily reappeared.
             // A selected deletion row is different: porcelain can also carry
             // a same-path untracked row, so the current filesystem object is

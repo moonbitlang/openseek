@@ -339,7 +339,11 @@ fn update_pdf_edit_active(
         }
         return (resync, state)
       }
-      let next_doc = { ..document, saving_line: Some(line_id), }
+      let next_doc = {
+        ..document,
+        saving_line: Some(line_id),
+        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
+      }
       let next_state = {
         ..state.with_pdf_document(path, next_doc),
         error: None,
@@ -371,8 +375,10 @@ fn update_pdf_edit_async(
         ctx.owner == owner &&
         state.accepts_surface_epoch(ctx, owner, epoch) &&
         state.docs.get(path)
-        is Some({ state: TabPdf(document~, sig=cur_sig), stale: false, .. }) &&
-        cur_sig == sig &&
+        is Some(
+          { state: TabPdf(document~, sig=cur_sig), stale: false, .. } as doc,
+        ) &&
+        document.matches_sig(cur_sig, sig) &&
         document.generation == generation else {
         return (@cmd.none, state)
       }
@@ -380,23 +386,66 @@ fn update_pdf_edit_async(
         ctx.active_file == Some(path)
       match result {
         Ok(PdfTextLines(sig=reply_sig, lines~)) => {
-          guard reply_sig == sig else {
+          if reply_sig != cur_sig && document.known_sigs.contains(reply_sig) {
             let reset_doc = { ..document, text_lines: PdfTextLinesIdle, }
-            return (@cmd.none, state.with_pdf_document(path, reset_doc))
+            let reset_state = state.with_pdf_document(path, reset_doc)
+            let retry_cmd = if is_active &&
+              reset_doc.edit_mode &&
+              reset_doc.status is PdfReady &&
+              dispatch is Some(emit) {
+              request_pdf_text_lines(
+                emit,
+                reset_state,
+                ctx,
+                path,
+                cur_sig,
+                reset_doc.generation,
+              )
+            } else {
+              @cmd.none
+            }
+            return (retry_cmd, reset_state)
           }
-          let next_doc = { ..document, text_lines: PdfTextLinesReady(lines), }
-          let next_state = state.with_pdf_document(path, next_doc)
-          let cmd = if is_active &&
+          let known = push_known_pdf_sig(
+            push_known_pdf_sig(document.known_sigs, cur_sig),
+            reply_sig,
+          )
+          let next_doc = {
+            ..document,
+            text_lines: PdfTextLinesReady(lines),
+            known_sigs: known,
+          }
+          let docs = state.docs.copy()
+          docs[path] = {
+            ..doc,
+            state: TabPdf(document=next_doc, sig=reply_sig),
+          }
+          let next_state = { ..state, docs, }
+          let cmds : Array[@cmd.Cmd] = []
+          if is_active &&
             next_doc.edit_mode &&
             next_doc.status is PdfReady &&
             dispatch is Some(emit) {
-            mount_pdf_edit_overlay_cmd(
-              emit, next_state, ctx, path, sig, next_doc, lines,
+            cmds.push(
+              mount_pdf_edit_overlay_cmd(
+                emit, next_state, ctx, path, reply_sig, next_doc, lines,
+              ),
             )
-          } else {
-            @cmd.none
           }
-          (cmd, next_state)
+          if reply_sig != cur_sig && is_active && dispatch is Some(emit) {
+            cmds.push(
+              read_file(
+                emit,
+                owner,
+                state.request_epoch,
+                path,
+                doc.name,
+                range=None,
+                cloud?=ctx.cloud_files,
+              ),
+            )
+          }
+          (@cmd.batch(cmds), next_state)
         }
         Ok(PdfTextEncrypted) => {
           let next_doc = {
@@ -474,7 +523,7 @@ fn update_pdf_edit_async(
         state.accepts_surface_epoch(ctx, owner, epoch) &&
         state.docs.get(path)
         is Some({ state: TabPdf(document~, sig=cur_sig), .. } as doc) &&
-        cur_sig == sig &&
+        document.matches_sig(cur_sig, sig) &&
         document.generation == generation else {
         return (@cmd.none, state)
       }
@@ -503,6 +552,13 @@ fn update_pdf_edit_async(
           } else {
             PdfLoading
           }
+          let known_sigs = push_known_pdf_sig(
+            push_known_pdf_sig(
+              push_known_pdf_sig(document.known_sigs, sig),
+              cur_sig,
+            ),
+            new_sig,
+          )
           let next_doc : PdfDocument = {
             ..document,
             bytes: new_bytes,
@@ -512,6 +568,7 @@ fn update_pdf_edit_async(
             edit_mode: true,
             text_lines: PdfTextLinesReady(new_lines),
             saving_line: None,
+            known_sigs,
           }
           let docs = state.docs.copy()
           docs[path] = {

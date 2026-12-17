@@ -197,3 +197,73 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   assert_eq(lines4[0].text, "证明即lambda")
   assert_eq(lines4[1].text, "类型系统与构造证明")
 }
+
+///|
+async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk bytes are unchanged" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-edit-meta-")
+  defer @fs.remove(dir, recursive=true)
+  let fixture_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let pdf_path = "\{dir}/report.pdf"
+  @fs.write_binary(pdf_path, fixture_bytes, create_mode=CreateOrTruncate)
+  let uri_path = @pathx.Path(@fs.realpath(pdf_path))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  guard @files.read_file({ path: uri_path, root: None, max_bytes: None, })
+    is BinaryContent(media_type="application/pdf", sig=sig0, ..) else {
+    fail("expected initial PDF read")
+  }
+  guard @files.inspect_pdf_text({ path: uri_path, })
+    is PdfTextLines(lines=lines0, ..) else {
+    fail("expected initial PdfTextLines")
+  }
+  // Simulate Spotlight / iCloud / Finder / touch updating inode timestamps
+  // without altering a single byte of the PDF content on disk
+  @async.sleep(15)
+  @fs.write_binary(pdf_path, fixture_bytes, create_mode=CreateOrTruncate)
+  let drifted = @files.stat_files({ paths: [uri_path], })
+  guard drifted.stats is [{ signature: Present(drifted_sig), .. }] &&
+    drifted_sig != sig0 else {
+    fail("expected filesystem metadata stamp to drift")
+  }
+  // Edit #1 with expected_sig=sig0 must succeed because PDF content SHA-256 matches
+  let saved1 = @files.edit_pdf_text(
+    {
+      path: uri_path,
+      expected_sig: sig0,
+      page: 1,
+      line_id: lines0[0].line_id,
+      expected_text: "OpenSeek PDF preview",
+      replacement_text: "OpenSeek PDF after drift",
+    },
+    allow_system_fonts=false,
+  )
+  guard saved1 is PdfTextSaved(sig=sig1, lines=lines1, ..) else {
+    fail(
+      "expected PdfTextSaved despite metadata-only drift, got \{saved1.to_json().stringify()}",
+    )
+  }
+  // Drift metadata a second time right after Edit #1's atomic save
+  let edited1_bytes = @fs.read_binary(pdf_path)
+  @async.sleep(15)
+  @fs.write_binary(pdf_path, edited1_bytes, create_mode=CreateOrTruncate)
+  let saved2 = @files.edit_pdf_text(
+    {
+      path: uri_path,
+      expected_sig: sig1,
+      page: 1,
+      line_id: lines1[1].line_id,
+      expected_text: "Selectable first page text",
+      replacement_text: "Second edit without false conflict",
+    },
+    allow_system_fonts=false,
+  )
+  guard saved2 is PdfTextSaved(lines=lines2, ..) else {
+    fail(
+      "expected second PdfTextSaved despite metadata drift, got \{saved2.to_json().stringify()}",
+    )
+  }
+  assert_eq(lines2[0].text, "OpenSeek PDF after drift")
+  assert_eq(lines2[1].text, "Second edit without false conflict")
+}

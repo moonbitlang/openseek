@@ -680,3 +680,176 @@ test "steady-state PDF runtime events during edit mode do not remount or raise s
   assert_true(after_sel_err.error is None)
   assert_true(after_sel_err.is_pdf_text_editing(ctx))
 }
+
+///|
+test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift never roll back or drop PDF saves" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let line1 : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 700.0,
+    max_x: 240.0,
+    max_y: 716.0,
+    text: "Line one",
+    font_size_user: 12.0,
+    editable: true,
+  }
+  let docs = fixture.docs.copy()
+  docs[path] = {
+    ..docs[path],
+    state: TabPdf(
+      document={
+        ..document,
+        status: PdfReady,
+        pages: Some(2),
+        edit_mode: true,
+        text_lines: PdfTextLinesReady([line1]),
+      },
+      sig="pdf:1",
+    ),
+  }
+  let ready = { ..fixture, docs, }
+  // 1. User commits Edit #1 (saving_line is Some(_), RPC in flight)
+  let (_, saving1) = update_pdf(
+    dispatch=test_emit(),
+    ready,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      line_id="p1:s0:o3-3:l0",
+      expected_text="Line one",
+      replacement_text="Line one edited",
+    ),
+  )
+  assert_eq(pdf_in(saving1, path).saving_line, Some("p1:s0:o3-3:l0"))
+  // While Edit #1 is in flight, an earlier watcher FileLoaded arrives with
+  // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber saving_line or generation!
+  let (_, during_save) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(document.bytes),
+        media_type="application/pdf",
+        sig="pdf:1:xattr",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saving1,
+    ctx,
+  )
+  assert_eq(pdf_in(during_save, path).saving_line, Some("p1:s0:o3-3:l0"))
+  assert_eq(pdf_in(during_save, path).generation, 7)
+  // Edit #1 finishes and must be accepted cleanly (not dropped!)
+  let bytes_v2 = b"%PDF-1.7 v2"
+  let line1_v2 = { ..line1, text: "Line one edited", }
+  let (_, saved1) = update_pdf(
+    dispatch=test_emit(),
+    during_save,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
+          line1_v2,
+        ]),
+      ),
+    ),
+  )
+  assert_eq(pdf_in(saved1, path).bytes, bytes_v2)
+  assert_eq(pdf_in(saved1, path).generation, 8)
+  // 2. Out-of-order stale FileLoaded carrying superseded historical sig "pdf:1"
+  //    arrives AFTER Edit #1 moved the tab to "pdf:2": must NOT roll backwards!
+  let (_, after_stale_read) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(document.bytes),
+        media_type="application/pdf",
+        sig="pdf:1",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saved1,
+    ctx,
+  )
+  guard after_stale_read.docs.get(path)
+    is Some({ state: TabPdf(document=kept_doc, sig=kept_sig), .. }) else {
+    fail("expected TabPdf")
+  }
+  assert_eq(kept_sig, "pdf:2")
+  assert_eq(kept_doc.bytes, bytes_v2)
+  assert_eq(kept_doc.generation, 8)
+  // 3. Metadata-only FileLoaded ("pdf:2:icloud", identical bytes_v2!) updates
+  //    sig in place without incrementing generation or tearing down edit lines,
+  //    and the mounted overlay (holding sig="pdf:2", generation=8) can still commit Edit #2!
+  let (_, after_meta_drift) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(bytes_v2),
+        media_type="application/pdf",
+        sig="pdf:2:icloud",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    after_stale_read,
+    ctx,
+  )
+  guard after_meta_drift.docs.get(path)
+    is Some({ state: TabPdf(document=drift_doc, sig=drift_sig), .. }) else {
+    fail("expected TabPdf after metadata drift")
+  }
+  assert_eq(drift_sig, "pdf:2:icloud")
+  assert_eq(drift_doc.generation, 8)
+  assert_true(drift_doc.status is PdfReady)
+  assert_eq(drift_doc.text_lines, PdfTextLinesReady([line1_v2]))
+  let (_, saving2) = update_pdf(
+    dispatch=test_emit(),
+    after_meta_drift,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:2",
+      generation=8,
+      page=1,
+      line_id="p1:s0:o3-3:l0",
+      expected_text="Line one edited",
+      replacement_text="Line one edited twice",
+    ),
+  )
+  assert_eq(pdf_in(saving2, path).saving_line, Some("p1:s0:o3-3:l0"))
+}

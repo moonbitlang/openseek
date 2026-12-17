@@ -590,6 +590,7 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   saving_line : String?
+  known_sigs : Array[String]
 }
 
 #derive(Eq)

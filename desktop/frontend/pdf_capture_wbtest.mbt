@@ -25,6 +25,7 @@ fn pdf_capture_model() -> (Model, @fileeditor.Ctx, @common.Uri) raise {
       edit_mode: false,
       text_lines: PdfTextLinesIdle,
       saving_line: None,
+      known_sigs: [],
     }),
   }
   ({ ..model, file_panel: { ..model.file_panel, docs, }, }, ctx, path)

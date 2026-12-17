@@ -86,6 +86,64 @@ let cached_host_system_fonts : Ref[Array[@textedit.FallbackFontData]?] = Ref(
 )
 
 ///|
+let pdf_sig_sha256_order : Array[String] = []
+
+///|
+let pdf_sig_sha256_table : Map[String, String] = Map([])
+
+///|
+fn pdf_sha256_hex(bytes : Bytes) -> String {
+  @crypto.bytes_to_hex_string(@crypto.sha256(bytes)).to_lower()
+}
+
+///|
+fn record_pdf_sig_sha256_digest(
+  canonical_target : String,
+  sig : String,
+  digest : String,
+) -> Unit {
+  if canonical_target.is_empty() || sig.is_empty() {
+    return
+  }
+  let key = "\{canonical_target}\n\{sig}"
+  if !pdf_sig_sha256_table.contains(key) {
+    if pdf_sig_sha256_order.length() >= 128 {
+      let evicted = pdf_sig_sha256_order.remove(0)
+      pdf_sig_sha256_table.remove(evicted)
+    }
+    pdf_sig_sha256_order.push(key)
+  }
+  pdf_sig_sha256_table[key] = digest
+}
+
+///|
+fn record_pdf_sig_sha256(
+  canonical_target : String,
+  sig : String,
+  bytes : Bytes,
+) -> Unit {
+  record_pdf_sig_sha256_digest(canonical_target, sig, pdf_sha256_hex(bytes))
+}
+
+///|
+fn lookup_pdf_sig_sha256(canonical_target : String, sig : String) -> String? {
+  pdf_sig_sha256_table.get("\{canonical_target}\n\{sig}")
+}
+
+///|
+/// Check whether two `mtime_s:mtime_ns:ctime_s:ctime_ns:size` stamps have
+/// identical nanosecond `mtime` and byte `size` (only `ctime` metadata changed).
+fn same_pdf_mtime_and_size(sig_a : String, sig_b : String) -> Bool {
+  let parts_a = [ for part in sig_a.split(":") => part ]
+  let parts_b = [ for part in sig_b.split(":") => part ]
+  parts_a.length() == 5 &&
+  parts_b.length() == 5 &&
+  parts_a[0] == parts_b[0] &&
+  parts_a[1] == parts_b[1] &&
+  parts_a[4] == parts_b[4]
+}
+
+///|
 fn pdf_hex_codepoint(cp : Int32) -> String {
   let digits : ReadOnlyArray[Char] = [
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
@@ -258,7 +316,8 @@ pub async fn inspect_pdf_text(
   payload : @protocol.InspectPdfTextPayload,
 ) -> @protocol.InspectPdfTextReply {
   let file = @pathx.Absolute::parse_resource_path(payload.path)
-  let source = @fs.open(file.to_string(), mode=ReadOnly) catch {
+  let target = @fs.realpath(file.to_string()) catch { _ => file.to_string() }
+  let source = @fs.open(target, mode=ReadOnly) catch {
     err => return PdfTextInspectFailed(message="\{err}")
   }
   defer source.close()
@@ -270,6 +329,7 @@ pub async fn inspect_pdf_text(
   }
   let bytes = source.read_all()
   let sig = file_stamp(source.mtime(), source.ctime(), source.size())
+  record_pdf_sig_sha256(target, sig, bytes)
   let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
     err => {
       let summary = @pdfcore.pdf_error_summary(err)
@@ -316,8 +376,17 @@ pub async fn edit_pdf_text(
     let sig = file_stamp(source.mtime(), source.ctime(), source.size())
     (data, sig)
   }
+  let disk_sha256 = pdf_sha256_hex(bytes)
+  record_pdf_sig_sha256_digest(target, current_sig, disk_sha256)
   if current_sig != payload.expected_sig {
-    return PdfTextConflict(current_sig~)
+    let content_matches = match
+      lookup_pdf_sig_sha256(target, payload.expected_sig) {
+      Some(expected_sha) => expected_sha == disk_sha256
+      None => same_pdf_mtime_and_size(current_sig, payload.expected_sig)
+    }
+    if !content_matches {
+      return PdfTextConflict(current_sig~)
+    }
   }
   let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
     err => {
@@ -410,10 +479,15 @@ pub async fn edit_pdf_text(
     replace=true,
     before_commit=() => {
       match file_signature(target) {
-        Present(latest) if latest == payload.expected_sig => ()
+        Present(latest) if latest == current_sig => ()
         Present(latest) => {
-          conflict_sig = Some(latest)
-          raise InvalidRequest("concurrent modification")
+          let latest_bytes = @fs.read_binary(target) catch {
+            err => raise InvalidRequest("\{err}")
+          }
+          if pdf_sha256_hex(latest_bytes) != disk_sha256 {
+            conflict_sig = Some(latest)
+            raise InvalidRequest("concurrent modification")
+          }
         }
         Missing => {
           conflict_sig = Some("")
@@ -432,6 +506,7 @@ pub async fn edit_pdf_text(
   }
   defer saved.close()
   let new_sig = file_stamp(saved.mtime(), saved.ctime(), saved.size())
+  record_pdf_sig_sha256(target, new_sig, out_bytes)
   PdfTextSaved(
     data_base64=@base64.encode(out_bytes),
     sig=new_sig,

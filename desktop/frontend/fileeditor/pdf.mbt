@@ -32,15 +32,43 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   saving_line : String?
+  known_sigs : Array[String]
+}
+
+///|
+fn push_known_pdf_sig(known : Array[String], sig : String) -> Array[String] {
+  if sig.is_empty() || known.contains(sig) {
+    return known
+  }
+  let next = known.copy()
+  if next.length() >= 32 {
+    ignore(next.remove(0))
+  }
+  next.push(sig)
+  next
+}
+
+///|
+fn PdfDocument::matches_sig(
+  self : PdfDocument,
+  current_sig : String,
+  candidate_sig : String,
+) -> Bool {
+  current_sig == candidate_sig || self.known_sigs.contains(candidate_sig)
 }
 
 ///|
 fn decode_pdf_document(
   data_base64 : String,
   generation : Int32,
+  sig? : String,
 ) -> Result[PdfDocument, Failure] {
   let bytes = @base64.decode(data_base64) catch {
     _ => return Err(PdfPreviewFailed)
+  }
+  let known_sigs = match sig {
+    Some(s) if !s.is_empty() => [s]
+    _ => []
   }
   Ok({
     bytes,
@@ -55,6 +83,7 @@ fn decode_pdf_document(
     edit_mode: false,
     text_lines: PdfTextLinesIdle,
     saving_line: None,
+    known_sigs,
   })
 }
 
@@ -91,7 +120,7 @@ fn State::accepts_pdf_runtime(
   ctx.active_file == Some(path) &&
   (match self.docs.get(path) {
     Some({ state: TabPdf(document~, sig=current), .. }) =>
-      current == sig &&
+      document.matches_sig(current, sig) &&
       document.generation == generation &&
       !(document.status is PdfFailed(_))
     _ => false

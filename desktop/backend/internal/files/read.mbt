@@ -322,8 +322,15 @@ pub async fn read_file(
   // raster signatures rather than extensions and returns decoded text without
   // making callers perform a second UTF-8 pass.
   match office_media_type {
-    Some(media_type) =>
+    Some(media_type) => {
+      if media_type == "application/pdf" {
+        let canonical = @fs.realpath(file.to_string()) catch {
+          _ => file.to_string()
+        }
+        record_pdf_sig_sha256(canonical, sig, bytes)
+      }
       BinaryContent(data_base64=@base64.encode(bytes), media_type~, sig~)
+    }
     None =>
       match @filekind.classify(bytes) {
         Image(media_type~) =>
