@@ -175,13 +175,13 @@ fn download_button(
       DownloadToLocal
     },
   )
-  @html.button(
-    type_="button",
-    class="file-reveal-button",
-    title=label,
+  @ui.icon_button(
+    label,
+    @icons.icon_arrow_down(),
+    compact=true,
+    class="breadcrumb-action",
     disabled=pending,
     on_click=dispatch(DownloadFile(desktop~, path~)),
-    attrs=@html.Attrs::build().aria_label(label).aria_busy(pending.to_string()),
-    [@icons.icon_arrow_down(), @html.text(label)],
+    attrs=@html.Attrs::build().aria_busy(pending.to_string()),
   )
 }

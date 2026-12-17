@@ -424,8 +424,16 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   white-space: pre-line;
 }
 
-@container main-pane (max-width: 700px) {
+/* Leave 50px on either side of the 820px stream, accounting for the
+   additional 300px column when the conversation overview is open. */
+@container main-pane (width < 920px) {
   .transcript-overview {
+    display: none;
+  }
+}
+
+@container main-pane (width < 1220px) {
+  main:has(> .conv-overview) .transcript-overview {
     display: none;
   }
 }
