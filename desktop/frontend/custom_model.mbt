@@ -191,8 +191,12 @@ fn Model::custom_models(self : Model) -> Array[@protocol.CustomModel] {
 fn custom_models_settings_patch(
   models : Array[@protocol.CustomModel],
   credential? : @protocol.ProviderPatch,
+  provider~ : ApiProvider = Custom,
 ) -> @protocol.SettingsSetPayload {
-  settings_patch(providers?=credential.map(edit => { "custom": edit }), models~)
+  settings_patch(
+    providers?=credential.map(edit => Map([(provider.wire(), edit)])),
+    models~,
+  )
 }
 
 ///|
@@ -265,15 +269,16 @@ fn Model::update_custom_model(
       let existing = settings.models
       if draft.can_submit(existing) {
         let models = draft.apply(existing)
-        // Bundle an unsaved Custom API key only inside the setup modal once a
-        // plausible Custom URL is present, and include that URL in the same
+        // Bundle an unsaved endpoint API key only inside the setup modal once a
+        // plausible endpoint URL is present, and include that URL in the same
         // patch so an invalid URL rejects the credential write atomically.
+        let provider = settings.endpoint.provider
         let credential : @protocol.ProviderPatch? = if self.api_setup.is_open() &&
-          settings.endpoint.provider is Custom &&
+          provider.is_custom_endpoint() &&
           settings.endpoint.ready() &&
           self.staged_api_key() is Some(key) {
           Some({
-            api_url: settings.endpoint.config(Custom).api_url,
+            api_url: settings.endpoint.config(provider).api_url,
             api_key: Some(key),
           })
         } else {
@@ -281,7 +286,7 @@ fn Model::update_custom_model(
         }
         self.enqueue_focused_settings(
           dispatch,
-          custom_models_settings_patch(models, credential?),
+          custom_models_settings_patch(models, credential?, provider~),
           submitted_draft=draft,
         )
       } else {

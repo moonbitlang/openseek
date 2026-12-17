@@ -94,13 +94,13 @@ fn openseek_model_group(
   let listed : Array[@deepseek.Model] = match provider {
     Deepseek | MoonBit365 | OpenRouter => [Deepseek(V4Pro), Deepseek(V4Flash)]
     Glm => [Glm(G53), Glm(G53Flash)]
-    Custom | OpenAIOAuth => []
+    Custom | Ollama | OpenAIOAuth => []
   }
   let options = listed.map(model => @composer.ModelOption::{
     value: ModelChoice::OpenSeekModel(model).wire(),
     label: model.label(),
   })
-  if provider is Custom {
+  if provider.is_custom_endpoint() {
     for entry in saved {
       options.push({
         value: ModelChoice::OpenSeekModel(custom_model_engine_model(entry)).wire(),
@@ -117,7 +117,10 @@ fn openseek_model_group(
     }
   }
   let selected_is_listed = listed.contains(selected) ||
-    (provider is Custom && find_custom_model(saved, selected) is Some(_)) ||
+    (
+      provider.is_custom_endpoint() &&
+      find_custom_model(saved, selected) is Some(_)
+    ) ||
     (
       provider is OpenAIOAuth &&
       find_openai_oauth_model(openai_models, selected) is Some(_)
@@ -127,7 +130,7 @@ fn openseek_model_group(
       find_openai_oauth_model(openai_models, selected)
       .map(entry => entry.display_name)
       .unwrap_or(selected.label())
-    } else if provider is Custom || selected is @deepseek.Custom(_) {
+    } else if provider.is_custom_endpoint() || selected is @deepseek.Custom(_) {
       find_custom_model(saved, selected)
       .map(custom_model_display_name)
       .unwrap_or(selected.label())
@@ -194,7 +197,7 @@ fn Model::selected_model_name(self : Model, model : @deepseek.Model) -> String {
       return entry.display_name
     }
   }
-  if self.api_provider() is Custom || model is @deepseek.Custom(_) {
+  if self.api_provider().is_custom_endpoint() || model is @deepseek.Custom(_) {
     if find_custom_model(self.custom_models(), model) is Some(entry) {
       return custom_model_display_name(entry)
     }
@@ -454,8 +457,8 @@ fn model_availability_for(
   openai_models : Array[@protocol.OpenAIOAuthModelInfo],
 ) -> ModelAvailability {
   match (provider, model) {
-    (Custom, _) if saved.is_empty() => ModelNoneSaved
-    (Custom, _) =>
+    (Custom | Ollama, _) if saved.is_empty() => ModelNoneSaved
+    (Custom | Ollama, _) =>
       if find_custom_model(saved, model) is Some(_) {
         ModelReady
       } else if model is @deepseek.Custom(_) {

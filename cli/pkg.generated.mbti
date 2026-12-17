@@ -8,11 +8,17 @@ import {
 }
 
 // Values
+pub const OllamaDefaultApiUrl : String = "http://localhost:11434/v1/chat/completions"
+
+pub const OllamaPlaceholderApiKey : String = "unused"
+
 pub fn agent_shared_options(global? : Bool) -> Array[@argparse.OptionArg]
 
 pub fn failure_message(StringView) -> StringView
 
 pub fn is_builtin_non_openai_model(String) -> Bool
+
+pub fn normalize_ollama_api_url(String) -> String
 
 pub fn parse_non_negative_int(String, String) -> Int32 raise
 
@@ -33,6 +39,7 @@ pub fn value(@argparse.Matches, String) -> String raise
 pub(all) enum ChatProvider {
   ApiKey
   OpenAIOAuth
+  Ollama
 }
 
 // Type aliases

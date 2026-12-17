@@ -71,7 +71,7 @@ async fn run_serve(
     None => (None, None)
   }
   let resolved = @setup.resolve_chat_runtime(matches, recorded)
-  let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+  let { model, thinking, reasoning_effort, api_url, api_key, auth, .. } = resolved
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
   let max_context_continuations = @options.max_context_continuations(matches)

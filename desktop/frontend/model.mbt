@@ -351,6 +351,7 @@ priv enum ApiProvider {
   Glm
   OpenRouter
   Custom
+  Ollama
 }
 
 ///|
@@ -397,6 +398,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
+    Ollama => "ollama"
   }
 }
 
@@ -412,6 +414,7 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
     "glm" => Glm
     "openrouter" => OpenRouter
     "custom" => Custom
+    "ollama" => Ollama
     _ => Deepseek
   }
 }
@@ -421,11 +424,22 @@ fn ApiProvider::parse(value : String) -> ApiProvider {
 /// the page's last model choice belong to different known model families.
 fn ApiProvider::default_model(self : ApiProvider) -> @deepseek.Model {
   match self {
-    Deepseek | MoonBit365 | OpenAIOAuth | OpenRouter | Custom =>
+    Deepseek | MoonBit365 | OpenAIOAuth | OpenRouter | Custom | Ollama =>
       Deepseek(V4Flash)
     Glm => Glm(G53)
   }
 }
+
+///|
+/// Whether this provider serves models named by the user in a saved entry
+/// rather than a fixed family this build ships.
+fn ApiProvider::is_custom_endpoint(self : ApiProvider) -> Bool {
+  self is (Custom | Ollama)
+}
+
+///|
+/// The endpoint a provider starts from before the user stores a URL.
+const OllamaFrontendDefaultApiUrl : String = "http://localhost:11434/v1/chat/completions"
 
 ///|
 /// Whether a model belongs to the selected provider's family — the rule a fresh
@@ -438,7 +452,7 @@ fn @deepseek.Model::matches_provider(
   provider : ApiProvider,
 ) -> Bool {
   match (provider, self) {
-    (Custom | OpenAIOAuth, Custom(_)) => true
+    (Custom | Ollama | OpenAIOAuth, Custom(_)) => true
     (_, Kimi(_)) => true
     (Deepseek | MoonBit365 | OpenRouter, Deepseek(_)) | (Glm, Glm(_)) => true
     _ => false
@@ -452,7 +466,7 @@ fn provider_default_model_for(
   openai_models~ : Array[@protocol.OpenAIOAuthModelInfo] = [],
 ) -> @deepseek.Model {
   match provider {
-    Custom =>
+    Custom | Ollama =>
       match models {
         [first, ..] => custom_model_engine_model(first)
         [] => provider.default_model()
@@ -3638,16 +3652,16 @@ fn Model::apply_host_settings(
       Some(previous) =>
         previous.provider != settings.endpoint.provider ||
         (
-          settings.endpoint.provider is Custom &&
-          previous.config(Custom).api_url !=
-          settings.endpoint.config(Custom).api_url
+          settings.endpoint.provider.is_custom_endpoint() &&
+          previous.api_url_for(previous.provider) !=
+          settings.endpoint.api_url_for(settings.endpoint.provider)
         )
     })
   // Drop an orphaned custom-model edit draft if its target entry disappeared
   // or the host switched away from Custom.
   let custom_model = if channel == next.focused {
     match next.custom_model {
-      Some(_) if !(settings.endpoint.provider is Custom) => None
+      Some(_) if !settings.endpoint.provider.is_custom_endpoint() => None
       Some({ original: Some(original), .. }) if !settings.models.any(entry => {
           entry.id == original
         }) => None
@@ -3750,7 +3764,7 @@ fn Model::align_new_chats_with_provider(
     match provider {
       // On a custom endpoint, only models configured in its saved entries are
       // served; removed or unconfigured ones fall forward to a saved entry.
-      Custom => find_custom_model(models, model) is Some(_)
+      Custom | Ollama => find_custom_model(models, model) is Some(_)
       OpenAIOAuth =>
         find_openai_oauth_model(dev.openai_oauth.models, model) is Some(_)
       _ => model.matches_provider(provider)
@@ -3943,7 +3957,7 @@ fn Model::settle_api_setup(self : Model) -> Model {
     // finishes (`Closing` retires once its final save settles) or switches to
     // another ready provider/surface.
     if self.api_setup is Open &&
-      self.api_provider() is Custom &&
+      self.api_provider().is_custom_endpoint() &&
       !self.settings_dialog_open() &&
       !self.cloud_selected() {
       self
@@ -3977,6 +3991,10 @@ fn Model::api_ready(self : Model) -> Bool {
         (oauth.signed_in && !oauth.models.is_empty())
       )
     }
+    // An Ollama endpoint is usable only once the user has named at least one
+    // model it serves; otherwise the setup guide stays up and points at the
+    // model editor.
+    Ollama => settings.endpoint.ready() && !settings.models.is_empty()
     _ => settings.endpoint.ready()
   }
 }
@@ -3993,6 +4011,9 @@ fn HostEndpoint::ready(self : HostEndpoint) -> Bool {
   match self.provider {
     Deepseek | MoonBit365 | OpenAIOAuth | Glm | OpenRouter => self.key_saved()
     Custom => plausible_endpoint_url(self.config(Custom).api_url.unwrap_or(""))
+    // A local Ollama server needs no credential; its default endpoint is
+    // always usable, and a stored URL is checked for completeness.
+    Ollama => plausible_endpoint_url(self.api_url_for(Ollama))
   }
 }
 

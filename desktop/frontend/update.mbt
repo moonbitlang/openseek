@@ -2260,13 +2260,15 @@ fn update_msg(
       (cmd, { ..next, select_menu: None, })
     }
     CustomApiUrlChanged(value) => {
-      guard model.host_settings() is Some({ endpoint, .. }) else {
+      guard model.host_settings() is Some({ endpoint, .. }) &&
+        endpoint.provider.is_custom_endpoint() else {
         return (@cmd.none, model)
       }
-      // Replacing an existing Custom endpoint URL invalidates any API key
-      // staged for the previous endpoint; first-setup (entering the key before
-      // any URL exists) preserves it.
-      let previous_url = endpoint.config(Custom).api_url
+      let provider = endpoint.provider
+      // Replacing an existing endpoint URL invalidates any API key staged for
+      // the previous endpoint; first-setup (entering the key before any URL
+      // exists) preserves it.
+      let previous_url = endpoint.config(provider).api_url
       let replacing_existing = previous_url is Some(prev) &&
         !prev.is_blank() &&
         prev.trim() != value.trim()
@@ -2278,8 +2280,8 @@ fn update_msg(
       }
       prepared.enqueue_focused_settings(
         dispatch,
-        custom_url_settings_patch(value),
-        endpoint=endpoint.with_custom_url(Some(value)),
+        api_url_settings_patch(provider, value),
+        endpoint=endpoint.with_api_url(provider, Some(value)),
       )
     }
     NotificationCornerChanged(value) => {
@@ -14162,6 +14164,7 @@ fn host_settings(
   has_openrouter_key~ : Bool = false,
   has_custom_key~ : Bool = false,
   custom_api_url~ : String = "",
+  ollama_api_url~ : String = "",
   models~ : Array[@protocol.CustomModel] = [],
 ) -> HostSettings {
   HostSettings::from_status({
@@ -14172,6 +14175,14 @@ fn host_settings(
       "glm": { api_url: None, has_api_key: has_glm_key, },
       "openrouter": { api_url: None, has_api_key: has_openrouter_key, },
       "custom": { api_url: Some(custom_api_url), has_api_key: has_custom_key, },
+      "ollama": {
+        api_url: if ollama_api_url.is_empty() {
+          None
+        } else {
+          Some(ollama_api_url)
+        },
+        has_api_key: false,
+      },
     },
     followup_behavior: "steer",
     prompt_source: "builtin_moonbit_guide",

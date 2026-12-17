@@ -8,6 +8,10 @@ pub struct ResolvedChatRuntime {
   api_url : String?
   api_key : String
   auth : @client.AuthSource?
+  // The session-recorded provider marker for providers whose identity is not
+  // recoverable from `auth` alone (`openai_oauth` has an `AuthSource`; `ollama`
+  // uses a plain local endpoint).
+  provider : String?
 }
 
 ///|
@@ -38,19 +42,54 @@ fn raw_model_value(matches : @argparse.Matches) -> String? {
 }
 
 ///|
+/// The context window a local model plans against: an explicit
+/// `OPENSEEK_CONTEXT_WINDOW`, then the window recorded with a resumed session,
+/// then the same 1M default `Model::parse` gives an unconfigured custom model.
+fn ollama_context_window(recorded_window : Int32?) -> Int32 {
+  match @options.context_window() {
+    Some(window) => window
+    None =>
+      match recorded_window {
+        Some(window) => window
+        None => 1_000_000
+      }
+  }
+}
+
+///|
+/// Resolve the model name for `--provider ollama`.
+///
+/// Ollama serves an open-ended catalog, so the name is never parsed as one of
+/// the built-in families: `--model`/`OPENSEEK_MODEL` is used verbatim, and a
+/// resumed session supplies its recorded name when no new one is given.
+fn ollama_model_name(
+  matches : @argparse.Matches,
+  recorded : @store.SessionModel?,
+) -> (String, Int32?) raise {
+  let explicit = match matches.sources.get("model") {
+    Some(Argv | Env) => raw_model_value(matches)
+    _ => None
+  }
+  match explicit {
+    Some(name) => (name, None)
+    None =>
+      match recorded {
+        Some({ model: Custom(name, context_window~), .. }) =>
+          (name, Some(context_window))
+        _ =>
+          fail(
+            "a model is required for --provider ollama: pass --model <name> (see `ollama list`)",
+          )
+      }
+  }
+}
+
+///|
 /// Build the `SessionModel` record matching a resolved runtime.
 pub fn ResolvedChatRuntime::session_model(
   self : ResolvedChatRuntime,
 ) -> @store.SessionModel {
-  {
-    model: self.model,
-    thinking: self.thinking,
-    provider: if self.auth is Some(OpenAIOAuth(..)) {
-      Some("openai_oauth")
-    } else {
-      None
-    },
-  }
+  { model: self.model, thinking: self.thinking, provider: self.provider, }
 }
 
 ///|
@@ -64,6 +103,11 @@ pub fn ResolvedChatRuntime::session_model(
 /// `--model` selects the first visible model from the live ChatGPT Codex catalog.
 /// `--api-url` and ambient `OPENSEEK_API_URL` are never honored for `openai-oauth`
 /// so ChatGPT OAuth Bearer tokens are never sent to arbitrary endpoints.
+///
+/// For `ollama`, the model name is opaque (a local server's catalog is open),
+/// the endpoint defaults to `http://localhost:11434/v1/chat/completions`, and
+/// no credential is required: a supplied one is forwarded for proxies that
+/// require it, otherwise the client's placeholder keeps the request shape.
 pub async fn resolve_chat_runtime(
   matches : @argparse.Matches,
   recorded : @store.SessionModel?,
@@ -84,6 +128,9 @@ pub async fn resolve_chat_runtime(
   } else if !explicit_api_key_override &&
     recorded is Some({ provider: Some("openai_oauth"), .. }) {
     OpenAIOAuth
+  } else if !explicit_api_key_override &&
+    recorded is Some({ provider: Some("ollama"), .. }) {
+    Ollama
   } else {
     @cli.resolve_chat_provider(matches)
   }
@@ -108,7 +155,45 @@ pub async fn resolve_chat_runtime(
       guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
         fail("an API key is required for \{model}: pass --api-key")
       }
-      { model, thinking, reasoning_effort: None, api_url, api_key, auth: None, }
+      {
+        model,
+        thinking,
+        reasoning_effort: None,
+        api_url,
+        api_key,
+        auth: None,
+        provider: None,
+      }
+    }
+    Ollama => {
+      let (name, recorded_window) = ollama_model_name(matches, recorded)
+      let model = @deepseek.Custom(
+        name,
+        context_window=ollama_context_window(recorded_window),
+      )
+      let thinking = if recorded is Some(saved) &&
+        !(matches.sources.get("thinking") is Some(Argv | Env)) {
+        saved.thinking
+      } else {
+        @options.thinking_mode(matches)
+      }
+      let raw_api_url : String = match matches.values.get("api-url") {
+        Some([url, ..]) => url.trim().to_owned()
+        _ => ""
+      }
+      let api_url = @cli.normalize_ollama_api_url(raw_api_url)
+      let api_key = @cli.resolve_api_key(model, matches).unwrap_or(
+        @cli.OllamaPlaceholderApiKey,
+      )
+      {
+        model,
+        thinking,
+        reasoning_effort: None,
+        api_url: Some(api_url),
+        api_key,
+        auth: None,
+        provider: Some("ollama"),
+      }
     }
     OpenAIOAuth => {
       if matches.sources.get("api-url") is Some(Argv) {
@@ -254,6 +339,7 @@ pub async fn resolve_chat_runtime(
             supports_images~,
           ),
         ),
+        provider: Some("openai_oauth"),
       }
     }
   }

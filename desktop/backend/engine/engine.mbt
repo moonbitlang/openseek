@@ -1493,7 +1493,11 @@ async fn engine_process_env(
       }
     }
     None => {
-      env["OPENSEEK_PROVIDER"] = "api_key"
+      env["OPENSEEK_PROVIDER"] = if config.ollama {
+        "ollama"
+      } else {
+        "api_key"
+      }
       env.remove(@openai_oauth.StoreFileEnv)
       apply_model_env(
         env,
@@ -3123,6 +3127,7 @@ async test "native engine env has one authoritative bundled moon path" {
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
+    ollama: false,
     model: "m",
     context_window: None,
     thinking: ThinkingHigh,
@@ -3382,6 +3387,7 @@ async test "engine startup rolls back follower on pre-spawn failure" {
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
+    ollama: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,
@@ -3506,6 +3512,7 @@ fn pump_test_config(session : String) -> RunConfig raise @pathx.ResolveError {
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
+    ollama: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,

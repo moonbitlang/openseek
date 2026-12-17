@@ -70,7 +70,7 @@ fn api_settings_input(
     saving: host is Some((mirror, _, _, _)) && !mirror.pending.is_empty(),
     save_error: host.bind(h => h.0.save_error),
     custom_url: settings
-    .bind(s => s.endpoint.config(Custom).api_url)
+    .map(s => s.endpoint.api_url_for(s.endpoint.provider))
     .unwrap_or(""),
     key_saved: settings is Some(s) && s.endpoint.key_saved(),
     setup_api_key: key,
@@ -103,6 +103,7 @@ fn provider_steps(provider : ApiProvider) -> Array[@settings.Message] {
     Glm => [GlmStepOne, CreateKey, GlmPasteKey]
     OpenRouter => [OpenRouterStepOne, OpenRouterPasteKey]
     Custom => [StartEndpoint, EnterEndpoint, OptionalEndpointKey]
+    Ollama => [StartEndpoint, EnterEndpoint, OptionalEndpointKey]
   }
 }
 
@@ -125,6 +126,7 @@ fn provider_options(locale : @i18n.Locale) -> Array[@select.SettingOption] {
     { value: "glm", label: @settings.text(locale, GlmOfficial), },
     { value: "openrouter", label: "OpenRouter", },
     { value: "custom", label: @settings.text(locale, CustomUrl), },
+    { value: "ollama", label: "Ollama (local)", },
   ]
 }
 

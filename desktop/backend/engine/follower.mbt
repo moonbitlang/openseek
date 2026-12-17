@@ -641,6 +641,7 @@ fn follower_test_config(
     telemetry_headers: false,
     openai_oauth_store_path: None,
     openai_supports_images: false,
+    ollama: false,
     model: "test",
     context_window: None,
     thinking: ThinkingMax,

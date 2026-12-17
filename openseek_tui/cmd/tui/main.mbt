@@ -225,6 +225,9 @@ fn parse_config(
   } else if !explicit_api_key_override &&
     recorded is Some({ provider: Some("openai_oauth"), .. }) {
     OpenAIOAuth
+  } else if !explicit_api_key_override &&
+    recorded is Some({ provider: Some("ollama"), .. }) {
+    Ollama
   } else {
     @cli.resolve_chat_provider(matches)
   }
@@ -248,6 +251,26 @@ fn parse_config(
         fail("an API key is required for \{model}: pass --api-key")
       }
       (model, raw_model_explicit, raw_api_url, api_key)
+    }
+    Ollama => {
+      let model : @deepseek.Model = if raw_model_explicit &&
+        !model_input.is_blank() {
+        Custom(model_input.trim().to_owned(), context_window=1_000_000)
+      } else {
+        match recorded {
+          Some({ model: Custom(name, context_window~), .. }) =>
+            Custom(name, context_window~)
+          _ =>
+            fail(
+              "a model is required for --provider ollama: pass --model <name> (see `ollama list`)",
+            )
+        }
+      }
+      let api_url = @cli.normalize_ollama_api_url(raw_api_url.unwrap_or(""))
+      let api_key = @cli.resolve_api_key(model, matches).unwrap_or(
+        @cli.OllamaPlaceholderApiKey,
+      )
+      (model, raw_model_explicit, Some(api_url), api_key)
     }
     OpenAIOAuth => {
       if matches.sources.get("api-url") is Some(Argv) {

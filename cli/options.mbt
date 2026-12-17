@@ -7,10 +7,47 @@ let provider_api_key_options : Map[String, String] = {
 
 ///|
 /// Chat authentication provider selected via `--provider` / `OPENSEEK_PROVIDER`.
+///
+/// `Ollama` is a local OpenAI-compatible endpoint preset: it supplies the
+/// default loopback URL, needs no credential, and takes any model name the
+/// running Ollama server serves.
 #derive(Eq, Debug)
 pub(all) enum ChatProvider {
   ApiKey
   OpenAIOAuth
+  Ollama
+}
+
+///|
+/// The OpenAI-compatible endpoint a local Ollama server exposes.
+pub const OllamaDefaultApiUrl : String = "http://localhost:11434/v1/chat/completions"
+
+///|
+/// The credential sent to a keyless endpoint. Ollama ignores the header; the
+/// engine's client requires a nonblank key, so the placeholder keeps the
+/// request shape valid.
+pub const OllamaPlaceholderApiKey : String = "unused"
+
+///|
+/// Normalize an Ollama endpoint to the full chat-completions URL.
+///
+/// Accepts the server root (`http://localhost:11434`), the OpenAI-compatible
+/// root (`http://localhost:11434/v1`), or an already complete endpoint. A
+/// value that is already a complete path is returned unchanged so a user can
+/// point at a proxy that mirrors the API.
+pub fn normalize_ollama_api_url(input : String) -> String {
+  let url = input.trim()
+  if url.is_empty() {
+    return OllamaDefaultApiUrl
+  }
+  let trimmed = url.trim_end(chars="/").to_owned()
+  if trimmed.has_suffix("/chat/completions") {
+    return trimmed
+  }
+  if trimmed.has_suffix("/v1") {
+    return trimmed + "/chat/completions"
+  }
+  trimmed + "/v1/chat/completions"
 }
 
 ///|
@@ -21,9 +58,10 @@ pub fn resolve_chat_provider(matches : @argparse.Matches) -> ChatProvider raise 
       match raw.trim().to_lower() {
         "" | "api-key" | "api_key" => ApiKey
         "openai-oauth" | "openai_oauth" => OpenAIOAuth
+        "ollama" => Ollama
         other =>
           fail(
-            "unknown provider: \{other} (leave empty for API-key providers or use openai-oauth)",
+            "unknown provider: \{other} (leave empty for API-key providers, or use openai-oauth or ollama)",
           )
       }
     _ => ApiKey
@@ -98,7 +136,7 @@ pub fn agent_shared_options(
       env="OPENSEEK_PROVIDER",
       default_values=[""],
       global~,
-      about="Chat authentication provider: leave empty for API-key providers, or openai-oauth for ChatGPT Plus/Pro OAuth.",
+      about="Chat authentication provider: leave empty for API-key providers, openai-oauth for ChatGPT Plus/Pro OAuth, or ollama for a local Ollama server.",
     ),
     OptionArg(
       "api-key",
@@ -126,7 +164,7 @@ pub fn agent_shared_options(
       env="OPENSEEK_MODEL",
       default_values=[@deepseek.Deepseek(V4Flash).to_string()],
       global~,
-      about="Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, or any model id configured in Settings.",
+      about="Chat model: deepseek-flash, deepseek-v4-pro, kimi-k2.7-code, kimi-k2.7-code-highspeed, glm-5.3, glm-5.3-flash, any model id configured in Settings, or — with --provider ollama — any name the local server serves (see `ollama list`).",
     ),
     OptionArg(
       "api-url",

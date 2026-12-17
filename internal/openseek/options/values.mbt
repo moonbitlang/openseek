@@ -137,6 +137,7 @@ pub fn export_retry_overrides(matches : @argparse.Matches) -> Unit raise {
   }
   match @cli.resolve_chat_provider(matches) {
     OpenAIOAuth => @env.set_env_var("OPENSEEK_PROVIDER", "openai_oauth")
+    Ollama => @env.set_env_var("OPENSEEK_PROVIDER", "ollama")
     ApiKey => @env.unset_env_var("OPENSEEK_PROVIDER")
   }
   match reasoning_effort(matches) {

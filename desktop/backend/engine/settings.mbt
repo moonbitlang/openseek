@@ -78,6 +78,7 @@ priv enum ApiProvider {
   Glm
   OpenRouter
   Custom
+  Ollama
 }
 
 ///|
@@ -89,6 +90,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
     Glm => "glm"
     OpenRouter => "openrouter"
     Custom => "custom"
+    Ollama => "ollama"
   }
 }
 
@@ -107,6 +109,7 @@ fn ApiProvider::parse(value : String) -> ApiProvider? {
     "glm" => Some(Glm)
     "openrouter" => Some(OpenRouter)
     "custom" => Some(Custom)
+    "ollama" => Some(Ollama)
     _ => None
   }
 }
@@ -238,7 +241,16 @@ fn settings_status_payload(
 ) -> @protocol.SettingsStatusPayload {
   let providers : Map[String, @protocol.ProviderStatus] = Map([])
   let account = account_session()
-  for provider in [Deepseek, MoonBit365, OpenAIOAuth, Glm, OpenRouter, Custom] {
+  for
+    provider in [
+      Deepseek,
+      MoonBit365,
+      OpenAIOAuth,
+      Glm,
+      OpenRouter,
+      Custom,
+      Ollama,
+    ] {
     if provider is MoonBit365 {
       providers[provider.wire()] = {
         api_url: account.map(a => moonbit365_proxy_url(a.server_url)),
@@ -258,7 +270,7 @@ fn settings_status_payload(
       (match provider {
         Deepseek => @env.get("DEEPSEEK") is Some(_)
         Glm => @env.get("GLM") is Some(_)
-        OpenRouter | Custom | MoonBit365 | OpenAIOAuth => false
+        OpenRouter | Custom | Ollama | MoonBit365 | OpenAIOAuth => false
       })
     providers[provider.wire()] = { api_url: config.api_url, has_api_key, }
   }
@@ -405,7 +417,7 @@ pub async fn update_settings(
       guard ApiProvider::parse(name) is Some(provider) else {
         raise EngineError("unknown API provider '\{name}'")
       }
-      guard edit.api_url is None || provider is Custom else {
+      guard edit.api_url is None || provider is (Custom | Ollama) else {
         raise EngineError(
           "the \{name} endpoint URL is fixed; use the custom provider",
         )
@@ -426,7 +438,14 @@ pub async fn update_settings(
         _ => Map([])
       }
       let url = match edit.api_url {
-        Some(url) if !url.is_blank() => Some(normalize_custom_api_url(url))
+        Some(url) if !url.is_blank() =>
+          Some(
+            if provider is Ollama {
+              normalize_ollama_api_url(url)
+            } else {
+              normalize_custom_api_url(url)
+            },
+          )
         other => other
       }
       apply_text_patch(fields, "api_url", url)
@@ -616,6 +635,24 @@ async fn resolved_endpoint(
         openai_oauth_store_path: None,
       }
     }
+    Ollama => {
+      // A local Ollama server needs no key, so an unset stored key resolves to
+      // the placeholder exactly as the Custom provider's keyless path does.
+      let url = match settings.provider_config(Ollama).api_url {
+        Some(url) if !url.is_blank() => normalize_ollama_api_url(url)
+        _ => OllamaDefaultApiUrl
+      }
+      let key = configured_api_key(
+        stored_key?=settings.provider_config(Ollama).api_key,
+        api_url=url,
+      )
+      {
+        api_key: key,
+        api_url: Some(url),
+        web_search_url: None,
+        openai_oauth_store_path: None,
+      }
+    }
   }
 }
 
@@ -669,7 +706,11 @@ pub async fn pattern_repair_environment(
       }
     }
     None => {
-      env["OPENSEEK_PROVIDER"] = "api_key"
+      env["OPENSEEK_PROVIDER"] = if settings.provider is Ollama {
+        "ollama"
+      } else {
+        "api_key"
+      }
       env.remove(@openai_oauth.StoreFileEnv)
       apply_model_env(
         env,
@@ -823,6 +864,7 @@ async test "missing settings read as the BYOK defaults" {
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -848,6 +890,7 @@ async test "the DEEPSEEK env fallback reads as a usable key" {
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -875,6 +918,7 @@ async test "a saved key round-trips as presence, never as text" {
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -914,6 +958,7 @@ async test "retired hosted providers converge on the DeepSeek default" {
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -953,6 +998,7 @@ async test "a present-but-blank field clears the stored value" {
         "glm": { "has_api_key": false },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -1242,6 +1288,7 @@ async test "the GLM provider stores its own key and reports presence" {
         "glm": { "has_api_key": true },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",
@@ -1274,6 +1321,7 @@ async test "the GLM env fallback reads as a usable key" {
         "glm": { "has_api_key": true },
         "openrouter": { "has_api_key": false },
         "custom": { "has_api_key": false },
+        "ollama": { "has_api_key": false },
       },
       "followup_behavior": "steer",
       "prompt_source": "builtin_moonbit_guide",

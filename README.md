@@ -1,9 +1,9 @@
 # moonbitlang/openseek
 
 OpenSeek is a small MoonBit foundation for an OpenAI-compatible coding agent
-supporting DeepSeek, Kimi, and Z.AI GLM models. The module is split into pure
-data, HTTP transport, agent orchestration, and a CLI entry point so request
-encoding can be tested without network access.
+supporting DeepSeek, Kimi, Z.AI GLM, and local Ollama models. The module is
+split into pure data, HTTP transport, agent orchestration, and a CLI entry
+point so request encoding can be tested without network access.
 
 For a picture of how the pieces fit together — module architecture, the core
 data model, and the life of one agent turn — see
@@ -26,6 +26,37 @@ so the engine runs with no clone and no build:
 moonx moonbitlang/openseek --help
 DEEPSEEK=sk-... moonx moonbitlang/openseek run --no-session 'summarize this repo'
 ```
+
+### Local Ollama
+
+`--provider ollama` points the agent at the OpenAI-compatible endpoint of a
+local Ollama server. It needs no API key, defaults to
+`http://localhost:11434/v1/chat/completions`, and accepts any model name the
+server serves:
+
+```sh
+# An Ollama Cloud model (the local server must be signed in to Ollama Cloud).
+moonx moonbitlang/openseek run --no-session \
+  --provider ollama --model deepseek-v4.1-flash:cloud \
+  'summarize this repo'
+
+# Any model the local server serves; use a name from `ollama list`.
+moonx moonbitlang/openseek run --no-session \
+  --provider ollama --model local-model:latest \
+  'summarize this repo'
+```
+
+`ollama list` names the models the server has. `--api-url` overrides the
+endpoint (a server root, a `/v1` root, or a complete chat-completions URL);
+`OPENSEEK_CONTEXT_WINDOW` overrides the planning window for a model whose
+context differs from the 1M default. Local models can take longer than the
+client's 120-second streaming idle timeout to load on their first request, so
+preload a large model once with `ollama run <model>` if a cold start fails.
+
+In the Desktop app, select **Ollama (local)** as the API provider, then add the
+model ids you use below it; each saved entry appears in the model picker. Launch
+the TUI with `openseek_tui --provider ollama --model <name>`. Both use the same
+loopback endpoint default.
 
 The root package is the recommended executable entry point. After publishing a
 version containing this entry point, pin that version with

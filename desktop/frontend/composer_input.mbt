@@ -191,7 +191,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       ModelNotOnEndpoint =>
         context.push(
           @composer.ApiSetupNotice(
-            text=if self.api_provider() is Custom {
+            text=if self.api_provider().is_custom_endpoint() {
               @settings.text(self.locale, ModelNotOnEndpointNotice)
             } else {
               @settings.text(self.locale, ModelNotOnProviderNotice)
@@ -390,7 +390,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
         conv.engine_model is Custom(_) ||
         (
           conv.engine_model is Deepseek(V4Flash) &&
-          self.api_provider() is (Deepseek | MoonBit365 | Custom)
+          self.api_provider() is (Deepseek | MoonBit365 | Custom | Ollama)
         )
       }),
       context,

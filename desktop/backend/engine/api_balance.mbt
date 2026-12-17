@@ -41,7 +41,7 @@ pub async fn api_balance(manager : EngineManager) -> @protocol.ApiBalanceReply {
           Some(MoonBit365Quota(url=moonbit365_status_url(server_url), token~))
         _ => None
       }
-    Glm | Custom | OpenAIOAuth => None
+    Glm | Custom | OpenAIOAuth | Ollama => None
   }
   guard target is Some(target) else { return BalanceUnsupported }
   query_balance(target)

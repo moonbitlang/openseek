@@ -12,7 +12,16 @@ fn HostSettings::from_status(
 ) -> HostSettings {
   let provider = ApiProvider::parse(payload.provider)
   let mut providers = @sorted_map.SortedMap([])
-  for provider in [Deepseek, MoonBit365, OpenAIOAuth, Glm, OpenRouter, Custom] {
+  for
+    provider in [
+      Deepseek,
+      MoonBit365,
+      OpenAIOAuth,
+      Glm,
+      OpenRouter,
+      Custom,
+      Ollama,
+    ] {
     if payload.providers.get(provider.wire()) is Some(config) {
       providers = providers.insert(provider, ProviderConfig::{
         api_url: config.api_url,
@@ -51,6 +60,19 @@ fn HostEndpoint::config(
   provider : ApiProvider,
 ) -> ProviderConfig {
   self.providers.get(provider).unwrap_or({ api_url: None, has_api_key: false, })
+}
+
+///|
+/// The URL a provider's settings field starts from. Ollama has a working
+/// default; every other provider's URL is either fixed or user-entered.
+fn HostEndpoint::api_url_for(
+  self : HostEndpoint,
+  provider : ApiProvider,
+) -> String {
+  match self.config(provider).api_url {
+    Some(url) if !url.is_blank() => url
+    _ => if provider is Ollama { OllamaFrontendDefaultApiUrl } else { "" }
+  }
 }
 
 ///|
@@ -121,6 +143,16 @@ fn HostEndpoint::with_custom_url(
 ) -> HostEndpoint {
   let config = { ..self.config(Custom), api_url, }
   { ..self, providers: self.providers.insert(Custom, config), }
+}
+
+///|
+fn HostEndpoint::with_api_url(
+  self : HostEndpoint,
+  provider : ApiProvider,
+  api_url : String?,
+) -> HostEndpoint {
+  let config = { ..self.config(provider), api_url, }
+  { ..self, providers: self.providers.insert(provider, config), }
 }
 
 ///|
@@ -325,14 +357,14 @@ fn Model::commit_staged_api_key(
   guard self.staged_api_key() is Some(api_key) else { return (@cmd.none, self) }
   match endpoint.provider {
     MoonBit365 | OpenAIOAuth => (@cmd.none, self)
-    Deepseek | Glm | OpenRouter | Custom as provider => {
+    Deepseek | Glm | OpenRouter | Custom | Ollama as provider => {
       let (cmd, next) = self.enqueue_focused_settings(
         dispatch,
         api_key_settings_patch(
           provider,
           api_key,
-          api_url?=if provider is Custom {
-            endpoint.config(Custom).api_url
+          api_url?=if provider.is_custom_endpoint() {
+            endpoint.config(provider).api_url
           } else {
             None
           },
@@ -380,8 +412,13 @@ fn provider_settings_patch(
 ///|
 /// The URL is sent verbatim (not omitted when blank): a present-but-empty
 /// field is the wire's "clear the stored value".
-fn custom_url_settings_patch(url : String) -> @protocol.SettingsSetPayload {
-  settings_patch(providers={ "custom": { api_url: Some(url), api_key: None, } })
+fn api_url_settings_patch(
+  provider : ApiProvider,
+  url : String,
+) -> @protocol.SettingsSetPayload {
+  settings_patch(
+    providers=Map([(provider.wire(), { api_url: Some(url), api_key: None, })]),
+  )
 }
 
 ///|
