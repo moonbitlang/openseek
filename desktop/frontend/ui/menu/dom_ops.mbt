@@ -290,14 +290,18 @@ fn focus_item_element_cmd(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      guard @dom.document().get_element_by_id(content_id).to_option()
-        is Some(content) else {
+      guard target.to_node() is Some(node) else { return }
+      let doc = @dom.document()
+      if doc.get_active_element() is Some(active) &&
+        active.as_node().is_same_node(node) {
         return
       }
-      guard target.to_node() is Some(node) else { return }
+      guard doc.get_element_by_id(content_id).to_option() is Some(content) else {
+        return
+      }
       let items = enabled_menu_items(content)
       for idx, item in items {
-        if item.as_node().is_same_node(node) || item.as_node().contains(node) {
+        if item.as_node().is_same_node(node) {
           sync_roving_focus(items, idx)
           return
         }

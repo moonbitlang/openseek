@@ -293,8 +293,11 @@ pub fn[T, C : @html.IsChildren] item(
     .tabindex(-1)
     .aria_disabled(if disabled { "true" } else { "false" })
     .data_set("slot", "menu-item")
-    .on_mouseenter(event => {
-      if disabled {
+    .on_mousemove(event => {
+      // Opening or scrolling the menu under a stationary pointer must not
+      // override the item chosen by the keyboard.
+      if disabled ||
+        (event.get_movement_x() == 0.0 && event.get_movement_y() == 0.0) {
         @cmd.none
       } else {
         match event.current_target().to_option() {
