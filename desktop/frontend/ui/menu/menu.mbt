@@ -169,15 +169,6 @@ pub fn[T : Eq] root(
                 }
               }),
             ),
-            @sub.on_key_down(
-              @cmd.Emit(kb => {
-                if kb.key() == "Escape" {
-                  close_with_focus
-                } else {
-                  @cmd.none
-                }
-              }),
-            ),
           ]
           if on_open_sub is Some(extra) {
             subs.push(extra(close_with_focus))
