@@ -409,6 +409,8 @@ the old installation shares that path, setup installs the program under
 `%LOCALAPPDATA%\Programs\MoonBit365`. For an existing custom installation,
 setup puts the program in a dedicated `MoonBit365` subdirectory. Files the
 user saved beside the old executable stay in place through future updates.
+The interactive installer offers to run MoonBit365 when setup finishes; the
+option is selected by default and can be cleared to keep the app closed.
 
 The installed Windows app checks the signed `windows-update.json` and
 `windows-update.json.sig` assets on the latest GitHub release. Proton verifies

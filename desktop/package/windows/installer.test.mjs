@@ -7,9 +7,28 @@ import { tmpdir } from "node:os";
 import { dirname, join, parse, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { packageWindowsInstaller } from "./installer.mjs";
+import { customizeInstaller, packageWindowsInstaller } from "./installer.mjs";
 
 const script = fileURLToPath(new URL("migration.ps1", import.meta.url));
+
+test("interactive Windows installer offers to launch the installed desktop", () => {
+  const source = [
+    "Function .onInit",
+    '  RMDir /r "$INSTDIR.proton-next"',
+    '  SetOutPath "$INSTDIR.proton-next"',
+    '  ClearErrors\n  File /r "',
+    `    nsExec::Exec 'taskkill /F /T /IM "moonbit365.exe"'\n    Pop $0\n    Sleep 500`,
+    '  CreateShortCut "$SMPROGRAMS',
+    '!define MUI_FINISHPAGE_SHOWREADME_TEXT "Create a desktop shortcut"',
+    '!insertmacro MUI_LANGUAGE "English"',
+  ].join("\n");
+  const customized = customizeInstaller(source);
+  assert.match(customized, /!define MUI_FINISHPAGE_RUN "\$INSTDIR\\moonbit365\.exe"/);
+  assert.match(customized, /!define MUI_FINISHPAGE_RUN_TEXT "\$\(RunMoonBit365\)"/);
+  assert.match(customized, /LangString RunMoonBit365 \$\{LANG_ENGLISH\} "Run MoonBit365"/);
+  assert.match(customized, /LangString RunMoonBit365 \$\{LANG_SIMPCHINESE\} "运行 MoonBit365"/);
+  assert.doesNotMatch(customized, /MUI_FINISHPAGE_RUN_NOTCHECKED/);
+});
 
 async function fixtureRoot(prefix) {
   return realpath(await mkdtemp(join(process.env.RUNNER_TEMP || tmpdir(), prefix)));
