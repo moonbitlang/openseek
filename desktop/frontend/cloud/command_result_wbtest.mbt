@@ -119,6 +119,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   assert_true(
     preserved.pending is Some({ result_id: None, preserve_draft: true, .. }),
   )
+  assert_false(preserved.should_detach_pending_submission())
   assert_eq(preserved.initial_submission, Some(user_draft))
   assert_eq(preserved.initial_attachments, [user_attachment])
   let preserved_state = submitted.replace("session", preserved)
@@ -250,6 +251,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
     deferred_conv.outgoing
     is Some({ input: Prompt(preserve_draft=true, ..), .. }),
   )
+  assert_false(deferred_conv.should_detach_pending_submission())
   assert_eq(deferred_conv.initial_attachments, [user_attachment])
   let (sent_after_ready, _) = deferred
     .replace("session", { ..deferred_conv, client_tools_ready: true, })
@@ -347,6 +349,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
     steered_conv.control_inputs[0]
     is { result_id: None, preserve_draft: true, .. },
   )
+  assert_false(steered_conv.should_detach_pending_submission())
   assert_eq(steered_conv.queue_edit, Some("q-existing"))
   assert_eq(steered_conv.initial_submission, Some(user_draft))
   assert_eq(steered_conv.initial_attachments, [user_attachment])
@@ -425,6 +428,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
     queued_conv.control_inputs[0]
     is { operation: QueueAdd(..), preserve_draft: true, result_id: None, .. },
   )
+  assert_false(queued_conv.should_detach_pending_submission())
   assert_true(
     queued_conv.control_context()
     is [

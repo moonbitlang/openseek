@@ -564,20 +564,63 @@ pub async fn read_utf8_capped(
   let root = @pathx.Absolute::parse_resource_path(root)
   let file = resolve_wire_path(root, path)
   guard root.contains(file) else { return (None, 0L) }
-  let source = @fs.open(file.to_string(), mode=ReadOnly)
-  defer source.close()
-  guard source.kind() is Regular else { return (None, 0L) }
-  if source.size() > max_bytes.to_int64() {
+  let real_root = @pathx.Path(@fs.realpath(root.to_string())).resolve()
+  let real_file = @pathx.Path(@fs.realpath(file.to_string())).resolve()
+  guard real_file.relative_to(root=real_root) is Some(_) else {
     return (None, 0L)
   }
-  let bytes = source.read_all()
-  let bytes_read = bytes.length().to_int64()
-  if bytes_read > max_bytes.to_int64() {
-    return (None, bytes_read)
+  guard @fs.kind(real_file.to_string()) is Regular else { return (None, 0L) }
+  let source = @fs.open(real_file.to_string(), mode=ReadOnly)
+  defer source.close()
+  guard source.kind() is Regular else { return (None, 0L) }
+  let limit = max_bytes.to_int64()
+  if source.size() > limit {
+    return (None, 0L)
   }
-  match @filekind.classify(bytes) {
+  let buffer = @buffer.Buffer()
+  let chunk = FixedArray::make(65536, b'\x00')
+  let mut bytes_read = 0L
+  for ;; {
+    let remaining = limit - bytes_read
+    let chunk_limit = Int64::min(chunk.length().to_int64(), remaining + 1L).to_int()
+    let read = source.read_into(chunk.mut_view(end=chunk_limit))
+    guard read > 0 else { break }
+    bytes_read += read.to_int64()
+    if read.to_int64() > remaining {
+      return (None, bytes_read)
+    }
+    buffer.write_bytesview(Bytes::from_array(chunk[:read]))
+  }
+  match @filekind.classify(buffer.to_bytes()) {
     Utf8Text(content) if !content.contains_char('\u{0}') =>
       (Some(content), bytes_read)
     _ => (None, bytes_read)
   }
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "read_utf8_capped rejects escaping symlinks and enforces exact read limits" {
+  let outer = @fs.tmpdir(prefix="openseek-read-capped-")
+  defer @fs.remove(outer, recursive=true)
+  let secret = "\{outer}/secret.txt"
+  @fs.write_text(secret, "top-secret", create_mode=CreateOrTruncate)
+  let workspace = "\{outer}/workspace"
+  @fs.mkdir(workspace, recursive=true)
+  @fs.symlink(target=secret, "\{workspace}/escape.html")
+  @fs.write_text(
+    "\{workspace}/ok.html",
+    "<h1>ok</h1>",
+    create_mode=CreateOrTruncate,
+  )
+  @fs.write_binary(
+    "\{workspace}/bin.html",
+    b"\xff\xfe\x00bad",
+    create_mode=CreateOrTruncate,
+  )
+  let root = @pathx.Path(workspace).resolve().resource_path()
+  assert_eq(read_utf8_capped(root, "escape.html", 1024), (None, 0L))
+  assert_eq(read_utf8_capped(root, "ok.html", 11), (Some("<h1>ok</h1>"), 11L))
+  assert_eq(read_utf8_capped(root, "ok.html", 10), (None, 0L))
+  assert_eq(read_utf8_capped(root, "bin.html", 1024), (None, 6L))
 }
