@@ -60,7 +60,8 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   )
   assert_true(repeated == pending)
   let session = guest_test_session()
-  let reply = GuestLoaded(pending.account_epoch, Some(session), Some(draft))
+  let prompt : GuestPrompt = { draft, attachments: [], }
+  let reply = GuestLoaded(pending.account_epoch, Some(session), Some(prompt))
   let (_, sending) = update_msg(dispatch, reply, pending)
   assert_true(sending.account == Some(session) && sending.is_guest)
   assert_true(sending.cloud.user_id == Some(session.user.user_id))
@@ -76,18 +77,103 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
   assert_true(picker.github_import is None)
   assert_true(sending.cloud_skills_access() is None)
-  assert_false(sending.composer_input().presentation.images_enabled)
+  assert_true(sending.composer_input().presentation.images_enabled)
   let (_, duplicate) = update_msg(dispatch, reply, sending)
   assert_true(duplicate == sending)
   let creation = sending.cloud.creation.unwrap()
   assert_true(creation.model is V4Flash)
-  let (_, denied) = update_cloud(
+  let (_, expired) = update_cloud(
     dispatch,
-    @cloud.CreateFailed(sending.cloud.epoch, creation.request, Http(402)),
+    @cloud.CreateFailed(sending.cloud.epoch, creation.request, Unauthorized),
     sending,
   )
-  assert_true(denied.account is None && !denied.is_guest)
-  assert_true(denied.cloud.user_id is None)
+  assert_true(expired.account is None && !expired.is_guest)
+  assert_true(expired.cloud.user_id is None)
+}
+
+///|
+test "guest first send forwards attachments and clears selection if declined" {
+  let dispatch = test_dispatch()
+  let web = { ..hostless_test_model(), domestic_site: true, }
+  let (_, ready) = account_loaded(dispatch, web, web.account_epoch, Ok(None))
+  let (_, blank) = update_cloud(dispatch, @cloud.Create, ready)
+  let owner = blank.cloud_draft_identity().unwrap()
+  let attachment = @protocol.AttachmentBytes(
+    name="note.txt",
+    data_base64="aGk=",
+  )
+  let draft : @composer.Draft = { task: "", images: [], mentions: [], }
+  let (_, pending) = update_cloud(
+    dispatch,
+    @cloud.SubmitAttachments(owner, draft, [attachment]),
+    blank,
+  )
+  assert_true(pending.account_controls.connecting)
+  let prompt : GuestPrompt = { draft, attachments: [attachment], }
+  let (_, declined) = update_msg(
+    dispatch,
+    GuestLoaded(pending.account_epoch, None, Some(prompt)),
+    pending,
+  )
+  assert_false(declined.is_guest)
+  assert_true(declined.selected_conversation is None)
+  let session = guest_test_session()
+  let (_, sending) = update_msg(
+    dispatch,
+    GuestLoaded(pending.account_epoch, Some(session), Some(prompt)),
+    pending,
+  )
+  assert_true(sending.cloud.creating_session())
+}
+
+///|
+test "guest sidebar keeps list retry notice and preserves signed-in 401 return path" {
+  let dispatch = test_dispatch()
+  let session = guest_test_session()
+  let web = {
+    ..hostless_test_model(),
+    domestic_site: true,
+    console: empty_console_state(None, login_return_to="/cloud/session/abc"),
+    navigation: {
+      ..hostless_test_model().navigation,
+      location: Some({
+        device: None,
+        target: CloudSession(account=None, session="abc"),
+      }),
+    },
+  }
+  let (_, guest) = update_msg(
+    dispatch,
+    GuestLoaded(web.account_epoch, Some(session), None),
+    web,
+  )
+  let (_, failed_list) = update_cloud(
+    dispatch,
+    @cloud.ListFailed(guest.cloud.epoch, guest.cloud.list_request, Unreachable),
+    guest,
+  )
+  let entries = failed_list.chat_sidebar_sections()[0].entries
+  assert_true(
+    entries.any(entry => {
+      entry is @section.Placeholder({ id: "cloud-sign-in", .. })
+    }),
+  )
+  assert_true(
+    entries.any(entry => {
+      entry is @section.Placeholder({ id: "cloud-list-status", .. })
+    }),
+  )
+  let (_, guest_expired) = expire_account(dispatch, guest)
+  assert_eq(guest_expired.console.login_return_to, "/cloud")
+  let regular = cloud_skills_test_account("ts_regular")
+  let (_, signed_in) = account_loaded(
+    dispatch,
+    web,
+    web.account_epoch,
+    Ok(Some(regular)),
+  )
+  let (_, regular_expired) = expire_account(dispatch, signed_in)
+  assert_eq(regular_expired.console.login_return_to, "/cloud/session/abc")
 }
 
 ///|

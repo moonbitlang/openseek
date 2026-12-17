@@ -111,11 +111,9 @@ fn Entry::editor_controls(
   )
   let prediction = self.prediction_text(input)
   let shell_command = input.shell_command(self.draft)
-  let attachments_available = match input.identity.owner {
-    @interop.Cloud(..) => input.presentation.images_enabled
-    @interop.Host(_) => input.root is Some(_)
-  }
-  let can_attach = attachments_available &&
+  let can_attach = (
+      input.identity.owner is @interop.Cloud(..) || input.root is Some(_)
+    ) &&
     !input.presentation.disabled &&
     !goal_mode &&
     shell_command is None

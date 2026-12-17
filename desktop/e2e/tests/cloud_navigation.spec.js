@@ -57,12 +57,6 @@ test('Overseas Cloud keeps the login gate and omits the domestic filing links', 
 
 const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
 
-// Opening a missing database would itself create it.
-async function expectNoHistoryCache(page) {
-  expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name)))
-    .not.toContain('seekmoon.cloud-history.v1');
-}
-
 async function domesticGuest(page, { claimStatus = 201 } = {}) {
   const cloud = new CloudHarness(page, { cached: false, domestic: true });
   cloud.sessionIds = [];
@@ -107,7 +101,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await page.locator('aside').getByRole('button', { name: /^(新建|New)$/ }).click();
   const task = page.locator('#task');
   await expect(task).toBeEditable();
-  await expect(page.locator('#composer-attach')).toHaveCount(0);
+  await expect(page.locator('#composer-attach')).toBeVisible();
   await task.fill('Write a short example');
   expect(claims).toHaveLength(0);
   expect(cloud.requests.filter(r => r.side === 'cloud')).toEqual([]);
@@ -128,13 +122,12 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await page.reload();
   await expect(page.locator('#transcript')).toContainText('calculation complete');
   await expect(task).toBeEditable();
-  await expect(page.locator('#composer-attach')).toHaveCount(0);
+  await expect(page.locator('#composer-attach')).toBeVisible();
   for (const headers of cloud.requests.filter(r => r.side === 'cloud').map(r => r.headers)) {
     expect(headers.authorization).toBe('Bearer ' + guest.token);
   }
   expect(claims).toHaveLength(1);
   expect(prompts()).toHaveLength(1);
-  await expectNoHistoryCache(page);
   cloud.sessionIds = [sessionA];
   const cut = cloud.requests.length;
   await page.locator('.cloud-sign-in').getByRole('button', { name: /^(登录|Sign in)$/ }).click();
@@ -183,7 +176,6 @@ test('An expired guest returns to login without a new claim', async ({ page }) =
   const login = page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ });
   await expect(login).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
-  await expectNoHistoryCache(page);
   const cut = cloud.requests.length;
   await login.click();
   await expect(page).toHaveURL(cloud.authOrigin + '/cloud');
@@ -236,28 +228,6 @@ test('A sign-in in another tab cancels a pending claim and never sends the previ
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.v1'))).toBeNull();
 });
 
-test('An open guest chat returns home when a different tab signs in', async ({ page, context }) => {
-  const { cloud, claims } = await domesticGuest(page);
-  await page.goto(cloud.authOrigin + '/cloud');
-  await page.locator('#task').fill('Temporary chat');
-  await page.locator('#task').press('Enter');
-  await expect(page.locator('#transcript')).toContainText('calculation complete');
-  const cut = cloud.requests.length;
-  const other = await context.newPage();
-  const { cloud: signedIn } = await domesticGuest(other);
-  cloud.accountSignedIn = signedIn.accountSignedIn = true;
-  cloud.sessionIds = [sessionA];
-  await other.goto(signedIn.authOrigin + '/cloud');
-  await expect(page).toHaveURL(cloud.authOrigin + '/cloud');
-  await expect(page.locator('#task')).toBeEditable();
-  await expect(page.locator('#transcript')).not.toContainText('calculation complete');
-  const signedInRequests = () => cloud.requests.slice(cut).filter(r =>
-    r.headers.authorization === 'Bearer ' + signedIn.account().token);
-  await expect.poll(() => signedInRequests().some(r => r.path === '/v1/sessions')).toBe(true);
-  expect(signedInRequests().some(r => r.path.includes(sessionC))).toBe(false);
-  expect(claims).toHaveLength(1);
-});
-
 test('A cached account takes precedence over a different cookie and a saved guest', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
   const cached = cloud.account();
@@ -302,18 +272,3 @@ for (const deleting of [false, true]) {
     expect(claims).toHaveLength(0);
   });
 }
-
-test('A model credit refusal after Cloud accepts the command prompts the guest to sign in', async ({ page }) => {
-  const { cloud, claims } = await domesticGuest(page);
-  cloud.streamEvents = [
-    ['task_started', {}],
-    ['turn_failed', { error: 'Insufficient credits', http_status: 402, error_code: 'insufficient_credits' }],
-    ['task_finished', { status: 'failed', result: { reason: 'Insufficient credits' } }],
-  ];
-  await page.goto(cloud.authOrigin + '/cloud');
-  await page.locator('#task').fill('Last message');
-  await page.locator('#task').press('Enter');
-  await expect(page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ })).toBeVisible();
-  expect(claims).toHaveLength(1);
-  expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(1);
-});

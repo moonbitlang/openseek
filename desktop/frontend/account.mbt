@@ -311,10 +311,7 @@ fn account_loaded(
     (model.account_controls.login is Some(Waiting) && account is Some(_)) {
     dispatch(
       ComposerCommandResult(
-        @composer.FeedbackAccountUpdated(
-          signed_in=!is_guest && account is Some(_),
-          changed~,
-        ),
+        @composer.FeedbackAccountUpdated(signed_in=account is Some(_), changed~),
       ),
     )
   } else {
@@ -451,6 +448,7 @@ fn account_loaded(
     next
   }
   let (home, next) = if model.supports_guest() &&
+    (model.is_guest || is_guest) &&
     model.account is Some(_) &&
     account is None &&
     model.cloud_selected() {

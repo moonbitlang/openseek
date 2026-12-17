@@ -2826,7 +2826,8 @@ fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
         }),
       }),
     )
-  } else if self.cloud_list_placeholder() is Some(row) {
+  }
+  if self.account is Some(_) && self.cloud_list_placeholder() is Some(row) {
     entries.push(@section.Placeholder(row))
   }
   for row in ordered_conversations(self.cloud_chat_rows()) {

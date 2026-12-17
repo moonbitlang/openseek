@@ -423,7 +423,6 @@ pub fn update(
   emit : @cmd.Emit[Msg],
   token? : String,
   navigation~ : Int32,
-  signed_in~ : Bool = true,
   client_tools~ : Bool = false,
   client_id? : String,
 ) -> (State, @cmd.Cmd, String?) {
@@ -471,7 +470,7 @@ pub fn update(
       (next, command, None)
     }
     AccountChanged(user_id) => {
-      let cache_catalog = signed_in && user_id is Some(_) && token is Some(_)
+      let cache_catalog = user_id is Some(_) && token is Some(_)
       let same_account = user_id is Some(_) && user_id == state.user_id
       let next = {
         ..State::empty(),
@@ -507,11 +506,7 @@ pub fn update(
       }
       (
         next,
-        @cmd.batch([
-          next.cache_account_changed(cache_catalog~),
-          command,
-          catalog,
-        ]),
+        @cmd.batch([next.cache_account_changed(state.user_id), command, catalog]),
         None,
       )
     }
@@ -823,19 +818,18 @@ pub fn update(
           )
         Prompt(..) | Terminal(_) => conversation.controls
       }
-      let next = {
-        ..state,
-        needs_sign_in: error is Unauthorized ||
-        (!signed_in && error is Http(402)),
-      }.replace(creation.id, {
-        ..conversation,
-        outgoing: None,
-        controls,
-        notice: match submission.input {
-          Prompt(..) | Native(_) => Some(Notice::Failure(error))
-          Terminal(_) => None
+      let next = { ..state, needs_sign_in: error is Unauthorized, }.replace(
+        creation.id,
+        {
+          ..conversation,
+          outgoing: None,
+          controls,
+          notice: match submission.input {
+            Prompt(..) | Native(_) => Some(Notice::Failure(error))
+            Terminal(_) => None
+          },
         },
-      })
+      )
       (next, @cmd.none, None)
     }
     Edit(account~, session=id, edit~) => {
@@ -1183,7 +1177,7 @@ pub fn update(
           guard conversation.last_seq is Some(seq) && frame.seq > seq else {
             return (state, @cmd.none, None)
           }
-          state.engine_event(id, frame, token, emit, signed_in~)
+          state.engine_event(id, frame, token, emit)
         }
       }
     }
@@ -1789,8 +1783,7 @@ pub fn update(
           conversation.pending
         },
       })
-      let (next, command) = if error is Unauthorized ||
-        (!signed_in && error is Http(402)) {
+      let (next, command) = if error is Unauthorized {
         ({ ..next, needs_sign_in: true, }, @cmd.none)
       } else {
         next.load(id, token, emit)

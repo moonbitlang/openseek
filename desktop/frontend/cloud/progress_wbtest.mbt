@@ -1004,32 +1004,3 @@ test "Cloud applied steer stays visible in chronological order until history lan
   assert_true(settled.admitted_steers.is_empty())
   assert_eq(settled.visible_items(English).length(), 3)
 }
-
-///|
-test "only an active insufficient credit failure needs a guest sign-in" {
-  let started = progress_test_state().progress_test_event(1, "task_started", {})
-  fn needs_login(task : String, code : String, signed_in : Bool) -> Bool {
-    let frame : EngineFrame = {
-      session_id: "session",
-      task_id: Some(task),
-      seq: 2,
-      data: {
-        "event": "turn_failed",
-        "error": "failed",
-        "http_status": 402,
-        "error_code": Json(code),
-      },
-    }
-    started.engine_event(
-      "session",
-      frame,
-      Some("ts_fixture"),
-      _ => @cmd.none,
-      signed_in~,
-    ).0.needs_sign_in
-  }
-  assert_true(needs_login("task", "insufficient_credits", false))
-  assert_false(needs_login("task", "insufficient_credits", true))
-  assert_false(needs_login("task", "five_hour_limit", false))
-  assert_false(needs_login("old", "insufficient_credits", false))
-}

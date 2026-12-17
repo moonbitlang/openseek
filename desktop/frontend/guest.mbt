@@ -31,14 +31,27 @@ fn Model::can_create_cloud_conversation(self : Model) -> Bool {
 }
 
 ///|
+priv struct GuestPrompt {
+  draft : @composer.Draft
+  attachments : Array[@protocol.AttachmentSource]
+}
+
+///|
+priv enum GuestClaim {
+  SignedIn(@protocol.AccountSession)
+  Guest(@protocol.AccountSession)
+  Declined
+}
+
+///|
 async fn claim_guest() -> @protocol.AccountSession? {
   // Another tab might have claimed since this page opened.
   if load_browser_account(key=GuestKey) is Ok(Some(session)) {
     return Some(session)
   }
   let installation = match @base_browser.local_storage_get(InstallationKey) {
-    Ok(Some(id)) => id
-    Ok(None) => {
+    Ok(Some(id)) if !id.trim().is_empty() => id
+    Ok(Some(_)) | Ok(None) => {
       let id = @repo_uuid.mint()
       guard @base_browser.local_storage_set(InstallationKey, id) is Ok(_) else {
         return None
@@ -60,7 +73,8 @@ async fn claim_guest() -> @protocol.AccountSession? {
     ],
   )
   let response = request.wait()
-  guard (response.get_with_string("status") : Int32) == 201 else { return None }
+  let status : Int32 = response.get_with_string("status")
+  guard status == 200 || status == 201 else { return None }
   let body : @js.Promise[@js.Value] = response.apply_with_string(
     "json",
     ([] : FixedArray[@js.Value]),
@@ -74,31 +88,38 @@ fn start_guest(
   model : Model,
   owner : @interop.ConversationIdentity,
   draft : @composer.Draft,
+  attachments : Array[@protocol.AttachmentSource],
 ) -> (@cmd.Cmd, Model) {
   guard model.is_guest &&
     !model.account_controls.connecting &&
     model.cloud_draft_identity() == Some(owner) &&
     model.cloud.can_send(owner.session()) &&
-    !draft.is_blank() &&
-    draft.images.is_empty() else {
+    (!draft.is_blank() || !attachments.is_empty()) else {
     return (@cmd.none, model)
   }
   let epoch = model.account_epoch + 1
+  let prompt : GuestPrompt = { draft, attachments, }
   let command = @cmd.perform(
-    session => {
-      // Storage events can arrive after a click or an in-flight claim.
-      if another_tab_signed_in() {
-        @cmd.none
-      } else {
-        dispatch(GuestLoaded(epoch, session, Some(draft)))
+    claim => {
+      match claim {
+        SignedIn(account) => dispatch(AccountLoaded(epoch, Ok(Some(account))))
+        Guest(session) =>
+          dispatch(GuestLoaded(epoch, Some(session), Some(prompt)))
+        Declined => dispatch(GuestLoaded(epoch, None, Some(prompt)))
       }
     },
     () => {
-      if load_browser_account() is Ok(Some(_)) {
-        return None
+      if load_browser_account() is Ok(Some(account)) {
+        return SignedIn(account)
       }
-      claim_guest() catch {
-        _ => None
+      let session = claim_guest() catch { _ => None }
+      // Another tab may have signed in while the claim request was in flight.
+      if load_browser_account() is Ok(Some(account)) {
+        return SignedIn(account)
+      }
+      match session {
+        Some(session) => Guest(session)
+        None => Declined
       }
     },
   )
@@ -118,17 +139,17 @@ fn guest_loaded(
   model : Model,
   epoch : Int32,
   session : @protocol.AccountSession?,
-  draft : @composer.Draft?,
+  prompt : GuestPrompt?,
 ) -> (@cmd.Cmd, Model) {
   guard epoch == model.account_epoch &&
     model.supports_guest() &&
     model.signed_in_account() is None else {
     return (@cmd.none, model)
   }
-  if draft is Some(_) && !model.account_controls.connecting {
+  if prompt is Some(_) && !model.account_controls.connecting {
     return (@cmd.none, model)
   }
-  let submit = draft is Some(_) &&
+  let submit = prompt is Some(_) &&
     session is Some(_) &&
     model.cloud_draft_identity() is Some(_)
   let (login, next) = account_loaded(
@@ -139,46 +160,16 @@ fn guest_loaded(
     guest=session is Some(_),
   )
   guard submit &&
-    draft is Some(prompt) &&
+    prompt is Some(prompt) &&
     next.cloud_draft_identity() is Some(owner) else {
     return (login, next)
   }
   let next = next.with_composer_draft_moved(model.cloud_draft_identity(), owner)
-  let (send, next) = update_cloud(dispatch, @cloud.Submit(owner, prompt), next)
+  let action : @cloud.Msg = if prompt.attachments.is_empty() {
+    @cloud.Submit(owner, prompt.draft)
+  } else {
+    @cloud.SubmitAttachments(owner, prompt.draft, prompt.attachments)
+  }
+  let (send, next) = update_cloud(dispatch, action, next)
   (@cmd.batch([login, send]), next)
-}
-
-///|
-/// Leave the old conversation behind when another tab signs in. Never
-/// submit its pending prompt under the new identity.
-fn another_tab_signed_in() -> Bool {
-  guard load_browser_account() is Ok(Some(_)) else { return false }
-  @dom.window().load_url("/cloud")
-  true
-}
-
-///|
-priv suberror AccountStorage {
-  AccountStorage
-}
-
-///|
-fn Model::account_storage_subscription(self : Model) -> @sub.Sub {
-  guard self.is_guest else { return @sub.batch([]) }
-  @sub.custom_sub("account-storage", Global, AccountStorage, (_, _) => {
-    let window = @dom.window().as_event_target()
-    let listener : @dom.Listener = event => {
-      let key : @js.Nullable[String] = @js.Value::cast_from(event).get_with_string(
-        "key",
-      )
-      if key.to_option() == Some(BrowserAccountKey) {
-        ignore(another_tab_signed_in())
-      }
-    }
-    window.add_event_listener("storage", listener)
-    Some({
-      unload: _ => window.remove_event_listener("storage", listener),
-      update_tagger: _ => (),
-    })
-  })
 }

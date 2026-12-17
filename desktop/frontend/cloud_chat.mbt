@@ -124,8 +124,14 @@ fn update_cloud(
   message : @cloud.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if model.account is None && message is @cloud.Submit(owner, draft) {
-    return start_guest(dispatch, model, owner, draft)
+  if model.account is None {
+    match message {
+      @cloud.Submit(owner, draft) =>
+        return start_guest(dispatch, model, owner, draft, [])
+      @cloud.SubmitAttachments(owner, draft, attachments) =>
+        return start_guest(dispatch, model, owner, draft, attachments)
+      _ => ()
+    }
   }
   if message is @cloud.TerminalReady(epoch, session, shell) {
     guard epoch == model.cloud.epoch &&
@@ -169,7 +175,6 @@ fn update_cloud(
     message,
     dispatch.map(message => CloudAction(message)),
     token?=model.account.map(account => account.token),
-    signed_in=model.signed_in_account() is Some(_),
     navigation=model.chat_navigation_generation,
     client_tools=model.has_cloud_client_tools(),
     client_id=model.cloud_client_id,
@@ -449,7 +454,8 @@ fn update_cloud(
           model.cloud_identity() is Some(_) ||
           model.cloud_draft_identity() is Some(_)
         )
-      ) {
+      ) ||
+      (before.epoch != cloud.epoch && model.cloud_draft_identity() is Some(_)) {
       None
     } else if created is Some(session) &&
       model.cloud_draft_identity() is Some(@interop.Cloud(account~, ..)) {
@@ -713,7 +719,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       @composer.FileIndexEmpty(epoch=self.file_panel.request_epoch)
     },
     presentation: {
-      images_enabled: self.signed_in_account() is Some(_),
+      images_enabled: true,
       context: {
         let context = conversation.control_context()
         if !conversation.shell_commands.is_empty() {
