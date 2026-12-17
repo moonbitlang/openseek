@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.browser.auth.AuthTabIntent
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,8 +56,9 @@ class SignInActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val themeOverride = intent.getStringExtra(EXTRA_THEME_OVERRIDE).orEmpty()
         setContent {
-            val darkTheme = isSystemInDarkTheme()
+            val darkTheme = isConsoleDarkTheme(themeOverride)
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !darkTheme
@@ -177,5 +177,6 @@ class SignInActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_METHOD = "method"
+        const val EXTRA_THEME_OVERRIDE = "themeOverride"
     }
 }

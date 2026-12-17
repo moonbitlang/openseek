@@ -1,14 +1,10 @@
 package com.moonbit.openseek
 
-import androidx.compose.animation.AnimatedVisibility
+import android.content.res.Configuration
+import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -27,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -34,15 +31,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 private const val ExpansionMillis = 200
 private val ComposerInset = 7.dp
@@ -52,7 +53,6 @@ private val ButtonShape = CircleShape
 private val ButtonSize = 38.dp
 private val TextInset = 10.dp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CloudComposer(
     session: ComposerSession,
@@ -78,31 +78,31 @@ internal fun CloudComposer(
                 consumeFocus()
             }
         }
-        // Current visibility can stay true until the keyboard finishes sliding out.
-        val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
-        val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
+        val configuration = LocalConfiguration.current
+        val hardwareFocus = fieldFocused && configuration.keyboard != Configuration.KEYBOARD_NOKEYS &&
+            configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+        val forced = session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
         val themeColors = ConsoleTheme.colors
         val borderColor = if (fieldFocused) MaterialTheme.colorScheme.outline else themeColors.composerBorder
         val fadeBrush = remember(canvasColor) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.35f to canvasColor.copy(alpha = 0.92f),
-                0.55f to canvasColor,
+                0.65f to canvasColor.copy(alpha = 0.92f),
                 1f to canvasColor,
             )
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
             ComposerContext(panel, session::control)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(fadeBrush)
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.consoleFloatingShadow(ComposerShape),
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.matchParentSize()) {
+                    Spacer(Modifier.fillMaxWidth().height(40.dp).background(fadeBrush))
+                    Spacer(Modifier.fillMaxSize().background(canvasColor))
+                }
+                ConsoleFloatingSurface(
                     shape = ComposerShape,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     color = themeColors.composerSurface,
+                    elevation = ConsoleElevation.BorderedFloating,
                     border = BorderStroke(1.dp, borderColor),
                 ) {
                     Column {
@@ -111,7 +111,7 @@ internal fun CloudComposer(
                             session = session,
                             editor = editor,
                             files = files,
-                            expanded = expanded,
+                            forced = forced || hardwareFocus,
                             focus = focus,
                             onFocusChange = { fieldFocused = it },
                         )
@@ -122,17 +122,16 @@ internal fun CloudComposer(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComposerRows(
     session: ComposerSession,
     editor: ComposerEditor,
     files: ComposerAttachments,
-    expanded: Boolean,
+    forced: Boolean,
     focus: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
 ) {
-    val transition = updateTransition(expanded, label = "Composer")
-
     @Composable
     fun Attach() {
         editor.attach?.let { ComposerButton(it, files.reading, files.pick) }
@@ -150,59 +149,64 @@ private fun ComposerRows(
         }
     }
 
-    Column(Modifier.padding(ComposerInset)) {
-        val showInlineLeading = !expanded && editor.attach != null
-        val showInlineTrailing = !expanded && editor.actions.isNotEmpty()
-        Row(
-            Modifier.padding(
-                start = if (showInlineLeading) 0.dp else TextInset,
-                end = if (showInlineTrailing) 0.dp else TextInset,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            transition.AnimatedVisibility(
-                visible = { !it && editor.attach != null },
-                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.Start),
-                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.Start),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Attach()
-                    Spacer(Modifier.width(4.dp))
-                }
-            }
+    val ime = WindowInsets.ime
+    val source = WindowInsets.imeAnimationSource
+    val target = WindowInsets.imeAnimationTarget
+    val systemAnimation = Build.VERSION.SDK_INT >= 30
+    val expanded = forced || (!systemAnimation && WindowInsets.isImeVisible)
+    val fallback = animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(ExpansionMillis, easing = FastOutSlowInEasing),
+        label = "ComposerExpand",
+    )
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(ComposerInset).clipToBounds(),
+        content = {
+            Box { Attach() }
+            Actions()
             MessageField(
-                session = session,
-                editor = editor,
-                files = files,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focus)
-                    .onFocusChanged { onFocusChange(it.isFocused) },
+                session, editor, files,
+                Modifier.clipToBounds().focusRequester(focus).onFocusChanged { onFocusChange(it.isFocused) },
             )
-            transition.AnimatedVisibility(
-                visible = { !it && editor.actions.isNotEmpty() },
-                enter = fadeIn(tween(ExpansionMillis)) + expandHorizontally(tween(ExpansionMillis), Alignment.End),
-                exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkHorizontally(tween(ExpansionMillis), Alignment.End),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(ComposerInset))
-                    Actions()
-                }
-            }
+        },
+    ) { children, constraints ->
+        val width = constraints.maxWidth
+        val attach = children[0].measure(Constraints(maxWidth = width))
+        val actions = children[1].measure(Constraints(maxWidth = width - attach.width))
+        val buttonsHeight = maxOf(ButtonSize.roundToPx(), attach.height, actions.height)
+        val gap = 6.dp.roundToPx()
+        val travel = buttonsHeight + gap
+        // A resize between two visible keyboards is not a show/hide transition.
+        val keyboard = if (systemAnimation) {
+            val start = source.getBottom(this)
+            val end = target.getBottom(this)
+            val current = ime.getBottom(this)
+            if (minOf(start, end) == 0 && start != end) {
+                (current.toFloat() / maxOf(start, end)).coerceIn(0f, 1f)
+            } else if (current > 0) 1f else 0f
+        } else 0f
+        val p = maxOf(keyboard, fallback.value)
+        val offset = (travel * p).roundToInt()
+        // Track expansion 1:1 via placement while keeping the field's measured
+        // width constant across the animation so BasicTextField doesn't re-layout
+        // text at every intermediate pixel width.
+        val inset = TextInset.roundToPx()
+        val collapsedStart = maxOf(inset, attach.width + 4.dp.roundToPx())
+        val collapsedEnd = maxOf(inset, actions.width + ComposerInset.roundToPx())
+        val reserve = if (forced) 0f else 1f - p
+        val start = inset + ((collapsedStart - inset) * reserve).roundToInt()
+        val fieldWidth = if (!forced && p == 0f) {
+            width - collapsedStart - collapsedEnd
+        } else {
+            width - inset * 2
         }
-        transition.AnimatedVisibility(
-            visible = { it },
-            enter = fadeIn(tween(ExpansionMillis)) + expandVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-            exit = fadeOut(tween(ExpansionMillis / 2)) + shrinkVertically(tween(ExpansionMillis), Alignment.Bottom, clip = false),
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 6.dp).heightIn(min = ButtonSize),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Attach()
-                Spacer(Modifier.weight(1f))
-                Actions()
-            }
+        val field = children[2].measure(Constraints.fixedWidth(fieldWidth.coerceAtLeast(0)))
+        val rowHeight = maxOf(field.height, buttonsHeight)
+        layout(width, rowHeight + offset) {
+            field.placeRelative(start, (rowHeight - field.height) / 2)
+            val y = rowHeight + offset - buttonsHeight
+            attach.placeRelative(0, y + (buttonsHeight - attach.height) / 2)
+            actions.placeRelative(width - actions.width, y + (buttonsHeight - actions.height) / 2)
         }
     }
 }
@@ -235,6 +239,7 @@ private fun MessageField(
                             style = style,
                             color = ConsoleTheme.colors.composerPlaceholder,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     field()
