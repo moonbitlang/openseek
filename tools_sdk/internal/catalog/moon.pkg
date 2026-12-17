@@ -1,7 +1,10 @@
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/openseek_tools/internal/bm25",
 }
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "test"
 
 warnings = "+unnecessary_annotation"
 

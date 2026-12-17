@@ -28,9 +28,13 @@ const MaxOutlineKeyChars : Int32 = 80
 const MaxOutlineDescChars : Int32 = 120
 
 ///|
-/// UTF-8 byte length of `text`.
+/// UTF-8 byte length of `text` without allocating an encoded buffer.
 fn utf8_bytes(text : String) -> Int32 {
-  @utf8.encode(text).length()
+  let mut total = 0
+  for ch in text {
+    total += char_utf8_bytes(ch)
+  }
+  total
 }
 
 ///|
@@ -49,29 +53,29 @@ fn char_utf8_bytes(ch : Char) -> Int32 {
 }
 
 ///|
-/// Clamp `text` to at most `max_bytes` UTF-8 bytes on whole-character
-/// boundaries, appending `…` (3 UTF-8 bytes) when truncated.
+/// Return the longest prefix of `text` fitting within `max_bytes` UTF-8 bytes
+/// on whole-character boundaries. Single-pass, no intermediate buffer when
+/// `text` already fits.
 fn cap_utf8(text : String, max_bytes : Int32) -> String {
   if max_bytes <= 0 {
     return ""
   }
-  if utf8_bytes(text) <= max_bytes {
+  // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (a surrogate pair
+  // is 2 code units -> 4 UTF-8 bytes), so short strings fit in O(1).
+  if text.length() <= max_bytes / 3 {
     return text
   }
-  let suffix = if max_bytes >= 3 { "…" } else { "" }
-  let limit = max_bytes - utf8_bytes(suffix)
-  let kept = StringBuilder()
-  let mut used = 0
+  let mut bytes = 0
+  let mut utf16 = 0
   for ch in text {
     let size = char_utf8_bytes(ch)
-    if used + size > limit {
-      break
+    if bytes + size > max_bytes {
+      return text[:utf16].to_owned()
     }
-    kept.write_char(ch)
-    used += size
+    bytes += size
+    utf16 += ch.utf16_len()
   }
-  kept <+ "\{suffix}"
-  kept.to_string()
+  text
 }
 
 ///|
@@ -248,12 +252,14 @@ fn render_schema_outline(
       if fields.get("properties") is Some(Object(props)) && !props.is_empty() {
         let total = props.length()
         if try_append("\n- properties (\{total}):") {
+          let max_omission_bytes = utf8_bytes(
+            "\n  ... (+\{total} more properties omitted)",
+          )
           let mut shown = 0
           let mut idx = 0
           for key, prop_schema in props {
-            let remaining_after = total - idx - 1
-            let omission_reserve = if remaining_after > 0 {
-              utf8_bytes("\n  ... (+\{total} more properties omitted)")
+            let omission_reserve = if idx + 1 < total {
+              max_omission_bytes
             } else {
               0
             }

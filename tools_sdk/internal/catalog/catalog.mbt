@@ -346,6 +346,9 @@ fn Catalog::unavailable_note(self : Catalog) -> String {
   }
   let heading = "\n\nThese servers are configured but unavailable:"
   let total = unavailable.length()
+  let max_omission_bytes = utf8_bytes(
+    "\n- ... (+\{total} more unavailable servers)",
+  )
   let out = StringBuilder()
   out <+ "\{heading}"
   let mut left = MaxSearchUnavailableBytes - utf8_bytes(heading)
@@ -354,12 +357,7 @@ fn Catalog::unavailable_note(self : Catalog) -> String {
     let (name, error) = pair
     let shown_name = cap_utf8(name, MaxSearchIdBytes)
     let line = "\n- `\{shown_name}`: \{first_line(error, MaxErrorLineChars)}"
-    let remaining_after = total - index - 1
-    let reserve = if remaining_after > 0 {
-      utf8_bytes("\n- ... (+\{total} more unavailable servers)")
-    } else {
-      0
-    }
+    let reserve = if index + 1 < total { max_omission_bytes } else { 0 }
     let line_bytes = utf8_bytes(line)
     if line_bytes + reserve <= left {
       out <+ "\{line}"
