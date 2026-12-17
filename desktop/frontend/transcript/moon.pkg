@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/workspace_file_ref",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol" @protocol,

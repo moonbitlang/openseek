@@ -361,6 +361,11 @@ pub const PlanReminderPrefix : String = "[plan reminder]"
 pub const ContextContinuePrefix : String = "[context checkpoint]"
 
 ///|
+/// A diagnostic runtime notice in the session log. Only the sanitized
+/// reason follows this marker. It never becomes input to a model.
+pub const CompactionFailedPrefix : String = "[compaction failed]\n"
+
+///|
 /// Wrap one runtime notice exactly as it should be replayed.
 pub fn RuntimeNotice::RuntimeNotice(content : String) -> RuntimeNotice {
   { content, }

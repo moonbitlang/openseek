@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const CompactionFailedPrefix : String = "[compaction failed]\n"
+
 pub const ContextContinuePrefix : String = "[context checkpoint]"
 
 pub const ContextYieldAnswerPrefix : String = "[context ceiling]"

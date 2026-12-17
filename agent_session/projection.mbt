@@ -171,9 +171,8 @@ pub fn Session::chat_messages(self : Session) -> Array[@deepseek.ChatMessage] {
     match event.item() {
       // Already emitted at the start of its covered range.
       Summary(_) | QuestionRequested(_) | QuestionResolved(_) => ()
-      Runtime(notice) if notice
-        .content()
-        .has_prefix(@protocol.CompactionFailedPrefix) => ()
+      Runtime(notice) if notice.content().has_prefix(CompactionFailedPrefix) =>
+        ()
       Assistant(message) => {
         flush_pending_tool_calls(pending_tool_calls, messages)
         append_item_message(Assistant(message), messages)

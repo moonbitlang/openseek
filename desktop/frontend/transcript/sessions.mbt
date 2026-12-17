@@ -455,7 +455,7 @@ pub fn apply_session_item(
         break
       }
     @desktop_protocol.RuntimeNotice(payload) =>
-      if payload.content.strip_prefix(@protocol.CompactionFailedPrefix)
+      if payload.content.strip_prefix(@agent_session.CompactionFailedPrefix)
         is Some(reason) {
         items.push({
           kind: Notice(

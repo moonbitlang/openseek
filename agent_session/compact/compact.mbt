@@ -72,7 +72,10 @@ pub fn failure_diagnostic(
     SummaryFailure(reason) => reason
     _ => @client.chat_failure_summary(error)
   }
-  (reason, Runtime(RuntimeNotice(@protocol.CompactionFailedPrefix + reason)))
+  (
+    reason,
+    Runtime(RuntimeNotice(@agent_session.CompactionFailedPrefix + reason)),
+  )
 }
 
 ///|

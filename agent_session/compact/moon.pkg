@@ -4,7 +4,6 @@ import {
   "moonbitlang/openseek/agent_session/store",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/deepseek/client",
-  "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/openseek_protocol/emit",
 }
 
