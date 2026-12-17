@@ -62,13 +62,9 @@ fn AgentLoop::at_hard_context_ceiling(
 }
 
 ///|
-/// Token allowance the checkpoint request needs beyond the projected
-/// history: the checkpoint prompt and message wrappers on the prompt side,
-/// PLUS the completion budget the summary itself is generated into — a
-/// budget that lets a batch push the projection to the window edge would
-/// leave the summary no room to be written and strand the session via
-/// fail-open. Consumed by the running batch budget in
-/// `AgentLoop::handle_tool_calls`.
+/// Leave room for checkpoint instructions and generation when deciding
+/// whether another tool result fits. This estimate only gates tool calls.
+/// The provider chooses the summary request's default output limit.
 let checkpoint_reserve_tokens : Int32 = 16_384
 
 ///|
@@ -124,7 +120,7 @@ async fn AgentLoop::checkpoint_at_ceiling(
   let session = self.apply_steer_inputs(session, steers)
   @emit.emit(AutoCompactionStarted(from_sequence=1, to_sequence~))
   let summary = @compact.generate_compaction_summary(
-    client=self.summary_client,
+    client=self.client,
     covered,
   ) catch {
     error => {

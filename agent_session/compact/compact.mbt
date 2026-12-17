@@ -41,9 +41,8 @@ fn compaction_messages(
 
 ///|
 /// Generate a handoff summary of the session's projected history through one
-/// model call, failing when the endpoint returns an empty summary. Pass a
-/// `thinking=No` client where the model honors the control (Kimi models
-/// ignore it): a checkpoint summary needs no reasoning budget.
+/// model call, failing when the endpoint returns an empty summary. Keep the
+/// turn's reasoning settings and let the provider choose the output limit.
 pub async fn generate_compaction_summary(
   client~ : @client.Client,
   session : @agent_session.Session,
@@ -87,6 +86,8 @@ pub async fn compact_session(
   api_key~ : String,
   auth? : @client.AuthSource,
   model~ : @deepseek.Model,
+  thinking? : @deepseek.ThinkingMode,
+  reasoning_effort? : String,
   api_url? : String,
   retry_attempts? : Int32,
   retry_backoff_ms? : Int32,
@@ -102,7 +103,8 @@ pub async fn compact_session(
     auth?,
     model~,
     api_url?,
-    thinking=No,
+    thinking?,
+    reasoning_effort?,
     retry_attempts?,
     retry_backoff_ms?,
     telemetry_headers={
