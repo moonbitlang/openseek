@@ -260,17 +260,25 @@ async test "the first search downloads every page of the catalog" {
   assert_true(page.next_offset is None)
   assert_true(page.instructions is None)
   assert_eq("\{page}", page.text)
-  assert_true(page.text.has_prefix("3 MCP tools across 2 servers."))
-  assert_true(
-    page.text.contains(
-      "configured but unavailable:\n- `billing`: connection refused",
+  inspect(
+    page,
+    content=(
+      #|3 MCP tools across 2 servers.
+      #|
+      #|- github / search_issues — Does search_issues.
+      #|- github / create_issue — Does create_issue.
+      #|- calendar / list_events — Does list_events.
+      #|
+      #|These servers are configured but unavailable:
+      #|- `billing`: connection refused
+      #|
+      #|Inspect a tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)` before calling `@mcp.call(server, tool, arguments)`.
     ),
   )
   let tool = page.tools[0]
   assert_eq(tool.server, "github")
   assert_eq(tool.name, "search_issues")
   assert_eq(tool.description, "Does search_issues.")
-  assert_false(page.text.contains("\"properties\""))
 }
 
 ///|
