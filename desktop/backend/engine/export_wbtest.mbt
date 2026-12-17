@@ -180,11 +180,15 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
     assert_true(prepared[0].artifacts.get("p2.html") is Some(_))
     assert_true(prepared[0].artifacts.get("p3.html") is None)
 
-    // Multipart upload cap (e.g. share/feedback) must also account for HTML
-    // bundle bytes and `<` -> `\u003c` escaping expansion.
+    // Multipart upload cap (e.g. share/feedback) must specifically account for
+    // `<` -> `\u003c` escaping expansion in HTML: each 1.5 MB quote-free SVG has
+    // 400k `<` chars (+2 MB in HTML -> 5 MB combined vs 3 MB unexpanded). With a
+    // 2 MB bundle and 10.5 MB cap, the second file passes max_read (1.75 MB >=
+    // 1.5 MB) and would fit without `<` expansion (8 MB <= 10.5 MB), so only the
+    // `<` -> `\u003c` budget rejects it.
     let share_id : @agent_session.SessionId = SessionId("s-share")
-    let dense_row = "<rect x=\"1\" y=\"2\"/>"
-    let dense_svg = dense_row.repeat(100_000)
+    let lt_row = "<g><p>x</p></g>"
+    let dense_svg = lt_row.repeat(100_000)
     store.create(
       @agent_session.Session(share_id, system_prompt="system")
       .append(User(UserMessage(Content([Text("draw")]))))
@@ -212,7 +216,7 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
       dense_svg,
       create_mode=CreateOrTruncate,
     )
-    let mp_cap = 12 * 1024 * 1024
+    let mp_cap = 10_500_000
     let share_export = ConversationExport::capture(
       manager,
       {
@@ -222,7 +226,7 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
         archived: false,
       },
       "<html><script src=\"/viz_app.js\"></script></html>",
-      "b".repeat(2 * 1024 * 1024),
+      "b".repeat(2_000_000),
       max_multipart_bytes=mp_cap,
     )
     let combined = @utf8.encode(share_export.html).length() +
@@ -234,5 +238,69 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
     assert_eq(share_prepared[0].artifacts.length(), 1)
     assert_true(share_prepared[0].artifacts.get("dense-1.svg") is Some(_))
     assert_true(share_prepared[0].artifacts.get("dense-2.svg") is None)
+
+    // Small non-UTF-8 / binary artifacts must charge only their actual read
+    // bytes so they never exhaust the 32 MiB read budget and drop valid HTML.
+    let bin_id : @agent_session.SessionId = SessionId("s-bin")
+    let bin_md = StringBuilder()
+    let bin_root = root
+      .join("sessions")
+      .join("s-bin")
+      .join("scratch")
+      .join("artifact")
+    @fsx.ensure_dir(bin_root.to_path())
+    for i in 0..<8 {
+      let name = "bad-\{i}.html"
+      @fs.write_binary(
+        bin_root.join(name).to_string(),
+        b"\xff\xfe\x00not-utf8",
+        create_mode=CreateOrTruncate,
+      )
+      bin_md.write_string(
+        "```openseek-file artifact\nscratch/artifact/\{name}\n```\n",
+      )
+    }
+    @fs.write_text(
+      bin_root.join("good.html").to_string(),
+      "<h1>still exported</h1>",
+      create_mode=CreateOrTruncate,
+    )
+    bin_md.write_string(
+      "```openseek-file artifact\nscratch/artifact/good.html\n```\n",
+    )
+    store.create(
+      @agent_session.Session(bin_id, system_prompt="system")
+      .append(User(UserMessage(Content([Text("mixed")]))))
+      .append(Assistant(AssistantMessage(bin_md.to_string()))),
+    )
+    let bin_export = ConversationExport::capture(
+      manager,
+      { session: "s-bin", workspace, title: "Mixed", archived: false, },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    let bin_prepared = @session_import.prepare(JsonFile(text=bin_export.json))
+    assert_eq(bin_prepared[0].artifacts.length(), 1)
+    assert_eq(
+      bin_prepared[0].artifacts.get("good.html"),
+      Some("<h1>still exported</h1>"),
+    )
   })
+}
+
+///|
+test "double_json_escaped_cost matches Json::stringify for controls, quotes, `<`, and multi-byte UTF-8" {
+  let samples = [
+    "", "plain ascii", "\"quotes\" and \\backslashes\\", "<div class=\"a\">&lt;</div>",
+    "\n\r\t\u{08}\u{0c}", "\u{01}\u{07}\u{0b}\u{1b}\u{1f}", "é 中 🚀 <tag>",
+  ]
+  for sample in samples {
+    let (json_cost, html_extra) = double_json_escaped_cost(sample)
+    let actual_double = Json::string(Json::string(sample).stringify()).stringify()
+    let expected_json = @utf8.encode(actual_double).length().to_int64() - 2L
+    let expected_html_extra = count_lt(actual_double) * 5L
+    assert_true(json_cost >= expected_json)
+    assert_eq(json_cost, expected_json)
+    assert_eq(html_extra, expected_html_extra)
+  }
 }

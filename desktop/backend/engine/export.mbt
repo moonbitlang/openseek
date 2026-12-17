@@ -205,10 +205,38 @@ fn count_lt(text : String) -> Int64 {
 }
 
 ///|
+/// Exact serialized byte cost of a UTF-8 string embedded inside `StandaloneExport`
+/// without materializing intermediate escaped strings:
+/// - `json_bytes`: UTF-8 length of the double-JSON-escaped inner string (including `\"...\"`)
+/// - `html_extra`: additional bytes in `conversation.html` where each `<` becomes `\u003c` (+5B)
 fn double_json_escaped_cost(text : String) -> (Int64, Int64) {
-  let escaped = Json::string(Json::string(text).stringify()).stringify()
-  let json_bytes = @utf8.encode(escaped).length().to_int64()
-  let html_extra = count_lt(escaped) * 5L
+  let mut json_bytes = 4L
+  let mut html_extra = 0L
+  for ch in text {
+    let code = ch.to_int()
+    if ch == '"' || ch == '\\' {
+      json_bytes += 4L
+    } else if ch == '\n' ||
+      ch == '\r' ||
+      ch == '\t' ||
+      code == 0x08 ||
+      code == 0x0c {
+      json_bytes += 3L
+    } else if code < 0x20 {
+      json_bytes += 7L
+    } else if ch == '<' {
+      json_bytes += 1L
+      html_extra += 5L
+    } else if code < 0x80 {
+      json_bytes += 1L
+    } else if code < 0x800 {
+      json_bytes += 2L
+    } else if code < 0x10000 {
+      json_bytes += 3L
+    } else {
+      json_bytes += 4L
+    }
+  }
   (json_bytes, html_extra)
 }
 
@@ -452,11 +480,9 @@ async fn SessionExport::artifacts(
             continue
           }
           budget.candidates_checked += 1
-          let reply = @files.read_file({
-            root: Some(root),
-            path: normalized,
-            max_bytes: Some(max_read),
-          }) catch {
+          let (loaded, bytes_read) = @files.read_utf8_capped(
+            root, normalized, max_read,
+          ) catch {
             _ => {
               if artifact_rel is Some(rel) {
                 restored_by_canonical[rel] = None
@@ -466,104 +492,86 @@ async fn SessionExport::artifacts(
               continue
             }
           }
-          match reply {
-            Content(content~, ..) => {
-              let byte_len = @utf8.encode(content).length().to_int64()
-              budget.bytes_read += byte_len
-              if content.contains_char('\u{0}') ||
-                byte_len > @session_import.MaxArtifactBytes.to_int64() {
-                if artifact_rel is Some(rel) {
-                  restored_by_canonical[rel] = None
-                } else {
-                  workspace_by_canonical[normalized] = None
-                }
-                continue
-              }
-              let (val_json, val_html_extra) = double_json_escaped_cost(content)
-              let (entry_json, entry_html) = ExportArtifactBudget::entry_cost(
-                reference.path,
-                val_json,
-                val_html_extra,
-              )
-              let (w_json, w_html) = if files.is_empty() {
-                (wrapper_json, wrapper_html)
-              } else {
-                (0L, 0L)
-              }
-              let total_json = w_json + entry_json
-              let total_html = w_html + entry_html
-              if !budget.can_fit(total_json, total_html) {
-                if artifact_rel is Some(rel) {
-                  restored_by_canonical[rel] = None
-                } else {
-                  workspace_by_canonical[normalized] = None
-                }
-                continue
-              }
-              let cached_entry : CachedExportArtifact = {
-                content,
-                val_json,
-                val_html_extra,
-              }
-              if artifact_rel is Some(rel) {
-                if budget.restored_bytes + byte_len >
-                  @session_import.MaxArtifactsTotalBytes.to_int64() {
-                  restored_by_canonical[rel] = None
-                  continue
-                }
-                let parts = rel.split("/").collect()
-                let mut prefix = ""
-                for i in 0..<(parts.length() - 1) {
-                  let segment = @session_import.ascii_lower_path(
-                    parts[i].to_owned(),
-                  )
-                  prefix = if prefix.is_empty() {
-                    segment
-                  } else {
-                    "\{prefix}/\{segment}"
-                  }
-                  restored_folded_dirs[prefix] = ()
-                }
-                restored_folded_files[@session_import.ascii_lower_path(rel)] = rel
-                restored_by_canonical[rel] = Some(cached_entry)
-                budget.restored_files += 1
-                budget.restored_bytes += byte_len
-              } else {
-                if budget.workspace_bytes + byte_len >
-                  @session_import.MaxArtifactsTotalBytes.to_int64() {
-                  workspace_by_canonical[normalized] = None
-                  continue
-                }
-                workspace_by_canonical[normalized] = Some(cached_entry)
-                budget.workspace_files += 1
-                budget.workspace_bytes += byte_len
-              }
-              budget.charge(total_json, total_html)
-              files[reference.path] = content
+          budget.bytes_read += bytes_read
+          guard loaded is Some(content) else {
+            if artifact_rel is Some(rel) {
+              restored_by_canonical[rel] = None
+            } else {
+              workspace_by_canonical[normalized] = None
             }
-            BinaryContent(data_base64~, ..) => {
-              budget.bytes_read += data_base64.length().to_int64() * 3L / 4L
-              if artifact_rel is Some(rel) {
-                restored_by_canonical[rel] = None
-              } else {
-                workspace_by_canonical[normalized] = None
-              }
-            }
-            Binary => {
-              budget.bytes_read += max_read.to_int64()
-              if artifact_rel is Some(rel) {
-                restored_by_canonical[rel] = None
-              } else {
-                workspace_by_canonical[normalized] = None
-              }
-            }
-            Oversized =>
-              if artifact_rel is Some(rel) {
-                restored_by_canonical[rel] = None
-              } else {
-                workspace_by_canonical[normalized] = None
-              }
+            continue
           }
+          let byte_len = @utf8.encode(content).length().to_int64()
+          if content.contains_char('\u{0}') ||
+            byte_len > @session_import.MaxArtifactBytes.to_int64() {
+            if artifact_rel is Some(rel) {
+              restored_by_canonical[rel] = None
+            } else {
+              workspace_by_canonical[normalized] = None
+            }
+            continue
+          }
+          let (val_json, val_html_extra) = double_json_escaped_cost(content)
+          let (entry_json, entry_html) = ExportArtifactBudget::entry_cost(
+            reference.path,
+            val_json,
+            val_html_extra,
+          )
+          let (w_json, w_html) = if files.is_empty() {
+            (wrapper_json, wrapper_html)
+          } else {
+            (0L, 0L)
+          }
+          let total_json = w_json + entry_json
+          let total_html = w_html + entry_html
+          if !budget.can_fit(total_json, total_html) {
+            if artifact_rel is Some(rel) {
+              restored_by_canonical[rel] = None
+            } else {
+              workspace_by_canonical[normalized] = None
+            }
+            continue
+          }
+          let cached_entry : CachedExportArtifact = {
+            content,
+            val_json,
+            val_html_extra,
+          }
+          if artifact_rel is Some(rel) {
+            if budget.restored_bytes + byte_len >
+              @session_import.MaxArtifactsTotalBytes.to_int64() {
+              restored_by_canonical[rel] = None
+              continue
+            }
+            let parts = rel.split("/").collect()
+            let mut prefix = ""
+            for i in 0..<(parts.length() - 1) {
+              let segment = @session_import.ascii_lower_path(
+                parts[i].to_owned(),
+              )
+              prefix = if prefix.is_empty() {
+                segment
+              } else {
+                "\{prefix}/\{segment}"
+              }
+              restored_folded_dirs[prefix] = ()
+            }
+            restored_folded_files[@session_import.ascii_lower_path(rel)] = rel
+            restored_by_canonical[rel] = Some(cached_entry)
+            budget.restored_files += 1
+            budget.restored_bytes += byte_len
+          } else {
+            if budget.workspace_bytes + byte_len >
+              @session_import.MaxArtifactsTotalBytes.to_int64() {
+              workspace_by_canonical[normalized] = None
+              continue
+            }
+            workspace_by_canonical[normalized] = Some(cached_entry)
+            budget.workspace_files += 1
+            budget.workspace_bytes += byte_len
+          }
+          budget.charge(total_json, total_html)
+          files[reference.path] = content
         }
       }
     }

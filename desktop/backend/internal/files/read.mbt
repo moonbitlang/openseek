@@ -549,3 +549,35 @@ pub async fn capture(payload : @protocol.ReadFilePayload) -> (String, Bytes) {
   }
   (file.to_path().basename().to_owned(), source.read_all())
 }
+
+///|
+/// Read a bounded regular UTF-8 text file beneath `root` for export bundling,
+/// returning `(Some(content), bytes_read)` when the file fits `max_bytes` and
+/// is valid NUL-free UTF-8, or `(None, bytes_read)` with the exact byte count
+/// read when oversized, non-regular, or binary.
+pub async fn read_utf8_capped(
+  root : String,
+  path : String,
+  max_bytes : Int32,
+) -> (String?, Int64) {
+  guard max_bytes > 0 else { return (None, 0L) }
+  let root = @pathx.Absolute::parse_resource_path(root)
+  let file = resolve_wire_path(root, path)
+  guard root.contains(file) else { return (None, 0L) }
+  let source = @fs.open(file.to_string(), mode=ReadOnly)
+  defer source.close()
+  guard source.kind() is Regular else { return (None, 0L) }
+  if source.size() > max_bytes.to_int64() {
+    return (None, 0L)
+  }
+  let bytes = source.read_all()
+  let bytes_read = bytes.length().to_int64()
+  if bytes_read > max_bytes.to_int64() {
+    return (None, bytes_read)
+  }
+  match @filekind.classify(bytes) {
+    Utf8Text(content) if !content.contains_char('\u{0}') =>
+      (Some(content), bytes_read)
+    _ => (None, bytes_read)
+  }
+}
