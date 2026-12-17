@@ -115,7 +115,15 @@ fn submit_pdf_text_edit(
       }
       scheduler.add(
         dispatch(
-          PdfTextEditFinished(owner~, epoch~, path~, sig~, generation~, result~),
+          PdfTextEditFinished(
+            owner~,
+            epoch~,
+            path~,
+            sig~,
+            generation~,
+            page~,
+            result~,
+          ),
         ),
       )
     })
@@ -169,6 +177,66 @@ fn mount_pdf_edit_overlay_cmd(
     },
     kind=@cmd.after_render,
   )
+}
+
+///|
+fn hot_swap_pdf_after_edit_cmd(
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  path : @common.Uri,
+  document : PdfDocument,
+  sig : String,
+  edited_page : Int32,
+  lines : Array[@protocol.PdfEditableLine],
+) -> @cmd.Cmd {
+  let owner = ctx.owner
+  let epoch = state.surface_epoch(owner)
+  let generation = document.generation
+  let bytes = document.bytes
+  let overlay_cmd = mount_pdf_edit_overlay_cmd(
+    dispatch, state, ctx, path, sig, document, lines,
+  )
+  let fallback_cmd = show_pdf_document(
+    dispatch, state, ctx, path, document, sig,
+  )
+  let swap_cmd = @cmd.custom_cmd(
+    scheduler => {
+      hot_swap_edited_pdf_document(
+        OfficeSurfaceId,
+        bytes,
+        edited_page,
+        selection => {
+          scheduler.add(
+            dispatch(
+              PdfSelectionChanged(
+                owner~,
+                epoch~,
+                path~,
+                sig~,
+                generation~,
+                selection~,
+              ),
+            ),
+          )
+        },
+        event => {
+          scheduler.add(
+            dispatch(
+              PdfStateChanged(owner~, epoch~, path~, sig~, generation~, event~),
+            ),
+          )
+        },
+        () => scheduler.add(fallback_cmd),
+      )
+    },
+    kind=@cmd.after_render,
+  )
+  @cmd.batch([
+    overlay_cmd,
+    swap_cmd,
+    office_pages_command(state, pdf_surface_config(state, path)),
+  ])
 }
 
 ///|
@@ -263,7 +331,13 @@ fn update_pdf_edit_active(
         document.status is PdfReady &&
         document.saving_line is None &&
         expected_text != replacement_text else {
-        return (@cmd.none, state)
+        // Never leave a disabled saving <input> stranded if a commit was fenced
+        let resync = if dispatch is Some(emit) {
+          sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
+        } else {
+          @cmd.none
+        }
+        return (resync, state)
       }
       let next_doc = { ..document, saving_line: Some(line_id), }
       let next_state = {
@@ -386,7 +460,15 @@ fn update_pdf_edit_async(
         }
       }
     }
-    PdfTextEditFinished(owner~, epoch~, path~, sig~, generation~, result~) => {
+    PdfTextEditFinished(
+      owner~,
+      epoch~,
+      path~,
+      sig~,
+      generation~,
+      page~,
+      result~,
+    ) => {
       guard state.owner == Some(owner) &&
         ctx.owner == owner &&
         state.accepts_surface_epoch(ctx, owner, epoch) &&
@@ -413,12 +495,19 @@ fn update_pdf_edit_async(
             }
           }
           let next_gen = state.pdf_generation + 1
+          // Keep `status: PdfReady` across in-place edits so the viewer never
+          // flashes a full-screen loading overlay or disables toolbar controls;
+          // the active surface double-buffers the edited page canvas in place.
+          let next_status = if document.status is PdfReady {
+            PdfReady
+          } else {
+            PdfLoading
+          }
           let next_doc : PdfDocument = {
             ..document,
             bytes: new_bytes,
             generation: next_gen,
-            status: PdfLoading,
-            outline: [],
+            status: next_status,
             password: "",
             edit_mode: true,
             text_lines: PdfTextLinesReady(new_lines),
@@ -437,7 +526,13 @@ fn update_pdf_edit_async(
             error: None,
           }
           let cmd = if is_active && dispatch is Some(emit) {
-            show_pdf_document(emit, next_state, ctx, path, next_doc, new_sig)
+            if next_status is PdfReady {
+              hot_swap_pdf_after_edit_cmd(
+                emit, next_state, ctx, path, next_doc, new_sig, page, new_lines,
+              )
+            } else {
+              show_pdf_document(emit, next_state, ctx, path, next_doc, new_sig)
+            }
           } else {
             @cmd.none
           }
@@ -506,6 +601,113 @@ fn recover_pdf_edit_failure(
 }
 
 ///|
+extern "js" fn hot_swap_edited_pdf_document(
+  surface_id : String,
+  bytes : Bytes,
+  edited_page : Int32,
+  on_selection : (String) -> Unit,
+  on_state : (String) -> Unit,
+  on_fallback_reload : () -> Unit,
+) -> Unit =
+  #|(surfaceId, bytes, editedPage, onSelection, onState, onFallbackReload) => {
+  #|  if (typeof document !== "object") return;
+  #|  const host = document.getElementById(surfaceId);
+  #|  const session = host?.__officeViewerPdf;
+  #|  if (!host || !session?.alive || !session.viewer) {
+  #|    onFallbackReload();
+  #|    return;
+  #|  }
+  #|  // Rebind live session callbacks immediately so scroll, zoom, rotation, and
+  #|  // selections use the updated `(sig, generation)` token without delay.
+  #|  if (session.options) {
+  #|    session.options.onSelection = onSelection;
+  #|    session.options.onState = onState;
+  #|  }
+  #|  const seq = (host.__openSeekPdfHotSwapSeq || 0) + 1;
+  #|  host.__openSeekPdfHotSwapSeq = seq;
+  #|  (async () => {
+  #|    let newTask = null;
+  #|    try {
+  #|      const pdfjsUrl = new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href;
+  #|      const pdfjs = await import(pdfjsUrl);
+  #|      if (!session.alive || host.__officeViewerPdf !== session || host.__openSeekPdfHotSwapSeq !== seq) return;
+  #|      const asset = p => new URL(`/assets/vendor/pdfjs/${p}/`, document.baseURI).href;
+  #|      const copy = Uint8Array.from(bytes);
+  #|      const digest = await crypto.subtle.digest("SHA-256", copy);
+  #|      const sha256 = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+  #|      newTask = pdfjs.getDocument({
+  #|        data: copy,
+  #|        cMapUrl: asset("cmaps"),
+  #|        cMapPacked: true,
+  #|        standardFontDataUrl: asset("standard_fonts"),
+  #|        wasmUrl: asset("wasm"),
+  #|        iccUrl: asset("iccs"),
+  #|        isEvalSupported: false,
+  #|        enableXfa: false,
+  #|      });
+  #|      const newDoc = await newTask.promise;
+  #|      if (!session.alive || host.__officeViewerPdf !== session || host.__openSeekPdfHotSwapSeq !== seq) {
+  #|        newTask.destroy().catch(() => {});
+  #|        return;
+  #|      }
+  #|      const newPage = await newDoc.getPage(editedPage);
+  #|      if (!session.alive || host.__officeViewerPdf !== session || host.__openSeekPdfHotSwapSeq !== seq) {
+  #|        newTask.destroy().catch(() => {});
+  #|        return;
+  #|      }
+  #|      const oldTask = session.task;
+  #|      session.task = newTask;
+  #|      session.doc = newDoc;
+  #|      session.identity = {
+  #|        sha256,
+  #|        byte_length: copy.byteLength,
+  #|        parser: { name: "pdfjs", version: pdfjs.version },
+  #|        fingerprints: newDoc.fingerprints,
+  #|        page_count: newDoc.numPages,
+  #|      };
+  #|      session.pages?.clear?.();
+  #|      session.viewer.pdfDocument = newDoc;
+  #|      session.links?.setDocument?.(newDoc);
+  #|      session.find?.setDocument?.(newDoc);
+  #|      const pagesArr = session.viewer._pages || [];
+  #|      for (let i = 0; i < pagesArr.length; i++) {
+  #|        const pv = pagesArr[i];
+  #|        if (!pv) continue;
+  #|        if (i + 1 === editedPage) {
+  #|          pv.pdfPage = newPage;
+  #|        } else if (pv.pdfPage) {
+  #|          const pageNo = i + 1;
+  #|          newDoc.getPage(pageNo).then(p => {
+  #|            if (session.doc === newDoc) pv.pdfPage = p;
+  #|          }).catch(() => {});
+  #|        }
+  #|      }
+  #|      const pageView = session.viewer.getPageView?.(editedPage - 1);
+  #|      if (pageView && typeof pageView.reset === "function" && typeof pageView.draw === "function") {
+  #|        pageView.pdfPage = newPage;
+  #|        // `keepCanvasWrapper: true` instructs PDFPageView.draw() to render
+  #|        // onto a hidden offscreen canvas and atomically remove `prevCanvas`
+  #|        // only when the new bitmap is painted, avoiding any white flash.
+  #|        pageView.reset({ keepCanvasWrapper: true });
+  #|        if (typeof host.__openSeekPdfTextEditRelayout === "function") {
+  #|          host.__openSeekPdfTextEditRelayout();
+  #|        }
+  #|        await pageView.draw();
+  #|        if (typeof host.__openSeekPdfTextEditRelayout === "function") {
+  #|          host.__openSeekPdfTextEditRelayout();
+  #|        }
+  #|      }
+  #|      oldTask?.destroy?.().catch(() => {});
+  #|    } catch {
+  #|      newTask?.destroy?.().catch(() => {});
+  #|      if (session.alive && host.__officeViewerPdf === session && host.__openSeekPdfHotSwapSeq === seq) {
+  #|        onFallbackReload();
+  #|      }
+  #|    }
+  #|  })();
+  #|}
+
+///|
 extern "js" fn mount_pdf_text_edit_overlay(
   surface_id : String,
   lines_json : String,
@@ -534,6 +736,37 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    list.push(line);
   #|    byPage.set(line.page, list);
   #|  }
+  #|  const measureCanvas = document.createElement("canvas");
+  #|  const measureCtx = measureCanvas.getContext("2d");
+  #|  const measureTextPx = (text, fontSize) => {
+  #|    if (measureCtx) {
+  #|      measureCtx.font = `${fontSize}px "Noto Sans SC Variable", "PingFang SC", "Hiragino Sans GB", sans-serif`;
+  #|      return measureCtx.measureText(text || "").width;
+  #|    }
+  #|    let units = 0;
+  #|    for (const ch of (text || "")) {
+  #|      units += ch.codePointAt(0) > 0x2E7F ? 1.05 : 0.62;
+  #|    }
+  #|    return units * fontSize;
+  #|  };
+  #|  const caretIndexFromClick = (text, fontSize, offsetX) => {
+  #|    if (!text || offsetX <= 0) return 0;
+  #|    let bestIdx = 0;
+  #|    let bestDist = offsetX;
+  #|    let u16 = 0;
+  #|    for (const ch of text) {
+  #|      u16 += ch.length;
+  #|      const w = measureTextPx(text.slice(0, u16), fontSize);
+  #|      const dist = Math.abs(w - offsetX);
+  #|      if (dist <= bestDist) {
+  #|        bestDist = dist;
+  #|        bestIdx = u16;
+  #|      } else if (w > offsetX) {
+  #|        break;
+  #|      }
+  #|    }
+  #|    return bestIdx;
+  #|  };
   #|  let activeInput = null;
   #|  const layoutBoxes = () => {
   #|    const session = host.__officeViewerPdf;
@@ -569,7 +802,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        const width = Math.max(16, Math.abs(vx2 - vx1));
   #|        const height = Math.max(14, Math.abs(vy2 - vy1));
   #|        const scale = (viewport.scale || 1) * cssScaleY;
-  #|        const fontSize = Math.max(10, line.font_size_user * scale * 0.9);
+  #|        const fontSize = Math.max(10, line.font_size_user * scale * 0.92);
   #|        let box = layer.querySelector(`[data-pdf-edit-line="${CSS.escape(line.line_id)}"]`);
   #|        if (!box) {
   #|          box = document.createElement("button");
@@ -590,12 +823,14 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          ev.preventDefault();
   #|          ev.stopPropagation();
   #|          if (savingLineId) return;
-  #|          openInlineEditor(layer, box, line, left, top, width, height, fontSize);
+  #|          const rect = box.getBoundingClientRect();
+  #|          const clickOffsetX = ev.detail > 0 ? Math.max(0, ev.clientX - rect.left - 2) : null;
+  #|          openInlineEditor(layer, box, line, left, top, width, height, fontSize, clickOffsetX);
   #|        } : null;
   #|        if (activeInput && activeInput.line.line_id === line.line_id && activeInput.el.isConnected) {
   #|          activeInput.el.style.left = `${left - 3}px`;
   #|          activeInput.el.style.top = `${top - 2}px`;
-  #|          activeInput.el.style.minWidth = `${Math.max(width + 24, 120)}px`;
+  #|          activeInput.el.style.minWidth = `${Math.max(width + 20, 80)}px`;
   #|          activeInput.el.style.height = `${height + 4}px`;
   #|          activeInput.el.style.fontSize = `${fontSize}px`;
   #|        }
@@ -615,7 +850,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      if (restoreFocus) prev.box.focus({ preventScroll: true });
   #|    }
   #|  };
-  #|  const openInlineEditor = (layer, box, line, left, top, width, height, fontSize) => {
+  #|  const openInlineEditor = (layer, box, line, left, top, width, height, fontSize, clickOffsetX) => {
   #|    if (activeInput && activeInput.line.line_id === line.line_id) return;
   #|    closeActiveInput(false);
   #|    const input = document.createElement("input");
@@ -626,16 +861,17 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    input.setAttribute("aria-label", editLabel);
   #|    input.style.left = `${left - 3}px`;
   #|    input.style.top = `${top - 2}px`;
-  #|    input.style.minWidth = `${Math.max(width + 24, 120)}px`;
-  #|    input.style.width = `${Math.max(width + 24, 120)}px`;
+  #|    input.style.minWidth = `${Math.max(width + 20, 80)}px`;
+  #|    input.style.width = `${Math.max(width + 20, 80)}px`;
   #|    input.style.height = `${height + 4}px`;
   #|    input.style.fontSize = `${fontSize}px`;
   #|    box.style.visibility = "hidden";
   #|    let composing = false;
   #|    let finished = false;
   #|    const syncWidth = () => {
-  #|      const approx = Math.max(width + 24, 120, (input.value.length + 2) * fontSize * 0.72);
-  #|      input.style.width = `${approx}px`;
+  #|      const measured = measureTextPx(input.value, fontSize) + fontSize * 1.2 + 16;
+  #|      const nextW = Math.max(width + 20, 80, Math.ceil(measured));
+  #|      input.style.width = `${nextW}px`;
   #|    };
   #|    const commit = () => {
   #|      if (finished) return;
@@ -673,7 +909,14 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    activeInput = { line, box, el: input };
   #|    syncWidth();
   #|    input.focus({ preventScroll: true });
-  #|    input.select();
+  #|    if (typeof clickOffsetX === "number") {
+  #|      const caret = caretIndexFromClick(line.text, fontSize, clickOffsetX);
+  #|      try {
+  #|        input.setSelectionRange(caret, caret);
+  #|      } catch {}
+  #|    } else {
+  #|      input.select();
+  #|    }
   #|  };
   #|  let frame = 0;
   #|  const scheduleLayout = () => {
@@ -691,9 +934,16 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|  let observer = null;
   #|  const pdfViewerEl = host.querySelector(".pdfViewer");
   #|  if (pdfViewerEl && typeof MutationObserver === "function") {
-  #|    observer = new MutationObserver(scheduleLayout);
-  #|    observer.observe(pdfViewerEl, { childList: true });
+  #|    observer = new MutationObserver((records) => {
+  #|      for (const rec of records) {
+  #|        if (rec.target instanceof Element && rec.target.closest(".pdf-inplace-edit-layer")) continue;
+  #|        scheduleLayout();
+  #|        return;
+  #|      }
+  #|    });
+  #|    observer.observe(pdfViewerEl, { childList: true, subtree: true });
   #|  }
+  #|  host.__openSeekPdfTextEditRelayout = layoutBoxes;
   #|  host.__openSeekPdfTextEditDispose = (removeDom = true) => {
   #|    if (frame) cancelAnimationFrame(frame);
   #|    frame = 0;
@@ -701,6 +951,9 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      for (const name of busEvents) eventBus.off(name, scheduleLayout);
   #|    }
   #|    if (observer) observer.disconnect();
+  #|    if (host.__openSeekPdfTextEditRelayout === layoutBoxes) {
+  #|      delete host.__openSeekPdfTextEditRelayout;
+  #|    }
   #|    if (removeDom) {
   #|      delete host.dataset.pdfEditMode;
   #|      for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
@@ -727,6 +980,7 @@ extern "js" fn dispose_pdf_text_edit_overlay(surface_id : String) -> Unit =
   #|    host.__openSeekPdfTextEditDispose(true);
   #|  } else if (host) {
   #|    delete host.dataset.pdfEditMode;
+  #|    delete host.__openSeekPdfTextEditRelayout;
   #|    for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
   #|      layer.remove();
   #|    }

@@ -1249,6 +1249,20 @@ export class DesktopBrowserHarness {
         return { entries: this.directoryEntries[request.params?.path] || [] };
       case 'fs.read_file':
         return this.readWorkingFile(request.params || {});
+      case 'fs.stat_files':
+        return {
+          stats: (request.params?.paths || []).map(p => {
+            const prefix = '/workspace/';
+            const rel = p.startsWith(prefix) ? p.slice(prefix.length) : p;
+            if (this.officeFiles[rel]) {
+              return { path: p, signature: { kind: 'present', sig: this.officeFiles[rel].sig } };
+            }
+            if (Object.hasOwn(this.workingFiles, rel) || Object.hasOwn(this.workingFiles, p)) {
+              return { path: p, signature: { kind: 'present', sig: `working:${rel}` } };
+            }
+            return { path: p, signature: { kind: 'missing' } };
+          }),
+        };
       case 'fs.inspect_pdf_text':
         return this.inspectPdfText(request.params || {});
       case 'fs.edit_pdf_text':
@@ -1547,6 +1561,16 @@ export class DesktopBrowserHarness {
     office.pdfLines = updatedLines;
     office.sig = `${office.sig}:edit-${nextEditCount}`;
     office.data_base64 = this.buildTwoPagePdfBase64(updatedLines);
+    // Simulate real OS filesystem watcher notification triggered by write_atomic
+    const watch = this.requests.filter(r => r.method === 'fs.watch').at(-1);
+    if (watch?.params?.generation != null) {
+      this.notify('fs.changed', {
+        root: '/workspace',
+        generation: watch.params.generation,
+        baseline: false,
+        events: [{ kind: 'modify', path: rel }],
+      });
+    }
     return {
       kind: 'saved',
       data_base64: office.data_base64,

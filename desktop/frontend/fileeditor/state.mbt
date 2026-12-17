@@ -1166,6 +1166,7 @@ pub(all) enum Msg {
     path~ : @common.Uri,
     sig~ : String,
     generation~ : Int32,
+    page~ : Int32,
     result~ : Result[@protocol.EditPdfTextReply, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion

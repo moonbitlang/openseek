@@ -106,3 +106,94 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
   assert_true(missing is PdfTextRefused(..))
   assert_eq(@fs.read_binary(plain_path), plain_bytes)
 }
+
+///|
+async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across repeated saves" {
+  let has_cjk_system_font = (@fs.exists(
+      "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    ) catch {
+      _ => false
+    }) ||
+    (@fs.exists("/System/Library/Fonts/Supplemental/Songti.ttc") catch {
+      _ => false
+    }) ||
+    (@fs.exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc") catch {
+      _ => false
+    }) ||
+    (@fs.exists("C:/Windows/Fonts/msyh.ttc") catch { _ => false })
+  if !has_cjk_system_font {
+    return
+  }
+  let dir = @fs.tmpdir(prefix="openseek-pdf-cjk-edit-")
+  defer @fs.remove(dir, recursive=true)
+  let fixture_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let pdf_path = "\{dir}/curry_howard.pdf"
+  @fs.write_binary(pdf_path, fixture_bytes, create_mode=CreateOrTruncate)
+  let uri_path = @pathx.Path(@fs.realpath(pdf_path))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  guard @files.inspect_pdf_text({ path: uri_path, })
+    is PdfTextLines(sig=sig0, lines=lines0) else {
+    fail("expected initial PdfTextLines")
+  }
+  assert_eq(lines0.length(), 4)
+  // 1. Replace English title with Chinese "证明即构造" using real system CJK font
+  guard @files.edit_pdf_text({
+      path: uri_path,
+      expected_sig: sig0,
+      page: 1,
+      line_id: lines0[0].line_id,
+      expected_text: "OpenSeek PDF preview",
+      replacement_text: "证明即构造",
+    })
+    is PdfTextSaved(sig=sig1, lines=lines1, ..) else {
+    fail("expected PdfTextSaved on edit 1")
+  }
+  assert_eq(lines1.length(), 4)
+  assert_eq(lines1[0].text, "证明即构造")
+  // 2. Replace "构造" with "term" -> must remain ONE visual line "证明即term"
+  guard @files.edit_pdf_text({
+      path: uri_path,
+      expected_sig: sig1,
+      page: 1,
+      line_id: lines1[0].line_id,
+      expected_text: "证明即构造",
+      replacement_text: "证明即term",
+    })
+    is PdfTextSaved(sig=sig2, lines=lines2, ..) else {
+    fail("expected PdfTextSaved on edit 2")
+  }
+  assert_eq(lines2.length(), 4)
+  assert_eq(lines2[0].text, "证明即term")
+  // 3. Edit the same mixed line again: "证明即term" -> "证明即lambda"
+  guard @files.edit_pdf_text({
+      path: uri_path,
+      expected_sig: sig2,
+      page: 1,
+      line_id: lines2[0].line_id,
+      expected_text: "证明即term",
+      replacement_text: "证明即lambda",
+    })
+    is PdfTextSaved(sig=sig3, lines=lines3, ..) else {
+    fail("expected PdfTextSaved on edit 3")
+  }
+  assert_eq(lines3.length(), 4)
+  assert_eq(lines3[0].text, "证明即lambda")
+  // 4. Edit a subsequent line on the same page right afterward
+  guard @files.edit_pdf_text({
+      path: uri_path,
+      expected_sig: sig3,
+      page: 1,
+      line_id: lines3[1].line_id,
+      expected_text: "Selectable first page text",
+      replacement_text: "类型系统与构造证明",
+    })
+    is PdfTextSaved(lines=lines4, ..) else {
+    fail("expected PdfTextSaved on edit 4")
+  }
+  assert_eq(lines4.length(), 4)
+  assert_eq(lines4[0].text, "证明即lambda")
+  assert_eq(lines4[1].text, "类型系统与构造证明")
+}

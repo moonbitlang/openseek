@@ -512,6 +512,20 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ),
   )
   assert_eq(pdf_in(saving, path).saving_line, Some("p2:s0:o3-3:l0"))
+  // While saving_line is active, watcher StatsLoaded must not start a competing reload
+  let (_, during_save_stat) = update(
+    test_emit(),
+    StatsLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      stats=[{ path, signature: Present("pdf:2"), }],
+      recheck_diagnostics=false,
+    ),
+    saving,
+    ctx,
+  )
+  assert_eq(pdf_in(during_save_stat, path).saving_line, Some("p2:s0:o3-3:l0"))
+  assert_true(during_save_stat.is_pdf_text_editing(ctx))
   // Conflict unlocks saving_line and reports PdfEditConflict without losing edit_mode
   let (_, conflicted) = update_pdf(
     saving,
@@ -522,13 +536,26 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       path~,
       sig="pdf:1",
       generation=7,
+      page=2,
       result=Ok(PdfTextConflict(current_sig="pdf:external")),
     ),
   )
   assert_eq(pdf_in(conflicted, path).saving_line, None)
   assert_true(conflicted.is_pdf_text_editing(ctx))
   assert_true(conflicted.error is Some(PdfEditConflict))
-  // Successful save advances sig + generation, keeps page=2 and edit_mode=true
+  // Successful save keeps status == PdfReady (no full-screen loading flash),
+  // advances sig + generation, and preserves page=2 and edit_mode=true
+  let second_line : @protocol.PdfEditableLine = {
+    page: 2,
+    line_id: "p2:s0:o5-5:l1",
+    min_x: 72.0,
+    min_y: 676.8,
+    max_x: 280.0,
+    max_y: 691.5,
+    text: "PDF attachments retain source references",
+    font_size_user: 12.0,
+    editable: true,
+  }
   let updated_line = { ..sample_line, text: "Second page edited", }
   let new_pdf = b"%PDF-1.7 edited"
   let (_, saved) = update_pdf(
@@ -540,9 +567,10 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       path~,
       sig="pdf:1",
       generation=7,
+      page=2,
       result=Ok(
         PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
-          updated_line,
+          updated_line, second_line,
         ]),
       ),
     ),
@@ -554,8 +582,55 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   }
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
+  assert_true(after.status is PdfReady)
   assert_eq(after.generation, 8)
   assert_eq(after.page, 2)
   assert_true(after.edit_mode)
-  assert_eq(after.text_lines, PdfTextLinesReady([updated_line]))
+  assert_eq(after.text_lines, PdfTextLinesReady([updated_line, second_line]))
+  // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
+  // deduplicated without resetting edit_mode, text_lines, or generation
+  let (_, after_dup_read) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(new_pdf),
+        media_type="application/pdf",
+        sig="pdf:2",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saved,
+    ctx,
+  )
+  assert_true(after_dup_read.is_pdf_text_editing(ctx))
+  assert_eq(pdf_in(after_dup_read, path).generation, 8)
+  assert_eq(pdf_in(after_dup_read, path).page, 2)
+  assert_eq(
+    pdf_in(after_dup_read, path).text_lines,
+    PdfTextLinesReady([updated_line, second_line]),
+  )
+  // Second consecutive edit commits and saves cleanly with the updated sig + generation
+  let (_, saving_second) = update_pdf(
+    after_dup_read,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:2",
+      generation=8,
+      page=2,
+      line_id="p2:s0:o5-5:l1",
+      expected_text="PDF attachments retain source references",
+      replacement_text="PDF attachments edited twice",
+    ),
+  )
+  assert_eq(pdf_in(saving_second, path).saving_line, Some("p2:s0:o5-5:l1"))
 }

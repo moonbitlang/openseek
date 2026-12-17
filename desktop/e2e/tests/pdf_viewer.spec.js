@@ -492,11 +492,41 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
     replacement_text: 'Second page updated',
   });
 
-  // PDF.js reloads the updated PDF bytes in place, keeping page 2 and edit mode active
-  await expectPdf(page);
+  // PDF.js hot-swaps the edited page canvas in place without flashing Loading,
+  // preserving scrollTop, page 2, and edit mode across concurrent fs.changed pushes
+  const scrollContainer = page.locator('.pdf-container');
+  const scrollBefore = await scrollContainer.evaluate(el => el.scrollTop);
+  await expect(page.locator('.viewer-notice')).toBeHidden();
   await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
   await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page updated');
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments retain source references');
   await expect(page.getByRole('button', { name: 'Edit PDF text line: Second page updated', exact: true })).toBeVisible();
+  expect(await scrollContainer.evaluate(el => el.scrollTop)).toBe(scrollBefore);
+
+  // Second consecutive edit on another line succeeds cleanly after the watcher notification settles
+  const secondLineBox = page.getByRole('button', {
+    name: 'Edit PDF text line: PDF attachments retain source references',
+    exact: true,
+  });
+  await expect(secondLineBox).toBeVisible();
+  await secondLineBox.click();
+  const secondInput = page.locator('input[data-pdf-edit-input="p2:s0:o5-5:l1"]');
+  await expect(secondInput).toBeVisible();
+  await secondInput.fill('PDF attachments edited twice');
+  await secondInput.press('Enter');
+
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(2);
+  const secondEditReq = app.requests.filter(r => r.method === 'fs.edit_pdf_text')[1].params;
+  expect(secondEditReq).toEqual({
+    path: '/workspace/docs/report.pdf',
+    expected_sig: 'office:pdf:edit-1',
+    page: 2,
+    line_id: 'p2:s0:o5-5:l1',
+    expected_text: 'PDF attachments retain source references',
+    replacement_text: 'PDF attachments edited twice',
+  });
+  await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments edited twice');
+  await expect(page.getByRole('button', { name: 'Edit PDF text line: PDF attachments edited twice', exact: true })).toBeVisible();
+  expect(await scrollContainer.evaluate(el => el.scrollTop)).toBe(scrollBefore);
 });

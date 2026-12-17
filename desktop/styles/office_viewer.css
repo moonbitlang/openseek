@@ -1438,14 +1438,15 @@
   z-index: 5;
   pointer-events: auto;
   box-sizing: border-box;
-  padding: 0 4px;
+  padding: 0 5px;
   margin: 0;
-  background: var(--color-bg-canvas);
-  color: var(--color-text-primary);
+  color-scheme: light;
+  background: rgba(255, 255, 255, 0.96);
+  color: #111827;
   border: 1.5px solid var(--color-accent);
   border-radius: var(--radius-control);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-text-primary) 16%, transparent);
-  font-family: sans-serif;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+  font-family: "Noto Sans SC Variable", "PingFang SC", "Hiragino Sans GB", sans-serif;
   line-height: 1.15;
 }
 
