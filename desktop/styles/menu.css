@@ -134,7 +134,8 @@
   -webkit-user-select: none;
 }
 
-[data-slot="menu-item"]:not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible, [data-highlighted="true"]) {
+/* A stationary pointer can hover a different item from the one Enter activates. */
+[data-slot="menu-item"]:not(:disabled):not([aria-disabled="true"]):focus {
   background: var(--rui-accent, oklch(0.97 0 0));
   color: var(--rui-accent-foreground, oklch(0.205 0 0));
 }
@@ -143,7 +144,7 @@
   color: var(--rui-destructive, oklch(0.577 0.245 27.325));
 }
 
-[data-slot="menu-item"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible, [data-highlighted="true"]) {
+[data-slot="menu-item"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):focus {
   background: var(--rui-destructive-subtle, oklch(0.577 0.245 27.325 / 0.1));
   color: var(--rui-destructive, oklch(0.577 0.245 27.325));
 }
