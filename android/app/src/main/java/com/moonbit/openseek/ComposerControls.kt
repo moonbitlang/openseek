@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -159,12 +160,12 @@ internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (row.options != null) Suggestions(row, row.options, send)
-                    else Notice(row, panel.token, send)
+                    else Notice(row, send)
                 }
             }
         }
         for (picker in pickers) key(picker.id) {
-            FollowupMenu(picker, panel.token, send)
+            FollowupMenu(picker, send)
         }
     }
 }
@@ -226,8 +227,26 @@ private fun Actions(row: ComposerPanel.Row, send: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Notice(row: ComposerPanel.Row, snapshot: String, send: (String) -> Unit) {
-    var reviewing by remember(snapshot) { mutableStateOf(false) }
+private fun ReviewSheet(onDismiss: () -> Unit, content: @Composable (() -> Unit) -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(
+        sheetState = state,
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        content {
+            scope.launch { state.hide() }.invokeOnCompletion {
+                if (!state.isVisible) onDismiss()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Notice(row: ComposerPanel.Row, send: (String) -> Unit) {
+    // The editor and row are keyed by their owners, independently of the command token.
+    var reviewing by remember(row.approval != null) { mutableStateOf(false) }
     val approval = row.approval
     val isCodeApproval = approval?.message == false
     val review = if (approval != null) Modifier.clickable(role = Role.Button) { reviewing = true } else Modifier
@@ -286,10 +305,7 @@ private fun Notice(row: ComposerPanel.Row, snapshot: String, send: (String) -> U
     }
     Actions(row, send)
     if (reviewing && approval != null) {
-        ModalBottomSheet(
-            onDismissRequest = { reviewing = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        ReviewSheet(onDismiss = { reviewing = false }) { close ->
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -302,7 +318,7 @@ private fun Notice(row: ComposerPanel.Row, snapshot: String, send: (String) -> U
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { reviewing = false }) {
+                    IconButton(onClick = close) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
                             contentDescription = stringResource(R.string.close),
@@ -311,22 +327,12 @@ private fun Notice(row: ComposerPanel.Row, snapshot: String, send: (String) -> U
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                SelectionContainer {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (approval.message && approval.summary.isNotEmpty()) {
-                            Text(
-                                text = approval.summary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                Box(
+                    Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                ) {
+                    SelectionContainer {
                         if (isCodeApproval) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -341,12 +347,23 @@ private fun Notice(row: ComposerPanel.Row, snapshot: String, send: (String) -> U
                                     modifier = Modifier.padding(12.dp),
                                 )
                             }
-                        } else if (row.detail.isNotEmpty()) {
-                            Text(
-                                text = row.detail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (approval.summary.isNotEmpty()) {
+                                    Text(
+                                        text = approval.summary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (row.detail.isNotEmpty()) {
+                                    Text(
+                                        text = row.detail,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -425,10 +442,10 @@ private fun OptionLabel(option: ComposerPanel.Option, titleColor: Color = LocalC
 }
 
 @Composable
-private fun FollowupMenu(row: ComposerPanel.Row, snapshot: String, send: (String) -> Unit) {
+private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
     val options = row.options.orEmpty()
-    var expanded by remember(snapshot) { mutableStateOf(false) }
     val enabled = row.pickerEnabled == true && options.isNotEmpty()
+    var expanded by remember(enabled) { mutableStateOf(false) }
     Box {
         Box(
             modifier = Modifier
@@ -495,7 +512,7 @@ internal fun ComposerTray(panel: ComposerPanel?, onAction: (String, String) -> U
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Notice(notice, panel.token) { onAction(panel.token, it) }
+            Notice(notice) { onAction(panel.token, it) }
         }
     }
     if (panel.chips.isEmpty()) return
@@ -504,16 +521,15 @@ internal fun ComposerTray(panel: ComposerPanel?, onAction: (String, String) -> U
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 2.dp),
     ) {
-        items(panel.chips) { chip ->
-            Attachment(chip, panel.token) { onAction(panel.token, it) }
+        items(panel.chips, key = { it.remove.id }) { chip ->
+            Attachment(chip) { onAction(panel.token, it) }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Attachment(chip: ComposerPanel.Chip, snapshot: String, send: (String) -> Unit) {
-    var reviewing by remember(snapshot) { mutableStateOf(false) }
+private fun Attachment(chip: ComposerPanel.Chip, send: (String) -> Unit) {
+    var reviewing by remember(chip.changes.isNotEmpty()) { mutableStateOf(false) }
     val open = when {
         chip.changes.isNotEmpty() -> Modifier.clickable(role = Role.Button) { reviewing = true }
         chip.open != null -> Modifier.clickable(enabled = !chip.open.disabled, role = Role.Button) { send(chip.open.id) }
@@ -603,10 +619,7 @@ private fun Attachment(chip: ComposerPanel.Chip, snapshot: String, send: (String
         }
     }
     if (reviewing) {
-        ModalBottomSheet(
-            onDismissRequest = { reviewing = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        ReviewSheet(onDismiss = { reviewing = false }) { close ->
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -621,7 +634,7 @@ private fun Attachment(chip: ComposerPanel.Chip, snapshot: String, send: (String
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { reviewing = false }) {
+                    IconButton(onClick = close) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
                             contentDescription = stringResource(R.string.close),
@@ -659,7 +672,7 @@ private fun Attachment(chip: ComposerPanel.Chip, snapshot: String, send: (String
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(
-                                        onClick = { reviewing = false; send(change.open.id) },
+                                        onClick = { close(); send(change.open.id) },
                                         enabled = !change.open.disabled,
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.filledTonalButtonColors(

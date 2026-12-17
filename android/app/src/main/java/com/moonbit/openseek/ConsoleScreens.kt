@@ -2,7 +2,6 @@ package com.moonbit.openseek
 
 import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -116,15 +116,20 @@ internal fun AccountAvatar(
     }
 }
 
+internal data class LaunchCoverModel(
+    val isLaunching: Boolean,
+    val slow: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 @Composable
 internal fun LaunchCover(
-    isLaunching: Boolean,
-    slow: Boolean,
-    errorMessage: String?,
+    model: LaunchCoverModel,
     onRetry: () -> Unit,
     onOpenCloud: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val (isLaunching, slow, errorMessage) = model
     val context = LocalContext.current
     val animationsEnabled = remember(context) {
         runCatching {
@@ -183,72 +188,41 @@ internal fun LaunchCover(
     }
 }
 
+private const val HopMillis = 1900
+
+private fun hopScale(takeoff: Float, peak: Float, landing: Float) = infiniteRepeatable(
+    animation = keyframes {
+        durationMillis = HopMillis
+        1f at 0 using LinearEasing
+        1f at 418
+        takeoff at 608
+        peak at 1007
+        landing at 1349
+        1f at 1577
+        1f at HopMillis using LinearEasing
+    },
+)
+
+private val HopScaleX = hopScale(1.035f, 0.99f, 1.025f)
+private val HopScaleY = hopScale(0.955f, 1.013f, 0.969f)
+private val HopLift = infiniteRepeatable(
+    animation = keyframes {
+        durationMillis = HopMillis
+        0f at 0 using LinearEasing
+        0f at 608
+        0.12f at 1007
+        0f at 1349
+        0f at HopMillis using LinearEasing
+    },
+)
+
 @Composable
 private fun HoppingRabbitMark(animate: Boolean) {
     val description = stringResource(R.string.opening_app)
-    val scaleX: Float
-    val scaleY: Float
-    val liftFraction: Float
-    if (animate) {
-        val transition = rememberInfiniteTransition(label = "launchHop")
-        val duration = 1900
-        scaleX = transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    1.0f at 0 using LinearEasing
-                    1.0f at 418
-                    1.035f at 608
-                    0.99f at 1007
-                    1.025f at 1349
-                    1.0f at 1577
-                    1.0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopScaleX",
-        ).value
-        scaleY = transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    1.0f at 0 using LinearEasing
-                    1.0f at 418
-                    0.955f at 608
-                    1.013f at 1007
-                    0.969f at 1349
-                    1.0f at 1577
-                    1.0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopScaleY",
-        ).value
-        liftFraction = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    0f at 0 using LinearEasing
-                    0f at 608
-                    0.12f at 1007
-                    0f at 1349
-                    0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopLift",
-        ).value
-    } else {
-        scaleX = 1f
-        scaleY = 1f
-        liftFraction = 0f
-    }
+    val transition = if (animate) rememberInfiniteTransition(label = "launchHop") else null
+    val scaleX = transition?.animateFloat(1f, 1f, HopScaleX, label = "hopScaleX")
+    val scaleY = transition?.animateFloat(1f, 1f, HopScaleY, label = "hopScaleY")
+    val liftFraction = transition?.animateFloat(0f, 0f, HopLift, label = "hopLift")
 
     Icon(
         painter = painterResource(R.drawable.ic_launch_rabbit),
@@ -257,9 +231,9 @@ private fun HoppingRabbitMark(animate: Boolean) {
         modifier = Modifier
             .size(width = 40.dp, height = 60.dp)
             .graphicsLayer {
-                this.scaleX = scaleX
-                this.scaleY = scaleY
-                translationY = size.height * (0.48f * (1f - scaleY) - liftFraction)
+                this.scaleX = scaleX?.value ?: 1f
+                this.scaleY = scaleY?.value ?: 1f
+                translationY = size.height * (0.48f * (1f - this.scaleY) - (liftFraction?.value ?: 0f))
             },
     )
 }
@@ -495,8 +469,9 @@ internal fun SidebarDrawerPanel(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
+    val isSearching = query.isNotBlank()
     val filteredChats = remember(recentChats, query) {
-        if (query.isBlank()) recentChats
+        if (!isSearching) recentChats
         else recentChats.filter { it.title.contains(query, ignoreCase = true) }
     }
     val newChatTool = remember(catalog.tools) {
@@ -545,33 +520,6 @@ internal fun SidebarDrawerPanel(
                 }
             }
 
-            if (newChatTool != null && query.isEmpty()) {
-                Button(
-                    onClick = { onAction(newChatTool.id) },
-                    enabled = newChatTool.enabled,
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
-                        .padding(bottom = 8.dp)
-                        .heightIn(min = 44.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_edit_square),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = newChatTool.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
             // Leave search gestures to the text field (cursor, selection and scrolling).
             Surface(
                 shape = MaterialTheme.shapes.medium,
@@ -585,7 +533,7 @@ internal fun SidebarDrawerPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = if (query.isEmpty()) 12.dp else 4.dp),
+                        .padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -637,18 +585,52 @@ internal fun SidebarDrawerPanel(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+                    } else {
+                        Spacer(Modifier.size(34.dp))
                     }
                 }
             }
 
+            if (newChatTool != null && !isSearching) {
+                Button(
+                    onClick = { onAction(newChatTool.id) },
+                    enabled = newChatTool.enabled,
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .padding(top = 8.dp)
+                        .heightIn(min = 44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit_square),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = newChatTool.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // A matching chat can be the first visible keyed row in both lists.
+            // Don't let that anchor push the shortcuts offscreen when clearing search.
+            val sidebarList = rememberLazyListState()
+            val resultsList = rememberLazyListState()
             LazyColumn(
+                state = if (isSearching) resultsList else sidebarList,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (query.isEmpty()) {
+                if (!isSearching) {
                     item(key = "action_workspaces") {
                         DrawerActionRow(
                             title = stringResource(R.string.workspaces),
@@ -718,7 +700,7 @@ internal fun SidebarDrawerPanel(
                     item(key = "empty") {
                         Text(
                             text = stringResource(
-                                if (query.isEmpty()) R.string.no_cloud_conversations
+                                if (!isSearching) R.string.no_cloud_conversations
                                 else R.string.no_matching_conversations
                             ),
                             style = MaterialTheme.typography.bodySmall,

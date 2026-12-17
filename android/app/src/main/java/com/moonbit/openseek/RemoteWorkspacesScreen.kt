@@ -1,5 +1,12 @@
 package com.moonbit.openseek
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -103,12 +113,14 @@ internal fun RemoteWorkspacesScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = { if (remote.canRefresh) onRefresh() },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+        val refreshState = rememberPullToRefreshState()
+        Box(
+            Modifier.fillMaxSize().padding(innerPadding).pullToRefresh(
+                isRefreshing = refreshing,
+                state = refreshState,
+                enabled = remote.canRefresh,
+                onRefresh = onRefresh,
+            ),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -231,6 +243,13 @@ internal fun RemoteWorkspacesScreen(
                     }
                 }
             }
+            if (remote.canRefresh || refreshing) {
+                PullToRefreshDefaults.Indicator(
+                    state = refreshState,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
         }
     }
 }
@@ -300,6 +319,10 @@ private fun WorkspaceProjectSection(
     onOpenChat: (String) -> Unit,
     onShowMore: () -> Unit,
 ) {
+    val disclosure = if (hasChats) stringResource(
+        if (expanded) androidx.compose.material3.R.string.m3c_dropdown_menu_expanded
+        else androidx.compose.material3.R.string.m3c_dropdown_menu_collapsed,
+    ) else null
     WorkspaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -309,6 +332,7 @@ private fun WorkspaceProjectSection(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 56.dp)
+                    .semantics { if (disclosure != null) stateDescription = disclosure }
                     .clickable(enabled = hasChats || project.canCreate, role = Role.Button, onClick = onToggle)
                     .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +340,7 @@ private fun WorkspaceProjectSection(
             ) {
                 Icon(
                     painter = painterResource(
-                        if (expanded || project.current) R.drawable.ic_folder else R.drawable.ic_folder_outline
+                        if (project.current) R.drawable.ic_folder else R.drawable.ic_folder_outline
                     ),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
@@ -339,6 +363,17 @@ private fun WorkspaceProjectSection(
                         )
                     }
                 }
+                if (hasChats) {
+                    val angle = animateFloatAsState(
+                        if (expanded) 90f else 0f, tween(180), label = "ProjectDisclosure",
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = angle.value },
+                    )
+                }
             }
             IconButton(
                 onClick = onNewChat,
@@ -354,7 +389,11 @@ private fun WorkspaceProjectSection(
             }
         }
 
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(180)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(120)),
+        ) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(
                 modifier = Modifier

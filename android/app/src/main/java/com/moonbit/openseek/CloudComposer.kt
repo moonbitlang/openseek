@@ -1,13 +1,10 @@
 package com.moonbit.openseek
 
-import androidx.compose.animation.AnimatedVisibility
+import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -26,24 +23,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 private const val ExpansionMillis = 200
 private val ComposerInset = 7.dp
@@ -53,7 +53,6 @@ private val ButtonShape = CircleShape
 private val ButtonSize = 38.dp
 private val TextInset = 10.dp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CloudComposer(
     session: ComposerSession,
@@ -79,29 +78,28 @@ internal fun CloudComposer(
                 consumeFocus()
             }
         }
-        // Current visibility can stay true until the keyboard finishes sliding out.
-        val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
-        val expanded = imeTargetVisible || session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
+        val configuration = LocalConfiguration.current
+        val hardwareFocus = fieldFocused && configuration.keyboard != Configuration.KEYBOARD_NOKEYS &&
+            configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+        val forced = session.value.text.isNotEmpty() || files.reading || panel?.hasAttachments == true
         val themeColors = ConsoleTheme.colors
         val borderColor = if (fieldFocused) MaterialTheme.colorScheme.outline else themeColors.composerBorder
         val fadeBrush = remember(canvasColor) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.35f to canvasColor.copy(alpha = 0.92f),
-                0.55f to canvasColor,
+                0.65f to canvasColor.copy(alpha = 0.92f),
                 1f to canvasColor,
             )
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
             ComposerContext(panel, session::control)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(fadeBrush)
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-            ) {
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.matchParentSize()) {
+                    Spacer(Modifier.fillMaxWidth().height(40.dp).background(fadeBrush))
+                    Spacer(Modifier.fillMaxSize().background(canvasColor))
+                }
                 Surface(
-                    modifier = Modifier.consoleFloatingShadow(ComposerShape),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).consoleFloatingShadow(ComposerShape),
                     shape = ComposerShape,
                     color = themeColors.composerSurface,
                     border = BorderStroke(1.dp, borderColor),
@@ -112,7 +110,7 @@ internal fun CloudComposer(
                             session = session,
                             editor = editor,
                             files = files,
-                            expanded = expanded,
+                            forced = forced || hardwareFocus,
                             focus = focus,
                             onFocusChange = { fieldFocused = it },
                         )
@@ -123,12 +121,13 @@ internal fun CloudComposer(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComposerRows(
     session: ComposerSession,
     editor: ComposerEditor,
     files: ComposerAttachments,
-    expanded: Boolean,
+    forced: Boolean,
     focus: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
 ) {
@@ -149,82 +148,62 @@ private fun ComposerRows(
         }
     }
 
-    val progress = animateFloatAsState(
+    val ime = WindowInsets.ime
+    val source = WindowInsets.imeAnimationSource
+    val target = WindowInsets.imeAnimationTarget
+    val systemAnimation = Build.VERSION.SDK_INT >= 30
+    val expanded = forced || (!systemAnimation && WindowInsets.isImeVisible)
+    val fallback = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(ExpansionMillis, easing = FastOutSlowInEasing),
         label = "ComposerExpand",
     )
-    val showInline by remember { derivedStateOf { progress.value < 0.99f } }
-    val hasAttach = editor.attach != null
-    val leadingShift = if (hasAttach) ButtonSize + 4.dp - TextInset else 0.dp
-    val leadingShiftPx = with(LocalDensity.current) { leadingShift.toPx() }
-    val trailingReserve = if (editor.actions.isEmpty()) {
-        TextInset
-    } else {
-        ButtonSize * editor.actions.size + 6.dp * (editor.actions.size - 1) + ComposerInset
-    }
-
-    Column(Modifier.padding(ComposerInset)) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.CenterStart,
-        ) {
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(ComposerInset).clipToBounds(),
+        content = {
+            Box { Attach() }
+            Actions()
             MessageField(
-                session = session,
-                editor = editor,
-                files = files,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = TextInset,
-                        end = if (expanded) TextInset else trailingReserve + leadingShift,
-                    )
-                    .graphicsLayer {
-                        translationX = (1f - progress.value) * leadingShiftPx
-                    }
-                    .focusRequester(focus)
-                    .onFocusChanged { onFocusChange(it.isFocused) },
+                session, editor, files,
+                Modifier.clipToBounds().focusRequester(focus).onFocusChanged { onFocusChange(it.isFocused) },
             )
-            if (showInline && hasAttach) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .graphicsLayer {
-                            val p = progress.value
-                            alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
-                        },
-                ) {
-                    Attach()
-                }
-            }
-            if (showInline && editor.actions.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .graphicsLayer {
-                            val p = progress.value
-                            alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
-                        },
-                ) {
-                    Actions()
-                }
-            }
+        },
+    ) { children, constraints ->
+        val width = constraints.maxWidth
+        val attach = children[0].measure(Constraints(maxWidth = width))
+        val actions = children[1].measure(Constraints(maxWidth = width - attach.width))
+        val buttonsHeight = maxOf(ButtonSize.roundToPx(), attach.height, actions.height)
+        val gap = 6.dp.roundToPx()
+        val travel = buttonsHeight + gap
+        // A resize between two visible keyboards is not a show/hide transition.
+        val keyboard = if (systemAnimation) {
+            val start = source.getBottom(this)
+            val end = target.getBottom(this)
+            val current = ime.getBottom(this)
+            if (minOf(start, end) == 0 && start != end) {
+                (current.toFloat() / maxOf(start, end)).coerceIn(0f, 1f)
+            } else if (current > 0) 1f else 0f
+        } else 0f
+        val p = maxOf(keyboard, fallback.value)
+        val offset = (travel * p).roundToInt()
+        // Keep both slots until the buttons clear the field. Slide the empty
+        // placeholder through the remaining gap, but only rewrap a draft once.
+        val inset = TextInset.roundToPx()
+        val reserve = when {
+            offset < buttonsHeight -> 1f
+            forced -> 0f
+            else -> (travel - offset).toFloat() / gap
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(tween(ExpansionMillis, easing = FastOutSlowInEasing)) +
-                expandVertically(tween(ExpansionMillis, easing = FastOutSlowInEasing), Alignment.Bottom, clip = false),
-            exit = fadeOut(tween(ExpansionMillis / 2)) +
-                shrinkVertically(tween(ExpansionMillis, easing = FastOutSlowInEasing), Alignment.Bottom, clip = false),
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 6.dp).heightIn(min = ButtonSize),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Attach()
-                Spacer(Modifier.weight(1f))
-                Actions()
-            }
+        fun slot(size: Int, spacing: Int) = inset + ((size + spacing - inset).coerceAtLeast(0) * reserve).roundToInt()
+        val start = slot(attach.width, 4.dp.roundToPx())
+        val end = slot(actions.width, ComposerInset.roundToPx())
+        val field = children[2].measure(Constraints.fixedWidth((width - start - end).coerceAtLeast(0)))
+        val rowHeight = maxOf(field.height, buttonsHeight)
+        layout(width, rowHeight + offset) {
+            field.placeRelative(start, (rowHeight - field.height) / 2)
+            val y = rowHeight + offset - buttonsHeight
+            attach.placeRelative(0, y + (buttonsHeight - attach.height) / 2)
+            actions.placeRelative(width - actions.width, y + (buttonsHeight - actions.height) / 2)
         }
     }
 }
