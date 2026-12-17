@@ -62,16 +62,6 @@ fn AgentLoop::at_hard_context_ceiling(
 }
 
 ///|
-/// Token allowance the checkpoint request needs beyond the projected
-/// history: the checkpoint prompt and message wrappers on the prompt side,
-/// PLUS the completion budget the summary itself is generated into — a
-/// budget that lets a batch push the projection to the window edge would
-/// leave the summary no room to be written and strand the session via
-/// fail-open. Consumed by the running batch budget in
-/// `AgentLoop::handle_tool_calls`.
-let checkpoint_reserve_tokens : Int32 = 16_384
-
-///|
 /// Whether the NEXT tool call in an executing batch provably fits:
 /// measured usage, plus the batch's results recorded so far (actual
 /// sizes, 1 char >= 1 token for mostly-ASCII tool output), plus one
@@ -91,7 +81,7 @@ fn AgentLoop::next_call_fits(
   usage.total_tokens.to_int64() +
   spent_result_chars +
   max_tool_result_chars.to_int64() +
-  checkpoint_reserve_tokens.to_int64() <
+  @compact.checkpoint_reserve_tokens(self.summary_client.model).to_int64() <
   window
 }
 

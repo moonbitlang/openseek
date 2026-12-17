@@ -40,6 +40,27 @@ fn compaction_messages(
 }
 
 ///|
+/// DeepSeek's non-thinking default can truncate a long handoff at 8K.
+/// Other providers keep their own output settings.
+fn summary_max_tokens(model : @deepseek.Model) -> Int32? {
+  if model is Deepseek(_) {
+    Some(16_384)
+  } else {
+    None
+  }
+}
+
+///|
+/// Headroom for the summary output plus the checkpoint instructions and
+/// message wrappers. Keep the existing reserve for provider-managed limits.
+pub fn checkpoint_reserve_tokens(model : @deepseek.Model) -> Int32 {
+  match summary_max_tokens(model) {
+    Some(limit) => limit + 1_024
+    None => 16_384
+  }
+}
+
+///|
 /// Generate a handoff summary of the session's projected history through one
 /// model call, failing when the endpoint returns an empty summary. Pass a
 /// `thinking=No` client where the model honors the control (Kimi models
@@ -49,7 +70,10 @@ pub async fn generate_compaction_summary(
   session : @agent_session.Session,
 ) -> String {
   let messages = compaction_messages(session)
-  let response = client.chat(messages)
+  let response = client.chat(
+    messages,
+    max_tokens?=summary_max_tokens(client.model),
+  )
   let summary = response.content.trim().to_owned()
   if summary.is_empty() {
     fail("compaction summary was empty")
