@@ -3,10 +3,14 @@
 const DefaultLimit : Int32 = 8
 
 ///|
-/// Cap on a page's text, what a printed page should cost the model's context.
-/// A page holds only the whole entries that fit, and says where the next one
-/// starts.
-const MaxTextChars : Int32 = 40000
+/// UTF-8 byte budget for a single printed search page (including trailing
+/// newline), keeping output comfortably under `mbtx`'s 48,000-byte / char caps.
+const MaxSearchTextBytes : Int32 = 36_000
+
+///|
+/// Cap on one tool's collapsed description summary in a search listing; the
+/// full description is returned by `@mcp.describe`.
+const MaxSearchDescriptionChars : Int32 = 240
 
 ///|
 /// Cap on the line a listing gives an unavailable server's error.
@@ -344,41 +348,35 @@ fn instructions_of(source : Source) -> String? {
 }
 
 ///|
-/// One tool as a page shows it: server and name, description, and the JSON
-/// Schema of its arguments and, when the server declares one, of its result's
-/// `data`.
-fn render_entry(entry : Entry) -> String {
-  let result = match entry.tool.output_schema {
-    Some(output) => "\nResult `data` schema: \{output.stringify()}"
-    None => ""
+/// One tool as a lightweight search page shows it: server, name, and a single-
+/// line description summary. Schemas are omitted here and inspected on demand
+/// via `@mcp.describe`.
+fn render_summary_entry(entry : Entry) -> String {
+  let summary = one_line(entry.tool.description, MaxSearchDescriptionChars)
+  if summary.is_empty() {
+    "\n- \{entry.server} / \{entry.tool.name}"
+  } else {
+    "\n- \{entry.server} / \{entry.tool.name} — \{summary}"
   }
-  "\n\n## \{entry.server} / \{entry.tool.name}\n\{entry.tool.description.trim()}\nArguments schema: \{entry.tool.input_schema.stringify()}\{result}"
 }
 
 ///|
-/// One tool when its shapes do not fit what is left of a page: its server,
-/// name, and description, with its schemas left to the page's records.
-fn brief_entry(entry : Entry) -> String {
-  "\n\n## \{entry.server} / \{entry.tool.name}\n\{entry.tool.description.trim()}\nIts schemas do not fit this page: read `input_schema` and `output_schema` from this page's `tools`."
+/// Bare fallback entry when even a single summary exceeds the remaining budget.
+fn bare_summary_entry(entry : Entry) -> String {
+  "\n- \{entry.server} / \{entry.tool.name}"
 }
 
 ///|
-/// The ways a page can show one tool, the fullest first: with its schemas,
-/// then without.
-fn renderings(entry : Entry) -> Array[String] {
-  [render_entry(entry), brief_entry(entry)]
-}
-
-///|
-/// How a page with tools closes: the call form and its `CallResult` fields.
-const FooterNote : String = "\n\nChoose the tool and arguments using these descriptions and schemas. Return this page to the model when that choice needs its judgment. Call with `@mcp.call(server, tool, arguments)` -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`. Check `result.is_error`; read `result.content` for text, or match `result.data` with `Some(data)` before matching or calling `data.stringify()`."
+/// How a page with tools closes: guide the model to inspect schemas on demand
+/// before calling a tool.
+const FooterNote : String = "\n\nInspect a tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)` before calling `@mcp.call(server, tool, arguments)`."
 
 ///|
 /// The page of `matches` starting at `offset`: at most `limit` whole entries
-/// whose text fits `MaxTextChars`, and where the next page starts. Each entry
-/// takes its fullest rendering that fits; a page always shows at least one, in
-/// its briefest rendering if nothing fits. `opening` comes before the heading
-/// and `closing` after the entries.
+/// whose rendered text fits `MaxSearchTextBytes` (in UTF-8 bytes, including a
+/// trailing newline), and where the next page starts. A page always shows at
+/// least one entry. `opening` comes before the heading and `closing` after the
+/// entries.
 fn render(
   opening : String,
   heading : String,
@@ -390,27 +388,42 @@ fn render(
   let out = StringBuilder()
   out.write_string(opening)
   out.write_string(heading)
-  let fixed = opening + heading + closing + FooterNote
-  // Room kept for the paging line, which comes after the entries.
-  let budget = MaxTextChars - fixed.length() - 200
+  // Room kept for the paging line, separator newline, and trailing newline.
+  let fixed_bytes = utf8_bytes(opening) +
+    utf8_bytes(heading) +
+    utf8_bytes(closing) +
+    utf8_bytes(FooterNote) +
+    200
+  let budget = if MaxSearchTextBytes > fixed_bytes {
+    MaxSearchTextBytes - fixed_bytes
+  } else {
+    0
+  }
   let listed : Array[Entry] = []
   let mut used = 0
+  let mut wrote_list_gap = false
   for entry in matches[offset:] {
     if listed.length() == limit {
       break
     }
-    let options = renderings(entry)
-    let fitting = options
-      .iter()
-      .find_first(text => used + text.length() <= budget)
-    let text = match fitting {
-      Some(text) => text
-      None if listed.is_empty() => options[options.length() - 1]
-      None => break
+    let summary = render_summary_entry(entry)
+    let gap = if wrote_list_gap { 0 } else { 1 }
+    let summary_bytes = utf8_bytes(summary) + gap
+    let (chosen, chosen_bytes) = if used + summary_bytes <= budget {
+      (summary, summary_bytes)
+    } else if listed.is_empty() {
+      let bare = bare_summary_entry(entry)
+      (bare, utf8_bytes(bare) + gap)
+    } else {
+      break
     }
-    out.write_string(text)
+    if !wrote_list_gap {
+      out.write_char('\n')
+      wrote_list_gap = true
+    }
+    out.write_string(chosen)
     listed.push(entry)
-    used += text.length()
+    used += chosen_bytes
   }
   let next = offset + listed.length()
   if offset > 0 || next < matches.length() {

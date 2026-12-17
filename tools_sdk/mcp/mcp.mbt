@@ -20,22 +20,23 @@ pub async fn call(
 }
 
 ///|
-/// Searches the MCP tools the current host has connected. `server` alone lists
-/// that server's tools in order; `query` ranks tools by relevance, within
-/// `server` when both are given; neither lists every tool. A blank string is the
-/// same as leaving it out. Pages hold at most `limit` tools (default 8) from
-/// `offset` (default 0). No match is a page with no tools.
+/// Searches the MCP tools the current host has connected, returning lightweight
+/// summaries without dumping JSON Schemas into `page.text`. `server` alone
+/// lists that server's tools in order; `query` ranks tools by relevance (using
+/// BM25 over server, name, description, and schema field names/descriptions),
+/// within `server` when both are given; neither lists every tool. A blank
+/// string is the same as leaving it out. Pages hold at most `limit` tools
+/// (default 8) from `offset` (default 0). No match is a page with no tools.
+/// Inspect a chosen tool's full description and arguments schema with
+/// `@mcp.describe(server=..., tool=...)`.
 ///
 /// The search runs in the script. The first search downloads the host's
 /// catalog and later ones reuse it. The host waits a bounded time for servers
 /// still connecting before it lists them: for `server` when it is given, for
 /// every server otherwise, so a search for another server, or for every
 /// server, downloads the catalog again unless it waited for every server
-/// already. A search changes nothing, so every
-/// failure raises `SearchError` and the search may simply run again: an
-/// unknown server, a `limit` below 1, a negative or past-the-end `offset`, and
-/// a catalog that could not be downloaded (no MCP host, or a transport
-/// failure).
+/// already. A search changes nothing, so every failure raises `SearchError`
+/// and the search may simply run again.
 pub async fn search(
   query? : String,
   server? : String,
@@ -53,12 +54,91 @@ pub async fn search(
       server: entry.server,
       name: entry.tool.name,
       description: entry.tool.description,
-      input_schema: entry.tool.input_schema,
-      output_schema: entry.tool.output_schema,
     }),
     total: page.total,
     next_offset: page.next_offset,
   }
+}
+
+///|
+/// Maximum response bytes read for a single `describe` reply (just above the
+/// host's 1 MiB describe limit).
+const MaxDescribeReadBytes : Int32 = 1_100_000
+
+///|
+const INVALID_DESCRIPTION = "Invalid MCP tool description from the MCP host"
+
+///|
+const DESCRIBE_UNSUPPORTED = "This OpenSeek host does not support `@mcp.describe`; upgrade the host or use an older `openseek_tools` SDK"
+
+///|
+/// Fetches the full description, arguments schema (`input_schema`), and any
+/// bounded server `instructions` for one MCP tool directly from the host,
+/// without the 16 KiB catalog schema cap. Printing the returned value shows a
+/// UTF-8-byte-budgeted rendering (falling back to a structural outline when
+/// `input_schema` is oversized) while `input_schema` always retains the raw
+/// `Json`. Fails fast with `SearchError` on hosts that do not advertise the
+/// `"describe"` feature.
+pub async fn describe(
+  server~ : String,
+  tool~ : String,
+) -> ToolDescription raise SearchError {
+  guard !server.is_blank() else {
+    raise SearchError("`server` must not be blank")
+  }
+  guard !tool.is_blank() else { raise SearchError("`tool` must not be blank") }
+  let capability = read_capability() catch {
+    TransportError(message) => raise SearchError(message)
+  }
+  guard capability.has_describe else { raise SearchError(DESCRIBE_UNSUPPORTED) }
+  let reply = send_with_capability(
+    capability,
+    Describe(server~, tool~),
+    max_response_bytes=MaxDescribeReadBytes,
+  ) catch {
+    TransportError(message) => raise SearchError(message)
+  }
+  guard !reply.is_error else { raise SearchError(reply.content) }
+  decode_description(reply.data, expected_server=server, expected_tool=tool)
+}
+
+///|
+fn decode_description(
+  data : Json?,
+  expected_server~ : String,
+  expected_tool~ : String,
+) -> ToolDescription raise SearchError {
+  guard data
+    is Some(
+      {
+        "server": String(server),
+        "tool": {
+          "name": String(name),
+          "description": String(description),
+          "input_schema": Object(_) as input_schema,
+          ..
+        },
+        ..
+      } as payload,
+    ) &&
+    server == expected_server &&
+    name == expected_tool else {
+    raise SearchError(INVALID_DESCRIPTION)
+  }
+  let instructions = match payload {
+    { "instructions": Null, .. } => None
+    { "instructions": String(text), .. } => Some(text)
+    { "instructions": _, .. } => raise SearchError(INVALID_DESCRIPTION)
+    _ => None
+  }
+  let text = @catalog.render_describe(
+    server~,
+    name~,
+    description~,
+    instructions?,
+    input_schema~,
+  )
+  { server, name, description, instructions, input_schema, text, }
 }
 
 ///|
@@ -92,17 +172,17 @@ async fn catalog(server : String?) -> @catalog.Catalog raise SearchError {
 /// order. The first request names `server`, for the host to wait for before
 /// it lists the catalog. Every request after the first names the snapshot the
 /// first reply came from, so a catalog that changes meanwhile cannot shift
-/// the pages.
+/// the pages. Rejects non-progressing cursors and unexpected snapshot switches.
 async fn download(server : String?) -> Array[Json] raise SearchError {
   let items : Array[Json] = []
-  let mut cursor = None
-  let mut snapshot = None
+  let mut cursor : Int32? = None
+  let mut snapshot : Int32? = None
   for ;; {
     let reply = send(
       List(
         cursor~,
         snapshot~,
-        server=if snapshot is None { server } else { None },
+        server=if snapshot is None && cursor is None { server } else { None },
       ),
     ) catch {
       TransportError(message) => raise SearchError(message)
@@ -114,12 +194,27 @@ async fn download(server : String?) -> Array[Json] raise SearchError {
     }
     items.append(page)
     match data {
-      { "snapshot": Number(id, ..), .. } => snapshot = Some(id.to_int())
+      { "snapshot": Number(id, ..), .. } if id >= 0.0 && id == id.floor() => {
+        let id = id.to_int()
+        match snapshot {
+          Some(previous) if previous != id => raise SearchError(INVALID_CATALOG)
+          _ => snapshot = Some(id)
+        }
+      }
       { "snapshot": _, .. } => raise SearchError(INVALID_CATALOG)
       _ => ()
     }
     match data {
-      { "next_cursor": Number(next, ..), .. } => cursor = Some(next.to_int())
+      { "next_cursor": Number(next, ..), .. } if next >= 0.0 &&
+        next == next.floor() => {
+        let next = next.to_int()
+        let progressed = match cursor {
+          Some(previous) => next > previous
+          None => next > 0
+        }
+        guard progressed else { raise SearchError(INVALID_CATALOG) }
+        cursor = Some(next)
+      }
       { "next_cursor": _, .. } => raise SearchError(INVALID_CATALOG)
       _ => break
     }

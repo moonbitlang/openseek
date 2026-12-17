@@ -13,6 +13,7 @@ let environment : @async.Mutex = @async.Mutex()
 async fn with_host(
   reply : (Json) -> (Int32, Json),
   body : async () -> Unit,
+  features~ : Array[String] = ["describe"],
 ) -> Array[Json] {
   environment.acquire()
   defer environment.release()
@@ -46,15 +47,15 @@ async fn with_host(
         worker.cancel()
         @async.protect_from_cancel(() => worker.wait() catch { _ => () })
       }
-      @env.set_env_var(
-        "OPENSEEK_MCP",
-        (
-          {
-            "version": 1,
-            "url": "http://127.0.0.1:\{server.local_addr().port}/call",
-            "token": token,
-          } : Json).stringify(),
-      )
+      let handoff : Map[String, Json] = {
+        "version": 1,
+        "url": Json("http://127.0.0.1:\{server.local_addr().port}/call"),
+        "token": Json(token),
+      }
+      if !features.is_empty() {
+        handoff["features"] = Json(features.map(f => Json(f)))
+      }
+      @env.set_env_var("OPENSEEK_MCP", Json::object(handoff).stringify())
       downloaded.val = None
       body()
     })
@@ -265,15 +266,10 @@ async test "the first search downloads every page of the catalog" {
     ),
   )
   let tool = page.tools[0]
+  assert_eq(tool.server, "github")
+  assert_eq(tool.name, "search_issues")
   assert_eq(tool.description, "Does search_issues.")
-  assert_true(
-    tool.input_schema
-    is { "properties": { "q": { "type": "string", .. }, .. }, .. },
-  )
-  assert_true(
-    tool.output_schema is Some({ "properties": { "items": _, .. }, .. }),
-  )
-  assert_true(page.tools[1].output_schema is None)
+  assert_false(page.text.contains("\"properties\""))
 }
 
 ///|
@@ -433,4 +429,134 @@ async test "without an MCP host, a call raises and a search is a SearchError" {
     SearchError(message) as error => Some((message, "\{error}"))
   }
   assert_eq(searched, Some((missing, "SearchError: \{missing}")))
+  let described = try {
+    ignore(describe(server="github", tool="list_issues"))
+    None
+  } catch {
+    SearchError(message) as error => Some((message, "\{error}"))
+  }
+  assert_eq(described, Some((missing, "SearchError: \{missing}")))
+}
+
+///|
+async test "describe fetches full input_schema and server instructions" {
+  let large_schema : Json = {
+    "type": "object",
+    "properties": {
+      "body": { "type": "string", "description": "x".repeat(20_000) },
+    },
+    "required": ["body"],
+  }
+  let mut result : ToolDescription? = None
+  let received = with_host(
+    _ => {
+      ok("github / create_issue", data={
+        "server": "github",
+        "instructions": "Prefer minimal output.",
+        "tool": {
+          "name": "create_issue",
+          "description": "Create an issue.",
+          "input_schema": large_schema,
+        },
+      })
+    },
+    () => result = Some(describe(server="github", tool="create_issue")),
+  )
+  assert_eq(received, [
+    { "version": 1, "describe": { "server": "github", "tool": "create_issue" } },
+  ])
+  guard result is Some(info) else { fail("expected ToolDescription") }
+  assert_eq(info.server, "github")
+  assert_eq(info.name, "create_issue")
+  assert_eq(info.description, "Create an issue.")
+  assert_eq(info.instructions, Some("Prefer minimal output."))
+  assert_eq(info.input_schema, large_schema)
+  assert_eq("\{info}", info.text)
+  assert_true(info.text.contains("Prefer minimal output."))
+  assert_true(info.text.contains("Create an issue."))
+  assert_true(@utf8.encode(info.text).length() + 1 <= 36_000)
+}
+
+///|
+async test "describe fails fast on older hosts without the describe feature" {
+  let mut reason : String? = None
+  let received = with_host(
+    _ => refused("must not be called"),
+    () => {
+      ignore(describe(server="github", tool="list_issues")) catch {
+        SearchError(msg) => reason = Some(msg)
+      }
+    },
+    features=[],
+  )
+  assert_eq(received.length(), 0)
+  guard reason is Some(msg) else { fail("expected SearchError") }
+  assert_true(msg.contains("does not support `@mcp.describe`"), msg~)
+}
+
+///|
+async test "describe validates blanks, host errors, and echoed tool identity" {
+  assert_eq(
+    search_error(_ => ok("unused"), () => ignore(describe(server=" ", tool="t"))),
+    "`server` must not be blank",
+  )
+  assert_eq(
+    search_error(_ => ok("unused"), () => ignore(describe(server="s", tool=""))),
+    "`tool` must not be blank",
+  )
+  assert_eq(
+    search_error(_ => refused("MCP server `s` has no tool `t`"), () => {
+      ignore(describe(server="s", tool="t"))
+    }),
+    "MCP server `s` has no tool `t`",
+  )
+  // Mismatched echoed tool name is rejected.
+  assert_eq(
+    search_error(
+      _ => {
+        ok("s / other", data={
+          "server": "s",
+          "tool": {
+            "name": "other",
+            "description": "Wrong tool",
+            "input_schema": { "type": "object" },
+          },
+        })
+      },
+      () => ignore(describe(server="s", tool="t")),
+    ),
+    INVALID_DESCRIPTION,
+  )
+}
+
+///|
+async test "download rejects non-progressing cursors and snapshot switches" {
+  // Repeating cursor=0 must not loop forever.
+  assert_eq(
+    search_error(
+      _ => ok("page", data={ "items": [], "snapshot": 1, "next_cursor": 0 }),
+      () => ignore(search()),
+    ),
+    INVALID_CATALOG,
+  )
+  // Snapshot id changing mid-download is rejected.
+  let page_no = Ref(0)
+  assert_eq(
+    search_error(
+      _ => {
+        page_no.val += 1
+        if page_no.val == 1 {
+          ok("p1", data={
+            "items": [server_item("s")],
+            "snapshot": 1,
+            "next_cursor": 1,
+          })
+        } else {
+          ok("p2", data={ "items": [], "snapshot": 2 })
+        }
+      },
+      () => ignore(search()),
+    ),
+    INVALID_CATALOG,
+  )
 }

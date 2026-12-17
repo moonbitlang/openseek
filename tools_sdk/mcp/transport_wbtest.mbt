@@ -142,6 +142,61 @@ async test "caller cancellation is not converted to a transport failure" {
 }
 
 ///|
+test "handoff parses optional describe capability without rejecting legacy hosts" {
+  let legacy = decode_handoff(
+    Some("{\"version\":1,\"url\":\"http://127.0.0.1:9/call\",\"token\":\"t\"}"),
+  )
+  assert_false(legacy.has_describe)
+  let modern = decode_handoff(
+    Some(
+      "{\"version\":1,\"url\":\"http://127.0.0.1:9/call\",\"token\":\"t\",\"features\":[\"describe\"]}",
+    ),
+  )
+  assert_true(modern.has_describe)
+}
+
+///|
+async test "bounded HTTP response reading rejects oversized replies" {
+  @async.with_task_group(group => {
+    let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+    defer server.close()
+    let worker = group.spawn(no_wait=true, () => {
+      server.run_forever((_, conn) => {
+        defer conn.close()
+        conn.send_response(200, "OK")
+        conn.text.write(
+          (
+            { "version": 1, "content": "x".repeat(4096), "is_error": false } :
+            Json).stringify(),
+        )
+        conn.end_response()
+      })
+    })
+    defer {
+      worker.cancel()
+      @async.protect_from_cancel(() => worker.wait() catch { _ => () })
+    }
+    let rejected = try {
+      ignore(
+        post(
+          "http://127.0.0.1:\{server.local_addr().port}/call",
+          "test-capability",
+          {},
+          max_response_bytes=512,
+        ),
+      )
+      false
+    } catch {
+      TransportError(message) => {
+        assert_true(message.contains("512-byte limit"), msg=message)
+        true
+      }
+    }
+    assert_true(rejected)
+  })
+}
+
+///|
 test "request shapes match the MCP host's v1 wire" {
   assert_eq(
     encode(
@@ -167,5 +222,9 @@ test "request shapes match the MCP host's v1 wire" {
   assert_eq(encode(List(cursor=Some(12), snapshot=Some(3), server=None)), {
     "version": 1,
     "list": { "cursor": 12, "snapshot": 3 },
+  })
+  assert_eq(encode(Describe(server="github", tool="list_issues")), {
+    "version": 1,
+    "describe": { "server": "github", "tool": "list_issues" },
   })
 }

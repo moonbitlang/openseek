@@ -56,7 +56,7 @@ fn search_one(
 }
 
 ///|
-test "a query ranks tools across servers with their schemas" {
+test "a query ranks tools across servers without dumping schemas into search text" {
   let page = catalog().search(query="create calendar event")
   assert_eq(listed(page), ["calendar/create_event", "calendar/list_events"])
   let create = page.text.find("create_event")
@@ -65,11 +65,8 @@ test "a query ranks tools across servers with their schemas" {
     fail("expected both calendar tools: \{page.text}")
   }
   assert_true(create < list)
-  assert_true(
-    page.text.contains(
-      "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"]}",
-    ),
-  )
+  assert_false(page.text.contains("\"properties\""))
+  assert_true(page.text.contains("@mcp.describe(server=..., tool=...)"))
   // Only a search that names a server shows its instructions.
   assert_false(page.text.contains("Manage the user's calendar"))
   assert_eq(page.total, 2)
@@ -217,8 +214,9 @@ test "invalid arguments and unknown servers are errors" {
 }
 
 ///|
-test "entries past the room for their shapes are brief, within the text cap" {
-  // Eight tools whose schemas are each large: a few fit one page whole.
+test "lightweight search fits many tools with large schemas in one compact page" {
+  // Eight tools whose schemas are each large: all eight fit effortlessly
+  // because search renders concise summaries, not raw JSON Schemas.
   let padding = "x".repeat(12000)
   let tools = []
   for index in 0..<8 {
@@ -230,15 +228,29 @@ test "entries past the room for their shapes are brief, within the text cap" {
     )
   }
   let page = @catalog.Catalog([Source(name="big", tools~)]).search(server="big")
-  assert_true(page.text.length() < 40000)
+  assert_true(@utf8.encode(page.text).length() < 2000)
   assert_eq(listed(page).length(), 8)
   assert_true(page.next_offset is None)
-  // A schema is shown whole or not at all; every tool still appears on the page.
-  let whole = page.text.split(padding).to_array().length() - 1
-  assert_true(whole > 0 && whole < 8)
+  assert_false(page.text.contains(padding))
   for index in 0..<8 {
     assert_true(page.text.contains("tool_\{index}"), msg="tool_\{index}")
   }
+}
+
+///|
+test "search pagination enforces the 36000 UTF-8 byte cap for multibyte descriptions" {
+  let cjk_desc = "中".repeat(240)
+  let tools = []
+  for index in 0..<100 {
+    tools.push(tool("cjk_\{index}", cjk_desc, { "type": "object" }))
+  }
+  let page = @catalog.Catalog([Source(name="cjk", tools~)]).search(
+    server="cjk",
+    limit=100,
+  )
+  assert_true(@utf8.encode(page.text).length() + 1 <= 36_000)
+  assert_true(page.tools.length() < 100)
+  assert_true(page.next_offset is Some(_))
 }
 
 ///|
@@ -263,7 +275,7 @@ test "arguments defined under $defs are searchable" {
 }
 
 ///|
-test "a declared result schema is shown and searchable" {
+test "a declared result schema remains searchable even though omitted from search text" {
   let catalog = @catalog.Catalog([
     Source(name="tracker", tools=[
       tool(
@@ -282,11 +294,7 @@ test "a declared result schema is shown and searchable" {
     ]),
   ])
   let listing = catalog.search(server="tracker")
-  assert_true(
-    listing.text.contains(
-      "{\"type\":\"object\",\"properties\":{\"backlog\":{\"type\":\"integer\"}}}",
-    ),
-  )
+  assert_false(listing.text.contains("backlog"))
   assert_true(
     listing.tools
     is [
@@ -382,25 +390,77 @@ test "a long query is echoed short and leaves the page its room" {
 }
 
 ///|
-test "a lone tool too large for the page leaves its schemas to the records" {
-  // Input and output schemas whose JSON Schema text together does not fit one
-  // page.
+test "describe renders full schema and server instructions when fitting" {
+  let schema : Json = {
+    "type": "object",
+    "properties": { "repo": { "type": "string" } },
+    "required": ["repo"],
+  }
+  let text = @catalog.render_describe(
+    server="github",
+    name="list_issues",
+    description="List repository issues.",
+    instructions="Prefer minimal_output=true.",
+    input_schema=schema,
+  )
+  assert_true(text.has_prefix("## github / list_issues"))
+  assert_true(text.contains("Instructions from `github`"))
+  assert_true(text.contains("Prefer minimal_output=true."))
+  assert_true(text.contains("List repository issues."))
+  assert_true(text.contains(schema.stringify()))
+  assert_true(@utf8.encode(text).length() + 1 <= 36_000)
+}
+
+///|
+test "describe falls back to a byte-budgeted outline on the 135-property wide schema" {
   let properties : Map[String, Json] = Map([])
   for index in 0..<135 {
-    properties["p_\{index}_" + "x".repeat(300)] = { "type": "string" }
+    properties["p_\{index}_" + "x".repeat(300)] = {
+      "type": "string",
+      "description": "Field \{index}",
+    }
   }
   let schema : Json = {
     "type": "object",
     "properties": Json::object(properties),
   }
-  let page = @catalog.Catalog([
-    Source(name="wide", tools=[
-      tool("call", "A wide tool.", schema, output=schema),
-    ]),
-  ]).search(server="wide")
-  assert_true(page.text.length() < 40000)
-  assert_eq(listed(page), ["wide/call"])
-  assert_true(page.text.contains("A wide tool."))
-  assert_false(page.text.contains("p_0_"))
-  assert_true(page.tools is [{ tool: { output_schema: Some(_), .. }, .. }])
+  let text = @catalog.render_describe(
+    server="wide",
+    name="call",
+    description="A wide tool.",
+    input_schema=schema,
+  )
+  assert_true(@utf8.encode(text).length() + 1 <= 36_000)
+  assert_true(text.contains("Arguments schema (outline):"))
+  assert_true(text.contains("p_0_"))
+  assert_true(text.contains("inspect or filter `info.input_schema`"))
+}
+
+///|
+test "describe respects UTF-8 byte budget for CJK, emoji, combinators, and huge descriptions" {
+  // 17,000 CJK chars = 51,000 UTF-8 bytes (> 36,000 byte budget despite 17k UTF-16 units).
+  let cjk_schema : Json = {
+    "type": "object",
+    "properties": {
+      "note": { "type": "string", "description": "汉".repeat(17_000) },
+      "emoji": { "type": "string", "description": "😀".repeat(500) },
+    },
+    "oneOf": [
+      { "$ref": "#/$defs/Alpha" },
+      { "type": "object", "title": "Beta" },
+    ],
+    "$defs": { "Alpha": { "type": "string" } },
+  }
+  let text = @catalog.render_describe(
+    server="intl",
+    name="submit",
+    description="测".repeat(20_000),
+    instructions="指".repeat(5_000),
+    input_schema=cjk_schema,
+  )
+  assert_true(@utf8.encode(text).length() + 1 <= 36_000)
+  assert_true(text.contains("[description truncated"))
+  assert_true(text.contains("Arguments schema (outline):"))
+  assert_true(text.contains("oneOf (2):"))
+  assert_true(text.contains("$defs (1): Alpha"))
 }
