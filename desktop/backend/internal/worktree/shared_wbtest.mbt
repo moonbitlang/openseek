@@ -247,6 +247,74 @@ async test "removing a shared worktree drains every bound conversation" {
 
 ///|
 #cfg(not(platform="windows"))
+async test "forced removal preserves a checkout when another session joins during drain" {
+  with_recovery_fixture((repo, host) => {
+    let created = create(host, repo, WorktreeOwner::openseek("first"), _ => ())
+    let checkout = run_dir(repo, "first")
+    let draft = checkout.join("draft.txt").to_path()
+    let removing : WorktreeHost = {
+      ..host,
+      drain_sessions: ids => {
+        assert_eq(ids, ["first"])
+        // Another host can commit a placement while the old engines close.
+        add_session_to_worktree(
+          repo,
+          session="late",
+          worktree_of="first",
+          dir => {
+            assert_eq(dir, checkout)
+            @fsx.ensure_dir(shared_fixture_record(repo, "late").to_path())
+            @fsx.write_text(draft, "keep")
+          },
+          record_exists=() => true,
+          _ => (),
+        )
+      },
+    }
+    let mut published = false
+    try {
+      ignore(remove(removing, repo, created.name, true, _ => published = true))
+      fail("removed the new member's checkout")
+    } catch {
+      @core.WorktreeError(message) => assert_true(message.contains("changed"))
+      error => raise error
+    }
+    assert_false(published)
+    assert_eq(@fsx.read_text(draft), "keep")
+    assert_eq(run_dir(repo, "late"), checkout)
+    let drained : Array[String] = []
+    ignore(
+      remove(test_host(host.workspaces, drained~), repo, created.name, true, _ => {
+        ()
+      }),
+    )
+    assert_eq(drained, ["first", "late"])
+    assert_false(@fsx.exists(checkout.to_path()))
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "removal preserves a replacement with the same name and sessions" {
+  with_recovery_fixture((repo, host) => {
+    let owner = WorktreeOwner::openseek("first")
+    let created = create(host, repo, owner, _ => ())
+    let removing : WorktreeHost = {
+      ..host,
+      drain_sessions: _ => {
+        let other = test_host(host.workspaces)
+        ignore(remove(other, repo, created.name, false, _ => ()))
+        ignore(create(other, repo, owner, _ => (), name=created.name))
+      },
+    }
+    let error = remove_refusal(removing, repo, created.name, false)
+    assert_true(error.contains("changed"))
+    assert_eq(run_dir(repo, "first"), worktree_dir(repo, created.name))
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
 async test "a fork is bound to its original's worktree around its record's creation" {
   with_recovery_fixture((repo, host) => {
     let created = create(host, repo, WorktreeOwner::openseek("first"), _ => ())
