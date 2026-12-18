@@ -95,3 +95,59 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
     workspace_uri, "reports/demo.html", "artifact/sub/demo.html",
   ])
 }
+
+///|
+test "Local context menu routes openseek:// file-tree rows via open_workspace_file and URI reveal" {
+  let opened_files : Array[String] = []
+  let opened_workspace : Array[String] = []
+  let revealed : Array[String] = []
+  let actions : ContextActions = {
+    open_link: _ => @cmd.none,
+    open_external_link: _ => @cmd.none,
+    open_file: path => {
+      opened_files.push(path)
+      @cmd.none
+    },
+    open_workspace_file: uri => {
+      opened_workspace.push(uri)
+      @cmd.none
+    },
+    reveal_file: path => {
+      revealed.push(path)
+      @cmd.none
+    },
+    share_file: _ => @cmd.none,
+    preview_file: _ => @cmd.none,
+    download_file: _ => @cmd.none,
+  }
+  let local_input : ContextInput = {
+    platform: MacOS,
+    scope: "local:session-1",
+    open_web_links_in_app: true,
+    reveal_files: true,
+    preview_files: true,
+    share_files: true,
+    download_files: false,
+    downloading: false,
+  }
+  let tree_uri = "openseek://local/work/artifact/demo.html"
+  let tree_menu = context_definition(
+    local_input,
+    FileLink("artifact/demo.html", workspace_file=Some(tree_uri)),
+    actions,
+  ).unwrap()
+  assert_eq(tree_menu.text, "artifact/demo.html")
+  assert_eq(opened_workspace, [tree_uri])
+  assert_eq(opened_files, [])
+  assert_eq(revealed, [tree_uri])
+  // Transcript card carries relative path (no openseek:// scheme) -> open_file + relative reveal.
+  let card_menu = context_definition(
+    local_input,
+    FileLink("artifact/demo.html", workspace_file=Some("artifact/demo.html")),
+    actions,
+  ).unwrap()
+  assert_eq(card_menu.text, "artifact/demo.html")
+  assert_eq(opened_files, ["artifact/demo.html"])
+  assert_eq(opened_workspace, [tree_uri])
+  assert_eq(revealed, [tree_uri, "artifact/demo.html"])
+}

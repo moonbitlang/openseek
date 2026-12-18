@@ -122,7 +122,7 @@ fn open_host_mention(
   } else {
     target.range
   }
-  request_open_path(
+  request_open_workspace_path(
     dispatch,
     model,
     target.file,

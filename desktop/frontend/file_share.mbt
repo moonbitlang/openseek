@@ -1,4 +1,51 @@
 ///|
+/// Return the Local Host conversation's project root when `file` lies under
+/// that conversation's durable session `artifacts/` or legacy
+/// `scratch/artifact/` directory. This keeps Share and Preview working when a
+/// conversation runs inside a git worktree whose checkout root differs from
+/// `conversation.project()`.
+fn Model::host_session_artifact_root(
+  self : Model,
+  file : @common.Uri,
+) -> @common.Uri? {
+  guard !self.cloud_selected() &&
+    self.active_conversation() is Some(conversation) else {
+    return None
+  }
+  let session = conversation.session_id
+  guard !session.is_empty() &&
+    session != "." &&
+    session != ".." &&
+    !session.contains("/") &&
+    !session.contains("\\") else {
+    return None
+  }
+  let project = conversation.project()
+  let store = if conversation.is_archived_read_only() {
+    ".openseek/archived"
+  } else {
+    ".openseek"
+  }
+  let artifacts_dir = @resource.join_relative(
+    project,
+    Relative("\{store}/sessions/\{session}/artifacts"),
+  )
+  if @resource.relative_to(file, artifacts_dir) is Some(relative) &&
+    !relative.is_root() {
+    return Some(project)
+  }
+  let legacy_dir = @resource.join_relative(
+    project,
+    Relative("\{store}/sessions/\{session}/scratch/artifact"),
+  )
+  if @resource.relative_to(file, legacy_dir) is Some(relative) &&
+    !relative.is_root() {
+    return Some(project)
+  }
+  None
+}
+
+///|
 fn Model::share_file(
   self : Model,
   dispatch : @cmd.Emit[Msg],
@@ -13,7 +60,11 @@ fn Model::share_file(
     Host(owner) => {
       let file_root = match self.session_file_target(path) {
         Some((root, _)) => Some(root)
-        None => ctx.root()
+        None =>
+          match self.host_session_artifact_root(file) {
+            Some(root) => Some(root)
+            None => ctx.root()
+          }
       }
       guard file_root is Some(root) &&
         @resource.relative_to(file, root) is Some(relative) &&
@@ -111,6 +162,9 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
   if artifact_root is Some(artifact_root) &&
     @resource.relative_to(file, artifact_root) is Some(relative) &&
     !relative.is_root() {
+    return Some(file)
+  }
+  if self.host_session_artifact_root(file) is Some(_) {
     return Some(file)
   }
   None

@@ -239,8 +239,8 @@ fn context_definition(
     }
     FileLink(path, workspace_file~) => {
       let open_command = match workspace_file {
-        Some(uri) if uri.has_prefix("openseek-cloud://") =>
-          (actions.open_workspace_file)(uri)
+        Some(uri) if uri.has_prefix("openseek-cloud://") ||
+          uri.has_prefix("openseek://") => (actions.open_workspace_file)(uri)
         _ => (actions.open_file)(path)
       }
       navigation.push(
@@ -280,12 +280,16 @@ fn context_definition(
       }
       if input.reveal_files &&
         reveal_label(locale~, input.platform) is Some(label) {
+        let reveal_target = match workspace_file {
+          Some(uri) if uri.has_prefix("openseek://") => uri
+          _ => path
+        }
         navigation.push(
           context_item(
             label,
             label,
             @icons.icon_folder_opened(),
-            (actions.reveal_file)(path),
+            (actions.reveal_file)(reveal_target),
           ),
         )
       }

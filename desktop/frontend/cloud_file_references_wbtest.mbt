@@ -810,3 +810,223 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
     assert_true(ignored.docks == model.docks)
   }
 }
+
+///|
+test "split_editor_position_suffix isolates line and column suffixes before artifact lookup" {
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:12"),
+    ("artifact/demo.html", ":12"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:12:4"),
+    ("artifact/demo.html", ":12:4"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html#L15"),
+    ("artifact/demo.html", "#L15"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html"),
+    ("artifact/demo.html", ""),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:0"),
+    ("artifact/demo.html:0", ""),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html#L0"),
+    ("artifact/demo.html#L0", ""),
+  )
+}
+
+///|
+test "Local worktree supports session artifact Share/Preview URIs and isolates OpenWorkspaceFile" {
+  let project_uri = @interop.ChannelId::Local.test_resource("/work/project")
+  let worktree_uri = @interop.ChannelId::Local.test_resource(
+    "/work/project/.worktrees/wt-art",
+  )
+  let conv = test_conversation()
+  let model = {
+    ..test_model()
+    .replace_conversation({
+      ..conv,
+      checkout_location: Worktree(project=project_uri, name="wt-art"),
+    })
+    .with_dev(dev => {
+      dev
+      .with_workspaces([project_uri])
+      .with_worktrees(
+        project_uri,
+        [
+          {
+            name: "wt-art",
+            sessions: [conv.session_id],
+            path: Some(worktree_uri),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
+    }),
+    is_desktop: true,
+    account: Some({
+      token: "ts_local",
+      user: { user_id: "local-user", login: "local", avatar_url: "", },
+    }),
+  }
+  let session_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(
+      ".openseek/sessions/\{conv.session_id}/artifacts/dashboard-v1.html",
+    ),
+  )
+  let legacy_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(
+      ".openseek/sessions/\{conv.session_id}/scratch/artifact/sub/view.html",
+    ),
+  )
+  let sibling_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(".openseek/sessions/other-session/artifacts/dashboard-v1.html"),
+  )
+  let workspace_artifact_uri = @resource.join_relative(
+    worktree_uri,
+    Relative("artifact/dashboard-v1.html"),
+  )
+  assert_eq(
+    model.host_session_artifact_root(session_artifact_uri),
+    Some(project_uri),
+  )
+  assert_eq(
+    model.host_session_artifact_root(legacy_artifact_uri),
+    Some(project_uri),
+  )
+  assert_eq(model.host_session_artifact_root(sibling_artifact_uri), None)
+  assert_eq(model.host_session_artifact_root(workspace_artifact_uri), None)
+  // workspace_file accepts both transcript relative path and open worktree editor URI.
+  assert_eq(
+    model.workspace_file("artifact/dashboard-v1.html"),
+    Some(session_artifact_uri),
+  )
+  assert_eq(
+    model.workspace_file(session_artifact_uri.to_string()),
+    Some(session_artifact_uri),
+  )
+  // ShareFile opens dialog for both transcript path and worktree editor artifact URI.
+  let (_, share_from_card) = update(
+    test_dispatch(),
+    ShareFile("artifact/dashboard-v1.html"),
+    model,
+  )
+  assert_true(share_from_card.file_share_dialog.is_open())
+  let (_, share_from_uri) = update(
+    test_dispatch(),
+    ShareFile(session_artifact_uri.to_string()),
+    model,
+  )
+  assert_true(share_from_uri.file_share_dialog.is_open())
+  // PreviewFile opens a browser tab for both transcript artifact and open editor artifact URI.
+  let (_, preview_from_card) = update(
+    test_dispatch(),
+    PreviewFile("artifact/dashboard-v1.html"),
+    model,
+  )
+  assert_true(preview_from_card.right_panel_open)
+  assert_true(
+    preview_from_card.dock_state().active is Some(@dock.DockTab::Browser(..)),
+  )
+  let (_, preview_from_uri) = update(
+    test_dispatch(),
+    PreviewFile(session_artifact_uri.to_string()),
+    model,
+  )
+  assert_true(preview_from_uri.right_panel_open)
+  assert_true(
+    preview_from_uri.dock_state().active is Some(@dock.DockTab::Browser(..)),
+  )
+  // OpenWorkspaceFile accepts openseek:// URIs under the worktree checkout and rejects foreign URIs.
+  let gen_before = model.file_panel.file_link_generation
+  let (_, opened_ws) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(workspace_artifact_uri.to_string()),
+    model,
+  )
+  assert_eq(opened_ws.file_panel.file_link_generation, gen_before + 1)
+  let (_, rejected_ws) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(sibling_artifact_uri.to_string()),
+    model,
+  )
+  assert_eq(rejected_ws.file_panel.file_link_generation, gen_before)
+}
+
+///|
+test "Mobile native_viewer formats Cloud artifact display paths and hides previewAction" {
+  let model = integrated_cloud_model()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let flat_uri = @resource.join_relative(
+    artifact_root,
+    Relative("dashboard-v1.html"),
+  )
+  let legacy_uri = @resource.join_relative(
+    artifact_root,
+    Relative("sub/chart.svg"),
+  )
+  let ws_root = file_ctx(model).root().unwrap()
+  let ws_html_uri = @resource.join_relative(
+    ws_root,
+    Relative("reports/demo.html"),
+  )
+  let docs = model.file_panel.docs.copy()
+  docs[flat_uri] = {
+    name: "dashboard-v1.html",
+    state: TabLoaded(content="<h1>hi</h1>", sig="s1"),
+    review: None,
+    stale: false,
+  }
+  docs[legacy_uri] = {
+    name: "chart.svg",
+    state: TabLoaded(content="<svg/>", sig="s2"),
+    review: None,
+    stale: false,
+  }
+  docs[ws_html_uri] = {
+    name: "demo.html",
+    state: TabLoaded(content="<h1>ws</h1>", sig="s3"),
+    review: None,
+    stale: false,
+  }
+  let with_docs = { ..model, file_panel: { ..model.file_panel, docs, }, }
+  let flat_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let flat_viewer = with_docs.native_viewer(flat_form, File(path=flat_uri))
+  assert_true(
+    flat_viewer
+    is {
+      "path": "artifact/dashboard-v1.html",
+      "previewAction": Null,
+      "shareAction": Object(_),
+      "downloadAction": Object(_),
+      ..
+    },
+    msg=flat_viewer.stringify(),
+  )
+  let legacy_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let legacy_viewer = with_docs.native_viewer(
+    legacy_form,
+    File(path=legacy_uri),
+  )
+  assert_true(
+    legacy_viewer
+    is { "path": "scratch/artifact/sub/chart.svg", "previewAction": Null, .. },
+    msg=legacy_viewer.stringify(),
+  )
+  let ws_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let ws_viewer = with_docs.native_viewer(ws_form, File(path=ws_html_uri))
+  assert_true(
+    ws_viewer is { "path": "reports/demo.html", "previewAction": Object(_), .. },
+    msg=ws_viewer.stringify(),
+  )
+}

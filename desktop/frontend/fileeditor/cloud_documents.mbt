@@ -185,6 +185,21 @@ pub fn forget_cloud_files(
     state.office_zoom_preferences,
     prune_scope,
   )
+  let mbti_view_modes = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.mbti_view_modes, prune_scope)
+  }
+  let moon_mod_view_modes = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.moon_mod_view_modes, prune_scope)
+  }
+  let package_graphs = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.package_graphs, prune_scope)
+  }
   let clear_search = active || session is None
   (
     {
@@ -199,6 +214,14 @@ pub fn forget_cloud_files(
       office_slide_notes,
       office_slides,
       office_zoom_preferences,
+      mbti_view_modes,
+      moon_mod_view_modes,
+      package_graphs,
+      history_docs: if active {
+        Map([])
+      } else {
+        state.history_docs
+      },
       office_query: if clear_search {
         ""
       } else {

@@ -157,7 +157,43 @@ fn Model::session_file_target(
 }
 
 ///|
-fn request_open_path(
+/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
+/// suffix so session-artifact resolution inspects only the underlying path
+/// before re-attaching the suffix for the Host opener.
+fn split_editor_position_suffix(path : String) -> (String, String) {
+  fn is_positive_digits(text : StringView) -> Bool {
+    guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
+      return false
+    }
+    let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
+    parsed > 0
+  }
+
+  if path.rev_split_once("#L") is Some((base, line_text)) &&
+    !base.is_empty() &&
+    is_positive_digits(line_text) {
+    return (base.to_owned(), "#L" + line_text.to_owned())
+  }
+  guard path.rev_split_once(":") is Some((before_last, last_text)) &&
+    !before_last.is_empty() &&
+    is_positive_digits(last_text) else {
+    return (path, "")
+  }
+  if before_last.rev_split_once(":") is Some((base, line_text)) &&
+    !base.is_empty() &&
+    is_positive_digits(line_text) {
+    return (base.to_owned(), ":\{line_text}:\{last_text}")
+  }
+  (before_last.to_owned(), ":\{last_text}")
+}
+
+///|
+/// Open a Local Host workspace path strictly against the active checkout root
+/// without rerouting session artifact paths (`artifact/<name>` or legacy
+/// `scratch/artifact/<rel>`) to the session store. Used by workspace-indexed
+/// surfaces (file tree, workspace search, Quick Open, `@`-mentions, and
+/// sent annotation chips).
+fn request_open_workspace_path(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   path : String,
@@ -165,29 +201,6 @@ fn request_open_path(
   annotation? : String,
   return_to? : @interop.ConversationKey,
 ) -> (@cmd.Cmd, Model) {
-  if model.session_file_target(path) is Some((root, relative)) {
-    guard model.active_checkout() is Some(active) else {
-      return (@cmd.none, model)
-    }
-    let model = model.begin_editor_navigation()
-    let context = FileOpenContext::new(
-      active.owner,
-      model.file_panel.file_link_generation,
-      range?,
-      annotation?,
-      return_to?,
-    )
-    return (
-      open_file(
-        dispatch,
-        context,
-        root,
-        relative,
-        preview_browser=model.is_desktop,
-      ),
-      model,
-    )
-  }
   guard model.active_checkout() is Some(active) &&
     active.placement is Some(placement) &&
     placement.is_ready() &&
@@ -225,6 +238,68 @@ fn request_open_path(
       preview_browser=model.is_desktop,
     ),
     model,
+  )
+}
+
+///|
+fn request_open_path(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  path : String,
+  range : @common.Range?,
+  annotation? : String,
+  return_to? : @interop.ConversationKey,
+) -> (@cmd.Cmd, Model) {
+  let office = @office_location.parse(path)
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (base_path, line_suffix) = if office is Some(_) {
+    (without_office, "")
+  } else {
+    split_editor_position_suffix(without_office)
+  }
+  if model.session_file_target(base_path) is Some((root, relative)) {
+    guard model.active_checkout() is Some(active) else {
+      return (@cmd.none, model)
+    }
+    let model = if return_to is Some(owner) && owner != active.owner {
+      model
+    } else {
+      let dock = model.dock_state_for(@interop.Host(active.owner))
+      {
+        ..model,
+        file_panel: model.file_panel.prepare_owner(
+          @interop.Host(active.owner),
+          @dock.file_paths(dock),
+        ),
+      }
+    }
+    let model = model.begin_editor_navigation()
+    let context = FileOpenContext::new(
+      active.owner,
+      model.file_panel.file_link_generation,
+      range?,
+      annotation?,
+      return_to?,
+      office_target?=office.map(reference => reference.target),
+    )
+    return (
+      open_file(
+        dispatch,
+        context,
+        root,
+        relative + line_suffix,
+        preview_browser=model.is_desktop,
+      ),
+      model,
+    )
+  }
+  request_open_workspace_path(
+    dispatch,
+    model,
+    path,
+    range,
+    annotation?,
+    return_to?,
   )
 }
 

@@ -300,7 +300,7 @@ fn update_file_editor(
       match model.cloud_identity() {
         Some(owner) =>
           open_cloud_workspace_file(dispatch, model, owner, path, Some(range))
-        None => request_open_path(dispatch, model, path, Some(range))
+        None => request_open_workspace_path(dispatch, model, path, Some(range))
       }
     @fileeditor.FileSelected(path~, ..) =>
       if model.cloud_selected() {
@@ -309,7 +309,7 @@ fn update_file_editor(
         }
         open_cloud_relative(dispatch, model, root, path, None)
       } else {
-        request_open_path(dispatch, model, path.0, None)
+        request_open_workspace_path(dispatch, model, path.0, None)
       }
     @fileeditor.ChangedFileSelected(change) =>
       open_changed_file(dispatch, model, change, navigation_last=None)
@@ -322,7 +322,8 @@ fn update_file_editor(
         return (@cmd.none, model)
       }
       match owner {
-        Host(_) => request_open_path(dispatch, model, path.path, Some(range))
+        Host(_) =>
+          request_open_workspace_path(dispatch, model, path.path, Some(range))
         Cloud(..) => {
           let model = model.begin_editor_navigation()
           show_editor_resource(

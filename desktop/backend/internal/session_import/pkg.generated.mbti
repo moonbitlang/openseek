@@ -22,8 +22,6 @@ pub async fn prepare(@protocol.SessionImportSource) -> Array[Record]
 
 pub fn share_json_url(String) -> String raise
 
-pub fn valid_session_artifact_location(String) -> @workspace_file_ref.ArtifactLocation?
-
 // Errors
 pub(all) suberror SessionImportError {
   SessionImportError(String)
