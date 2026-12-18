@@ -75,7 +75,8 @@ pub fn resolve_api_key(
 /// Options shared by the agent-running mains (the root CLI here and the
 /// `openseek_tui` binary in `moonbitlang/openseek_tui`): `--api-key`,
 /// `--model`, `--api-url`, `--retry-attempts`, `--retry-backoff-ms`,
-/// `--max-steps`, `--thinking`, `--session`, `--session-root`, plus the
+/// `--max-steps`, `--max-context-continuations`, `--compaction-limit`,
+/// `--thinking`, `--session`, `--session-root`, plus the
 /// provider-specific key options.
 ///
 /// The root CLI installs these on its root command with `global=true`, so
@@ -163,6 +164,13 @@ pub fn agent_shared_options(
       env="OPENSEEK_MAX_CONTEXT_CONTINUATIONS",
       global~,
       about="Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20).",
+    ),
+    OptionArg(
+      "compaction-limit",
+      long="compaction-limit",
+      env="OPENSEEK_COMPACTION_LIMIT",
+      global~,
+      about="Soft token threshold that triggers automatic context compaction at step boundaries (capped by the model's default 70% context-window ceiling).",
     ),
     OptionArg(
       "thinking",

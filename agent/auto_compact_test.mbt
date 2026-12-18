@@ -1689,3 +1689,155 @@ async test "a stated context window decides the ceiling" {
     assert_eq(summary_before_terminal(result).content(), "CEILING-SUMMARY")
   }
 }
+
+///|
+/// An explicit `compaction_limit` lowers the soft ceiling on a large-window
+/// model: steps below the limit continue, while a step at or above it still
+/// executes its tool batch (below the model's hard ceiling) and checkpoints at
+/// the step boundary.
+async test "compaction_limit lowers the soft ceiling without skipping the batch" {
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let mut main_step = 0
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        Body(checkpoint_body("CUSTOM-LIMIT-SUMMARY"))
+      } else {
+        main_step += 1
+        match main_step {
+          1 => Sse(sse_tool_call("call_1", "probe", 150_000))
+          _ => Sse(sse_tool_call("call_2", "probe", 200_000))
+        }
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+      SessionId("custom-compaction-limit"),
+      system_prompt="system",
+    )
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      session~,
+      content=Content([Text("work within limit")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      max_context_continuations=0,
+      compaction_limit=200_000,
+      tools=probe_tools(["result-1", "result-2"]),
+    )
+    assert_eq(main_step, 2)
+    assert_eq(checkpoint_requests.length(), 1)
+    assert_true(
+      result
+      .events()
+      .iter()
+      .any(event => {
+        event.item() is Tool(tool_result) &&
+        tool_result.tool_call_id() == "call_2" &&
+        tool_result.content().text() == "result-2"
+      }),
+    )
+    assert_true(yield_notice(result).contains("[context ceiling]"))
+    assert_eq(summary_before_terminal(result).content(), "CUSTOM-LIMIT-SUMMARY")
+  }
+}
+
+///|
+/// A `compaction_limit` above the model's default 70% ceiling never relaxes
+/// that ceiling.
+async test "compaction_limit never relaxes the model's default 70% ceiling" {
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let mut main_step = 0
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        Body(checkpoint_body("MODEL-CEILING-SUMMARY"))
+      } else {
+        main_step += 1
+        Sse(sse_tool_call("call_1", "probe", 700_000))
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+      SessionId("compaction-limit-capped"),
+      system_prompt="system",
+    )
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      session~,
+      content=Content([Text("respect model ceiling")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      max_context_continuations=0,
+      compaction_limit=900_000,
+      tools=probe_tools(["result-1"]),
+    )
+    assert_eq(main_step, 1)
+    assert_eq(checkpoint_requests.length(), 1)
+    assert_true(yield_notice(result).contains("[context ceiling]"))
+    assert_eq(
+      summary_before_terminal(result).content(),
+      "MODEL-CEILING-SUMMARY",
+    )
+  }
+}
+
+///|
+/// A small `compaction_limit` still lets tool calls run against the real model
+/// window (`next_call_fits`) and compacts once batch results push the total to
+/// the custom soft threshold.
+async test "small compaction_limit accounts for batch result growth without skip-closing calls" {
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let mut main_step = 0
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        Body(checkpoint_body("SMALL-LIMIT-SUMMARY"))
+      } else {
+        main_step += 1
+        Sse(sse_tool_call("call_1", "probe", 49_995))
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+      SessionId("small-compaction-limit"),
+      system_prompt="system",
+    )
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      session~,
+      content=Content([Text("small limit")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      max_context_continuations=0,
+      compaction_limit=50_000,
+      tools=probe_tools(["12345"]),
+    )
+    assert_eq(main_step, 1)
+    assert_eq(checkpoint_requests.length(), 1)
+    assert_true(
+      result
+      .events()
+      .iter()
+      .any(event => {
+        event.item() is Tool(tool_result) &&
+        tool_result.tool_call_id() == "call_1" &&
+        tool_result.content().text() == "12345"
+      }),
+    )
+    assert_true(yield_notice(result).contains("[context ceiling]"))
+    assert_eq(summary_before_terminal(result).content(), "SMALL-LIMIT-SUMMARY")
+  }
+}

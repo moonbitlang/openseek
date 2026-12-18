@@ -175,6 +175,9 @@ fn engine_extra_env(config : AppConfig) -> Map[String, String] {
   if config.max_context_continuations is Some(continuations) {
     env["OPENSEEK_MAX_CONTEXT_CONTINUATIONS"] = continuations.to_string()
   }
+  if config.compaction_limit is Some(limit) {
+    env["OPENSEEK_COMPACTION_LIMIT"] = limit.to_string()
+  }
   // Explicit flags override any inherited value; unset ones leave it alone.
   if config.retry_attempts is Some(attempts) {
     env["OPENSEEK_RETRY_ATTEMPTS"] = attempts.to_string()
@@ -1062,6 +1065,7 @@ fn drain_test_state() -> State {
     cwd: ".",
     max_steps: Some(10),
     max_context_continuations: None,
+    compaction_limit: None,
     retry_attempts: None,
     retry_backoff_ms: None,
     thinking: Max,

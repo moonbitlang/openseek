@@ -75,6 +75,7 @@ async fn run_serve(
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
   let max_steps = @options.max_steps(matches)
   let max_context_continuations = @options.max_context_continuations(matches)
+  let compaction_limit = @options.compaction_limit(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
@@ -595,6 +596,7 @@ async fn run_serve(
           append_item=(_, item) => append_session_item(item),
           max_steps?,
           max_context_continuations?,
+          compaction_limit?,
           thinking~,
           reasoning_effort?,
           api_url?,

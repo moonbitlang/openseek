@@ -160,6 +160,36 @@ test "cli parses and exports max context continuations including zero" {
 }
 
 ///|
+test "cli parses and exports compaction limit" {
+  let parsed = @testkit.run_matches(
+    argv=["--compaction-limit", "200000", "write", "MoonBit"],
+    env={ "DEEPSEEK": "test-key", "OPENSEEK_COMPACTION_LIMIT": "100000" },
+  )
+  assert_eq(@options.compaction_limit(parsed), Some(200_000))
+  @options.export_retry_overrides(parsed)
+  assert_eq(@env.get_env_var("OPENSEEK_COMPACTION_LIMIT"), Some("200000"))
+  @env.unset_env_var("OPENSEEK_COMPACTION_LIMIT")
+  let unset = @testkit.run_matches(argv=["write"], env={
+    "DEEPSEEK": "test-key",
+  })
+  assert_eq(@options.compaction_limit(unset), None)
+  for bad in ["0", "-1", "many"] {
+    let rejected = @testkit.run_matches(argv=["write"], env={
+      "DEEPSEEK": "test-key",
+      "OPENSEEK_COMPACTION_LIMIT": bad,
+    })
+    try ignore(@options.compaction_limit(rejected)) catch {
+      err =>
+        assert_true(
+          "\{err}".contains("--compaction-limit must be a positive integer"),
+        )
+    } noraise {
+      _ => fail("expected --compaction-limit \{bad} to be rejected")
+    }
+  }
+}
+
+///|
 test "cli parses review deadline option" {
   let parsed = @testkit.run_matches(
     argv=["--review-deadline", "60000", "write", "MoonBit"],

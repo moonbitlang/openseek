@@ -166,6 +166,7 @@ async fn Kind::run(
   }
   let { matches, thinking, workspace_root, .. } = launch
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
+  let compaction_limit = @options.compaction_limit(matches)
   async fn resolve_runtime() -> (
     @deepseek.Model,
     String,
@@ -193,6 +194,7 @@ async fn Kind::run(
           launch.requested_max_steps,
           @agent_explore.default_explore_max_steps,
         ),
+        compaction_limit?,
         thinking~,
         api_url?,
         retry_attempts?,
@@ -228,6 +230,7 @@ async fn Kind::run(
               launch.requested_max_steps,
               @agent_review.default_audit_max_steps,
             ),
+            compaction_limit?,
             thinking~,
             api_url?,
             retry_attempts?,
@@ -248,6 +251,7 @@ async fn Kind::run(
               launch.requested_max_steps,
               @agent_review.default_review_max_steps,
             ),
+            compaction_limit?,
             thinking~,
             api_url?,
             retry_attempts?,
@@ -279,6 +283,7 @@ async fn Kind::run(
           launch.requested_max_steps,
           @agent_approval.default_approval_review_max_steps,
         ),
+        compaction_limit?,
         thinking~,
         api_url?,
         retry_attempts?,
@@ -306,6 +311,7 @@ async fn Kind::run(
             launch.requested_max_steps,
             @agent_worker.default_worker_max_steps,
           ),
+          compaction_limit?,
           thinking~,
           api_url?,
           retry_attempts?,
@@ -341,6 +347,7 @@ async fn Kind::run(
           launch.requested_max_steps,
           @agent.unbounded_max_steps,
         ),
+        compaction_limit?,
         thinking~,
         api_url?,
         retry_attempts?,

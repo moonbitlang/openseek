@@ -43,6 +43,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>                    Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                  Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --max-context-continuations <max-context-continuations>  Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
+  --compaction-limit <compaction-limit>                    Soft token threshold that triggers automatic context compaction at step boundaries (capped by the model's default 70% context-window ceiling). [env: OPENSEEK_COMPACTION_LIMIT]
   --thinking <thinking>                                    Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
   --reasoning-effort <reasoning-effort>                    Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                      Create or resume this durable session id.
@@ -155,6 +156,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>                        Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                      Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --max-context-continuations <max-context-continuations>      Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
+  --compaction-limit <compaction-limit>                        Soft token threshold that triggers automatic context compaction at step boundaries (capped by the model's default 70% context-window ceiling). [env: OPENSEEK_COMPACTION_LIMIT]
   --thinking <thinking>                                        Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
   --reasoning-effort <reasoning-effort>                        Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                          Create or resume this durable session id.
@@ -207,6 +209,15 @@ a positive budget, and rejects negative or non-integer values up front:
 ```mooncram
 $ env DEEPSEEK=test-key OPENSEEK_MAX_CONTEXT_CONTINUATIONS=-1 openseek.exe run "probe" 2>&1
 error: --max-context-continuations must be a non-negative integer, got: -1
+[1]
+```
+
+`--compaction-limit` takes a positive token threshold and rejects zero, negative,
+or non-integer values up front:
+
+```mooncram
+$ env DEEPSEEK=test-key openseek.exe run --compaction-limit 0 "probe" 2>&1
+error: --compaction-limit must be a positive integer, got: 0
 [1]
 ```
 
