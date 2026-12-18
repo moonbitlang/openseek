@@ -704,7 +704,7 @@ test('shows character changes in side-by-side and inline diffs', async ({ page }
   const inlineBlock = modifiedPane.locator('.diff-editor-inline-deleted-block');
   await expect(inlineBlock).toContainText('41');
   await expect(inlineBlock.locator('.diff-editor-inline-char-delete')).toBeVisible();
-  await expect(modifiedPane.locator('.view-lines')).toContainText('42');
+  await expect(modifiedPane.locator('[data-view-part="view-lines"]')).toContainText('42');
 });
 
 function workspaceItem(path) {
