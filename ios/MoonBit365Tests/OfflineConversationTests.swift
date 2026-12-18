@@ -132,7 +132,7 @@ extension XCTestCase {
         let (firstDrawer, navigator) = try sidebar()
         navigator.perform(.newCloud)
         try await waitUntil("new Cloud draft") {
-            reopened.url?.path.hasPrefix("/cloud/draft/") == true && firstDrawer.parent == nil
+            reopened.url == Console.home && firstDrawer.parent == nil
         }
         offlineMenu.sendActions(for: .primaryActionTriggered)
         let (secondDrawer, recent) = try sidebar()

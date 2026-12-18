@@ -199,6 +199,17 @@ fn State::load_older(
 }
 
 ///|
+fn Conversation::pending_cache_after_failure(
+  self : Conversation,
+  error : Failure?,
+) -> Int32? {
+  match error {
+    Some(Unauthorized | Http(403)) => None
+    _ => self.history_cache_request
+  }
+}
+
+///|
 fn Conversation::fence_history(
   self : Conversation,
   request : Int32,
@@ -1197,6 +1208,7 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation.clear_progress().fence_history(request),
         live_task: None,
+        history_cache_request: conversation.pending_cache_after_failure(error),
         // Fence history reads from the interrupted connection. Only a fresh
         // snapshot can establish the run state for the following history read.
         stream: None,
@@ -1263,10 +1275,11 @@ pub fn update(
           notice: None,
         })
       }
+      // Share an active refresh. Once it fails, reopening supersedes any
+      // outstanding cache read without waiting for the bridge deadline.
       let (next, command) = if token is Some(token) &&
         !conversation.history_cached &&
-        !conversation.history_reading &&
-        conversation.history_cache_request is None {
+        !conversation.history_reading {
         next.read_persistent_history(id, token, emit)
       } else {
         next.load(id, token, emit, reuse=true)
@@ -1591,11 +1604,9 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation,
         history_reading: false,
-        history_cache_request: if error is (Unauthorized | Http(403)) {
-          None
-        } else {
-          conversation.history_cache_request
-        },
+        history_cache_request: conversation.pending_cache_after_failure(
+          Some(error),
+        ),
         loading: false,
         watch_status: if recovering && !retry {
           Disconnected

@@ -1,62 +1,38 @@
 ///|
-test "a late persistent cache read cannot replace a fresh Cloud page" {
-  let state = progress_test_state()
-  let cache = metadata_update(state, Open("session"))
-  let cache_request = cache.conversations["session"].request
-  let network = metadata_update(
-    cache,
-    HistoryCacheSlow(state.epoch, "session", cache_request),
-  )
-  assert_true(network.sequence > cache_request)
-  let page : History = {
-    session: native_document([]),
-    messages: [],
-    offset: Some(0),
-    etag: Some("fresh"),
-    generating: false,
-    prediction: None,
-  }
-  let fresh = metadata_update(
-    network,
-    Loaded(state.epoch, "session", network.sequence, page),
-  )
-  let late = metadata_update(
-    fresh,
-    CachedHistoryLoaded(
-      state.epoch,
-      "session",
-      cache_request,
-      Some({ ..page, etag: Some("stale"), }),
-    ),
-  )
-  assert_eq(late.conversations["session"].history_etag, Some("fresh"))
-  assert_eq(late.sequence, fresh.sequence)
-}
-
-///|
-test "a slow cache read survives an offline refresh and starts no second request" {
-  let initial = progress_test_state()
-  let start = metadata_update(initial, Open("session"))
+fn slow_history_read() -> (State, Int32, Msg) {
+  let start = metadata_update(history_test_state(), Open("session"))
   let epoch = start.epoch
   let request = start.conversations["session"].request
   let slow = Msg::HistoryCacheSlow(epoch, "session", request)
   let loading = metadata_update(start, slow)
-  assert_true(loading.conversations["session"].history_reading)
-  assert_eq(loading.sequence, request + 1)
-  assert_true(metadata_update(loading, slow) == loading)
   let reply = Msg::CachedHistoryLoaded(
     epoch,
     "session",
     request,
-    Some({
-      session: native_document([]),
-      messages: [],
-      offset: Some(0),
-      etag: Some("saved"),
-      generating: false,
-      prediction: None,
-    }),
+    Some(history_test_page(0)),
   )
+  (loading, request, reply)
+}
+
+///|
+test "a late persistent cache read cannot replace a fresh Cloud page" {
+  let (loading, _, reply) = slow_history_read()
+  let fresh = metadata_update(
+    loading,
+    Loaded(loading.epoch, "session", loading.sequence, history_test_page(1)),
+  )
+  assert_eq(fresh.conversations["session"].history_etag, Some("etag-1"))
+  assert_true(metadata_update(fresh, reply) == fresh)
+}
+
+///|
+test "a slow cache read survives an offline refresh and starts no second request" {
+  let (loading, request, reply) = slow_history_read()
+  let epoch = loading.epoch
+  assert_true(loading.conversations["session"].history_reading)
+  assert_eq(loading.sequence, request + 1)
+  let slow = Msg::HistoryCacheSlow(epoch, "session", request)
+  assert_true(metadata_update(loading, slow) == loading)
   let failed = Msg::LoadFailed(epoch, "session", loading.sequence, Unreachable)
   for
     restored in [
@@ -65,20 +41,37 @@ test "a slow cache read survives an offline refresh and starts no second request
     ] {
     let chat = restored.conversations["session"]
     assert_true(chat.history_cached && !chat.history_required && !chat.loading)
-    assert_eq(chat.history_etag, Some("saved"))
+    assert_eq(chat.history_etag, Some("etag-0"))
     assert_eq(chat.history_cache_request, None)
     assert_eq(restored.sequence, loading.sequence)
   }
+}
+
+///|
+test "retry starts a fresh cache read even if the original bridge reply is still pending" {
+  let (loading, request, reply) = slow_history_read()
+  let failed = metadata_update(
+    loading,
+    LoadFailed(loading.epoch, "session", loading.sequence, Unreachable),
+  )
   let expired = metadata_update(
-    metadata_update(loading, failed),
-    CachedHistoryLoaded(epoch, "session", request, None),
+    failed,
+    CachedHistoryLoaded(loading.epoch, "session", request, None),
   )
-  let reopened = metadata_update(expired, Open("session"))
-  assert_eq(
-    reopened.conversations["session"].history_cache_request,
-    Some(reopened.sequence),
-  )
-  assert_true(metadata_update(reopened, reply) == reopened)
+  for state in [failed, expired] {
+    let reopened = metadata_update(state, Open("session"))
+    assert_eq(
+      reopened.conversations["session"].history_cache_request,
+      Some(reopened.sequence),
+    )
+    assert_true(metadata_update(reopened, reply) == reopened)
+  }
+}
+
+///|
+test "account changes and denied history requests invalidate a late cache reply" {
+  let (loading, _, reply) = slow_history_read()
+  let epoch = loading.epoch
   let switched = metadata_update(loading, AccountChanged(Some("other")))
   assert_true(metadata_update(switched, reply) == switched)
   let denied_reads : Array[Failure] = [Unauthorized, Http(403), Http(404)]
@@ -88,6 +81,39 @@ test "a slow cache read survives an offline refresh and starts no second request
       LoadFailed(epoch, "session", loading.sequence, error),
     )
     assert_true(metadata_update(denied, reply) == denied)
+  }
+}
+
+///|
+test "a denied event stream invalidates a pending cache read after an offline refresh" {
+  let (loading, _, reply) = slow_history_read()
+  let epoch = loading.epoch
+  let offline = metadata_update(
+    loading,
+    LoadFailed(epoch, "session", loading.sequence, Unreachable),
+  )
+  let errors : Array[Failure] = [
+    Http(403),
+    Unauthorized,
+    Http(404),
+    Unreachable,
+  ]
+  for error in errors {
+    let stream = StreamLease::new()
+    let watching = metadata_update(
+      offline,
+      WatchOpened(epoch, "session", stream),
+    )
+    let ended = metadata_update(
+      watching,
+      WatchEnded(epoch, "session", stream, Some(error)),
+    )
+    let late = metadata_update(ended, reply)
+    if error is Unreachable {
+      assert_true(late.conversations["session"].history_cached)
+    } else {
+      assert_true(late == ended)
+    }
   }
 }
 

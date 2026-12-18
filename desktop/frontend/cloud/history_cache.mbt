@@ -2,7 +2,11 @@
 const HistoryCacheTimeoutMs = 1000
 
 ///|
-// A cold iOS account WebView can reply after the network refresh starts.
+// Allow the refresh to proceed without a validator after this delay.
+const HistoryRefreshDelayMs = 1000
+
+///|
+// Bound the WebKit wait independently of when the user can retry.
 const IOSHistoryReadTimeoutMs = 15000
 
 ///|
@@ -74,7 +78,6 @@ async fn State::history_cache(
   self : State,
   token : String,
   action : @protocol.CloudHistoryCacheAction,
-  on_slow? : () -> Unit,
 ) -> @protocol.CloudHistoryCacheReply {
   if native_history_cache() {
     @interop.bridge_request(Local, @commands.cloud_history_cache, {
@@ -89,10 +92,6 @@ async fn State::history_cache(
       Read(..) | List => IOSHistoryReadTimeoutMs
       _ => HistoryCacheTimeoutMs
     }
-    let timer = on_slow.map(f => {
-      @base_browser.schedule_timeout(f, HistoryCacheTimeoutMs)
-    })
-    defer (if timer is Some(timer) { timer.dispose() })
     try {
       let reply = @interop.js_method_promise(
         handler,
@@ -154,14 +153,17 @@ fn State::read_persistent_history(
     }),
     @cmd.custom_cmd(scheduler => {
       @js.Promise::from_async(() => {
-        let reply = self.history_cache(
-          token,
-          Read(session~, view=self.history_view),
-          on_slow=() => {
-            scheduler.add(emit(HistoryCacheSlow(self.epoch, session, request)))
-          },
-        )
-        let history = match reply {
+        // Start the refresh early only for the iOS cache bridge.
+        let timer = ios_history_cache().map(_ => {
+          let slow = Msg::HistoryCacheSlow(self.epoch, session, request)
+          @base_browser.schedule_timeout(
+            () => scheduler.add(emit(slow)),
+            HistoryRefreshDelayMs,
+          )
+        })
+        defer (if timer is Some(timer) { timer.dispose() })
+        let history = match
+          self.history_cache(token, Read(session~, view=self.history_view)) {
           Page(Some(page)) => cached_history(page)
           _ => None
         }
