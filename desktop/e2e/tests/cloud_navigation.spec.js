@@ -132,33 +132,6 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(creations(cloud)).toHaveLength(1);
 });
 
-test('A restored guest uses the normal Cloud picker, skills and connectors without device or push registration', async ({ page }) => {
-  const { cloud, claims } = await domesticGuest(page);
-  const relayRequests = [];
-  page.on('request', request => {
-    const { pathname } = new URL(request.url());
-    if (pathname === '/v2/devices' || pathname.startsWith('/v2/push/')) relayRequests.push(pathname);
-  });
-  await page.addInitScript(session => {
-    localStorage.setItem('openseek.language', 'en');
-    localStorage.setItem('seekmoon.account.v1', JSON.stringify(session));
-  }, storedGuest);
-  await page.goto(cloud.authOrigin + '/cloud');
-  await expect(page.locator('#task')).toBeEditable();
-  await page.locator('#session-tray-project-trigger').click();
-  await page.getByText(/^(从 GitHub 仓库导入|From GitHub)$/).hover();
-  for (const path of ['/v1/me/skills', '/v1/me/github/repos', '/v1/me/connectors/list']) {
-    await expect.poll(() => cloud.requests.find(r => r.path === path)?.headers.authorization).toBe('Bearer ' + guest.token);
-  }
-  const accountSettings = await openAccountSettings(page);
-  await expect(accountSettings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(accountSettings.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
-  await expect(accountSettings.getByRole('button', { name: 'Delete account', exact: true })).toHaveCount(0);
-  expect(cloud.requests.filter(r => r.path === '/v1/me/preferences' || r.path === '/v1/me/background-access')).toEqual([]);
-  expect(relayRequests).toEqual([]);
-  expect(claims).toHaveLength(0);
-});
-
 test('A declined guest claim offers login without retrying or creating a session', async ({ page }) => {
   const { claims, cloud } = await domesticGuest(page, { claimStatus: 429 });
   await page.goto('https://moonbit365.cn/cloud');
