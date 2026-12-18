@@ -443,7 +443,7 @@ test "routes: the entry, the console's account routes, then the bundle" {
   )
   assert_true(route(Get, "/?token=sesame", entry="index.html") is Home)
   assert_true(route(Get, "/", entry="index.html") is Home)
-  assert_true(route(Get, "/?device=host", entry="desktop-dev.html") is Home)
+  assert_true(route(Get, "/?device=host", entry="index.html") is Home)
   assert_true(route(Get, "/v1/auth/me", entry="index.html") is AuthMe)
   assert_true(route(Get, "/v1/devices", entry="index.html") is Devices)
   assert_true(route(Post, "/v1/auth/logout", entry="index.html") is Logout)

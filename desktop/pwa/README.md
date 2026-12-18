@@ -61,7 +61,7 @@ worker and the relay's sender must agree on it:
 - `status` is the host's run status for `finished`: `finished`,
   `max_steps_exhausted`, or anything else, which reads as failed. For
   `cloud_finished` it is Cloud's `completed` or `failed`.
-- A payload the worker cannot parse still shows a generic "SeekMoon"
+- A payload the worker cannot parse still shows a generic "MoonBit 365"
   notification: iOS revokes subscriptions whose pushes show nothing.
 
 The host side of `finished` and `approval` is the `notify` control frame in

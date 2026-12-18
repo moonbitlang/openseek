@@ -29,7 +29,7 @@ build:
 # reads as a missing cef_browser_capi.h rather than a missing runtime.
 # Install the CEF runtime Desktop's Proton dependency compiles against.
 cef-setup:
-    moonx moonbit-community/proton_cefsetup
+    moon run scripts/proton-setup.mbtx
 
 # Serve recorded sessions in the browser; flags pass through to the server
 # (e.g. just inspect --session-root path/to/sessions --port 8081).
@@ -134,10 +134,6 @@ desktop-build-scripts-check:
 # Build the current host's Desktop package.
 desktop-package:
     just --justfile desktop/justfile package
-
-# Build and launch the unbundled Desktop host.
-desktop-dev:
-    just --justfile desktop/justfile dev
 
 # Run the session viewer's Rabbita views in Chromium.
 viz-test-browser:

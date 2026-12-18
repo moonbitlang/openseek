@@ -5,27 +5,13 @@
 // test seam another package's suite drives. Each entry names its consumer.
 
 ///|
-/// The engine executable to run. Installed apps use canonical `seekmoon/`
-/// below the resource directory. The supported development launcher
-/// declares `desktop/` as that directory and always builds the native debug
-/// host and engine together, so no executable path needs to cross this API.
+/// The engine executable to run from canonical `seekmoon/` below the resource
+/// directory.
 ///
 /// Exported for the window host, which resolves it once at startup to launch
 /// the engine (`desktop/app/main.mbt`).
-pub async fn engine_command(resources : @resources.Resources) -> String {
-  if resources.packaged {
-    return resources.dir.join(PackagedEnginePath).normalize().to_string()
-  }
-  let engine_dir = resources.dir
-    .dirname()
-    .join("_build/native/debug/build/moonbitlang/openseek")
-  for candidate in ["openseek.exe", "openseek"] {
-    let path = engine_dir.join(candidate).normalize().to_string()
-    if @fs.exists(path) {
-      return path
-    }
-  }
-  DefaultEngine
+pub fn engine_command(resources : @resources.Resources) -> String {
+  resources.dir.join(PackagedEnginePath).normalize().to_string()
 }
 
 ///|

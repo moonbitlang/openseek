@@ -642,7 +642,7 @@ class Build {
     try {
       const output = join(this.desktop, "dist");
       for (const entry of await readdir(output, { withFileTypes: true })) {
-        if (entry.isDirectory() && (entry.name.startsWith(".moonbit365") || entry.name.startsWith(".seekmoon")) && entry.name.endsWith(".staging")) {
+        if (entry.isDirectory() && entry.name.startsWith(".moonbit365") && entry.name.endsWith(".staging")) {
           await removeBuildTree(join(output, entry.name));
         }
       }
@@ -677,20 +677,12 @@ class Build {
   }
 
   async run() {
-    if (!["macos", "windows", "linux", "browser", "dev"].includes(this.command)) {
-      throw new Error("expected build command: macos, windows, linux, browser, or dev");
+    if (!["macos", "windows", "linux", "browser"].includes(this.command)) {
+      throw new Error("expected build command: macos, windows, linux, or browser");
     }
     const options = this.parse();
     if (!options) return;
     if (this.command === "browser") return await this.web(options.release ? "release" : "debug", true);
-    if (this.command === "dev") {
-      await this.web("debug");
-      await this.commandRun("moon", ["build", ".", "--target", "native"], { cwd: this.repo });
-      // The same development identity a packaged development build gets, for
-      // the same reason: never the shipped one.
-      const config = await this.developmentConfig();
-      return await this.proton(["-C", ".", "dev", "--config", config, "--no-frontend"]);
-    }
     await this.package(options);
   }
 }

@@ -1,7 +1,6 @@
 import {
   "openseek_desktop/commands",
   "openseek_desktop/backend/engine",
-  "openseek_desktop/backend/internal/development",
   "openseek_desktop/backend/endpoint",
   "openseek_desktop/backend/internal/env",
   "openseek_desktop/backend/internal/fsx",

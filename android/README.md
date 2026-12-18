@@ -132,12 +132,6 @@ uses `WebViewAssetLoader` for `/console/android/` and `/assets/` on
 `https://moonbit365.com`. Browser releases and rollbacks do not change the
 installed frontend. To update it, install a new APK.
 
-After an upgrade from an APK with independent Browser updates, Android
-cancels any pending Browser download and removes the `frontend_update`
-preferences and both app-specific `files/frontend/` directories. Cleanup
-runs in the background and retries on a later launch if storage is
-unavailable. It preserves WebView data, the last visited route and APK updates.
-
 Connect HTTP/WebSocket routes use that origin and the shared v2 account token;
 WebSocket connections use single-use Connect tickets. Browser login uses the
 existing `/v2/auth/account/start` and account exchange with S256 PKCE. Instead

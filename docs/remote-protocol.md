@@ -510,14 +510,12 @@ its next start.
 endpoint with the user's key), `glm` (the official Z.AI GLM endpoint
 with its own key), `openrouter` (OpenRouter with its own key), `openai_oauth`
 (local ChatGPT Plus/Pro PKCE OAuth routed directly by the OpenSeek engine;
-never forwarded over SSH), `moonbit365` (SeekMoon account endpoint), or
-`custom` (any OpenAI-compatible chat-completions URL; key optional). SeekMoon
-runs are bring-your-own-key only — the hosted proxy is retired, and the retired
-names `openseek` / `openseek-staging` are accepted aliases that resolve
-to `deepseek`. The update channel is always `production` and remote
-access always targets the SeekMoon relay origin: both live on the
-SeekMoon origin independently of the chat provider. A settings commit
-still signs out a session whose issuer no longer matches the origin.
+never forwarded over SSH), `moonbit365` (MoonBit 365 account endpoint), or
+`custom` (any OpenAI-compatible chat-completions URL; key optional). The
+update channel is always `production` and remote access always targets the
+SeekMoon relay origin: both live on the SeekMoon origin independently of the
+chat provider. A settings commit still signs out a session whose issuer no
+longer matches the origin.
 
 | method | params | result |
 |---|---|---|

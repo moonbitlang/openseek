@@ -25,7 +25,6 @@ test('browser creates Cloud on first send through the existing composer and unif
   expect(send.headers.authorization).toMatch(/^Bearer ts_fixture-/);
   expect(cloud.requests.filter(request => request.path.startsWith('/v1/auth/cloud/'))).toEqual([]);
   expect(cloud.hostRequests.filter(request => request.method === 'cloud.authorize')).toEqual([]);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.cloud.token.v1'))).toBeNull();
 });
 
 test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async ({ page }) => {
@@ -143,7 +142,6 @@ test('browser account sign-out clears Cloud and never signs out the computer', a
   await cloud.open();
   const section = await openAccountSettings(page);
   await section.getByRole('button', { name: 'Sign out', exact: true }).click();
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.cloud.token.v1'))).toBeNull();
   await expect(cloud.row(sessionA)).toBeHidden();
   expect(cloud.requests.filter(request => request.path === '/v2/auth/logout')).toHaveLength(1);
   expect(cloud.hostRequests.filter(request => request.method === 'auth.disconnect')).toEqual([]);

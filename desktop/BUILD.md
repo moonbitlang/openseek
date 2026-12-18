@@ -11,8 +11,8 @@ and `tar`).
 | `package/build.mjs` | Download verified browser/native inputs, generate browser assets, and stage SeekMoon resources. |
 | Proton | Run development CEF, create packages, sign, and notarize. |
 
-The packages at `package/macos`, `package/windows`, `package/linux`,
-`package/browser`, and `package/dev` preserve the existing `moon run`
+The packages at `package/macos`, `package/windows`, `package/linux`, and
+`package/browser` preserve the existing `moon run`
 commands. Each contains only a main function that forwards untouched arguments
 through `package/internal/cli`; all parsing and build decisions live in
 `package/build.mjs`. The entry packages belong to the `desktop` module and
@@ -26,9 +26,6 @@ From the repository root:
 ```sh
 # Current host's debug package
 just desktop-package
-
-# Development host
-just desktop-dev
 
 # Browser console
 moon run ./desktop/package/browser
@@ -54,9 +51,8 @@ moon run ./desktop/package/windows --target native -- --release --target install
 # Linux AppImage
 moon run ./desktop/package/linux -- --release
 
-# Browser release and development host
+# Browser release
 moon run ./desktop/package/browser -- --release
-moon run ./desktop/package/dev
 ```
 
 Windows installer builds require NSIS (`makensis.exe` on `PATH`). The release
@@ -112,10 +108,6 @@ Package commands perform these steps:
 4. MoonBit seed download and `moonc -v` verification;
 5. staging of the fixed `seekmoon/` tree;
 6. one `proton_cli package` invocation for the requested formats.
-
-`package/dev` builds the frontend, viz, and engine, then calls
-`proton_cli dev --no-frontend`. Proton supplies the CEF environment and
-runs the Desktop package; there is no second development launcher.
 
 ## Resource tree
 

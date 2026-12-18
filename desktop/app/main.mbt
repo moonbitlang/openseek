@@ -24,8 +24,7 @@ fn main {
   // loop directly (the external event loop is the only runner), so UI work
   // and shutdown ordering stay on the thread that owns AppKit and CEF.
   // Proton runs everything in one process and supplies the same resource
-  // directory abstraction on every packaged platform. The development
-  // launcher exposes `desktop/` through the same abstraction.
+  // directory abstraction on every packaged platform.
   let executable = match @env.args() {
     [command, ..] => command
     [] => abort("current executable command is unavailable")
@@ -47,10 +46,7 @@ fn main {
   // process before anything downstream — engine, LSP, mbtx snippets — spawns.
   @shellenv.apply_login_shell_env(executable)
   // Proton knows where this host's files are; everything below is told.
-  let resources : @resources.Resources = {
-    dir: @proton.resource_dir(),
-    packaged: @proton.is_packaged(),
-  }
+  let resources : @resources.Resources = { dir: @proton.resource_dir(), }
   let frontend_entry = @host.frontend_entry_path(resources)
   let engine = @engine.engine_command(resources)
   // Links the application page leaves through, opened once the application
@@ -171,7 +167,7 @@ fn main {
   let single_instance = single_instance_wanted(matches, development~)
   let windows_updates = if @core_async.platform is Windows &&
     single_instance &&
-    resources.packaged {
+    @proton.is_packaged() {
     configure_windows_updates(app, resources) catch {
       error if @core_async.is_being_cancelled() => raise error
       error => {

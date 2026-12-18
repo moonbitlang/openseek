@@ -111,9 +111,6 @@ async fn Schedules::execute(
 }
 
 ///|
-// async 0.21 exposes abandoned stdin cleanup only through its deprecated
-// close method; retain it until the dependency supplies a replacement.
-#warnings("-deprecated")
 async fn Schedules::run_cli(
   self : Schedules,
   follower_group : @async.TaskGroup,

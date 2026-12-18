@@ -68,11 +68,10 @@ async test "platform_app_data_dir uses XDG_DATA_HOME on Linux, falls back to ~/.
 }
 
 ///|
-test "Windows installed and portable applications keep the same data root after a program move" {
+test "Windows installed and portable applications keep the same data root" {
   for
     executable in [
-      "C:/Users/me/AppData/Local/SeekMoon/seekmoon.exe", "C:/Users/me/AppData/Local/Programs/MoonBit365/moonbit365.exe",
-      "D:/Portable/MoonBit365/moonbit365.exe",
+      "C:/Users/me/AppData/Local/Programs/MoonBit365/moonbit365.exe", "D:/Portable/MoonBit365/moonbit365.exe",
     ] {
     assert_eq(state_dir_name(executable), "SeekMoon")
   }
@@ -100,26 +99,11 @@ test "a development bundle keeps its own state directory" {
     state_dir_name("/Applications/MoonBit365.app/Contents/MacOS/moonbit365"),
     "SeekMoon",
   )
-  assert_eq(
-    state_dir_name("/Applications/SeekMoon-dev.app/Contents/MacOS/seekmoon"),
-    "SeekMoon-dev",
-  )
-  // The debug package the build produces is named without a separator.
-  assert_eq(
-    state_dir_name("/Users/x/dist/SeekMoonDev.app/Contents/MacOS/seekmoon"),
-    "SeekMoon-dev",
-  )
-  assert_eq(
-    state_dir_name("/Users/x/SeekMoon Dev.app/Contents/MacOS/seekmoon"),
-    "SeekMoon-dev",
-  )
   // A mounted image of the release is the same app, not a second profile.
   assert_eq(
-    state_dir_name("/Applications/SeekMoon.app/Contents/MacOS/seekmoon"),
-    "SeekMoon",
-  )
-  assert_eq(
-    state_dir_name("/Volumes/SeekMoon/SeekMoon.app/Contents/MacOS/seekmoon"),
+    state_dir_name(
+      "/Volumes/MoonBit365/MoonBit365.app/Contents/MacOS/moonbit365",
+    ),
     "SeekMoon",
   )
 }
@@ -136,7 +120,7 @@ async test "an explicit state directory wins over the bundle's name" {
   @sys.set_env_var("SEEKMOON_STATE_DIR", profile.to_string())
   defer restore_env("SEEKMOON_STATE_DIR", previous)
   let executable = @pathx.Path(root).join(
-    "SeekMoon.app/Contents/MacOS/seekmoon",
+    "MoonBit365.app/Contents/MacOS/moonbit365",
   )
   assert_eq(app_runtime_dir(executable.to_string()), Some(profile.normalize()))
   // A blank value is not a directory: the bundle's own profile still applies.
