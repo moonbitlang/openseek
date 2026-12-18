@@ -54,7 +54,5 @@ separate from offline CI.
   the manifest and lockfile. A reduced viewport simulates layout, not a
   phone's virtual keyboard or browser toolbar.
 
-Reserve browser cases for integration failures a model test would miss.
-Exercise controls by role or label and use retrying assertions on the result
-of the action. Keep state permutations in model tests and review styling in
-a preview rather than pinning presentation in assertions.
+For test-addition criteria, selector/assertion rules, and style-testing
+boundaries, follow [AGENTS.md](../../AGENTS.md#end-to-end-test-rules).
