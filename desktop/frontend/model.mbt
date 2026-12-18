@@ -1607,6 +1607,8 @@ priv struct Model {
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
+  // Device capabilities do not change when rotation crosses NarrowBreakpoint.
+  mobile : Bool
   // Mobile shells with native navigation (iOS and Android) build Workspaces
   // from the mounted project tree.
   native_sidebar : Bool
@@ -2994,6 +2996,7 @@ fn initial_model(
   desktop~ : Bool,
   local_console~ : Bool = false,
   android~ : Bool = false,
+  mobile~ : Bool = false,
   native_sidebar~ : Bool = false,
   is_apple~ : Bool = false,
   domestic_site~ : Bool = @cloud_client.domestic_site,
@@ -3092,6 +3095,7 @@ fn initial_model(
     is_desktop: desktop,
     domestic_site,
     is_android_app: android,
+    mobile: mobile || android,
     native_sidebar,
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),

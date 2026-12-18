@@ -171,17 +171,14 @@ fn ContextComponent::native_notice(
         }
         notice(form, key, label, detail=item.content, actions~)
       }
-    ShellCommandsRunning(commands~) =>
+    ShellCommandsRunning(commands~, ..) =>
       for index, command in commands {
-        let key = "terminal:\{index}"
-        notice(form, key, ui(locale, ShellRunning), detail="$ \{command}", actions=[
-          notice_button(
-            form,
-            key,
-            ui(locale, ShellShowTerminal),
-            ShellTerminalRequested(identity~, index~),
-          ),
-        ])
+        notice(
+          form,
+          "shell:\{index}",
+          ui(locale, ShellRunning),
+          detail="$ \{command}",
+        )
       }
     CompactionNotice(queued~) =>
       notice(

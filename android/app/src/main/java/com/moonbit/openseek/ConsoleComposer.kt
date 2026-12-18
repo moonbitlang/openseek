@@ -44,6 +44,59 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import org.json.JSONObject
+
+internal data class ChatBannerAction(
+    val id: String,
+    val label: String,
+    val enabled: Boolean,
+    val danger: Boolean,
+)
+
+internal enum class ChatBannerKind { ARCHIVED, SCHEDULED, UNAVAILABLE }
+
+internal data class ChatBannerState(
+    val token: String,
+    val kind: ChatBannerKind,
+    val title: String,
+    val detail: String,
+    val action: ChatBannerAction?,
+) {
+    companion object {
+        fun decode(data: JSONObject?): ChatBannerState? {
+            if (data == null) return null
+            val kind = when (data.text("kind")) {
+                "archived" -> ChatBannerKind.ARCHIVED
+                "scheduled" -> ChatBannerKind.SCHEDULED
+                "unavailable" -> ChatBannerKind.UNAVAILABLE
+                else -> return null
+            }
+            return ChatBannerState(
+                data.id("token"), kind, data.text("title"), data.text("detail"),
+                data.optionalObject("action")?.let {
+                    ChatBannerAction(it.id(), it.text("label"), it.bool("enabled"), it.text("kind") == "destructive")
+                },
+            )
+        }
+    }
+}
+
+internal sealed interface ComposerBottomBar {
+    data object Hidden : ComposerBottomBar
+    data class Editable(val editor: ComposerEditor) : ComposerBottomBar
+    data class ReadOnly(val banner: ChatBannerState) : ComposerBottomBar
+}
+
+internal fun resolveBottomBar(
+    editor: ComposerEditor?,
+    banner: ChatBannerState?,
+    visible: Boolean,
+): ComposerBottomBar = when {
+    !visible -> ComposerBottomBar.Hidden
+    banner != null -> ComposerBottomBar.ReadOnly(banner)
+    editor != null && !editor.covered -> ComposerBottomBar.Editable(editor)
+    else -> ComposerBottomBar.Hidden
+}
 
 private const val ExpansionMillis = 200
 private val ComposerInset = 7.dp
@@ -54,18 +107,26 @@ private val ButtonSize = 38.dp
 private val TextInset = 10.dp
 
 @Composable
-internal fun CloudComposer(
+internal fun ConsoleComposer(
+    bottomBar: ComposerBottomBar,
     session: ComposerSession,
     controls: ComposerControls,
-    visible: Boolean,
     darkTheme: Boolean,
     canvasColor: Color,
     focusToken: String?,
-    consumeFocus: () -> Unit,
+    consumeFocus: (String) -> Unit,
+    onBannerAction: (token: String, id: String) -> Unit,
+    onOpenUrl: (String) -> Unit,
 ) {
     val files = rememberComposerAttachments(session)
-    val editor = session.editor ?: return
-    if (!visible) return
+    val editor = when (bottomBar) {
+        ComposerBottomBar.Hidden -> return
+        is ComposerBottomBar.ReadOnly -> {
+            ReadOnlyComposerBar(bottomBar.banner, onBannerAction)
+            return
+        }
+        is ComposerBottomBar.Editable -> bottomBar.editor
+    }
     key(editor.token) {
         val panel = controls.forEditor(editor.token)
         val focus = remember { FocusRequester() }
@@ -75,7 +136,7 @@ internal fun CloudComposer(
             if (focusToken == editor.token) {
                 focus.requestFocus()
                 keyboard?.show()
-                consumeFocus()
+                consumeFocus(editor.token)
             }
         }
         val configuration = LocalConfiguration.current
@@ -92,7 +153,7 @@ internal fun CloudComposer(
             )
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            ComposerContext(panel, session::control)
+            ComposerContext(panel, session::control, onOpenUrl = onOpenUrl)
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.matchParentSize()) {
                     Spacer(Modifier.fillMaxWidth().height(40.dp).background(fadeBrush))
@@ -116,6 +177,45 @@ internal fun CloudComposer(
                             onFocusChange = { fieldFocused = it },
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadOnlyComposerBar(banner: ChatBannerState, onBannerAction: (String, String) -> Unit) {
+    val theme = ConsoleTheme.colors
+    val colors = MaterialTheme.colorScheme
+    ConsoleFloatingSurface(
+        shape = ComposerShape,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        color = theme.composerSurface,
+        elevation = ConsoleElevation.BorderedFloating,
+        border = BorderStroke(1.dp, theme.composerBorder),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(banner.title, style = MaterialTheme.typography.titleSmall)
+                if (banner.detail.isNotEmpty()) {
+                    Text(banner.detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            banner.action?.let { action ->
+                FilledTonalButton(
+                    onClick = { onBannerAction(banner.token, action.id) },
+                    enabled = action.enabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = if (action.danger) ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                    ) else ButtonDefaults.filledTonalButtonColors(),
+                ) {
+                    Text(action.label)
                 }
             }
         }

@@ -17,7 +17,7 @@ depends on a platform name.
    their own initial state. Other features start with a null snapshot.
    Conversation, Overlay, Preferences, Tool and RecoveryPanel bind each
    non-null snapshot to a presentation. Editor uses the composer owner.
-   Effects follows hosted Web surfaces. Keep dynamic visibility in
+   Effects covers host rendering and save callbacks. Keep dynamic visibility in
    [presentation.mbt](presentation.mbt) and permissions in the component.
 3. Bind an [endpoint](commands.mbt) in the component that owns the action.
    Publish the current view with `state` and clear it on close. Keep side
@@ -51,12 +51,43 @@ settings sections in the WebView.
 | `schedules` | | Schedule list, editor and run history |
 | `apiSetup` | | First-time engine configuration |
 | `transfers` | | Conversation and GitHub import, conversation export and file sharing |
+| `exportSave` | `transfers` | Report the outcome of a system save to the exporting document |
+| `chatBanner` | | Read-only bottom bar instead of the editor for archived or scheduled conversations |
+| `overview` | | Conversation overview `Form` with token-scoped actions |
+| `workspacePanel` | | On-demand right panel with tabs, launcher, `content` form items, optional viewer and confirmation |
+| `inlineSurfaces` | | Native transcript and project interactions, media events and selection quotes |
 | `composer` | | Text editing, file selection, send, stop and goal submission |
 | `composerControls` | `composer` | Menus, completions, attachments, approvals, queue and context above the editor |
 | `questions` | | Active Cloud or workspace question while the transcript is visible |
 | `notifications` | | In-app notifications, including checkout progress and failure details |
 | `contextMenu` | | Content actions for transcript links and file references |
 | `recovery` | `page` | Account, device, route and conversation recovery and empty workspaces |
+
+### Transcript-only mode
+
+`transcriptOnly` requires the complete native UI offer listed in the
+[registry](protocol.mbt), including `page`, `recovery`, navigation, all tool
+and settings pages, the editor and conversation overlays. Android uses this
+mode to render only the transcript and its inline content in the WebView.
+`exportSave` is optional and negotiated separately. Android offers neither
+`hostedSurfaces` nor `composerCloudOnly`; the same editor serves Cloud and
+Device. Hosts that omit `transcriptOnly` retain their existing rendering paths
+(Web, Desktop and iOS). Mobile devices do not support Terminal; there is no
+`terminal` V2 domain.
+
+### Export save completion
+
+Offer `exportSave` with `presentation` and `transfers`. Opening the system
+picker is not a successful save. Send the `exportSave` command `saveResult`
+exactly once for the pending export, to the originating document. In `data`,
+use the export's nonblank `requestId` (not the command envelope's new request
+ID) and one terminal `status`:
+
+* `saved` after writing the file, with optional `displayName` (nonblank or null);
+* `cancelled` when the user cancels;
+* `failed` with a nonblank `reason` when the save fails.
+
+Do not replay a result after the request settles or the document changes.
 
 ## Rendering and actions
 
@@ -112,6 +143,14 @@ These capabilities are independent. Each requires `presentation` and uses the
 same scoped control commands as the other panels. The
 [shared fixtures](fixtures/protocol.json) include state and command examples.
 
+* `chatBanner` replaces the composer, including its controls. Render the title,
+  detail and optional action. `overview` uses standard form actions without
+  edits. `workspacePanel` accepts edits as well as actions; use its current
+  token for tabs, launcher, content, viewer and confirmation controls.
+* `inlineSurfaces` presents `subagent`, `artifactFollowup`, `projectMenu` or
+  `reviewChanges` with scoped controls. Its `openMedia` event supplies `src`
+  and `alt` to the native viewer. For a transcript selection, send action
+  `quote` with nonblank `data.text` instead of a form token.
 * `questions` carries the current step in `items`. Keep the sheet open across
   changes to its form `token`. A new `request` replaces the whole question and
   cancels pending edits. Send free text as `answer` with a string `value`.
@@ -132,8 +171,7 @@ same scoped control commands as the other panels. The
 
 ## Android adoption
 
-The current Android offer stays unchanged. To adopt a page independently,
-implement the UI and bridge handlers first. Adding a capability to the offer
+Implement the UI and bridge handlers first. Adding a capability to the offer
 allows MoonBit to withdraw the corresponding Web controls immediately.
 
 1. Decode the page snapshot in [MobileShellPanels.kt](../../../android/app/src/main/java/com/moonbit/openseek/MobileShellPanels.kt).
@@ -141,7 +179,7 @@ allows MoonBit to withdraw the corresponding Web controls immediately.
    also teach `presentation` to accept the new kind and page combination.
    [The presentation selector](../mobile_presentation.mbt) and
    [sheet definitions](../native_sheet.mbt) specify these combinations.
-2. Route the scoped state in [MainActivity.kt](../../../android/app/src/main/java/com/moonbit/openseek/MainActivity.kt)
+2. Route the scoped state in [ShellState.kt](../../../android/app/src/main/java/com/moonbit/openseek/ShellState.kt)
    and send controls through [MobileCommand.kt](../../../android/app/src/main/java/com/moonbit/openseek/MobileCommand.kt).
    Handle the token and edit value as described above.
 3. Add the implemented capability and dependencies to `CAPABILITIES` in

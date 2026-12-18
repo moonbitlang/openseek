@@ -9,6 +9,13 @@ priv struct NativeSettingsNavigation {
 }
 
 ///|
+fn Model::native_incompatible_tool(self : Model) -> Bool {
+  (self.settings_open || self.schedules_dialog_open) &&
+  self.host_incompatible() &&
+  @mobile_shell.owns(Recovery)
+}
+
+///|
 fn Model::settings_navigation_page(self : Model) -> String? {
   guard self.settings_open && !self.is_desktop && !self.host_incompatible() else {
     return None

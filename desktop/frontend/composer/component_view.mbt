@@ -279,7 +279,8 @@ fn Entry::view(
   native~ : Bool = false,
   header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
-  if native && @mobile_shell.owns(ComposerControls) {
+  if @mobile_shell.owns(TranscriptOnly) ||
+    (native && @mobile_shell.owns(ComposerControls)) {
     return @html.nothing
   }
   let editor = self.editor_controls(locale, input)

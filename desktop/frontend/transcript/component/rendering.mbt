@@ -87,7 +87,7 @@ fn EmptyProjectControl::dismiss_on_blur(
   self : EmptyProjectControl,
   event : @dom.FocusEvent,
 ) -> @cmd.Cmd {
-  if !self.open {
+  if !self.open || @mobile_shell.owns(InlineSurfaces) {
     return @cmd.none
   }
   if event.related_target() is Some(target) &&
@@ -145,7 +145,7 @@ fn EmptyProjectControl::render(
       @html.text(suffix),
     ]),
   ]
-  if self.open {
+  if self.open && !@mobile_shell.owns(InlineSurfaces) {
     let visible = projects.filter(project => project.matches(self.query))
     let rows : Array[@html.Html] = []
     for project in visible {
@@ -269,7 +269,7 @@ fn EmptyContent::render(
   let project_menu : EmptyProjectControl = {
     open: self.project_menu_open,
     query: self.project_query,
-    toggle: if self.project_menu_open {
+    toggle: if self.project_menu_open || @mobile_shell.owns(InlineSurfaces) {
       actions.toggle_project_menu
     } else {
       @cmd.batch([

@@ -79,17 +79,23 @@ priv enum ChatHeaderAction {
 }
 
 ///|
+fn Model::supports_terminal(self : Model) -> Bool {
+  !self.mobile && !native_mobile_shell()
+}
+
+///|
 fn Model::chat_header_actions(
   self : Model,
   column : ChatColumn,
 ) -> Array[ChatHeaderAction] {
   let actions = []
+  let show_terminal = self.supports_terminal() && !self.narrow
   if self.cloud_selected() {
     let saved = self.cloud_identity() is Some(_)
     if saved {
       actions.push(CloudExport)
     }
-    if !self.narrow &&
+    if show_terminal &&
       self.cloud.allow_shell != Some(false) &&
       self.account is Some(_) &&
       !self.cloud_archived() &&
@@ -101,7 +107,7 @@ fn Model::chat_header_actions(
     }
   } else if !self.is_console_gated() {
     if self.session_tray_editable() {
-      if column is Transcript(..) && !self.narrow {
+      if column is Transcript(..) && show_terminal {
         actions.push(Terminal(open=self.terminal.is_open()))
       }
     } else {
@@ -118,7 +124,7 @@ fn Model::chat_header_actions(
       }
       actions.push(HostExport(source))
       if column is Transcript(..) {
-        if !self.narrow {
+        if show_terminal {
           actions.push(Terminal(open=self.terminal.is_open()))
         }
         actions.push(Overview(open=self.overview_open))

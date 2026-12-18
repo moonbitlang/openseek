@@ -31,6 +31,12 @@ pub(all) enum Domain {
   Notifications
   ContextMenu
   HostedSurfaces
+  ExportSave
+  ChatBanner
+  Overview
+  WorkspacePanel
+  InlineSurfaces
+  TranscriptOnly
 }
 
 ///|
@@ -137,6 +143,46 @@ let registry : Array[Capability] = [
   capability(HostedSurfaces, "hostedSurfaces", Effects, [
     Presentation,
     Transcript,
+  ]),
+  capability(ExportSave, "exportSave", Effects, [Presentation, Transfers]),
+  capability(ChatBanner, "chatBanner", Conversation, [Presentation]),
+  capability(Overview, "overview", Tool, [Presentation]),
+  capability(WorkspacePanel, "workspacePanel", Tool, [Presentation]),
+  capability(InlineSurfaces, "inlineSurfaces", Overlay, [Presentation]),
+  capability(TranscriptOnly, "transcriptOnly", Effects, [
+    Page,
+    Recovery,
+    Account,
+    CloudHistory,
+    Sidebar,
+    Workspaces,
+    Presentation,
+    Skills,
+    SkillsContent,
+    Schedules,
+    Transfers,
+    ApiSetup,
+    DeviceDialogs,
+    ProjectPicker,
+    SettingsNavigation,
+    SettingsGeneral,
+    SettingsData,
+    SettingsEngine,
+    SettingsAppearance,
+    SettingsDevices,
+    SettingsMCP,
+    ChatHeader,
+    Transcript,
+    Appearance,
+    Composer,
+    ComposerControls,
+    Questions,
+    Notifications,
+    ContextMenu,
+    ChatBanner,
+    Overview,
+    WorkspacePanel,
+    InlineSurfaces,
   ]),
 ]
 

@@ -171,6 +171,105 @@ async fn capture(
 }
 
 ///|
+/// Each dialog owns at most one download. Reserve its generation before the
+/// async capture so closing it also prevents a late handoff to the picker.
+priv struct PendingSave {
+  generation : Int32
+  mut request_id : String?
+  emit : (Msg) -> Unit
+}
+
+///|
+let pending_saves : Map[String, PendingSave] = Map([])
+
+///|
+fn Model::begin_save(self : Model, emit : (Msg) -> Unit) -> Unit {
+  pending_saves[self.id_prefix] = {
+    generation: self.generation,
+    request_id: None,
+    emit,
+  }
+}
+
+///|
+fn Model::retire_save(self : Model) -> Unit {
+  if pending_saves.get(self.id_prefix) is Some(save) &&
+    save.generation == self.generation {
+    pending_saves.remove(self.id_prefix)
+  }
+}
+
+///|
+fn Model::register_save(self : Model) -> String? {
+  guard pending_saves.get(self.id_prefix) is Some(save) &&
+    save.generation == self.generation else {
+    return None
+  }
+  let request_id = @uuid.mint()
+  save.request_id = Some(request_id)
+  ignore(@mobile_shell.export_save.bind(complete_save))
+  Some(request_id)
+}
+
+///|
+fn complete_save(
+  command : @mobile_shell.ExportSaveCommand,
+  done : (@mobile_shell.Outcome) -> Unit,
+) -> Bool {
+  guard pending_saves
+    .iter()
+    .find_first(entry => entry.1.request_id == Some(command.request_id))
+    is Some((owner, save)) else {
+    return false
+  }
+  pending_saves.remove(owner)
+  let result : DownloadResult = match command.outcome {
+    Saved(display_name~) => Saved(path=display_name, opened=false)
+    Cancelled => Cancelled
+    Failed(reason~) => Failed(Diagnostic(reason))
+  }
+  (save.emit)(Downloaded(generation=save.generation, result))
+  done(Completed)
+  true
+}
+
+///|
+fn DownloadResult::from_reply(
+  reply : @protocol.SessionExportReply,
+) -> DownloadResult {
+  match reply.path {
+    None => Cancelled
+    Some(_) => Saved(path=reply.path, opened=reply.opened)
+  }
+}
+
+///|
+fn download_blob(anchor : @dom.Element, html : String) -> Unit {
+  let blob = @dom.Blob::from_bytes(
+    @utf8.encode(html),
+    "text/html;charset=utf-8",
+  )
+  let urls : @js.Value = @js.globalThis.get_with_string("URL")
+  let url : String = urls.apply_with_string("createObjectURL", [
+    @js.Value::cast_from(blob),
+  ])
+  anchor.set_attribute("href", url)
+  anchor.set_attribute("download", "conversation.html")
+  if anchor.to_html_element() is Some(element) {
+    element.click()
+  }
+  @base_browser.schedule_timeout(
+    () => {
+      let _ : Unit = urls.apply_with_string("revokeObjectURL", [
+        @js.Value::cast_from(url),
+      ])
+    },
+    1000,
+  )
+  |> ignore
+}
+
+///|
 fn Model::download(
   self : Model,
   emit : @cmd.Emit[Msg],
@@ -181,60 +280,59 @@ fn Model::download(
   let generation = self.generation
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result : Result[@protocol.SessionExportReply, Failure] = try {
-        let reply = if desktop && source is Host(Local, payload) {
-          @interop.bridge_request(Local, @commands.session_export, payload)
+      let wait_for_save = !desktop && @mobile_shell.owns(ExportSave)
+      if wait_for_save {
+        self.begin_save(msg => scheduler.add(emit(msg)))
+      }
+      let result : DownloadResult = try {
+        if desktop && source is Host(Local, payload) {
+          DownloadResult::from_reply(
+            @interop.bridge_request(Local, @commands.session_export, payload),
+          )
         } else {
           let files = capture(source, account)
           if desktop {
-            @interop.bridge_request(Local, @commands.session_snapshot_save, {
-              session: match source {
-                Host(_, payload) => payload.session
-                Cloud(session~) => session
-                File(_) => raise ExportError(DownloadFromFilePanel)
-              },
-              html: files.html,
-            })
+            DownloadResult::from_reply(
+              @interop.bridge_request(Local, @commands.session_snapshot_save, {
+                session: match source {
+                  Host(_, payload) => payload.session
+                  Cloud(session~) => session
+                  File(_) => raise ExportError(DownloadFromFilePanel)
+                },
+                html: files.html,
+              }),
+            )
           } else {
-            let blob = @dom.Blob::from_bytes(
-              @utf8.encode(files.html),
-              "text/html;charset=utf-8",
-            )
-            let urls : @js.Value = @js.globalThis.get_with_string("URL")
-            let url : String = urls.apply_with_string("createObjectURL", [
-              @js.Value::cast_from(blob),
-            ])
             let anchor = @dom.document().create_element("a")
-            anchor.set_attribute("href", url)
-            anchor.set_attribute("download", "conversation.html")
-            if anchor.to_html_element() is Some(element) {
-              element.click()
+            if wait_for_save {
+              guard @mobile_shell.current_document_id() is Some(doc_id) else {
+                raise ExportError(
+                  Diagnostic("The export document is no longer active."),
+                )
+              }
+              guard self.register_save() is Some(request_id) else { return }
+              anchor.set_attribute("data-export-request-id", request_id)
+              anchor.set_attribute("data-export-document-id", doc_id)
             }
-            @base_browser.schedule_timeout(
-              () => {
-                let _ : Unit = urls.apply_with_string("revokeObjectURL", [
-                  @js.Value::cast_from(url),
-                ])
-              },
-              1000,
-            )
-            |> ignore
-            @protocol.SessionExportReply::{
-              path: Some("conversation.html"),
-              opened: false,
+            download_blob(anchor, files.html)
+            if wait_for_save {
+              return
             }
+            Saved(path=Some("conversation.html"), opened=false)
           }
         }
-        Ok(reply)
       } catch {
         AccountUnauthorized => {
           scheduler.add(
             emit(Published(generation~, Ok(@protocol.SignInRequired))),
           )
-          Err(AccountSignInExpired)
+          Failed(AccountSignInExpired)
         }
-        ExportError(failure) => Err(failure)
-        error => Err(Bridge(@interop.bridge_problem(error)))
+        ExportError(failure) => Failed(failure)
+        error => Failed(Bridge(@interop.bridge_problem(error)))
+      }
+      if wait_for_save {
+        self.retire_save()
       }
       scheduler.add(emit(Downloaded(generation~, result)))
     })

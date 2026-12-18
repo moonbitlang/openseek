@@ -66,6 +66,9 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
     Skills | SkillsContent => self.kind == "skills"
     Schedules => self.kind == "schedules"
+    Overview => self.kind == "overview"
+    WorkspacePanel => self.kind == "workspacePanel"
+    InlineSurfaces => self.kind == "none" || self.kind == "inlineSurfaces"
     Transfers => self.kind == "transfers"
     ApiSetup => self.kind == "apiSetup"
     DeviceDialogs => self.kind == "deviceDialogs"
@@ -83,6 +86,7 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     | ContextMenu
     | ComposerControls
     | ChatHeader
+    | ChatBanner
     | Sidebar
     | CloudHistory
     | Workspaces => self.kind == "none"
@@ -102,8 +106,9 @@ pub fn allows(domain : Domain) -> Bool {
   if session.val is Some({ retired: true, .. }) {
     return false
   }
-  // Registered forms validate their own modal and token. Toast dismissal
-  // and checkout details also remain available over dialogs.
+  // Save results belong to a request, not the overlay visible on return
+  // from the picker. Toast dismissal and checkout also work over dialogs.
+  domain == ExportSave ||
   domain == HostedSurfaces ||
   domain == Notifications ||
   !owns(domain) ||
