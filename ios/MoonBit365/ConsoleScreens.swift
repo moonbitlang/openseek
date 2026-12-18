@@ -194,7 +194,7 @@ struct ConsoleNavigator: View {
                                         if let repo = group.repository {
                                             Text(verbatim: repo)
                                         } else {
-                                            Text("No-project chats")
+                                            Text("Conversations")
                                         }
                                     }
                                     .font(.subheadline.weight(.semibold))

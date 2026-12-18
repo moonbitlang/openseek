@@ -74,7 +74,7 @@ test('New Session cascading submenus stay stationary, overlap inside viewport on
   await cloud.goto();
   // Cloud groups render above local workspace groups in the unified sidebar.
   const groupLabels = page.locator('aside .sidebar-project .workspace-disclosure > .sidebar-label');
-  await expect(groupLabels.first()).toHaveText('No-project chats');
+  await expect(groupLabels.first()).toHaveText('Conversations');
 
   // Under Cloud environment, From GitHub submenu opens without moving primary pane
   // and overlaps cleanly inside narrow viewports.
