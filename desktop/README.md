@@ -401,15 +401,6 @@ conversation's engine process on the next prompt.
 
 ## Updates
 
-Windows users moving from a version without in-app updates install the latest
-`MoonBit365-windows-x64-setup.exe` manually once. Close the running desktop
-before starting setup. The installer keeps the desktop data at its existing
-path so threads and linked Git worktrees retain their absolute paths. When
-the old installation shares that path, setup installs the program under
-`%LOCALAPPDATA%\Programs\MoonBit365`. For an existing custom installation,
-setup puts the program in a dedicated `MoonBit365` subdirectory. Files the
-user saved beside the old executable stay in place through future updates.
-
 The installed Windows app checks the signed `windows-update.json` and
 `windows-update.json.sig` assets on the latest GitHub release. Proton verifies
 the manifest and the installer during the background download. Choosing
@@ -419,8 +410,7 @@ ZIP directs users to the download page for manual updates.
 For a Windows release, configure the repository variable
 `OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY` with an RSA public key in PEM format and
 the Actions secret `OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY` with the matching
-private key. The Windows installer acceptance workflow generates a separate
-key for its two test packages.
+private key.
 
 On macOS, after the webview connects, the host fetches the hosted release manifest
 (`/desktop/releases/latest.json` on the SeekMoon relay origin, see

@@ -16,6 +16,12 @@ pub(all) suberror ShareError {
 }
 
 ///|
+const ConversationLimitMiB = 100
+
+///|
+const FeedbackLimitMiB = 20
+
+///|
 /// The text the export dialog shows for each refusal.
 pub impl Show for ShareError with fn output(self, logger) {
   logger.write_string(
@@ -23,7 +29,7 @@ pub impl Show for ShareError with fn output(self, logger) {
       InvalidFilename => "The filename cannot contain line breaks."
       EmptyTitle => "The conversation title must not be empty."
       Oversized =>
-        "This export exceeds the 20 MiB share limit. Use Download instead."
+        "This export exceeds the \{ConversationLimitMiB} MiB share limit. Use Download instead."
     },
   )
 }
@@ -82,6 +88,12 @@ fn Snapshot::conversation(
       ),
     )
   }
+  let limit_mib = if feedback is Some(_) {
+    FeedbackLimitMiB
+  } else {
+    ConversationLimitMiB
+  }
+  let max_bytes = limit_mib * 1024 * 1024
   // Include boundaries, headers, and CRLFs without assembling the full body.
   let mut size = key.length() + 6
   for (headers, text) in parts {
@@ -93,11 +105,11 @@ fn Snapshot::conversation(
     while offset < text.length() {
       let chunk = text[offset:(offset + 4096).min(text.length())]
       size += @utf8.encode(chunk).length()
-      guard size <= 20 * 1024 * 1024 else { raise Oversized }
+      guard size <= max_bytes else { raise Oversized }
       offset += chunk.length()
     }
   }
-  guard size <= 20 * 1024 * 1024 else { raise Oversized }
+  guard size <= max_bytes else { raise Oversized }
   { key, parts, file: None, }
 }
 

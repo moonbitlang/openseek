@@ -150,8 +150,8 @@ test "upload limits count UTF-8 bytes and multipart overhead" {
     @shares.Snapshot(
       key="a".repeat(64),
       title="Test",
-      html="x".repeat(11 * 1024 * 1024),
-      json="x".repeat(10 * 1024 * 1024),
+      html="x".repeat(51 * 1024 * 1024),
+      json="x".repeat(50 * 1024 * 1024),
     )
   catch {
     @shares.Oversized => ()
@@ -163,7 +163,7 @@ test "upload limits count UTF-8 bytes and multipart overhead" {
     @shares.Snapshot(
       key="a".repeat(64),
       title="Test",
-      html="x".repeat(20 * 1024 * 1024),
+      html="x".repeat(100 * 1024 * 1024),
       json="{}",
     )
   catch {

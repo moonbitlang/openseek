@@ -7,7 +7,9 @@ fn panel_view(
   input : Input,
   actions : Actions,
   semantic_review~ : @html.Html = @html.nothing,
-  tab_menu~ : @html.Html = @html.nothing,
+  tab_menu~ : @html.Html,
+  menu~ : @menu.Menu[String],
+  target~ : String?,
   resize_handles~ : @fileeditor.ResizeHandles = @fileeditor.ResizeHandles::empty(),
 ) -> @html.Html {
   let chips : Array[@dock.TabChip] = input.dock.tabs.map(tab => {
@@ -133,6 +135,8 @@ fn panel_view(
     [
       resize_handles.editor,
       @dock.tabs_bar(
+        tab_menu=menu,
+        menu_target=target,
         owner=input.file_ctx.owner,
         locale~,
         actions.dock,

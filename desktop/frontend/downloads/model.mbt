@@ -96,7 +96,11 @@ pub fn Model::open(self : Model, fetch : @cmd.Cmd) -> (@cmd.Cmd, Model) {
 pub fn Model::open_add_device(
   self : Model,
   fetch : @cmd.Cmd,
+  include_downloads~ : Bool,
 ) -> (@cmd.Cmd, Model) {
+  if !include_downloads {
+    return (@dialog.show(AddDeviceDialogId), self)
+  }
   self.open_dialog(AddDeviceDialogId, fetch)
 }
 

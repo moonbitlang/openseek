@@ -1829,6 +1829,8 @@ priv struct Model {
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
+  // Guest mode includes the local draft before the first send obtains a session.
+  is_guest : Bool
   account_epoch : Int32
   account_controls : AccountControls
   remote_access : RemoteAccess?
@@ -1845,6 +1847,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  deletion : AccountDeletion
   preferences : AccountPreferences
   background_access : AccountPreferences
   web_push : @web_push.State
@@ -1856,6 +1859,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    deletion: Idle,
     preferences: AccountPreferences::empty(),
     background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
@@ -2070,6 +2074,8 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
+  GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,
@@ -2101,6 +2107,7 @@ priv enum Msg {
   AccountCancelFinished(Int32)
   // The account's Sign out button.
   RemoteDisconnectClicked
+  AccountDeletion(AccountDeletionMsg)
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)
@@ -3044,6 +3051,11 @@ fn initial_model(
   } else {
     ("/console/", false)
   }
+  let language : @i18n.Preference = if !desktop && domestic_site {
+    SimplifiedChinese
+  } else {
+    System
+  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -3102,14 +3114,14 @@ fn initial_model(
     system_dark: host_prefers_dark(desktop),
     display: {
       theme: System,
-      language: System,
+      language,
       app_font_size: None,
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
       work_sidebar_layout: BrowseByProject,
     },
-    locale: English,
+    locale: language.resolve([]),
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
@@ -3195,6 +3207,7 @@ fn initial_model(
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
     account: None,
+    is_guest: false,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
@@ -3287,7 +3300,7 @@ fn Model::is_relay_console(self : Model) -> Bool {
 
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
-  self.is_relay_console() && !self.is_android_app
+  self.is_relay_console() && !self.is_android_app && !self.is_domestic_web()
 }
 
 ///|

@@ -78,6 +78,33 @@ main>.cloud-icp-filing {
   pointer-events: none;
 }
 
+/* Retract the fade once the transcript reaches the bottom (or does not scroll),
+   so `.transcript` does not need a tall bottom pad just to clear the overlay. */
+@supports (scroll-timeline: --x block) and (timeline-scope: --x) {
+  main {
+    timeline-scope: --transcript-scroll;
+  }
+  main > .transcript-stage > .transcript {
+    scroll-timeline: --transcript-scroll block;
+    padding-bottom: var(--space-4);
+  }
+  .composer::before {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    animation: composer-edge-fade 1ms linear both reverse;
+    animation-timeline: --transcript-scroll;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+@keyframes composer-edge-fade {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 .archived-read-only-bar {
   display: flex;
   align-items: center;

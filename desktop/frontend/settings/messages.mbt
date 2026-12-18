@@ -16,6 +16,14 @@ pub(all) enum Message {
   Status
   Account
   SignOut
+  DeleteAccount
+  DeletingAccount
+  DeleteAccountWarning
+  DeleteAccountReauthRequired
+  DeleteAccountBusyRetryAfter(Int32)
+  DeleteAccountBusy
+  DeleteAccountUnavailable
+  DeleteAccountTimedOut
   Devices
   DeviceOffline
   RemoveDevice
@@ -326,25 +334,25 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, BackgroundAccessLabel) =>
       "バックグラウンドでのモデル利用"
     (English, BackgroundAccessDescription) =>
-      "Allow cloud tasks to use your MoonBit 365 quota while you’re offline or signed out. Turn off to revoke access."
+      "Let cloud tasks use your MoonBit 365 quota offline or signed out. Turn off to revoke."
     (Spanish, BackgroundAccessDescription) =>
-      "Permite que las tareas en la nube usen tu cuota de MoonBit 365 sin conexión o tras cerrar sesión. Desactiva esta opción para revocar el acceso."
+      "Permite usar tu cuota de MoonBit 365 en tareas en la nube sin conexión o sin sesión. Desactívalo para revocar."
     (SimplifiedChinese, BackgroundAccessDescription) =>
-      "允许云端任务在你离线或退出登录后使用你的 MoonBit 365 额度。关闭即可撤销授权。"
+      "离线或退出后仍允许云端任务使用 MoonBit 365 额度，关闭即撤销。"
     (TraditionalChinese, BackgroundAccessDescription) =>
-      "允許雲端任務在你離線或登出後使用你的 MoonBit 365 額度。關閉即可撤銷授權。"
+      "離線或登出後仍允許雲端任務使用 MoonBit 365 額度，關閉即撤銷。"
     (Japanese, BackgroundAccessDescription) =>
-      "オフライン時やログアウト後もクラウドタスクによる MoonBit 365 の利用枠の使用を許可します。オフにすると許可を取り消します。"
+      "オフラインやログアウト中もクラウドタスクに MoonBit 365 利用枠を使わせます（オフで取消）。"
     (English, ContentImprovementDescription) =>
-      "Allow Cloud conversations to help improve models and tools. Turning this off keeps your history intact; MoonBit 365 API provider requests are still uploaded."
+      "Use Cloud chats to improve models and tools. History stays intact if off; MoonBit 365 API requests still upload."
     (Spanish, ContentImprovementDescription) =>
-      "Permite usar las conversaciones en la nube para mejorar modelos y herramientas. Desactivarlo conserva tu historial; las solicitudes al proveedor de API MoonBit 365 se siguen subiendo."
+      "Usa chats en la nube para mejorar modelos y herramientas. El historial se mantiene; la API de MoonBit 365 sigue subiendo solicitudes."
     (SimplifiedChinese, ContentImprovementDescription) =>
-      "允许使用云端对话改进模型与工具，关闭不影响现有记录。仅针对云端对话；使用 MoonBit 365 API 服务商时数据仍会上传。"
+      "允许用云端对话改进模型与工具（关闭保留历史；MoonBit 365 API 请求仍会上传）。"
     (TraditionalChinese, ContentImprovementDescription) =>
-      "允許使用雲端對話改進模型與工具，關閉不影響現有記錄。僅針對雲端對話；使用 MoonBit 365 API 服務商時資料仍會上傳。"
+      "允許用雲端對話改進模型與工具（關閉保留歷史；MoonBit 365 API 請求仍會上傳）。"
     (Japanese, ContentImprovementDescription) =>
-      "クラウドの会話をモデルやツールの改善に使用することを許可します。オフにしても履歴は保持されます。MoonBit 365 API プロバイダーへのリクエストは引き続きアップロードされます。"
+      "クラウド会話をモデル・ツール改善に利用します（オフでも履歴保持、MoonBit 365 API リクエストは送信継続）。"
     (English, PushNotifications) => "Browser notifications"
     (Spanish, PushNotifications) => "Notificaciones del navegador"
     (SimplifiedChinese, PushNotifications) => "浏览器通知"
@@ -376,15 +384,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, SendTestNotification) => "傳送測試"
     (Japanese, SendTestNotification) => "テスト送信"
     (English, TestNotificationSent) =>
-      "Test sent. When this tab is active, your OS may deliver it silently to Notification Center."
+      "Test sent. Active tabs may deliver silently to Notification Center."
     (Spanish, TestNotificationSent) =>
-      "Prueba enviada. Cuando esta pestaña está activa, el sistema puede enviarla directamente al centro de notificaciones sin mostrar un aviso."
+      "Prueba enviada. Si esta pestaña está activa, puede ir en silencio al centro de notificaciones."
     (SimplifiedChinese, TestNotificationSent) =>
-      "已发送测试通知。当前页面在前台时，系统可能会直接收入通知中心而不弹横幅。"
+      "已发送测试。页面在前台时，系统可能静默收入通知中心。"
     (TraditionalChinese, TestNotificationSent) =>
-      "已傳送測試通知。目前頁面在前景時，系統可能會直接收入通知中心而不顯示橫幅。"
+      "已傳送測試。頁面在前景時，系統可能靜默收入通知中心。"
     (Japanese, TestNotificationSent) =>
-      "テスト通知を送信しました。このタブがアクティブな場合、OS がバナーを表示せずに通知センターへ直接届けることがあります。"
+      "テスト送信済み。タブがアクティブだと通知センターに静かに届くことがあります。"
     (English, PreferencesReadFailed(error)) =>
       "Could not load account preferences: \{error}"
     (Spanish, PreferencesReadFailed(error)) =>
@@ -593,15 +601,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenLocalApiSettings) => "開啟本機 API 設定"
     (Japanese, OpenLocalApiSettings) => "ローカル API 設定を開く"
     (English, LocalApiFallbackDescription) =>
-      "Remote API settings take priority; this computer supplies only a fallback key. Reconnect after editing."
+      "Remote settings take priority; this key is a fallback. Reconnect after editing."
     (Spanish, LocalApiFallbackDescription) =>
-      "Prioridad a la configuración remota; este equipo solo aporta una clave de respaldo. Reconecta tras cambiarla."
+      "Prima la configuración remota; esta clave es de respaldo. Reconecta tras editar."
     (SimplifiedChinese, LocalApiFallbackDescription) =>
-      "优先使用远程设置，本机仅提供备用密钥。修改后请重连。"
+      "优先用远程设置，本机密钥仅作备用。修改后请重连。"
     (TraditionalChinese, LocalApiFallbackDescription) =>
-      "優先使用遠端設定，本機僅提供備用金鑰。修改後請重連。"
+      "優先用遠端設定，本機金鑰僅作備用。修改後請重連。"
     (Japanese, LocalApiFallbackDescription) =>
-      "リモート設定を優先し、この PC は予備キーのみ提供します。変更後は再接続してください。"
+      "リモート設定優先（このキーは予備）。変更後は再接続してください。"
     (English, LocalConsole) => "Local console"
     (Spanish, LocalConsole) => "Consola local"
     (SimplifiedChinese, LocalConsole) => "本机控制台"
@@ -628,15 +636,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, CheckingSignIn) => "正在檢查登入狀態…"
     (Japanese, CheckingSignIn) => "ログイン状態を確認中…"
     (English, EnvironmentRelay) =>
-      "Managed by the environment (OPENSEEK_RELAY_URL). Signing out does not close this debug connection."
+      "Set by OPENSEEK_RELAY_URL. Signing out keeps this debug connection open."
     (Spanish, EnvironmentRelay) =>
-      "Gestionado por el entorno (OPENSEEK_RELAY_URL). Cerrar sesión no cierra esta conexión de depuración."
+      "Definido por OPENSEEK_RELAY_URL. Cerrar sesión no cierra esta conexión de depuración."
     (SimplifiedChinese, EnvironmentRelay) =>
-      "由环境变量 OPENSEEK_RELAY_URL 管理。退出账号不会关闭此调试连接。"
+      "由 OPENSEEK_RELAY_URL 控制，退出登录不会断开此调试连接。"
     (TraditionalChinese, EnvironmentRelay) =>
-      "由環境變數 OPENSEEK_RELAY_URL 管理。登出帳號不會關閉此偵錯連線。"
+      "由 OPENSEEK_RELAY_URL 控制，登出不會斷開此偵錯連線。"
     (Japanese, EnvironmentRelay) =>
-      "環境変数 OPENSEEK_RELAY_URL で管理されています。ログアウトしてもこのデバッグ接続は閉じません。"
+      "OPENSEEK_RELAY_URL で設定中。ログアウトしてもこのデバッグ接続は維持されます。"
     (English, OnlineRelay) => "Online · Reachable from your browser"
     (Spanish, OnlineRelay) => "En línea · Accesible desde tu navegador"
     (SimplifiedChinese, OnlineRelay) =>
@@ -718,15 +726,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, DeepseekHint) =>
       "リクエストはあなたのキーを使用して api.deepseek.com に直接送信されます。"
     (English, MoonBit365Hint) =>
-      "Routes DeepSeek through your MoonBit 365 account (allowlist required). Requests are used to improve MoonBit 365; use a BYOK provider to opt out."
+      "DeepSeek via MoonBit 365 (allowlist required). Requests improve MoonBit 365; use BYOK to opt out."
     (Spanish, MoonBit365Hint) =>
-      "Envía las solicitudes de DeepSeek a través de tu cuenta de MoonBit 365 (requiere autorización). Se usan para mejorar MoonBit 365; usa un proveedor con tu propia clave para excluirlas."
+      "DeepSeek vía MoonBit 365 (requiere acceso). Las solicitudes mejoran MoonBit 365; usa tu propia clave para excluirlas."
     (SimplifiedChinese, MoonBit365Hint) =>
-      "通过 MoonBit 365 账号代理调用 DeepSeek（需开通权限）。请求数据将用于改进产品，如需隐私隔离请切换为自带密钥的服务商。"
+      "通过 MoonBit 365 代理 DeepSeek（需开通权限）。请求用于改进产品，改用自带密钥可退出。"
     (TraditionalChinese, MoonBit365Hint) =>
-      "透過 MoonBit 365 帳號代理呼叫 DeepSeek（需開通權限）。請求資料將用於改進產品，如需隱私隔離請切換為自帶金鑰的服務商。"
+      "透過 MoonBit 365 代理 DeepSeek（需開通權限）。請求用於改進產品，改用自帶金鑰可退出。"
     (Japanese, MoonBit365Hint) =>
-      "MoonBit 365 アカウント経由で DeepSeek を利用します（許可リストへの登録が必要）。リクエストは MoonBit 365 の改善に使用されます。対象外にするには、自分の API キーを使うプロバイダーに切り替えてください。"
+      "MoonBit 365 経由で DeepSeek を利用（要許可）。リクエストは改善に使用。除外するには BYOK を利用。"
     (English, GlmHint) => "Requests go straight to api.z.ai with your key."
     (Spanish, GlmHint) =>
       "Las solicitudes se envían directamente a api.z.ai con tu clave."
@@ -864,15 +872,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OptionalEndpointKey) =>
       "エンドポイントにキーが必要な場合は入力してください。"
     (English, OwnProviderDescription) =>
-      "Requests go directly to your provider (billed to you). Key stays local; MoonBit 365 never reads it."
+      "Direct to your provider (billed to you). Key stays local; MoonBit 365 never reads it."
     (Spanish, OwnProviderDescription) =>
-      "Las solicitudes van directo a tu proveedor (a tu cargo). La clave es local; MoonBit 365 nunca la lee."
+      "Directo a tu proveedor (a tu cargo). Clave local; MoonBit 365 nunca la lee."
     (SimplifiedChinese, OwnProviderDescription) =>
-      "请求直接发往你的服务商（由你的账号计费），密钥仅存本地，MoonBit 365 不会读取。"
+      "直连你的服务商（自行计费）。密钥仅存本地，MoonBit 365 不可见。"
     (TraditionalChinese, OwnProviderDescription) =>
-      "請求直接傳送至你的服務商（由你的帳號計費），金鑰僅存本機，MoonBit 365 不會讀取。"
+      "直連你的服務商（自行計費）。金鑰僅存本機，MoonBit 365 不可見。"
     (Japanese, OwnProviderDescription) =>
-      "リクエストはプロバイダーへ直接送信されます（ご自身のアカウントに課金）。キーはローカル保存のみで MoonBit 365 は読み取りません。"
+      "プロバイダーへ直接送信（ご自身に課金）。キーはローカル保存で MoonBit 365 は閲覧しません。"
     (English, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (Spanish, DeepseekKeysLink) => "platform.deepseek.com → API Keys"
     (SimplifiedChinese, DeepseekKeysLink) =>
@@ -916,15 +924,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, MoonBit365AccountSignedIn) =>
       "ログイン済み · リクエストは現在のアカウントで認証されます。"
     (English, MoonBit365AccountDescription) =>
-      "No API key is stored on this computer. Access and CNY spending limits are managed by your MoonBit 365 administrator."
+      "No local API key. Access and CNY limits are managed by your MoonBit 365 admin."
     (Spanish, MoonBit365AccountDescription) =>
-      "No se guarda ninguna clave de API en este dispositivo. El acceso y los límites de gasto en CNY los gestiona tu administrador de MoonBit 365."
+      "Sin clave local. El acceso y los límites en CNY los gestiona tu admin de MoonBit 365."
     (SimplifiedChinese, MoonBit365AccountDescription) =>
-      "本机无需保存 API 密钥。访问权限与人民币额度上限由 MoonBit 365 管理员配置。"
+      "无需本地密钥。权限与人民币额度由 MoonBit 365 管理员管理。"
     (TraditionalChinese, MoonBit365AccountDescription) =>
-      "本機無需儲存 API 金鑰。存取權限與人民幣額度上限由 MoonBit 365 管理員設定。"
+      "無需本機金鑰。權限與人民幣額度由 MoonBit 365 管理員管理。"
     (Japanese, MoonBit365AccountDescription) =>
-      "このデバイスに API キーは保存されません。利用許可と CNY 上限は MoonBit 365 管理者が管理します。"
+      "ローカルキー不要。利用許可と CNY 上限は MoonBit 365 管理者が管理します。"
     (English, GlmOfficial) => "Z.AI GLM"
     (Spanish, GlmOfficial) => "Z.AI GLM"
     (SimplifiedChinese, GlmOfficial) => "Z.AI GLM"
@@ -1045,15 +1053,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, TranscriptView) => "對話顯示"
     (Japanese, TranscriptView) => "会話の表示"
     (English, TranscriptViewDescription) =>
-      "Control how much tool and step detail appears in chat. Narrow screens always use Minimal."
+      "Tool and step detail shown in chat (narrow screens use Minimal)."
     (Spanish, TranscriptViewDescription) =>
-      "Controla cuánto detalle de herramientas y pasos aparece en la conversación. Las pantallas estrechas siempre usan la vista mínima."
+      "Detalle de herramientas y pasos en el chat (pantallas estrechas usan Mínima)."
     (SimplifiedChinese, TranscriptViewDescription) =>
-      "控制对话中展示的工具调用与步骤细节（窄屏自动使用精简模式）。"
+      "对话中的工具与步骤详细程度（窄屏固定精简）。"
     (TraditionalChinese, TranscriptViewDescription) =>
-      "控制對話中顯示的工具呼叫與步驟細節（窄螢幕自動使用精簡模式）。"
+      "對話中的工具與步驟詳細程度（窄螢幕固定精簡）。"
     (Japanese, TranscriptViewDescription) =>
-      "会話に表示するツールやステップの詳細度を設定します。狭い画面では常に簡易表示になります。"
+      "会話内のツール・ステップ詳細度（狭い画面は常に簡易）。"
     (English, SidebarLayout) => "Sidebar layout"
     (Spanish, SidebarLayout) => "Diseño de la barra lateral"
     (SimplifiedChinese, SidebarLayout) => "侧边栏布局"
@@ -1135,15 +1143,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, Queue) => "加入佇列"
     (Japanese, Queue) => "キューに追加"
     (English, FollowupDescription) =>
-      "When sending a message mid-task, steer the current run or queue it for next. Can be overridden beside Send."
+      "Mid-task messages steer the current run or queue for next (overridable beside Send)."
     (Spanish, FollowupDescription) =>
-      "Al enviar un mensaje durante una tarea, orienta la ejecución actual o ponlo en cola para la siguiente. Puedes cambiarlo junto a Enviar."
+      "Los mensajes durante una tarea orientan la actual o pasan a cola (cambiable junto a Enviar)."
     (SimplifiedChinese, FollowupDescription) =>
-      "任务运行时发送新消息，默认立即引导当前任务或排队等待（发送时可临时切换）。"
+      "任务运行中发消息，默认引导当前轮次或排队（发送旁可切换）。"
     (TraditionalChinese, FollowupDescription) =>
-      "任務執行時傳送新訊息，預設立即引導目前任務或排隊等候（傳送時可暫時切換）。"
+      "任務執行中發訊息，預設引導目前輪次或排隊（傳送旁可切換）。"
     (Japanese, FollowupDescription) =>
-      "タスク実行中にメッセージを送る際、現在の実行に指示するか、次の実行のためにキューに追加します。送信ボタンの隣で一時的に変更できます。"
+      "実行中のメッセージは現在に指示するか次へキュー（送信横で切替可）。"
     (English, Theme) => "Theme"
     (Spanish, Theme) => "Tema"
     (SimplifiedChinese, Theme) => "主题"
@@ -1374,31 +1382,30 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ModelName) => "模型展示名称"
     (TraditionalChinese, ModelName) => "模型顯示名稱"
     (Japanese, ModelName) => "モデル表示名"
-    (English, ModelNameHint) =>
-      "The name shown in the model list; falls back to the model ID when unset."
+    (English, ModelNameHint) => "Shown in the model list; defaults to model ID."
     (Spanish, ModelNameHint) =>
-      "El nombre que se muestra en la lista de modelos; si no se define, se muestra el ID del modelo."
+      "Nombre en la lista de modelos; por defecto usa el ID."
     (SimplifiedChinese, ModelNameHint) =>
-      "在模型列表中展示的名称，未设置时默认显示模型 ID。"
+      "模型列表显示名，留空则用模型 ID。"
     (TraditionalChinese, ModelNameHint) =>
-      "在模型列表中顯示的名稱，未設定時預設顯示模型 ID。"
+      "模型清單顯示名，留空則用模型 ID。"
     (Japanese, ModelNameHint) =>
-      "モデル一覧に表示される名前です。未設定の場合はモデル ID を表示します。"
+      "モデル一覧の表示名（未設定時はモデル ID）。"
     (English, ModelContextWindow) => "Context window"
     (Spanish, ModelContextWindow) => "Ventana de contexto"
     (SimplifiedChinese, ModelContextWindow) => "上下文窗口"
     (TraditionalChinese, ModelContextWindow) => "上下文視窗"
     (Japanese, ModelContextWindow) => "コンテキストウィンドウ"
     (English, ModelContextWindowHint) =>
-      "Tokens the model accepts in one request. Leave it blank for the default of 1,000,000; lower it for an endpoint that serves less."
+      "Max tokens per request. Blank defaults to 1,000,000; lower if endpoint allows less."
     (Spanish, ModelContextWindowHint) =>
-      "Tokens que el modelo acepta en una solicitud. Déjalo vacío para el valor predeterminado de 1.000.000; redúcelo si el endpoint admite menos."
+      "Tokens máx. por solicitud. Vacío usa 1.000.000; bájalo si el endpoint admite menos."
     (SimplifiedChinese, ModelContextWindowHint) =>
-      "模型单次请求可接受的 token 数。留空则用默认 1,000,000；若端点支持的上限更小，请调低此值。"
+      "单次请求最大 token 数。留空默认 1,000,000，端点上限更低时请调小。"
     (TraditionalChinese, ModelContextWindowHint) =>
-      "模型單次請求可接受的 token 數。留空則用預設 1,000,000；若端點支援的上限更小，請調低此值。"
+      "單次請求最大 token 數。留空預設 1,000,000，端點上限更低時請調小。"
     (Japanese, ModelContextWindowHint) =>
-      "モデルが1回のリクエストで受け付けるトークン数。空欄なら既定の 1,000,000。エンドポイントが小さい場合は下げてください。"
+      "1 リクエストの最大トークン数。空欄は既定 1,000,000、上限が小さければ下げてください。"
     (English, ModelContextWindowInvalid) =>
       "Enter a whole number of tokens between 1,024 and 10,000,000."
     (Spanish, ModelContextWindowInvalid) =>
@@ -1430,35 +1437,35 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, DeleteModel) => "刪除"
     (Japanese, DeleteModel) => "削除"
     (English, ModelDeletedNotice) =>
-      "This conversation's model was deleted. Add it again in Settings, or pick another model."
+      "This model was deleted. Re-add it in Settings or pick another."
     (Spanish, ModelDeletedNotice) =>
-      "El modelo de esta conversación se eliminó. Añádelo de nuevo en Ajustes o elige otro."
+      "Este modelo se eliminó. Reañádelo en Ajustes o elige otro."
     (SimplifiedChinese, ModelDeletedNotice) =>
-      "本对话使用的模型已被删除。请在设置中重新添加，或换一个模型。"
+      "此模型已被删除。请在设置中重新添加，或切换模型。"
     (TraditionalChinese, ModelDeletedNotice) =>
-      "本對話使用的模型已被刪除。請在設定中重新新增，或換一個模型。"
+      "此模型已被刪除。請在設定中重新新增，或切換模型。"
     (Japanese, ModelDeletedNotice) =>
-      "この会話のモデルは削除されました。設定で再追加するか、別のモデルを選んでください。"
+      "このモデルは削除されました。設定で再追加するか別のモデルを選んでください。"
     (English, ModelNotOnEndpointNotice) =>
-      "This conversation uses a model the custom endpoint does not serve. Pick a saved model, or add one in Settings."
+      "Model not served by this endpoint. Pick another or add one in Settings."
     (Spanish, ModelNotOnEndpointNotice) =>
-      "Esta conversación usa un modelo que este endpoint personalizado no sirve. Elige uno de tus modelos guardados o añade uno en Ajustes."
+      "Este endpoint no ofrece este modelo. Elige otro o añádelo en Ajustes."
     (SimplifiedChinese, ModelNotOnEndpointNotice) =>
-      "本对话使用的模型不在此自定义端点上。请选择一个已保存的模型，或先在设置中添加。"
+      "自定义端点不提供此模型。请切换模型或在设置中添加。"
     (TraditionalChinese, ModelNotOnEndpointNotice) =>
-      "本對話使用的模型不在此自訂端點上。請選擇一個已儲存的模型，或先在設定中新增。"
+      "自訂端點未提供此模型。請切換模型或在設定中新增。"
     (Japanese, ModelNotOnEndpointNotice) =>
-      "この会話のモデルはこのカスタムエンドポイントでは提供されません。保存済みのモデルを選ぶか、設定で追加してください。"
+      "このエンドポイント非対応のモデルです。別のモデルを選ぶか設定で追加してください。"
     (English, ModelNotOnProviderNotice) =>
-      "This conversation uses a model not available for the current provider. Pick a model from the list, or switch providers."
+      "Model unavailable for this provider. Pick another or switch providers."
     (Spanish, ModelNotOnProviderNotice) =>
-      "Esta conversación usa un modelo no disponible para el proveedor actual. Elige un modelo de la lista o cambia de proveedor."
+      "Modelo no disponible para este proveedor. Elige otro o cámbialo."
     (SimplifiedChinese, ModelNotOnProviderNotice) =>
-      "本对话使用的模型不属于当前服务商。请切换为可用模型，或切回原服务商。"
+      "当前服务商不支持此模型。请切换模型或服务商。"
     (TraditionalChinese, ModelNotOnProviderNotice) =>
-      "本對話使用的模型不屬於目前服務商。請切換為可用模型，或切回原服務商。"
+      "目前服務商不支援此模型。請切換模型或服務商。"
     (Japanese, ModelNotOnProviderNotice) =>
-      "この会話のモデルは現在のプロバイダーでは利用できません。別のモデルを選ぶか、プロバイダーを切り替えてください。"
+      "現在のプロバイダーでは使えないモデルです。別のモデルかプロバイダーを選んでください。"
     (English, ModelNotOnEndpointLabel) => "(Not served here)"
     (Spanish, ModelNotOnEndpointLabel) => "(no disponible aquí)"
     (SimplifiedChinese, ModelNotOnEndpointLabel) => "（此端点不提供）"
@@ -1466,15 +1473,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, ModelNotOnEndpointLabel) =>
       "（このエンドポイントでは未対応）"
     (English, CustomModelsMissingNotice) =>
-      "The custom endpoint has no model yet. Add one in Settings to start a conversation."
+      "No custom models yet. Add one in Settings to start."
     (Spanish, CustomModelsMissingNotice) =>
-      "El endpoint personalizado aún no tiene ningún modelo. Añade uno en Ajustes para iniciar un chat aquí."
+      "Aún no hay modelos personalizados. Añade uno en Ajustes."
     (SimplifiedChinese, CustomModelsMissingNotice) =>
-      "自定义端点还没有任何模型。请先在设置里添加一个，然后开始对话。"
+      "尚未添加自定义模型。请先在设置中添加。"
     (TraditionalChinese, CustomModelsMissingNotice) =>
-      "自訂端點還沒有任何模型。請先在設定中新增一個，然後開始對話。"
+      "尚未新增自訂模型。請先在設定中新增。"
     (Japanese, CustomModelsMissingNotice) =>
-      "カスタムエンドポイントにはまだモデルがありません。設定で追加してから会話を始めてください。"
+      "カスタムモデルがありません。設定で追加してください。"
     (English, Balance) => "Balance"
     (Spanish, Balance) => "Saldo"
     (SimplifiedChinese, Balance) => "余额"
@@ -1562,15 +1569,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (Japanese, OpenRouterBalanceDescription) =>
       "このキーのクレジット上限内で残っている利用可能額です。"
     (English, OpenRouterUncapped) =>
-      "This key has no credit limit. OpenRouter shows account credits only on its website."
+      "Key uncapped. Account credits only show on OpenRouter's website."
     (Spanish, OpenRouterUncapped) =>
-      "Esta clave no tiene límite de crédito. OpenRouter solo muestra los créditos de la cuenta en su sitio web."
+      "Clave sin límite. Los créditos de la cuenta solo se ven en la web de OpenRouter."
     (SimplifiedChinese, OpenRouterUncapped) =>
-      "这把密钥未设额度上限。OpenRouter 只在其网站上显示账号余额。"
+      "此密钥无额度上限，账号余额仅在 OpenRouter 官网显示。"
     (TraditionalChinese, OpenRouterUncapped) =>
-      "這把金鑰未設額度上限。OpenRouter 只在其網站上顯示帳號餘額。"
+      "此金鑰無額度上限，帳號餘額僅在 OpenRouter 官網顯示。"
     (Japanese, OpenRouterUncapped) =>
-      "このキーにはクレジット上限がありません。アカウントのクレジットは OpenRouter のウェブサイトでのみ確認できます。"
+      "このキーは上限なし。アカウント残高は OpenRouter の Web サイトでのみ確認できます。"
     (English, LowBalanceNotice(provider, amount)) =>
       "Your \{provider} balance is low (\{amount})."
     (Spanish, LowBalanceNotice(provider, amount)) =>
@@ -1698,14 +1705,84 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, OpenAIOAuthRetryModels) => "重試"
     (Japanese, OpenAIOAuthRetryModels) => "再試行"
     (English, OpenAIOAuthModelsMissingNotice) =>
-      "No OpenAI models loaded yet — sign in or retry in Settings."
+      "No OpenAI models loaded. Sign in or retry in Settings."
     (Spanish, OpenAIOAuthModelsMissingNotice) =>
-      "Aún no hay modelos de OpenAI cargados; inicia sesión o reintenta en Configuración."
+      "Sin modelos de OpenAI. Inicia sesión o reintenta en Ajustes."
     (SimplifiedChinese, OpenAIOAuthModelsMissingNotice) =>
-      "尚未获取到 OpenAI 模型列表，请在设置中登录或重试。"
+      "尚未加载 OpenAI 模型。请在设置中登录或重试。"
     (TraditionalChinese, OpenAIOAuthModelsMissingNotice) =>
-      "尚未取得 OpenAI 模型清單，請在設定中登入或重試。"
+      "尚未載入 OpenAI 模型。請在設定中登入或重試。"
     (Japanese, OpenAIOAuthModelsMissingNotice) =>
-      "OpenAI モデルが未取得です。設定でログインまたは再試行してください。"
+      "OpenAI モデル未取得です。設定でログインまたは再試行してください。"
+    (English, DeleteAccount) => "Delete account"
+    (Spanish, DeleteAccount) => "Eliminar cuenta"
+    (SimplifiedChinese, DeleteAccount) => "删除账号"
+    (TraditionalChinese, DeleteAccount) => "刪除帳號"
+    (Japanese, DeleteAccount) => "アカウントを削除"
+    (English, DeletingAccount) => "Deleting…"
+    (Spanish, DeletingAccount) => "Eliminando…"
+    (SimplifiedChinese, DeletingAccount) => "正在删除…"
+    (TraditionalChinese, DeletingAccount) => "正在刪除…"
+    (Japanese, DeletingAccount) => "削除中…"
+    (English, DeleteAccountWarning) =>
+      "Permanently deletes this MoonBit 365 account. All sessions will sign out, connected devices will disconnect, Cloud conversations will be removed, shared and feedback links will be revoked, and remaining free credits will be forfeited. This cannot be undone."
+    (Spanish, DeleteAccountWarning) =>
+      "Elimina permanentemente esta cuenta de MoonBit 365. Todas las sesiones se cerrarán, los dispositivos conectados se desconectarán, se eliminarán las conversaciones en la nube, se revocarán los enlaces compartidos y de comentarios, y se perderán los créditos gratuitos restantes. Esta acción no se puede deshacer."
+    (SimplifiedChinese, DeleteAccountWarning) =>
+      "将永久删除此 MoonBit 365 账号。所有会话将退出登录，已连接设备将断开，云端对话将被清除，分享和反馈链接将失效，剩余免费额度将作废。此操作无法撤销。"
+    (TraditionalChinese, DeleteAccountWarning) =>
+      "將永久刪除此 MoonBit 365 帳號。所有工作階段將退出登入，已連線裝置將中斷，雲端對話將被清除，分享和回饋連結將失效，剩餘免費額度將作廢。此操作無法復原。"
+    (Japanese, DeleteAccountWarning) =>
+      "この MoonBit 365 アカウントを完全に削除します。すべてのセッションがサインアウトされ、接続中のデバイスが切断され、クラウド会話が削除され、共有およびフィードバックのリンクが無効になり、残りの無料クレジットも失効します。この操作は元に戻せません。"
+    (English, DeleteAccountReauthRequired) =>
+      "Account deletion requires signing in within the last 10 minutes. Sign out, sign in again, and try again."
+    (Spanish, DeleteAccountReauthRequired) =>
+      "Para eliminar la cuenta debes haber iniciado sesión en los últimos 10 minutos. Cierra sesión, vuelve a iniciar sesión e inténtalo de nuevo."
+    (SimplifiedChinese, DeleteAccountReauthRequired) =>
+      "删除账号需要最近 10 分钟内重新登录。请先退出账号，重新登录后再试。"
+    (TraditionalChinese, DeleteAccountReauthRequired) =>
+      "刪除帳號需要最近 10 分鐘內重新登入。請先退出帳號，重新登入後再試。"
+    (Japanese, DeleteAccountReauthRequired) =>
+      "アカウントを削除するには過去10分以内のサインインが必要です。一度サインアウトして再度サインインしてからお試しください。"
+    (English, DeleteAccountBusyRetryAfter(seconds)) =>
+      "Account deletion failed. Try again in \{seconds}s."
+    (Spanish, DeleteAccountBusyRetryAfter(seconds)) =>
+      "No se pudo eliminar la cuenta. Inténtalo de nuevo en \{seconds} s."
+    (SimplifiedChinese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "删除账号失败，请 \{seconds} 秒后重试。"
+    (TraditionalChinese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "刪除帳號失敗，請於 \{seconds} 秒後重試。"
+    (Japanese, DeleteAccountBusyRetryAfter(seconds)) =>
+      "アカウントを削除できませんでした。\{seconds} 秒後に再試行してください。"
+    (English, DeleteAccountBusy) =>
+      "Account deletion failed. Try again in a moment."
+    (Spanish, DeleteAccountBusy) =>
+      "No se pudo eliminar la cuenta. Inténtalo de nuevo en un momento."
+    (SimplifiedChinese, DeleteAccountBusy) =>
+      "删除账号失败，请稍后重试。"
+    (TraditionalChinese, DeleteAccountBusy) =>
+      "刪除帳號失敗，請稍後重試。"
+    (Japanese, DeleteAccountBusy) =>
+      "アカウントを削除できませんでした。しばらくしてから再試行してください。"
+    (English, DeleteAccountUnavailable) =>
+      "Account deletion is currently unavailable."
+    (Spanish, DeleteAccountUnavailable) =>
+      "La eliminación de la cuenta no está disponible en este momento."
+    (SimplifiedChinese, DeleteAccountUnavailable) =>
+      "当前暂不支持删除账号。"
+    (TraditionalChinese, DeleteAccountUnavailable) =>
+      "目前暫不支援刪除帳號。"
+    (Japanese, DeleteAccountUnavailable) =>
+      "現在、アカウント削除は利用できません。"
+    (English, DeleteAccountTimedOut) =>
+      "Account deletion timed out. Check your connection and try again."
+    (Spanish, DeleteAccountTimedOut) =>
+      "La eliminación de la cuenta agotó el tiempo de espera. Comprueba tu conexión e inténtalo de nuevo."
+    (SimplifiedChinese, DeleteAccountTimedOut) =>
+      "删除账号请求超时，请检查网络后重试。"
+    (TraditionalChinese, DeleteAccountTimedOut) =>
+      "刪除帳號請求逾時，請檢查網路後重試。"
+    (Japanese, DeleteAccountTimedOut) =>
+      "アカウント削除のリクエストがタイムアウトしました。接続を確認して再試行してください。"
   }
 }

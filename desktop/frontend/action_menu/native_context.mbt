@@ -102,3 +102,54 @@ fn NativeContext::subscription(
     })
   })
 }
+
+///|
+priv enum ContextMsg {
+  Show(ContextOpen)
+  Closed(ContextOpen)
+  Invoke(NativeContext, @cmd.Cmd, (@mobile_shell.Outcome) -> Unit)
+}
+
+///|
+fn native_context_region(
+  locale : @rabbita.Val[@i18n.Locale],
+  input : @rabbita.Val[ContextInput],
+  actions : ContextActions,
+) -> @rabbita.Val[@html.Html] {
+  let (state, _) = @rabbita.create_state_with_input(
+    input=input.map2(locale, (input, locale) => (input, locale)),
+    init=(_, _) => ((None : ContextOpen?), @cmd.none),
+    update=(state, pair, msg, _) => {
+      let (input, _) = pair
+      match msg {
+        Show(open) => (Some(open), @cmd.none)
+        Invoke(menu, command, finish) => {
+          guard state == Some(menu.context) else {
+            return (state, @cmd.custom_cmd(_ => finish(Rejected)))
+          }
+          guard menu.input == input && @mobile_shell.allows(ContextMenu) else {
+            return (None, @cmd.custom_cmd(_ => finish(Rejected)))
+          }
+          (None, @cmd.batch([command, @cmd.custom_cmd(_ => finish(Completed))]))
+        }
+        Closed(open) =>
+          (if state == Some(open) { None } else { state }, @cmd.none)
+      }
+    },
+    subscriptions=(state, pair, emit) => {
+      let (input, locale) = pair
+      let requests = context_subscription(open => emit(Show(open)))
+      guard state is Some(context) else { return requests }
+      let menu : NativeContext = { input, locale, context, }
+      @sub.batch([
+        requests,
+        @dismiss.on_back("content-context-back", level=TopLayer, _ => {
+          emit(Closed(context))
+        }),
+        @sub.on_resize(_ => emit(Closed(context))),
+        menu.subscription(actions, emit),
+      ])
+    },
+  )
+  state.view(_ => @html.nothing)
+}

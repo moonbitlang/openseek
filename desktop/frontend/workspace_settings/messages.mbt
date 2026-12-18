@@ -41,15 +41,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, WorktreeLabel) => "工作樹"
     (Japanese, WorktreeLabel) => "ワークツリー"
     (English, NewChatsDescription) =>
-      "Default location for new chats: workspace or a new git worktree (overridable per chat)."
+      "Default for new chats: workspace or new git worktree (overridable per chat)."
     (Spanish, NewChatsDescription) =>
-      "Ubicación predeterminada para nuevos chats: espacio de trabajo o un nuevo worktree de Git (ajustable por chat)."
+      "Por defecto para nuevos chats: espacio de trabajo o nuevo worktree (ajustable por chat)."
     (SimplifiedChinese, NewChatsDescription) =>
-      "新对话默认运行位置：当前工作区或新建 Git 工作树（可在输入框按对话切换）。"
+      "新对话默认位置：当前工作区或新建 Git 工作树（可按对话切换）。"
     (TraditionalChinese, NewChatsDescription) =>
-      "新對話預設執行位置：當前工作區或新建 Git 工作樹（可在輸入框依對話切換）。"
+      "新對話預設位置：目前工作區或新建 Git 工作樹（可依對話切換）。"
     (Japanese, NewChatsDescription) =>
-      "新規チャットの既定の実行場所：ワークスペースまたは新しい Git ワークツリー（チャットごとに変更可）。"
+      "新規チャットの既定：ワークスペースまたは新 Git ワークツリー（チャットごとに変更可）。"
     (English, SubmodulesLabel) => "Submodules"
     (Spanish, SubmodulesLabel) => "Submódulos"
     (SimplifiedChinese, SubmodulesLabel) => "子模块"
@@ -103,15 +103,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, SubmoduleTimeout) =>
       "サブモジュールのチェックアウトのタイムアウト"
     (English, TimeoutDescription) =>
-      "Stop initializing submodules if Git has not finished within this time."
+      "Cancel submodule init if Git exceeds this time."
     (Spanish, TimeoutDescription) =>
-      "Dejar de inicializar submódulos si Git no termina en este plazo."
+      "Cancela la inicialización de submódulos si Git supera este tiempo."
     (SimplifiedChinese, TimeoutDescription) =>
-      "如果 Git 未在此时间内完成，则停止初始化子模块。"
+      "Git 超时后取消初始化子模块。"
     (TraditionalChinese, TimeoutDescription) =>
-      "如果 Git 未在此時間內完成，則停止初始化子模組。"
+      "Git 逾時後取消初始化子模組。"
     (Japanese, TimeoutDescription) =>
-      "この時間内に Git が完了しない場合、サブモジュールの初期化を停止します。"
+      "この時間を超えるとサブモジュールの初期化を中止します。"
     (English, WorkspaceSettingsLabel) => "Workspace settings"
     (Spanish, WorkspaceSettingsLabel) => "Configuración del espacio de trabajo"
     (SimplifiedChinese, WorkspaceSettingsLabel) => "工作区设置"

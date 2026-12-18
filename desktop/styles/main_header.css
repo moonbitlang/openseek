@@ -119,6 +119,10 @@ main {
   --icon-size: var(--titlebar-icon-size);
 }
 
+.editor-tabsbar > .tab-close-all {
+  margin-inline-start: auto;
+}
+
 .editor-tabsbar {
   gap: var(--titlebar-control-gap);
 }

@@ -1684,6 +1684,7 @@ fn update_msg(
             model.is_desktop,
             model.account_epoch,
             local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
           ),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
@@ -1741,11 +1742,11 @@ fn update_msg(
       guard token == model.account.map(account => account.token) else {
         return (@cmd.none, model)
       }
-      expire_account(dispatch, model)
+      reset_account(dispatch, model)
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
-      let language = preference.unwrap_or(@i18n.Preference::System)
+      let language = preference.unwrap_or(model.display.language)
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
@@ -2327,6 +2328,17 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
+    GuestLoaded(epoch, session, action) =>
+      guest_loaded(dispatch, model, epoch, session, action)
+    GuestReplaced(epoch, account) =>
+      account_loaded(
+        dispatch,
+        model,
+        epoch,
+        Ok(Some(account)),
+        guest=false,
+        replaced_guest=true,
+      )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
@@ -2343,7 +2355,9 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.account is Some(account) else { return (@cmd.none, model) }
+      guard model.relay_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2364,7 +2378,9 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.account_controls.connecting {
+        if model.is_desktop &&
+          !model.account_controls.connecting &&
+          !model.account_controls.deletion.is_busy() {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -2388,6 +2404,7 @@ fn update_msg(
           model.is_desktop,
           epoch,
           local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
         ),
         {
           ..model,
@@ -2478,6 +2495,7 @@ fn update_msg(
       )
     }
     RemoteDisconnectClicked => sign_out_account(dispatch, model)
+    AccountDeletion(msg) => update_account_deletion(dispatch, msg, model)
     RemoteAccessSetFailed(message) =>
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>
@@ -2787,12 +2805,14 @@ fn update_msg(
     }
     SaveApiKey => model.commit_staged_api_key(dispatch, settle_setup=true)
     OpenDownloads => {
+      guard model.show_app_downloads() else { return (@cmd.none, model) }
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
       (cmd, { ..model, downloads, })
     }
     OpenAddDevice => {
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
+        include_downloads=!model.is_domestic_web(),
       )
       (
         cmd,
@@ -16841,7 +16861,7 @@ test "the delete confirmation states what the host reported" {
   }
   let plain = body(LiveChat(checkout=None))
   assert_true(plain.contains("Fix the parser"))
-  assert_true(plain.contains("Project files and Git branches remain."))
+  assert_true(plain.contains("Files and Git branches remain."))
   assert_false(plain.contains("worktree"))
   assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
   let clean = body(
@@ -16861,7 +16881,9 @@ test "the delete confirmation states what the host reported" {
       }),
     ),
   )
-  assert_true(dirty.contains("Uncommitted changes will be lost."))
+  assert_true(
+    dirty.contains("Uncommitted, untracked, and ignored files will be lost."),
+  )
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 

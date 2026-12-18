@@ -725,10 +725,16 @@ fn MinimalContent::render(
           @html.memo_by(
             entries,
             entries => {
-              @html.div(
-                class="minimal-call-list",
-                minimal_activity_views(locale~, entries),
-              )
+              @html.div(class="minimal-tools-body", [
+                @html.div(
+                  class="minimal-call-list",
+                  attrs=@html.Attrs::build()
+                    .role("region")
+                    .aria_label(ui(locale, ToolDetails))
+                    .tabindex(0),
+                  minimal_activity_views(locale~, entries),
+                ),
+              ])
             },
             by=_ => content_version,
           ),

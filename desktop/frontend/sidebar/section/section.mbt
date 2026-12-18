@@ -213,6 +213,7 @@ fn Actions::conversation_group_component(
   input : @rabbita.Val[ConversationGroup],
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[(String, @html.Html)] {
   let rows = input
     .map3(locale, search, (group, locale, search) => {
@@ -225,6 +226,7 @@ fn Actions::conversation_group_component(
           row.map(parts => parts.1),
           self.conversation,
           row.map(parts => parts.2),
+          menu~,
         )
       },
       by=row => row.1.id(),
@@ -278,6 +280,7 @@ fn Actions::entry_component(
   input : @rabbita.Val[Entry],
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[(String, @html.Html)] {
   input.switch_by(
     entry => {
@@ -295,6 +298,7 @@ fn Actions::entry_component(
             locale,
             search,
             focus?,
+            menu~,
           )
         }
         Conversation(initial) => {
@@ -309,6 +313,7 @@ fn Actions::entry_component(
             conversation_input,
             self.conversation,
             search,
+            menu~,
           )
         }
         ConversationGroup(initial) => {
@@ -318,7 +323,7 @@ fn Actions::entry_component(
               _ => initial
             }
           })
-          self.conversation_group_component(group, locale, search)
+          self.conversation_group_component(group, locale, search, menu~)
         }
         Placeholder(initial) => {
           let placeholder_input = input.map(entry => {
@@ -349,6 +354,7 @@ pub fn component(
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[RenderedSection] {
   let drag = ProjectDragController::new()
   let drag_sub_id = fresh_project_drag_id()
@@ -386,6 +392,7 @@ pub fn component(
               entry.map(pair => pair.1),
               entry.map(pair => pair.0),
               entry.map(parts => parts.2),
+              menu~,
             )
           },
           by=entry => entry.1.key(),

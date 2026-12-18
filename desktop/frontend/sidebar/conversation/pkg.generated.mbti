@@ -8,12 +8,13 @@ import {
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/action_menu",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/ui/menu",
 }
 
 // Values
 pub const RenameFieldId : String = "conversation-rename-input"
 
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, @rabbita.Val[Search], scope? : String) -> @rabbita.Val[(String, @html.Html)]
+pub fn component(menu~ : @menu.Menu[String], @rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, @rabbita.Val[Search], scope? : String) -> @rabbita.Val[(String, @html.Html)]
 
 pub fn open_id(Id, scope? : String) -> String
 
@@ -56,6 +57,7 @@ pub fn Id::channel(Self) -> String
 pub fn Id::conversation(Self) -> String
 pub fn Id::key(Self) -> String
 pub fn Id::root(Self) -> String?
+pub fn Id::row_key(Self, String?) -> String
 pub fn Id::source(Self) -> ConversationSource
 
 #derive(Eq, @debug.Debug)

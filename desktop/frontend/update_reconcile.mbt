@@ -28,6 +28,7 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
   model.adding_device ||
   model.archive_confirm is Some(_) ||
   model.web_delete_open() ||
+  model.web_delete_account_open() ||
   model.quick_open.is_open() ||
   model.api_setup.is_open() ||
   model.self_update.confirming_restart()
@@ -176,6 +177,11 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.console.device_removal is Confirming(_) &&
       !@mobile_shell.owns(DeviceDialogs),
     ),
+    (
+      "delete-account-dialog",
+      previous.web_delete_account_open(),
+      model.web_delete_account_open(),
+    ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
       "api-setup-dialog",
@@ -267,7 +273,7 @@ fn reconcile_pre_navigation_invariants(
     !model.settings_section.available(
       desktop=model.is_desktop,
       host=model.has_host(),
-      account=model.account is Some(_),
+      account=model.relay_account() is Some(_),
     ) {
     { ..model, settings_section: General, select_menu: None, }
   } else {
@@ -336,6 +342,24 @@ fn reconcile_transient_overlays(
       !model.settings_dialog_open()
     ) {
     { ..model, console: { ..model.console, device_removal: Idle, }, }
+  } else {
+    model
+  }
+  // Account deletion confirmation belongs to Settings and the confirmed user.
+  let deletion_user_mismatch = match model.account_controls.deletion {
+    Idle => false
+    Confirming(user_id~, ..) | Deleting(user_id~, ..) =>
+      model.account.map(a => a.user.user_id) != Some(user_id)
+  }
+  let model = if deletion_user_mismatch ||
+    (
+      model.account_controls.deletion is Confirming(..) &&
+      !model.settings_dialog_open()
+    ) {
+    {
+      ..model,
+      account_controls: { ..model.account_controls, deletion: Idle, },
+    }
   } else {
     model
   }

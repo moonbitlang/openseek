@@ -881,12 +881,19 @@ fn settings_account_banner(
       )
   }
   let controls = if account is Some(_) {
+    let disabled = model.connecting || busy || model.deletion.is_busy()
     [
       @rui.button(
         variant=Secondary,
-        disabled=model.connecting || busy,
+        disabled~,
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(locale, SignOut),
+      ),
+      @rui.button(
+        variant=Destructive,
+        disabled~,
+        on_click=dispatch(AccountDeletion(Open)),
+        @settings.text(locale, DeleteAccount),
       ),
     ]
   } else {
@@ -2466,6 +2473,7 @@ fn view(
       ],
     ),
     remove_device_dialog(dispatch, model),
+    delete_account_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
       dispatch,
@@ -2495,11 +2503,15 @@ fn view(
       dispatch.map(msg => FileShareDialog(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    model.downloads.dialog(
+    if model.show_app_downloads() {
+      model.downloads.dialog(model.locale)
+    } else {
+      @html.nothing
+    },
+    model.downloads.add_device_dialog(
       model.locale,
-      include_android=!model.is_domestic_web(),
+      include_downloads=!model.is_domestic_web(),
     ),
-    model.downloads.add_device_dialog(model.locale),
     ssh_modal(dispatch, model),
     @project_picker.view(
       locale=model.locale,
@@ -2815,11 +2827,6 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
       intent: RefreshCloudConversations,
     }),
   })
-}
-
-///|
-fn Model::can_create_cloud_conversation(self : Model) -> Bool {
-  self.cloud_account() is Some(_) && !self.cloud.creating_session()
 }
 
 ///|

@@ -13,6 +13,10 @@ priv enum NoticeMessage {
   ReviewSelectionUnavailable
   ReviewSelectionMismatch
   ReviewLoadFailed(String)
+  AccountDeletionStarted
+  AccountDeletionCleanupWarning(String)
+  AccountSignOutCleanupWarning(String)
+  AccountDeletionFailed(AccountDeleteError)
 }
 
 ///|
@@ -64,25 +68,25 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (Japanese, RenameFailure(failure)) =>
       "名前を変更できませんでした：\{rename_failure_text(locale, failure)}"
     (English, ReviewSelectionUnavailable) =>
-      "This selection belongs to a review that is no longer available. Its saved context is unchanged."
+      "This review is no longer available. Saved context kept."
     (Spanish, ReviewSelectionUnavailable) =>
-      "Esta selección pertenece a una revisión que ya no está disponible. Su contexto guardado no ha cambiado."
+      "Esta revisión ya no está disponible. Contexto guardado intacto."
     (SimplifiedChinese, ReviewSelectionUnavailable) =>
-      "此选择所属的审阅已不可用。已保存的上下文保持不变。"
+      "该审阅已不可用，已保存的上下文不变。"
     (TraditionalChinese, ReviewSelectionUnavailable) =>
-      "此選取範圍所屬的審閱已無法使用。已儲存的上下文保持不變。"
+      "該審閱已無法使用，已儲存的上下文不變。"
     (Japanese, ReviewSelectionUnavailable) =>
-      "この選択範囲のレビューは利用できなくなりました。保存済みのコンテキストは変更されていません。"
+      "このレビューは利用できません。保存済みコンテキストは維持されます。"
     (English, ReviewSelectionMismatch) =>
-      "These saved changes no longer match the current review or are hidden by its filters. The saved context is unchanged."
+      "Saved changes no longer match this review or are filtered out. Saved context kept."
     (Spanish, ReviewSelectionMismatch) =>
-      "Estos cambios guardados ya no coinciden con la revisión actual o están ocultos por sus filtros. El contexto guardado no ha cambiado."
+      "Los cambios guardados no coinciden con la revisión o están filtrados. Contexto guardado intacto."
     (SimplifiedChinese, ReviewSelectionMismatch) =>
-      "这些已保存的更改已不匹配当前审阅，或被其筛选条件隐藏。已保存的上下文保持不变。"
+      "已保存更改不再匹配当前审阅或已被筛选隐藏，上下文不变。"
     (TraditionalChinese, ReviewSelectionMismatch) =>
-      "這些已儲存的變更已不符合目前的審閱，或已被篩選條件隱藏。已儲存的上下文保持不變。"
+      "已儲存變更不再符合目前審閱或已被篩選隱藏，上下文不變。"
     (Japanese, ReviewSelectionMismatch) =>
-      "保存済みの変更は現在のレビューと一致しないか、フィルターで非表示になっています。保存済みのコンテキストは変更されていません。"
+      "保存済みの変更は現在のレビューと不一致かフィルター対象外です。コンテキストは維持されます。"
     (English, ReviewLoadFailed(detail)) =>
       "Unable to load the current review: \{detail}"
     (Spanish, ReviewLoadFailed(detail)) =>
@@ -141,5 +145,36 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (TraditionalChinese, ListSessions(p0)) => "無法獲取會話列表：\{p0}"
     (Japanese, ListSessions(p0)) =>
       "セッション一覧を取得できません：\{p0}"
+    (English, AccountDeletionStarted) =>
+      "Account deletion started. You have been signed out."
+    (Spanish, AccountDeletionStarted) =>
+      "Se inició la eliminación de la cuenta. Se cerró tu sesión."
+    (SimplifiedChinese, AccountDeletionStarted) =>
+      "已开始删除账号，您已退出登录。"
+    (TraditionalChinese, AccountDeletionStarted) =>
+      "已開始刪除帳號，您已退出登入。"
+    (Japanese, AccountDeletionStarted) =>
+      "アカウントの削除を開始しました。サインアウトされました。"
+    (English, AccountDeletionCleanupWarning(detail)) =>
+      "Account deletion started, but local cleanup had an error: \{detail}"
+    (Spanish, AccountDeletionCleanupWarning(detail)) =>
+      "Se inició la eliminación de la cuenta, pero la limpieza local falló: \{detail}"
+    (SimplifiedChinese, AccountDeletionCleanupWarning(detail)) =>
+      "已开始删除账号，但本地清理出现错误：\{detail}"
+    (TraditionalChinese, AccountDeletionCleanupWarning(detail)) =>
+      "已開始刪除帳號，但本機清理發生錯誤：\{detail}"
+    (Japanese, AccountDeletionCleanupWarning(detail)) =>
+      "アカウントの削除を開始しましたが、ローカルのクリーンアップでエラーが発生しました：\{detail}"
+    (English, AccountSignOutCleanupWarning(detail)) =>
+      "Your session expired, but local cleanup had an error: \{detail}"
+    (Spanish, AccountSignOutCleanupWarning(detail)) =>
+      "Tu sesión expiró, pero la limpieza local falló: \{detail}"
+    (SimplifiedChinese, AccountSignOutCleanupWarning(detail)) =>
+      "登录会话已失效，但本地清理出现错误：\{detail}"
+    (TraditionalChinese, AccountSignOutCleanupWarning(detail)) =>
+      "登入工作階段已失效，但本機清理發生錯誤：\{detail}"
+    (Japanese, AccountSignOutCleanupWarning(detail)) =>
+      "セッションの有効期限が切れましたが、ローカルのクリーンアップでエラーが発生しました：\{detail}"
+    (_, AccountDeletionFailed(error)) => error.text(locale)
   }
 }
