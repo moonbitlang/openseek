@@ -94,4 +94,36 @@ test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
   assert_true(
     recent_entries[0] is @section.Placeholder({ id: "cloud-sign-in", .. }),
   )
+
+  // Signing in replaces the top sign-in prompt in-place with Cloud conversation
+  // groups ahead of local projects instead of burying Cloud groups at the bottom.
+  let base_signed_in = work_after_cloud()
+  let cloud_session : @cloud.Session = {
+    github_resource: None,
+    pull_requests: [],
+    id: "cloud-top-1",
+    title: Some("Top Cloud chat"),
+    updated_at: Some(300.0),
+    generating: false,
+    archived: false,
+    approval: "auto",
+    model: @deepseek.V4Flash,
+    thinking: @protocol.ThinkingHigh,
+  }
+  let signed_in = {
+    ..base_signed_in,
+    cloud: { ..base_signed_in.cloud, sessions: [cloud_session], },
+  }
+  let signed_in_entries = signed_in.sidebar_component_input().sections[0].entries
+  assert_true(signed_in_entries.length() >= 2)
+  assert_true(
+    signed_in_entries[0]
+    is @section.Project(
+      { kind: @project.CloudGithub | @project.CloudChats, .. },
+    ),
+  )
+  assert_true(
+    signed_in_entries[signed_in_entries.length() - 1]
+    is @section.Project({ kind: @project.Workspace, .. }),
+  )
 }

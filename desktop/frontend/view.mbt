@@ -663,6 +663,13 @@ fn Model::unified_sidebar_sections(
     items
   } else {
     let items : Array[@section.Entry] = self.cloud_sidebar_status_entries()
+    let (repo_groups, loose_group) = self.cloud_sidebar_groups()
+    for group in repo_groups {
+      items.push(@section.Project(group))
+    }
+    if loose_group is Some(group) {
+      items.push(@section.Project(group))
+    }
     if self.has_active_devices() {
       if overview is Some(projects) {
         for project in projects {
@@ -675,13 +682,6 @@ fn Model::unified_sidebar_sections(
           }
         }
       }
-    }
-    let (repo_groups, loose_group) = self.cloud_sidebar_groups()
-    for group in repo_groups {
-      items.push(@section.Project(group))
-    }
-    if loose_group is Some(group) {
-      items.push(@section.Project(group))
     }
     items
   }
