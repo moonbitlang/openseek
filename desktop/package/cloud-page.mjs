@@ -87,5 +87,9 @@ export function cloudPage(index, release) {
     });
   const args = [`/console/releases/${encodeURIComponent(release)}`, styles, scripts];
   const head = `<script>const startCloudPage = (${prepareCloudPage})(${args.map(x => JSON.stringify(x)).join(", ")});</script>`;
+  const cspMeta = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i;
+  if (cspMeta.test(html)) {
+    return html.replace(cspMeta, (tag) => tag + "\n" + head);
+  }
   return html.replace(charset, () => charset + "\n" + head);
 }

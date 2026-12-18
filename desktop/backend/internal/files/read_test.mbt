@@ -76,7 +76,14 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   let secret = "\{outer}/secret.txt"
   @fs.write_text(secret, "top-secret", create_mode=CreateOrTruncate)
   let workspace = "\{outer}/workspace"
+  let sibling = "\{outer}/workspace2"
   @fs.mkdir("\{workspace}/subdir", recursive=true)
+  @fs.mkdir(sibling, recursive=true)
+  @fs.write_text(
+    "\{sibling}/secret.txt",
+    "sibling-prefix-secret",
+    create_mode=CreateOrTruncate,
+  )
   @fs.write_text(
     "\{workspace}/deck.pptx",
     "slide-bytes",
@@ -84,6 +91,8 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   )
   @fs.symlink(target="\{workspace}/deck.pptx", "\{workspace}/inside-link.pptx")
   @fs.symlink(target=secret, "\{workspace}/escape.pptx")
+  @fs.symlink(target="\{sibling}/secret.txt", "\{workspace}/sibling-prefix.txt")
+  @fs.symlink(target="/dev/null", "\{workspace}/dev-null.txt")
   let root = @pathx.Path(@fs.realpath(workspace)).resolve().resource_path()
   let (name, bytes) = @files.capture({
     root: Some(root),
@@ -92,13 +101,57 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   })
   assert_eq(name, "inside-link.pptx")
   assert_eq(bytes, b"slide-bytes")
-  for bad in ["escape.pptx", "subdir"] {
-    let refused = try {
+  for bad in ["escape.pptx", "sibling-prefix.txt", "dev-null.txt", "subdir"] {
+    let capture_refused = try {
       ignore(@files.capture({ root: Some(root), path: bad, max_bytes: None, }))
       false
     } catch {
       _ => true
     }
-    assert_true(refused)
+    assert_true(capture_refused)
   }
+  // Both read_file and capture reject non-regular targets (devices and directories).
+  for bad in ["dev-null.txt", "subdir"] {
+    let read_refused = try {
+      ignore(
+        @files.read_file({ root: Some(root), path: bad, max_bytes: None, }),
+      )
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(read_refused)
+  }
+  let unrooted_dev_refused = try {
+    ignore(
+      @files.read_file({ root: None, path: "/dev/null", max_bytes: None, }),
+    )
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(unrooted_dev_refused)
+  // Exact limit succeeds, while limit + 1 is refused by read_file.
+  @fs.write_text(
+    "\{workspace}/notes.txt",
+    "slide-bytes",
+    create_mode=CreateOrTruncate,
+  )
+  let exact_len = "slide-bytes".length()
+  assert_true(
+    @files.read_file({
+      root: Some(root),
+      path: "notes.txt",
+      max_bytes: Some(exact_len),
+    })
+    is Content(content="slide-bytes", ..),
+  )
+  assert_eq(
+    @files.read_file({
+      root: Some(root),
+      path: "notes.txt",
+      max_bytes: Some(exact_len - 1),
+    }),
+    Oversized,
+  )
 }

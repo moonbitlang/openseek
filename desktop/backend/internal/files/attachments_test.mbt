@@ -279,3 +279,28 @@ async test "attachment staging rejects non-imported paths and escaping source li
   }
   assert_false(@fs.exists(root.join(".openseek").to_string()))
 }
+
+///|
+async test "prepare_attachment forwards explicit workspaces registry authorization" {
+  let home = @pathx.Path(
+    @fs.realpath(@fs.tmpdir(prefix="openseek-attachment-home-")),
+  )
+  let root = @pathx.Path(
+    @fs.realpath(@fs.tmpdir(prefix="openseek-attachment-ws-")),
+  ).resolve()
+  defer @fs.remove(home.to_string(), recursive=true)
+  defer @fs.remove(root.to_string(), recursive=true)
+  let workspaces = @workspaces.Registry(home~, documents_dir=home)
+  ignore(workspaces.add(root.to_string(), _ => ()))
+  let source = root.join("deck.pptx")
+  @fs.write_binary(source.to_string(), b"PK\x03\x04pptx")
+  let payload : @protocol.PrepareAttachmentPayload = {
+    session: "attachment-registry-session",
+    workspace: root.resource_path(),
+    source: AttachmentPath(source.resource_path()),
+  }
+  assert_eq(
+    @files.prepare_attachment(payload, workspaces~),
+    WorkspaceAttachment(path="deck.pptx"),
+  )
+}

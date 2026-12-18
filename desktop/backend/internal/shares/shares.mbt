@@ -42,11 +42,30 @@ fn is_valid_share_key(key : String) -> Bool {
 }
 
 ///|
+fn share_boundary(key : String) -> String {
+  if key.length() >= 16 {
+    key
+  } else {
+    "openseek-share-\{key}"
+  }
+}
+
+///|
+fn has_control_char(value : String) -> Bool {
+  for ch in value {
+    if ch < ' ' || ch == '\u007f' {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// The text the export dialog shows for each refusal.
 pub impl Show for ShareError with fn output(self, logger) {
   logger.write_string(
     match self {
-      InvalidFilename => "The filename cannot contain line breaks."
+      InvalidFilename => "The filename cannot contain control characters."
       InvalidKey => "The share idempotency key is invalid."
       EmptyTitle => "The conversation title must not be empty."
       Oversized =>
@@ -115,11 +134,12 @@ fn Snapshot::conversation(
   } else {
     ConversationLimitMiB
   }
+  let boundary = share_boundary(key)
   let max_bytes = limit_mib * 1024 * 1024
   // Include boundaries, headers, and CRLFs without assembling the full body.
-  let mut size = key.length() + 6
+  let mut size = boundary.length() + 6
   for (headers, text) in parts {
-    size += key.length() + 8
+    size += boundary.length() + 8
     for name, value in headers {
       size += @utf8.encode("\{name.0}: \{value}\r\n").length()
     }
@@ -221,7 +241,7 @@ async fn Snapshot::post(
   connection.request(Post, path, extra_headers={
     "Authorization": "Bearer \{token}",
     "Idempotency-Key": self.key,
-    "Content-Type": "multipart/form-data; boundary=\{self.key}",
+    "Content-Type": "multipart/form-data; boundary=\{share_boundary(self.key)}",
   })
   on_progress(Uploading(attempt~))
   self.write_body(connection)
@@ -284,7 +304,7 @@ pub async fn submit_feedback(
 
 ///|
 async fn Snapshot::write_body(self : Snapshot, target : &@io.Writer) -> Unit {
-  let form = @multipart.Writer(target, boundary=self.key)
+  let form = @multipart.Writer(target, boundary=share_boundary(self.key))
   for (headers, text) in self.parts {
     form.write_part(headers~, target => {
       let mut offset = 0
@@ -319,22 +339,21 @@ pub fn Snapshot::file(
   key~ : String,
 ) -> Snapshot raise ShareError {
   guard is_valid_share_key(key) else { raise InvalidKey }
-  guard !name.contains("\r") && !name.contains("\n") else {
-    raise InvalidFilename
-  }
+  guard !has_control_char(name) else { raise InvalidFilename }
   let title = name.trim()[:1024 / 3].to_owned()
   guard !title.is_empty() else { raise EmptyTitle }
+  let boundary = share_boundary(key)
   let max_bytes = FileLimitMiB * 1024 * 1024
   let escaped_name = name
     .replace_all(old="\\", new="\\\\")
     .replace_all(old="\"", new="\\\"")
   let title_headers = "Content-Disposition: form-data; name=\"title\"\r\n"
   let file_headers = "Content-Disposition: form-data; name=\"file\"; filename=\"\{escaped_name}\"\r\nContent-Type: application/octet-stream\r\n"
-  let overhead = (key.length() + 6).to_int64() +
-    (key.length() + 8).to_int64() +
+  let overhead = (boundary.length() + 6).to_int64() +
+    (boundary.length() + 8).to_int64() +
     @utf8.encode(title_headers).length().to_int64() +
     @utf8.encode(title).length().to_int64() +
-    (key.length() + 8).to_int64() +
+    (boundary.length() + 8).to_int64() +
     @utf8.encode(file_headers).length().to_int64()
   guard overhead + bytes.length().to_int64() <= max_bytes.to_int64() else {
     raise Oversized

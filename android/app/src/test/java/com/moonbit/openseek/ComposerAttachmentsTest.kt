@@ -1,10 +1,14 @@
 package com.moonbit.openseek
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Locale
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ComposerAttachmentsTest {
@@ -126,5 +130,114 @@ class ComposerAttachmentsTest {
             "Attachment",
             fallbackAttachmentName("   ", "application/x-unknown") { knownMimes[it] },
         )
+    }
+
+    @Test fun malformedMimeTypesAndPatternsAreRejected() {
+        assertArrayEquals(
+            arrayOf("image/png", "application/*"),
+            parseAcceptedMimeTypes("garbage, image/, /*, */png, image/png, application/*, bad type/sub") {
+                knownExtensions[it]
+            },
+        )
+        assertFalse(mimeTypeMatches("garbage", "*/*"))
+        assertFalse(mimeTypeMatches("image/", "*/*"))
+        assertFalse(mimeTypeMatches("image/*", "*/*"))
+        assertFalse(mimeTypeMatches("*/*", "*/*"))
+        assertFalse(mimeTypeMatches("image/png", "/*"))
+        assertFalse(mimeTypeMatches("image/png", "garbage"))
+        assertFalse(acceptsImages(arrayOf("image/", "/*")))
+        assertEquals(
+            "application/octet-stream",
+            resolveAttachmentMimeType(
+                name = "blob",
+                resolverType = "garbage",
+                acceptedTypes = arrayOf("*/*"),
+                paste = false,
+                extensionToMime = { knownExtensions[it] },
+            ),
+        )
+        assertNull(
+            resolveAttachmentMimeType(
+                name = null,
+                resolverType = "image/",
+                acceptedTypes = arrayOf("image/*"),
+                paste = true,
+                extensionToMime = { knownExtensions[it] },
+            ),
+        )
+    }
+
+    @Test fun fallbackNameSanitizesTraversalPathSeparatorsAndControls() {
+        assertEquals(
+            "evil.pdf",
+            fallbackAttachmentName("../../etc/evil.pdf", "application/pdf") { knownMimes[it] },
+        )
+        assertEquals(
+            "sheet.xlsx",
+            fallbackAttachmentName("C:\\temp\\sheet.xlsx", knownExtensions["xlsx"]!!) { knownMimes[it] },
+        )
+        assertEquals(
+            "cleandeck.pptx",
+            fallbackAttachmentName("cl\u0000ea\r\nn:deck.pptx", knownExtensions["pptx"]!!) { knownMimes[it] },
+        )
+        assertEquals(
+            "Attachment.pdf",
+            fallbackAttachmentName("../..", "application/pdf") { knownMimes[it] },
+        )
+        assertEquals(
+            "Attachment.pdf",
+            fallbackAttachmentName(".", "application/pdf") { knownMimes[it] },
+        )
+        assertEquals(
+            "Attachment",
+            fallbackAttachmentName("..", "application/pdf") { "../bad" },
+        )
+    }
+
+    @Test fun mimeResolutionIsLocaleIndependentUnderTurkishLocale() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val accepted = parseAcceptedMimeTypes("IMAGE/*, .PDF") { knownExtensions[it] }
+            assertArrayEquals(arrayOf("image/*", "application/pdf"), accepted)
+            assertTrue(acceptsImages(accepted))
+            assertEquals(
+                "image/png",
+                resolveAttachmentMimeType(
+                    name = "SHOT.PNG",
+                    resolverType = "IMAGE/PNG",
+                    acceptedTypes = accepted,
+                    paste = true,
+                    extensionToMime = { knownExtensions[it] },
+                ),
+            )
+            assertEquals(
+                "application/pdf",
+                resolveAttachmentMimeType(
+                    name = "REPORT.PDF",
+                    resolverType = "APPLICATION/PDF",
+                    acceptedTypes = accepted,
+                    paste = false,
+                    extensionToMime = { knownExtensions[it] },
+                ),
+            )
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test fun copyBoundedEnforcesExactByteLimit() {
+        val exact = ByteArray(1024) { it.toByte() }
+        val out = ByteArrayOutputStream()
+        copyBounded(ByteArrayInputStream(exact), out, 1024)
+        assertArrayEquals(exact, out.toByteArray())
+
+        val over = ByteArray(1025) { it.toByte() }
+        try {
+            copyBounded(ByteArrayInputStream(over), ByteArrayOutputStream(), 1024)
+            fail("expected copyBounded to reject payload one byte over limit")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
     }
 }

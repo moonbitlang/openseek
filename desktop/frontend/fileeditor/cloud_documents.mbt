@@ -80,6 +80,32 @@ fn[V] prune_cloud_uri_map(
 }
 
 ///|
+fn[V] retain_settled_document_uris(
+  entries : Map[@common.Uri, V],
+  docs : Map[@common.Uri, Doc],
+  cloud_documents : Map[@interop.ConversationIdentity, Map[@common.Uri, Doc]],
+) -> Map[@common.Uri, V] {
+  let kept : Map[@common.Uri, V] = Map([])
+  for uri, value in entries {
+    let mut live = docs
+      .get(uri)
+      .map_or(false, doc => !(doc.state is TabLoading))
+    if !live {
+      for _, parked in cloud_documents {
+        if parked.contains(uri) {
+          live = true
+          break
+        }
+      }
+    }
+    if live {
+      kept[uri] = value
+    }
+  }
+  kept
+}
+
+///|
 /// Account retirement clears every parked strip; deletion clears one session.
 /// Only document data and saved reading positions live beyond the active view.
 pub fn forget_cloud_files(
@@ -97,29 +123,20 @@ pub fn forget_cloud_files(
   for owner in cloud_documents.keys().to_array() {
     if matches(owner) {
       cloud_documents.remove(owner)
-      if @resource.cloud_root(@cloud.cloud_origin, account, owner.session())
-        is Some(root) {
-        commands.push(forget_cloud_view_states(root))
-      }
     }
   }
   let active = state.owner.map_or(false, matches)
   if active {
     commands.push(clear_document())
-    if state.owner.bind(owner => {
-        @resource.cloud_root(@cloud.cloud_origin, account, owner.session())
-      })
-      is Some(root) {
-      commands.push(forget_cloud_view_states(root))
-    }
   }
   let prune_scope = match session {
-    Some(id) =>
-      OneSession(
-        @resource.cloud_root(@cloud.cloud_origin, account, id).map(root => {
-          root.to_string()
-        }),
-      )
+    Some(id) => {
+      let root = @resource.cloud_root(@cloud.cloud_origin, account, id)
+      if root is Some(uri) {
+        commands.push(forget_cloud_view_states(uri))
+      }
+      OneSession(root.map(uri => uri.to_string()))
+    }
     None => {
       let surviving_roots : Array[String] = []
       for owner in cloud_documents.keys() {
@@ -138,6 +155,7 @@ pub fn forget_cloud_files(
         is Some(root) {
         surviving_roots.push(root.to_string())
       }
+      commands.push(forget_unmatched_cloud_view_states(surviving_roots))
       AccountRetirement(surviving_roots)
     }
   }
@@ -194,6 +212,11 @@ pub fn forget_cloud_files(
         None
       } else {
         state.excel_copy_selection
+      },
+      excel_copy_feedback: if active {
+        None
+      } else {
+        state.excel_copy_feedback
       },
       office_region_request: if active {
         None

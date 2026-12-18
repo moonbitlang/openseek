@@ -61,14 +61,44 @@ test "file share snapshot validates key, title, and size limit" {
   } noraise {
     _ => fail("blank file title must be rejected")
   }
-  try Snapshot::file(name="bad\nname.pptx", bytes=b"ok", key=valid_key) catch {
-    InvalidFilename => ()
-    error => raise error
-  } noraise {
-    _ => fail("newline in filename must be rejected")
+  for
+    bad_name in [
+      "bad\nname.pptx", "bad\rname.pptx", "bad\u0000name.pptx", "bad\tname.pptx",
+      "bad\u007fname.pptx",
+    ] {
+    try Snapshot::file(name=bad_name, bytes=b"ok", key=valid_key) catch {
+      InvalidFilename => ()
+      error => raise error
+    } noraise {
+      _ => fail("control character in filename must be rejected")
+    }
   }
   let long_name = "中".repeat(400) + ".pptx"
   let snap = Snapshot::file(name=long_name, bytes=b"ok", key=valid_key)
   let (_, title) = snap.parts[0]
   assert_true(@utf8.encode(title).length() <= 1024)
+}
+
+///|
+async test "file share multipart preflight matches encoded framing at exact 100 MiB and expands short boundaries" {
+  let short_snap = Snapshot::file(name="deck.pptx", bytes=b"ok", key="a")
+  let short_reader = @io.MemoryReader(target => short_snap.write_body(target))
+  defer short_reader.close()
+  let short_body = short_reader.read_all().text()
+  assert_true(short_body.contains("--openseek-share-a\r\n"))
+
+  let key = "a".repeat(64)
+  let empty = Snapshot::file(name="deck.pptx", bytes=b"", key~)
+  let reader = @io.MemoryReader(target => empty.write_body(target))
+  defer reader.close()
+  let overhead = reader.read_all().binary().length()
+  let exact_bytes = Bytes::make(100 * 1024 * 1024 - overhead, b'x')
+  ignore(Snapshot::file(name="deck.pptx", bytes=exact_bytes, key~))
+  let over_bytes = Bytes::make(100 * 1024 * 1024 - overhead + 1, b'x')
+  try Snapshot::file(name="deck.pptx", bytes=over_bytes, key~) catch {
+    Oversized => ()
+    error => raise error
+  } noraise {
+    _ => fail("file share one byte over 100 MiB encoded limit must be refused")
+  }
 }

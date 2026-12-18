@@ -204,3 +204,102 @@ test "forget_cloud_files purges office outlines, slide notes, slides, and zoom p
   assert_true(after_account.office_slide_notes.contains(host_uri))
   assert_true(after_account.office_slides.contains(host_uri))
 }
+
+///|
+test "owner switches, credential reroots, close_document, and active cloud retirement drop stale office content" {
+  let (base, host_ctx, host_path) = office_selection_fixture()
+  let cloud_a = cloud_ctx("acct-a", "sess-a", 1)
+  let cloud_path = cloud_a.resource(Relative("docs/board.pptx")).unwrap()
+  let cloud_a = {
+    ..cloud_a,
+    active_file: Some(cloud_path),
+    open_files: [cloud_path],
+  }
+  let settled_doc = base.docs[host_path]
+  let preview = base
+    .offer_office_selection(
+      host_ctx,
+      office_selection_raw(host_path.path, "Sensitive cell"),
+    )
+    .unwrap()
+    .pending_office_selection(host_ctx)
+    .unwrap()
+  // Start on Host with notes, outline, zoom pref, and search query populated.
+  let host_state = {
+    ..base,
+    owner: Some(host_ctx.owner),
+    docs: Map([(host_path, settled_doc)]),
+    office_outlines: Map([(host_path, []), (cloud_path, [])]),
+    office_slide_notes: Map([
+      (host_path, Map([(1, "host note")])),
+      (cloud_path, Map([(1, "cloud note")])),
+    ]),
+    office_slides: Map([(host_path, 2)]),
+    office_zoom_preferences: Map([
+      (host_path, { fit_width: false, fit_page: false, zoom: 120, }),
+    ]),
+    office_query: "secret query",
+    office_search_match: Some((1, 2)),
+  }
+  // close_document removes all 4 per-URI office maps including zoom preferences.
+  let (_, closed) = close_document(
+    test_emit(),
+    host_state,
+    host_ctx,
+    host_path,
+    next=None,
+    was_active=true,
+  )
+  assert_false(closed.office_outlines.contains(host_path))
+  assert_false(closed.office_slide_notes.contains(host_path))
+  assert_false(closed.office_slides.contains(host_path))
+  assert_false(closed.office_zoom_preferences.contains(host_path))
+
+  // prepare_owner from Host -> Cloud drops discarded Host outlines/notes and resets office_query.
+  let prepared_cloud = host_state.prepare_owner(
+    cloud_a.owner,
+    [cloud_path],
+    cloud_epoch=1,
+  )
+  assert_eq(prepared_cloud.office_query, "")
+  assert_eq(prepared_cloud.office_search_match, None)
+  assert_false(prepared_cloud.office_outlines.contains(host_path))
+  assert_false(prepared_cloud.office_slide_notes.contains(host_path))
+
+  // Settled Cloud doc parked during Cloud -> Host switch retains its notes/outline,
+  // while same-owner credential reroot (cloud_epoch 1 -> 2) retires them.
+  let cloud_loaded = {
+    ..prepared_cloud,
+    docs: Map([(cloud_path, settled_doc)]),
+    office_outlines: Map([(cloud_path, [])]),
+    office_slide_notes: Map([(cloud_path, Map([(1, "cloud note")]))]),
+    office_query: "cloud secret",
+    excel_copy_feedback: Some({
+      preview,
+      generation: 1,
+      format: Tsv,
+      status: Copied,
+    }),
+  }
+  let parked_to_host = cloud_loaded.prepare_owner(host_ctx.owner, [])
+  assert_eq(parked_to_host.office_query, "")
+  assert_true(parked_to_host.office_outlines.contains(cloud_path))
+  assert_true(parked_to_host.office_slide_notes.contains(cloud_path))
+
+  let cloud_a_epoch2 = {
+    ..cloud_a,
+    cloud_files: Some({ ..cloud_a.cloud_files.unwrap(), epoch: 2, }),
+  }
+  let (rerooted, _) = sync(test_emit(), cloud_loaded, cloud_a_epoch2)
+  assert_eq(rerooted.office_query, "")
+  assert_false(rerooted.office_outlines.contains(cloud_path))
+  assert_false(rerooted.office_slide_notes.contains(cloud_path))
+
+  // Active forget_cloud_files clears excel_copy_feedback too.
+  let (forgotten, _) = forget_cloud_files(
+    cloud_loaded,
+    "acct-a",
+    session="sess-a",
+  )
+  assert_true(forgotten.excel_copy_feedback is None)
+}
