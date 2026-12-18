@@ -187,7 +187,12 @@ fn update_github_picker(
       let opened = {
         ..cloud_draft,
         select_menu: Some(
-          TrayProjectMenu(query="", github_open=true, hover_seq=0),
+          TrayProjectMenu(
+            query="",
+            github_open=true,
+            owner_open=false,
+            hover_seq=0,
+          ),
         ),
       }
       let (gh_cmd, loaded) = ensure_github_picker_loaded(dispatch, opened)
@@ -196,7 +201,12 @@ fn update_github_picker(
   }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
-    (@cmd.none, { ..model, github_import: Some(p), })
+    let cmd = if model.select_menu is Some(TrayProjectMenu(..) | TrayBranchMenu) {
+      position_session_tray_cmd()
+    } else {
+      @cmd.none
+    }
+    (cmd, { ..model, github_import: Some(p), })
   }
   match msg {
     Show => (@cmd.none, model)
@@ -237,13 +247,18 @@ fn update_github_picker(
             if next.loading_repos {
               next.load(Repositories(page + 1), dispatch, model)
             } else {
-              save(next)
+              let (cmd, saved) = save(next)
+              if saved.select_menu is Some(TrayProjectMenu(..)) {
+                (@cmd.batch([cmd, sync_session_tray_overlay_cmd()]), saved)
+              } else {
+                (cmd, saved)
+              }
             }
           }
           Branches(repo, page) => {
             let result : @github_types.BranchPage = @json.from_json(json)
             let rows = result.branches.filter(b => b != repo.default_branch)
-            save({
+            let (cmd, saved) = save({
               ..p,
               branches: (if page == 1 {
                 [repo.default_branch]
@@ -257,6 +272,11 @@ fn update_github_picker(
                 None
               },
             })
+            if saved.select_menu is Some(TrayBranchMenu) {
+              (@cmd.batch([cmd, sync_session_tray_overlay_cmd()]), saved)
+            } else {
+              (cmd, saved)
+            }
           }
           Create(_, _, _) => {
             guard json is { "id": String(session), .. } else {

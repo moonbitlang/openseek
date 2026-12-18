@@ -12,7 +12,6 @@ import {
   "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
-  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/ui/menu",
   "openseek_desktop/frontend/ui/resize_handle",
   "openseek_desktop/frontend/sidebar/conversation",

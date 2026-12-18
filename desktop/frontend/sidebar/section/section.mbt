@@ -65,6 +65,7 @@ pub fn Entry::conversations(self : Entry) -> Array[@conversation.Input] {
 #derive(Debug, Eq)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  UnifiedNewConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation
@@ -168,8 +169,12 @@ pub(all) struct Actions {
 fn Actions::placeholder_component(
   self : Actions,
   input : @rabbita.Val[Placeholder],
+  search : @rabbita.Val[@conversation.Search],
 ) -> @rabbita.Val[(String, @html.Html)] {
-  input.map(row => {
+  input.map2(search, (row, search) => {
+    if !search.query.is_blank() {
+      return ("placeholder:\{row.id}", @html.nothing)
+    }
     let mut class = "conversation-row placeholder"
     if row.nested {
       class += " nested"
@@ -327,7 +332,7 @@ fn Actions::entry_component(
               _ => initial
             }
           })
-          self.placeholder_component(placeholder_input)
+          self.placeholder_component(placeholder_input, search)
         }
       }
     },

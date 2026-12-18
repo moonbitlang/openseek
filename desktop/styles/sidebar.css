@@ -33,8 +33,7 @@
 }
 
 /* The fixed history controls and sidebar toggle share the shell header.
-   Its leading edge stays clear for them and the native controls; the
-   Chat/Work switch takes the trailing edge. */
+   Its leading edge stays clear for them and the native window controls. */
 .sidebar-header {
   display: flex;
   align-items: center;
@@ -43,20 +42,12 @@
   padding-inline: var(--sidebar-toggle-reserved-width) var(--sidebar-header-inset);
 }
 
-.sidebar-mode {
-  /* Keep the switch's padding and gap out of the native window drag region. */
-  -webkit-app-region: no-drag;
-  --segmented-padding: var(--sidebar-mode-padding);
-  --segmented-gap: var(--titlebar-control-gap);
-  height: var(--sidebar-mode-height);
-}
-
-.sidebar-mode-option {
-  --icon-size: var(--titlebar-icon-size);
+.workspace-lead-icon,
+.workspace-cloud-badge {
+  --icon-size: var(--icon-sm);
   flex: none;
-  width: var(--titlebar-control-size);
-  height: var(--titlebar-control-size);
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text-muted);
 }
 

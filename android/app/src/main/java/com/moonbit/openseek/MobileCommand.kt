@@ -28,7 +28,14 @@ internal class MobileCommand private constructor(
         fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open",
             JSONObject().put("account", id.account).put("session", id.session))
 
-        fun sidebar(owner: MobileAccount, id: String) = MobileCommand("sidebar", id, owner.commandData())
+        fun sidebar(owner: MobileAccount, id: String, repository: String? = null) =
+            MobileCommand(
+                "sidebar",
+                id,
+                owner.commandData().apply {
+                    if (!repository.isNullOrEmpty()) put("repository", repository)
+                },
+            )
 
         fun refreshDevices(owner: MobileAccount) = MobileCommand("workspaces", "refreshDevices", owner.commandData())
 

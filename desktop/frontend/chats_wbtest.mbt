@@ -81,57 +81,6 @@ test "Chats exclude retired local history and user named workspaces remain proje
 }
 
 ///|
-test "the sidebar mode follows the conversation on screen and keeps a manual pick" {
-  let dispatch = test_dispatch()
-  let channel = @interop.ChannelId::Local
-  let root = channel.test_resource("/app-data/workspaces")
-  let managed = channel.test_resource("/app-data/workspaces/Unnamed workspace")
-  let named = channel.test_resource("/user/project")
-  let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([named, managed]),
-    chat_root: Some(Ok(root)),
-    active_project: Some(named),
-  })
-  assert_eq(model.sidebar_activation(), Some((WorkMode, model.active_session)))
-  // The first transition stamps the conversation already on screen.
-  let (_, model) = update(dispatch, ToggleSidebar, model)
-  assert_true(model.sidebar_mode is WorkMode)
-  // Browsing the other list does not move the conversation, and the pick
-  // survives unrelated messages while that conversation stays on screen.
-  let (_, browsing) = update(dispatch, SidebarModeSelected(ChatMode), model)
-  assert_true(browsing.sidebar_mode is ChatMode)
-  assert_eq(browsing.active_session, model.active_session)
-  let (_, settled) = update(dispatch, ToggleSidebar, browsing)
-  assert_true(settled.sidebar_mode is ChatMode)
-  // A dialog preserves the conversation's list and the manual pick.
-  let (_, settings) = update(dispatch, OpenSetup, settled)
-  assert_true(settings.sidebar_activation() == settled.sidebar_activation())
-  assert_true(settings.sidebar_mode is ChatMode)
-  // Retired standalone chats no longer claim a sidebar list.
-  let in_work = { ..model, sidebar_mode: WorkMode, }
-  let (_, revealed) = update(
-    dispatch,
-    ToggleSidebar,
-    in_work.with_active_project(Some(managed)),
-  )
-  assert_true(revealed.sidebar_activation() is None)
-  let (_, ignored) = update(dispatch, SidebarModeLoaded(WorkMode), revealed)
-  assert_true(ignored.sidebar_mode is WorkMode)
-  let empty = test_model().with_dev(dev => { ..dev, active_project: None, })
-  let (_, restored) = update(dispatch, SidebarModeLoaded(ChatMode), empty)
-  assert_true(restored.sidebar_mode is ChatMode)
-}
-
-///|
-test "the stored sidebar mode round-trips and rejects unknown text" {
-  for mode in ([ChatMode, WorkMode] : Array[@sidebar.Mode]) {
-    assert_eq(parse_sidebar_mode(sidebar_mode_wire(mode)), Some(mode))
-  }
-  assert_true(parse_sidebar_mode("") is None)
-  assert_true(parse_sidebar_mode("code") is None)
-}
-
-///|
 test "stale workspace snapshots cannot move Chats back into Projects" {
   let dispatch = test_dispatch()
   let root = @interop.ChannelId::Local.test_resource("/app-data/workspaces")

@@ -144,7 +144,7 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
     @cloud.ListFailed(guest.cloud.epoch, guest.cloud.list_request, Unreachable),
     guest,
   )
-  let entries = failed_list.chat_sidebar_sections()[0].entries
+  let entries = failed_list.unified_sidebar_sections()[0].entries
   assert_false(
     entries.any(entry => {
       entry is @section.Placeholder({ id: "cloud-sign-in", .. })

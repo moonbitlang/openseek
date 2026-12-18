@@ -453,6 +453,12 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
     }
 }
 
+private data class CloudChatGroup(
+    val id: String,
+    val repository: String?,
+    val chats: List<RecentChat>,
+)
+
 @Composable
 internal fun SidebarDrawerPanel(
     open: Boolean,
@@ -460,16 +466,45 @@ internal fun SidebarDrawerPanel(
     recentChats: List<RecentChat>,
     onOpenChat: (RecentChatId) -> Unit,
     onAction: (String) -> Unit,
+    onNewCloudChat: (String?) -> Unit = { onAction("newCloud") },
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var foldedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val focusManager = LocalFocusManager.current
     val isSearching = query.isNotBlank()
     val filteredChats = remember(recentChats, query) {
         if (!isSearching) recentChats
-        else recentChats.filter { it.title.contains(query, ignoreCase = true) }
+        else recentChats.filter { chat ->
+            chat.title.contains(query, ignoreCase = true) ||
+                (chat.repository?.contains(query, ignoreCase = true) == true)
+        }
+    }
+    val cloudGroups = remember(filteredChats) {
+        val repoOrder = mutableListOf<String>()
+        val repoBuckets = LinkedHashMap<String, MutableList<RecentChat>>()
+        val loose = mutableListOf<RecentChat>()
+        for (chat in filteredChats) {
+            val repo = chat.repository?.takeIf { it.isNotEmpty() }
+            if (repo != null) {
+                val bucket = repoBuckets.getOrPut(repo) {
+                    repoOrder += repo
+                    mutableListOf()
+                }
+                bucket += chat
+            } else {
+                loose += chat
+            }
+        }
+        buildList {
+            for (repo in repoOrder) {
+                val chats = repoBuckets[repo].orEmpty()
+                if (chats.isNotEmpty()) add(CloudChatGroup("repo:$repo", repo, chats))
+            }
+            if (loose.isNotEmpty()) add(CloudChatGroup("cloud:loose", null, loose))
+        }
     }
     val newChatTool = remember(catalog.tools) {
         catalog.tools.firstOrNull { it.id == "newCloud" }
@@ -659,22 +694,36 @@ internal fun SidebarDrawerPanel(
                     }
                 }
 
-                item(key = "recent_header") {
-                    Text(
-                        text = stringResource(R.string.recent_chats),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)
-                            .semantics { heading() },
-                    )
-                }
-
-                items(filteredChats, key = { it.id }) { chat ->
-                    DrawerChatRow(
-                        chat = chat,
-                        onClick = { onOpenChat(chat.id) },
-                    )
+                for (group in cloudGroups) {
+                    val expanded = isSearching || group.id !in foldedGroups
+                    item(key = "group_${group.id}") {
+                        DrawerCloudGroupHeader(
+                            title = group.repository ?: stringResource(R.string.no_project_chats),
+                            iconRes = if (group.repository != null) R.drawable.ic_git_branch else R.drawable.ic_cloud_outline,
+                            expanded = expanded,
+                            canCreate = newChatTool?.enabled == true,
+                            newChatDescription = if (group.repository != null) {
+                                stringResource(R.string.new_chat_in_project, group.repository)
+                            } else {
+                                stringResource(R.string.start_cloud_conversation)
+                            },
+                            onToggle = {
+                                if (!isSearching) {
+                                    foldedGroups = if (expanded) foldedGroups + group.id else foldedGroups - group.id
+                                }
+                            },
+                            onNewChat = { onNewCloudChat(group.repository) },
+                        )
+                    }
+                    if (expanded) {
+                        items(group.chats, key = { it.id }) { chat ->
+                            DrawerChatRow(
+                                chat = chat,
+                                indented = true,
+                                onClick = { onOpenChat(chat.id) },
+                            )
+                        }
+                    }
                 }
 
                 if (catalog.notice.isNotEmpty()) {
@@ -805,8 +854,75 @@ private fun DrawerActionRow(
 }
 
 @Composable
+private fun DrawerCloudGroupHeader(
+    title: String,
+    iconRes: Int,
+    expanded: Boolean,
+    canCreate: Boolean,
+    newChatDescription: String,
+    onToggle: () -> Unit,
+    onNewChat: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 42.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+            )
+        }
+        if (canCreate) {
+            IconButton(
+                onClick = onNewChat,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit_square),
+                    contentDescription = newChatDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DrawerChatRow(
     chat: RecentChat,
+    indented: Boolean = false,
     onClick: () -> Unit,
 ) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
@@ -818,7 +934,12 @@ private fun DrawerChatRow(
             .background(background)
             .semantics { selected = chat.current }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(
+                start = if (indented) 34.dp else 12.dp,
+                end = 12.dp,
+                top = 9.dp,
+                bottom = 9.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

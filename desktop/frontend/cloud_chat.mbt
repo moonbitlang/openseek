@@ -407,12 +407,6 @@ fn update_cloud(
     } else {
       model.select_menu
     },
-    sidebar_mode: if message
-      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
-      @sidebar.ChatMode
-    } else {
-      model.sidebar_mode
-    },
     delete_confirm: match model.delete_confirm {
       Open(CloudDelete(account~, session~, ..)) if cloud.user_id !=
         Some(account) ||
@@ -770,9 +764,24 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
 }
 
 ///|
+fn Model::latest_cloud_repo_branch(self : Model, repo : String) -> String {
+  for item in self.cloud.sidebar_sessions() {
+    if !item.archived &&
+      item.github_resource is Some((item_repo, branch)) &&
+      item_repo == repo &&
+      !branch.is_empty() {
+      return branch
+    }
+  }
+  "main"
+}
+
+///|
 fn Model::cloud_chat_rows(
   self : Model,
   archived~ : Bool = false,
+  grouped~ : Bool = false,
+  nested~ : Bool = false,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
   let pinned_keys = Set::from_array(self.pinned_conversations)
@@ -797,6 +806,8 @@ fn Model::cloud_chat_rows(
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
       pinned=pinned_keys.contains(row_id.key()),
+      grouped~,
+      nested~,
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -808,12 +819,139 @@ fn Model::cloud_chat_rows(
 }
 
 ///|
+fn Model::cloud_sidebar_groups(
+  self : Model,
+) -> (Array[@project.Input], @project.Input?) {
+  guard self.cloud.user_id is Some(account) else { return ([], None) }
+  let pinned_keys = Set::from_array(self.pinned_conversations)
+  let active_session = match (self.screen, self.cloud_identity()) {
+    (Chat, Some(@interop.Cloud(account=owner, session~))) if owner == account =>
+      Some(session)
+    _ => None
+  }
+  let can_start = self.can_create_cloud_conversation()
+  let repo_order : Array[String] = []
+  let repo_rows : Map[String, Array[(RowStamp, @conversation.Input)]] = Map([])
+  let loose_rows : Array[(RowStamp, @conversation.Input)] = []
+  for item in self.cloud.sidebar_sessions() {
+    if item.archived {
+      continue
+    }
+    let row_id = @conversation.Id(
+      source=@conversation.CloudLive,
+      channel=account,
+      conversation=item.id,
+    )
+    let is_repo = item.github_resource is Some(_)
+    let stamped = cloud_chat_row(
+      item,
+      account,
+      self.locale,
+      !self.cloud.sessions.is_empty(),
+      active_session == Some(item.id),
+      self.cloud.conversations.get(item.id),
+      self.cloud.deletions.contains(item.id) ||
+      self.cloud.metadata_saves.contains(item.id),
+      self.conversation_rename,
+      pinned=pinned_keys.contains(row_id.key()),
+      grouped=is_repo,
+      nested=true,
+      pull_request=pull_request_badge(
+        self.changes,
+        self.locale,
+        item.pull_requests,
+        owner=@interop.Cloud(account~, session=item.id),
+      ),
+    )
+    match item.github_resource {
+      Some((repo, _)) =>
+        match repo_rows.get(repo) {
+          Some(existing) => existing.push(stamped)
+          None => {
+            repo_order.push(repo)
+            repo_rows[repo] = [stamped]
+          }
+        }
+      None => loose_rows.push(stamped)
+    }
+  }
+  let stamped_repos : Array[(RowStamp, @project.Input)] = []
+  for repo in repo_order {
+    guard repo_rows.get(repo) is Some(stamped) && !stamped.is_empty() else {
+      continue
+    }
+    let newest = ordered_by_recency(stamped.map(pair => (pair.0, pair.0)))[0]
+    let conversations = ordered_conversations(stamped)
+    let id = @project.Id(source="cloud.github", channel=account, root=repo)
+    let activation = if conversations.any(c => c.active) {
+      active_session
+    } else {
+      None
+    }
+    stamped_repos.push(
+      (
+        newest,
+        {
+          id,
+          kind: @project.CloudGithub,
+          title: repo,
+          label: repo,
+          host: None,
+          activation,
+          can_start,
+          managed: false,
+          reorderable: false,
+          initial_folded: self.folded_projects.contains(id.key()),
+          conversations,
+        },
+      ),
+    )
+  }
+  let repo_groups = ordered_by_recency(stamped_repos)
+  let show_loose = !loose_rows.is_empty() ||
+    (!self.work_available() && self.cloud_list_placeholder() is None)
+  let loose_group : @project.Input? = if show_loose {
+    let conversations = ordered_conversations(loose_rows)
+    let id = @project.Id(source="cloud.chats", channel=account, root="")
+    let label = @sidebar_messages.text(self.locale, NoProjectChats)
+    let activation = if conversations.any(c => c.active) {
+      active_session
+    } else {
+      None
+    }
+    Some({
+      id,
+      kind: @project.CloudChats,
+      title: label,
+      label,
+      host: None,
+      activation,
+      can_start,
+      managed: false,
+      reorderable: false,
+      initial_folded: self.folded_projects.contains(id.key()),
+      conversations,
+    })
+  } else {
+    None
+  }
+  (repo_groups, loose_group)
+}
+
+///|
 fn cloud_chat_stamp(item : @cloud.Session) -> RowStamp {
   item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms))
 }
 
 ///|
-fn cloud_chat_title(item : @cloud.Session, locale : @i18n.Locale) -> String {
+fn cloud_chat_title(
+  item : @cloud.Session,
+  locale : @i18n.Locale,
+  grouped~ : Bool = false,
+) -> String {
+  if grouped {
+    return item.title.unwrap_or(shell_text(locale, NewChatLabel))
+  }
   match (item.title, item.github_resource) {
     (Some(title), Some((repo, _))) =>
       title + " · " + repo.split("/").last().unwrap().to_owned()
@@ -833,6 +971,8 @@ fn cloud_chat_row(
   pending : Bool,
   rename : ConversationRename?,
   pinned~ : Bool = false,
+  grouped~ : Bool = false,
+  nested~ : Bool = false,
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
@@ -850,10 +990,14 @@ fn cloud_chat_row(
     {
       id,
       title: item.title.unwrap_or(
-        item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0),
+        if grouped {
+          shell_text(locale, NewChatLabel)
+        } else {
+          item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
+        },
       ),
-      label: cloud_chat_title(item, locale),
-      nested: false,
+      label: cloud_chat_title(item, locale, grouped~),
+      nested,
       active,
       pinned: !archived && pinned,
       loading: active && conversation is Some({ loading: true, .. }),

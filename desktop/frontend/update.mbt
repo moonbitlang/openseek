@@ -1731,7 +1731,6 @@ fn update_msg(
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
-        sidebar_mode: @sidebar.ChatMode,
         cloud_new_session_pending: false,
         pending_draft_move_from: None,
         select_menu: None,
@@ -2698,52 +2697,14 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
-    SidebarModeSelected(sidebar_mode) => {
-      guard model.work_available() else {
-        return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      }
-      if model.mode_switch_moves_column(sidebar_mode) {
-        let location : @routes.Location = match sidebar_mode {
-          ChatMode => { device: None, target: Cloud, }
-          WorkMode => { device: model.console.page_device, target: ChatNew, }
-        }
-        let next = if sidebar_mode is WorkMode {
-          { ..model, selected_conversation: None, }
-        } else {
-          model
-        }
-        let (cmd, next) = enter_location(
-          dispatch,
-          next,
-          location,
-          replace=false,
-        )
-        (
-          cmd,
-          {
-            ..next,
-            sidebar_mode,
-            sidebar_revealed: None,
-            sidebar: model.sidebar,
-          },
-        )
+    NewCloudRepoChat(repo) => {
+      let resource = if repo.is_empty() {
+        None
       } else {
-        (@cmd.none, { ..model, sidebar_mode, })
+        Some((repo, model.latest_cloud_repo_branch(repo)))
       }
+      switch_draft_to_cloud(dispatch, model, github_resource=resource)
     }
-    // A conversation already on screen has claimed the list, and a Cloud
-    // destination shows the Chat list; the stored pick only decides what any
-    // other empty page shows.
-    SidebarModeLoaded(sidebar_mode) =>
-      if !model.work_available() {
-        (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      } else if model.sidebar_revealed is None &&
-        !(model.navigation.location is Some(location) &&
-        location.target.is_cloud()) {
-        (@cmd.none, { ..model, sidebar_mode, })
-      } else {
-        (@cmd.none, model)
-      }
     WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
@@ -2999,32 +2960,41 @@ fn update_msg(
       )
     }
     NewChatRequested => {
+      if model.cloud_selected() || !model.work_available() {
+        if model.can_create_cloud_conversation() {
+          let active_repo = match model.cloud_identity() {
+            Some(@interop.Cloud(session~, ..)) =>
+              model.cloud
+              .sidebar_sessions()
+              .iter()
+              .find_first(item => item.id == session)
+              .bind(item => item.github_resource)
+            _ => model.cloud.draft_github_resource()
+          }
+          return switch_draft_to_cloud(
+            dispatch,
+            model,
+            github_resource=active_repo,
+          )
+        } else if model.work_available() {
+          return update(dispatch, NewChat, model)
+        } else {
+          return update(dispatch, CloudAction(@cloud.Create), model)
+        }
+      }
       let target = model
         .conversation_selection()
         .map(selection => (selection.channel, selection.workspace))
-      let mode : @sidebar.Mode = if model.cloud_identity() is Some(_) ||
-        model.cloud_draft_identity() is Some(_) ||
-        model.cloud_new_session_pending {
-        ChatMode
-      } else if target is Some((channel, project)) {
-        if model
-          .device_state(channel)
-          .map_or(false, dev => dev.is_chat_workspace(project)) {
-          ChatMode
-        } else {
-          WorkMode
-        }
-      } else {
-        model.sidebar_mode
-      }
-      if mode is @sidebar.WorkMode {
-        match target {
-          Some((channel, project)) =>
+      match target {
+        Some((channel, project)) =>
+          if model
+            .device_state(channel)
+            .map_or(false, dev => dev.is_chat_workspace(project)) {
+            update(dispatch, CloudAction(@cloud.Create), model)
+          } else {
             update(dispatch, NewChatIn(channel, Some(project)), model)
-          None => update(dispatch, NewChat, model)
-        }
-      } else {
-        update(dispatch, CloudAction(@cloud.Create), model)
+          }
+        None => update(dispatch, NewChat, model)
       }
     }
     TranscriptLinkOpened(slot~, path~) => {
@@ -8035,7 +8005,6 @@ fn test_model() -> Model {
     ],
     focused: @interop.ChannelId::Local,
     console: local_console_state(login_return_to="/console/"),
-    sidebar_mode: WorkMode,
     active_session: "desktop-test",
     conversations: [test_conversation()],
   }
@@ -8314,36 +8283,6 @@ test "Cloud preferences are local while device settings retain their owner" {
       model,
     )
     assert_true(loaded == model)
-  }
-}
-
-///|
-test "device-less sidebar mode stays Chat for loaded and selected Work preferences" {
-  let dispatch = test_dispatch()
-  let base = test_model()
-  let cloud = {
-    ..base,
-    devices: [],
-    console: { ..base.console, page_device: None, },
-    sidebar_mode: WorkMode,
-  }
-  for message in [SidebarModeLoaded(WorkMode), SidebarModeSelected(WorkMode)] {
-    let (_, once) = update_msg(dispatch, message, cloud)
-    let (_, twice) = update_msg(dispatch, message, cloud)
-    assert_true(once.sidebar_mode is ChatMode)
-    assert_true(once.sidebar_mode == twice.sidebar_mode)
-    for host in [base, { ..base, devices: [], }] {
-      let (_, selected) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      let (_, repeated) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      assert_true(selected.sidebar_mode is WorkMode)
-      assert_true(selected.sidebar_mode == repeated.sidebar_mode)
-    }
   }
 }
 
