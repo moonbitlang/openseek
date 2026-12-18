@@ -1,141 +1,67 @@
-# Bundling command-line binaries
+# Packaging Desktop resources
 
-`package/build.mjs` acquires and stages the native tools shipped with
-SeekMoon: the engine and the MoonBit seed. Text search needs no bundled
-binary; it runs the `cli/rg` package through the seed's `moonx`.
+[build.mjs](build.mjs) acquires build inputs and stages the application tree
+for Proton. See [BUILD.md](../BUILD.md) for build and release commands.
 
-Adding a binary is complete only when acquisition, package layout, runtime
-lookup, child-process `PATH`, licensing, signing, and installed-artifact
-validation all agree.
+## Acquire verified inputs
 
-## Build input
+Keep platform and architecture mappings, archive formats, executable suffixes,
+and version pins with the build's host definitions. For pinned native and web
+vendor downloads, keep the expected SHA-256 in source, not beside the download.
 
-Keep platform facts together in `Hosts`:
+- Download over HTTPS. Recheck cached archives before reuse. Delete a bad
+  archive and stop rather than extracting unverified bytes.
+- Cache archives under `desktop/target/`, not extracted or generated outputs.
+  Recreate target-specific extraction directories to avoid stale files.
+- Select the MoonBit seed from [`.moonbit-version`](../.moonbit-version).
+  Verify the extracted compiler with `moonc -v` before writing its stamp.
 
-- exact upstream version and target name;
-- archive type and executable suffix;
-- SHA-256 for every downloaded third-party binary;
-- supported operating system and architecture.
+Text search runs `cli/rg` through the seed's `moonx`; it does not require a
+separate search executable.
 
-Download over HTTPS into `desktop/target/vendor-<tool>/cache/`. Recheck a
-cached archive before reuse. On mismatch, delete it and fail or redownload; do
-not stage unverified bytes. Extract into a target-specific work directory
-after deleting its previous contents.
+## Stage one application tree
 
-The MoonBit seed is selected by `desktop/.moonbit-version`. Packaging verifies
-the extracted compiler with `moonc -v` and writes the seed stamp only after the
-version matches.
+`Build.stage` owns `seekmoon/` below Proton's resource directory. Proton owns
+its platform-specific parent. Resolve installed files from
+`@proton.resource_dir()`, never from the working directory or a system copy.
 
-## Package layout
+- `bin/` holds the engine; `toolchains/` holds the platform seed. Preserve
+  executable permissions and platform suffixes. Stage licenses with each tool.
+- `share/` supplies resources shared with the CLI and TUI. The host syncs it
+  to `~/.openseek/share` under `~/.openseek/share.lock` and skips matching
+  `.hash` values. The engine checks `OPENSEEK_RESOURCES_DIR` before that copy.
+- `web/` supplies the same document and assets as the browser archive. Serve
+  `/assets/` from the origin root, including lazy loads, without rewriting
+  the document for nested routes. Keep the [push worker](../pwa/README.md)
+  at `/sw.js`, not under `/assets/`.
 
-Application-owned files live below Proton's resource directory:
+Use the resolved Office Viewer package for both compilation and runtime
+assets. Ship the fonts, PDF runtime, and required copyright, modification,
+license, and source notices in both browser and native builds.
 
-```text
-seekmoon/
-  bin/
-  share/             # synced to ~/.openseek/share (doc/, workflow/, artifact/, skills/, licenses/)
-  skills/seekmoon/
-  toolchains/
-  web/
-```
+Proton signs every Mach-O under `seekmoon/**`. Keep new executables inside
+that signing tree. Remove stray `_build` output from staged shared sources
+before signing, but retain the toolchain's own bundles.
 
-The shared frontend document lives at `web/index.html`; its resources live at
-`web/assets/`. Browser archives use the identical layout, and every host
-serves the document at its page routes with the resources at `/assets/`.
-`index.html` and the lazy PDF, Mermaid and export loads name those resources
-with root-absolute `/assets/` paths, so no host rewrites the document or
-depends on a `<base>`. The relay serves one current Browser bundle; a host
-built for another `HostProtocolRevision` is shown as unavailable instead of
-being driven. The separate visualization app remains under `web/viz/` for the
-host's own session sharing.
-The web app manifest and its icons from `desktop/pwa/` ship in the same asset
-directory; see `desktop/pwa/README.md`.
+## Preserve command lookup
 
-Add the executable and its licenses in `Build.stage`. Preserve platform
-suffixes and executable permissions. If a macOS binary requires signing, also
-it is covered by the `seekmoon/**` signing tree under
-`platforms.macos.package.sign.binaries` in `proton.project.json`; Proton signs
-every Mach-O in that tree, so a toolchain upgrade needs no list update.
+Prepend the bundled MoonBit bin directory, then the packaged command bin,
+to the login-shell `PATH`. Restore that order after terminal shell startup.
+Check the host, engine, integrated terminals, and children started with
+`inherit_env=false`. On Windows, do not create competing `Path` and `PATH`
+entries.
 
-If notarized packaging fails after creating a DMG, the build retrieves Apple
-reports for this build's submissions and matches their SHA-256 to that DMG.
-The matching reports, including their status and validation errors, appear in
-the build log. A failed diagnostic lookup preserves the original build failure.
+## Verify the installed artifact
 
-Do not resolve package files from the process working directory. Host features
-append canonical paths to `@proton.resource_dir()`. Installed lookup must fail
-closed rather than silently use a system copy.
+Follow the [Desktop validation rules](../AGENTS.md). For shared staging changes,
+run `moonx cli/just desktop-build-scripts-check` from the repository root and rebuild
+on affected platforms. Inspect the installed copy, not the extraction tree.
 
-## macOS debugger attachment
-
-Development packages use `macos/MoonBit365Dev.entitlements`, which includes
-`com.apple.security.get-task-allow` so LLDB can attach after launch with
-`xcrun lldb -p <PID>`. Release packages (`--release`) use
-`macos/MoonBit365.entitlements` without this permission. Rebuild and relaunch
-MoonBit365Dev to apply entitlement changes; they do not change an already
-running process. macOS must also authorize the debugger as a developer tool.
-
-## Process environment
-
-The intended `PATH` precedence is:
-
-```text
-bundled MoonBit bin : packaged command bin : login-shell PATH
-```
-
-Check the Desktop process, engine, integrated terminals, and
-children created with `inherit_env=false`. Login shells can replace `PATH`, so
-terminal activation must restore the packaged directories afterward. On
-Windows, avoid creating separate `Path` and `PATH` entries.
-
-Development may use a documented system command because `package/dev` does
-not stage the production resource tree. A successful development run is not
-evidence that the installed lookup works.
-
-## Validation
-
-### Development checks
-
-Follow the [Desktop validation rules](../AGENTS.md#validation-by-change-scope).
-Commands below run from the repository root.
-
-| Change | Targeted checks |
-| --- | --- |
-| Platform-specific build entry or resources | Affected script/package checks and a build on that platform. |
-| Shared acquisition, staging, signing, or build logic | Matching tests listed in [desktop/justfile](../justfile); use `moonx cli/just desktop-build-scripts-check` when multiple entries are affected. Build affected platform variants. |
-| Installed lookup or process environment | Relevant native package tests, such as `moon -C desktop/backend test host --target native`, and the affected behavior in an installed package. |
-
-Expand to other platforms or root `moonx cli/just check`, `moonx cli/just test`,
-and `moonx cli/just build` when shared contracts, dependencies, or build changes
-affect them, or when explicitly required. Local packaging edits do not
-automatically require them.
-
-### Complete release validation
-
-For a complete release, build on every supported target operating system using
-its corresponding command:
-
-```sh
-moon run ./desktop/package/macos -- --no-open
-moon run ./desktop/package/linux
-moon run ./desktop/package/windows
-```
-
-These commands download fixed Mermaid, xterm, and KaTeX distributions plus a
-standalone esbuild executable, verify their checked-in SHA-256 digests, and
-cache only the archives below `desktop/target/vendor-web/cache`. They do not
-require npm.
-
-Inspect the installed copy, not the extraction directory. During development,
-select checks for the changed behavior; for complete release validation, apply
-the platform-relevant checks to each installed artifact:
-
-- run the packaged binary's harmless version probe;
-- confirm licenses and executable permissions;
-- inspect architecture and dynamic libraries;
-- verify macOS deployment targets and strict signatures;
-- test Windows portable ZIP and installer outputs;
-- run the Linux AppImage with and without FUSE when supported;
-- test on a machine without a system copy of the command;
-- remove the packaged binary in a disposable package copy and confirm installed
-  features report it missing.
+1. Probe each changed binary's version, architecture, linked libraries,
+   permissions, and licenses. Check that the staged assets load without a CDN.
+2. Test without a system installation. Then remove the bundled tool from a
+   disposable package copy and confirm the feature reports it missing rather
+   than silently falling back to a system command.
+3. On macOS, verify deployment targets, strict signatures, and the notarization
+   ticket. On Windows, test the ZIP and installer. On Linux, exercise the
+   AppImage with and without FUSE where supported.
