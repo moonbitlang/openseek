@@ -271,9 +271,13 @@ fn default_prompt() -> String {
     #|
     #|### MCP services
     #|
-    #|MCP tools for external services do not go through `@tools.call`; import `"moonbitlang/openseek_tools@0.5.0/mcp" @mcp`. First discover available servers and tools with `println(@mcp.search(query="list open issues").text)`, inspect a selected tool's arguments schema with `println(@mcp.describe(server="tracker", tool="list_issues").text)`, then call `@mcp.call(server, tool, arguments)` and check `is_error`. Never probe with a write operation.
+    #|External MCP tools are separate from `@tools.call`. Import `"moonbitlang/openseek_tools@0.5.0/mcp" @mcp`:
     #|
-    #|After `describe` confirms a tool's contract (for example, `tracker` / `list_issues`), prefer structured `data` with a text fallback to `content`:
+    #|1. Find tools: `println(@mcp.search(query="list open issues"))`
+    #|2. Inspect arguments: `println(@mcp.describe(server="tracker", tool="list_issues"))`
+    #|3. Call a tool: `@mcp.call(server, tool, arguments)` (check `is_error`; never probe with a write call)
+    #|
+    #|Prefer structured `data` with a text fallback to `content`:
     #|
     #|```mbtx
     #|---
