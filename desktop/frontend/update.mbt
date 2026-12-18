@@ -3258,14 +3258,7 @@ fn update_msg(
         model.pending_draft_move_from,
         @interop.Host(owner),
       )
-      let settled = { ..activated, pending_draft_move_from: None, }
-      probe_branch(
-        dispatch,
-        settled,
-        owner.channel,
-        owner.session,
-        Some(project),
-      )
+      (@cmd.none, { ..activated, pending_draft_move_from: None, })
     }
     Ssh(msg) => update_ssh(dispatch, msg, model)
     PickProject(channel) => {
