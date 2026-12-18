@@ -4,9 +4,16 @@
 
 | Package | Purpose |
 | --- | --- |
+| `types` | Host-scoped project identifiers, project display names and conversation locations |
 | `pathx`, `policy`, `process`, `watch` | File paths, directory exclusions, subprocesses and file events |
 | `moon/language`, `moon/remote`, `moon/types` | Moon IDE queries, HTTP editor integration and shared types |
 | `github`, `github/repository`, `github/monitor`, `github/types` | Git operations, repositories, pull requests and CI checks |
+
+## Conversation locations
+
+A host assigns each project an opaque `ProjectId`. Keep the host alongside the ID when combining projects from different environments. A display name can change or match another project's name.
+
+`Location` records whether a conversation is standalone, uses a project's main checkout or uses a worktree within that project. A missing checkout or an offline host leaves this association intact. Multiple conversations can share a location, so a location alone cannot identify a conversation.
 
 ## Moon IDE and file events
 
