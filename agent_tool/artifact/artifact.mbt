@@ -162,71 +162,48 @@ fn decode_action(arguments : Json) -> Action raise {
 }
 
 ///|
-/// Validate a single-segment, flat, cross-platform-safe artifact filename.
+/// Validate a single-segment, flat, cross-platform-safe artifact filename using
+/// the shared `workspace_file_ref` contract.
 pub fn validate_artifact_name(name : String) -> String raise {
-  guard !name.is_empty() else { fail("artifact name must not be empty") }
-  guard name.trim().to_owned() == name else {
-    fail(
-      "artifact name must not have leading or trailing whitespace: '\{name}'",
-    )
-  }
-  guard @utf8.encode(name).length() <= 128 else {
-    fail("artifact name exceeds 128 UTF-8 bytes")
-  }
-  guard name != "." &&
-    name != ".." &&
-    !name.has_prefix(".") &&
-    !name.has_suffix(".") &&
-    !name.has_suffix(" ") else {
-    fail(
-      "artifact name must be a non-hidden flat filename without trailing dots: '\{name}'",
-    )
-  }
-  for ch in name {
-    let code = ch.to_int()
-    if ch is ('/' | '\\' | ':' | '\u{0}') || code < 0x20 || code == 0x7f {
+  guard @workspace_file_ref.is_valid_flat_artifact_name(name) else {
+    if name.is_empty() {
+      fail("artifact name must not be empty")
+    }
+    if name.trim().to_owned() != name {
       fail(
-        "artifact name must be a single flat filename without path separators or control characters: '\{name}'",
+        "artifact name must not have leading or trailing whitespace: '\{name}'",
       )
     }
-  }
-  let stem = match name.split_once(".") {
-    Some((prefix, _)) => prefix.to_owned().to_upper()
-    None => name.to_upper()
-  }
-  if is_windows_reserved_name(stem) {
-    fail("artifact name uses a reserved device name: '\{name}'")
+    if @utf8.encode(name).length() >
+      @workspace_file_ref.MaxFlatArtifactNameBytes {
+      fail("artifact name exceeds 128 UTF-8 bytes")
+    }
+    if @workspace_file_ref.is_windows_reserved_name(name) {
+      fail("artifact name uses a reserved device name: '\{name}'")
+    }
+    if name.has_prefix(".") || name.has_suffix(".") || name.has_suffix(" ") {
+      fail(
+        "artifact name must be a non-hidden flat filename without trailing dots: '\{name}'",
+      )
+    }
+    fail(
+      "artifact name must be a single portable flat filename without path separators or unsafe characters: '\{name}'",
+    )
   }
   name
 }
 
 ///|
-fn is_windows_reserved_name(upper_stem : String) -> Bool {
-  match upper_stem {
-    "CON"
-    | "PRN"
-    | "AUX"
-    | "NUL"
-    | "COM1"
-    | "COM2"
-    | "COM3"
-    | "COM4"
-    | "COM5"
-    | "COM6"
-    | "COM7"
-    | "COM8"
-    | "COM9"
-    | "LPT1"
-    | "LPT2"
-    | "LPT3"
-    | "LPT4"
-    | "LPT5"
-    | "LPT6"
-    | "LPT7"
-    | "LPT8"
-    | "LPT9" => true
-    _ => false
+fn ascii_lower(value : String) -> String {
+  let out = StringBuilder()
+  for ch in value {
+    if ch >= 'A' && ch <= 'Z' {
+      out.write_char((ch.to_int() + 32).unsafe_to_char())
+    } else {
+      out.write_char(ch)
+    }
   }
+  out.to_string()
 }
 
 ///|
@@ -257,7 +234,50 @@ fn validate_scratch_dest(dest : String) -> String raise {
   guard !parts.is_empty() && !parts.any(part => part is ("" | "." | "..")) else {
     fail("'dest' must not contain empty, '.', or '..' path segments")
   }
+  guard parts[0] != ".git" && parts[0] != ".worktrees" else {
+    fail("'dest' must not target git or worktree bookkeeping: '\{trimmed}'")
+  }
+  for part in parts {
+    if @workspace_file_ref.has_unsafe_filename_chars(part) ||
+      @workspace_file_ref.is_windows_reserved_name(part) {
+      fail("'dest' contains an unsafe or reserved path segment: '\{part}'")
+    }
+  }
   trimmed
+}
+
+///|
+async fn scrub_artifacts_dir(
+  message : String,
+  artifacts_dir~ : String,
+) -> String noraise {
+  let mut out = message
+  if !artifacts_dir.is_empty() {
+    out = out.replace_all(old=artifacts_dir, new="<artifacts>")
+  }
+  let real = @fs.realpath(artifacts_dir) catch { _ => "" }
+  if !real.is_empty() && real != artifacts_dir {
+    out = out.replace_all(old=real, new="<artifacts>")
+  }
+  let parent_real = match @workspace_path.parent_dir(artifacts_dir) {
+    Some(parent) =>
+      try {
+        let resolved_parent = @fs.realpath(parent)
+        @workspace_path.join_child(
+          resolved_parent,
+          @workspace_path.path_basename(artifacts_dir),
+        )
+      } catch {
+        _ => ""
+      }
+    None => ""
+  }
+  if !parent_real.is_empty() &&
+    parent_real != artifacts_dir &&
+    parent_real != real {
+    out = out.replace_all(old=parent_real, new="<artifacts>")
+  }
+  out
 }
 
 ///|
@@ -269,7 +289,10 @@ async fn execute_artifact(
 ) -> @agent_tool.ToolAction {
   let action = decode_action(arguments) catch {
     error => {
-      let msg = @tool_error.failure_message("\{error}")
+      let msg = scrub_artifacts_dir(
+        @tool_error.failure_message("\{error}"),
+        artifacts_dir~,
+      )
       return @agent_tool.respond(
         "error: artifact requires \{msg}",
         is_error=true,
@@ -287,7 +310,10 @@ async fn execute_artifact(
         source~,
       ) catch {
         error => {
-          let msg = @tool_error.failure_message("\{error}")
+          let msg = scrub_artifacts_dir(
+            @tool_error.failure_message("\{error}"),
+            artifacts_dir~,
+          )
           @agent_tool.respond(
             "error publishing artifact '\{name}': \{msg}",
             is_error=true,
@@ -298,7 +324,10 @@ async fn execute_artifact(
     List =>
       list_artifacts(artifacts_dir~) catch {
         error => {
-          let msg = @tool_error.failure_message("\{error}")
+          let msg = scrub_artifacts_dir(
+            @tool_error.failure_message("\{error}"),
+            artifacts_dir~,
+          )
           @agent_tool.respond(
             "error listing artifacts: \{msg}",
             is_error=true,
@@ -309,7 +338,10 @@ async fn execute_artifact(
     Read(name~) =>
       read_artifact(artifacts_dir~, name~) catch {
         error => {
-          let msg = @tool_error.failure_message("\{error}")
+          let msg = scrub_artifacts_dir(
+            @tool_error.failure_message("\{error}"),
+            artifacts_dir~,
+          )
           @agent_tool.respond(
             "error reading artifact '\{name}': \{msg}",
             is_error=true,
@@ -326,7 +358,10 @@ async fn execute_artifact(
         overwrite~,
       ) catch {
         error => {
-          let msg = @tool_error.failure_message("\{error}")
+          let msg = scrub_artifacts_dir(
+            @tool_error.failure_message("\{error}"),
+            artifacts_dir~,
+          )
           @agent_tool.respond(
             "error staging artifact '\{name}' to scratch: \{msg}",
             is_error=true,
@@ -504,16 +539,22 @@ async fn scan_artifacts(canon_artifacts : String) -> Array[ArtifactEntry] {
       continue
     }
     let path = @workspace_path.join_child(canon_artifacts, name)
-    match @fs.kind(path, follow_symlink=false) {
+    let kind = @fs.kind(path, follow_symlink=false) catch {
+      @os_error.OsError(NotFound, ..) => continue
+      error => raise error
+    }
+    match kind {
       Regular => {
-        let file = @fs.open(path, mode=ReadOnly)
-        defer file.close()
-        entries.push({ name, bytes: file.size(), })
+        let bytes = @fs.file_size(path) catch {
+          @os_error.OsError(NotFound, ..) => continue
+          error => raise error
+        }
+        entries.push({ name, bytes, })
       }
       _ => ()
     }
   }
-  entries.sort_by((a, b) => a.name.compare(b.name))
+  entries.sort_by((a, b) => a.name.lexical_compare(b.name))
   entries
 }
 
@@ -551,6 +592,14 @@ async fn publish_artifact(
   let existing = match existing_dir {
     Some(canon) => scan_artifacts(canon)
     None => []
+  }
+  let folded_name = ascii_lower(name)
+  for entry in existing {
+    if ascii_lower(entry.name) == folded_name {
+      fail(
+        "artifact '\{name}' conflicts with existing artifact '\{entry.name}' (artifact names must be unique case-insensitively); publish a new versioned filename",
+      )
+    }
   }
   guard existing.length() + 1 <= MaxSessionArtifactFiles else {
     fail(
@@ -734,6 +783,16 @@ async fn copy_artifact_to_scratch(
     file => file.write(bytes),
     replace=overwrite,
     permission=0o600,
+    before_commit=() => {
+      if scope.deny_reason(destination) is Some(reason) {
+        fail("destination is not allowed: \{reason}")
+      }
+      if !overwrite && entry_exists_no_follow(destination) {
+        fail(
+          "scratch destination already exists: \{destination}; pass overwrite=true or choose another dest",
+        )
+      }
+    },
   )
   @agent_tool.respond(
     "ok: copied artifact/\{name} (\{bytes.length()} bytes) to \{destination}",

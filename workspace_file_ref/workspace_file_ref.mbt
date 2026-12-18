@@ -67,6 +67,16 @@ pub fn file_icon_path(kind : FileKind) -> String {
 }
 
 ///|
+/// Maximum UTF-8 byte length for a flat session artifact filename (`artifact/<name>`).
+pub const MaxFlatArtifactNameBytes : Int32 = 128
+
+///|
+const MaxLegacyArtifactDepth : Int32 = 8
+
+///|
+const MaxLegacySegmentBytes : Int32 = 255
+
+///|
 /// Decode one already-parsed fenced code block.
 ///
 /// `closed` must be true for a renderer to replace the source with a card.
@@ -91,19 +101,22 @@ pub fn parse(
   guard !is_absolute_or_uri(path) && !path.contains("://") else { return None }
   let normalized = path.replace_all(old="\\", new="/")
   guard !normalized.has_suffix("/") else { return None }
-  let components = normalized.split("/").collect()
-  guard !components.is_empty() && components.any(part => !part.is_empty()) else {
-    return None
-  }
-  guard !components.contains("..") else { return None }
-  let name = match normalized.rev_split_once("/") {
-    Some((_, name)) => name.to_owned()
-    None => normalized
-  }
-  guard !name.is_empty() && name != "." && name != ".." else { return None }
+  guard normalize_segments(normalized) is Some(segments) else { return None }
+  let name = segments[segments.length() - 1]
   let extension = extension_of(name)
   let kind = file_kind(name)
   Some({ path, name, extension, kind, artifact, })
+}
+
+///|
+/// Return the canonical POSIX relative path with `\` converted to `/` and
+/// redundant empty or `.` segments removed.
+pub fn WorkspaceFileRef::normalized_path(self : WorkspaceFileRef) -> String {
+  let replaced = self.path.replace_all(old="\\", new="/")
+  match normalize_segments(replaced) {
+    Some(segments) => segments.join("/")
+    None => replaced
+  }
 }
 
 ///|
@@ -117,51 +130,205 @@ pub(all) enum ArtifactLocation {
 }
 
 ///|
-fn is_flat_artifact_name(name : String) -> Bool {
-  guard !name.is_empty() &&
-    name.trim().to_owned() == name &&
-    name.length() <= 128 &&
-    !name.has_prefix(".") &&
-    !name.has_suffix(".") &&
-    !name.has_suffix(" ") &&
-    name != "." &&
-    name != ".." else {
-    return false
-  }
-  for ch in name {
+/// Three-way classification of an exported or referenced artifact path:
+/// - `SessionArtifact(loc)`: valid portable session artifact (archived & restored)
+/// - `InvalidSessionArtifact`: malformed path or invalid session artifact path
+///   (skipped on export, rejected on import, never falls back to workspace)
+/// - `WorkspacePath`: valid workspace-relative path (including nested
+///   `artifact/sub/...` and safe dotfiles like `artifact/.hidden.html`)
+#derive(Eq, Debug)
+pub(all) enum ExportArtifactClass {
+  SessionArtifact(ArtifactLocation)
+  InvalidSessionArtifact
+  WorkspacePath
+}
+
+///|
+fn utf8_byte_length(value : String) -> Int32 {
+  let mut bytes = 0
+  for ch in value {
     let code = ch.to_int()
-    if ch is ('/' | '\\' | ':' | '\u{0}') || code < 0x20 || code == 0x7f {
-      return false
+    if code < 0x80 {
+      bytes += 1
+    } else if code < 0x800 {
+      bytes += 2
+    } else if code < 0x10000 {
+      bytes += 3
+    } else {
+      bytes += 4
     }
   }
-  let stem = match name.split_once(".") {
-    Some((prefix, _)) => prefix.to_owned().to_upper()
-    None => name.to_upper()
+  bytes
+}
+
+///|
+/// Return whether `segment` contains control characters (`< 0x20` or `0x7f`),
+/// path separators or Windows-illegal filename characters, or ends with `.` or `' '`.
+pub fn has_unsafe_filename_chars(segment : String) -> Bool {
+  if segment.has_suffix(".") || segment.has_suffix(" ") {
+    return true
   }
-  match stem {
-    "CON"
-    | "PRN"
-    | "AUX"
-    | "NUL"
-    | "COM1"
-    | "COM2"
-    | "COM3"
-    | "COM4"
-    | "COM5"
-    | "COM6"
-    | "COM7"
-    | "COM8"
-    | "COM9"
-    | "LPT1"
-    | "LPT2"
-    | "LPT3"
-    | "LPT4"
-    | "LPT5"
-    | "LPT6"
-    | "LPT7"
-    | "LPT8"
-    | "LPT9" => false
-    _ => true
+  for ch in segment {
+    let code = ch.to_int()
+    if code < 0x20 ||
+      code == 0x7f ||
+      ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{0}') {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Return whether `segment`'s stem (before the first `.`, with trailing spaces
+/// stripped) matches a Windows reserved device name (case-insensitively).
+pub fn is_windows_reserved_name(segment : String) -> Bool {
+  let raw_stem = match segment.find(".") {
+    Some(index) => segment.exact_view(end=index).to_owned()
+    None => segment
+  }
+  let mut end = raw_stem.length()
+  while end > 0 && raw_stem[end - 1] == ' ' {
+    end -= 1
+  }
+  let stem = raw_stem.exact_view(end~).to_owned()
+  let upper = StringBuilder()
+  for ch in stem {
+    if ch >= 'a' && ch <= 'z' {
+      upper.write_char((ch.to_int() - 32).unsafe_to_char())
+    } else {
+      upper.write_char(ch)
+    }
+  }
+  upper.to_string()
+  is ("CON"
+  | "PRN"
+  | "AUX"
+  | "NUL"
+  | "CONIN$"
+  | "CONOUT$"
+  | "COM1"
+  | "COM2"
+  | "COM3"
+  | "COM4"
+  | "COM5"
+  | "COM6"
+  | "COM7"
+  | "COM8"
+  | "COM9"
+  | "COM¹"
+  | "COM²"
+  | "COM³"
+  | "LPT1"
+  | "LPT2"
+  | "LPT3"
+  | "LPT4"
+  | "LPT5"
+  | "LPT6"
+  | "LPT7"
+  | "LPT8"
+  | "LPT9"
+  | "LPT¹"
+  | "LPT²"
+  | "LPT³")
+}
+
+///|
+/// Return whether `name` is a valid flat session artifact filename under
+/// `artifact/<name>` (1..=128 UTF-8 bytes, no leading/trailing whitespace, no
+/// leading `.`, no unsafe filename characters, and not a Windows reserved name).
+pub fn is_valid_flat_artifact_name(name : String) -> Bool {
+  guard !name.is_empty() &&
+    name.trim().to_owned() == name &&
+    !name.has_prefix(".") &&
+    !has_unsafe_filename_chars(name) &&
+    utf8_byte_length(name) <= MaxFlatArtifactNameBytes &&
+    !is_windows_reserved_name(name) else {
+    return false
+  }
+  true
+}
+
+///|
+/// Canonicalize a portable relative path: rejects empty strings, NUL, tabs,
+/// newlines, URI schemes, absolute or Windows drive paths, trailing slashes,
+/// and `..`; converts `\` to `/` and folds redundant empty and `.` segments.
+pub fn normalize_relative_path(raw : String) -> String? {
+  guard !raw.is_empty() &&
+    !raw.contains_char('\u{0}') &&
+    !raw.contains_char('\t') &&
+    !raw.contains_char('\n') &&
+    !raw.contains_char('\r') &&
+    !raw.contains("://") &&
+    !is_absolute_or_uri(raw) else {
+    return None
+  }
+  let replaced = raw.replace_all(old="\\", new="/")
+  guard !replaced.has_suffix("/") else { return None }
+  normalize_segments(replaced).map(segments => segments.join("/"))
+}
+
+///|
+fn is_valid_legacy_segment(segment : String) -> Bool {
+  !segment.is_empty() &&
+  !segment.has_prefix(".") &&
+  utf8_byte_length(segment) <= MaxLegacySegmentBytes &&
+  !has_unsafe_filename_chars(segment) &&
+  !is_windows_reserved_name(segment) &&
+  !(segment is ("_build" | "target" | "node_modules"))
+}
+
+///|
+/// Classify a raw artifact or workspace reference path into a valid session
+/// artifact, an invalid/unsafe path, or a safe workspace-relative path.
+pub fn classify_export_artifact_path(raw : String) -> ExportArtifactClass {
+  guard normalize_relative_path(raw) is Some(canonical) else {
+    return InvalidSessionArtifact
+  }
+  if canonical.strip_prefix("artifact/") is Some(rest) {
+    let name = rest.to_owned()
+    if name.contains("/") {
+      return WorkspacePath
+    }
+    if name.has_prefix(".") {
+      if has_unsafe_filename_chars(name) || is_windows_reserved_name(name) {
+        return InvalidSessionArtifact
+      }
+      return WorkspacePath
+    }
+    if is_valid_flat_artifact_name(name) {
+      return SessionArtifact(SessionArtifact(name))
+    }
+    return InvalidSessionArtifact
+  }
+  if canonical.strip_prefix("scratch/artifact/") is Some(rest) {
+    let rel = rest.to_owned()
+    if rel.is_empty() {
+      return InvalidSessionArtifact
+    }
+    let rel_parts = rel.split("/").collect()
+    if rel_parts.is_empty() || rel_parts.length() > MaxLegacyArtifactDepth + 1 {
+      return InvalidSessionArtifact
+    }
+    for part in rel_parts {
+      if !is_valid_legacy_segment(part.to_owned()) {
+        return InvalidSessionArtifact
+      }
+    }
+    return SessionArtifact(LegacyScratchArtifact(rel))
+  }
+  WorkspacePath
+}
+
+///|
+/// Format a session artifact's relative path for user-facing labels and
+/// follow-up references: flat valid names use the canonical `artifact/<name>`
+/// form while legacy nested names retain `scratch/artifact/<rel>`.
+pub fn artifact_display_path(relative : String) -> String {
+  if is_valid_flat_artifact_name(relative) {
+    "artifact/\{relative}"
+  } else {
+    "scratch/artifact/\{relative}"
   }
 }
 
@@ -172,17 +339,10 @@ fn is_flat_artifact_name(name : String) -> Bool {
 pub fn WorkspaceFileRef::artifact_location(
   self : WorkspaceFileRef,
 ) -> ArtifactLocation? {
-  let path = self.path.replace_all(old="\\", new="/")
-  if path.strip_prefix("artifact/") is Some(rest) {
-    let name = rest.to_owned()
-    if is_flat_artifact_name(name) {
-      return Some(SessionArtifact(name))
-    }
-    return None
+  match classify_export_artifact_path(self.normalized_path()) {
+    SessionArtifact(location) => Some(location)
+    InvalidSessionArtifact | WorkspacePath => None
   }
-  path
-  .strip_prefix("scratch/artifact/")
-  .map(rest => LegacyScratchArtifact(rest.to_owned()))
 }
 
 ///|
@@ -209,8 +369,8 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
   let mut pending : Array[String] = []
   let mut index = 0
   while index < lines.length() {
-    if opening_fence(lines[index]) is Some((fence_length, info)) &&
-      closing_fence(lines, index + 1, fence_length) is Some(close) &&
+    if opening_fence(lines[index]) is Some((fence_char, fence_length, info)) &&
+      closing_fence(lines, index + 1, fence_char, fence_length) is Some(close) &&
       parse(info, lines[index + 1:close].join("\n"), closed=true)
       is Some(reference) {
       flush_text(parts, pending)
@@ -235,13 +395,15 @@ fn flush_text(parts : Array[MarkdownPart], pending : Array[String]) -> Unit {
 }
 
 ///|
-/// Return the opening backtick count and the recognized file fence info.
-fn opening_fence(line : String) -> (Int32, String)? {
+/// Return the opening fence character (` or ~), its count, and the recognized
+/// file fence info.
+fn opening_fence(line : String) -> (UInt16, Int32, String)? {
   let candidate = line.trim_start()
   guard candidate.length() >= FenceLanguage.length() + 3 else { return None }
-  guard candidate.has_prefix("```") else { return None }
+  let fence_char = candidate[0]
+  guard fence_char == '`' || fence_char == '~' else { return None }
   let mut count = 0
-  while count < candidate.length() && candidate[count] == '`' {
+  while count < candidate.length() && candidate[count] == fence_char {
     count += 1
   }
   guard count >= 3 else { return None }
@@ -249,28 +411,60 @@ fn opening_fence(line : String) -> (Int32, String)? {
   guard info == FenceLanguage || info == ArtifactFenceLanguage else {
     return None
   }
-  Some((count, info.to_owned()))
+  Some((fence_char, count, info.to_owned()))
 }
 
 ///|
 fn closing_fence(
   lines : Array[String],
   start : Int32,
+  fence_char : UInt16,
   minimum : Int32,
 ) -> Int32? {
+  // Valid file fences contain at most one non-empty line; aborting on a second
+  // non-empty line keeps scanning strictly linear on malformed inputs.
+  let mut saw_content = false
   for index in start..<lines.length() {
     let candidate = lines[index].trim()
-    if candidate.length() >= minimum && candidate.has_prefix("```") {
+    if candidate.length() >= minimum && candidate[0] == fence_char {
       let mut count = 0
-      while count < candidate.length() && candidate[count] == '`' {
+      while count < candidate.length() && candidate[count] == fence_char {
         count += 1
       }
       if count >= minimum && candidate[count:].is_blank() {
         return Some(index)
       }
     }
+    if !candidate.is_empty() {
+      if saw_content {
+        return None
+      }
+      saw_content = true
+    }
   }
   None
+}
+
+///|
+fn is_ascii_alpha(unit : UInt16) -> Bool {
+  (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z')
+}
+
+///|
+fn normalize_segments(normalized : String) -> Array[String]? {
+  let segments : Array[String] = []
+  for part in normalized.split("/") {
+    let segment = part.to_owned()
+    if segment == ".." {
+      return None
+    }
+    if segment.is_empty() || segment == "." {
+      continue
+    }
+    segments.push(segment)
+  }
+  guard !segments.is_empty() else { return None }
+  Some(segments)
 }
 
 ///|
@@ -281,7 +475,7 @@ fn is_absolute_or_uri(path : String) -> Bool {
   path.has_prefix("~/") ||
   path.has_prefix("~\\") ||
   has_ascii_prefix_ignore_case(path, "file:") ||
-  (path.length() >= 2 && path[1] == ':')
+  (path.length() >= 2 && is_ascii_alpha(path[0]) && path[1] == ':')
 }
 
 ///|
@@ -454,4 +648,222 @@ test "markdown parts replace only closed valid file fences" {
   let unfinished = markdown_parts("```openseek-file\nreports/a.txt")
   assert_eq(unfinished.length(), 1)
   assert_true(unfinished[0] is Text(text) && text.contains("openseek-file"))
+}
+
+///|
+test "workspace file references canonicalize dot, slash, backslash, and unicode colon paths" {
+  for
+    case in [
+      ("artifact//a.html", "artifact/a.html", Some("a.html")),
+      ("artifact/./a.html", "artifact/a.html", Some("a.html")),
+      ("./artifact/a.html", "artifact/a.html", Some("a.html")),
+      ("artifact\\a.html", "artifact/a.html", Some("a.html")),
+      ("artifact/sub/a.html", "artifact/sub/a.html", None),
+      ("scratch/artifact//a.html", "scratch/artifact/a.html", Some("a.html")),
+      ("scratch/artifact/./a.html", "scratch/artifact/a.html", Some("a.html")),
+      ("./scratch/artifact/a.html", "scratch/artifact/a.html", Some("a.html")),
+      (
+        "scratch\\artifact\\sub\\a.html",
+        "scratch/artifact/sub/a.html",
+        Some("sub/a.html"),
+      ),
+      (
+        "./scratch/artifact/./nested//view.html",
+        "scratch/artifact/nested/view.html",
+        Some("nested/view.html"),
+      ),
+      ("中:chart.html", "中:chart.html", None),
+      ("reports/./sub//中:chart.html", "reports/sub/中:chart.html", None),
+    ] {
+    let (raw, expected_norm, expected_artifact) = case
+    let reference = parse(ArtifactFenceLanguage, raw, closed=true).unwrap()
+    assert_eq(reference.path, raw)
+    assert_eq(reference.normalized_path(), expected_norm)
+    assert_eq(reference.artifact_path(), expected_artifact)
+  }
+  assert_eq(
+    artifact_display_path("dashboard-v1.html"),
+    "artifact/dashboard-v1.html",
+  )
+  assert_eq(artifact_display_path("deck-v1.pptx"), "artifact/deck-v1.pptx")
+  assert_eq(
+    artifact_display_path("sub/chart.svg"),
+    "scratch/artifact/sub/chart.svg",
+  )
+  assert_eq(
+    artifact_display_path(".hidden.html"),
+    "scratch/artifact/.hidden.html",
+  )
+  assert_eq(artifact_display_path("NUL .html"), "scratch/artifact/NUL .html")
+
+  // Bare dotfiles have no extension so they are never treated as HTML/SVG inline artifacts.
+  let dotfile = parse(ArtifactFenceLanguage, ".html", closed=true).unwrap()
+  assert_eq(dotfile.name, ".html")
+  assert_eq(dotfile.extension, None)
+
+  // ASCII drive prefixes and case-insensitive file: URIs remain rejected.
+  for
+    rejected in [
+      "C:\\secret.txt", "c:/secret.txt", "FILE:secret.html", "file:secret.html",
+      ".", "./.", "./..", "scratch/artifact/../escape.html",
+    ] {
+    assert_true(parse(FenceLanguage, rejected, closed=true) is None)
+  }
+
+  // Repeated opening fences followed by one valid block stay linear and parse cleanly.
+  let repeated = "```openseek-file artifact\n".repeat(2000) +
+    "scratch/artifact/real.html\n```"
+  let parts = markdown_parts(repeated)
+  assert_true(
+    parts.last() is Some(File({ path: "scratch/artifact/real.html", .. })),
+  )
+
+  // Tilde fences match CommonMark; mismatched backtick/tilde fences stay text;
+  // repeated unclosed tilde fences remain linear.
+  let tilde_parts = markdown_parts(
+    "~~~openseek-file artifact\nscratch/artifact/tilde.html\n~~~\n\n" +
+    "~~~openseek-file artifact\nscratch/artifact/mismatch.html\n```\n\n" +
+    "```openseek-file artifact\nscratch/artifact/mismatch2.html\n~~~\n\n" +
+    "~~~~openseek-file artifact\n".repeat(2000) +
+    "scratch/artifact/final.svg\n~~~~",
+  )
+  let tilde_files = tilde_parts
+    .iter()
+    .filter_map(part => {
+      match part {
+        File(file) => Some(file.path)
+        Text(_) => None
+      }
+    })
+    .collect()
+  assert_eq(tilde_files, [
+    "scratch/artifact/tilde.html", "scratch/artifact/final.svg",
+  ])
+}
+
+///|
+test "SSOT artifact validators and three-way classifier enforce portable rules" {
+  // Valid flat names, including names that would be skipped only in legacy trees.
+  for
+    valid in [
+      "dashboard-v1.html",
+      "deck.pptx",
+      "target",
+      "target.html",
+      "node_modules",
+      "a".repeat(128),
+      "中".repeat(42),
+    ] {
+    assert_true(is_valid_flat_artifact_name(valid))
+    assert_eq(
+      classify_export_artifact_path("artifact/" + valid),
+      SessionArtifact(SessionArtifact(valid)),
+    )
+  }
+
+  // Invalid flat names: empty, whitespace, dotfiles, unsafe chars, DEL, UTF-8 > 128, Windows devices.
+  for
+    invalid in [
+      "",
+      " ",
+      " a.html",
+      "a.html ",
+      ".hidden.html",
+      "a.html.",
+      "sub/a.html",
+      "a\\b.html",
+      "a:b.html",
+      "a<b.html",
+      "a>b.html",
+      "a\"b.html",
+      "a|b.html",
+      "a?b.html",
+      "a*b.html",
+      "bad\u{7f}.html",
+      "bad\u{01}.html",
+      "a".repeat(129),
+      "中".repeat(43),
+      "CON",
+      "con.html",
+      "NUL .html",
+      "CONIN$.txt",
+      "CONOUT$.html",
+      "COM1.svg",
+      "COM¹.html",
+      "LPT9.pdf",
+      "LPT³.html",
+    ] {
+    assert_false(is_valid_flat_artifact_name(invalid))
+  }
+
+  // Three-way classification distinguishes invalid session artifacts from safe workspace paths.
+  assert_eq(
+    classify_export_artifact_path("artifact/sub/page.html"),
+    WorkspacePath,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.hidden.html"),
+    WorkspacePath,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.bad\u{7f}.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.bad<>.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/NUL.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/NUL .html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/ a.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/" + "中".repeat(43)),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/bad\u{7f}.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("../escape.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(classify_export_artifact_path("reports/page.html"), WorkspacePath)
+
+  // Legacy scratch/artifact/<rel> rules: 1..=9 segments, no leading `.`, no unsafe/Windows/skipped dirs.
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/charts/revenue.html"),
+    SessionArtifact(LegacyScratchArtifact("charts/revenue.html")),
+  )
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/a/b/c/d/e/f/g/h/i.html"),
+    SessionArtifact(LegacyScratchArtifact("a/b/c/d/e/f/g/h/i.html")),
+  )
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/a/b/c/d/e/f/g/h/i/j.html"),
+    InvalidSessionArtifact,
+  )
+  for
+    bad_legacy in [
+      "scratch/artifact/.chart.html",
+      "scratch/artifact/sub/.hidden.html",
+      "scratch/artifact/.git/config",
+      "scratch/artifact/target/out.html",
+      "scratch/artifact/_build/out.html",
+      "scratch/artifact/node_modules/a.html",
+      "scratch/artifact/bad\u{7f}.html",
+      "scratch/artifact/CONIN$.html",
+      "scratch/artifact/" + "a".repeat(256),
+    ] {
+    assert_eq(classify_export_artifact_path(bad_legacy), InvalidSessionArtifact)
+  }
 }

@@ -24,17 +24,24 @@ async fn ApiState::publish_feedback(
   server_url~ : String,
 ) -> @protocol.SessionFeedbackReply {
   let reply = try {
-    let files = self.capture_conversation(payload.source)
+    let metadata : Json = {
+      "message": payload.metadata.message,
+      "environment": Json::object(payload.metadata.environment),
+      "source": { "mode": "local", "session_id": payload.source.session },
+    }
+    let metadata_bytes = @utf8.encode(metadata.stringify()).length()
+    let max_multipart_bytes = if metadata_bytes >= ShareMultipartArtifactCap {
+      0
+    } else {
+      ShareMultipartArtifactCap - metadata_bytes
+    }
+    let files = self.capture_conversation(payload.source, max_multipart_bytes~)
     @shares.submit_feedback(
       title=payload.source.title,
       html=files.html,
       json=files.json,
       key=payload.idempotency_key,
-      metadata={
-        "message": payload.metadata.message,
-        "environment": Json::object(payload.metadata.environment),
-        "source": { "mode": "local", "session_id": payload.source.session },
-      },
+      metadata~,
       server_url~,
       token=account.token,
     )

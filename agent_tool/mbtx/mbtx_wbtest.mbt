@@ -375,7 +375,7 @@ test "the mbtx description for the main agent" {
       #|`summary`, `stats`) and a `findings=N blockers=M` line, and FAILS on a blocker
       #|finding: the claim does not hold yet.
       #|
-      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`, also callable from PTC scripts via `@tools.call("artifact", { "action": "publish", ... })`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
     ),
   )
 }

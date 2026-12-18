@@ -12,13 +12,27 @@ pub const ArtifactFrameMaxHeight : Int32 = 16000
 
 pub const FenceLanguage : String = "openseek-file"
 
+pub const MaxFlatArtifactNameBytes : Int32 = 128
+
+pub fn artifact_display_path(String) -> String
+
 pub fn artifact_srcdoc(String, bridge_script~ : String) -> String
+
+pub fn classify_export_artifact_path(String) -> ExportArtifactClass
 
 pub fn file_icon_path(FileKind) -> String
 
 pub fn file_kind(String) -> FileKind
 
+pub fn has_unsafe_filename_chars(String) -> Bool
+
+pub fn is_valid_flat_artifact_name(String) -> Bool
+
+pub fn is_windows_reserved_name(String) -> Bool
+
 pub fn markdown_parts(String) -> Array[MarkdownPart]
+
+pub fn normalize_relative_path(String) -> String?
 
 pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
 
@@ -29,6 +43,13 @@ pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
 pub(all) enum ArtifactLocation {
   SessionArtifact(String)
   LegacyScratchArtifact(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExportArtifactClass {
+  SessionArtifact(ArtifactLocation)
+  InvalidSessionArtifact
+  WorkspacePath
 }
 
 #derive(Eq, @debug.Debug)
@@ -60,6 +81,7 @@ pub struct WorkspaceFileRef {
 }
 pub fn WorkspaceFileRef::artifact_location(Self) -> ArtifactLocation?
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
+pub fn WorkspaceFileRef::normalized_path(Self) -> String
 
 // Type aliases
 

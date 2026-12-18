@@ -4,6 +4,7 @@ import {
   "moonbitlang/openseek/agent_tool/write_scope",
   "moonbitlang/openseek/atomic_file",
   "moonbitlang/openseek/internal/workspace_path",
+  "moonbitlang/openseek/workspace_file_ref",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",

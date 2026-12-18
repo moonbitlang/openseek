@@ -18,7 +18,9 @@ pub async fn import_session(
   // Fresh ids belong to this import alone. Validate the whole family before
   // writing, then publish the parent last so a failed import can be removed.
   for record in records {
-    guard !store.exists(record.session.id()) else {
+    let session_dir = root.join("sessions").join(record.session.id().value())
+    guard !store.exists(record.session.id()) &&
+      !@fs.exists(session_dir.to_string()) else {
       raise EngineError("import session id already exists")
     }
   }
@@ -74,6 +76,13 @@ async fn write_imported_artifacts(
   for item in artifacts {
     let target = match item.location {
       SessionArtifact(name) => {
+        guard !name.is_empty() &&
+          name != "." &&
+          name != ".." &&
+          !name.contains("/") &&
+          !name.contains("\\") else {
+          raise EngineError("invalid imported artifact path")
+        }
         @fs.mkdir(
           artifacts_root,
           recursive=true,
@@ -83,6 +92,20 @@ async fn write_imported_artifacts(
         "\{artifacts_root}/\{name}"
       }
       LegacyScratchArtifact(relative) => {
+        let parts = relative.split("/").collect()
+        guard !parts.is_empty() else {
+          raise EngineError("invalid imported artifact path")
+        }
+        for part in parts {
+          let segment = part.to_owned()
+          guard !segment.is_empty() &&
+            segment != "." &&
+            segment != ".." &&
+            !segment.has_prefix(".") &&
+            !segment.contains("\\") else {
+            raise EngineError("invalid imported artifact path")
+          }
+        }
         let dest = "\{legacy_root}/\{relative}"
         let parent = @pathx.Path(dest).dirname().to_string()
         @fs.mkdir(parent, recursive=true, allow_existing=true, permission=0o700)

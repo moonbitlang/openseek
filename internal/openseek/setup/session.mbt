@@ -100,20 +100,25 @@ pub fn session_root(
 }
 
 ///|
+/// Whether the caller disabled durable session artifacts via `--no-artifacts`.
+pub fn artifacts_disabled(matches : @argparse.Matches) -> Bool {
+  matches.flags.get("no-artifacts") is Some(true)
+}
+
+///|
 /// Resolve an explicit `--artifacts-dir` override relative to the workspace,
-/// returning `None` when omitted and rejecting an explicitly empty CLI value.
+/// returning `None` when omitted and rejecting an explicitly empty CLI value
+/// or contradiction with `--no-artifacts`.
 pub fn artifacts_dir_override(
   matches : @argparse.Matches,
   workspace_root~ : String = ".",
 ) -> String? raise {
+  @options.reject_artifacts_contradiction(matches)
   let raw = match matches.values.get("artifacts-dir") {
     Some([dir, ..]) => dir.trim().to_owned()
     _ => ""
   }
   if raw.is_empty() {
-    if matches.sources.get("artifacts-dir") is Some(Argv) {
-      fail("--artifacts-dir must not be empty")
-    }
     return None
   }
   Some(@workspace_path.resolve(workspace_root, raw))

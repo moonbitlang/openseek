@@ -353,7 +353,7 @@ async fn multi_edit_files(
       @manifest_error.write_error(prepared_file.path, new_content) {
       Some(message) => Some(message)
       None =>
-        @write_scope.deny_write(
+        deny_write_path_and_target(
           write_scope?,
           denied_writes?,
           prepared_file.path,
@@ -471,7 +471,7 @@ async fn multi_edit_files(
   for write in writes {
     // Containment re-check at the moment of writing: the batch gate above
     // decided on filesystem state that awaits ago may have changed.
-    if @write_scope.deny_write(write_scope?, denied_writes?, write.path)
+    if deny_write_path_and_target(write_scope?, denied_writes?, write.path)
       is Some(reason) {
       return write_failed("\{write.path}: write blocked: \{reason}")
     }
@@ -1102,6 +1102,24 @@ fn baseline_json(before : @auto_check.CheckErrors) -> Json {
 /// never reported as a clean rollback. The containment scope gates these
 /// restore writes too — a path whose resolution changed since the
 /// batch was admitted is skipped and reported rather than written blind.
+
+///|
+async fn deny_write_path_and_target(
+  write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
+  path : String,
+) -> String? noraise {
+  if @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
+    return Some(reason)
+  }
+  let target = @fs.realpath(path) catch { _ => path }
+  if target != path {
+    return @write_scope.deny_write(write_scope?, denied_writes?, target)
+  }
+  None
+}
+
+///|
 async fn restore_files(
   writes : Array[PreparedWrite],
   write_scope? : @write_scope.WriteScope,
@@ -1109,7 +1127,7 @@ async fn restore_files(
 ) -> Array[String] {
   let failures : Array[String] = []
   for write in writes {
-    if @write_scope.deny_write(write_scope?, denied_writes?, write.path)
+    if deny_write_path_and_target(write_scope?, denied_writes?, write.path)
       is Some(_) {
       failures.push(write.path)
       continue

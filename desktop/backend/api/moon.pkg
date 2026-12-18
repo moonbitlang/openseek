@@ -25,12 +25,12 @@ import {
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/backend/internal/worktree",
   "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "tonyfettes/xlog",
 }
 
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",

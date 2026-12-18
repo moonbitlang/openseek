@@ -106,7 +106,7 @@ pub struct ConversationExport {
   json : String
 }
 pub fn ConversationExport::ConversationExport(@viz_export.StandaloneExport, Array[@viz_export.Session]) -> Self raise
-pub async fn ConversationExport::capture(EngineManager, @protocol.SessionExportPayload, String, String) -> Self
+pub async fn ConversationExport::capture(EngineManager, @protocol.SessionExportPayload, String, String, max_multipart_bytes? : Int32) -> Self
 
 type EditReplacement
 

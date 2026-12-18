@@ -1,88 +1,164 @@
 ///|
-const MaxArtifactFileBytes : Int32 = 8 * 1024 * 1024
+pub const MaxArtifactBytes : Int32 = 8_388_608
 
 ///|
-const MaxImportedArtifactsBytes : Int32 = 16 * 1024 * 1024
+pub const MaxArtifactsTotalBytes : Int32 = 16_777_216
 
 ///|
-fn safe_legacy_relative(relative : String) -> Bool {
-  guard !relative.is_empty() &&
-    !relative.has_prefix("/") &&
-    !relative.has_suffix("/") &&
-    !relative.contains("\\") &&
-    !relative.contains(":") &&
-    !relative.contains("\u{0}") else {
-    return false
+pub const MaxArtifactFiles : Int32 = 64
+
+///|
+fn ascii_lower(value : String) -> String {
+  let out = StringBuilder()
+  for unit in value {
+    if unit >= 'A' && unit <= 'Z' {
+      out.write_char((unit.to_int() + 32).unsafe_to_char())
+    } else {
+      out.write_char(unit)
+    }
   }
-  let parts : Array[String] = [ for p in relative.split("/") => p.to_owned() ]
-  !parts.is_empty() &&
-  !parts.any(part => part is ("" | "." | "..") || part.has_prefix("."))
+  out.to_string()
+}
+
+///|
+pub fn ascii_lower_path(value : String) -> String {
+  ascii_lower(value)
 }
 
 ///|
 fn decode_artifacts(
   dataset : Map[String, Json],
-  session_id : String,
-  total_bytes : Ref[Int32],
-) -> Array[ImportedArtifact] raise {
-  guard dataset.get("/api/artifacts/" + session_id) is Some(raw) else {
-    return []
-  }
-  guard raw is String(serialized) else {
-    raise SessionImportError("The export contains an invalid artifact bundle.")
-  }
-  guard (@json.parse(serialized) catch {
-      _ =>
-        raise SessionImportError(
-          "The export contains an invalid artifact bundle.",
-        )
-    })
-    is Object(entries) else {
-    raise SessionImportError("The export contains an invalid artifact bundle.")
-  }
-  let artifacts : Array[ImportedArtifact] = []
-  let seen : Map[String, Bool] = Map([])
-  for path, value in entries {
-    guard value is String(content) else {
-      raise SessionImportError("The export contains an invalid artifact entry.")
-    }
-    guard @workspace_file_ref.parse(
-        @workspace_file_ref.ArtifactFenceLanguage,
-        path,
-        closed=true,
+  source_ids : Map[String, Bool],
+) -> Map[String, Array[ImportedArtifact]] raise {
+  let by_source : Map[String, Array[ImportedArtifact]] = Map([])
+  let mut restored_files = 0
+  let mut restored_bytes = 0
+  let mut non_restored_files = 0
+  let mut non_restored_bytes = 0
+  for key, raw_entry in dataset {
+    guard key.strip_prefix("/api/artifacts/") is Some(owner) else { continue }
+    let owner_id = owner.to_owned()
+    guard source_ids.contains(owner_id) else {
+      raise SessionImportError(
+        "The export contains an invalid artifact record.",
       )
-      is Some(reference) &&
-      reference.artifact_location() is Some(location) else {
-      // Non-session workspace paths embedded in exports are not restored into
-      // the session's artifact directory.
-      continue
     }
-    let dedup_key = match location {
-      SessionArtifact(name) => "artifacts/" + name
-      LegacyScratchArtifact(relative) => {
-        if !safe_legacy_relative(relative) {
-          raise SessionImportError(
-            "The export contains an unsafe artifact path.",
-          )
+    let parsed_entry : Json? = match raw_entry {
+      String(serialized) => Some(@json.parse(serialized)) catch { _ => None }
+      _ => None
+    }
+    guard parsed_entry is Some(Object(entries)) else {
+      raise SessionImportError(
+        "The export contains an invalid artifact record.",
+      )
+    }
+    let restored : Array[ImportedArtifact] = []
+    let restored_by_ns : Map[String, String] = Map([])
+    let file_keys : Map[String, String] = Map([])
+    let dir_prefixes : Map[String, Unit] = Map([])
+    let seen_non_restored : Map[String, String] = Map([])
+    for raw_path, raw_content in entries {
+      guard raw_content is String(content) && !content.contains_char('\u{0}') else {
+        raise SessionImportError(
+          "The export contains an invalid artifact record.",
+        )
+      }
+      let byte_len = @utf8.encode(content).length()
+      match @workspace_file_ref.classify_export_artifact_path(raw_path) {
+        SessionArtifact(location) => {
+          let (ns_key, folded, legacy_rel) = match location {
+            SessionArtifact(name) =>
+              ("artifacts/" + name, "artifacts/" + ascii_lower(name), None)
+            LegacyScratchArtifact(rel) =>
+              (
+                "scratch/artifact/" + rel,
+                "scratch/artifact/" + ascii_lower(rel),
+                Some(rel),
+              )
+          }
+          match restored_by_ns.get(ns_key) {
+            Some(existing) => {
+              guard existing == content else {
+                raise SessionImportError(
+                  "The export contains conflicting duplicate artifact paths.",
+                )
+              }
+              continue
+            }
+            None => ()
+          }
+          if file_keys.get(folded) is Some(other) && other != ns_key {
+            raise SessionImportError(
+              "The export contains conflicting duplicate artifact paths.",
+            )
+          }
+          guard !dir_prefixes.contains(folded) else {
+            raise SessionImportError(
+              "The export contains conflicting artifact file and directory paths.",
+            )
+          }
+          if legacy_rel is Some(rel) {
+            let parts = rel.split("/").collect()
+            let mut prefix = "scratch/artifact"
+            for i in 0..<(parts.length() - 1) {
+              let segment = ascii_lower(parts[i].to_owned())
+              prefix = "\{prefix}/\{segment}"
+              guard !file_keys.contains(prefix) else {
+                raise SessionImportError(
+                  "The export contains conflicting artifact file and directory paths.",
+                )
+              }
+              dir_prefixes[prefix] = ()
+            }
+          }
+          guard restored_files < MaxArtifactFiles &&
+            byte_len <= MaxArtifactBytes &&
+            restored_bytes + byte_len <= MaxArtifactsTotalBytes else {
+            raise SessionImportError(
+              "The export contains artifacts that exceed the import size limit.",
+            )
+          }
+          restored_files += 1
+          restored_bytes += byte_len
+          file_keys[folded] = ns_key
+          restored_by_ns[ns_key] = content
+          restored.push({ location, content, })
         }
-        "scratch/artifact/" + relative
+        InvalidSessionArtifact =>
+          raise SessionImportError(
+            "The export contains an invalid artifact path.",
+          )
+        WorkspacePath => {
+          let canonical = @workspace_file_ref.normalize_relative_path(raw_path).unwrap()
+          match seen_non_restored.get(canonical) {
+            Some(existing) => {
+              guard existing == content else {
+                raise SessionImportError(
+                  "The export contains conflicting duplicate artifact paths.",
+                )
+              }
+              continue
+            }
+            None => ()
+          }
+          guard non_restored_files < MaxArtifactFiles &&
+            byte_len <= MaxArtifactBytes &&
+            non_restored_bytes + byte_len <= MaxArtifactsTotalBytes else {
+            raise SessionImportError(
+              "The export contains artifacts that exceed the import size limit.",
+            )
+          }
+          non_restored_files += 1
+          non_restored_bytes += byte_len
+          seen_non_restored[canonical] = content
+        }
       }
     }
-    if seen.contains(dedup_key) {
-      raise SessionImportError(
-        "The export contains duplicate artifact entries.",
-      )
+    if !restored.is_empty() {
+      by_source[owner_id] = restored
     }
-    seen[dedup_key] = true
-    let byte_len = @utf8.encode(content).length()
-    guard byte_len <= MaxArtifactFileBytes &&
-      total_bytes.val + byte_len <= MaxImportedArtifactsBytes else {
-      raise SessionImportError("The export exceeds the artifact import limit.")
-    }
-    total_bytes.val += byte_len
-    artifacts.push({ location, content, })
   }
-  artifacts
+  by_source
 }
 
 ///|
@@ -95,11 +171,10 @@ fn decode(text : String, imported : String) -> Array[Record] raise {
       "Expected an OpenSeek conversation export JSON file.",
     )
   }
-  let sessions : Array[Record] = []
+  let decoded : Array[(String, String, @agent_session.Session)] = []
   let keys : Map[String, Bool] = Map([])
   let mut original : String? = None
   let ids : Map[String, Bool] = Map([])
-  let artifact_bytes : Ref[Int32] = Ref(0)
   for row in rows {
     guard row
       is {
@@ -148,15 +223,26 @@ fn decode(text : String, imported : String) -> Array[Record] raise {
       id=local_id,
       system_prompt=header.system_prompt,
     )
-    let artifacts = decode_artifacts(dataset, id, artifact_bytes)
+    decoded.push(
+      (
+        id,
+        if prompt.is_blank() {
+          "Imported conversation"
+        } else {
+          prompt
+        },
+        session,
+      ),
+    )
+  }
+  let artifacts_by_source = decode_artifacts(dataset, ids)
+  let sessions : Array[Record] = []
+  for entry in decoded {
+    let (source_id, title, session) = entry
     sessions.push({
-      title: if prompt.is_blank() {
-        "Imported conversation"
-      } else {
-        prompt
-      },
+      title,
       session,
-      artifacts,
+      artifacts: artifacts_by_source.get(source_id).unwrap_or([]),
     })
   }
   sessions
