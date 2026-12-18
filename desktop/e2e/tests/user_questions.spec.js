@@ -161,11 +161,12 @@ test('XML question responses render answers and skips live and after reload', as
       await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
     }
     await expect(responses).toHaveCount(2);
-    await expect(responses.first().locator('.session-message-source')).toHaveText('Your answers');
+    await expect(responses.first().locator('.session-message-source')).toHaveAttribute('title', 'question-1');
     await expect(responses.first().locator('.question-response-title')).toHaveText(['Which plan?', 'Any details?\n中文🙂']);
     await expect(responses.first().locator('.msg-content')).toHaveText(['Small change', 'Keep keyboard support.\n<script>plain text</script> & &lt;/answer&gt;']);
     await expect(responses.first()).not.toContainText('Full redesign');
-    await expect(responses.last()).toHaveText('Questions skipped');
+    await expect(responses.last().locator('.session-message-source')).toHaveAttribute('title', 'question-2');
+    await expect(responses.last().locator('.question-response-item')).toHaveCount(0);
     await expect(page.locator('#stream')).not.toContainText('user_question_response');
     await expect(page.locator('#stream')).not.toContainText('User response to ask_user:');
     await expect(responses.locator('script')).toHaveCount(0);

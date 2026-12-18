@@ -26,13 +26,16 @@ test('Cloud Stop waits for termination and preserves the editable draft', async 
   const task = app.controlState(sessionA).task_id;
   await app.publishControl(sessionA, { approval: { id: 'approval-1', tool_name: 'shell', detail: 'run make check' } });
   const heartbeat = page.locator('#stream > .transcript-run-status:last-child');
-  await expect(heartbeat).toHaveText('Waiting for your approval…');
+  await expect(page.locator('.composer-approval')).toContainText('run make check');
+  await expect(heartbeat).toBeVisible();
+  const awaitingApproval = await heartbeat.innerText();
   await expect(app.rowContainer(sessionA).getByRole('status')).toHaveAccessibleName('Needs your input');
   await page.locator('#task').fill('Keep this next draft');
   await page.locator('#stop').click();
   await expect.poll(() => controls(app, 'stop')).toEqual([{ task_id: task, command: 'cancel' }]);
   await expect(page.locator('#stop')).toBeDisabled();
-  await expect(heartbeat).toHaveText('Stopping…');
+  await expect(heartbeat).not.toHaveText(awaitingApproval);
+  await expect(heartbeat).toBeVisible();
   await expect(page.locator('#task')).toBeEnabled();
   await page.locator('#task').fill('Still editable while stopping');
   // The engine can complete normally in a cancellation race. Its actual

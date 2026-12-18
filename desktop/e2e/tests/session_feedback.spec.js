@@ -4,6 +4,14 @@ import { CloudHarness, authOrigin, cloudOrigin, sessionA } from './support/cloud
 const message = '  窗口闪烁\n<em>second line</em>  ';
 const url = `${authOrigin}/v1/feedback/fb_test`;
 
+async function expectSubmitted(page) {
+  // Pending and retryable requests still show the message. Errors have role alert.
+  const submitted = page.locator('.composer-feedback-status[role="status"]').filter({
+    hasNot: page.locator('.composer-feedback-message'),
+  });
+  await expect(submitted).toBeVisible();
+}
+
 for (const mode of ['Cloud', 'Local']) {
   test(`${mode} feedback reports progress inline, retains edits and retries in the composer`, async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -70,7 +78,7 @@ for (const mode of ['Cloud', 'Local']) {
     await page.evaluate(() => navigator.clipboard.writeText('original clipboard'));
     await task.fill(command);
     await task.press('Enter');
-    await expect(status).toContainText('Submitting feedback…');
+    await expect(status).toHaveRole('status');
     await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
     await expect(task).toHaveValue('');
     await expect(task).toBeFocused();
@@ -86,7 +94,7 @@ for (const mode of ['Cloud', 'Local']) {
     await expect(task).toHaveValue('');
     await expect.poll(() => posts.length).toBe(2);
     gates[1].finish();
-    await expect(status).toHaveText('Feedback submitted');
+    await expectSubmitted(page);
     await expect(task).toHaveValue('');
     await task.fill(command);
     await task.press('Enter');
@@ -97,7 +105,7 @@ for (const mode of ['Cloud', 'Local']) {
     await task.press('Enter');
     await expect(task).toHaveValue(command);
     gates[2].finish();
-    await expect(status).toHaveText('Feedback submitted');
+    await expectSubmitted(page);
     await expect(task).toHaveValue(command);
     await expect(dialog).toBeHidden();
     await expect(page.getByText(url, { exact: true })).toHaveCount(0);
@@ -111,10 +119,10 @@ for (const mode of ['Cloud', 'Local']) {
     await task.fill('my next question, edited');
     await retryButton.click();
     await expect.poll(() => posts.length).toBe(5);
-    await expect(status).toContainText('Submitting feedback…');
+    await expect(status).toHaveRole('status');
     await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
     gates[4].finish();
-    await expect(status).toHaveText('Feedback submitted');
+    await expectSubmitted(page);
     await expect(status).toBeHidden();
     await expect(task).toHaveValue('my next question, edited');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('original clipboard');
@@ -148,7 +156,7 @@ for (const mode of ['Cloud', 'Local']) {
           bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13,
         }));
       }, command);
-      await expect(status).toContainText('Submitting feedback…');
+      await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
       await expect(task).toHaveValue('');
       await task.fill('next chat message');
       await task.press('Enter');
@@ -158,7 +166,7 @@ for (const mode of ['Cloud', 'Local']) {
       await expect(status.locator('.composer-feedback-message')).toHaveJSProperty('textContent', message);
       await task.fill('unsent draft while feedback is pending');
       gates[5].finish();
-      await expect(status).toHaveText('Feedback submitted');
+      await expectSubmitted(page);
       await expect(task).toHaveValue('unsent draft while feedback is pending');
       expect(posts).toHaveLength(6);
     }
@@ -202,7 +210,7 @@ for (const mode of ['Local', 'Cloud']) {
     expect(uploads).toBe(local ? 0 : 1);
     await expect(task).toHaveValue(command);
     await task.press('Enter');
-    await expect(status).toHaveText('Feedback submitted');
+    await expectSubmitted(page);
     await expect(task).toHaveValue('');
     expect(uploads).toBe(local ? 1 : 2);
   });
@@ -239,7 +247,7 @@ test('browser sign-in restores newer typing and the separate feedback retry', as
   await expect(task).toHaveValue('draft for my next message');
   expect(uploads).toBe(1);
   await status.getByRole('button', { name: 'Retry' }).click();
-  await expect(status).toHaveText('Feedback submitted');
+  await expectSubmitted(page);
   await expect(task).toHaveValue('draft for my next message');
   expect(uploads).toBe(2);
 });

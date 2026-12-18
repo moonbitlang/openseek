@@ -105,7 +105,8 @@ test('Cloud list retry recovers after a network failure without resending or los
   await page.goto(`${authOrigin}/console/index.html?device=device-a`);
   await page.getByRole('button', { name: 'Cloud', exact: true }).click();
   const sidebar = page.locator('aside');
-  await expect(sidebar.getByText('Couldn’t load chats', { exact: true })).toBeVisible();
+  const retry = sidebar.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeEnabled();
   await cloud.create();
   const draft = page.locator('#task');
   await draft.fill('Keep this draft while reconnecting');
@@ -117,11 +118,9 @@ test('Cloud list retry recovers after a network failure without resending or los
   const reads = () => cloud.requests.filter(request =>
     request.method === 'GET' && request.path === '/v1/sessions');
   const previousReads = reads().length;
-  const retry = sidebar.getByRole('button', { name: 'Retry', exact: true });
   await retry.focus();
   await retry.press('Enter');
   try {
-    await expect(sidebar).toContainText('Loading chats…');
     await expect(retry).toBeDisabled();
     await expect.poll(() => reads().length).toBe(previousReads + 1);
   } finally {

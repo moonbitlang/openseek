@@ -88,13 +88,13 @@ test('desktop Cloud downloads use the window save dialog and preserve cancel, sa
   await download.click();
   await expect.poll(() => saves().length).toBe(1);
   await expect(download).toBeEnabled();
-  await expect(dialog).not.toContainText("couldn't");
+  await expect(dialog.locator('.export-status')).toBeEmpty();
   expect(saves()[0].params.session).toBe(sessionA);
   expect(saves()[0].params.html).toBe(snapshot.html);
   expect(saves()[0].params).not.toHaveProperty('path');
   reply = { path: '/exports/cloud.html', opened: false };
   await download.click();
-  await expect(dialog).toContainText("couldn't open it automatically");
+  await expect(dialog.locator('.export-status')).toContainText(reply.path);
   failure = 'could not save the conversation export: disk full';
   await download.click();
   await expect(dialog).toContainText('disk full');

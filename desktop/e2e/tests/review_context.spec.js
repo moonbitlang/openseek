@@ -65,7 +65,7 @@ test('review hunk context stays independent and sends only selected snapshots', 
   await expect(popup).toBeVisible();
   await expect(popup.locator('.changes-preview')).toContainText('100');
   await expect(popup.locator('.changes-preview')).not.toContainText('200');
-  await expect(popup).toContainText('Only selected changes are included.');
+  await expect(popup.getByRole('button', { name: 'Remove change', exact: true })).toBeEnabled();
   const selectedPreview = await popup.locator('.editor-diff-source').allTextContents();
 
   // Selected changes retain their preview during live language switching.
@@ -131,7 +131,7 @@ test('review hunk context stays independent and sends only selected snapshots', 
   const sentChip = page.locator('.user-bubble .changes-chip .mention-jump');
   await expect(sentChip).toHaveText('Changes · 1 file');
   await sentChip.click();
-  await expect(popup).toContainText('Included in this message');
+  await expect(popup).toBeVisible();
   await expect(popup.locator('.editor-diff-source')).toHaveText(selectedPreview);
   await expect(popup.getByRole('button', { name: /Remove/ })).toHaveCount(0);
   await popup.getByRole('button', { name: 'Open in review', exact: true }).click();

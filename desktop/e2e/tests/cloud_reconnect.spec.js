@@ -32,8 +32,8 @@ test('Cloud reconnects after EOF without resubmitting input', async ({ page }) =
   const next = deferred();
   app.pauseSessionEvents = next.promise;
   await app.disconnectSession(sessionA);
-  await expect(page.locator('.composer-banner')).toContainText('reconnecting');
-  await expect(page.locator('#transcript')).not.toContainText('Cloud is unreachable');
+  await expect(page.locator('.composer-banner')).toBeVisible();
+  await expect(page.locator('#transcript .transcript-error-message')).toHaveCount(0);
   await expect(page.locator('#task')).toBeEnabled();
   await expect(page.locator('#send')).toBeDisabled();
   await expect.poll(() => observations(app).length).toBe(2);

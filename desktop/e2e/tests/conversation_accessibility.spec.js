@@ -90,9 +90,7 @@ test('opening another conversation saves an edited title, and a failed rename re
   const disclosure = page.getByRole('button', { name: 'workspace', exact: true });
   await disclosure.click();
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.notification')).toContainText(
-    'Rename failed: fixture rename unavailable',
-  );
+  await expect(page.locator('.notification')).toContainText('fixture rename unavailable');
   await disclosure.click();
   await expect(first.getByRole('button', { name: 'Saved by opening another', exact: true })).toBeVisible();
   await expect(input).toHaveCount(0);

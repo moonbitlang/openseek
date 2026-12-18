@@ -51,7 +51,7 @@ test('system language resolves at startup, handles storage failure, and manual s
   await page.locator('#language-select').click();
   await page.getByRole('option', { name: 'English', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.getByText(/Could not access the language preference:/)).toBeVisible();
+  await expect(page.getByText('Storage denied')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.evaluate(() => { Storage.prototype.setItem = window.__originalSetItem; });
 

@@ -116,7 +116,7 @@ test('existing Cloud documents use Upload confirmation and retain bytes after a 
   expect(creations(cloud)).toHaveLength(0);
   expect(cloud.imports).toHaveLength(0);
   await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.composer-image-notice.error')).toContainText('Cloud answered HTTP 503');
+  await expect(page.locator('.composer').getByRole('alert')).toContainText('503');
   await expect(page.getByRole('button', { name: 'Upload to workspace', exact: true })).toBeVisible();
   expect(cloud.imports).toHaveLength(1);
   cloud.importStatus = 200;

@@ -48,7 +48,7 @@ test('local Console signs in independently, keeps its account across reload, and
   await selectAccountMenuItem(page, 'Account');
   local.logoutStatus = 503;
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('the relay answered HTTP 503', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('503');
   expect(await storedAccount(page)).toEqual(browserAccount);
   local.logoutStatus = 204;
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();

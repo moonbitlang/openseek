@@ -92,7 +92,7 @@ test('a delayed fork cannot replace a newer missing destination', async ({ page 
   await expect(page.locator('.conversation-row[title="session-other"]')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
-  const unavailable = page.getByText('This destination no longer exists or is no longer attached.');
+  const unavailable = page.locator('[data-route-unavailable]');
   await expect(unavailable).toBeVisible();
   pending.resolve(finishFork());
   const fork = page.locator('.conversation-row[title="fork-session"]');

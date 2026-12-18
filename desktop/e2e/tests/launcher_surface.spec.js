@@ -12,14 +12,9 @@ test('new-tab popup supports keyboard navigation and dismissal', async ({ page }
   await trigger.click();
   await expect(menu).toBeVisible();
   expect(await menu.evaluate(element => element.matches(':popover-open'))).toBe(true);
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    'SearchSearch text across the workspace',
-    'FilesOpen a file from the workspace',
-    'ReviewReview changed files and diffs',
-    'GitHubBrowse pull requests and issues',
-    'WorkflowsSubagents this conversation delegated to',
-    'JobsFollow background commands and their logs',
-  ]);
+  for (const name of ['Search', 'Files', 'Review', 'GitHub', 'Workflows', 'Jobs']) {
+    await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  }
   await expect(menu.getByRole('menuitem', { name: 'Search', exact: true })).toBeFocused();
   await page.keyboard.press('End');
   await expect(menu.getByRole('menuitem', { name: 'Jobs', exact: true })).toBeFocused();

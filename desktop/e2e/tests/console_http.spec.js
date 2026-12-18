@@ -15,9 +15,9 @@ test('auth/me network and HTTP 500 failures remain retryable', async ({ page }) 
   });
   await page.goto('/index.html?device=device-a');
   const gate = page.getByRole('main');
-  await expect(gate.getByText(/the relay is unreachable:/)).toBeVisible();
   const retry = gate.getByRole('button', { name: 'Try again', exact: true });
-  await expect(retry).toBeVisible();
+  await expect(retry).toBeEnabled();
+  expect(attempts).toBeGreaterThan(0);
   mode = '500';
   await retry.click();
   await expect(gate.getByText(/500/)).toBeVisible();

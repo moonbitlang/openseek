@@ -32,7 +32,7 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
     await expect.poll(() => app.requests.filter(r => r.method === 'host.pick_attachment').length).toBe(attempt + 1);
     await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
     await expect(page.locator('#send')).toBeEnabled();
-    await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
+    await expect(page.locator('.composer-image-notice')).toHaveCount(0);
     cancel();
     await expect(page.locator('#task')).toHaveValue('Keep this draft');
   }
@@ -44,7 +44,7 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
   await expect(page.getByRole('alert').filter({ hasText: 'picker failed' })).toBeVisible();
   await expect(page.locator('#send')).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
-  await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
+  await expect(page.locator('.composer-image-notice:not([role="alert"])')).toHaveCount(0);
   expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
 
   // Selection blocks send only while preparing the selected attachment.

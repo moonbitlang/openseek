@@ -82,7 +82,7 @@ test('large semantic selection retries and sends its original draft while later 
   const composer = page.locator('#task');
   await composer.fill('Inspect the original selection');
   await page.getByTitle('Send', { exact: true }).click();
-  await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
+  await expect(page.locator('.notification')).toContainText('disk full');
   await expect(composer).toBeEnabled();
   await expect(composer).toHaveValue('Inspect the original selection');
   expect(app.requests.filter(request => request.method === 'agent.start')).toHaveLength(0);
@@ -199,7 +199,7 @@ test('failed preparation restores the latest selection', async ({ page }) => {
   await page.getByTitle('Send', { exact: true }).click();
   await expect(composer).toBeDisabled();
   await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
-  await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
+  await expect(page.locator('.notification')).toContainText('disk full');
   await expect(composer).toHaveValue('Inspect selected matches');
   await expect(chips).toHaveCount(1);
   await expect(chips).toContainText('100 matches');
