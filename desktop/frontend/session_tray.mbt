@@ -51,20 +51,6 @@ fn tray_text(
 }
 
 ///|
-fn Model::current_draft_composer_owner(
-  self : Model,
-) -> @interop.ConversationIdentity? {
-  if self.cloud_draft_identity() is Some(owner) {
-    Some(owner)
-  } else if self.composing_new_chat() &&
-    self.active_conversation() is Some(conv) {
-    Some(@interop.Host({ channel: conv.device, session: conv.session_id, }))
-  } else {
-    None
-  }
-}
-
-///|
 fn Model::with_composer_draft_moved(
   self : Model,
   from : @interop.ConversationIdentity?,
@@ -298,8 +284,7 @@ fn switch_draft_to_cloud(
   model : Model,
   github_resource? : (String, String)?,
 ) -> (@cmd.Cmd, Model) {
-  let prev_owner = model.current_draft_composer_owner()
-  let base = { ..model, select_menu: None, pending_draft_move_from: None, }
+  let base = { ..model, select_menu: None, }
   if base.can_create_cloud_conversation() {
     let base = { ..base, cloud_new_session_pending: false, }
     let (route_cmd, routed) = if base.navigation.location is Some(location) &&
@@ -319,12 +304,7 @@ fn switch_draft_to_cloud(
         update_cloud(dispatch, @cloud.SetDraftGithubResource(resource), created)
       None => (@cmd.none, created)
     }
-    let moved = match with_res.cloud_draft_identity() {
-      Some(cloud_owner) =>
-        with_res.with_composer_draft_moved(prev_owner, cloud_owner)
-      None => with_res
-    }
-    (@cmd.batch([route_cmd, create_cmd, res_cmd]), moved)
+    (@cmd.batch([route_cmd, create_cmd, res_cmd]), with_res)
   } else if base.navigation.location is Some(location) &&
     !location.target.is_cloud() {
     enter_location(
@@ -355,13 +335,7 @@ fn switch_draft_to_host_channel(
   channel : @interop.ChannelId,
   explicit_workspace? : @common.Uri,
 ) -> (@cmd.Cmd, Model) {
-  let prev_owner = model.current_draft_composer_owner()
-  let base = {
-    ..model,
-    select_menu: None,
-    cloud_new_session_pending: false,
-    pending_draft_move_from: prev_owner,
-  }
+  let base = { ..model, select_menu: None, cloud_new_session_pending: false, }
   let (route_cmd, base) = if base.navigation.location is Some(location) &&
     location.target.is_cloud() {
     let device_param = match channel {
