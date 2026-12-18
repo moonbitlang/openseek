@@ -36,6 +36,7 @@ pub(all) struct Checkout {
   phase : CheckoutPhase
   show_details : Bool
 }
+pub fn Checkout::native_confirmation(Self, @i18n.Locale, (String, String, Msg, Bool) -> @json.Json) -> @json.Json
 pub fn Checkout::notice(Self, @i18n.Locale) -> CheckoutNotice?
 
 #derive(Eq)

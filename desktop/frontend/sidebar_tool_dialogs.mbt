@@ -6,6 +6,7 @@ fn Model::settings_dialog_open(self : Model) -> Bool {
 ///|
 fn Model::web_settings_dialog_open(self : Model) -> Bool {
   self.settings_open &&
+  !self.native_incompatible_tool() &&
   (
     !@mobile_shell.owns(SettingsNavigation) ||
     self.settings_navigation_page() is None
@@ -103,6 +104,9 @@ fn settings_dialog_view(
       model.hosted_settings_section() is Some(_)
     }),
     (content, locale, incompatible, deleting, open) => {
+      if incompatible && @mobile_shell.owns(Recovery) {
+        return @html.nothing
+      }
       if @mobile_shell.owns(SettingsNavigation) && !incompatible {
         return if open {
           hosted_tool_body(@settings.text(locale, Settings), content)
@@ -273,6 +277,9 @@ fn schedules_dialog_view(
     by=incompatible => incompatible.to_string(),
   )
   page.view3(locale, incompatible, (content, locale, incompatible) => {
+    if incompatible && @mobile_shell.owns(Recovery) {
+      return @html.nothing
+    }
     @rui.dialog(
       id="schedules-dialog",
       class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",

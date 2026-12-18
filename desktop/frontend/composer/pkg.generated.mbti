@@ -127,7 +127,7 @@ pub(all) enum ContextComponent {
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
   PendingSteerPanel(items~ : Array[PendingSteerInput])
-  ShellCommandsRunning(commands~ : Array[String])
+  ShellCommandsRunning(commands~ : Array[String], show_terminal~ : Bool)
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   ContextYieldNotice(continue_available~ : Bool)

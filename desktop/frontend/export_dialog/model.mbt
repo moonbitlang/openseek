@@ -42,7 +42,15 @@ priv enum Operation {
   SigningIn
   SignInRequired
   SignInFailed(@account_failure.Failure)
-  Saved(path~ : String, opened~ : Bool)
+  Saved(path~ : String?, opened~ : Bool)
+  Failed(Failure)
+}
+
+///|
+/// A picker can confirm a save without disclosing the destination.
+pub(all) enum DownloadResult {
+  Saved(path~ : String?, opened~ : Bool)
+  Cancelled
   Failed(Failure)
 }
 
@@ -67,7 +75,7 @@ pub(all) enum Msg {
   Download
   Share
   SignIn
-  Downloaded(generation~ : Int32, Result[@protocol.SessionExportReply, Failure])
+  Downloaded(generation~ : Int32, DownloadResult)
   Progress(@protocol.SessionShareProgress)
   HostProgress(@interop.ChannelId, @protocol.SessionShareProgress)
   Published(generation~ : Int32, Result[@protocol.SessionShareReply, Failure])
@@ -94,6 +102,12 @@ pub fn Model::Model(id_prefix~ : String = "conversation-export") -> Model {
 }
 
 ///|
+fn Model::next_generation(self : Model) -> Model {
+  self.retire_save()
+  { ..self, generation: self.generation + 1, }
+}
+
+///|
 pub fn Model::open(
   self : Model,
   source : @protocol.SessionExportPayload,
@@ -102,8 +116,7 @@ pub fn Model::open(
   (
     @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
-      ..self,
-      generation: self.generation + 1,
+      ..self.next_generation(),
       visible: true,
       content: Some({
         source: Host(channel, source),
@@ -157,24 +170,19 @@ pub fn Model::update(
       } else {
         close
       }
+      if self.file_pending() {
+        (cmd, { ..self, visible: false, })
+      } else {
+        (cmd, { ..self.next_generation(), visible: false, content: None, })
+      }
+    }
+    Download if !busy && !(content.source is File(_)) => {
+      let next = self.next_generation()
       (
-        cmd,
-        {
-          ..self,
-          visible: false,
-          content: if self.file_pending() {
-            self.content
-          } else {
-            None
-          },
-        },
+        next.download(emit, content.source, account, desktop~),
+        next.showing({ ..content, operation: Downloading, }),
       )
     }
-    Download if !busy && !(content.source is File(_)) =>
-      (
-        self.download(emit, content.source, account, desktop~),
-        self.showing({ ..content, operation: Downloading, }),
-      )
     Share if allow_share && !busy && content.publication is None =>
       if content.source
         is (Host(Remote("host"), _) | File(HostFile(Remote("host"), _))) {
@@ -194,7 +202,7 @@ pub fn Model::update(
       } else {
         match account {
           Some(account) => {
-            let next = { ..self, generation: self.generation + 1, }
+            let next = self.next_generation()
             (
               next.share(emit, content.source, account, desktop~),
               next.showing({ ..content, operation: Sharing(Preparing), }),
@@ -207,10 +215,10 @@ pub fn Model::update(
     SignIn if content.operation is (SignInRequired | SignInFailed(_)) =>
       (sign_in, self.showing({ ..content, operation: SigningIn, }))
     Downloaded(result, ..) if content.operation is Downloading => {
-      let operation = match result {
-        Ok({ path: Some(path), opened, }) => Saved(path~, opened~)
-        Ok({ path: None, .. }) => Ready
-        Err(message) => Failed(message)
+      let operation : Operation = match result {
+        Saved(path~, opened~) => Saved(path~, opened~)
+        Cancelled => Ready
+        Failed(failure) => Failed(failure)
       }
       (@cmd.none, self.showing({ ..content, operation, }))
     }
@@ -267,8 +275,7 @@ pub fn Model::open_cloud(self : Model, session~ : String) -> (@cmd.Cmd, Model) {
   (
     @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
-      ..self,
-      generation: self.generation + 1,
+      ..self.next_generation(),
       visible: true,
       content: Some({
         source: Cloud(session~),
@@ -290,16 +297,11 @@ pub fn Model::account_changed(
     self.update(_ => @cmd.none, SignedIn(generation=self.generation, result))
   } else if result is Ok(_) &&
     self.content is Some({ source: Host(_, _), operation: SignInRequired, .. }) {
-    (@cmd.none, { ..self, generation: self.generation + 1, })
+    (@cmd.none, self.next_generation())
   } else if result is Ok(_) {
     (
       @mobile_shell.close_transfer("\{self.id_prefix}-dialog"),
-      {
-        ..self,
-        generation: self.generation + 1,
-        visible: false,
-        content: None,
-      },
+      { ..self.next_generation(), visible: false, content: None, },
     )
   } else {
     (@cmd.none, self)
@@ -339,8 +341,7 @@ pub fn Model::open_file(self : Model, source : FileSource) -> (@cmd.Cmd, Model) 
   (
     @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
     {
-      ..self,
-      generation: self.generation + 1,
+      ..self.next_generation(),
       visible: true,
       content: Some({
         source: File(source),

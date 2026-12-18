@@ -170,6 +170,49 @@ pub let schedules : Endpoint[Control] = controls(Schedules, editable=true)
 pub let transfers : Endpoint[Control] = controls(Transfers, editable=true)
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum ExportSaveOutcome {
+  Saved(display_name~ : String?)
+  Cancelled
+  Failed(reason~ : String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct ExportSaveCommand {
+  request_id : String
+  outcome : ExportSaveOutcome
+}
+
+///|
+pub let export_save : Endpoint[ExportSaveCommand] = {
+  domain: ExportSave,
+  decode: (action, data) => {
+    guard action == "saveResult" &&
+      data is { "requestId": String(request_id), "status": String(status), .. } &&
+      !request_id.is_blank() else {
+      return None
+    }
+    let outcome : ExportSaveOutcome = match status {
+      "saved" => {
+        let display_name = match data {
+          { "displayName": String(name), .. } if !name.is_blank() => Some(name)
+          { "displayName": Null, .. } => None
+          { "displayName": _, .. } => return None
+          _ => None
+        }
+        Saved(display_name~)
+      }
+      "cancelled" => Cancelled
+      "failed" if data is { "reason": String(reason), .. } && !reason.is_blank() =>
+        Failed(reason~)
+      _ => return None
+    }
+    Some({ request_id, outcome, })
+  },
+}
+
+///|
 pub let api_setup : Endpoint[Control] = controls(ApiSetup, editable=true)
 
 ///|
@@ -222,6 +265,42 @@ pub let context_menu : Endpoint[Control] = controls(ContextMenu)
 
 ///|
 pub let chat_header : Endpoint[Control] = controls(ChatHeader)
+
+///|
+pub let chat_banner : Endpoint[Control] = controls(ChatBanner)
+
+///|
+pub let overview : Endpoint[Control] = controls(Overview)
+
+///|
+pub let workspace_panel : Endpoint[Control] = controls(
+  WorkspacePanel,
+  editable=true,
+)
+
+///|
+pub(all) enum InlineSurfaceCommand {
+  Quote(String)
+  Control(Control)
+}
+
+///|
+pub let inline_surfaces : Endpoint[InlineSurfaceCommand] = {
+  let endpoint = controls(InlineSurfaces, editable=true)
+  {
+    domain: InlineSurfaces,
+    decode: (id, data) => {
+      if id == "quote" {
+        guard data is { "text": String(text), .. } && !text.is_blank() else {
+          return None
+        }
+        Some(Quote(text))
+      } else {
+        (endpoint.decode)(id, data).map(control => Control(control))
+      }
+    },
+  }
+}
 
 ///|
 pub let transcript : Endpoint[String] = {

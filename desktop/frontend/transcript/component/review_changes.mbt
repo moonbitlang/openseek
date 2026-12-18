@@ -38,6 +38,16 @@ fn message_changes_state(
     update=(state, block, msg, _) => {
       guard block.changes_id() is Some(id) else { return (state, @cmd.none) }
       match msg {
+        Toggle if @mobile_shell.owns(InlineSurfaces) &&
+          block.content is Item(item~, ..) &&
+          item.kind is User(content~) &&
+          @mention_context.parse(content.text()) is Some(parsed) =>
+          (
+            state,
+            (actions.show_review_changes)(
+              @mention_context.review_changes(parsed.mentions),
+            ),
+          )
         Toggle => {
           let open = !state.open
           (

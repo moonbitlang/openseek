@@ -1325,6 +1325,14 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     Some(conv) => (conv.engine_model, model.conversation_reasoning(conv))
     None => (model.default_model, model.reasoning_for(model.default_model))
   }
+  // The native overview consumes the same changes inventory as the dock.
+  // A host inventory needs the root watch or every reply looks stale.
+  let device_overview = @mobile_shell.owns(Overview) &&
+    model.overview_open &&
+    model.screen is Chat &&
+    active.placement is Some(p) &&
+    p.is_ready() &&
+    !model.right_panel_open
   let file_body_visible = match model.dock_state().active {
     Some(File(_)) | Some(GitDiff(_)) | Some(FilePicker) => true
     None | Some(Browser(_)) | Some(Workflows) | Some(Jobs) | Some(Github) =>
@@ -1336,9 +1344,12 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
-    cloud_overview_open: model.overview_open &&
-    model.screen is Chat &&
-    model.cloud_identity() is Some(_),
+    cloud_overview_open: device_overview ||
+    (
+      model.overview_open &&
+      model.screen is Chat &&
+      model.cloud_identity() is Some(_)
+    ),
     feedback_enabled: model.editor_feedback_enabled(),
     cloud_files: if model.cloud_selected() &&
       model.cloud_identity() is Some(@interop.Cloud(account~, ..)) &&
@@ -1370,7 +1381,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: model.right_panel_open && file_body_visible,
+    panel_open: device_overview || (model.right_panel_open && file_body_visible),
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),
@@ -1558,6 +1569,16 @@ fn update(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if msg
+    is (Terminal(@terminal.ToggleTerminal)
+    | ComposerAction(@composer.ShellTerminalRequested(..))) &&
+    !model.supports_terminal() {
+    return (@cmd.none, model)
+  }
+  if msg is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
+    @mobile_shell.owns(TranscriptOnly) {
+    return (@cmd.none, model)
+  }
   // The authorized business action owns navigation and its browser history entry.
   if msg is MobileAction(_, _, _) {
     return update_msg(dispatch, msg, model)
@@ -1935,6 +1956,10 @@ fn update_msg(
       fail_semantic_materialization(
         dispatch, model, owner, submission_id, message,
       )
+    FileEditor(ChangedFileSelected(_) as msg) if @mobile_shell.owns(Overview) &&
+      model.overview_open &&
+      !model.right_panel_open =>
+      update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
@@ -3995,6 +4020,10 @@ fn update_msg(
           transcript_scroll: model.transcript_scroll.insert(slot, scroll),
         },
       )
+    ToggleRightPanel if @mobile_shell.owns(WorkspacePanel) &&
+      !model.right_panel_open &&
+      model.dock_state().active is None =>
+      open_explorer(dispatch, model, ExplorerFiles)
     ToggleRightPanel => {
       let opening = !model.right_panel_open
       // A direct visibility toggle has no later semantic action to fence old
@@ -4388,6 +4417,11 @@ fn update_msg(
         } else {
           github
         },
+      }
+      if @mobile_shell.owns(WorkspacePanel) &&
+        github.checkout is Some({ phase: Confirming, .. }) &&
+        !model.right_panel_open {
+        return (cmd, { ..model, right_panel_open: true, })
       }
       guard completed else { return (cmd, model) }
       let (git_cmd, model) = if model.active_conversation() is Some(conv) {

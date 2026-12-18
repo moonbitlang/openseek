@@ -295,6 +295,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     context.push(
       @composer.ShellCommandsRunning(
         commands=conv.shell_commands.map(pending => pending.command),
+        show_terminal=self.supports_terminal(),
       ),
     )
   }

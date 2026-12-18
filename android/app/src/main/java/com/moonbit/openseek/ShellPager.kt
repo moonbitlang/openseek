@@ -1,7 +1,12 @@
 package com.moonbit.openseek
 
 import android.content.Context
+import android.graphics.Rect
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,6 +18,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
+import org.json.JSONArray
 
 // Each position has its own view type. With offscreenPageLimit = 1 both pages stay attached.
 internal class ShellPages(private val sidebar: FrameLayout, private val chat: FrameLayout) :
@@ -39,6 +45,73 @@ internal class TranscriptWebView(context: Context) : WebView(context) {
     private var gesture = Gesture.WEB
     private var safe = Insets.NONE
 
+    var quoteEnabled = false
+    var onQuoteSelection: ((String) -> Unit)? = null
+    private var webInteractive = true
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? =
+        startActionMode(callback, ActionMode.TYPE_PRIMARY)
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        val quote = onQuoteSelection
+        if (callback == null || !quoteEnabled || quote == null) return super.startActionMode(callback, type)
+        val quoting = object : ActionMode.Callback2() {
+            // Chromium may rebuild the selection menu during prepare.
+            private fun updateQuote(menu: Menu): Boolean {
+                val enabled = quoteEnabled && quote === onQuoteSelection
+                if (enabled == (menu.findItem(R.string.quote) != null)) return false
+                if (enabled) menu.add(Menu.NONE, R.string.quote, Menu.NONE, context.getString(R.string.quote))
+                else menu.removeItem(R.string.quote)
+                return true
+            }
+
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                if (!callback.onCreateActionMode(mode, menu)) return false
+                updateQuote(menu)
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val changed = callback.onPrepareActionMode(mode, menu)
+                return updateQuote(menu) || changed
+            }
+            override fun onDestroyActionMode(mode: ActionMode) = callback.onDestroyActionMode(mode)
+            override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+                if (callback is ActionMode.Callback2) callback.onGetContentRect(mode, view, outRect)
+                else super.onGetContentRect(mode, view, outRect)
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (item.itemId != R.string.quote) return callback.onActionItemClicked(mode, item)
+                evaluateJavascript("(window.getSelection()?.toString() || '').trim()") { raw ->
+                    val result = JSONArray("[$raw]")
+                    val text = result.opt(0) as? String
+                    if (quoteEnabled && quote === onQuoteSelection && !text.isNullOrBlank()) quote(text)
+                    mode.finish()
+                }
+                return true
+            }
+        }
+        return super.startActionMode(quoting, type)
+    }
+
+    fun setWebInteractive(enabled: Boolean) {
+        if (webInteractive == enabled) return
+        webInteractive = enabled
+        importantForAccessibility = if (enabled) IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        isFocusable = enabled
+        isFocusableInTouchMode = enabled
+        if (!enabled) clearFocus()
+    }
+
+    var sidebarInsetPx = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            updateMargins()
+        }
+
     var barHeight = 0
         set(value) {
             if (field == value) return
@@ -59,7 +132,11 @@ internal class TranscriptWebView(context: Context) : WebView(context) {
 
     private fun updateMargins() {
         updateLayoutParams<FrameLayout.LayoutParams> {
-            setMargins(safe.left, safe.top + barHeight, safe.right, safe.bottom)
+            val rtl = this@TranscriptWebView.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            marginStart = sidebarInsetPx + if (rtl) safe.right else safe.left
+            marginEnd = if (rtl) safe.left else safe.right
+            topMargin = safe.top + barHeight
+            bottomMargin = safe.bottom
         }
     }
 
@@ -73,6 +150,7 @@ internal class TranscriptWebView(context: Context) : WebView(context) {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!webInteractive) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x

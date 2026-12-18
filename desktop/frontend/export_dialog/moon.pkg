@@ -1,5 +1,6 @@
 import {
   "openseek_desktop/frontend/mobile_shell",
+  "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "moonbit-community/rui",
   "openseek_desktop/frontend/cloud",
   "moonbitlang/editor/base/browser" @base_browser,
