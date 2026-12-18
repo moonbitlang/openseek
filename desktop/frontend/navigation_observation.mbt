@@ -83,13 +83,16 @@ fn observe_navigation(
     previous.cloud.creation is Some(creation) &&
     creation.request == request &&
     next.cloud.creation is None &&
-    previous.cloud.user_id is Some(account) {
+    previous.cloud.user_id is Some(account) &&
+    previous.cloud_draft_identity() ==
+    Some(@interop.Cloud(account~, session=creation.id)) {
+    let old_target : @routes.Target = match previous.navigation.location {
+      Some({ target: Cloud, .. }) => Cloud
+      _ => CloudDraft(account=Some(account), id=creation.id)
+    }
     Some(
       (
-        {
-          device: None,
-          target: CloudDraft(account=Some(account), id=creation.id),
-        },
+        { device: None, target: old_target, },
         { device: None, target: CloudSession(account=Some(account), session~), },
       ),
     )
