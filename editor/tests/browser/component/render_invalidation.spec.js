@@ -2,8 +2,6 @@ import { expect, gotoBrowserScenario, test } from '../support/test.js';
 
 const editorSelector =
   '.render-invalidation-host > .monaco-editor.readonly-editor';
-const visibleHoverSelector =
-  '.render-invalidation-host [data-content-widget="editor.contrib.resizableContentHoverWidget"] .monaco-hover:not(.hidden)';
 const contentWidgetSelector =
   '.render-invalidation-host [data-content-widget="editor.contrib.resizableContentHoverWidget"]';
 
@@ -94,11 +92,11 @@ test('spacing and token invalidations reproject only their DOM consumers', async
 
   const anchor = await pointForText(page, 'anchor');
   await page.mouse.move(anchor.x, anchor.y);
-  await expect(page.locator(visibleHoverSelector)).toContainText(
-    'render invalidation hover',
-  );
-  await settle(page);
   const widget = page.locator(contentWidgetSelector);
+  const hover = widget.locator('.monaco-hover');
+  await expect(hover).toBeVisible();
+  await expect(hover).toContainText('render invalidation hover');
+  await settle(page);
   await expect(widget).toBeVisible();
 
   const initialCursorBox = await cursor.boundingBox();

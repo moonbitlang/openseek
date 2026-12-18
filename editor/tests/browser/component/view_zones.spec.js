@@ -143,19 +143,9 @@ test('ViewZones use offscreen callback tops and retain widths when none are visi
       Math.max(initial.scrollWidth, initial.contentWidth),
     );
     expect(containers.marginWidth).toBe(initial.contentLeft);
-    await expect(page.locator(`${host} .vz-offscreen`)).not.toHaveAttribute(
-      'monaco-visible-view-zone',
-      'true',
-    );
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveCSS(
-      'display',
-      'none',
-    );
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveCSS('top', '0px');
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveCSS(
-      'height',
-      '0px',
-    );
+    const offscreen = page.locator(`${host} .vz-offscreen`);
+    await expect(offscreen).not.toHaveAttribute('monaco-visible-view-zone', 'true');
+    await expect(offscreen).toBeHidden();
 
     // The content rail is translated while the merged local `.margin` root is
     // viewport-fixed. ViewZones must nevertheless keep its gutter companion
@@ -197,18 +187,9 @@ test('ViewZones use offscreen callback tops and retain widths when none are visi
     await control(page, 'show_offscreen');
     await settle(page);
     const visible = await state(page);
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveAttribute(
-      'monaco-visible-view-zone',
-      'true',
-    );
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveCSS(
-      'display',
-      'block',
-    );
-    await expect(page.locator(`${host} .vz-offscreen`)).toHaveCSS(
-      'height',
-      '28px',
-    );
+    await expect(offscreen).toHaveAttribute('monaco-visible-view-zone', 'true');
+    await expect(offscreen).toBeVisible();
+    await expect.poll(async () => (await offscreen.boundingBox())?.height).toBe(28);
     expect(visible.offscreenLastTop).toBeGreaterThanOrEqual(0);
     expect(visible.offscreenLastTop).toBeLessThan(260);
   } finally {

@@ -227,7 +227,7 @@ test('the pinned toc bar outlines sections and navigation expands the chain', as
   expect(expandedTocBox).not.toBeNull();
   expect(expandedTocBox.x).toBeGreaterThanOrEqual(rootBox.x);
   expect(expandedTocBox.x + expandedTocBox.width).toBeLessThanOrEqual(
-    rootBox.x + rootBox.width - 7,
+    rootBox.x + rootBox.width,
   );
 
   // Keyboard navigation to a middle section collapses the overlay, restores

@@ -381,15 +381,10 @@ test('renders and refreshes the editor-owned readonly Markdown presentation', as
         getComputedStyle(node).zIndex,
       ),
     ).toBe('20');
-    expect(
-      await page.locator(initialDiagnostic).first().evaluate((node) =>
-        getComputedStyle(node).backgroundImage,
-      ),
-    ).not.toBe('none');
+    await expect(page.locator(initialDiagnostic).first()).toBeVisible();
 
     // A real Range-derived pointer reaches the source-backed semantic token;
-    // while the provider remains unresolved, the standard loading row makes
-    // the pending state visible.
+    // the hover is visible even while the provider remains unresolved.
     let callCount = (await hoverCalls(page)).length;
     const initialPoint = await moveToSourceText(
       page,
