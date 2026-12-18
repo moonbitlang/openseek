@@ -2,7 +2,7 @@
 package "openseek_desktop/backend/internal/files"
 
 import {
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }

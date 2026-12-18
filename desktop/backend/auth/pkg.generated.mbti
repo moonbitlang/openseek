@@ -3,7 +3,7 @@ package "openseek_desktop/backend/auth"
 
 import {
   "moonbitlang/core/async/aqueue",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
 }
 

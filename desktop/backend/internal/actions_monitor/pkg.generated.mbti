@@ -2,7 +2,7 @@
 package "openseek_desktop/backend/internal/actions_monitor"
 
 import {
-  "moonbitlang/github_workspace/monitor",
+  "moonbitlang/moonbit365_workspace/github/monitor",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }

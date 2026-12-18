@@ -1,8 +1,7 @@
 members = [
   ".",
   "./protocol",
-  "./github_workspace",
-  "./moon_workspace",
+  "./moonbit365_workspace",
   "./connectors",
   "./schedules",
   "./indexeddb",
