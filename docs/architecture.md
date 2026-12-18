@@ -1,230 +1,98 @@
 # OpenSeek Architecture
 
-How the pieces fit together: the module map, the core data model, and the
-life of one agent turn. Package-level details live in each package's README
-(see the table in the [root README](../README.md)); this page is the map, not
-the territory. Diagrams are [Mermaid](https://mermaid.js.org/), rendered
-natively by GitHub.
+OpenSeek runs the same agent loop for a one-shot CLI task and a long-lived
+interactive session. Hosts choose how to launch the engine and present its
+output. The engine decides when to call the model, execute tools, and end a turn.
 
-## System overview
-
-One shared engine, three frontends. The root CLI package is the engine.
-`review` is a [run kind](../internal/openseek/run/kinds.mbt) (`run --kind review`),
-not a top-level command. The desktop app and the viz server are separate
-executables that spawn or read from the engine. Its `serve` mode reads JSONL commands on stdin and streams typed JSONL events
-(`moonbitlang/openseek_protocol`) on stdout. The terminal UI (`openseek_tui`, its own module in
-[`openseek_tui/`](../openseek_tui/README.md)), the desktop app,
-and headless `run` all drive that same engine and event stream. Durable state lives in append-only session files that
-the visualizer reads directly.
+## Engine and host boundaries
 
 ```mermaid
-flowchart LR
-  subgraph frontends [Frontends]
-    TUI["openseek_tui — terminal UI<br/>(own module: openseek_tui/)"]
-    DESKTOP["openseek_desktop — desktop app<br/>(CEF shell + JS frontend)"]
-    VIZ["inspect + viz —<br/>session visualizer (browser)"]
-  end
-
-  subgraph engine ["openseek engine (root CLI)"]
-    SERVE["setup / run / serve / mcp / auth / sessions"]
-    AGENT["agent — turn loop"]
-    TOOLS["agent_tool — registry<br/>e.g. image, edit, mbtx, job_wait, finish"]
-    MCP["mcp — client + catalog<br/>(@mcp.search / @mcp.call in scripts)"]
-    PROMPT["prompt + agent_skill —<br/>system prompt & skills"]
-    SESSION["agent_session (+ store) —<br/>durable event log"]
-  end
-
-  subgraph outside [Outside]
-    API["Configured chat provider"]
-    MCPSRV["MCP servers<br/>(stdio & Streamable HTTP)"]
-    FILES[("openseek_session-&lt;id&gt;.jsonl<br/>under .openseek/")]
-  end
-
-  TUI -- "JSONL commands (stdin)" --> SERVE
-  DESKTOP -- "JSONL commands" --> SERVE
-  SERVE -- "protocol events (stdout)" --> TUI
-  SERVE -- "protocol events" --> DESKTOP
-  SERVE --> AGENT
-  PROMPT --> AGENT
-  AGENT -- "chat + tool schemas" --> API
-  AGENT -- dispatch --> TOOLS
-  MCP -- "tool definitions<br/>(extra_tools)" --> TOOLS
-  MCP --> MCPSRV
-  AGENT -- append --> SESSION
-  SESSION --> FILES
-  FILES --> VIZ
+flowchart TD
+  CLI[Headless CLI] --> Engine[internal/openseek]
+  TUI[TUI] <-->|serve| Engine
+  Apps[Desktop / Mobile] <--> Host[Working host]
+  Host <-->|serve| Engine
+  Engine --> Loop[agent turn loop]
+  Loop --> Tools[agent_tool]
+  Tools -->|script calls| MCP[mcp host]
+  Loop <--> Session[agent_session]
+  Loop <--> Clients[Model clients]
+  Engine <-->|commands and events| Wire[protocol]
 ```
 
-The [tool registry](../agent/tool_definition.mbt) assembles the built-in tools.
-Chat options include DeepSeek, Kimi, GLM, configurable models, and OpenAI OAuth.
-See [Desktop engine settings](../desktop/backend/engine/settings.mbt) for how
-Desktop selects an endpoint and supplies credentials.
+- [`internal/openseek`](../internal/openseek/) resolves the workspace, model,
+  and session. `run` renders a single task's progress and answer. `serve` keeps
+  a command reader alive while a turn runs.
+- The [working host](protocols/remote-protocol.md) manages engine processes
+  for graphical clients. The host API and the engine's stdin/stdout protocol
+  are distinct: a mobile shell need not launch a local engine.
+- [`agent`](../agent/) owns turn state and execution budgets. Model clients
+  translate between the shared chat representation and provider requests and
+  streams. Provider-specific events do not define the UI contract.
+- [`protocol`](../protocol/README.mbt.md) defines typed commands and events.
+  Keep decoding backend-neutral so JS clients can consume the same stream.
+  The [event writer](../protocol/emit/moon.pkg) targets Wasm and native, the
+  two engine targets. A native-only dependency in the shared execution path
+  would break the published Wasm CLI.
 
-The engine ↔ frontend wire contract is `moonbitlang/openseek_protocol`: commands
-in (`prompt`, `steer`, `cancel`, `compact`, `goal`), events out (steps,
-deltas, tool results, goal/plan reminders, compaction, terminals). The
-protocol module is backend-neutral so any frontend — including the JS ones —
-can decode it. The [`protocol/emit` writer](../protocol/emit/moon.pkg) targets
-Wasm and native (`+wasm+native`).
+## One turn, from prompt to terminal
 
-## Core data model
+1. **Accept input.** `serve` reads one JSON command per line on stdin. A prompt
+   starts or queues a turn. The loop records the user message in the session.
+2. **Build the request.** The loop projects session history into chat messages
+   and sends them with the available tool schemas to the configured model.
+3. **Stream progress.** The engine emits step events and assistant deltas as
+   the response arrives. Clients can render partial text, but a completed
+   assistant message may still request tools. It does not signal turn completion.
+4. **Resolve tool calls.** Record the assistant message and its calls, then
+   pair each call with its result. Ordinary tools return output; control actions
+   hand decisions such as waiting or finishing back to the loop. Scripts reach
+   [MCP servers](../mcp/README.md) through the MCP host rather than adding every
+   remote tool to the model's built-in registry.
+5. **Apply queued input.** Between steps, the loop consumes steering and runtime
+   notices in order. Steering changes the active task without restarting it;
+   a new prompt queues separate work. Cancellation interrupts the active turn.
+6. **Close the turn.** The loop records a terminal outcome and signals it to
+   the host. A plain final answer lives in the terminal record, not in a second
+   assistant message. Clients should distinguish completion from interruption,
+   failure, and a context yield.
 
-The durable log and the tool boundary are the two type families everything
-else leans on.
+A plain response can require another step when this turn started background
+work. An explicit `finish` need not wait for a long-running service. `job_wait`
+suspends the current turn without polling the model; late notices never restart
+finished work. See [agent_tool/job_wait](../agent_tool/job_wait/README.mbt.md).
 
-```mermaid
-classDiagram
-  class Session {
-    id: SessionId
-    system_prompt: String
-    events: Vector~SessionEvent~
-    append(SessionItem) Session
-    chat_messages() Array~ChatMessage~
-    compact(content, from, to) Session
-    current_goal() StandingGoal?
-  }
-  class SessionEvent {
-    sequence: Int
-    unix_ms: Int64
-    item: SessionItem
-  }
-  class SessionItem {
-    <<enumeration>>
-    User(UserMessage)
-    Assistant(AssistantMessage)
-    Tool(ToolResult)
-    Runtime(RuntimeNotice)
-    Summary(SessionSummary)
-    Terminal(TurnTerminal)
-  }
-  class TurnTerminal {
-    <<enumeration>>
-    Finished(String)
-    Aborted(String)
-    Interrupted(String)
-    Failed(String)
-  }
-  Session "1" *-- "many" SessionEvent
-  SessionEvent *-- SessionItem
-  SessionItem ..> TurnTerminal
+## Session history and checkpoints
 
-  class Tools {
-    find(name) AgentToolDefinition?
-    function_tools() Array~ToolDefinition~
-  }
-  class AgentToolDefinition {
-    name: String
-    description: String
-    schema: JsonSchema
-    execute: ToolExecutor
-    control: Bool
-  }
-  class ToolExecutor {
-    <<enumeration>>
-    Sync(fn)
-    Async(async fn)
-  }
-  class ToolAction {
-    <<enumeration>>
-    Respond(ToolOutput)
-    Control(Finish | Abort)
-  }
-  class AgentRuntime {
-    workspace_root() String
-    queue_steer(SteerInput)
-    drain_steers() Array~SteerInput~
-  }
-  Tools "1" *-- "many" AgentToolDefinition
-  AgentToolDefinition *-- ToolExecutor
-  ToolExecutor ..> ToolAction : returns
-```
+The [session log](../agent_session/) is the source of conversational history.
+The live event stream is for presentation, not a second transcript. A resumed
+engine reconstructs model input from the log, not from a client's rendered text.
 
-Key invariants:
+By default, a recorded session lives at
+`.openseek/sessions/<id>/openseek_session-<id>.jsonl` in the workspace.
+The store writes a header followed by one event per line with contiguous
+sequence numbers. A torn final line is recoverable. The [viewer](../inspect/README.md)
+and `sessions list` read recorded state without running the model.
 
-- **The session is the only memory.** `Session::chat_messages()` projects the
-  event log into the provider's chat shape each turn; nothing conversational
-  lives outside the log. Compaction appends a `Summary` item covering a
-  `[from, to]` range — raw events are never rewritten — and the projection
-  replaces covered events with their summary while keeping uncovered events
-  and every surviving summary.
-- **Events are append-only and sequenced.** `SessionEvent.sequence` is
-  contiguous; the store (`agent_session/store`) persists a header line plus
-  one JSON event per line, so a torn final line is recoverable
-  (`agent_session/log` reads leniently).
-- **Tools are data.** A tool is a name, a JSON schema, and an executor.
-  Normal tools return `Respond(ToolOutput)`; control tools (`finish`) end the
-  turn via `Control`. MCP tools are not in the registry: scripts search and
-  call them through the MCP host, a loopback service beside PTC that routes
-  by server and tool name.
+**Compaction changes the projection, not the log.** It appends a summary
+covering a range of events. `Session::chat_messages()` substitutes that summary
+for the covered history, preserving uncovered events and surviving summaries.
+Raw events remain available for inspection.
 
-## One turn, end to end
+**A checkpoint is not a new turn.** As the context window fills, the loop can
+checkpoint and continue from the compacted projection. This does not reset an
+explicit step budget. When the context-cycle limit is reached, the loop yields
+with `ContextYield` so a later turn can continue. A yield is not a claim that
+the user's task succeeded.
 
-A `serve` turn as driven by the TUI (headless `run` is the same loop without
-the stdin command pump):
+## Settings and presentation
 
-```mermaid
-sequenceDiagram
-  participant UI as TUI / desktop
-  participant Serve as openseek serve
-  participant Turn as agent turn loop
-  participant API as Configured chat provider
-  participant Tool as agent_tool / mcp
-  participant Store as session store
+The working host owns engine configuration and credentials. On Desktop,
+[engine settings](../desktop/backend/engine/settings.mbt) live in the host's
+runtime directory. Workspace and archive metadata belong to the host, not to
+the conversational log.
 
-  UI->>Serve: {"command":"prompt","content":"do it"}
-  Serve->>Turn: run_turn_in_scope(session, task)
-  Turn->>Store: append User(task)
-  loop until a plain final answer, a control tool, or the context ceiling
-    Turn-->>UI: AgentStep
-    Turn->>API: chat(messages, tool schemas)
-    API-->>Turn: streamed deltas, then the assistant message
-    Turn-->>UI: AssistantDelta stream · ReasoningMessage · AssistantMessage
-    alt assistant returned tool calls
-      Turn->>Store: append Assistant (message + tool calls)
-      Turn->>Tool: execute_tool_call(name, args)
-      Tool-->>Turn: ToolAction (Respond / Control)
-      Turn->>Store: append Tool result
-      Turn-->>UI: ToolResult event (Respond actions)
-    else plain final answer
-      Note over Turn,Store: no Assistant append — the answer persists only in the Terminal
-    end
-    Note over Turn: queued steers/notices are folded in between steps
-  end
-  Turn->>Store: append Terminal(Finished(answer))
-  alt normal completion
-    Turn-->>UI: AgentFinished(answer)
-  else context ceiling
-    Turn-->>UI: ContextYield ("[context ceiling]" answer)
-  end
-```
-
-Two pressure valves shape long turns:
-
-- **Steps**: with `--max-steps` unset, a turn is bounded by context-window
-  checkpoints rather than a raw step count — when the window fills, the loop
-  checkpoints (auto-compaction) and automatically continues from the compacted
-  projection for up to 20 context cycles before yielding a `[context ceiling]`
-  terminal that a new turn can continue from.
-- **Steering**: `steer` commands and background-job completion notices are
-  queued losslessly in `AgentRuntime` and surfaced to the model at the next
-  step boundary, so a running turn can absorb new instructions without
-  restarting.
-
-## Where things live on disk
-
-```text
-.openseek/                       # per-workspace session root (--session-root)
-  sessions/<id>/
-    openseek_session-<id>.jsonl  # header line + append-only events
-    session.lock                 # store coordination file
-.openseek/skills/<name>/SKILL.md # workspace skills (shadow global ones)
-~/.openseek/skills/              # global skill library (--global-skills-dir)
-```
-
-The visualizer (`openseek` sessions in a browser: `inspect`) and
-`sessions list` both read these files directly. The engine's durable state is
-exactly these per-session directories; the desktop app additionally keeps its
-own metadata under the session root (`workspaces.json`, `archived/sessions`)
-and stores engine settings and API keys in the host's `engine-settings.json`
-in its runtime directory. Browser-local `localStorage` holds presentation
-preferences such as the theme.
+The frontend keeps presentation preferences such as theme in browser-local
+storage. Changing a view preference should neither reconfigure the engine nor
+append a session event. Reconnecting a client should restore session state
+from the host without relying on that browser's previous rendering.

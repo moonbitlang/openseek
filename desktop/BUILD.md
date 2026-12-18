@@ -1,181 +1,87 @@
 # Desktop build
 
-The Desktop build has one sequential implementation:
-`package/build.mjs`. It runs on Node 22 and uses only Node's standard library
-plus the project tools already required by the build (`moon`, `moonx`, `curl`,
-and `tar`).
+Run commands from the repository root. [desktop/package/build.mjs](package/build.mjs)
+is the build entry point. The `moon run ./desktop/package/<platform>` wrappers
+forward arguments to it. Moon compiles the app, engine, and frontend; Proton
+packages the native app and handles signing and notarization.
 
-| Owner | Responsibility |
-| --- | --- |
-| Moon | Compile the host, engine, and JavaScript frontends. |
-| `package/build.mjs` | Download verified browser/native inputs, generate browser assets, and stage SeekMoon resources. |
-| Proton | Run development CEF, create packages, sign, and notarize. |
+Use Node.js 22, `moon`, `moonx`, `curl`, `tar`, and a native compiler for the
+target platform. The build needs no npm install. Allow network access for
+Proton's CEF setup and the verified build inputs.
 
-The packages at `package/macos`, `package/windows`, `package/linux`,
-`package/browser`, and `package/dev` preserve the existing `moon run`
-commands. Each contains only a main function that forwards untouched arguments
-through `package/internal/cli`; all parsing and build decisions live in
-`package/build.mjs`. The entry packages belong to the `desktop` module and
-support only the native target. They invoke backend and frontend builds through
-the script, so `desktop` does not depend on either module.
-
-## Commands
-
-From the repository root:
+## Development
 
 ```sh
-# Current host's debug package
-just desktop-package
-
-# Development host
-just desktop-dev
-
-# Browser console
-moon run ./desktop/package/browser
-
-# Static checks for the build program and Moon entry packages
-just desktop-build-scripts-check
+just desktop-package                       # Current platform, packaged .dev app
+node desktop/package/build.mjs browser     # Debug browser console
+just desktop-build-scripts-check           # Build script and wrapper checks
 ```
 
-The platform commands remain compatible:
+Use the packaged app in `desktop/dist/` for development and host validation.
+`just desktop-dev` runs Proton unbundled and does not verify installed lookup.
+
+Debug packages use the `.dev` identity by default. To test an optimized build
+alongside the shipped app, combine `--release` with `--dev-identity`. For
+example, on macOS:
 
 ```sh
-# macOS; defaults to a debug app and opens it
-moon run ./desktop/package/macos
-moon run ./desktop/package/macos -- \
-  --release --no-open --target dmg --target zip \
+node desktop/package/build.mjs macos --release --dev-identity --no-open
+open desktop/dist/MoonBit365Dev.app
+```
+
+## macOS distribution
+
+Use a Developer ID Application identity and a notarytool keychain profile:
+
+```sh
+node desktop/package/build.mjs macos --release --no-open \
+  --target dmg --target zip \
   --sign "Developer ID Application: Name (TEAMID)" \
   --notarize openseek
-
-# Windows; defaults to ZIP and installer
-moon run ./desktop/package/windows
-moon run ./desktop/package/windows --target native -- --release --target installer
-
-# Linux AppImage
-moon run ./desktop/package/linux -- --release
-
-# Browser release and development host
-moon run ./desktop/package/browser -- --release
-moon run ./desktop/package/dev
 ```
 
-Windows installer builds require NSIS (`makensis.exe` on `PATH`). The release
-workflow and the installer tests install NSIS 3.12.0 through Chocolatey.
-On relevant pull requests, Windows CI tests the installer with a fixture
-executable. On relevant pushes to `main` and manual runs, it builds the full
-app, verifies that it opens a window, and uploads the unpacked app.
-Both the app build and the release build set `CL=/bigobj` for MSVC.
-The release workflow builds the installer and publishes
-`MoonBit365-windows-x64-setup.exe`; `--target zip` remains available for local
-portable builds.
+Signing requires a DMG or ZIP target. Notarization requires signing and a DMG.
+On failure, check the build log for Apple's report matched to the DMG by
+SHA-256. Failure to retrieve the report does not replace the packaging error.
 
-Browser inputs and the standalone esbuild executable are fixed-version
-upstream distributions with checked-in SHA-256 digests. Builds cache only
-their downloaded archives; extraction and generated files are recreated on
-every run. The same esbuild minifies the MoonBit-built `frontend.js` for a
-release console bundle; a debug bundle copies the unminified output, and the
-unminified MoonBit output is always in
-`_build/js/<profile>/build/openseek_desktop/frontend/frontend.js`.
+Keep the engine and host deployment targets aligned. The engine uses a
+separate build cache to avoid reusing objects built for a newer macOS.
+Only the development identity enables debugger attachment. Rebuild and
+relaunch after changing entitlements, then use `xcrun lldb -p <PID>`.
 
-`--notarize` requires `--sign` and `--target dmg`. `--sign` requires a
-distribution target (`dmg` or `zip`). A failed SHA-256 check deletes the
-invalid archive and stops immediately.
+## Windows distribution
 
-## Cloud browser releases
+Run in an MSVC environment with `CL=/bigobj`. The installer also requires
+NSIS (`makensis.exe` on `PATH`).
 
-Versioned Browser archives include a dedicated `cloud.html` for the hosted
-`/cloud` routes. On `moonbit365.com` it preloads the release's
-stylesheets, supporting scripts and frontend module from ESA. For each file,
-a failed preload or a four-second delay starts a request to the same release
-on the application origin. The other hosts load their local release assets.
-Older archives continue
-to use their packaged `index.html`.
-
-After a Browser or Desktop publish, the **Warm the published Cloud frontend**
-workflow reads the active browser version and submits its Brotli asset to ESA.
-Its run summary records the ESA task ID. To retry the current release, run
-that workflow manually on main. Configure these GitHub repository variables
-to enable it:
-
-- `ESA_SITE_ID` for the ESA site containing `seekmoon-assets.moonbitlang.cn`
-- `ALIYUN_OIDC_PROVIDER_ARN` for the GitHub Actions OIDC provider
-- `ESA_PRELOAD_ROLE_ARN` for a role granting `esa:PreloadCaches` on that
-  site, with trust scoped to this repository's main branch
-
-## Execution order
-
-Package commands perform these steps:
-
-1. compile the frontend, prepare the browser assets, and compile viz;
-2. set up the Proton CEF runtime;
-3. compile the engine (on Linux, compile the window host first);
-4. MoonBit seed download and `moonc -v` verification;
-5. staging of the fixed `seekmoon/` tree;
-6. one `proton_cli package` invocation for the requested formats.
-
-`package/dev` builds the frontend, viz, and engine, then calls
-`proton_cli dev --no-frontend`. Proton supplies the CEF environment and
-runs the Desktop package; there is no second development launcher.
-
-## Resource tree
-
-All installed platforms receive the same application-owned tree:
-
-```text
-seekmoon/
-  web/
-    index.html
-    assets/
-      frontend.js
-      app.css
-      viewer.css
-      codicon.ttf
-      xterm.js
-      xterm.css
-      relative-time.js
-      fonts/
-      vendor/pdfjs/
-      pdf-runtime.js
-      mermaid/
-      manifest.json, icon-*.png, apple-touch-icon.png
-    viz/
-  bin/
-    openseek[.exe]
-  share/
-    .hash
-    artifact/
-    doc/
-    licenses/OpenSeek-LICENSE
-    workflow/
-  skills/
-  toolchains/moonbit/<platform>/
+```sh
+node desktop/package/build.mjs windows --release --target installer
+node desktop/package/build.mjs windows --release --target zip
 ```
 
-On startup, the packaged desktop host syncs `seekmoon/share/` into `~/.openseek/share`
-(shared with the CLI and TUI, serialized via `~/.openseek/share.lock`, and skipped when
-`~/.openseek/share/.hash` already matches `seekmoon/share/.hash`). The engine resolves
-bundled resources in order: `OPENSEEK_RESOURCES_DIR` → `~/.openseek/share`.
+Only the staged engine copy switches to the GUI subsystem. Test the installed
+app and portable ZIP independently, including child processes without a console.
 
-`proton.project.json` includes `seekmoon/**`. Runtime code starts at
-`@proton.resource_dir()` and appends paths below this tree. The platform outer
-directories remain Proton details:
+## Linux distribution
 
-- macOS: `MoonBit365.app/Contents/Resources/seekmoon/`
-- Linux: `usr/Resources/seekmoon/`
-- Windows: `Resources/seekmoon/`
+```sh
+node desktop/package/build.mjs linux --release
+```
 
-On macOS, the engine uses `target/moonbuild/macos-12.0` to isolate its
-build cache. Proton builds the window host in `app/moon.work` when it packages
-the app. Both builds receive `MACOSX_DEPLOYMENT_TARGET=12.0`.
-On Windows, only the staged engine copy has its PE subsystem changed to GUI.
+The build runs `appimagetool` in extract-and-run mode. A successful build
+does not establish that the AppImage can mount or find its runtime libraries
+on the target system.
 
-Downloaded archives stay under `desktop/target/`. Generated browser assets are
-written below `desktop/target/web/`; source entrypoints live under
-`desktop/frontend/build/`.
+## Browser release
 
-## Validation limits
+```sh
+node desktop/package/build.mjs browser --release
+```
 
-The shared JavaScript parses on every host, but final native packages must
-still be tested on their target operating systems. In particular, validate
-AppImage dependencies on Linux, the portable ZIP and installer on Windows, and
-the actual signatures and notarization ticket on macOS.
+For a versioned Cloud archive, set `SEEKMOON_BROWSER_RELEASE` to the published
+version when building. This generates `cloud.html` for hosted Cloud routes.
+The CDN and application-origin fallback must serve assets from the same release.
+
+Build and test native distributions on their target operating systems. See
+[package verification](package/README.md) for staged inputs and installed
+artifact checks, including signatures and the notarization ticket.

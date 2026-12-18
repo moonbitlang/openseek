@@ -1,168 +1,74 @@
 # OpenSeek Agent Improvement Guide
 
-Validate the delivered tool the way a user will call it. Passing library tests
-and a clean build can still hide contract failures:
+Start with a failed task, not a proposed prompt. Record the user's expected
+outcome, the observed result, and the first point in the session where the
+agent had enough information to act differently.
 
-- a CLI accepts inline JSON even though the task requested file paths
-- `moon run` reports success while the built native binary exits nonzero
-- failure output leaks `Failure(...)`, abort output, or stack traces
-- generated tests pass, but README commands or stdin/file modes are not proven
-- broad tool output or native build artifacts flood context and stop the run
+## Classify the failure
 
-Use prompts to explain the contract and independent checks to show whether the
-agent met it. A useful failure report identifies the violated expectation and
-shows just enough evidence to guide the next edit.
+Use the transcript, tool results, and final workspace together. A plausible
+final answer is weak evidence when the deliverable can be checked directly.
 
-## Semantic CLI Validation
+| Evidence | Likely failure | First change to try |
+| --- | --- | --- |
+| The agent never saw a required constraint. | Missing context | Surface the constraint at the decision point. |
+| The constraint was visible, but the agent chose the wrong operation. | Tool selection | Clarify when to use each operation. |
+| A reasonable call failed or gave misleading feedback. | Tool contract | Fix validation or the result shape. |
+| The agent repeated a failed call without learning anything. | Recovery | Return the missing fact needed for a different attempt. |
+| The agent declared success despite a broken deliverable. | Verification | Add an independent check of the user-visible outcome. |
 
-Check stdout, stderr, and exit status independently. When users will run a
-native binary, repeat the probes against that binary rather than relying on
-`moon run` alone.
+Treat the classification as a hypothesis. Replay the smallest failing case
+before editing a prompt. If the same valid call fails deterministically, fix
+the tool rather than teaching the model a workaround.
 
-### Example: conflict reporting
+## Validate meaning, not just execution
 
-For a semver resolver whose conflict mode must print exactly one compact JSON
-object and exit nonzero, check both the process result and the object:
+Design a fixture that separates the required behavior from a plausible wrong
+implementation. For a file argument, choose a path that isn't valid JSON and
+put valid JSON inside the file. A passing probe then demonstrates that the
+program read the contents rather than parsing the argument itself.
 
-```text
-command:
-  moon run --target native cmd/resolve -- fixtures/conflict.json
+For a CLI, probe the delivered executable. `moon run` can mask differences in
+exit status or diagnostics. Check these independently:
 
-assert:
-  exit code is nonzero
-  stdout is one JSON object
-  stdout.ok == false
-  stdout.error is a string containing the conflicted package
-  stdout does not contain "Failure("
-  stdout does not contain "Panic"
-  stderr is empty, or only contains accepted moon wrapper text
-```
+- **Exit status:** distinguish success, expected rejection, and execution failure
+  according to the command's contract.
+- **Stdout:** parse the entire response, check the number of records, and assert
+  the fields that carry meaning. A valid JSON prefix can hide trailing debug text.
+- **Stderr:** verify the permitted diagnostics. An expected input error should
+  identify the bad input without exposing a panic or stack trace.
 
-### Example: file arguments
+For tools that change files, compare the resulting workspace with the expected
+state, including files that must remain untouched. Do not rely on the tool's
+own success message as the oracle.
 
-For JSON Schema, use fixtures that distinguish reading a file from parsing the
-argument itself as JSON:
+## Make guardrails useful for recovery
 
-```text
-setup:
-  fixtures/schema_string.json contains {"type":"string"}
-  fixtures/valid_string.json contains "hello"
+Prefer a precise error at the point of failure to a permanent prompt warning.
+Give the agent enough information to choose its next action: what failed, what
+was expected, and what it can inspect or correct. Distinguish a retryable
+failure from a rejected request that requires different arguments.
 
-command:
-  moon run --target native cmd/main -- \
-    fixtures/schema_string.json fixtures/valid_string.json
+Bound output without concealing evidence. For a failed edit, show the nearest
+match and whether the file changed since the last read. For long results,
+mark omissions and offer a way to retrieve more. Check that the guardrail
+still permits a valid alternative, not just that it blocks the original mistake.
 
-assert:
-  stdout JSON says valid == true
-  stdout does not include the literal file path
-  stdout does not include "Invalid character"
-```
+## Evaluate before shipping
 
-### Structured assertions
+1. **Freeze a baseline.** Save the task, initial workspace, model settings,
+   budget, and independent success checks. Include a nearby case that already
+   works and a case not used to design the fix.
+2. **Change one variable.** Compare the candidate prompt or tool against the
+   baseline on fresh copies of the same fixtures. Use the [tool harness](../../eval/tool_harness/)
+   for deterministic behavior and [file-edit trials](../../eval/file_edit/)
+   for model decisions about edits.
+3. **Repeat model trials.** Report successes out of attempts, not just the best
+   transcript. Compare retries, context use, and premature stops alongside
+   task completion. Separate infrastructure failures from agent mistakes.
+4. **Review regressions.** Inspect changed outcomes, including new failures on
+   previously passing tasks. Keep the change only when the evidence supports
+   the intended improvement and the trade-offs are acceptable.
 
-A reusable acceptance check can express the contract with these fields:
-
-- `command`: array of argv, not a shell string
-- `stdin`: optional string
-- `expected_exit`: `zero`, `nonzero`, or exact integer
-- `stdout_format`: `json`, `json_lines`, `text`, or `empty`
-- `stdout_predicates`: path/value checks such as `ok == true`
-- `forbidden_stdout`: strings such as `Failure(`, `Panic`, generated C markers
-- `stderr_policy`: `empty`, `allow_moon_wrapper`, or explicit predicates
-- `compare_native_binary`: optional check that the built binary behaves like
-  `moon run`
-
-Report specific mismatches, such as “expected one JSON object, found trailing
-runtime output,” rather than returning a large raw command dump.
-
-## CLI And Error-Handling Cookbook
-
-Document each CLI pattern with its inputs, output channel, and failure behavior.
-For example:
-
-```text
-Pattern: file argument with stdin fallback
-
-Inputs:
-  cmd/tool -- input.json
-  echo '{"a":1}' | cmd/tool
-
-Required behavior:
-  file mode reads the file contents, not the path string
-  stdin mode reads all stdin when no file is provided
-  success writes one compact JSON value to stdout
-  expected domain failure writes one compact JSON error to stdout or stderr,
-  according to the task contract, and exits nonzero without abort stack output
-```
-
-Call out mistakes that can pass library tests:
-
-- treating `@env.args()[0]` as the user file when it is the generated native path
-- using `abort("...")` for normal user input errors
-- printing debug or generated native output before the JSON result
-- validating only a hardcoded fixture inside `main`
-
-## Shape Semantic Docs And Source Output
-
-Bound documentation, source reads, and command output. Return enough context
-to choose the next edit, with a way to request more. For example:
-
-```text
-semantic doc @json.Json
-
-response:
-  summary
-  constructors
-  parse/inspect helpers
-  top 10 relevant methods
-  "ask for page 2" marker when more exists
-```
-
-For definitions:
-
-```text
-semantic peek_def @io.Data::text
-
-response:
-  exact signature
-  20 lines around the definition
-  package/import hint
-```
-
-## Manifest, Debug, And Edit Guardrails
-
-Check manifest writes immediately, especially when replacing an existing file:
-
-```text
-after writing moon.mod or moon.pkg:
-  verify current moon.mod syntax
-  verify package imports/options still include required dependencies
-  run moon check on the affected package
-```
-
-Distinguish the current `moon.mod` format from legacy `moon.mod.json`. Keep
-temporary experiments outside deliverable packages so that debug entry points
-and probe tests do not ship with the result.
-
-When an edit fails, return compact repair context instead of dumping the file:
-
-```text
-old_string not found:
-  file changed since last read: yes
-  closest matching line: 142
-  nearby 8 lines
-```
-
-## Definition Of Success
-
-For each applicable requirement, record the evidence in the eval summary:
-
-- `moon check` and `moon test` pass
-- file-mode CLI probes pass
-- stdin-mode CLI probes pass
-- failure-mode CLI probes return the expected exit behavior
-- stdout is machine-parseable and clean
-- stderr is clean or explicitly allowed
-- README commands are executed, not merely written
-- no debug files remain in deliverable packages
-- logs stay small enough that context never becomes the reason a run fails
+Record the smallest reproducer, the observed mismatch, and the before/after
+results. State which cases remain untested so the next evaluation can target them.

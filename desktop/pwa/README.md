@@ -1,84 +1,41 @@
-# Installable web app
+# Installable console and Web Push
 
-These files make the browser console installable as a standalone app (Chrome
-and Edge "Install", Android "Add to Home screen", iOS "Add to Home Screen")
-and let it receive Web Push. `package/build.mjs` copies the manifest and icons
-next to `frontend.js` under `/assets/`, and `index.html` links them by
-root-absolute path. `sw.js` goes to the bundle root instead, beside
-`index.html`.
+Serve the hosted console over HTTPS. The manifest and icons ship under
+`/assets/`, but the app identity and scope are `/`. Launch at `/cloud` so
+opening the installed app does not require a connected device.
 
-The manifest pins the app's identity to origin-absolute locations: `id` and
-`scope` are `/`, so every page route stays inside the installed app, and
-`start_url` is `/cloud`, the application route that needs no device. Icon `src`
-values are relative to the manifest.
+## Worker boundary
 
-## Service worker
+Serve [sw.js](sw.js) at `/sw.js` on the console origin. Its default scope
+then covers both `/cloud/` and `/device/`. Only the browser frontend registers
+it, never the Proton window. The worker handles push and notification clicks;
+it has **no fetch handler and caches nothing**. Installation does not provide
+an offline copy of the console or its conversations.
 
-`sw.js` only shows pushes and opens the conversation a notification names; it
-has no fetch handler and caches nothing. Installing never needed it: current
-Chrome installs without one, and iOS Add to Home Screen never did. It is
-served at `/sw.js` because a worker's default scope is its own directory, and
-`/` covers `/cloud/...` and `/device/...` without a `Service-Worker-Allowed`
-header. The local console and the console proxy already serve root bundle
-files; openseek-api has its own `/sw.js` route.
+## Subscription lifecycle
 
-The page registers it only in a browser, never in the window. Its strings
-mirror `frontend/system_notification.mbt`, and live here because a closed
-app has no page to format them. `sw.test.mjs` runs it against a fake worker
-scope:
+The [browser client](../frontend/web_push/) checks for push support and the
+relay's VAPID public key. Without either, push is unavailable. Browser
+permission alone does not register the device with an account.
 
-```bash
-node --test sw.test.mjs
-```
+- Request permission directly from the user's enable action, before awaiting
+  other work. Subscribe with the relay key, then send the endpoint, keys,
+  and locale to `/v2/push/subscription` as the signed-in account.
+- Resync an existing subscription without prompting again. When disabling
+  push, remove the relay registration before unsubscribing in the browser.
+- On sign-out, drop the browser subscription. The relay removes its record
+  with the session; do not carry it into the next account.
 
-A click focuses an open console window and asks its page, with a
-`seekmoon.open` message and a reply port, to show the link in place; the
-worker navigates the window only when the page does not answer `true`
-within a second. With no window open, it opens one.
+## Delivery and navigation
 
-## Push payload
+Keep the worker's payload decoder aligned with the relay sender. Host events
+reach the relay through the [remote protocol](../../docs/protocols/remote-protocol.md)
+`notify` frame. The worker must show a notification even for malformed input:
+iOS can revoke subscriptions for silent pushes.
 
-The relay (moonbitlang/openseek-api) encrypts this JSON with RFC 8291; the
-worker and the relay's sender must agree on it:
+The root-relative conversation URL doubles as the notification tag, so newer
+updates replace older ones for that conversation. On click, focus an existing
+console and send `seekmoon.open`. Navigate only if the page does not acknowledge
+the request; open a new window if none exists.
 
-```json
-{"v":1,"kind":"finished","locale":"zh-Hans","url":"/device/d_1/chat/session/s1",
- "device_name":"MacBook","status":"finished","answer":"…"}
-{"v":1,"kind":"approval","locale":"en","url":"/device/d_1/chat/session/s1",
- "device_name":"MacBook","tool":"mbtx","detail":"…"}
-{"v":1,"kind":"cloud_finished","locale":"en","url":"/cloud/session/c1",
- "status":"completed","answer":"…"}
-{"v":1,"kind":"test","locale":"en","url":"/cloud"}
-```
-
-- `locale` is the subscription's stored tag, one of the `@i18n.Locale::tag`
-  values: `en`, `zh-Hans`, `zh-Hant`, `ja`, `es`. Anything else reads as
-  `en`.
-- `url` is a root-relative application path, resolved against the worker's
-  origin. It is also the notification `tag`, so a newer push about the same
-  conversation replaces the older one.
-- `answer` is optional; without it the body is the fallback text.
-- `status` is the host's run status for `finished`: `finished`,
-  `max_steps_exhausted`, or anything else, which reads as failed. For
-  `cloud_finished` it is Cloud's `completed` or `failed`.
-- A payload the worker cannot parse still shows a generic "SeekMoon"
-  notification: iOS revokes subscriptions whose pushes show nothing.
-
-The host side of `finished` and `approval` is the `notify` control frame in
-`docs/protocols/remote-protocol.md`.
-
-## Icons
-
-`icon-192.png` and `icon-512.png` render `package/macos/appicon.svg`, the
-rounded tile with a transparent margin that desktop launchers show as is.
-`icon-maskable-512.png` and `apple-touch-icon.png` render
-`icon-full-bleed.svg`, the same glyph on a square edge-to-edge tile. Android
-and iOS cut their own shape from it, and the glyph stays inside the maskable
-safe zone. After changing either SVG, regenerate the PNGs:
-
-```bash
-rsvg-convert -w 192 -h 192 ../package/macos/appicon.svg -o icon-192.png
-rsvg-convert -w 512 -h 512 ../package/macos/appicon.svg -o icon-512.png
-rsvg-convert -w 512 -h 512 icon-full-bleed.svg -o icon-maskable-512.png
-rsvg-convert -w 180 -h 180 icon-full-bleed.svg -o apple-touch-icon.png
-```
+Run `node --test sw.test.mjs` from `desktop/pwa/` to exercise the worker.

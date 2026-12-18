@@ -306,8 +306,8 @@ js-only. Concrete browser runtime packages live below the module-private
 - `internal/viewer/browser/view` is one package owning the DOM tree,
   render/event ordering, recycler, content/overlay widgets, current-line and
   model decorations, margin, selections, cursor, virtualized lines, zones,
-  and the scrollbar view part. Its focused `.mbt` files preserve source-unit
-  responsibilities; they are not package or namespace boundaries.
+  and the scrollbar view part. Its files share private declarations, including
+  closed event/render handle enums and rendering contexts.
 - `viewer/browser/view_parts/*` contains CSS assets at their stable build
   paths. These asset-only directories have no MoonBit package or executable
   ownership.
@@ -316,19 +316,11 @@ js-only. Concrete browser runtime packages live below the module-private
   `viewer/ui/scrollbar/scrollable_element.css`, and its arithmetic lives in
   `viewer/common/view_layout`.
 
-`internal/viewer/browser/view` owns closed event/render handle enums, rendering
-contexts, concrete view parts, and their lifecycle wiring. Files in that
-directory share private declarations as one compilation unit.
-`internal/viewer/code_editor_widget/*.mbt` contains the
-`CodeEditorWidget::` composition glue. Root `viewer/*.mbt` is only the opaque
-public facade and forwards standalone code-editor operations to one kernel;
-internal browser packages cannot import that facade without reversing the
-dependency and creating a package cycle.
-
 ### Contributions
 
 Concrete contributions live below `internal/viewer/contrib/**`. They depend on
-editor common/browser layers; editor common never depends on them.
+editor common/browser layers; editor common never depends on them. Contribution
+stylesheets retain their public build paths under `viewer/contrib/`.
 
 - `internal/viewer/contrib/hover` is the DOM-free state/computation layer;
   `internal/viewer/contrib/hover/browser` owns its widget and browser
@@ -343,8 +335,6 @@ editor common/browser layers; editor common never depends on them.
   `squiggly-inline-unnecessary` opacity and
   `squiggly-inline-deprecated` strike-through effects are explicitly deferred
   because they mutate source glyphs; the overlay does not approximate them.
-  The emitted hover stylesheet remains at
-  `viewer/contrib/hover/hover.css`.
 - `internal/viewer/contrib/definition` owns DOM-free definition-result
   normalization, token fingerprints, and Ctrl/Cmd-link/request state.
   `internal/viewer/contrib/definition/browser` owns only Definition's
@@ -354,8 +344,7 @@ editor common/browser layers; editor common never depends on them.
   References controller after an Alt+F12 result set or multiple ordinary
   results are already known. Markdown definition projection is owned by
   `MarkdownViewerWidget`; its adapter resolves native pointer geometry through
-  the document-owned source map and never creates a virtual model. The emitted
-  stylesheet remains at `viewer/contrib/definition/browser/definition.css`.
+  the document-owned source map and never creates a virtual model.
 - `internal/viewer/contrib/references` owns the DOM-free grouped result,
   snippet, navigation, mode, phase, and exact source-session values shared by
   Definition and References Peek. Its browser sibling owns only the detached
@@ -369,8 +358,6 @@ editor common/browser layers; editor common never depends on them.
   Current/Side opener dispatch, and atomic teardown. Browser callbacks carry
   typed result identities upward; no internal browser/contribution package
   imports the public facade or resolves a model.
-  The shared Peek/tree stylesheet remains at
-  `viewer/contrib/references/browser/references.css`.
 - `internal/viewer/contrib/contextmenu/browser` owns the reusable detached HTML
   menu shell, focus return, temporary document/window listeners, submenu
   timers, ARIA state, and viewport fitting. `CodeEditorWidget` owns the
@@ -378,9 +365,7 @@ editor common/browser layers; editor common never depends on them.
   cursor/selection policy. Code text or empty-content hits use the custom menu;
   injected text, editor widgets, margins, scrollbars, and unavailable command
   sets retain the browser-native menu. Markdown interactions belong to
-  `MarkdownViewerWidget` and do not enter this code contribution. The emitted
-  stylesheet remains at
-  `viewer/contrib/contextmenu/browser/contextmenu.css`.
+  `MarkdownViewerWidget` and do not enter this code contribution.
 - `internal/viewer/contrib/agent_feedback` owns concrete feedback
   storage/service projection; host DTOs and the callback handle live in
   `viewer/common/agent_feedback_api`, while
@@ -390,22 +375,17 @@ editor common/browser layers; editor common never depends on them.
   through `ViewerServices::create_feedback_composer`, sharing its localization
   while supplying source geometry and submission callbacks. Hosts dispose the
   composer before its container or shared services; no concrete feedback widget
-  is exposed through a separate public browser package. Its emitted stylesheet
-  remains at
-  `viewer/contrib/agent_feedback/browser/agent_feedback.css`.
+  is exposed through a separate public browser package.
 - `internal/viewer/contrib/quick_diff/common` owns baseline state and diff
   contracts; its public host handle lives in
   `viewer/common/quick_diff_api`, and
   `internal/viewer/contrib/quick_diff/browser` produces gutter decorations.
-  Its emitted stylesheet remains at
-  `viewer/contrib/quick_diff/browser/quick_diff.css`.
 - `internal/viewer/contrib/folding/browser` currently owns the complete
   js-only folding implementation, including ranges, hidden areas, decorations,
   controller, and the language-neutral outline-body range presentation used by
   explicit host outlines. `CodeEditorWidget` computes MoonBit function-body
   ranges without importing a concrete syntax package; ordinary provider/user
-  folding remains the Monaco behavior port. Its emitted stylesheet remains at
-  `viewer/contrib/folding/browser/folding.css`.
+  folding remains the Monaco behavior port.
 - `internal/viewer/contrib/markdown_comments` owns multi-target whole-line
   comment detection, provider/configuration resolution, and normalized block
   ranges. Its browser sibling owns the stable ViewZone DOM pair and coalesced
@@ -414,9 +394,7 @@ editor common/browser layers; editor common never depends on them.
   it before renderer replacement. Inline viewport-height changes report only
   through a narrow callback into the existing size observer. The code-widget
   contribution owns reconciliation, renderer and viewport lifetimes,
-  exact model-source extraction, zone ids, and the one hidden-area source. Its
-  emitted stylesheet remains at
-  `viewer/contrib/markdown_comments/browser/markdown_comments.css`.
+  exact model-source extraction, zone ids, and the one hidden-area source.
 
 The content ViewZones container is presentation-only but not globally hidden
 from accessibility. Registration applies `aria-hidden=true` to each caller
@@ -494,8 +472,6 @@ viewport-height callback through
 generation and zone-id checks and remains the sole writer of the live ViewZone
 height.
 
-Feature-local instance tables must not duplicate this central ownership.
-
 ## Development and Product Hosts
 
 OpenSeek and `internal/shell` intentionally serve different roles. OpenSeek's
@@ -527,29 +503,9 @@ iteration loop.
 
 ### Reference shell
 
-The direct embedding proof is:
-
-```text
-internal/shell/examples/embedded_viewer
-  -> viewer
-  -> viewer/common/{model,languages,editor_api,capability APIs}
-```
-
-The full reference app is:
-
-```text
-internal/shell/web
-  -> internal/shell/workbench
-     -> viewer
-     -> internal/shell/widgets/file_tree
-     -> shell/remote_protocol
-
-server/host/main            (module moonbitlang/editor-server)
-  -> server/host
-  -> server/server
-  -> shell/{remote_protocol,workspace}
-  -> language + viewer/common/model
-```
+`internal/shell/examples/embedded_viewer` demonstrates direct embedding through
+public Viewer contracts. The full reference app connects the browser workbench
+to `moonbitlang/editor-server` through `shell/remote_protocol`.
 
 The host server is its own `moon.work` member. It supports Wasm and native, with
 `preferred_target = "wasm"`; the editor `justfile` likewise defaults to
@@ -661,17 +617,8 @@ flowchart LR
   FRESH --> UI["Hover widget + range decoration"]
 ```
 
-There are two surface-specific entrances and one shared semantic path:
-
-- **Code** uses the browser caret API and the `CharacterMapping` retained by
-  each rendered `ViewLine`. It first produces a view position, then converts
-  that position through the `ViewModel` projection.
-- **Markdown** uses UTF-16 source boundaries retained on semantic rendered
-  rows. Its presentation-local bridge maps the DOM caret directly into the
-  original model. It does not manufacture a Markdown-only model and does not
-  pass through Code's `ViewLine` mapping.
-- Both paths query the same `ContentHoverComputer`, `Languages` registry, and
-  providers against the original caller-owned `TextModel`.
+Both surfaces query the same `ContentHoverComputer`, `Languages` registry,
+and providers against the original caller-owned `TextModel`.
 
 ### Coordinate spaces
 
@@ -773,64 +720,9 @@ scheme without changing pointer mapping or hover rendering.
 
 ### Remote request and native `moon ide hover`
 
-The reference host crosses the browser/native boundary using a revision-bound
-UTF-16 offset rather than a line/column pair or client-supplied disk path.
-The sequence below expands the Code entrance. Markdown replaces the initial
-DOM-to-anchor messages with its retained semantic projection and joins the
-same sequence at the hover computer.
-
-```mermaid
-sequenceDiagram
-  participant D as Browser DOM
-  participant C as Pointer controller
-  participant V as View and ViewModel
-  participant H as Hover computer
-  participant L as Languages registry
-  participant W as RemoteLanguageClient
-  participant S as RemoteServer
-  participant N as MoonWorkspaceLanguageProvider
-  participant M as moon CLI
-
-  D->>C: mousemove(clientX, clientY)
-  C->>D: caret hit test at pointer
-  D-->>C: token span + DOM text offset
-  C->>V: resolve rendered character boundary
-  V-->>C: view Position
-  C->>V: convert view target to model target
-  V-->>H: model-space range anchor
-  H->>L: hover_at(model, UTF-16 offset)
-  L->>W: provide_hover(model, model Position)
-  W->>S: Hover(uri, revision, UTF-16 offset)
-  S->>S: require matching cached document
-  S->>S: rebuild TextModel and offset -> Position
-  S->>N: provide_hover(model, Position)
-  N->>N: URI -> safe path; capture workspace root
-  N->>N: require disk snapshot == model snapshot
-  N->>M: ide hover --loc path:line:column --output-json
-  M-->>N: JSON hover or no-hover result
-  N->>N: recheck disk and model snapshots
-  N-->>S: Hover(contents, original-model range)
-  S->>S: require cached document still current
-  S-->>W: HoverResult(uri, revision, hover)
-  W->>W: require captured client freshness stamp
-  W-->>L: accepted Hover
-  L-->>H: first non-empty live result
-  H-->>D: render rows and paint projected range
-```
-
 `RemoteLanguageClient` captures the current model freshness stamp, converts
-the provider position back to the model's UTF-16 offset, and sends:
-
-```text
-Hover {
-  id,
-  uri,
-  document_revision,
-  offset
-}
-```
-
-The reference workbench sends the model's non-empty revision. The server
+the provider position back to a UTF-16 offset, and sends the request ID,
+URI, non-empty document revision, and offset. The server
 requires that revision and URI to match its session-local cached document. It
 rebuilds a `TextModel` from that exact cached snapshot and obtains the provider
 position with `get_position_at(offset)`. This prevents the client and server
@@ -899,11 +791,3 @@ result produced for older text.
 | Wire coordinate contract | `shell/remote_protocol` | Carries URI, revision, and 0-based UTF-16 offset; it is not LSP. |
 | Server cache and URI containment | `server/server` | Reconstructs the revision-matched model position and rejects unsafe paths. |
 | Native Moon CLI adapter | `server/host` | Owns workspace root, disk coherence checks, `--loc` construction, process execution, and output parsing. |
-
-As an illustrative wrapped-line example, a caret at DOM offset `3` may map to
-view position `18:4`, then through the projection to original-model position
-`12:47`, and finally to document offset `642`. The wire request carries the
-model URI, its revision, and `642`; the server reconstructs `12:47` against the
-same revision, resolves the URI to `src/main.mbt`, and runs the CLI at
-`src/main.mbt:12:47`. The numbers are illustrative, but the ownership and
-conversion order are mandatory.

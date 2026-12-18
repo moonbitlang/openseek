@@ -18,20 +18,8 @@ Protocol wire details live in [Mobile Shell V2](../../desktop/frontend/mobile_sh
 
 ### Palette & Theme Alignment
 
-Native light/dark colors must stay aligned with the shared semantic palette in [palette-light.css](../../desktop/styles/palette-light.css) and [palette-dark.css](../../desktop/styles/palette-dark.css) (Android: [ConsoleTheme.kt](../../android/app/src/main/java/com/moonbit/openseek/ConsoleTheme.kt)).
-
-| Role | Light | Dark | Usage |
-| --- | --- | --- | --- |
-| Canvas | `#FFFFFF` | `#191919` | Primary chat & transcript background |
-| Grouped background | `#F5F5F7` | `#121212` | Settings / form grouped canvas |
-| Surface / Card | `#FAFAFA` / `#FFFFFF` | `#1F1F1F` / `#222222` | Grouped rows, list cards, dialogs |
-| Composer surface | `#FFFFFF` (border `#E5E5E5`) | `#303030` (border `#434343`) | Floating input pill |
-| Primary / Secondary text | `#191919` / `#565D68` | `#F1F1F1` / `#A3A3A3` | Titles, body, subtitles, metadata |
-| Outline / Divider | `#E5E5E5` | `#303030` | Hairline separators & surface borders |
-| Accent | `#315FE5` | `#257DDF` | Primary actions, selection, links |
-| Success / Online | `#176B46` | `#3FD089` | Online status, positive indicators |
-| Warning | `#875A16` / `#9A6700` | `#E3B341` | Caution banners, incompatible host |
-| Danger | `#C0453B` | `#FF8A80` | Destructive buttons & error text |
+Align native light and dark themes with the shared palette by semantic role: transcript canvas, grouped background, card/surface, composer surface and border, primary and secondary text, outline/divider, accent, success/online, warning, and danger.
+Use [palette-light.css](../../desktop/styles/palette-light.css) and [palette-dark.css](../../desktop/styles/palette-dark.css) for exact shared values and [ConsoleTheme.kt](../../android/app/src/main/java/com/moonbit/openseek/ConsoleTheme.kt) for their Android mapping.
 
 - Consume the V2 `appearance` snapshot to sync native theme mode (`system` | `light` | `dark`), system bar icon polarity, and root canvas RGB.
 - Do not inject theme/layout override CSS from Android into the WebView; the bundled frontend owns transcript styling. (iOS limits injection strictly to `mobile_content.css` plus minimal platform chrome adjustments.)
