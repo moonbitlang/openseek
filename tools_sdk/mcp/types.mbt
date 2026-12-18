@@ -15,16 +15,19 @@ pub struct CallResult {
 
 ///|
 /// One page of an MCP tool search. The same tools appear twice: `text` renders
-/// them for the model once a script prints it, and `tools` holds them as
-/// records with their raw JSON Schemas for the script to select from.
+/// lightweight summaries for the model once a script prints it, and `tools`
+/// holds them as summary records (`server`, `name`, `description`) for the
+/// script to select from. Inspect a chosen tool's full description and
+/// arguments schema with `@mcp.describe(server=..., tool=...)`.
 /// Printing the page directly displays `text`.
 pub struct SearchPage {
-  /// The page rendered for the model.
+  /// The lightweight page rendered for the model.
   text : String
   /// The named server's instructions, on the first page of a search that
   /// names a `server`.
   instructions : String?
-  tools : Array[Tool]
+  /// Lightweight summaries of the tools shown on this page.
+  tools : Array[ToolSummary]
   /// The number of matching tools across every page.
   total : Int32
   /// The `offset` that continues the listing, when more tools match.
@@ -37,22 +40,43 @@ pub impl Show for SearchPage with fn output(self, logger) {
 }
 
 ///|
-/// An MCP tool as its server describes it. `server` and `name` are what
-/// `call` takes.
-pub struct Tool {
+/// Lightweight summary of one MCP tool returned by `@mcp.search`. Pass
+/// `server` and `name` to `@mcp.describe(server=..., tool=...)` to inspect its
+/// full description and arguments schema, or directly to `@mcp.call`.
+pub struct ToolSummary {
   server : String
   name : String
   description : String
-  /// The JSON Schema of the tool's arguments.
-  input_schema : Json
-  /// The JSON Schema of the result `data`, when the server declares one.
-  output_schema : Json?
 }
 
 ///|
-/// The search was refused (an unknown server or invalid arguments), or the
-/// host's catalog could not be downloaded. A search changes nothing, so it is
-/// always safe to run again.
+/// Full description and arguments schema of one MCP tool returned by
+/// `@mcp.describe(server~, tool~)`. Printing the value directly displays `text`,
+/// which is budgeted in UTF-8 bytes to fit comfortably within `mbtx`'s output
+/// limit while `input_schema` always retains the complete raw JSON Schema.
+pub struct ToolDescription {
+  server : String
+  name : String
+  description : String
+  /// The server's bounded instructions when it supplied any.
+  instructions : String?
+  /// The complete JSON Schema of the tool's arguments (never truncated at 16 KiB).
+  input_schema : Json
+  /// The description and schema (or structural outline when oversized) rendered
+  /// for the model.
+  text : String
+}
+
+///|
+pub impl Show for ToolDescription with fn output(self, logger) {
+  logger.write_string(self.text)
+}
+
+///|
+/// A discovery request (`@mcp.search` or `@mcp.describe`) was refused (an
+/// unknown server or tool, invalid arguments, an unsupported host feature, or
+/// a transport/protocol failure). Discovery changes nothing, so it is always
+/// safe to run again.
 pub suberror SearchError {
   SearchError(String)
 }

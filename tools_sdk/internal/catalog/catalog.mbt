@@ -3,10 +3,27 @@
 const DefaultLimit : Int32 = 8
 
 ///|
-/// Cap on a page's text, what a printed page should cost the model's context.
-/// A page holds only the whole entries that fit, and says where the next one
-/// starts.
-const MaxTextChars : Int32 = 40000
+/// UTF-8 byte budget for a single printed search page (including trailing
+/// newline), keeping output comfortably under `mbtx`'s 48,000-byte / char caps.
+const MaxSearchTextBytes : Int32 = 36_000
+
+///|
+/// Maximum UTF-8 bytes allocated to server instructions on a search page.
+const MaxSearchInstructionsBytes : Int32 = 4_000
+
+///|
+/// Maximum UTF-8 bytes allocated to the unavailable-servers note on a search
+/// page.
+const MaxSearchUnavailableBytes : Int32 = 4_000
+
+///|
+/// Maximum UTF-8 bytes shown for one server or tool identifier in search text.
+const MaxSearchIdBytes : Int32 = 256
+
+///|
+/// Cap on one tool's collapsed description summary in a search listing; the
+/// full description is returned by `@mcp.describe`.
+const MaxSearchDescriptionChars : Int32 = 240
 
 ///|
 /// Cap on the line a listing gives an unavailable server's error.
@@ -314,23 +331,45 @@ fn first_line(text : String, limit : Int32) -> String {
 }
 
 ///|
-/// The servers that did not connect, one line each, for a listing of every
-/// tool: without them the model would take a missing service as absent.
+/// The servers that did not connect, one line each, bounded to
+/// `MaxSearchUnavailableBytes` UTF-8 bytes with an omission count when more
+/// servers failed than fit.
 fn Catalog::unavailable_note(self : Catalog) -> String {
-  let lines = StringBuilder()
+  let unavailable : Array[(String, String)] = []
   for source in self.sources {
     if source.availability is Unavailable(error) {
-      lines.write_string(
-        "\n- `\{source.name}`: \{first_line(error, MaxErrorLineChars)}",
-      )
+      unavailable.push((source.name, error))
     }
   }
-  let lines = lines.to_string()
-  if lines == "" {
-    ""
-  } else {
-    "\n\nThese servers are configured but unavailable:\{lines}"
+  if unavailable.is_empty() {
+    return ""
   }
+  let heading = "\n\nThese servers are configured but unavailable:"
+  let total = unavailable.length()
+  let max_omission_bytes = utf8_bytes(
+    "\n- ... (+\{total} more unavailable servers)",
+  )
+  let out = StringBuilder()
+  out <+ "\{heading}"
+  let mut left = MaxSearchUnavailableBytes - utf8_bytes(heading)
+  let mut shown = 0
+  for index, pair in unavailable {
+    let (name, error) = pair
+    let shown_name = cap_utf8(name, MaxSearchIdBytes)
+    let line = "\n- `\{shown_name}`: \{first_line(error, MaxErrorLineChars)}"
+    let reserve = if index + 1 < total { max_omission_bytes } else { 0 }
+    let line_bytes = utf8_bytes(line)
+    if line_bytes + reserve <= left {
+      out <+ "\{line}"
+      left -= line_bytes
+      shown += 1
+    } else {
+      let omitted = total - shown
+      out <+ "\n- ... (+\{omitted} more unavailable servers)"
+      break
+    }
+  }
+  out.to_string()
 }
 
 ///|
@@ -344,85 +383,99 @@ fn instructions_of(source : Source) -> String? {
 }
 
 ///|
-/// One tool as a page shows it: server and name, description, and the JSON
-/// Schema of its arguments and, when the server declares one, of its result's
-/// `data`.
-fn render_entry(entry : Entry) -> String {
-  let result = match entry.tool.output_schema {
-    Some(output) => "\nResult `data` schema: \{output.stringify()}"
-    None => ""
+/// One tool as a lightweight search page shows it: server, name, and a single-
+/// line description summary. Schemas are omitted here and inspected on demand
+/// via `@mcp.describe`.
+fn render_summary_entry(entry : Entry) -> String {
+  let server = cap_utf8(entry.server, MaxSearchIdBytes)
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes)
+  let summary = one_line(entry.tool.description, MaxSearchDescriptionChars)
+  if summary.is_empty() {
+    "\n- \{server} / \{name}"
+  } else {
+    "\n- \{server} / \{name} — \{summary}"
   }
-  "\n\n## \{entry.server} / \{entry.tool.name}\n\{entry.tool.description.trim()}\nArguments schema: \{entry.tool.input_schema.stringify()}\{result}"
 }
 
 ///|
-/// One tool when its shapes do not fit what is left of a page: its server,
-/// name, and description, with its schemas left to the page's records.
-fn brief_entry(entry : Entry) -> String {
-  "\n\n## \{entry.server} / \{entry.tool.name}\n\{entry.tool.description.trim()}\nIts schemas do not fit this page: read `input_schema` and `output_schema` from this page's `tools`."
+/// Bare fallback entry when even a single summary exceeds the remaining budget.
+fn bare_summary_entry(entry : Entry, max_bytes~ : Int32) -> String {
+  let server = cap_utf8(entry.server, MaxSearchIdBytes)
+  let name = cap_utf8(entry.tool.name, MaxSearchIdBytes)
+  cap_utf8("\n- \{server} / \{name}", max_bytes)
 }
 
 ///|
-/// The ways a page can show one tool, the fullest first: with its schemas,
-/// then without.
-fn renderings(entry : Entry) -> Array[String] {
-  [render_entry(entry), brief_entry(entry)]
-}
-
-///|
-/// How a page with tools closes: the call form and its `CallResult` fields.
-const FooterNote : String = "\n\nChoose the tool and arguments using these descriptions and schemas. Return this page to the model when that choice needs its judgment. Call with `@mcp.call(server, tool, arguments)` -> `CallResult { content : String, is_error : Bool, data : Json?, images : Array[String] }`. Check `result.is_error`; read `result.content` for text, or match `result.data` with `Some(data)` before matching or calling `data.stringify()`."
+/// How a page with tools closes: guide the model to inspect schemas on demand
+/// before calling a tool.
+const FooterNote : String = "\n\nInspect a tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)` before calling `@mcp.call(server, tool, arguments)`."
 
 ///|
 /// The page of `matches` starting at `offset`: at most `limit` whole entries
-/// whose text fits `MaxTextChars`, and where the next page starts. Each entry
-/// takes its fullest rendering that fits; a page always shows at least one, in
-/// its briefest rendering if nothing fits. `opening` comes before the heading
-/// and `closing` after the entries.
+/// whose rendered text fits `MaxSearchTextBytes` (in UTF-8 bytes, including a
+/// trailing newline), and where the next page starts. A page always shows at
+/// least one entry. `opening` comes before the heading and `closing` after the
+/// entries.
 fn render(
-  opening : String,
-  heading : String,
-  matches : Array[Entry],
-  offset : Int32,
-  limit : Int32,
-  closing : String,
+  opening~ : String,
+  heading~ : String,
+  matches~ : Array[Entry],
+  offset~ : Int32,
+  limit~ : Int32,
+  closing~ : String,
 ) -> (String, Array[Entry], Int32?) {
   let out = StringBuilder()
-  out.write_string(opening)
-  out.write_string(heading)
-  let fixed = opening + heading + closing + FooterNote
-  // Room kept for the paging line, which comes after the entries.
-  let budget = MaxTextChars - fixed.length() - 200
+  let max_paging = "\n\nShowing \{matches.length()}–\{matches.length()} of \{matches.length()}. Pass `offset=\{matches.length()}` for the next ones."
+  let shown_heading = cap_utf8(heading, 512)
+  out <+ "\{opening}\{shown_heading}"
+  // Exact reservation for heading, opening, closing, paging line, footer, and
+  // the trailing newline from `println`.
+  let fixed_bytes = utf8_bytes(opening) +
+    utf8_bytes(shown_heading) +
+    utf8_bytes(closing) +
+    utf8_bytes(FooterNote) +
+    utf8_bytes(max_paging) +
+    1
+  let budget = if MaxSearchTextBytes > fixed_bytes {
+    MaxSearchTextBytes - fixed_bytes
+  } else {
+    0
+  }
   let listed : Array[Entry] = []
   let mut used = 0
+  let mut wrote_list_gap = false
   for entry in matches[offset:] {
     if listed.length() == limit {
       break
     }
-    let options = renderings(entry)
-    let fitting = options
-      .iter()
-      .find_first(text => used + text.length() <= budget)
-    let text = match fitting {
-      Some(text) => text
-      None if listed.is_empty() => options[options.length() - 1]
-      None => break
+    let summary = render_summary_entry(entry)
+    let gap = if wrote_list_gap { 0 } else { 1 }
+    let summary_bytes = utf8_bytes(summary) + gap
+    let (chosen, chosen_bytes) = if used + summary_bytes <= budget {
+      (summary, summary_bytes)
+    } else if listed.is_empty() {
+      let bare_budget = if budget > gap { budget - gap } else { 0 }
+      let bare = bare_summary_entry(entry, max_bytes=bare_budget)
+      (bare, utf8_bytes(bare) + gap)
+    } else {
+      break
     }
-    out.write_string(text)
+    if !wrote_list_gap {
+      out <+ "\n"
+      wrote_list_gap = true
+    }
+    out <+ "\{chosen}"
     listed.push(entry)
-    used += text.length()
+    used += chosen_bytes
   }
   let next = offset + listed.length()
   if offset > 0 || next < matches.length() {
-    out.write_string(
-      "\n\nShowing \{offset + 1}–\{next} of \{matches.length()}.",
-    )
+    out <+ "\n\nShowing \{offset + 1}–\{next} of \{matches.length()}."
     if next < matches.length() {
-      out.write_string(" Pass `offset=\{next}` for the next ones.")
+      out <+ " Pass `offset=\{next}` for the next ones."
     }
   }
-  out.write_string(closing)
-  out.write_string(FooterNote)
+  out <+ "\{closing}\{FooterNote}"
   let next_offset = if next < matches.length() { Some(next) } else { None }
   (out.to_string(), listed, next_offset)
 }
@@ -471,8 +524,11 @@ pub fn Catalog::search(
     _ => None
   }
   let opening = match (server, instructions) {
-    (Some(source), Some(text)) =>
-      "Instructions from `\{source.name}`:\n\{text}\n\n"
+    (Some(source), Some(text)) => {
+      let shown_server = cap_utf8(source.name, MaxSearchIdBytes)
+      let shown_text = cap_utf8(text, MaxSearchInstructionsBytes)
+      "Instructions from `\{shown_server}`:\n\{shown_text}\n\n"
+    }
     _ => ""
   }
   let closing = if offset == 0 && query is None && server is None {
@@ -487,7 +543,12 @@ pub fn Catalog::search(
       )
     Found(heading~, matches~) => {
       let (text, tools, next_offset) = render(
-        opening, heading, matches, offset, limit, closing,
+        opening~,
+        heading~,
+        matches~,
+        offset~,
+        limit~,
+        closing~,
       )
       { text, instructions, tools, total: matches.length(), next_offset, }
     }
@@ -496,13 +557,19 @@ pub fn Catalog::search(
       raise SearchError(
         "`offset` \{offset} is past the last result; \{message}",
       )
-    Empty(message) =>
+    Empty(message) => {
+      let msg_budget = MaxSearchTextBytes -
+        1 -
+        utf8_bytes(opening) -
+        utf8_bytes(closing)
+      let shown_message = cap_utf8(message, msg_budget)
       {
-        text: opening + message + closing,
+        text: opening + shown_message + closing,
         instructions,
         tools: [],
         total: 0,
         next_offset: None,
       }
+    }
   }
 }
