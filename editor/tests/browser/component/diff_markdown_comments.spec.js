@@ -404,7 +404,7 @@ test('publishes one final paired height for a Markdown comment fold change', asy
   )).toBeLessThanOrEqual(1);
 
   await modified.locator(
-    '.moonbit-viewer-markdown-comment-toggle[aria-label="Expand API documentation"]',
+    'button[aria-expanded="false"]',
   ).click();
   await expect.poll(async () =>
     (await contentHeightState(page)).eventCount,
@@ -432,7 +432,7 @@ test('publishes one final paired height for a Markdown comment fold change', asy
     .toBeLessThanOrEqual(1);
 
   await modified.locator(
-    '.moonbit-viewer-markdown-comment-toggle[aria-label="Collapse API documentation"]',
+    'button[aria-expanded="true"]',
   ).click();
   await expect.poll(async () =>
     (await contentHeightState(page)).eventCount,

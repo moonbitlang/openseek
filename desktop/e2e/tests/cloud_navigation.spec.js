@@ -4,6 +4,7 @@ import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { CloudHarness, authOrigin, domesticGuest, guest, sessionA, sessionC } from './support/cloud_harness.js';
 
+const cloudLogin = page => page.locator('main [data-console-action="sign-in"]');
 const sessionURL = id => `${authOrigin}/cloud/session/${id}`;
 const creations = cloud => cloud.requests.filter(r => r.side === 'cloud' && r.path === '/v1/sessions' && r.method === 'POST');
 
@@ -34,7 +35,7 @@ test('Cloud login returns to the exact deep link without creating a session', as
   await cloud.install();
   const destination = `${sessionURL(sessionA)}?source=shared`;
   await page.goto(destination);
-  const login = page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true });
+  const login = cloudLogin(page);
   await expect(login).toBeVisible();
   const request = page.waitForRequest(request => new URL(request.url()).pathname === '/v2/auth/login');
   await login.click();
@@ -48,7 +49,7 @@ test('Overseas Cloud keeps the login gate and omits the domestic filing links', 
   const cloud = new CloudHarness(page, { cached: false });
   await cloud.install();
   await page.goto(`${authOrigin}/cloud`);
-  await expect(page.locator('.cloud-home')).toBeVisible();
+  await expect(cloudLogin(page)).toBeVisible();
   await expect(page.getByRole('link', { name: '粤ICP备2026176002号' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'support@moonbitlang.com' })).toHaveCount(0);
 
@@ -84,7 +85,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await page.addInitScript(() => localStorage.setItem('openseek.language', 'en'));
   await page.goto('https://moonbit365.cn/cloud');
   await page.context().addCookies([{ name: 'fixture', value: 'unrelated', url: cloud.authOrigin }]);
-  await page.locator('aside').getByRole('button', { name: /^(新建|New)$/ }).click();
+  await page.locator('[id="section:openseek.projects:group:primary"]').click();
   const task = page.locator('#task');
   await expect(task).toBeEditable();
   await expect(page.locator('#composer-attach')).toBeVisible();
@@ -137,7 +138,7 @@ test('A declined guest claim offers login without retrying or creating a session
   await page.goto('https://moonbit365.cn/cloud');
   await page.locator('#task').fill('hello');
   await page.locator('#task').press('Enter');
-  await expect(page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ })).toBeVisible();
+  await expect(cloudLogin(page)).toBeVisible();
   expect(claims).toHaveLength(1);
   expect(creations(cloud)).toHaveLength(0);
 });
@@ -149,7 +150,7 @@ test('An expired guest returns to login without a new claim', async ({ page }) =
     if (location.pathname.endsWith(session.id)) localStorage.setItem('seekmoon.account.v1', JSON.stringify(session.guest));
   }, { id: sessionC, guest: storedGuest });
   await page.goto(cloud.authOrigin + '/cloud/session/' + sessionC);
-  const login = page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ });
+  const login = cloudLogin(page);
   await expect(login).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
   const cut = cloud.requests.length;

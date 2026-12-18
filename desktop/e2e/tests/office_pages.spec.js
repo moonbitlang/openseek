@@ -18,12 +18,10 @@ async function setup(page) {
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   return app;
 }
 
-const rail = page => page.getByRole('navigation', { name: 'Page thumbnails', exact: true });
+const rail = page => page.locator('#openseek-office-pages');
 const thumbnail = (page, number) => rail(page).getByRole('button', { name: `Page ${number}`, exact: true });
 
 test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', async ({ page }) => {
@@ -43,7 +41,7 @@ test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', 
   });
   expect(colored).toBeGreaterThan(0.08);
   await thumbnail(page, 4).click();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('4');
+  await expect(page.locator('.pdf-viewer-toolbar').getByRole('spinbutton')).toHaveValue('4');
   await expect(thumbnail(page, 4)).toHaveAttribute('aria-current', 'page');
   await page.locator('.pdf-container').evaluate(container => {
     container.scrollTop = container.querySelector('[data-page-number="2"]').offsetTop;

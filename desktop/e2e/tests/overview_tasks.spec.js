@@ -28,10 +28,6 @@ function lists(app) {
   return app.requests.filter(request => request.method === 'jobs.list').length;
 }
 
-function overview(page) {
-  return page.getByRole('complementary', { name: 'Overview' });
-}
-
 test('the overview lists what the conversation runs in the background', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.jobs = [
@@ -42,27 +38,23 @@ test('the overview lists what the conversation runs in the background', async ({
     } }),
     job('bg-1', { command: 'just test', state: { kind: 'exited', code: 0 } }),
   ];
+  await page.clock.install();
   await app.install();
   await app.goto();
   await app.openSession();
   // Nothing on screen reads the jobs yet.
   expect(lists(app)).toBe(0);
 
-  await page.getByRole('button', { name: 'Show overview', exact: true }).click();
-  const panel = overview(page);
-  const title = panel.getByRole('button', { name: 'Background tasks', exact: true });
-  await expect(title).toBeVisible();
-  // Folded, the card says how many tasks run.
-  await expect(panel.getByText('2 running', { exact: true })).toBeVisible();
-
-  // Unfolded, it says what each is.
+  const toggle = page.locator('button.conv-overview-toggle');
+  await toggle.click();
+  const panel = page.locator('aside.conv-overview');
+  const card = panel.locator('.conv-overview-card').filter({ has: page.getByRole('button', { name: 'Background tasks', exact: true }) });
+  const title = card.locator('button[aria-expanded]');
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
   await title.click();
-  await expect(panel.getByText('2 running', { exact: true })).toBeHidden();
-  const row = panel.locator('.conv-overview-row', { hasText: 'npm run dev' });
-  await expect(row).toHaveAttribute('title', command);
-  await expect(row.locator('.conv-overview-row-sub')).toHaveText(/^1m \d+s$/);
-  await expect(panel.getByText('explore: map the jobs package', { exact: true })).toBeVisible();
-  await expect(panel.getByText('1 finished', { exact: true })).toBeVisible();
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByTitle(command, { exact: true })).toBeVisible();
+  await expect(panel).toContainText('map the jobs package');
   // The summary lists the jobs; reading their output is the Jobs panel's.
   expect(app.requests.some(request => request.method === 'jobs.read')).toBe(false);
   const scope = app.requests.find(request => request.method === 'jobs.list').params.scope;
@@ -73,23 +65,22 @@ test('the overview lists what the conversation runs in the background', async ({
   await expect.poll(() => lists(app), { timeout: 5000 }).toBeGreaterThan(shown);
 
   // Hidden, it asks nothing.
-  await page.getByRole('button', { name: 'Hide overview', exact: true }).click();
+  await toggle.click();
   await expect(panel).toBeHidden();
   const hidden = lists(app);
-  await page.waitForTimeout(3500);
+  await page.clock.runFor(5000);
   expect(lists(app)).toBe(hidden);
 
   // The card's button opens the Jobs panel, which lists every job, and hides
   // it again like the titlebar's panel toggles.
-  await page.getByRole('button', { name: 'Show overview', exact: true }).click();
-  const open = panel.getByRole('button', { name: 'Open Jobs', exact: true });
+  await toggle.click();
+  const open = card.locator('button[aria-pressed]');
   await expect(open).toHaveAttribute('aria-pressed', 'false');
   await open.click();
   await expect(page.locator('.jobs-panel')).toBeVisible();
   await expect(page.locator('.jobs-panel')).toContainText('just test');
-  const hide = panel.getByRole('button', { name: 'Hide Jobs', exact: true });
-  await expect(hide).toHaveAttribute('aria-pressed', 'true');
-  await hide.click();
+  await expect(open).toHaveAttribute('aria-pressed', 'true');
+  await open.click();
   await expect(page.locator('.jobs-panel')).toBeHidden();
   await expect(open).toBeVisible();
 

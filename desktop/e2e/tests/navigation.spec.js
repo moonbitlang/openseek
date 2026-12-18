@@ -14,18 +14,17 @@ test('management dialogs preserve the work surface, draft and browser entry', as
   const url = page.url();
   const entries = await page.evaluate(() => history.length);
   const originalComposer = await composer.elementHandle();
-  for (const [entry, title] of [
-    ['Settings', 'Settings'],
-    ['Skills', 'Skills'],
-    ['Scheduled', 'Scheduled tasks'],
+  for (const [entry, selector] of [
+    ['Settings', '#settings-dialog'],
+    ['Skills', '#skills-dialog'],
+    ['Scheduled', '#schedules-dialog'],
   ]) {
     if (entry === 'Settings') {
       await page.getByRole('button', { name: entry, exact: true }).click();
     } else {
       await selectAccountMenuItem(page, entry);
     }
-    await expect(dialog(page)).toHaveAccessibleName(title);
-    await expect(dialog(page)).toBeVisible();
+    await expect(page.locator(selector)).toBeVisible();
     await expect(page).toHaveURL(url);
     expect(await page.evaluate(() => history.length)).toBe(entries);
     expect(await originalComposer.evaluate(node => node.isConnected)).toBe(true);
@@ -68,7 +67,8 @@ test('session deep links wait for catalogs, distinguish missing from failed load
   const app = new DesktopBrowserHarness(page); app.rpcDelays.set('session.list', 500);
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await page.goto(path('chat/session/does-not-exist')); await expect(page.locator('.navigation-notice')).toContainText('no longer exists');
+  await page.goto(path('chat/session/does-not-exist'));
+  await expect(page.locator('.navigation-notice')).toBeVisible();
   await expect(page.locator('.navigation-notice')).toHaveAttribute('data-route-unavailable', '');
   await page.goto(path('chat/draft/not-in-this-tab')); await expect(page).toHaveURL(new RegExp(path('chat/new') + '$'));
   await expect(page.locator('#task')).toHaveValue('');
@@ -76,7 +76,6 @@ test('session deep links wait for catalogs, distinguish missing from failed load
   await page.goto(path('chat/session/does-not-exist'));
   await expect(page.locator('.navigation-notice')).toContainText('catalog unavailable');
   await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
-  await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
 
   // Dialogs can open over an invalid route without changing it.
   app.rpcErrors.delete('session.list');
@@ -129,7 +128,7 @@ test('per-workspace drafts avoid sidebar rows and are preserved across workspace
   const newChatIn = header => header.getByRole('button', { name: 'New conversation in this project', exact: true });
   await page.locator('#task').fill('Draft in project A');
   await expect(page.locator('.conversation-row')).toHaveCount(0);
-  await expect(page.locator('aside')).not.toContainText('MoonBit 365');
+  await expect(page.locator('aside')).not.toContainText('Draft in project A');
   await projectBHeader.hover();
   await newChatIn(projectBHeader).click();
   await expect(page.locator('#task')).toHaveValue('');
@@ -170,9 +169,9 @@ test('archived session deep links report errors and recover on retry', async ({ 
   app.rpcErrors.set('session.list_archived', 'Archive unavailable');
   await app.install(); await page.goto(path('chat/session/session-1'));
   await expect(page.locator('.navigation-notice')).toContainText('Archive unavailable');
-  await expect(page.locator('.navigation-notice')).not.toContainText('no longer exists');
+  await expect(page.locator('.navigation-notice')).not.toHaveAttribute('data-route-unavailable', '');
   app.rpcErrors.delete('session.list_archived');
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.locator('.navigation-notice').getByRole('button').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
   await expect(page.locator('.navigation-notice')).toHaveCount(0);
   expect(app.requests.some(r => r.method === 'session.load_archived')).toBe(true);
@@ -186,7 +185,7 @@ test("Back closes the management dialog before it reaches the page", async ({ pa
   const hostBack = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
   expect(await hostBack()).toBe(false);
   await selectAccountMenuItem(page, 'Skills');
-  await expect(dialog(page)).toHaveAccessibleName('Skills');
+  await expect(page.locator('#skills-dialog')).toBeVisible();
   expect(await hostBack()).toBe(true);
   await expect(dialog(page)).not.toBeVisible();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();

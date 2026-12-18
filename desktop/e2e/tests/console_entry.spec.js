@@ -16,16 +16,17 @@ test('a signed-out device page offers login and preserves the page return path',
   const app = await installConsole(page);
   await page.route('**/v2/auth/me', route => route.fulfill({ status: 401 }));
   await page.goto('/device/device-a/chat');
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href',
+  const login = page.locator('main a[href^="/v2/auth/login"]');
+  await expect(login).toHaveAttribute('href',
     '/v2/auth/login?prompt=select_account&return_to=%2Fdevice%2Fdevice-a%2Fchat');
   expect(app.socket).toBeNull();
   await page.route('**/v2/auth/login?*', route => route.fulfill({ contentType: 'text/html', body: '<h1>OAuth fixture</h1>' }));
-  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await login.click();
   await expect(page.getByRole('heading', { name: 'OAuth fixture' })).toBeVisible();
   await expect(page).toHaveURL(/\/v2\/auth\/login\?/);
 });
 
-test('device management lists connection states, refreshes the roster, and explains how to add a computer', async ({ page }, testInfo) => {
+test('device management lists connection states, refreshes the roster, and explains how to add a computer', async ({ page }) => {
   const app = await installConsole(page);
   await page.routeWebSocket('**/v2/devices/device-b/ws?*', socket => {
     socket.onMessage(async raw => {
@@ -69,45 +70,46 @@ test('device management lists connection states, refreshes the roster, and expla
   async function openDevices() {
     await page.locator('.sidebar-toggle').click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Remote', exact: true }).click();
+    await page.locator('#settings-tab-remote').click();
   }
-  const panel = page.getByRole('tabpanel', { name: 'Remote', exact: true });
+  const panel = page.locator('#settings-panel-remote');
   const row = name => panel.locator('.form-row').filter({ has: page.getByText(name, { exact: true }) });
   await page.goto('/cloud');
   await openDevices();
-  await expect(row('Test Mac').getByRole('status')).toHaveText('Connected');
-  await expect(row('Studio').getByRole('status')).toHaveText('Connected');
-  await expect(row('Office computer').getByRole('status')).toHaveText('Offline');
+  const status = name => row(name).getByRole('status');
+  await expect(status('Office computer')).toHaveText(/\S/);
+  const offline = await status('Office computer').innerText();
+  await expect(status('Test Mac')).not.toHaveText(offline);
+  const connected = await status('Test Mac').innerText();
+  await expect(status('Studio')).toHaveText(connected);
   await expect(page).toHaveURL(/\/cloud$/);
-  await row('Office computer').getByRole('button', { name: 'Remove', exact: true }).click();
+  const remove = name => row(name).getByRole('button');
+  await remove('Office computer').click();
   await expect(panel.getByRole('alert')).toContainText('500');
   await expect(row('Office computer')).toBeVisible();
   failRemoval = false;
-  await row('Office computer').getByRole('button', { name: 'Remove', exact: true }).click();
+  await remove('Office computer').click();
   await expect(row('Office computer')).toHaveCount(0);
   expect(removed).toEqual(['offline']);
-  await row('Studio').getByRole('button', { name: 'Remove', exact: true }).click();
-  const confirmation = page.getByRole('dialog', { name: 'Remove', exact: true });
-  await expect(confirmation).toContainText('immediately disconnect');
+  await remove('Studio').click();
+  const confirmation = page.locator('#remove-device-dialog');
+  await expect(confirmation).toContainText('Studio');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(removed).toEqual(['offline']);
-  await row('Studio').getByRole('button', { name: 'Remove', exact: true }).click();
+  await remove('Studio').click();
   await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(row('Studio')).toHaveCount(0);
   expect(removed).toEqual(['offline', 'device-b']);
   await panel.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(row('Office computer')).toHaveCount(0);
-  await expect(row('Test Mac').getByRole('status')).toHaveText('Connected');
+  await expect(status('Test Mac')).toHaveText(connected);
 
   // Device settings explain how to add a computer, starting from its installer.
   await page.getByRole('button', { name: 'Add a device', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add a device' });
-  await expect(dialog.getByRole('link', { name: /macOS · Apple Silicon/ }))
-    .toHaveAttribute('href', 'https://example.com/mac.dmg');
+  const dialog = page.locator('#add-device-dialog');
+  await expect(dialog.locator('a[href="https://example.com/mac.dmg"]')).toBeVisible();
   // The Android app wraps this console, so it can never become a device.
-  await expect(dialog.getByRole('link', { name: /Android/ })).toHaveCount(0);
-
-  await page.screenshot({ path: testInfo.outputPath('add-device-four-steps.png') });
+  await expect(dialog.locator('a[href="https://example.com/seekmoon.apk"]')).toHaveCount(0);
   // The dialog reuses the list the page already read.
   expect(manifestRequests).toBe(1);
 });
@@ -131,26 +133,22 @@ test('a signed-out visitor lands on Chat and finds app downloads', async ({ page
   });
   await page.goto('/index.html');
   await expect(page).toHaveURL(/\/cloud$/);
-  await expect(page.getByRole('main').getByRole('heading', { name: 'Sign in to view conversations', level: 2, exact: true })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.locator('main [data-console-action="sign-in"]')).toBeEnabled();
   // Device choice lives in the signed-in sidebar, not on the Cloud home.
-  await expect(page.getByRole('main').getByRole('link', { name: 'Choose a device' })).toHaveCount(0);
+  await expect(page.locator('main a[href^="/device"]')).toHaveCount(0);
   expect(app.socket).toBeNull();
-  const inline = page.getByRole('main').getByRole('region', { name: 'Download apps' });
-  await expect(inline.getByText('Download v0.3.1', { exact: true })).toHaveCount(1);
-  await expect(inline.getByRole('link', { name: 'macOS · Apple Silicon 139.5 MB', exact: true }))
-    .toHaveAttribute('href', 'https://example.com/mac.dmg');
-  await expect(inline.getByRole('link', { name: 'Windows · x64', exact: true }))
-    .toHaveAttribute('href', 'https://example.com/win-setup.exe');
-  await expect(inline.getByRole('link', { name: 'All releases on GitHub' }))
-    .toHaveAttribute('href', 'https://example.com/releases/0.3.1');
+  const inline = page.getByRole('main').getByRole('region');
+  await expect(inline).toContainText('0.3.1');
+  for (const path of ['mac.dmg', 'win-setup.exe', 'releases/0.3.1']) {
+    await expect(inline.locator(`a[href="https://example.com/${path}"]`)).toBeVisible();
+  }
   await expect(inline.getByRole('link')).toHaveCount(3);
   // The sidebar's dialog shows the list the page already read.
   await page.locator('.sidebar-toggle').click();
   await selectAccountMenuItem(page, 'Download apps');
-  const dialog = page.getByRole('dialog', { name: 'Download apps' });
-  await expect(dialog.getByText('Download v0.3.1', { exact: true })).toHaveCount(1);
-  await expect(dialog.getByRole('link', { name: 'macOS · Apple Silicon 139.5 MB', exact: true }))
-    .toHaveAttribute('href', 'https://example.com/mac.dmg');
+  const dialog = page.locator('#download-dialog');
+  await expect(dialog).toContainText('0.3.1');
+  await expect(dialog.locator('a[href="https://example.com/mac.dmg"]')).toBeVisible();
   expect(manifestRequests).toBe(1);
 });

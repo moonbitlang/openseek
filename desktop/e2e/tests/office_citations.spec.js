@@ -48,8 +48,8 @@ test('PDF citations open the exact physical page from inline badges, cards and s
   const second = page.locator('.page[data-page-number="2"]');
   await expect(second).toHaveClass(/office-citation-target/);
   await expect(second).toBeInViewport();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('.pdf-viewer-toolbar').getByRole('spinbutton')).toHaveValue('2');
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await capture(page, 'office-citation-pdf.png');
   await page.locator('.citation-sources summary').click();
   await page.locator('.citation-source[data-source="2"]').click();
@@ -79,7 +79,7 @@ test('Word citations highlight a proven source paragraph and a unique heading wi
   await page.locator('.citation-source[data-source="2"]').click();
   await expect(page.locator('text.office-citation-target')).toContainText(['01  阅读与引用']);
   await expect(page.locator('text.office-citation-target')).toBeInViewport();
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await capture(page, 'office-citation-word.png');
   await page.locator('.citation[data-citation="3"] button').click();
@@ -109,7 +109,7 @@ test('Excel citation cards switch worksheets and highlight only the exact cited 
   await expect(detail).toBeVisible();
   await expect(summary).toBeHidden();
   await expect(detail.locator('td.office-citation-target')).toHaveCount(4);
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await page.locator('.citation[data-citation="3"] button').click();
   await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
@@ -166,5 +166,5 @@ test('Excel citations reveal a far virtual range from a closed or open panel wit
   await expect(target).toHaveClass(/office-citation-target/);
   await expect(target).toBeInViewport();
   expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
 });

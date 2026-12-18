@@ -16,8 +16,6 @@ async function openWorkbook(page) {
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('clipboard.xlsx');
   await page.getByRole('option', { name: /clipboard\.xlsx/ }).click();
@@ -48,7 +46,7 @@ test('Excel copies TSV, Markdown, and merged cells and retries clipboard failure
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe('| 商品 | 说明 | 金额 |\n| --- | --- | --- |\n| 月光杯 🌙 | 管道\\|反斜\\\\<br>"引号"\t&lt;文字&gt; | 123 |');
   await expect(page.locator('.mention-chip')).toHaveCount(0);
-  await expect(page.locator('.office-selection-preview textarea')).toHaveValue('');
+  await expect(page.locator('#office-feedback-input textarea')).toHaveValue('');
 
   // Switching sheets clears the active selection controls.
   await page.getByRole('tab', { name: 'Long', exact: true }).click();

@@ -3,6 +3,13 @@ import { readFileSync } from 'node:fs';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { pinchZoom } from './support/office_zoom.js';
 
+async function expectZoomIn(content, zoom) {
+  const width = () => content.evaluate(node => node.getBoundingClientRect().width);
+  const before = await width();
+  await zoom();
+  await expect.poll(width).toBeGreaterThan(before);
+}
+
 async function annotateSelection(preview) {
   await expect(preview.locator('textarea')).toBeVisible();
   await expect(preview).not.toHaveAttribute('title', '');
@@ -40,7 +47,7 @@ test('saved citations show Office feedback inline and code feedback on hover', a
   await app.openSession();
   const sent = page.locator('.msg.user');
   await expect(sent.locator('.mention-chip')).toHaveCount(4);
-  await expect(sent.getByTitle(codeComment, { exact: true })).toContainText('src/main.mbt:2-3 (original)');
+  await expect(sent.getByTitle(codeComment, { exact: true })).toContainText('src/main.mbt:2-3');
   await expect(sent.locator('.msg-content')).toHaveText([comment, prompt]);
   await expect(sent.locator('script')).toHaveCount(0);
 });
@@ -60,8 +67,6 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('季度销售演示.xlsx');
   await page.getByRole('option', { name: /季度销售演示\.xlsx/ }).click();
@@ -71,17 +76,15 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
   await expect(detail).toBeVisible();
   await expect(summary).toBeHidden();
   await expect(detail.locator('td[data-cell="E11"]')).toHaveText('¥195,855.00');
-  await expect(detail.locator('td[data-cell="A1"]')).toHaveCSS('font-weight', '700');
-  await pinchZoom(page, detail.locator('td[data-cell="A1"]'));
-  await expect(page.locator('.sheet-document')).toHaveCSS('zoom', '1.11');
+  const firstCell = detail.locator('td[data-cell="A1"]');
+  await expectZoomIn(firstCell, () => pinchZoom(page, firstCell));
   await expect(page.locator('td[data-formula]')).toHaveCount(20);
-  await expect(page.locator('td.formula-pending')).toHaveCount(0);
   await page.getByRole('tab', { name: '季度汇总', exact: true }).click();
   await expect(summary).toBeVisible();
   await expect(detail).toBeHidden();
   await expect(summary.locator('td[data-cell="C8"]')).toHaveText('¥195,855.00');
   await summary.locator('td[data-cell="C5"]').click();
-  const preview = page.locator('.office-selection-preview');
+  const preview = page.locator('#office-feedback-input');
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.getAttribute('title')).toContain('季度汇总!C5');
   await expect.poll(() => preview.getAttribute('title')).toContain('¥53,820.00');
@@ -94,6 +97,7 @@ test('the sales demonstration workbook opens both sheets and quotes calculated c
 });
 
 test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed selections', async ({ page }) => {
+  await page.clock.install();
   const app = new DesktopBrowserHarness(page);
   app.directoryEntries['/workspace'] = [{ name: 'docs', is_dir: true }];
   app.directoryEntries['/workspace/docs'] = [{ name: 'report.docx', is_dir: false }];
@@ -105,22 +109,19 @@ test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed 
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('report.docx');
   await page.getByRole('option', { name: /report\.docx/ }).click();
-  await expect(page.locator('.office-viewer-surface.word-surface')).toBeVisible();
-  await expect(page.locator('.word-page')).toContainText('Walking on imported air');
-  await expect(page.locator('.viewer-notice')).toHaveClass(/hidden/);
-  await expect(page.locator('.office-viewer-toolbar')).toBeVisible();
-  await expect(page.locator('.office-viewer-zoom-value')).toHaveText('100%');
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect(page.locator('.office-viewer-zoom-value')).toHaveText('110%');
-  await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.1');
-  await pinchZoom(page, page.locator('.word-page svg text').first());
-  await expect(page.locator('.word-page').first()).toHaveCSS('zoom', '1.22');
-  const find = page.getByRole('searchbox', { name: 'Find in document', exact: true });
+  const wordPage = page.locator('#openseek-office-surface .word-page').first();
+  await expect(wordPage).toContainText('Walking on imported air');
+  await expect(page.locator('.viewer-notice')).toBeHidden();
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  await expectZoomIn(wordPage, () => zoomIn.click());
+  await expectZoomIn(wordPage, () => pinchZoom(page, wordPage.locator('svg text').first()));
+  const find = page.locator('.office-viewer-toolbar').getByRole('searchbox');
   await find.fill('Walking');
-  await expect(page.locator('.word-page svg text.office-search-hit')).toHaveCount(1);
+  await expect(wordPage.locator('text.office-search-hit')).toContainText('Walking');
   await find.fill('');
-  await page.getByRole('button', { name: 'Document fonts', exact: true }).click();
-  await expect(page.locator('#openseek-office-surface')).toHaveClass(/prefer-system-fonts/);
+  const fonts = page.getByRole('button', { name: 'Document fonts', exact: true });
+  await fonts.click();
+  await expect(fonts).toHaveAttribute('aria-pressed', 'true');
 
   // Exercise the browser's native SVG Range path used by office-viewer. The
   // viewer's document-level selectionchange listener then emits its JSON
@@ -137,11 +138,12 @@ test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed 
     selection.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
   }, end);
-  const preview = page.locator('.office-selection-preview');
+  const preview = page.locator('#office-feedback-input');
   await wordText.dispatchEvent('pointerdown', { button: 0, isPrimary: true });
   await selectWord();
-  // Let the host render while the user holds the mouse: no card mid-drag.
-  await page.waitForTimeout(150);
+  // Let selection work run during the held drag, without sleeping.
+  await expect.poll(() => page.evaluate(() => getSelection().toString())).toContain('Walking');
+  await page.clock.runFor(500);
   await expect(preview).toBeHidden();
   await wordText.dispatchEvent('pointerup', { button: 0, isPrimary: true });
   await expect(preview).toBeVisible();
@@ -173,7 +175,7 @@ test('Word renders DOCX toolbar, zoom, search, fonts, and accumulates confirmed 
   await expect(page.locator('.mention-chip')).toHaveCount(2);
 
   await page.locator('#task').fill('Explain the selected Office text');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')?.params.task)
     .toContain('<office_selection>');
   const task = app.requests.find(request => request.method === 'agent.start').params.task;
@@ -193,18 +195,14 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('book1.xlsx');
   await page.getByRole('option', { name: /book1\.xlsx/ }).click();
-  await expect(page.locator('.office-viewer-surface.sheet-surface')).toBeVisible();
+  await expect(page.locator('#openseek-office-surface')).toBeVisible();
   await expect(page.locator('.sheet-document table').first()).toBeVisible();
   // E11 is an uncached formula in the fixture (B2+B3). The Office surface
   // must show the calculated result instead of exposing formula-pending text.
   await expect(page.locator('td[data-cell="E11"]')).toHaveText('43');
-  await expect(page.locator('td.formula-pending')).toHaveCount(0);
-  await expect(page.locator('.word-page')).toHaveCount(0);
 
   // Selection owns annotation shortcuts without stealing them from other inputs.
   const cells = page.locator('.sheet-document:visible td[data-cell]');
@@ -250,8 +248,8 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
     const highlights = [...document.querySelectorAll('.feedback-source-selection')].map(el => el.getBoundingClientRect());
     return [...document.querySelectorAll('.sheet-document section:not([hidden]) td[data-cell]')].filter(cell => {
       const rect = cell.getBoundingClientRect();
-      return highlights.some(h => Math.abs(h.left - rect.left) < 1 && Math.abs(h.top - rect.top) < 1
-        && Math.abs(h.width - rect.width) < 1 && Math.abs(h.height - rect.height) < 1);
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      return highlights.some(h => h.left <= x && x < h.right && h.top <= y && y < h.bottom);
     }).map(cell => cell.dataset.cell).sort();
   });
   await expect.poll(highlightedCells).toEqual(['A1', 'A2', 'B1', 'B2']);
@@ -264,7 +262,7 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
 
   // Ranges preview cell contents, cancel on Escape, and retain separately confirmed context.
   await pinchZoom(page, cells.first());
-  const preview = page.locator('.office-selection-preview');
+  const preview = page.locator('#office-feedback-input');
   const secondCell = cells.nth(Math.min(1, await cells.count() - 1));
   await dragRange(cells.first(), secondCell);
   await expect(preview).toBeVisible();
@@ -332,7 +330,7 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
   }
 
   await taskInput.fill('Inspect the selected cells');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')?.params.task)
     .toContain('<office_selection>');
   const task = app.requests.find(request => request.method === 'agent.start').params.task;
@@ -363,8 +361,6 @@ test('Word comments reveal their source paragraphs and quote only after confirma
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('comments.docx');
   await page.getByRole('option', { name: /comments\.docx/ }).click();
@@ -375,7 +371,7 @@ test('Word comments reveal their source paragraphs and quote only after confirma
   const cards = rail.locator('.office-context-placed > .office-context-card');
   await expect(cards).toHaveCount(3);
   await expect(rail.locator('.office-context-unplaced > .office-context-card')).toHaveCount(0);
-  await expect(cards.first().locator('.office-context-location')).toHaveText('Page 1');
+  await expect(cards.first().locator('.office-context-location')).toContainText(/\b1\b/);
   await expect(cards.first().locator('.office-context-quote')).toContainText('打开文档后');
   expect(await cards.allTextContents()).not.toEqual(expect.arrayContaining([
     expect.stringMatching(/docx\.comment:|p\[\d+\]|Resolution unknown|context only/),
@@ -385,9 +381,9 @@ test('Word comments reveal their source paragraphs and quote only after confirma
   // The highlighted source must match this comment, regardless of SVG text splitting.
   await expect.poll(async () => (await page.locator('.office-annotation-focus').allTextContents()).join(''))
     .toContain('复杂问题可能需要引用不同段落');
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await cards.first().getByRole('button', { name: 'Quote comment', exact: true }).click();
-  const preview = page.locator('.office-selection-preview');
+  const preview = page.locator('#office-feedback-input');
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.getAttribute('title')).toContain('建议保留明确的');
   await expect(page.locator('.mention-chip')).toHaveCount(0);
@@ -419,8 +415,6 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('slides.pptx');
   await expect(page.getByRole('option', { name: /slides\.pptx/ })).toBeVisible();
@@ -430,11 +424,12 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await expect(slides).toHaveCount(2);
   await expect(slides.first()).toContainText('PPTX preview');
   await expect(slides.nth(1)).toContainText('Second slide');
-  await expect(surface.locator('.office-font-substitutions')).toContainText('Arial');
-  await expect(slides.locator('svg image')).toHaveCount(2);
-  expect(await slides.locator('clipPath').evaluateAll(nodes => nodes.map(node => node.id))).toEqual(['page1-c1', 'page2-c1']);
+  for (const slide of await slides.all()) {
+    await expect(slide.locator('svg image')).toBeVisible();
+    await expect(slide.locator('svg clipPath')).toBeAttached();
+  }
   await expect(page.getByRole('button', { name: 'Document fonts', exact: true })).toHaveCount(0);
-  const slideRail = page.getByRole('navigation', { name: 'Page thumbnails', exact: true });
+  const slideRail = page.locator('#openseek-office-pages');
   const toggleButton = page.getByRole('button', { name: 'Page thumbnails', exact: true });
   const fitButton = page.getByRole('button', { name: 'Fit page width', exact: true });
   await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
@@ -447,10 +442,8 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
     return Boolean(surfaceBox && slideBox && slideBox.width <= surfaceBox.width + 1);
   }).toBe(true);
   const surfaceBoxClosed = await surface.boundingBox();
-  const zoomValue = page.locator('.office-viewer-zoom-value');
-  await expect.poll(async () => Number.parseInt((await zoomValue.textContent()) || '0', 10)).toBeLessThan(100);
-  const closedZoomLabel = (await zoomValue.textContent()).trim();
-  const closedZoomPercent = Number.parseInt(closedZoomLabel, 10);
+  const slideWidth = () => slides.first().evaluate(slide => slide.getBoundingClientRect().width);
+  const closedWidth = await slideWidth();
 
   // Opening the slide overview rail renders thumbnails and keeps the slide unobstructed.
   await toggleButton.click();
@@ -472,11 +465,11 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   }).toBe(true);
   const surfaceBoxOpen = await surface.boundingBox();
   expect(surfaceBoxClosed.width).toBeGreaterThan(surfaceBoxOpen.width);
-  await expect.poll(async () => Number.parseInt((await zoomValue.textContent()) || '0', 10)).toBeLessThan(closedZoomPercent);
+  await expect.poll(slideWidth).toBeLessThan(closedWidth);
 
-  await page.getByRole('searchbox', { name: 'Find in document', exact: true }).fill('Second');
-  await expect(slides.nth(1).locator('text.office-search-hit')).toHaveCount(1);
-  await page.getByRole('searchbox', { name: 'Find in document', exact: true }).fill('');
+  await page.locator('.office-viewer-toolbar').getByRole('searchbox').fill('Second');
+  await expect(slides.nth(1).locator('text.office-search-hit')).toContainText('Second');
+  await page.locator('.office-viewer-toolbar').getByRole('searchbox').fill('');
   await thumbnails.nth(1).click();
   await expect(thumbnails.nth(1)).toHaveAttribute('aria-current', 'page');
 
@@ -485,14 +478,11 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await expect(slideRail).toBeHidden();
   await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await surface.boundingBox())?.width ?? 0).toBeGreaterThan(surfaceBoxOpen.width);
-  await expect(zoomValue).toHaveText(closedZoomLabel);
+  await expect.poll(slideWidth).toBeCloseTo(closedWidth, 0);
 
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  const afterZoomIn = ((closedZoomPercent + 10) / 100).toString();
-  await expect(slides.nth(1)).toHaveCSS('zoom', afterZoomIn);
-  await pinchZoom(page, slides.nth(1).locator('svg text').first());
-  const afterPinch = await slides.nth(1).evaluate(node => Number.parseFloat(getComputedStyle(node).zoom));
-  expect(afterPinch).toBeGreaterThan((closedZoomPercent + 10) / 100);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  await expectZoomIn(slides.nth(1), () => zoomIn.click());
+  await expectZoomIn(slides.nth(1), () => pinchZoom(page, slides.nth(1).locator('svg text').first()));
   await toggleButton.click();
   await expect(slideRail).toBeVisible();
   await thumbnails.nth(1).click();

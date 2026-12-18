@@ -22,7 +22,7 @@ test('GitHub inventory, PR details and checkout follow live language changes', a
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByTitle('New tab', { exact: true }).click();
+  await page.locator('#dock-new-tab').click();
   await page.getByRole('menuitem', { name: 'GitHub', exact: true }).click();
   const panel = page.locator('.github-panel');
   await panel.locator('.github-item-open').click();
@@ -73,7 +73,7 @@ test('GitHub dock retries avatar errors without losing its inventories and suppo
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByTitle('New tab', { exact: true }).click();
+  await page.locator('#dock-new-tab').click();
   await page.getByRole('menu', { name: 'New tab', exact: true }).getByRole('menuitem', { name: 'GitHub', exact: true }).click();
   const panel = page.locator('.github-panel');
   await expect(panel).toBeVisible();
