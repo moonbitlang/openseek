@@ -429,7 +429,7 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
     await expect(slide.locator('svg clipPath')).toBeAttached();
   }
   await expect(page.getByRole('button', { name: 'Document fonts', exact: true })).toHaveCount(0);
-  const slideRail = page.locator('#openseek-office-pages');
+  const slideRail = page.getByRole('navigation').filter({ has: page.locator('#openseek-office-slide-list') });
   const toggleButton = page.getByRole('button', { name: 'Page thumbnails', exact: true });
   const fitButton = page.getByRole('button', { name: 'Fit page width', exact: true });
   await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
@@ -474,7 +474,7 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await expect(thumbnails.nth(1)).toHaveAttribute('aria-current', 'page');
 
   // Hiding from the rail restores full width and refits the slide zoom.
-  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
+  await slideRail.getByRole('button').filter({ hasNot: page.locator('canvas, svg[viewBox]') }).click();
   await expect(slideRail).toBeHidden();
   await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await surface.boundingBox())?.width ?? 0).toBeGreaterThan(surfaceBoxOpen.width);

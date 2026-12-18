@@ -15,16 +15,17 @@ test('one file tab retains its identity across File, diff modes, and repeated op
 
   await app.openReview();
   await page.locator('#review-file-tree').locator('[data-path="src/main.mbt"]').click();
-  const view = page.getByRole('toolbar', { name: 'Review mode' });
-  await expect(view.getByRole('button')).toHaveText(['File', 'Line', 'Token', 'Tree']);
+  const file = page.locator('[data-review-mode="file"]');
+  const diff = mode => page.locator(`[data-diff-mode="${mode}"]`);
+  const token = diff('token');
   await expect(tabs).toHaveCount(1);
-  await expect(view.getByRole('button', { name: 'Token diff' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.semantic-review[data-mode="token"]')).toBeVisible();
+  await expect(token).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#semantic-review-host[data-mode="token"]')).toBeVisible();
   const baselineReads = app.requests.filter(request => request.method === 'git.original_file').length;
 
-  for (const name of ['File view', 'Line diff', 'File view', 'Tree diff', 'File view', 'Token diff', 'File view']) {
-    await view.getByRole('button', { name }).click();
-    await expect(view.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+  for (const mode of [file, diff('line'), file, diff('tree'), file, token, file]) {
+    await mode.click();
+    await expect(mode).toHaveAttribute('aria-pressed', 'true');
     await expect(tabs).toHaveCount(1);
     expect(await originalTab.evaluate(node => node.isConnected)).toBe(true);
   }
@@ -33,18 +34,18 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   // Opening another review must not replace the first file's chosen surface.
   await page.locator('#review-file-tree').locator('[data-path="src/lib.mbt"]').click();
   await expect(tabs).toHaveCount(2);
-  await expect(view.getByRole('button', { name: 'Token diff' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(token).toHaveAttribute('aria-pressed', 'true');
   await main.click();
-  await expect(view.getByRole('button', { name: 'File view' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(file).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#viewer-host')).toBeVisible();
   await expect(page.locator('#viewer-host')).toContainText(/fn\s+main/);
 
-  await view.getByRole('button', { name: 'Token diff' }).click();
+  await token.click();
   await app.openQuickOpen();
   await page.getByRole('option', { name: /main\.mbt/ }).click();
   await expect(tabs).toHaveCount(2);
-  await expect(view.getByRole('button', { name: 'File view' })).toHaveAttribute('aria-pressed', 'true');
-  await view.getByRole('button', { name: 'Token diff' }).click();
-  await expect(page.locator('.semantic-review[data-mode="token"]')).toBeVisible();
+  await expect(file).toHaveAttribute('aria-pressed', 'true');
+  await token.click();
+  await expect(page.locator('#semantic-review-host[data-mode="token"]')).toBeVisible();
   expect(await originalTab.evaluate(node => node.isConnected)).toBe(true);
 });

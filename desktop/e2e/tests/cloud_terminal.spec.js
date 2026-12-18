@@ -2,7 +2,7 @@ import { test, expect } from './support/test.js';
 import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
 import { CloudTerminalHarness } from './support/cloud_terminal_harness.js';
 
-const show = page => page.getByRole('button', { name: 'Show terminal (Ctrl+`)', exact: true });
+const show = page => page.locator('main .terminal-toggle');
 const screen = page => page.locator('.terminal-instance:visible .xterm-rows');
 const input = page => page.locator('.terminal-instance:visible .xterm-helper-textarea');
 const creations = cloud => cloud.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions');
@@ -65,7 +65,7 @@ test('Cloud terminal authenticates before RPC and reuses xterm input, resize and
   expect(terminal.requests('terminal.ack')[0].params).toEqual({ id: 'terminal-1', sequence: 1 });
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect.poll(() => terminal.requests('terminal.resize').length).toBeGreaterThan(0);
-  await page.getByTitle('Close terminal', { exact: true }).click();
+  await page.locator('.terminal-tab-close').click();
   await expect.poll(() => terminal.requests('terminal.close').length).toBe(1);
   expect(cloud.hostRequests.filter(request => request.method.startsWith('terminal.'))).toEqual([]);
 });
@@ -74,7 +74,7 @@ async function shell(page, terminal, command) {
   const count = terminal.requests('terminal.open').length;
   await page.locator('#task').pressSequentially(`!${command}`);
   await expect(page.locator('.composer-mode-chip')).toBeVisible();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('#task')).toHaveValue(`!${command}`);
   await page.locator('#task').press('Enter');
   await expect.poll(() => terminal.requests('terminal.open').length).toBe(count + 1);
   const connection = terminal.connections.at(-1);

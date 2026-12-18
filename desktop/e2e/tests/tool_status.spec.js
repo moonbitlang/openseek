@@ -33,11 +33,12 @@ test('tool success and failure preserve each call’s selected inputs and indepe
   await expect(pending).toHaveAccessibleName(/\S/);
   const pendingLabel = await pending.getAttribute('aria-label');
   const labels = new Map();
+  const callStatus = call => call.locator('summary .tool-status[role="img"]');
 
   for (const [index, { id, isError, description }] of outcomes.entries()) {
     const call = calls.filter({ hasText: description });
     const summary = call.locator('summary');
-    const status = summary.getByRole('img');
+    const status = callStatus(call);
     await expect(status).toHaveAccessibleName(pendingLabel);
     await summary.click();
     await call.getByText('Original JSON', { exact: true }).click();
@@ -65,6 +66,6 @@ test('tool success and failure preserve each call’s selected inputs and indepe
   }
   // The second result must not overwrite the first call's outcome or tab choice.
   expect(labels.get('failure-call')).not.toBe(labels.get('success-call'));
-  await expect(calls.first().locator('summary').getByRole('img')).toHaveAccessibleName(labels.get('success-call'));
+  await expect(callStatus(calls.first())).toHaveAccessibleName(labels.get('success-call'));
   await expect(calls.first().getByRole('radio', { name: 'Original JSON', exact: true })).toBeChecked();
 });

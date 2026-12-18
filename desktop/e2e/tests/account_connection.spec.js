@@ -1,4 +1,5 @@
 import { test, expect } from './support/test.js';
+import { openAccountSettings } from './support/settings.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function seed(page) {
@@ -35,7 +36,8 @@ test('a ticket response arriving after browser logout cannot open a socket', asy
   await page.route('**/v2/auth/logout', route => route.fulfill({ status: 204 }));
   await page.goto('/index.html?device=device-a');
   await expect.poll(() => app.ticketRequests.length).toBe(1);
-  await page.locator('main [data-console-action="sign-out"]').click();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
   finish();
   await expect.poll(() => app.issuedTickets.size).toBe(1);

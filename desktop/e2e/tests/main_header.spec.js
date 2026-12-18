@@ -22,14 +22,15 @@ test('loading and failure retain the selected conversation title', async ({ page
   const loadState = page.locator('.conversation-load-state');
   try {
     await page.locator('.conversation-row[title="session-2"]').click();
+    await expect.poll(() => app.requests.some(r => r.method === 'session.load' && r.params.session === 'session-2')).toBe(true);
     await expect(loadState).toHaveAttribute('aria-busy', 'true');
     await expectHeader(page, 'Second conversation');
   } finally {
-    restore();
     release();
   }
   await expect(loadState).toContainText('fixture unavailable');
   await expectHeader(page, 'Second conversation');
+  restore();
   await loadState.getByRole('button').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
   const title = await page.locator('main > .topbar h1').innerText();

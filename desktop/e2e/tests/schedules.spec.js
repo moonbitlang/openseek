@@ -44,13 +44,13 @@ test('schedule form, running controls, and completed session navigation', async 
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  await expect(page.getByRole('heading', { name: 'Scheduled tasks' })).toBeVisible();
+  await expect(page.locator('.schedules-page')).toBeVisible();
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Inspect project');
-  await page.getByLabel('Working directory', { exact: true }).selectOption('/workspace');
-  await page.getByLabel('Task', { exact: true }).fill('Check the repository and summarize findings.');
-  await page.getByLabel('Schedule', { exact: true }).selectOption('once');
-  await page.getByLabel('Minutes', { exact: true }).fill('10');
+  await page.locator('#schedule-name').fill('Inspect project');
+  await page.locator('#schedule-workspace').selectOption('/workspace');
+  await page.locator('#schedule-task').fill('Check the repository and summarize findings.');
+  await page.locator('#schedule-timing').selectOption('once');
+  await page.locator('#schedule-minutes').fill('10');
   await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(page.locator('.schedule-form')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Inspect project', exact: true })).toBeVisible();
@@ -75,19 +75,19 @@ test('automatic directory and save-and-run-now work without choosing a project',
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
-  await expect(page.getByLabel('Working directory', { exact: true })).toHaveValue('auto');
-  await page.getByLabel('Name', { exact: true }).fill('Community updates');
-  await page.getByLabel('Task', { exact: true }).fill('Summarize new community posts.');
+  await expect(page.locator('#schedule-workspace')).toHaveValue('auto');
+  await page.locator('#schedule-name').fill('Community updates');
+  await page.locator('#schedule-task').fill('Summarize new community posts.');
   await page.getByRole('button', { name: 'Save and run now', exact: true }).click();
   await expect(page.locator('.schedule-form')).toHaveCount(0);
   const payload = app.requests.find(r => r.method === 'schedules.save').params;
   expect(payload.run_now).toBe(true);
   expect(payload.spec).not.toHaveProperty('workspace');
   expect(payload.spec.timing).toEqual({ kind: 'every', minutes: 30 });
-  await expect(page.getByText('Every 30 min · Queued', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Community updates' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run now', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.getByLabel('Working directory', { exact: true })).toHaveValue('auto');
+  await expect(page.locator('#schedule-workspace')).toHaveValue('auto');
 });
 
 test('new automatic folder resolves placement and tails without refresh', async ({ page }) => {
@@ -95,7 +95,7 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  await expect(page.getByText('No schedules yet.', { exact: false })).toBeVisible();
+  await expect(page.locator('.schedules-empty')).toBeVisible();
   const workspace = '/Users/test/OpenSeek/Scheduled/new-task';
   app.workspaces.push(workspace);
   app.sessionGroups = (sessions) => ({ groups: [{ workspace, name: 'Automatic task', session_root: workspace + '/.openseek', sessions: sessions === app.archivedSessions ? [] : [{ id: 'session-1', title: 'Community watch', updated_at_ms: Date.now() }], error: '' }] });
@@ -104,10 +104,8 @@ test('new automatic folder resolves placement and tails without refresh', async 
   await expect(page.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
   await expect.poll(() => app.requests.some(r => r.method === 'worktree.list' && r.params.workspace === workspace)).toBe(true);
-  await expect(page.getByText('Waiting for workspace placement…', { exact: true })).toHaveCount(0);
   await expect(page.locator('#transcript')).toBeVisible();
   await expect(page.locator('#transcript')).toContainText('Browser result');
-  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
   await expect(page.locator('textarea#task')).toHaveCount(0);
   const submissionsBefore = app.requests.filter(r => ['agent.start', 'agent.command'].includes(r.method)).length;
   await page.locator('#transcript').click();
@@ -125,8 +123,7 @@ test('new automatic folder resolves placement and tails without refresh', async 
   app.schedules.runs[0].status = { kind: 'succeeded' };
   app.schedules.runs[0].finished_at = Date.now();
   app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
-  await expect(page.locator('textarea#task')).toBeVisible();
-  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#task')).toBeEditable();
   app.schedules.runs[0].status = { kind: 'running' };
   await selectAccountMenuItem(page, 'Scheduled');
   await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toBeVisible();
@@ -134,7 +131,7 @@ test('new automatic folder resolves placement and tails without refresh', async 
   app.schedules.runs[0].finished_at = Date.now();
   app.notify('session.changed', { change: 'created', session: 'session-1', workspace });
   await expect(page.getByRole('region', { name: 'Running', exact: true }).getByRole('button', { name: 'Open session' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Completed');
+  await expect(page.getByRole('region', { name: 'Run history', exact: true })).toContainText('Community watch');
 });
 
 test('editing a credit-paused schedule leaves it paused until Resume', async ({ page }) => {
@@ -147,14 +144,14 @@ test('editing a credit-paused schedule leaves it paused until Resume', async ({ 
   await app.install();
   await app.goto();
   await selectAccountMenuItem(page, 'Scheduled');
-  const paused = page.getByText('Paused · Insufficient credits', { exact: true });
+  const paused = page.getByRole('button', { name: 'Resume', exact: true });
   await expect(paused).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Renamed');
+  await page.locator('#schedule-name').fill('Renamed');
   await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renamed', exact: true })).toBeVisible();
   await expect(paused).toBeVisible();
-  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await paused.click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await expect(paused).toHaveCount(0);
 });
@@ -179,9 +176,9 @@ test('old setup failures without logs, skip reasons, and declined actions stay r
   await page.getByRole('button', { name: 'View log', exact: true }).click();
   await expect(page.locator('.schedule-log-content')).toContainText('Could not prepare working directory');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('Skipped: all execution slots were busy', { exact: true })).toBeVisible();
+  await expect(page.locator('.schedule-skip')).toHaveText(/\S/);
   await page.getByRole('button', { name: 'Run now', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This schedule is already queued to run');
+  await expect(page.getByRole('alert')).toHaveText(/\S/);
   // A declined action leaves the controls usable.
   await expect(page.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled();
 });

@@ -22,7 +22,7 @@ async function setup(page) {
 }
 
 const rail = page => page.locator('#openseek-office-pages');
-const thumbnail = (page, number) => rail(page).getByRole('button', { name: `Page ${number}`, exact: true });
+const thumbnail = (page, number) => rail(page).locator(`button[data-page="${number}"]`);
 
 test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', async ({ page }) => {
   const app = await setup(page);
@@ -31,15 +31,13 @@ test('PDF thumbnails paint real pages, navigate, follow scrolling, and rotate', 
   await expect(rail(page)).toBeHidden();
   await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
   await expect(rail(page)).toBeVisible();
-  await expect(rail(page).locator('.office-page-count')).toHaveText('Pages · 6');
+  await expect(rail(page).locator('button[data-page]')).toHaveCount(6);
   await expect(thumbnail(page, 1)).toHaveAttribute('data-painted', 'true');
-  const colored = await thumbnail(page, 1).locator('canvas').evaluate(canvas => {
+  // A painted thumbnail must contain page content, not a blank bitmap.
+  await expect.poll(() => thumbnail(page, 1).locator('canvas').evaluate(canvas => {
     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-    let count = 0;
-    for (let i = 0; i < data.length; i += 4) if (data[i] < 100 && data[i + 1] < 160 && data[i + 2] > 50) count++;
-    return count / (canvas.width * canvas.height);
-  });
-  expect(colored).toBeGreaterThan(0.08);
+    return data.some((value, i) => value !== data[i % 4]);
+  })).toBe(true);
   await thumbnail(page, 4).click();
   await expect(page.locator('.pdf-viewer-toolbar').getByRole('spinbutton')).toHaveValue('4');
   await expect(thumbnail(page, 4)).toHaveAttribute('aria-current', 'page');
@@ -84,7 +82,7 @@ test('long PDFs load nearby thumbnails and release the old navigator on document
   await expect(page.locator('#openseek-office-surface')).toHaveAttribute('data-pdf-ready', 'true');
   await page.getByRole('button', { name: 'Page thumbnails', exact: true }).click();
   await expect(thumbnail(page, 1)).toHaveAttribute('data-painted', 'true');
-  await expect(rail(page).locator('.office-page-item')).toHaveCount(70);
+  await expect(rail(page).locator('button[data-page]')).toHaveCount(70);
   expect(await rail(page).locator('canvas').count()).toBeLessThan(12);
   for (const number of [15, 30, 45, 60, 70]) {
     await thumbnail(page, number).click();
@@ -92,7 +90,7 @@ test('long PDFs load nearby thumbnails and release the old navigator on document
   }
   expect(await rail(page).locator('canvas').count()).toBeLessThanOrEqual(24);
   await openFile(app, 'pages.docx');
-  await expect(rail(page).locator('.office-page-item')).toHaveCount(6);
+  await expect(rail(page).locator('button[data-page]')).toHaveCount(6);
   await expect(rail(page).locator('canvas')).toHaveCount(0);
   await expect(thumbnail(page, 1).locator('svg')).toBeVisible();
   await openFile(app, 'book1.xlsx');

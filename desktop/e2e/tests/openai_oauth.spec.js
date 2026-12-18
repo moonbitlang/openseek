@@ -65,7 +65,7 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
   // Verify per-model OpenAI reasoning effort options and forwarding on agent.start.
   const reasoningPicker = page.locator('#openseek-reasoning-picker');
   await reasoningPicker.click();
-  await expect(page.getByRole('option', { name: 'High', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option', { name: /^High\b/, selected: true })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Low' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Medium' })).toBeVisible();
   await page.getByRole('option', { name: 'Extra High' }).click();
@@ -83,7 +83,7 @@ test('OpenAI (ChatGPT OAuth) signs in via manual callback, auto-syncs live model
   await page.getByRole('option', { name: 'GPT-6.1-Terra' }).click();
   await expect(modelPicker).toContainText('GPT-6.1-Terra');
   await reasoningPicker.click();
-  await expect(page.getByRole('option', { name: 'Low', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option', { name: /^Low\b/, selected: true })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Extra High' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 

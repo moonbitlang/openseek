@@ -46,7 +46,7 @@ test('Text and Code results show matching previews and support keyboard navigati
     await page.keyboard.press(shortcut);
     if (mode === 'Code') {
       await page.getByRole('button', { name: 'Code search', exact: true }).click();
-      await page.getByRole('textbox', { name: 'pattern', exact: true }).fill('inspect($(x:arg))');
+      await page.locator('.search-query-row').getByRole('textbox').fill('inspect($(x:arg))');
     } else {
       await page.getByRole('textbox', { name: 'Search', exact: true }).fill('moon');
     }
@@ -117,7 +117,7 @@ test('code search repairs a pattern in one click', async ({ page }) => {
     navigator.platform.includes('Mac') ? 'Meta+Shift+F' : 'Control+Shift+F');
   await page.keyboard.press(shortcut);
   await page.getByRole('button', { name: 'Code search', exact: true }).click();
-  const pattern = page.getByRole('textbox', { name: 'pattern', exact: true }).first();
+  const pattern = page.locator('.search-query-row').getByRole('textbox').first();
   await pattern.fill('inspect($(x:arg');
   await expect(page.getByRole('button', { name: 'Fix Pattern', exact: true })).toBeVisible();
   const repair = page.locator('.pattern-repair-button');
