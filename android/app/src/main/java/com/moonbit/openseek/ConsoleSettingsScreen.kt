@@ -352,9 +352,9 @@ private fun SettingsControlsRow(
 private fun sectionIconRes(id: String): Int = when (id) {
     "account" -> R.drawable.ic_person
     "general" -> R.drawable.ic_settings
-    "appearance" -> R.drawable.ic_tune
-    "devices", "remote" -> R.drawable.ic_laptop
-    "connectors" -> R.drawable.ic_extension
+    "appearance" -> R.drawable.ic_palette
+    "devices", "remote" -> R.drawable.ic_server
+    "connectors" -> R.drawable.ic_plug
     "archived-chats", "data" -> R.drawable.ic_archive
     "engine" -> R.drawable.ic_memory
     else -> R.drawable.ic_settings

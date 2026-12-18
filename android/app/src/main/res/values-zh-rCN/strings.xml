@@ -19,6 +19,7 @@
     <string name="search">搜索</string>
     <string name="search_recent_chats">搜索最近对话</string>
     <string name="clear_search">清除搜索</string>
+    <string name="done">完成</string>
     <string name="new_chat">新建对话</string>
     <string name="import_conversation">导入对话</string>
     <string name="workspaces">工作区</string>

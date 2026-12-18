@@ -88,6 +88,8 @@ internal data class ConsoleColors(
     val success: Color,
     val warning: Color,
     val scrim: Color,
+    val avatarBackground: Color,
+    val avatarForeground: Color,
 )
 
 private val LightConsoleColors = ConsoleColors(
@@ -101,6 +103,8 @@ private val LightConsoleColors = ConsoleColors(
     success = MoonBitColors.OnlineGreen,
     warning = MoonBitColors.WarningLight,
     scrim = Color(0x52000000),
+    avatarBackground = Color(0x223B6EF5),
+    avatarForeground = Color(0xFF2B5CE0),
 )
 
 private val DarkConsoleColors = ConsoleColors(
@@ -114,6 +118,8 @@ private val DarkConsoleColors = ConsoleColors(
     success = MoonBitColors.OnlineGreenDark,
     warning = MoonBitColors.WarningDark,
     scrim = Color(0x80000000),
+    avatarBackground = Color(0x336B9BFF),
+    avatarForeground = Color(0xFF8AB4FF),
 )
 
 private val LocalConsoleColors = staticCompositionLocalOf { LightConsoleColors }
