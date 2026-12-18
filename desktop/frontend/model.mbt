@@ -217,10 +217,6 @@ const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
 const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
 
 ///|
-/// The sidebar list (Chat or Work) this page last showed.
-const SidebarModeStorageKey : String = "openseek.sidebar_mode"
-
-///|
 /// Browser Cloud preferences must not replace any connected host's settings.
 const CloudFollowupBehaviorStorageKey : String = "openseek.cloud_followup_behavior"
 
@@ -1362,7 +1358,12 @@ priv enum SelectMenu {
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
   TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
-  TrayProjectMenu(query~ : String, github_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(
+    query~ : String,
+    github_open~ : Bool,
+    owner_open~ : Bool,
+    hover_seq~ : Int32,
+  )
   TrayBranchMenu
 }
 
@@ -1647,12 +1648,6 @@ priv struct Model {
   narrow : Bool
   // Wide-column and narrow-drawer visibility for the left sidebar.
   sidebar : SidebarState
-  // Which list the sidebar shows. The switch in its header sets this, and it
-  // follows the conversation on screen: `sidebar_revealed` is the activation
-  // the mode last followed, so only a different one moves it again and a
-  // manual pick holds while the same conversation stays up.
-  sidebar_mode : @sidebar.Mode
-  sidebar_revealed : (@sidebar.Mode, String)?
   // Right-panel visibility is shared by the shell grid, file-editor lifecycle,
   // and native Browser geometry, so the application root is its single owner.
   // The right-panel component receives these values as read-only input.
@@ -2136,10 +2131,7 @@ priv enum Msg {
   // The API-setup modal's explicit "Done" button once Custom setup is usable.
   FinishApiSetup
   ToggleSidebar
-  // The sidebar header's Chat/Work switch, and the stored pick read back at
-  // startup.
-  SidebarModeSelected(@sidebar.Mode)
-  SidebarModeLoaded(@sidebar.Mode)
+  NewCloudRepoChat(String)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -3134,12 +3126,6 @@ fn initial_model(
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
     sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
-    sidebar_mode: if !desktop && page_device is None {
-      ChatMode
-    } else {
-      WorkMode
-    },
-    sidebar_revealed: None,
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,

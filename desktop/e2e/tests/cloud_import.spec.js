@@ -50,3 +50,85 @@ test('share links and JSON files import into Cloud chats and open the new chat',
   expect(imports(cloud)).toHaveLength(2);
   expect(JSON.parse(imports(cloud)[1].body)).toEqual({ source: { kind: 'json', text: exportJson } });
 });
+
+test('New Session cascading submenus stay stationary, overlap inside viewport on narrow/short windows, and survive async growth', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cloud = new CloudHarness(page, { desktop: true });
+  await cloud.install();
+  await page.route('**/v1/me/github/repos*', async route => {
+    await new Promise(resolve => setTimeout(resolve, 180));
+    await route.fulfill({
+      json: {
+        connected: true,
+        has_more: false,
+        authorize_url: 'https://github.com/apps/moonbit365/installations/new',
+        repos: Array.from({ length: 14 }, (_, i) => ({
+          full_name: `moonbit-community/repo-${i + 1}`,
+          owner: 'moonbit-community',
+          owner_type: 'Organization',
+          default_branch: 'main',
+        })),
+      },
+    });
+  });
+  await cloud.goto();
+  // Cloud groups render above local workspace groups in the unified sidebar.
+  const groupLabels = page.locator('aside .sidebar-project .workspace-disclosure > .sidebar-label');
+  await expect(groupLabels.first()).toHaveText('Conversations');
+
+  // Under Cloud environment, From GitHub submenu opens without moving primary pane
+  // and overlaps cleanly inside narrow viewports.
+  await cloud.create();
+  await page.locator('#session-tray-project-trigger').click();
+  const primary = page.locator('.session-tray-popover > .session-tray-pane:not(.session-tray-subpane)');
+  await expect(primary).toBeVisible();
+  const beforeBox = await primary.boundingBox();
+  expect(beforeBox).not.toBeNull();
+
+  // Trigger From GitHub submenu; wait for delayed 14-repo payload to grow the subpane.
+  await primary.getByRole('button', { name: /^From GitHub/ }).hover();
+  const subpane = page.locator('.session-tray-github-pane');
+  await expect(subpane.getByRole('button', { name: 'moonbit-community/repo-14' })).toBeVisible();
+
+  const afterWidePrimary = await primary.boundingBox();
+  const wideSub = await subpane.boundingBox();
+  expect(Math.abs(afterWidePrimary.x - beforeBox.x)).toBeLessThanOrEqual(1);
+  expect(wideSub.x).toBeGreaterThanOrEqual(afterWidePrimary.x + afterWidePrimary.width);
+  expect(wideSub.y).toBeGreaterThanOrEqual(40);
+  expect(wideSub.y + wideSub.height).toBeLessThanOrEqual(800 - 8);
+
+  // Shrink window live so right space is tight: subpane must overlap inside viewport without shifting primary.
+  await page.setViewportSize({ width: 560, height: 600 });
+  await expect(subpane).toHaveAttribute('data-overlapping', '');
+  const narrowPrimary = await primary.boundingBox();
+  const narrowSub = await subpane.boundingBox();
+  expect(narrowSub.x).toBeGreaterThanOrEqual(8);
+  expect(narrowSub.x + narrowSub.width).toBeLessThanOrEqual(560 - 8);
+  expect(narrowSub.x).toBeLessThan(narrowPrimary.x + narrowPrimary.width);
+  expect(narrowSub.y).toBeGreaterThanOrEqual(40);
+  expect(narrowSub.y + narrowSub.height).toBeLessThanOrEqual(600 - 8);
+
+  // Overlapping back button dismisses only the submenu and keeps the primary menu at the exact same x.
+  await subpane.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(subpane).toHaveCount(0);
+  await expect(primary).toBeVisible();
+  const afterBackPrimary = await primary.boundingBox();
+  expect(Math.abs(afterBackPrimary.x - narrowPrimary.x)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await expect(primary).toHaveCount(0);
+
+  // Under This computer environment, From GitHub is NOT offered in the project menu;
+  // tall multiline drafts in a short viewport keep the top project search box reachable.
+  await page.setViewportSize({ width: 720, height: 500 });
+  await page.locator('#session-tray-env-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /^This computer/i }).click();
+  await page.locator('#task').fill(Array.from({ length: 14 }, (_, i) => `Line ${i + 1}`).join('\n'));
+  await page.locator('#session-tray-project-trigger').click();
+  await expect(primary.getByRole('button', { name: /^From GitHub/ })).toHaveCount(0);
+  const searchInput = primary.getByRole('textbox', { name: 'Search projects…', exact: true });
+  await expect(searchInput).toBeVisible();
+  const searchBox = await searchInput.boundingBox();
+  expect(searchBox.y).toBeGreaterThanOrEqual(40);
+  await searchInput.fill('workspace');
+  await expect(searchInput).toHaveValue('workspace');
+});

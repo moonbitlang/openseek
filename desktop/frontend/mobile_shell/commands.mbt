@@ -50,6 +50,7 @@ pub struct SidebarCommand {
   account : String
   scope : String
   id : String
+  repository : String?
 }
 
 ///|
@@ -61,7 +62,18 @@ pub let sidebar : Endpoint[SidebarCommand] = {
       !scope.is_blank() else {
       return None
     }
-    Some({ account, scope, id, })
+    let repository = match data {
+      { "repository": Null, .. } => None
+      { "repository": String(repo), .. } =>
+        if !repo.is_blank() && id == "newCloud" {
+          Some(repo)
+        } else {
+          return None
+        }
+      { "repository": _, .. } => return None
+      _ => None
+    }
+    Some({ account, scope, id, repository, })
   },
 }
 

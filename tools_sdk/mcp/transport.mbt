@@ -1,6 +1,6 @@
 ///|
 /// A request to the MCP host, which hands its capability over in
-/// `OPENSEEK_MCP`. Both are answered with the same result envelope.
+/// `OPENSEEK_MCP`. All requests are answered with the same result envelope.
 priv enum Request {
   /// An MCP server's tool.
   Call(server~ : String, tool~ : String, arguments~ : Json)
@@ -8,6 +8,8 @@ priv enum Request {
   /// of the catalog snapshot a listing started from, a new one when absent.
   /// A new one is taken once `server` has settled, every server when absent.
   List(cursor~ : Int32?, snapshot~ : Int32?, server~ : String?)
+  /// Full description and arguments schema of one tool on one server.
+  Describe(server~ : String, tool~ : String)
 }
 
 ///|
@@ -26,18 +28,38 @@ priv struct Reply {
 priv struct Capability {
   url : String
   token : String
+  has_describe : Bool
 }
 
 ///|
 const NO_HOST = "No MCP host: this run has no MCP servers configured."
 
 ///|
+/// Read the current run-scoped `OPENSEEK_MCP` capability.
+fn read_capability() -> Capability raise TransportError {
+  decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
+}
+
+///|
 /// Reads the run-scoped `OPENSEEK_MCP` capability and sends one request.
 /// Never retries. A missing or invalid capability fails before sending;
 /// cancellation propagates to the caller.
-async fn send(request : Request) -> Reply raise TransportError {
-  let capability = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
-  post(capability.url, capability.token, encode(request))
+async fn send(
+  request : Request,
+  max_response_bytes? : Int32,
+) -> Reply raise TransportError {
+  let capability = read_capability()
+  send_with_capability(capability, request, max_response_bytes?)
+}
+
+///|
+/// Sends `request` using an already-decoded `capability`.
+async fn send_with_capability(
+  capability : Capability,
+  request : Request,
+  max_response_bytes? : Int32,
+) -> Reply raise TransportError {
+  post(capability.url, capability.token, encode(request), max_response_bytes?)
 }
 
 ///|
@@ -52,7 +74,12 @@ fn decode_handoff(raw : String?) -> Capability raise TransportError {
   guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
     raise TransportError("Invalid MCP host handoff")
   }
-  { url, token, }
+  let has_describe = match json {
+    { "features": Array(features), .. } =>
+      features.any(feature => feature is String("describe"))
+    _ => false
+  }
+  { url, token, has_describe, }
 }
 
 ///|
@@ -76,7 +103,35 @@ fn encode(request : Request) -> Json {
       }
       { "version": 1, "list": Json::object(list) }
     }
+    Describe(server~, tool~) =>
+      { "version": 1, "describe": { "server": server, "tool": tool } }
   }
+}
+
+///|
+/// Read an HTTP response body into a UTF-8 string, failing fast if the stream
+/// exceeds `max_bytes` so a malformed response cannot exhaust sandbox memory.
+async fn read_bounded_text(
+  client : @http.ClientConnection,
+  max_bytes : Int32,
+) -> String {
+  let buf = @buffer.Buffer()
+  let mut total = 0
+  for ;; {
+    match client.read() {
+      None => break
+      Some(chunk) => {
+        total += chunk.length()
+        if total > max_bytes {
+          raise TransportError(
+            "MCP host response exceeded the \{max_bytes}-byte limit",
+          )
+        }
+        buf.write_bytesview(chunk)
+      }
+    }
+  }
+  @utf8.decode(buf.to_bytes())
 }
 
 ///|
@@ -87,6 +142,7 @@ async fn post(
   token : String,
   request : Json,
   timeout_ms~ : Int32 = 125000,
+  max_response_bytes? : Int32,
 ) -> Reply raise TransportError {
   // No retries: a lost response does not prove a call failed to execute.
   async fn send() -> Json {
@@ -102,7 +158,11 @@ async fn post(
         "MCP host transport failed (HTTP \{response.code}); execution outcome may be unknown",
       )
     }
-    @json.parse(client.text.read_all())
+    let body = match max_response_bytes {
+      Some(limit) => read_bounded_text(client, limit)
+      None => client.text.read_all()
+    }
+    @json.parse(body)
   }
   // Caller cancellation always propagates.
   let result = @async.with_timeout(timeout_ms, send) catch {

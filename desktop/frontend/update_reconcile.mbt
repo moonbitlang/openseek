@@ -102,6 +102,7 @@ fn sync_browser_view(
 
 ///|
 fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
+  ignore(model)
   match self {
     OpenCloudConversation(..)
     | OpenSession(_, _)
@@ -111,9 +112,9 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | NewChatIn(_, _)
     | CloudAction(@cloud.Create)
     | NewChatRequested
+    | NewCloudRepoChat(_)
     | ExplorerRequested(_)
     | NotificationLinkOpened(_) => true
-    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
     _ => false
   }
 }
@@ -320,6 +321,7 @@ fn reconcile_transient_overlays(
   previous : Model,
   model : Model,
 ) -> Model {
+  ignore(msg)
   let account_changed = previous.account.map(a => a.token) !=
     model.account.map(a => a.token)
   let model = if model.cloud_subagents is Some(page) &&
@@ -438,7 +440,6 @@ fn reconcile_transient_overlays(
   // switch is the exception so the newly picked list stays visible.
   let model = if model.narrow &&
     model.sidebar.drawer_open &&
-    !(msg is SidebarModeSelected(_)) &&
     (
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
@@ -489,36 +490,12 @@ fn reconcile_sidebar_and_search(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  // The sidebar lists one kind of conversation at a time, so a conversation
-  // arriving on screen by any route — a click, Cmd+N, a toast, a restored
-  // session — brings its own list with it. The stamp makes this an edge: the
-  // header switch can browse the other list while the conversation stays up.
-  let model = match model.sidebar_activation() {
-    Some((sidebar_mode, _)) as revealed if revealed != model.sidebar_revealed =>
-      { ..model, sidebar_mode, sidebar_revealed: revealed, }
-    _ => model
-  }
-  let sidebar_mode_changed = model.sidebar_mode != previous.sidebar_mode
-  let model = if sidebar_mode_changed {
-    { ..model, session_search: @session_search.Model(), }
-  } else {
-    model
-  }
   let session_search_hosts = model.session_search_hosts.reconcile(
-    model.sidebar_mode,
     model.session_search.query(),
     model.devices,
   )
-  let model = { ..model, session_search_hosts, }
-  let sidebar_mode_cmd = if sidebar_mode_changed {
-    @cmd.batch([
-      save_sidebar_mode(model.sidebar_mode),
-      @session_search.clear_input(focus=false),
-    ])
-  } else {
-    @cmd.none
-  }
-  (sidebar_mode_cmd, model)
+  ignore(previous)
+  (@cmd.none, { ..model, session_search_hosts, })
 }
 
 ///|

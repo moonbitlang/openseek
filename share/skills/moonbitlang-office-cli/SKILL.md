@@ -3,17 +3,21 @@ name: office-cli
 description: >-
   Inspect, create, edit, validate, and preview DOCX and XLSX files through the
   unified Office CLI, including comments, tracked changes, transactional edits,
-  DOCX and static PPTX rendering to PDF or SVG, PPTX identification, slide/notes text reads,
-  fresh one-slide creation, and existing-PDF operations under office pdf. Use
-  when working with this CLI or when a portable command-line workflow fits the
-  document task. Does not edit existing PowerPoint files.
+  DOCX rendering to PDF or SVG, existing-PDF operations under office pdf, and
+  read-only inspection or static PDF/SVG/HTML rendering of existing PPTX files
+  that were not generated from Typst (or whose .typ source is unavailable). To
+  create new presentations/PPTX or update decks when .typ source is available,
+  use the typst skill instead. Does not edit existing PowerPoint files.
 ---
 
 # Office documents through the CLI
 
-Prefer the unified `office` command for its supported DOCX/XLSX operations
-the PPTX capabilities listed by `office help pptx --json`, and the PDF
-operations listed by `office help pdf --json`.
+Prefer the unified `office` command for its supported DOCX/XLSX operations,
+the PDF operations listed by `office help pdf --json`, and read-only inspection
+or static rendering of existing external `.pptx` files (not generated from
+Typst or lacking `.typ` source). To create new presentations or `.pptx` decks,
+or to revise a presentation whose `.typ` source is available, use the `typst`
+skill instead.
 Honor an explicit user choice of another tool. Use the format-specific fallbacks
 below when the task needs a capability absent from `office`.
 
@@ -63,7 +67,7 @@ currently deprecated, so do not assume a native launcher is always available.
 | HTML preview | `preview FILE --output OUT.html --json` for DOCX, XLSX or PPTX |
 | Page/slide rendering | `render FILE.docx --output OUT.pdf --json` or `render FILE.pptx --output OUT.svg --json`; optional `--pages RANGE` |
 | Semantic export/import | `dump FILE --json`; `replay DUMP.json --output OUT` |
-| Existing PDFs | `pdf info`, `pdf extract`, `pdf merge`, `pdf metadata`, `pdf bookmarks`, `pdf labels`, `pdf fonts`, `pdf rewrite`, `pdf validate`, `pdf decrypt` |
+| Existing PDFs | `pdf info`, `pdf text`, `pdf extract`, `pdf merge`, `pdf metadata`, `pdf bookmarks`, `pdf labels`, `pdf fonts`, `pdf rewrite`, `pdf validate`, `pdf decrypt` |
 | OOXML fallback | `raw list`, `raw read`, `raw replace`, `raw edit` |
 
 For XLSX batch capability discovery, use `office help schema xlsx.batch/2 --json`.
@@ -255,10 +259,10 @@ is intended, and verify completion before delivering them.
 
 ## Existing PDFs
 
-Use `office pdf` for PDF inspection, page merge/extraction, metadata, bookmarks,
-page labels, font diagnostics, rewrite, validate, and decrypt. Discover with
-`office help pdf --json` and `office pdf <operation> --help`. The old pdflite
-executable has been removed; the pdflite module remains a library.
+Use `office pdf` for PDF inspection, in-place text editing, page merge/extraction,
+metadata, bookmarks, page labels, font diagnostics, rewrite, validate, and
+decrypt. Discover with `office help pdf --json` and `office pdf <operation> --help`.
+The old pdflite executable has been removed; the pdflite module remains a library.
 
 Every PDF command accepts `--json`/`--jsonl` and returns Office envelopes in
 those modes. Reports/exports written through `--output` keep their raw importable

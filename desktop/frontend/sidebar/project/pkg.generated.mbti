@@ -19,7 +19,7 @@ pub fn component(menu~ : @menu.Menu[String], @rabbita.Val[Input], Actions, @rabb
 
 pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool, project_id? : Id, reorderable? : Bool) -> @html.Html
 
-pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String) -> @html.Html
+pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String, kind? : Kind) -> @html.Html
 
 pub fn new_conversation_button(String, @cmd.Cmd, disabled? : Bool) -> @html.Html
 
@@ -75,6 +75,7 @@ pub fn Id::source(Self) -> String
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   id : Id
+  kind : Kind
   title : String
   label : String
   host : Host?
@@ -87,6 +88,13 @@ pub(all) struct Input {
 }
 pub fn Input::id(Self) -> Id
 pub fn Input::menu_entries(Self, Actions, locale? : @i18n.Locale) -> Array[@action_menu.Entry]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Workspace
+  CloudGithub
+  CloudChats
+}
 
 // Type aliases
 

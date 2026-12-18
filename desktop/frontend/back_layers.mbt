@@ -38,8 +38,14 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   if model.right_panel_menu_open {
     layer_at(TopLayer, "back-right-panel-menu", CloseRightPanelMenu)
   }
-  if model.select_menu is Some(_) {
+  if model.select_menu is Some(menu) {
     layer_at(TopLayer, "back-select-menu", CloseSelectMenu)
+    if menu
+      is (TrayEnvironmentMenu(ssh_open=true, ..)
+      | TrayProjectMenu(github_open=true, ..)
+      | TrayProjectMenu(owner_open=true, ..)) {
+      layer_at(TopLayer, "back-tray-submenu", SessionTray(CloseInnerSubmenu))
+    }
   }
   if model.git_details_open {
     layer("back-git-details", CloseGitDetails)

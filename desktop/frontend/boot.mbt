@@ -477,11 +477,12 @@ fn SidebarDispatcher::project_new(
   self : SidebarDispatcher,
   id : @project.Id,
 ) -> @cmd.Cmd {
-  guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("new chat", "channel \{id.channel()}")
-  }
   match id.source() {
     "openseek.projects" => {
+      guard @interop.ChannelId::from_uri_authority(id.channel())
+        is Some(channel) else {
+        return self.unroutable("new chat", "channel \{id.channel()}")
+      }
       // A click racing the project's detach loses its registry entry; that is
       // a dead row on its way out, not a wiring defect.
       guard @resource.of_path(channel, id.root()) is Some(project) else {
@@ -489,6 +490,8 @@ fn SidebarDispatcher::project_new(
       }
       self.emit(NewChatIn(channel, Some(project)))
     }
+    "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
+    "cloud.chats" => self.emit(NewCloudRepoChat(""))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }
@@ -562,6 +565,7 @@ fn SidebarDispatcher::section_action(
   self.emit(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
+      UnifiedNewConversation => NewChatRequested
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
@@ -618,7 +622,6 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),
-    select_mode: mode => self.emit(SidebarModeSelected(mode)),
     section,
   }
 }

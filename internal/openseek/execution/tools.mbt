@@ -16,17 +16,15 @@ priv struct WebSearchTarget {
 /// two chances for one entry point to grow a tool surface the other does not
 /// have.
 pub fn build_extra_tools(
-  model~ : @deepseek.Model,
-  api_key~ : String,
+  chat~ : @setup.ResolvedChatRuntime,
   deepseek_api_key? : String,
-  api_url? : String,
   web_search_url? : String,
 ) -> Array[@agent_tool.AgentToolDefinition] {
   let tools = []
   if web_search_target(
-      model~,
-      api_key~,
-      api_url?,
+      model=chat.model,
+      api_key?=chat.static_api_key(),
+      api_url?=chat.api_url,
       deepseek_api_key?,
       web_search_url?,
     )
@@ -51,7 +49,7 @@ pub fn build_extra_tools(
 ///   turn's own key and other providers use the dedicated `$DEEPSEEK` key.
 fn web_search_target(
   model~ : @deepseek.Model,
-  api_key~ : String,
+  api_key? : String,
   api_url? : String,
   deepseek_api_key? : String,
   web_search_url? : String,
@@ -63,9 +61,9 @@ fn web_search_target(
   } else {
     return None
   }
-  match (model, deepseek_api_key) {
-    (Deepseek(_), _) => Some({ api_key, search_url, })
-    (_, Some(key)) => Some({ api_key: key, search_url, })
+  match (model, api_key, deepseek_api_key) {
+    (Deepseek(_), Some(key), _) => Some({ api_key: key, search_url, })
+    (_, _, Some(key)) => Some({ api_key: key, search_url, })
     _ => None
   }
 }

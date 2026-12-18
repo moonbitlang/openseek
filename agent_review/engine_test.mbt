@@ -89,10 +89,13 @@ async test "run_review forwards the model and base, records the turn, and return
     let mut recorded = 0
     let report = @agent_review.run_review(
       base="origin/main",
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=4,
-      api_url=url,
       append_item=(session, item) => {
         recorded += 1
         session.append(item)
@@ -118,10 +121,13 @@ async test "run_review returns None when the reviewer never submits" {
     guard review_test_server(group, handle) is Some(url) else { return }
     let report = @agent_review.run_review(
       base="origin/main",
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=2,
-      api_url=url,
     )
     assert_true(report is None)
   }

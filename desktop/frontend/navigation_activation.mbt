@@ -1,15 +1,4 @@
 ///|
-/// Whether picking `mode` in the sidebar header moves the main column: the
-/// page on screen belongs to the other mode. Picking the mode already on
-/// screen only changes the list, and a page without a host shows Chat alone.
-fn Model::mode_switch_moves_column(self : Model, mode : @sidebar.Mode) -> Bool {
-  self.has_host() &&
-  self.navigation.location is Some(location) &&
-  (if location.target.is_cloud() { @sidebar.ChatMode } else { WorkMode }) !=
-  mode
-}
-
-///|
 /// Enter `location`: record it in history, then activate it.
 fn enter_location(
   dispatch : @cmd.Emit[Msg],
@@ -58,7 +47,6 @@ fn activate_navigation(
       selected_conversation: None,
       loading_conversation: None,
       api_setup: model.api_setup.close(),
-      sidebar_mode: @sidebar.ChatMode,
       navigation: { ..model.navigation, phase: Active, },
     }
     return update_cloud(dispatch, @cloud.Create, next)
@@ -95,13 +83,20 @@ fn activate_navigation(
     )
   }
   if location.target is CloudDraft(account=owner, id~) {
+    if owner is None && model.account is None {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
+      )
+    }
     guard model.account is Some(account) &&
       model.cloud.user_id == Some(account.user.user_id) else {
       return (@cmd.none, { ..model, selected_conversation: None, })
     }
     let account = account.user.user_id
-    guard (owner is None || owner == Some(account)) &&
-      model.cloud.draft_identity() == Some(@interop.Cloud(account~, session=id)) else {
+    if owner is Some(owner) && owner != account {
       return (
         @cmd.none,
         {
@@ -109,6 +104,15 @@ fn activate_navigation(
           selected_conversation: None,
           navigation: { ..model.navigation, phase: Missing, },
         },
+      )
+    }
+    guard model.cloud.draft_identity() ==
+      Some(@interop.Cloud(account~, session=id)) else {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
       )
     }
     return (

@@ -6,6 +6,7 @@ import {
 }
 
 // Values
+pub fn render_describe(server~ : String, name~ : String, description~ : String, instructions? : String, input_schema~ : @json.Json) -> String
 
 // Errors
 pub suberror SearchError {

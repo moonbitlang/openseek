@@ -34,7 +34,15 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
                 val owner = id.get("account") as String
                 val session = id.get("session") as String
                 require(owner == account && session.isNotEmpty())
-                RecentChat(RecentChatId(owner, session), row.get("title") as String, row.get("current") as Boolean)
+                val repository = (row.opt("repository") as? String)?.takeIf { it.isNotEmpty() }
+                val branch = (row.opt("branch") as? String)?.takeIf { it.isNotEmpty() }
+                RecentChat(
+                    RecentChatId(owner, session),
+                    row.get("title") as String,
+                    row.get("current") as Boolean,
+                    repository = repository,
+                    branch = branch,
+                )
             }
             require(rows.map { it.id }.distinct().size == rows.size)
             AccountHistory(account, rows)

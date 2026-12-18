@@ -109,7 +109,7 @@ fn NativeSidebarCatalog::actions(
 ) -> Array[DrawerAction] {
   let items : Array[DrawerAction] = []
   if self.can_create {
-    items.push(Section("newCloud", NewConversation, NewCloudConversation))
+    items.push(Section("newCloud", New, NewCloudConversation))
   }
   if self.can_import {
     items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
@@ -181,7 +181,7 @@ fn native_sidebar_subscription(
       guard payload is NativeSidebar(initial) else { return None }
       let mut current = initial
       let close = @mobile_shell.sidebar.bind((cmd, finish) => {
-        let { account, id, scope, } = cmd
+        let { account, id, scope, repository, } = cmd
         guard current is Some(catalog) &&
           catalog.account_id == account &&
           scope == catalog.account_epoch.to_string() else {
@@ -202,6 +202,11 @@ fn native_sidebar_subscription(
             ),
           )
         })
+        if id == "newCloud" && repository is Some(repo) {
+          guard catalog.can_create else { return false }
+          scheduler.add(scoped(NewCloudRepoChat(repo)))
+          return true
+        }
         let actions = SidebarDispatcher::{ emit: scoped, }.actions()
         let actions = {
           ..actions,

@@ -21,16 +21,16 @@ to the lower-level turn APIs.
 The exported surface is small:
 
 ```mbt nocheck
+let client = @client.Client(api_key~, model=Deepseek(V4Pro), thinking=Max)
+
 @agent.run(
-  api_key~,
-  model=Deepseek(V4Pro),
+  client~,
   task="fix the tests",
   system_prompt_text="You are an OpenSeek agent.",
 )
 
 let persisted = @agent.run_turn_with_append(
-  api_key~,
-  model=Deepseek(V4Pro),
+  client~,
   session~,
   task="continue",
   append_item=(session, item) => store.append(session, item),
@@ -43,8 +43,7 @@ let persisted = @agent.run_turn_with_append(
   let next = @agent.run_turn_in_scope(
     runtime~,
     scope~,
-    api_key~,
-    model=Deepseek(V4Pro),
+    client~,
     session~,
     content=Content([Text("continue")]),
     append_item=(session, item) => session.append(item),
@@ -177,8 +176,11 @@ async test "zero step run_turn_with_append appends user then exhausted terminal"
     system_prompt="system",
   )
   let result = @agent.run_turn_with_append(
-    api_key="unused-api-key",
-    model=Deepseek(V4Flash),
+    client=Client(
+      api_key="unused-api-key",
+      model=Deepseek(V4Flash),
+      thinking=Max,
+    ),
     session~,
     task="hello",
     append_item=(session, item) => session.append(item),
@@ -214,8 +216,11 @@ async test "run_turn_with_append calls the persistence hook for each item" {
   )
   let appended : Array[String] = []
   let result = @agent.run_turn_with_append(
-    api_key="unused-api-key",
-    model=Deepseek(V4Flash),
+    client=Client(
+      api_key="unused-api-key",
+      model=Deepseek(V4Flash),
+      thinking=Max,
+    ),
     session~,
     task="persist me",
     append_item=(session, item) => {

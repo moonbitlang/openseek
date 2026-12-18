@@ -19,11 +19,14 @@
     <string name="search">搜索</string>
     <string name="search_recent_chats">搜索最近对话</string>
     <string name="clear_search">清除搜索</string>
+    <string name="done">完成</string>
     <string name="new_chat">新建对话</string>
     <string name="import_conversation">导入对话</string>
     <string name="workspaces">工作区</string>
     <string name="remote_workspaces">远程工作区</string>
     <string name="recent_chats">最近对话</string>
+    <string name="no_project_chats">对话</string>
+    <string name="start_cloud_conversation">新建云端对话</string>
     <string name="no_cloud_conversations">还没有云端对话。</string>
     <string name="no_matching_conversations">没有匹配的对话。</string>
     <string name="all">全部</string>

@@ -9,10 +9,9 @@ extension XCTestCase {
         func current() -> ConsoleToolForm? {
             controller.children.compactMap { ($0 as? UIHostingController<ConsoleRecovery>)?.rootView.content }.first
         }
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("enabled recovery action \(action)") {
             current()?.page.token != token && current()?.page.items.contains { $0.id == action && $0.enabled == true } == true
-        }, object: nil)
-        await fulfillment(of: [ready], timeout: 8)
+        }
         return try XCTUnwrap(current())
     }
 }
@@ -48,7 +47,8 @@ extension XCTestCase {
         }
 
         let (controller, web) = try launch(allowSignIn: true)
-        try await wait(for: "!!window.network?.disconnect", in: web)
+        try await waitForFrontend(web, at: route)
+        try await waitForPageCondition("window.network?.disconnect", in: web, named: "initial history request")
         _ = try await web.evaluateJavaScript("network.disconnect()")
         let recovery = try await recoveryForm("retry", in: controller)
         let menu = try await visibleMenu(in: controller, window: window)
@@ -69,7 +69,9 @@ extension XCTestCase {
         _ = try await web.evaluateJavaScript("network.online = true")
         recovery.perform("retry")
         let transcript = "document.querySelector('#transcript')?.innerText"
-        try await wait(for: "\(transcript)?.includes('这是一条已保存的消息') === true", in: web)
+        let message = "这是一条已保存的消息 \(session)"
+        let rendered = "\(transcript)?.includes('\(message)')"
+        try await waitForPageCondition(rendered, in: web, named: "retried conversation")
         let requests = try await web.evaluateJavaScript("network.reads")
         XCTAssertEqual(requests as? [String], Array(repeating: route.lastPathComponent, count: 2))
         XCTAssertEqual(web.url, route)
@@ -79,37 +81,43 @@ extension XCTestCase {
             menu.sendActions(for: .primaryActionTriggered)
             let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
             let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil("both recent conversations") {
                 host.rootView.model.cloudChats.count == 2
-            }, object: nil)
-            await fulfillment(of: [loaded], timeout: 8)
+            }
             let rows = host.rootView.model.cloudChats
             XCTAssertEqual(Set(rows.map(\.title)), ["离线测试"])
             let row = try XCTUnwrap(rows.first { $0.id.session == selected })
             host.rootView.model.openCloudChat(row.id)
-            let routed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil("navigation to \(selected)") {
                 web.url?.lastPathComponent == selected && drawer.parent == nil
-            }, object: nil)
-            await fulfillment(of: [routed], timeout: 8)
-            try await wait(for: "\(transcript)?.includes('\(selected)') === true", in: web)
+            }
+            try await waitForPageCondition("\(transcript)?.includes('\(selected)')", in: web, named: "selected conversation \(selected)")
         }
         // Wait for the first controller to finish persisting the page before closing it.
-        let cached = "window.webkit.messageHandlers.consoleHistoryCache.postMessage({token:'ts_offline_fixture', action:'list'})"
-        try await wait(for: "(await \(cached)).entries.some(entry => entry.session === '\(session)')", in: web)
+        let cachedMessage = """
+            (await window.webkit.messageHandlers.consoleHistoryCache.postMessage({
+                token: 'ts_offline_fixture', action: 'read', session: '\(session)', view: 'minimal'
+            })).page?.messages.some(message => message.data.content === '\(message)')
+            """
+        try await waitForPageCondition(cachedMessage, in: web, named: "persisted message for \(session)",
+                                       timeout: WebKitTimeout.navigation)
 
         // All routes, including account exchange, are offline on the second launch.
         let (restored, reopened) = try launch(allowSignIn: false)
-        try await wait(for: "!!window.network?.disconnect && \(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
+        try await waitForFrontend(reopened, at: route)
+        try await waitForPageCondition("window.network?.disconnect", in: reopened, named: "history refresh after reopening")
+        try await waitForPageCondition(cachedMessage, in: reopened, named: "cached message accessible after reopening",
+                                       timeout: WebKitTimeout.navigation)
+        try await waitForPageCondition(rendered, in: reopened, named: "restored cached message for \(session)")
         _ = try await reopened.evaluateJavaScript("network.disconnect()")
-        try await wait(for: "network.failed", in: reopened)
-        let reconnecting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitForPageCondition("network.failed", in: reopened, named: "offline refresh failure")
+        try await waitUntil("offline connection status") {
             !restored.composer.isHidden && restored.composer.controls?.items.contains { item in
                 item.id == "connection" && item.title.contains("无法连接")
             } == true
-        }, object: nil)
-        await fulfillment(of: [reconnecting], timeout: 8)
+        }
         let history = try await reopened.evaluateJavaScript("\(transcript)")
-        XCTAssertTrue((history as? String)?.contains("这是一条已保存的消息") == true)
+        XCTAssertTrue((history as? String)?.contains(message) == true)
         XCTAssertEqual(reopened.url, route)
         let offlineMenu = try await visibleMenu(in: restored, window: window)
         capture(window, named: "Cached conversation offline")
@@ -123,45 +131,40 @@ extension XCTestCase {
         }
         let (firstDrawer, navigator) = try sidebar()
         navigator.perform(.newCloud)
-        let draft = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("new Cloud draft") {
             reopened.url?.path.hasPrefix("/cloud/draft/") == true && firstDrawer.parent == nil
-        }, object: nil)
-        await fulfillment(of: [draft], timeout: 8)
+        }
         offlineMenu.sendActions(for: .primaryActionTriggered)
         let (secondDrawer, recent) = try sidebar()
         let id = ConsoleCloudChat.ID(account: "123", session: session)
         let cachedChat = try XCTUnwrap(recent.model.cloudChats.first { $0.id == id })
         XCTAssertFalse(cachedChat.current)
         recent.model.openCloudChat(cachedChat.id)
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("cached conversation selection") {
             reopened.url == route && secondDrawer.parent == nil && recent.model.cloudChats.contains { $0.id == id && $0.current }
-        }, object: nil)
-        await fulfillment(of: [selected], timeout: 8)
-        try await wait(for: "\(transcript)?.includes('这是一条已保存的消息') === true", in: reopened)
+        }
+        try await waitForPageCondition(rendered, in: reopened, named: "cached message after sidebar navigation")
 
         func exportAction() -> UIAction? {
             offlineMenu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" }
         }
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in exportAction() != nil }, object: nil)
-        await fulfillment(of: [ready], timeout: 5)
+        try await waitUntil("export command", timeout: 5) { exportAction() != nil }
         let action = try XCTUnwrap(exportAction())
         XCTAssertEqual(action.title, "导出")
         offlineMenu.sendAction(action)
-        let exporting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("download action") {
             restored.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }
                 .first?.page.items.contains { $0.id == "download" && $0.enabled == true } == true
-        }, object: nil)
-        await fulfillment(of: [exporting], timeout: 8)
+        }
     }
 
     private func visibleMenu(in controller: ConsoleController, window: UIWindow) async throws -> ConsoleMenuButton {
         let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
-        let foreground = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("reachable conversation menu", timeout: 5) {
             let center = menu.convert(CGPoint(x: menu.bounds.midX, y: menu.bounds.midY), to: window)
             return cover.isHidden && window.hitTest(center, with: nil) === menu
-        }, object: nil)
-        await fulfillment(of: [foreground], timeout: 5)
+        }
         return menu
     }
 
@@ -172,7 +175,8 @@ extension XCTestCase {
         let controller = ConsoleController(websiteDataStore: .nonPersistent(), pageDefaults: defaults)
         let storage = controller.accountWeb
         storage.loadHTMLString(ConsoleController.accountDocument, baseURL: Console.home)
-        try await wait(for: "document.documentElement.hasAttribute('data-seekmoon-account')", in: storage)
+        try await waitForPageCondition("document.documentElement.hasAttribute('data-seekmoon-account')",
+                                       in: storage, named: "account storage document", timeout: WebKitTimeout.launch)
         try await ConsoleController.installAccount(account, in: storage)
         func cache(_ action: String, token: String = "ts_offline_fixture", view: String = "minimal") async throws -> [String: Any] {
             let reply = try await controller.historyCache(["action": action, "session": session, "token": token, "view": view,
@@ -205,18 +209,6 @@ extension XCTestCase {
         }
         let empty = try await cache("list")
         XCTAssertEqual(empty["entries"] as? [[String: String]], [])
-    }
-
-    private func wait(for condition: String, in web: WKWebView, line: UInt = #line) async throws {
-        let until = ContinuousClock.now + .seconds(15)
-        while ContinuousClock.now < until {
-            let result = try? await web.callAsyncJavaScript("return (\(condition))", arguments: [:], in: nil, contentWorld: .page)
-            if result as? Bool == true { return }
-            try await Task.sleep(for: .milliseconds(80))
-        }
-        let page = try? await web.evaluateJavaScript("document.querySelector('main')?.innerText")
-        XCTFail("Timed out waiting for \(condition), page \(String(describing: page))", line: line)
-        throw CocoaError(.coderValueNotFound)
     }
 
     private func capture(_ window: UIWindow, named name: String) {
