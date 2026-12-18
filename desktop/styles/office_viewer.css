@@ -1395,3 +1395,91 @@
   fill: #fbbf245c;
   pointer-events: none;
 }
+
+#openseek-office-surface[data-pdf-edit-mode="true"] .textLayer {
+  pointer-events: none;
+  user-select: none;
+}
+
+.pdf-inplace-edit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pdf-inplace-line-box {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 28%, transparent);
+  border-radius: 1px;
+  cursor: text;
+}
+
+.pdf-inplace-line-box:enabled:hover,
+.pdf-inplace-line-box:enabled:focus-visible {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-accent) 85%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+
+.pdf-inplace-line-box:enabled:focus-visible {
+  outline: 1px solid var(--color-accent) !important;
+  outline-offset: 0;
+}
+
+.pdf-inplace-line-box.readonly {
+  border-color: transparent;
+  cursor: not-allowed;
+}
+
+.pdf-inplace-edit-mask {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.pdf-inplace-edit-input {
+  position: absolute;
+  z-index: 6;
+  pointer-events: auto;
+  box-sizing: content-box;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: light;
+  background: transparent;
+  color: #000000;
+  caret-color: currentColor;
+  font-kerning: normal;
+  line-height: normal;
+}
+
+.pdf-inplace-edit-input::selection {
+  background: rgba(59, 130, 246, 0.28);
+}
+
+.pdf-inplace-edit-input:focus {
+  outline: 1px solid color-mix(in srgb, var(--color-accent) 82%, transparent) !important;
+  outline-offset: 0;
+}
+
+.pdf-inplace-edit-input.saving {
+  outline: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent) !important;
+  outline-offset: 0;
+  cursor: progress;
+}
+
+.pdf-inplace-hot-swap-preview {
+  pointer-events: none !important;
+  outline: none !important;
+}

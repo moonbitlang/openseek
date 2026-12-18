@@ -3,6 +3,7 @@ package "openseek_desktop/backend/internal/files"
 
 import {
   "moonbitlang/moon_workspace/types",
+  "moonbitlang/pdflite/textedit",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
@@ -18,7 +19,11 @@ pub async fn capture(@protocol.ReadFilePayload) -> (String, Bytes)
 
 pub async fn create_directory(@protocol.CreateDirectoryPayload) -> @protocol.BrowseDirectoryReply
 
+pub async fn edit_pdf_text(@protocol.EditPdfTextPayload, bundled_fonts_dir? : String, extra_fonts? : ArrayView[@textedit.FallbackFontData], allow_system_fonts? : Bool) -> @protocol.EditPdfTextReply
+
 pub async fn import_attachment(@protocol.PrepareAttachmentPayload, workspaces? : @workspaces.Registry) -> @protocol.ImportAttachmentReply
+
+pub async fn inspect_pdf_text(@protocol.InspectPdfTextPayload) -> @protocol.InspectPdfTextReply
 
 pub async fn materialize_semantic_selection(@protocol.MaterializeSemanticSelectionPayload) -> @protocol.MaterializeSemanticSelectionReply
 

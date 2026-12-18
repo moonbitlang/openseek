@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 28;
+    this.hostProtocol = 29;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1249,6 +1249,24 @@ export class DesktopBrowserHarness {
         return { entries: this.directoryEntries[request.params?.path] || [] };
       case 'fs.read_file':
         return this.readWorkingFile(request.params || {});
+      case 'fs.stat_files':
+        return {
+          stats: (request.params?.paths || []).map(p => {
+            const prefix = '/workspace/';
+            const rel = p.startsWith(prefix) ? p.slice(prefix.length) : p;
+            if (this.officeFiles[rel]) {
+              return { path: p, signature: { kind: 'present', sig: this.officeFiles[rel].sig } };
+            }
+            if (Object.hasOwn(this.workingFiles, rel) || Object.hasOwn(this.workingFiles, p)) {
+              return { path: p, signature: { kind: 'present', sig: `working:${rel}` } };
+            }
+            return { path: p, signature: { kind: 'missing' } };
+          }),
+        };
+      case 'fs.inspect_pdf_text':
+        return this.inspectPdfText(request.params || {});
+      case 'fs.edit_pdf_text':
+        return this.editPdfText(request.params || {});
       case 'fs.prepare_attachment': {
         const source = request.params.source;
         if (source.kind === 'path' && source.path.startsWith('/workspace/')) {
@@ -1400,6 +1418,196 @@ export class DesktopBrowserHarness {
       content,
       absolute,
       sig: `working:${path}`,
+    };
+  }
+
+  defaultPdfLines() {
+    return [
+      {
+        page: 1,
+        line_id: 'p1:s0:o3-3:l0',
+        min_x: 72,
+        min_y: 705.5,
+        max_x: 286.52,
+        max_y: 728.62,
+        baseline_x: 72,
+        baseline_y: 710,
+        text: 'OpenSeek PDF preview',
+        font_size_user: 20,
+        font_family: 'Helvetica',
+        is_serif: false,
+        is_monospace: false,
+        is_bold: false,
+        is_italic: false,
+        text_color: '#000000',
+        editable: true,
+      },
+      {
+        page: 1,
+        line_id: 'p1:s0:o5-5:l1',
+        min_x: 72,
+        min_y: 669.5,
+        max_x: 291.0,
+        max_y: 692.62,
+        baseline_x: 72,
+        baseline_y: 674,
+        text: 'Selectable first page text',
+        font_size_user: 20,
+        font_family: 'Helvetica',
+        is_serif: false,
+        is_monospace: false,
+        is_bold: false,
+        is_italic: false,
+        text_color: '#000000',
+        editable: true,
+      },
+      {
+        page: 2,
+        line_id: 'p2:s0:o3-3:l0',
+        min_x: 72,
+        min_y: 705.5,
+        max_x: 274.34,
+        max_y: 728.62,
+        baseline_x: 72,
+        baseline_y: 710,
+        text: 'Second page selection',
+        font_size_user: 20,
+        font_family: 'Helvetica',
+        is_serif: false,
+        is_monospace: false,
+        is_bold: false,
+        is_italic: false,
+        text_color: '#000000',
+        editable: true,
+      },
+      {
+        page: 2,
+        line_id: 'p2:s0:o5-5:l1',
+        min_x: 72,
+        min_y: 669.5,
+        max_x: 447.7,
+        max_y: 692.62,
+        baseline_x: 72,
+        baseline_y: 674,
+        text: 'PDF attachments retain source references',
+        font_size_user: 20,
+        font_family: 'Helvetica',
+        is_serif: false,
+        is_monospace: false,
+        is_bold: false,
+        is_italic: false,
+        text_color: '#000000',
+        editable: true,
+      },
+    ];
+  }
+
+  buildTwoPagePdfBase64(lines) {
+    const esc = text => text.replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
+    const p1 = lines.filter(l => l.page === 1);
+    const p2 = lines.filter(l => l.page === 2);
+    const s1 = Buffer.from(`BT /F1 20 Tf 72 710 Td (${esc(p1[0]?.text ?? '')}) Tj 0 -36 Td (${esc(p1[1]?.text ?? '')}) Tj ET`, 'latin1');
+    const s2 = Buffer.from(`BT /F1 20 Tf 72 710 Td (${esc(p2[0]?.text ?? '')}) Tj 0 -36 Td (${esc(p2[1]?.text ?? '')}) Tj ET`, 'latin1');
+    const objects = [
+      Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+      Buffer.from('<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>'),
+      Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>'),
+      Buffer.concat([Buffer.from(`<< /Length ${s1.length} >>\nstream\n`), s1, Buffer.from('\nendstream')]),
+      Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>'),
+      Buffer.concat([Buffer.from(`<< /Length ${s2.length} >>\nstream\n`), s2, Buffer.from('\nendstream')]),
+      Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+      Buffer.from('<< /Title (OpenSeek PDF integration fixture) /Producer (OpenSeek tests) >>'),
+    ];
+    const chunks = [Buffer.from('%PDF-1.7\n%\x80\x80\x80\x80\n', 'binary')];
+    let length = chunks[0].length;
+    const offsets = [0];
+    objects.forEach((body, idx) => {
+      offsets.push(length);
+      const chunk = Buffer.concat([Buffer.from(`${idx + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
+      chunks.push(chunk);
+      length += chunk.length;
+    });
+    const xrefOffset = length;
+    const xrefLines = [`xref\n0 ${offsets.length}\n0000000000 65535 f \n`];
+    for (const off of offsets.slice(1)) {
+      xrefLines.push(`${String(off).padStart(10, '0')} 00000 n \n`);
+    }
+    xrefLines.push(`trailer\n<< /Size ${offsets.length} /Root 1 0 R /Info 8 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+    chunks.push(Buffer.from(xrefLines.join('')));
+    return Buffer.concat(chunks).toString('base64');
+  }
+
+  inspectPdfText(params) {
+    const absolute = params.path || '';
+    const prefix = '/workspace/';
+    const rel = absolute.startsWith(prefix) ? absolute.slice(prefix.length) : absolute;
+    const office = this.officeFiles[rel];
+    if (!office) {
+      return { kind: 'failed', message: 'PDF file not found' };
+    }
+    if (rel.endsWith('encrypted.pdf')) {
+      return { kind: 'encrypted' };
+    }
+    if (!office.pdfLines) {
+      office.pdfLines = this.defaultPdfLines();
+    }
+    return {
+      kind: 'lines',
+      sig: office.sig,
+      lines: office.pdfLines.map(line => ({ ...line })),
+    };
+  }
+
+  editPdfText(params) {
+    const absolute = params.path || '';
+    const prefix = '/workspace/';
+    const rel = absolute.startsWith(prefix) ? absolute.slice(prefix.length) : absolute;
+    const office = this.officeFiles[rel];
+    if (!office) {
+      return { kind: 'refused', message: 'PDF file not found' };
+    }
+    if (office.sig !== params.expected_sig) {
+      return { kind: 'conflict', current_sig: office.sig };
+    }
+    if (!office.pdfLines) {
+      office.pdfLines = this.defaultPdfLines();
+    }
+    const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.line_id);
+    if (idx < 0) {
+      return { kind: 'refused', message: 'Target line not found' };
+    }
+    if (office.pdfLines[idx].text !== params.expected_text) {
+      return { kind: 'refused', message: 'Text mismatch' };
+    }
+    const updatedLines = office.pdfLines.map((line, i) =>
+      i === idx
+        ? {
+            ...line,
+            text: params.replacement_text,
+            max_x: line.min_x + Math.max(20, params.replacement_text.length * 10.5),
+          }
+        : { ...line },
+    );
+    const nextEditCount = (office.editCount || 0) + 1;
+    office.editCount = nextEditCount;
+    office.pdfLines = updatedLines;
+    office.sig = `${office.sig}:edit-${nextEditCount}`;
+    office.data_base64 = this.buildTwoPagePdfBase64(updatedLines);
+    // Simulate real OS filesystem watcher notification triggered by write_atomic
+    const watch = this.requests.filter(r => r.method === 'fs.watch').at(-1);
+    if (watch?.params?.generation != null) {
+      this.notify('fs.changed', {
+        root: '/workspace',
+        generation: watch.params.generation,
+        baseline: false,
+        events: [{ kind: 'modify', path: rel }],
+      });
+    }
+    return {
+      kind: 'saved',
+      data_base64: office.data_base64,
+      sig: office.sig,
+      lines: updatedLines,
     };
   }
 

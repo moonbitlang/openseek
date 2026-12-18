@@ -1,0 +1,722 @@
+///|
+let bundled_office_font_files : ReadOnlyArray[(String, String)] = [
+  ("Carlito-Regular", "Carlito-Regular.ttf"),
+  ("Carlito-Bold", "Carlito-Bold.ttf"),
+  ("Carlito-Italic", "Carlito-Italic.ttf"),
+  ("Carlito-BoldItalic", "Carlito-BoldItalic.ttf"),
+  ("LiberationSans-Regular", "LiberationSans-Regular.ttf"),
+  ("LiberationSans-Bold", "LiberationSans-Bold.ttf"),
+  ("LiberationSans-Italic", "LiberationSans-Italic.ttf"),
+  ("LiberationSans-BoldItalic", "LiberationSans-BoldItalic.ttf"),
+  ("LiberationSerif-Regular", "LiberationSerif-Regular.ttf"),
+  ("LiberationSerif-Bold", "LiberationSerif-Bold.ttf"),
+  ("LiberationSerif-Italic", "LiberationSerif-Italic.ttf"),
+  ("LiberationSerif-BoldItalic", "LiberationSerif-BoldItalic.ttf"),
+  ("LiberationMono-Regular", "LiberationMono-Regular.ttf"),
+  ("LiberationMono-Bold", "LiberationMono-Bold.ttf"),
+  ("LiberationMono-Italic", "LiberationMono-Italic.ttf"),
+  ("LiberationMono-BoldItalic", "LiberationMono-BoldItalic.ttf"),
+]
+
+///|
+let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
+  // macOS CJK Sans & Serif
+  ("HiraginoSansGB-W3", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+  ("HiraginoSansGB-W6", "/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
+  ("STHeitiSC-Medium", "/System/Library/Fonts/STHeiti Medium.ttc", 1),
+  ("STHeitiSC-Light", "/System/Library/Fonts/STHeiti Light.ttc", 1),
+  ("STSongti-SC-Regular", "/System/Library/Fonts/Supplemental/Songti.ttc", 6),
+  ("STSongti-SC-Bold", "/System/Library/Fonts/Supplemental/Songti.ttc", 1),
+  ("STSongti-SC-Light", "/System/Library/Fonts/Supplemental/Songti.ttc", 3),
+  // macOS Latin Sans
+  ("Helvetica", "/System/Library/Fonts/Helvetica.ttc", 0),
+  ("Helvetica-Bold", "/System/Library/Fonts/Helvetica.ttc", 1),
+  ("Helvetica-Oblique", "/System/Library/Fonts/Helvetica.ttc", 2),
+  ("Helvetica-BoldOblique", "/System/Library/Fonts/Helvetica.ttc", 3),
+  ("HelveticaNeue", "/System/Library/Fonts/HelveticaNeue.ttc", 0),
+  ("HelveticaNeue-Bold", "/System/Library/Fonts/HelveticaNeue.ttc", 1),
+  ("HelveticaNeue-Italic", "/System/Library/Fonts/HelveticaNeue.ttc", 2),
+  ("HelveticaNeue-BoldItalic", "/System/Library/Fonts/HelveticaNeue.ttc", 3),
+  ("ArialMT", "/System/Library/Fonts/Supplemental/Arial.ttf", 0),
+  ("Arial-BoldMT", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+  ("Arial-ItalicMT", "/System/Library/Fonts/Supplemental/Arial Italic.ttf", 0),
+  (
+    "Arial-BoldItalicMT", "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+    0,
+  ),
+  // macOS Latin Serif
+  ("Times-Roman", "/System/Library/Fonts/Times.ttc", 0),
+  ("Times-Bold", "/System/Library/Fonts/Times.ttc", 1),
+  ("Times-Italic", "/System/Library/Fonts/Times.ttc", 2),
+  ("Times-BoldItalic", "/System/Library/Fonts/Times.ttc", 3),
+  (
+    "TimesNewRomanPSMT", "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-BoldMT", "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-ItalicMT", "/System/Library/Fonts/Supplemental/Times New Roman Italic.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-BoldItalicMT", "/System/Library/Fonts/Supplemental/Times New Roman Bold Italic.ttf",
+    0,
+  ),
+  ("Georgia", "/System/Library/Fonts/Supplemental/Georgia.ttf", 0),
+  ("Georgia-Bold", "/System/Library/Fonts/Supplemental/Georgia Bold.ttf", 0),
+  ("Georgia-Italic", "/System/Library/Fonts/Supplemental/Georgia Italic.ttf", 0),
+  (
+    "Georgia-BoldItalic", "/System/Library/Fonts/Supplemental/Georgia Bold Italic.ttf",
+    0,
+  ),
+  // macOS Monospace (`Menlo` precedes `Courier` so generic monospace prefers Menlo)
+  ("Menlo-Regular", "/System/Library/Fonts/Menlo.ttc", 0),
+  ("Menlo-Bold", "/System/Library/Fonts/Menlo.ttc", 1),
+  ("Menlo-Italic", "/System/Library/Fonts/Menlo.ttc", 2),
+  ("Menlo-BoldItalic", "/System/Library/Fonts/Menlo.ttc", 3),
+  ("CourierNewPSMT", "/System/Library/Fonts/Supplemental/Courier New.ttf", 0),
+  (
+    "CourierNewPS-BoldMT", "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+    0,
+  ),
+  (
+    "CourierNewPS-ItalicMT", "/System/Library/Fonts/Supplemental/Courier New Italic.ttf",
+    0,
+  ),
+  (
+    "CourierNewPS-BoldItalicMT", "/System/Library/Fonts/Supplemental/Courier New Bold Italic.ttf",
+    0,
+  ),
+  ("Courier", "/System/Library/Fonts/Courier.ttc", 0),
+  ("Courier-Bold", "/System/Library/Fonts/Courier.ttc", 1),
+  ("Courier-Oblique", "/System/Library/Fonts/Courier.ttc", 2),
+  ("Courier-BoldOblique", "/System/Library/Fonts/Courier.ttc", 3),
+  ("ArialUnicodeMS", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
+  // Linux Latin & CJK
+  (
+    "LiberationSans", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    0,
+  ),
+  (
+    "LiberationSans-Bold", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    0,
+  ),
+  (
+    "LiberationSans-Italic", "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationSans-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif", "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-Bold", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-Italic", "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf",
+    0,
+  ),
+  (
+    "LiberationMono", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+    0,
+  ),
+  (
+    "LiberationMono-Bold", "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+    0,
+  ),
+  (
+    "LiberationMono-Italic", "/usr/share/fonts/truetype/liberation/LiberationMono-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationMono-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf",
+    0,
+  ),
+  ("DejaVuSans", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+  ("DejaVuSans-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+  ("DejaVuSerif", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", 0),
+  (
+    "DejaVuSerif-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    0,
+  ),
+  ("DejaVuSansMono", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+  (
+    "DejaVuSansMono-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+    0,
+  ),
+  (
+    "NotoSansCJKsc-Regular", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    2,
+  ),
+  (
+    "NotoSansCJKsc-Bold", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    2,
+  ),
+  (
+    "NotoSerifCJKsc-Regular", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+    2,
+  ),
+  (
+    "NotoSerifCJKsc-Bold", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+    2,
+  ),
+  // Windows Latin & CJK
+  ("ArialMT", "C:/Windows/Fonts/arial.ttf", 0),
+  ("Arial-BoldMT", "C:/Windows/Fonts/arialbd.ttf", 0),
+  ("Arial-ItalicMT", "C:/Windows/Fonts/ariali.ttf", 0),
+  ("Arial-BoldItalicMT", "C:/Windows/Fonts/arialbi.ttf", 0),
+  ("Calibri", "C:/Windows/Fonts/calibri.ttf", 0),
+  ("Calibri-Bold", "C:/Windows/Fonts/calibrib.ttf", 0),
+  ("Calibri-Italic", "C:/Windows/Fonts/calibrii.ttf", 0),
+  ("Calibri-BoldItalic", "C:/Windows/Fonts/calibriz.ttf", 0),
+  ("TimesNewRomanPSMT", "C:/Windows/Fonts/times.ttf", 0),
+  ("TimesNewRomanPS-BoldMT", "C:/Windows/Fonts/timesbd.ttf", 0),
+  ("TimesNewRomanPS-ItalicMT", "C:/Windows/Fonts/timesi.ttf", 0),
+  ("TimesNewRomanPS-BoldItalicMT", "C:/Windows/Fonts/timesbi.ttf", 0),
+  ("Georgia", "C:/Windows/Fonts/georgia.ttf", 0),
+  ("Georgia-Bold", "C:/Windows/Fonts/georgiab.ttf", 0),
+  ("Georgia-Italic", "C:/Windows/Fonts/georgiai.ttf", 0),
+  ("Georgia-BoldItalic", "C:/Windows/Fonts/georgiaz.ttf", 0),
+  ("Consolas", "C:/Windows/Fonts/consola.ttf", 0),
+  ("Consolas-Bold", "C:/Windows/Fonts/consolab.ttf", 0),
+  ("Consolas-Italic", "C:/Windows/Fonts/consolai.ttf", 0),
+  ("Consolas-BoldItalic", "C:/Windows/Fonts/consolaz.ttf", 0),
+  ("CourierNewPSMT", "C:/Windows/Fonts/cour.ttf", 0),
+  ("CourierNewPS-BoldMT", "C:/Windows/Fonts/courbd.ttf", 0),
+  ("CourierNewPS-ItalicMT", "C:/Windows/Fonts/couri.ttf", 0),
+  ("CourierNewPS-BoldItalicMT", "C:/Windows/Fonts/courbi.ttf", 0),
+  ("MicrosoftYaHei", "C:/Windows/Fonts/msyh.ttc", 0),
+  ("MicrosoftYaHei-Bold", "C:/Windows/Fonts/msyhbd.ttc", 0),
+  ("DengXian", "C:/Windows/Fonts/Deng.ttf", 0),
+  ("DengXian-Bold", "C:/Windows/Fonts/Dengb.ttf", 0),
+  ("SimSun", "C:/Windows/Fonts/simsun.ttc", 0),
+  ("SimHei", "C:/Windows/Fonts/simhei.ttf", 0),
+]
+
+///|
+let cached_host_system_fonts : Ref[Array[@textedit.FallbackFontData]?] = Ref(
+  None,
+)
+
+///|
+let pdf_sig_sha256_order : Array[String] = []
+
+///|
+let pdf_sig_sha256_table : Map[String, String] = Map([])
+
+///|
+fn pdf_sha256_hex(bytes : Bytes) -> String {
+  @crypto.bytes_to_hex_string(@crypto.sha256(bytes)).to_lower()
+}
+
+///|
+fn record_pdf_sig_sha256_digest(
+  canonical_target : String,
+  sig : String,
+  digest : String,
+) -> Unit {
+  if canonical_target.is_empty() || sig.is_empty() {
+    return
+  }
+  let key = "\{canonical_target}\n\{sig}"
+  if !pdf_sig_sha256_table.contains(key) {
+    if pdf_sig_sha256_order.length() >= 128 {
+      let evicted = pdf_sig_sha256_order.remove(0)
+      pdf_sig_sha256_table.remove(evicted)
+    }
+    pdf_sig_sha256_order.push(key)
+  }
+  pdf_sig_sha256_table[key] = digest
+}
+
+///|
+fn record_pdf_sig_sha256(
+  canonical_target : String,
+  sig : String,
+  bytes : Bytes,
+) -> Unit {
+  record_pdf_sig_sha256_digest(canonical_target, sig, pdf_sha256_hex(bytes))
+}
+
+///|
+fn lookup_pdf_sig_sha256(canonical_target : String, sig : String) -> String? {
+  pdf_sig_sha256_table.get("\{canonical_target}\n\{sig}")
+}
+
+///|
+/// Check whether two `mtime_s:mtime_ns:ctime_s:ctime_ns:size` stamps have
+/// identical nanosecond `mtime` and byte `size` (only `ctime` metadata changed).
+fn same_pdf_mtime_and_size(sig_a : String, sig_b : String) -> Bool {
+  let parts_a = [ for part in sig_a.split(":") => part ]
+  let parts_b = [ for part in sig_b.split(":") => part ]
+  parts_a.length() == 5 &&
+  parts_b.length() == 5 &&
+  parts_a[0] == parts_b[0] &&
+  parts_a[1] == parts_b[1] &&
+  parts_a[4] == parts_b[4]
+}
+
+///|
+fn pdf_hex_codepoint(cp : Int32) -> String {
+  let digits : ReadOnlyArray[Char] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+  ]
+  if cp <= 0 {
+    return "0000"
+  }
+  let rev : Array[Char] = []
+  let mut v = cp
+  while v > 0 {
+    rev.push(digits[v & 0xF])
+    v = v >> 4
+  }
+  while rev.length() < 4 {
+    rev.push('0')
+  }
+  let buf = StringBuilder()
+  let mut idx = rev.length() - 1
+  while idx >= 0 {
+    buf.write_char(rev[idx])
+    idx -= 1
+  }
+  buf.to_string()
+}
+
+///|
+fn pdf_editability_reason(status : @textedit.EditabilityStatus) -> String {
+  match status {
+    Editable => "editable"
+    ReadOnlyType3Font => "Type 3 bitmap/procedural font"
+    ReadOnlyVerticalOrDegenerateMatrix => "vertical or non-standard text matrix"
+    ReadOnlyUnmappedEncoding => "font lacks a Unicode character mapping"
+  }
+}
+
+///|
+fn pdf_textedit_error_message(err : @textedit.PdfTextEditError) -> String {
+  match err {
+    Pdf(e) => @pdfcore.pdf_error_summary(e)
+    PageOutOfRange(p) => "Page \{p} is out of range."
+    InvalidCharRange(start~, end~, length~) =>
+      "Character range \{start}..\{end} is out of bounds (length \{length})."
+    OverlappingEditsOnLine(page~, line_id~) =>
+      "Overlapping edits on page \{page} (\{line_id})."
+    TargetNotFound(page~, expected~) =>
+      "Target text '\{expected}' was not found on page \{page}."
+    AmbiguousTarget(page~, candidates~) =>
+      "Ambiguous text target on page \{page} (\{candidates} matches)."
+    TextMismatch(expected~, actual~) =>
+      "Text changed before saving (expected '\{expected}', found '\{actual}')."
+    NotEditable(status) =>
+      "This text line cannot be edited in place (\{pdf_editability_reason(status)})."
+    FallbackGlyphMissing(codepoint~, basefont~) =>
+      "Missing glyph U+\{pdf_hex_codepoint(codepoint)} for font '\{basefont}'."
+  }
+}
+
+///|
+fn clamp_unit_colour_byte(v : Double) -> Int32 {
+  if v.is_nan() || v <= 0.0 {
+    0
+  } else if v >= 1.0 {
+    255
+  } else {
+    (v * 255.0).round().to_int().clamp(min=0, max=255)
+  }
+}
+
+///|
+fn write_hex_colour_byte(buf : StringBuilder, byte : Int32) -> Unit {
+  let digits : ReadOnlyArray[Char] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+  ]
+  let b = byte.clamp(min=0, max=255)
+  buf.write_char(digits[(b >> 4) & 0xF])
+  buf.write_char(digits[b & 0xF])
+}
+
+///|
+fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
+  let buf = StringBuilder()
+  buf.write_char('#')
+  write_hex_colour_byte(buf, r)
+  write_hex_colour_byte(buf, g)
+  write_hex_colour_byte(buf, b)
+  buf.to_string()
+}
+
+///|
+fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
+  match colour {
+    // Non-solid fills (e.g. colored `/Pattern` or `/Separation /None`) emit `""`
+    // so the frontend falls back to rendered `<canvas>` glyph sampling.
+    None => ""
+    Some(PdfContentGrey(grey)) => {
+      let v = clamp_unit_colour_byte(grey)
+      pdf_rgb_to_css_hex(v, v, v)
+    }
+    Some(PdfContentRGB(r, g, b)) =>
+      pdf_rgb_to_css_hex(
+        clamp_unit_colour_byte(r),
+        clamp_unit_colour_byte(g),
+        clamp_unit_colour_byte(b),
+      )
+    Some(PdfContentCMYK(c, m, y, k)) => {
+      let cc = if c.is_nan() { 0.0 } else { c.clamp(min=0.0, max=1.0) }
+      let cm = if m.is_nan() { 0.0 } else { m.clamp(min=0.0, max=1.0) }
+      let cy = if y.is_nan() { 0.0 } else { y.clamp(min=0.0, max=1.0) }
+      let ck = if k.is_nan() { 0.0 } else { k.clamp(min=0.0, max=1.0) }
+      let inv_k = 1.0 - ck
+      pdf_rgb_to_css_hex(
+        clamp_unit_colour_byte((1.0 - cc) * inv_k),
+        clamp_unit_colour_byte((1.0 - cm) * inv_k),
+        clamp_unit_colour_byte((1.0 - cy) * inv_k),
+      )
+    }
+  }
+}
+
+///|
+fn extract_protocol_pdf_lines(
+  doc : @pdf.PdfDocument,
+) -> Result[Array[@protocol.PdfEditableLine], String] {
+  let out : Array[@protocol.PdfEditableLine] = []
+  let total_pages = doc.endpage() catch {
+    err => return Err(@pdfcore.pdf_error_summary(err))
+  }
+  for page in 1..<=total_pages {
+    let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
+      err => return Err(pdf_textedit_error_message(err))
+    }
+    for line in page_lines {
+      let b = line.bbox
+      if line.line_id.is_empty() ||
+        line.font_size_user <= 0.0 ||
+        line.font_size_user.is_nan() ||
+        line.font_size_user.is_inf() ||
+        b.min_x.is_nan() ||
+        b.min_y.is_nan() ||
+        b.max_x.is_nan() ||
+        b.max_y.is_nan() ||
+        b.min_x.is_inf() ||
+        b.min_y.is_inf() ||
+        b.max_x.is_inf() ||
+        b.max_y.is_inf() ||
+        b.min_x > b.max_x ||
+        b.min_y > b.max_y {
+        continue
+      }
+      let base = line.baseline_origin
+      let baseline_x = if base.x.is_nan() || base.x.is_inf() {
+        b.min_x
+      } else {
+        base.x
+      }
+      let baseline_y = if base.y.is_nan() || base.y.is_inf() {
+        b.min_y + (b.max_y - b.min_y) * 0.2
+      } else {
+        base.y
+      }
+      let profile = line.font_profile
+      out.push({
+        page,
+        line_id: line.line_id,
+        min_x: b.min_x,
+        min_y: b.min_y,
+        max_x: b.max_x,
+        max_y: b.max_y,
+        baseline_x,
+        baseline_y,
+        text: line.text,
+        font_size_user: line.font_size_user,
+        font_family: profile.basefont,
+        is_serif: profile.is_serif,
+        is_monospace: profile.is_monospace,
+        is_bold: profile.is_bold,
+        is_italic: profile.is_italic,
+        text_color: pdf_colour_to_css_hex(line.fill_colour),
+        editable: line.status is Editable,
+      })
+    }
+  }
+  Ok(out)
+}
+
+///|
+async fn load_host_system_fonts() -> Array[@textedit.FallbackFontData] {
+  if cached_host_system_fonts.val is Some(cached) {
+    return cached
+  }
+  let loaded : Array[@textedit.FallbackFontData] = []
+  let by_path : Map[String, Bytes] = Map([])
+  let missing : Map[String, Bool] = Map([])
+  for item in host_system_font_candidates {
+    let (basefont_name, path, face_index) = item
+    if missing.contains(path) {
+      continue
+    }
+    let bytes = match by_path.get(path) {
+      Some(cached_bytes) => cached_bytes
+      None => {
+        let exists = @fs.exists(path) catch { _ => false }
+        if !exists {
+          missing[path] = true
+          continue
+        }
+        let read = @fs.read_binary(path) catch {
+          _ => {
+            missing[path] = true
+            continue
+          }
+        }
+        by_path[path] = read
+        read
+      }
+    }
+    loaded.push({ basefont_name, bytes, face_index, })
+  }
+  cached_host_system_fonts.val = Some(loaded)
+  loaded
+}
+
+///|
+async fn load_bundled_and_system_fonts(
+  bundled_fonts_dir : String?,
+  include_system_fonts : Bool,
+) -> Array[@textedit.FallbackFontData] {
+  let fonts : Array[@textedit.FallbackFontData] = []
+  if include_system_fonts {
+    for f in load_host_system_fonts() {
+      fonts.push(f)
+    }
+  }
+  if bundled_fonts_dir is Some(dir) {
+    for item in bundled_office_font_files {
+      let (basefont_name, file_name) = item
+      let path = "\{dir}/\{file_name}"
+      let exists = @fs.exists(path) catch { _ => false }
+      if !exists {
+        continue
+      }
+      let bytes = @fs.read_binary(path) catch { _ => continue }
+      fonts.push({ basefont_name, bytes, face_index: 0, })
+    }
+  }
+  fonts
+}
+
+///|
+/// Inspect all text lines in Page User Space for an open PDF file.
+pub async fn inspect_pdf_text(
+  payload : @protocol.InspectPdfTextPayload,
+) -> @protocol.InspectPdfTextReply {
+  let file = @pathx.Absolute::parse_resource_path(payload.path)
+  let target = @fs.realpath(file.to_string()) catch { _ => file.to_string() }
+  let source = @fs.open(target, mode=ReadOnly) catch {
+    err => return PdfTextInspectFailed(message="\{err}")
+  }
+  defer source.close()
+  guard source.kind() is Regular else {
+    return PdfTextInspectFailed(message="Target path is not a regular file.")
+  }
+  if source.size() > MaxOfficeFileBytes.to_int64() {
+    return PdfTextInspectFailed(message="PDF exceeds maximum preview size.")
+  }
+  let bytes = source.read_all()
+  let sig = file_stamp(source.mtime(), source.ctime(), source.size())
+  record_pdf_sig_sha256(target, sig, bytes)
+  let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
+    err => {
+      let summary = @pdfcore.pdf_error_summary(err)
+      if summary.has_prefix("Encryption") {
+        return PdfTextEncrypted
+      }
+      return PdfTextInspectFailed(message=summary)
+    }
+  }
+  if doc.is_encrypted() {
+    return PdfTextEncrypted
+  }
+  match extract_protocol_pdf_lines(doc) {
+    Ok(lines) => PdfTextLines(sig~, lines~)
+    Err(message) => PdfTextInspectFailed(message~)
+  }
+}
+
+///|
+/// Surgically rewrite one PDF text line in place and atomically commit it
+/// when the target file's `sig` still matches `payload.expected_sig`.
+pub async fn edit_pdf_text(
+  payload : @protocol.EditPdfTextPayload,
+  bundled_fonts_dir? : String,
+  extra_fonts~ : ArrayView[@textedit.FallbackFontData] = [],
+  allow_system_fonts~ : Bool = true,
+) -> @protocol.EditPdfTextReply {
+  let file = @pathx.Absolute::parse_resource_path(payload.path)
+  let target = @fs.realpath(file.to_string()) catch {
+    err => return PdfTextRefused(message="\{err}")
+  }
+  let (bytes, current_sig) = {
+    let source = @fs.open(target, mode=ReadOnly) catch {
+      err => return PdfTextRefused(message="\{err}")
+    }
+    defer source.close()
+    guard source.kind() is Regular else {
+      return PdfTextRefused(message="Target path is not a regular file.")
+    }
+    if source.size() > MaxOfficeFileBytes.to_int64() {
+      return PdfTextRefused(message="PDF exceeds maximum supported size.")
+    }
+    let data = source.read_all()
+    let sig = file_stamp(source.mtime(), source.ctime(), source.size())
+    (data, sig)
+  }
+  let disk_sha256 = pdf_sha256_hex(bytes)
+  record_pdf_sig_sha256_digest(target, current_sig, disk_sha256)
+  if current_sig != payload.expected_sig {
+    let content_matches = match
+      lookup_pdf_sig_sha256(target, payload.expected_sig) {
+      Some(expected_sha) => expected_sha == disk_sha256
+      None => same_pdf_mtime_and_size(current_sig, payload.expected_sig)
+    }
+    if !content_matches {
+      return PdfTextConflict(current_sig~)
+    }
+  }
+  let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
+    err => {
+      let summary = @pdfcore.pdf_error_summary(err)
+      if summary.has_prefix("Encryption") {
+        return PdfTextRefused(
+          message="Encrypted PDFs cannot be edited in place.",
+        )
+      }
+      return PdfTextRefused(message=summary)
+    }
+  }
+  if doc.is_encrypted() {
+    return PdfTextRefused(message="Encrypted PDFs cannot be edited in place.")
+  }
+  let expected_pages = doc.endpage() catch {
+    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  if payload.page < 1 || payload.page > expected_pages {
+    return PdfTextRefused(message="Page \{payload.page} is out of range.")
+  }
+  let edit_req = @textedit.PdfTextEdit::{
+    page: payload.page,
+    target: ByLineId(line_id=payload.line_id, char_range=None),
+    expected_text: payload.expected_text,
+    replacement_text: payload.replacement_text,
+    style_override: None,
+    shift_trailing_in_line: true,
+  }
+  let (updated_doc, _) = try
+    @textedit.apply_text_edits(
+      doc.copy(),
+      [edit_req],
+      fonts=@textedit.FontResolver::from_fonts(extra_fonts),
+    )
+  catch {
+    FallbackGlyphMissing(..) as missing_err => {
+      if !allow_system_fonts && bundled_fonts_dir is None {
+        return PdfTextRefused(message=pdf_textedit_error_message(missing_err))
+      }
+      let combined : Array[@textedit.FallbackFontData] = []
+      for f in extra_fonts {
+        combined.push(f)
+      }
+      for
+        f in load_bundled_and_system_fonts(
+          bundled_fonts_dir, allow_system_fonts,
+        ) {
+        combined.push(f)
+      }
+      try
+        @textedit.apply_text_edits(
+          doc,
+          [edit_req],
+          fonts=@textedit.FontResolver::from_fonts(combined),
+        )
+      catch {
+        err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+      } noraise {
+        ok => ok
+      }
+    }
+    err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+  } noraise {
+    ok => ok
+  }
+  let out_bytes = @pdf.pdf_write_document(updated_doc) catch {
+    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  if out_bytes.length() > MaxOfficeFileBytes {
+    return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
+  }
+  let reparsed = @pdf.pdf_read_document_from_bytes(out_bytes) catch {
+    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  let reparsed_pages = reparsed.endpage() catch {
+    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  guard reparsed_pages == expected_pages else {
+    return PdfTextRefused(message="Edited PDF page count verification failed.")
+  }
+  let updated_lines = match extract_protocol_pdf_lines(reparsed) {
+    Ok(lines) => lines
+    Err(message) => return PdfTextRefused(message~)
+  }
+  let mut conflict_sig : String? = None
+  @atomic_file.write_atomic(
+    target,
+    temp_file => temp_file.write(out_bytes),
+    replace=true,
+    before_commit=() => {
+      match file_signature(target) {
+        Present(latest) if latest == current_sig => ()
+        Present(latest) => {
+          let latest_bytes = @fs.read_binary(target) catch {
+            err => raise InvalidRequest("\{err}")
+          }
+          if pdf_sha256_hex(latest_bytes) != disk_sha256 {
+            conflict_sig = Some(latest)
+            raise InvalidRequest("concurrent modification")
+          }
+        }
+        Missing => {
+          conflict_sig = Some("")
+          raise InvalidRequest("target file was deleted before save")
+        }
+        Failed(msg) => raise InvalidRequest(msg)
+      }
+    },
+  ) catch {
+    InvalidRequest(_) if conflict_sig is Some(latest) =>
+      return PdfTextConflict(current_sig=latest)
+    err => return PdfTextRefused(message="\{err}")
+  }
+  let saved = @fs.open(target, mode=ReadOnly) catch {
+    err => return PdfTextRefused(message="\{err}")
+  }
+  defer saved.close()
+  let new_sig = file_stamp(saved.mtime(), saved.ctime(), saved.size())
+  record_pdf_sig_sha256(target, new_sig, out_bytes)
+  PdfTextSaved(
+    data_base64=@base64.encode(out_bytes),
+    sig=new_sig,
+    lines=updated_lines,
+  )
+}

@@ -451,3 +451,437 @@ test "read failure notices do not double-terminate localized failures" {
     "无法加载更改的文件：请求超时。点击“更改”重试。",
   )
 }
+
+///|
+test "PDF in-place text edit mode transitions, saves atomically, and recovers from conflicts" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, paged) = apply_pdf_event(
+    ready,
+    path,
+    pdf_in(ready, path),
+    "{\"status\":\"page\",\"page\":2}",
+  )
+  // Enter edit mode on a ready host PDF
+  let (_, editing) = update_pdf(paged, ctx, PdfEditModeToggled)
+  assert_true(editing.is_pdf_text_editing(ctx))
+  assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 2,
+    line_id: "p2:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 705.5,
+    max_x: 274.34,
+    max_y: 728.62,
+    baseline_x: 72.0,
+    baseline_y: 710.0,
+    text: "Second page selection",
+    font_size_user: 20.0,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
+    editable: true,
+  }
+  let (_, loaded_lines) = update_pdf(
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="pdf:1", lines=[sample_line])),
+    ),
+  )
+  assert_eq(
+    pdf_in(loaded_lines, path).text_lines,
+    PdfTextLinesReady([sample_line]),
+  )
+  // Commit an inline replacement
+  let (_, saving) = update_pdf(
+    loaded_lines,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=2,
+      line_id="p2:s0:o3-3:l0",
+      expected_text="Second page selection",
+      replacement_text="Second page edited",
+    ),
+  )
+  assert_eq(pdf_in(saving, path).saving_line, Some("p2:s0:o3-3:l0"))
+  // While saving_line is active, watcher StatsLoaded must not start a competing reload
+  let (_, during_save_stat) = update(
+    test_emit(),
+    StatsLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      stats=[{ path, signature: Present("pdf:2"), }],
+      recheck_diagnostics=false,
+    ),
+    saving,
+    ctx,
+  )
+  assert_eq(pdf_in(during_save_stat, path).saving_line, Some("p2:s0:o3-3:l0"))
+  assert_true(during_save_stat.is_pdf_text_editing(ctx))
+  // Conflict unlocks saving_line and reports PdfEditConflict without losing edit_mode
+  let (_, conflicted) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=2,
+      result=Ok(PdfTextConflict(current_sig="pdf:external")),
+    ),
+  )
+  assert_eq(pdf_in(conflicted, path).saving_line, None)
+  assert_true(conflicted.is_pdf_text_editing(ctx))
+  assert_true(conflicted.error is Some(PdfEditConflict))
+  // Successful save keeps status == PdfReady (no full-screen loading flash),
+  // advances sig + generation, and preserves page=2 and edit_mode=true
+  let second_line : @protocol.PdfEditableLine = {
+    page: 2,
+    line_id: "p2:s0:o5-5:l1",
+    min_x: 72.0,
+    min_y: 676.8,
+    max_x: 280.0,
+    max_y: 691.5,
+    baseline_x: 72.0,
+    baseline_y: 680.0,
+    text: "PDF attachments retain source references",
+    font_size_user: 12.0,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
+    editable: true,
+  }
+  let updated_line = { ..sample_line, text: "Second page edited", }
+  let new_pdf = b"%PDF-1.7 edited"
+  let (_, saved) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=2,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
+          updated_line, second_line,
+        ]),
+      ),
+    ),
+  )
+  assert_true(saved.error is None)
+  guard saved.docs.get(path)
+    is Some({ state: TabPdf(document=after, sig~), .. }) else {
+    fail("expected updated TabPdf")
+  }
+  assert_eq(sig, "pdf:2")
+  assert_eq(after.bytes, new_pdf)
+  assert_true(after.status is PdfReady)
+  assert_eq(after.generation, 8)
+  assert_eq(after.page, 2)
+  assert_true(after.edit_mode)
+  assert_eq(after.text_lines, PdfTextLinesReady([updated_line, second_line]))
+  // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
+  // deduplicated without resetting edit_mode, text_lines, or generation
+  let (_, after_dup_read) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(new_pdf),
+        media_type="application/pdf",
+        sig="pdf:2",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saved,
+    ctx,
+  )
+  assert_true(after_dup_read.is_pdf_text_editing(ctx))
+  assert_eq(pdf_in(after_dup_read, path).generation, 8)
+  assert_eq(pdf_in(after_dup_read, path).page, 2)
+  assert_eq(
+    pdf_in(after_dup_read, path).text_lines,
+    PdfTextLinesReady([updated_line, second_line]),
+  )
+  // Second consecutive edit commits and saves cleanly with the updated sig + generation
+  let (_, saving_second) = update_pdf(
+    after_dup_read,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:2",
+      generation=8,
+      page=2,
+      line_id="p2:s0:o5-5:l1",
+      expected_text="PDF attachments retain source references",
+      replacement_text="PDF attachments edited twice",
+    ),
+  )
+  assert_eq(pdf_in(saving_second, path).saving_line, Some("p2:s0:o5-5:l1"))
+}
+
+///|
+test "steady-state PDF runtime events during edit mode do not remount or raise selection errors" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 700.0,
+    max_x: 240.0,
+    max_y: 716.0,
+    baseline_x: 72.0,
+    baseline_y: 703.2,
+    text: "Editable line",
+    font_size_user: 12.0,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
+    editable: true,
+  }
+  let docs = fixture.docs.copy()
+  docs[path] = {
+    ..docs[path],
+    state: TabPdf(
+      document={
+        ..document,
+        status: PdfReady,
+        pages: Some(2),
+        edit_mode: true,
+        text_lines: PdfTextLinesReady([sample_line]),
+      },
+      sig="pdf:1",
+    ),
+  }
+  let state = { ..fixture, docs, }
+  let (_, after_sel_err) = update_pdf(
+    dispatch=test_emit(),
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"selection-error\",\"message\":\"Transient input selection\"}",
+    ),
+  )
+  assert_true(after_sel_err.error is None)
+  assert_true(after_sel_err.is_pdf_text_editing(ctx))
+}
+
+///|
+test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift never roll back or drop PDF saves" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let line1 : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    min_x: 72.0,
+    min_y: 700.0,
+    max_x: 240.0,
+    max_y: 716.0,
+    baseline_x: 72.0,
+    baseline_y: 703.2,
+    text: "Line one",
+    font_size_user: 12.0,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
+    editable: true,
+  }
+  let docs = fixture.docs.copy()
+  docs[path] = {
+    ..docs[path],
+    state: TabPdf(
+      document={
+        ..document,
+        status: PdfReady,
+        pages: Some(2),
+        edit_mode: true,
+        text_lines: PdfTextLinesReady([line1]),
+      },
+      sig="pdf:1",
+    ),
+  }
+  let ready = { ..fixture, docs, }
+  // 1. User commits Edit #1 (saving_line is Some(_), RPC in flight)
+  let (_, saving1) = update_pdf(
+    dispatch=test_emit(),
+    ready,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      line_id="p1:s0:o3-3:l0",
+      expected_text="Line one",
+      replacement_text="Line one edited",
+    ),
+  )
+  assert_eq(pdf_in(saving1, path).saving_line, Some("p1:s0:o3-3:l0"))
+  // While Edit #1 is in flight, an earlier watcher FileLoaded arrives with
+  // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber saving_line or generation!
+  let (_, during_save) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(document.bytes),
+        media_type="application/pdf",
+        sig="pdf:1:xattr",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saving1,
+    ctx,
+  )
+  assert_eq(pdf_in(during_save, path).saving_line, Some("p1:s0:o3-3:l0"))
+  assert_eq(pdf_in(during_save, path).generation, 7)
+  // Edit #1 finishes and must be accepted cleanly (not dropped!)
+  let bytes_v2 = b"%PDF-1.7 v2"
+  let line1_v2 = { ..line1, text: "Line one edited", }
+  let (_, saved1) = update_pdf(
+    dispatch=test_emit(),
+    during_save,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
+          line1_v2,
+        ]),
+      ),
+    ),
+  )
+  assert_eq(pdf_in(saved1, path).bytes, bytes_v2)
+  assert_eq(pdf_in(saved1, path).generation, 8)
+  // 2. Out-of-order stale FileLoaded carrying superseded historical sig "pdf:1"
+  //    arrives AFTER Edit #1 moved the tab to "pdf:2": must NOT roll backwards!
+  let (_, after_stale_read) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(document.bytes),
+        media_type="application/pdf",
+        sig="pdf:1",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    saved1,
+    ctx,
+  )
+  guard after_stale_read.docs.get(path)
+    is Some({ state: TabPdf(document=kept_doc, sig=kept_sig), .. }) else {
+    fail("expected TabPdf")
+  }
+  assert_eq(kept_sig, "pdf:2")
+  assert_eq(kept_doc.bytes, bytes_v2)
+  assert_eq(kept_doc.generation, 8)
+  // 3. Metadata-only FileLoaded ("pdf:2:icloud", identical bytes_v2!) updates
+  //    sig in place without incrementing generation or tearing down edit lines,
+  //    and the mounted overlay (holding sig="pdf:2", generation=8) can still commit Edit #2!
+  let (_, after_meta_drift) = update(
+    test_emit(),
+    FileLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      name="report.pdf",
+      file=FileContent::Office(
+        data_base64=@base64.encode(bytes_v2),
+        media_type="application/pdf",
+        sig="pdf:2:icloud",
+      ),
+      file_link_generation=None,
+      review_generation=None,
+      range=None,
+      annotation=None,
+    ),
+    after_stale_read,
+    ctx,
+  )
+  guard after_meta_drift.docs.get(path)
+    is Some({ state: TabPdf(document=drift_doc, sig=drift_sig), .. }) else {
+    fail("expected TabPdf after metadata drift")
+  }
+  assert_eq(drift_sig, "pdf:2:icloud")
+  assert_eq(drift_doc.generation, 8)
+  assert_true(drift_doc.status is PdfReady)
+  assert_eq(drift_doc.text_lines, PdfTextLinesReady([line1_v2]))
+  let (_, saving2) = update_pdf(
+    dispatch=test_emit(),
+    after_meta_drift,
+    ctx,
+    PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:2",
+      generation=8,
+      page=1,
+      line_id="p1:s0:o3-3:l0",
+      expected_text="Line one edited",
+      replacement_text="Line one edited twice",
+    ),
+  )
+  assert_eq(pdf_in(saving2, path).saving_line, Some("p1:s0:o3-3:l0"))
+}

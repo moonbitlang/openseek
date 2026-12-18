@@ -313,6 +313,18 @@ pub let fs_read_file : Command[
 ] = Command("fs.read_file")
 
 ///|
+pub let fs_inspect_pdf_text : Command[
+  @protocol.InspectPdfTextPayload,
+  @protocol.InspectPdfTextReply,
+] = Command("fs.inspect_pdf_text")
+
+///|
+pub let fs_edit_pdf_text : Command[
+  @protocol.EditPdfTextPayload,
+  @protocol.EditPdfTextReply,
+] = Command("fs.edit_pdf_text")
+
+///|
 pub let fs_prepare_attachment : Command[
   @protocol.PrepareAttachmentPayload,
   @protocol.PrepareAttachmentReply,

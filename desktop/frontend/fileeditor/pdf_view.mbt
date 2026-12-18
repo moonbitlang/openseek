@@ -82,12 +82,24 @@ fn pdf_viewer_toolbar(
       on_click=dispatch(PdfInvertToggled),
     ),
   ]
+  if pdf_supports_host_edit(state, ctx, path) {
+    controls.push(
+      @ui.icon_button(
+        ui(locale, PdfEditText),
+        @icons.icon(@icons.icon_edit),
+        class="office-viewer-control pdf-edit-button",
+        disabled=!ready || annotation_pending || document.saving_line is Some(_),
+        attrs=@html.Attrs::build().aria_pressed(document.edit_mode.to_string()),
+        on_click=dispatch(PdfEditModeToggled),
+      ),
+    )
+  }
   controls.push(
     @ui.icon_button(
       ui(locale, PdfCapture),
       @icons.icon(@icons.icon_device_camera),
       class="pdf-capture-button",
-      disabled=!ready || annotation_pending,
+      disabled=!ready || annotation_pending || document.edit_mode,
       title=ui(
         locale,
         if annotation_pending {

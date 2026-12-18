@@ -434,6 +434,16 @@ fn delegate_file_editor_update(
     )
     return (@cmd.batch([cmd, notice]), next)
   }
+  if msg
+    is (@fileeditor.PdfTextLinesLoaded(..)
+    | @fileeditor.PdfTextEditFinished(..)) &&
+    panel.error is Some(message) &&
+    before.error != Some(message) {
+    let (notice, next) = { ..model, file_panel: panel, }.notify_file_error(
+      dispatch, message,
+    )
+    return (@cmd.batch([cmd, notice]), next)
+  }
   let github = if msg
     is @fileeditor.GithubReview(Loaded(epoch, Ok(ReviewLoaded(review)), _)) &&
     epoch == before.github_review.epoch &&

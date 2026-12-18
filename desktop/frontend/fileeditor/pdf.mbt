@@ -8,6 +8,14 @@ pub(all) enum PdfStatus {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum PdfTextLinesState {
+  PdfTextLinesIdle
+  PdfTextLinesLoading
+  PdfTextLinesReady(Array[@protocol.PdfEditableLine])
+}
+
+///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
 #derive(Eq)
@@ -21,15 +29,46 @@ pub(all) struct PdfDocument {
   search : (Int32, Int32)?
   outline : Array[PdfOutlineItem]
   password : String
+  edit_mode : Bool
+  text_lines : PdfTextLinesState
+  saving_line : String?
+  known_sigs : Array[String]
+}
+
+///|
+fn push_known_pdf_sig(known : Array[String], sig : String) -> Array[String] {
+  if sig.is_empty() || known.contains(sig) {
+    return known
+  }
+  let next = known.copy()
+  if next.length() >= 32 {
+    ignore(next.remove(0))
+  }
+  next.push(sig)
+  next
+}
+
+///|
+fn PdfDocument::matches_sig(
+  self : PdfDocument,
+  current_sig : String,
+  candidate_sig : String,
+) -> Bool {
+  current_sig == candidate_sig || self.known_sigs.contains(candidate_sig)
 }
 
 ///|
 fn decode_pdf_document(
   data_base64 : String,
   generation : Int32,
+  sig? : String,
 ) -> Result[PdfDocument, Failure] {
   let bytes = @base64.decode(data_base64) catch {
     _ => return Err(PdfPreviewFailed)
+  }
+  let known_sigs = match sig {
+    Some(s) if !s.is_empty() => [s]
+    _ => []
   }
   Ok({
     bytes,
@@ -41,6 +80,10 @@ fn decode_pdf_document(
     search: None,
     outline: [],
     password: "",
+    edit_mode: false,
+    text_lines: PdfTextLinesIdle,
+    saving_line: None,
+    known_sigs,
   })
 }
 
@@ -77,7 +120,7 @@ fn State::accepts_pdf_runtime(
   ctx.active_file == Some(path) &&
   (match self.docs.get(path) {
     Some({ state: TabPdf(document~, sig=current), .. }) =>
-      current == sig &&
+      document.matches_sig(current, sig) &&
       document.generation == generation &&
       !(document.status is PdfFailed(_))
     _ => false
@@ -181,6 +224,7 @@ fn Doc::prepare_pdf_runtime(self : Doc, generation : Int32) -> Doc {
         status: PdfLoading,
         outline: [],
         password: "",
+        saving_line: None,
       }
       { ..self, state: TabPdf(document~, sig~), }
     }
@@ -307,7 +351,11 @@ fn apply_pdf_event(
       }
     }
     { "status": String("selection-error"), "message": String(_), .. } =>
-      return (@cmd.none, { ..state, error: Some(OfficeSelectionFailed), })
+      if document.edit_mode {
+        return (@cmd.none, state)
+      } else {
+        return (@cmd.none, { ..state, error: Some(OfficeSelectionFailed), })
+      }
     // Progress does not erase a password prompt or a ready document. Unknown
     // statuses and malformed events deliberately leave the tab unchanged.
     _ => return (@cmd.none, state)
@@ -316,8 +364,16 @@ fn apply_pdf_event(
 }
 
 ///|
-fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
-  guard active_pdf_document(state, ctx) is Some((path, document, _)) else {
+fn update_pdf(
+  dispatch? : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  msg : Msg,
+) -> (@cmd.Cmd, State) {
+  if msg is (PdfTextLinesLoaded(..) | PdfTextEditFinished(..)) {
+    return update_pdf_edit_async(dispatch, state, ctx, msg)
+  }
+  guard active_pdf_document(state, ctx) is Some((path, document, current_sig)) else {
     return (@cmd.none, state)
   }
   match msg {
@@ -331,8 +387,36 @@ fn update_pdf(state : State, ctx : Ctx, msg : Msg) -> (@cmd.Cmd, State) {
         (owner is @interop.Cloud(..) || !state.docs[path].stale) else {
         return (@cmd.none, state)
       }
-      apply_pdf_event(locale=ctx.locale, state, path, document, event)
+      let was_ready = document.status is PdfReady
+      let (cmd, next_state) = apply_pdf_event(
+        locale=ctx.locale,
+        state,
+        path,
+        document,
+        event,
+      )
+      if !was_ready &&
+        dispatch is Some(emit) &&
+        active_pdf_document(next_state, ctx) is Some((_, next_doc, next_sig)) &&
+        next_doc.status is PdfReady &&
+        next_doc.edit_mode {
+        (
+          @cmd.batch([
+            cmd,
+            sync_pdf_edit_mode_command(
+              emit, next_state, ctx, path, next_sig, next_doc,
+            ),
+          ]),
+          next_state,
+        )
+      } else {
+        (cmd, next_state)
+      }
     }
+    PdfEditModeToggled | PdfTextEditCommitted(..) =>
+      update_pdf_edit_active(
+        dispatch, state, ctx, path, document, current_sig, msg,
+      )
     PdfPageChanged(raw) => {
       guard document.status is PdfReady && document.pages is Some(pages) else {
         return (@cmd.none, state)

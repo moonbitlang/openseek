@@ -1,5 +1,10 @@
 import {
   "moonbitlang/moon_workspace/watch",
+  "moonbitlang/openseek/atomic_file",
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content/colour" @pdfcolour,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/textedit",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/fsx",
   "openseek_desktop/backend/internal/home",
@@ -14,10 +19,17 @@ import {
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/x/crypto",
   "tonyfettes/xlog",
 }
 
 import {
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content" @pdfcontent,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/geometry" @pdfgeom,
+  "moonbitlang/pdflite/page" @pdfpage,
+  "moonbitlang/pdflite/syntax" @pdfsyntax,
   "openseek_desktop/backend/internal/processx",
 } for "test"
 
