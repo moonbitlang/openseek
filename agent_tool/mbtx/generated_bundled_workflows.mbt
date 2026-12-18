@@ -378,7 +378,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "mcp" => (
           #|      #|# MCP services
           #|      #|
-          #|      #|MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. MCP tools are not exposed as direct tools or via `@tools.call`; access them from an `mbtx` script using the SDK's `mcp` package. When a task may involve such a service, or before concluding that something cannot be done, search the catalog for candidate tools:
+          #|      #|MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. MCP tools are not exposed as direct tools or via `@tools.call`; access them from an `mbtx` script using the SDK's `mcp` package. When a task needs an external service or capability outside your built-in tools, search the catalog for candidate tools:
           #|      #|
           #|      #|```mbtx
           #|      #|---
