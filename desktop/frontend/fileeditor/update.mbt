@@ -1229,7 +1229,24 @@ pub fn close_document(
   moon_mod_view_modes.remove(path)
   let package_graphs = state.package_graphs.copy()
   package_graphs.remove(path)
-  let state = { ..state, mbti_view_modes, moon_mod_view_modes, package_graphs, }
+  let office_outlines = state.office_outlines.copy()
+  office_outlines.remove(path)
+  let office_slide_notes = state.office_slide_notes.copy()
+  office_slide_notes.remove(path)
+  let office_slides = state.office_slides.copy()
+  office_slides.remove(path)
+  let office_zoom_preferences = state.office_zoom_preferences.copy()
+  office_zoom_preferences.remove(path)
+  let state = {
+    ..state,
+    mbti_view_modes,
+    moon_mod_view_modes,
+    package_graphs,
+    office_outlines,
+    office_slide_notes,
+    office_slides,
+    office_zoom_preferences,
+  }
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.
@@ -2173,6 +2190,16 @@ pub fn sync(
         ),
       )
     }
+    let office_slide_notes = retain_settled_document_uris(
+      state.office_slide_notes,
+      docs,
+      cloud_documents,
+    )
+    let office_outlines = retain_settled_document_uris(
+      state.office_outlines,
+      docs,
+      cloud_documents,
+    )
     (
       {
         ..State::empty(),
@@ -2188,13 +2215,12 @@ pub fn sync(
         tree_open: state.tree_open,
         office_zoom: state.office_zoom,
         office_zoom_preferences: state.office_zoom_preferences,
-        office_slide_notes: state.office_slide_notes,
+        office_slide_notes,
         office_notes_open: state.office_notes_open,
-        office_outlines: state.office_outlines,
+        office_outlines,
         office_pages_open: state.office_pages_open,
         office_pages_tab: state.office_pages_tab,
         pdf_invert_dark: state.pdf_invert_dark,
-        office_query: state.office_query,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
         excel_copy_generation: state.excel_copy_generation,
