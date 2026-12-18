@@ -1273,6 +1273,20 @@ pub fn update(
       }
       (next, command, None)
     }
+    HistoryCacheSlow(epoch, id, request) => {
+      guard epoch == state.epoch &&
+        token is Some(_) &&
+        state.conversations.get(id) is Some(conversation) &&
+        conversation.history_cache_request == Some(request) &&
+        conversation.request == request &&
+        conversation.history_reading else {
+        return (state, @cmd.none, None)
+      }
+      // Keep ownership of the cache read until a fresh page supersedes it.
+      let next = state.replace(id, { ..conversation, history_reading: false, })
+      let (next, command) = next.load(id, token, emit)
+      (next, command, None)
+    }
     CachedHistoryLoaded(epoch, id, request, history) => {
       guard epoch == state.epoch &&
         state.conversations.get(id) is Some(conversation) &&
@@ -1577,6 +1591,11 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation,
         history_reading: false,
+        history_cache_request: if error is (Unauthorized | Http(403)) {
+          None
+        } else {
+          conversation.history_cache_request
+        },
         loading: false,
         watch_status: if recovering && !retry {
           Disconnected

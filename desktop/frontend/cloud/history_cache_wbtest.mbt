@@ -1,15 +1,13 @@
 ///|
 test "a late persistent cache read cannot replace a fresh Cloud page" {
   let state = progress_test_state()
-  let (cache, _, _) = update(
-    state,
-    Open("session"),
-    _ => @cmd.none,
-    token="fixture",
-    navigation=0,
-  )
+  let cache = metadata_update(state, Open("session"))
   let cache_request = cache.conversations["session"].request
-  let network = cache.load("session", Some("fixture"), _ => @cmd.none).0
+  let network = metadata_update(
+    cache,
+    HistoryCacheSlow(state.epoch, "session", cache_request),
+  )
+  assert_true(network.sequence > cache_request)
   let page : History = {
     session: native_document([]),
     messages: [],
@@ -33,6 +31,64 @@ test "a late persistent cache read cannot replace a fresh Cloud page" {
   )
   assert_eq(late.conversations["session"].history_etag, Some("fresh"))
   assert_eq(late.sequence, fresh.sequence)
+}
+
+///|
+test "a slow cache read survives an offline refresh and starts no second request" {
+  let initial = progress_test_state()
+  let start = metadata_update(initial, Open("session"))
+  let epoch = start.epoch
+  let request = start.conversations["session"].request
+  let slow = Msg::HistoryCacheSlow(epoch, "session", request)
+  let loading = metadata_update(start, slow)
+  assert_true(loading.conversations["session"].history_reading)
+  assert_eq(loading.sequence, request + 1)
+  assert_true(metadata_update(loading, slow) == loading)
+  let reply = Msg::CachedHistoryLoaded(
+    epoch,
+    "session",
+    request,
+    Some({
+      session: native_document([]),
+      messages: [],
+      offset: Some(0),
+      etag: Some("saved"),
+      generating: false,
+      prediction: None,
+    }),
+  )
+  let failed = Msg::LoadFailed(epoch, "session", loading.sequence, Unreachable)
+  for
+    restored in [
+      metadata_update(metadata_update(loading, failed), reply),
+      metadata_update(metadata_update(loading, reply), failed),
+    ] {
+    let chat = restored.conversations["session"]
+    assert_true(chat.history_cached && !chat.history_required && !chat.loading)
+    assert_eq(chat.history_etag, Some("saved"))
+    assert_eq(chat.history_cache_request, None)
+    assert_eq(restored.sequence, loading.sequence)
+  }
+  let expired = metadata_update(
+    metadata_update(loading, failed),
+    CachedHistoryLoaded(epoch, "session", request, None),
+  )
+  let reopened = metadata_update(expired, Open("session"))
+  assert_eq(
+    reopened.conversations["session"].history_cache_request,
+    Some(reopened.sequence),
+  )
+  assert_true(metadata_update(reopened, reply) == reopened)
+  let switched = metadata_update(loading, AccountChanged(Some("other")))
+  assert_true(metadata_update(switched, reply) == switched)
+  let denied_reads : Array[Failure] = [Unauthorized, Http(403), Http(404)]
+  for error in denied_reads {
+    let denied = metadata_update(
+      loading,
+      LoadFailed(epoch, "session", loading.sequence, error),
+    )
+    assert_true(metadata_update(denied, reply) == denied)
+  }
 }
 
 ///|
