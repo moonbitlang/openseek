@@ -545,7 +545,8 @@ pub fn endpoints(
           publish_worktree_changed(state, payload.workspace, worktrees)
         },
       ) catch {
-        @worktree.WorktreeError(message) => return WorktreeCreateError(message)
+        @worktree.WorktreeError::WorktreeError(message) =>
+          return WorktreeCreateError(message)
         @engine.EngineError(message) => return WorktreeCreateError(message)
         @pathx.UnsupportedResourcePath as error =>
           return WorktreeCreateError("\{error}")

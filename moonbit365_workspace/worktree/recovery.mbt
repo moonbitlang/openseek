@@ -7,7 +7,6 @@
 const WorktreeRecoveryPrefix = "refs/openseek/worktrees/"
 
 ///|
-#derive(Debug, Eq)
 priv enum WorktreeCheckout {
   Branch(String)
   Detached(String)

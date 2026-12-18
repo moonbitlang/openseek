@@ -10,14 +10,14 @@ async fn bind_shared_fixture(
   name : String,
   sessions : Array[String],
 ) -> Unit {
-  let entries = read_worktrees_unlocked(repo).map(entry => {
+  let entries = fixture_rows(repo).map(entry => {
     if entry.name == name {
       { ..entry, sessions, }
     } else {
       entry
     }
   })
-  write_worktrees(repo, entries)
+  write_fixture(repo, Json(entries))
 }
 
 ///|
@@ -70,7 +70,7 @@ async test "a shared checkout goes only with the last conversation holding it" {
     assert_eq(second.archive_checkout(host, true), None)
     assert_false(@fsx.exists(checkout.to_path()))
     // Both placements survive, so either conversation can rebuild it later.
-    guard read_worktrees_unlocked(repo) is [row] else {
+    guard fixture_rows(repo) is [row] else {
       fail("the shared placement must survive archive")
     }
     assert_eq(row.sessions, ["first", "second"])
@@ -116,7 +116,7 @@ async test "a sibling record that cannot be read refuses the archive" {
       ignore(first.archive_checkout(host, true))
       false
     } catch {
-      WorktreeError(_) => true
+      @core.WorktreeError(_) => true
       error => raise error
     }
     assert_true(refused)
@@ -171,12 +171,12 @@ async test "a worktree whose checkout is gone takes no new member" {
       )
       false
     } catch {
-      WorktreeError(_) => true
+      @core.WorktreeError(_) => true
       error => raise error
     }
     assert_true(refused)
     assert_false(asked)
-    guard read_worktrees_unlocked(repo) is [row] else {
+    guard fixture_rows(repo) is [row] else {
       fail("the worktree row must survive a refused fork")
     }
     assert_eq(row.sessions, ["first"])
@@ -241,7 +241,7 @@ async test "removing a shared worktree drains every bound conversation" {
     )
     assert_eq(drained, ["first", "second"])
     assert_false(@fsx.exists(worktree_dir(repo, created.name).to_path()))
-    assert_eq(read_worktrees_unlocked(repo).length(), 0)
+    assert_eq(fixture_rows(repo).length(), 0)
   })
 }
 
@@ -261,7 +261,7 @@ async test "a fork is bound to its original's worktree around its record's creat
       dir => {
         // The record is created for the checkout the registry names now.
         assert_eq(dir.to_string(), worktree_dir(repo, created.name).to_string())
-        guard read_worktrees_unlocked(repo) is [row] else {
+        guard fixture_rows(repo) is [row] else {
           fail("the worktree row must still be registered")
         }
         bound_at_creation.append(row.sessions)
@@ -297,7 +297,7 @@ async test "a fork is bound to its original's worktree around its record's creat
         repo,
         session="broken",
         worktree_of="first",
-        _ => raise WorktreeError("record failed"),
+        _ => raise @core.WorktreeError("record failed"),
         record_exists=() => false,
         rows => published.push(rows),
       )
@@ -307,7 +307,7 @@ async test "a fork is bound to its original's worktree around its record's creat
     }
     assert_true(failed)
     assert_eq(published.length(), 1)
-    guard read_worktrees_unlocked(repo) is [after] else {
+    guard fixture_rows(repo) is [after] else {
       fail("the worktree row must survive a failed fork")
     }
     assert_eq(after.sessions, ["first", "fork"])
@@ -318,7 +318,7 @@ async test "a fork is bound to its original's worktree around its record's creat
         repo,
         session="late",
         worktree_of="first",
-        _ => raise WorktreeError("the writer failed after the record"),
+        _ => raise @core.WorktreeError("the writer failed after the record"),
         record_exists=() => true,
         rows => published.push(rows),
       )
@@ -336,55 +336,4 @@ async test "a fork is bound to its original's worktree around its record's creat
       tree_dir(repo, "first").map(dir => dir.to_string()),
     )
   })
-}
-
-///|
-async test "single-member registry rows read as member lists and are rewritten as one" {
-  let root = worktree_test_root("openseek-worktree-members-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  @fsx.ensure_dir(@workspaces.store_root(root).to_path())
-  let registry : Json = {
-    "worktrees": [
-      {
-        "name": "single",
-        "branch": "openseek/single",
-        "base": "abc",
-        "session": "s1",
-      },
-      {
-        "name": "shared",
-        "branch": "openseek/shared",
-        "base": "def",
-        "sessions": ["s2", "", "s3", "s2", 7],
-      },
-    ],
-  }
-  @fsx.write_text(worktrees_file(root).to_path(), registry.stringify())
-  guard read_worktrees_unlocked(root) is [single, shared] else {
-    fail("expected the two unambiguous rows")
-  }
-  assert_eq(single.sessions, ["s1"])
-  // Blank, repeated, and non-string members name no further conversation.
-  assert_eq(shared.sessions, ["s2", "s3"])
-  write_worktrees(root, [single, shared])
-  guard @fsx.try_read_text(worktrees_file(root).to_path()) is Some(text) else {
-    fail("the registry must be readable after a commit")
-  }
-  let expected : Json = {
-    "worktrees": [
-      {
-        "name": "single",
-        "base": "abc",
-        "branch": "openseek/single",
-        "sessions": ["s1"],
-      },
-      {
-        "name": "shared",
-        "base": "def",
-        "branch": "openseek/shared",
-        "sessions": ["s2", "s3"],
-      },
-    ],
-  }
-  assert_eq(@json.parse(text), expected)
 }

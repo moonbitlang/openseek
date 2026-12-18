@@ -5,6 +5,8 @@
 | Package | Purpose |
 | --- | --- |
 | `types` | Host-scoped project identifiers, project display names and conversation locations |
+| `worktree`, `worktree/types` | Native Git worktree lifecycle and cross-platform request, reply and event codecs |
+| `git`, `fsx` | Git subprocesses, repository queries, filesystem operations and advisory locks |
 | `pathx`, `policy`, `process`, `watch` | File paths, directory exclusions, subprocesses and file events |
 | `moon/language`, `moon/remote`, `moon/types` | Moon IDE queries, HTTP editor integration and shared types |
 | `github`, `github/repository`, `github/monitor`, `github/types` | Git operations, repositories, pull requests and CI checks |
@@ -14,6 +16,12 @@
 A host assigns each project an opaque `ProjectId`. Keep the host alongside the ID when combining projects from different environments. A display name can change or match another project's name.
 
 `Location` records whether a conversation is standalone, uses a project's main checkout or uses a worktree within that project. A missing checkout or an offline host leaves this association intact. Multiple conversations can share a location, so a location alone cannot identify a conversation.
+
+## Worktrees
+
+Create a `worktree.Registry` with a function mapping a checkout root to its metadata directory and an atomic text writer. The registry keeps `worktrees.json` and its sidecar lock together. The metadata directory can live outside the repository. Checkouts live under `.worktrees/<name>` in the repository.
+
+The host supplies registered roots, checkout settings, the placement mutex, and access to session records and running engines. It validates session IDs before creation. The shared code checks which conversations still hold a checkout, including those with live records in that project. Archiving the last holder releases the checkout and retains its placement and recovery reference. A failed record lookup prevents removal.
 
 ## Moon IDE and file events
 

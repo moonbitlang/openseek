@@ -338,7 +338,7 @@ async test "fork validates its request before spawning and releases its reader l
     )
     None
   } catch {
-    @worktree.WorktreeError(detail) => Some(detail)
+    @worktree.WorktreeError::WorktreeError(detail) => Some(detail)
     error => raise error
   }
   assert_eq(
