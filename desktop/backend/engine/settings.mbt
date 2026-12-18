@@ -9,8 +9,7 @@
 // fingerprint covers the resolved values).
 //
 // File format rules (the versioning contract):
-// - `version` is written on every save; a real reshape bumps it and adds a
-//   read-side migration. Missing reads as 1.
+// - `version` is written on every save. Missing reads as 1.
 // - Reads are tolerant: missing fields are defaults, unknown fields are
 //   ignored — and preserved verbatim on save (see `update_settings`), so a
 //   downgrade's edit never eats a newer build's fields.
@@ -68,9 +67,7 @@ fn moonbit365_web_search_url(server_url : String) -> String {
 /// the official DeepSeek endpoint with the user's own key; `MoonBit365` proxies
 /// DeepSeek requests through the signed-in MoonBit 365 account; `Glm` is the
 /// official Z.AI GLM endpoint with its own key; `Custom` is any other
-/// OpenAI-compatible endpoint, whose key is optional. The retired hosted proxy
-/// names (`openseek` / `openseek-staging`) still parse as `Deepseek` so old
-/// settings files and old clients degrade cleanly.
+/// OpenAI-compatible endpoint, whose key is optional.
 priv enum ApiProvider {
   Deepseek
   MoonBit365
@@ -95,13 +92,10 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
 ///|
 /// `None` for an unknown wire name: loading falls back to the default
 /// quietly (a corrupted store degrades instead of wedging), while
-/// `settings.set` rejects it loudly. The retired hosted provider names are
-/// accepted aliases of `Deepseek` — a stored proxy selection (or a legacy
-/// client's migration) must land on the BYOK default, never on a rejected
-/// write.
+/// `settings.set` rejects it loudly.
 fn ApiProvider::parse(value : String) -> ApiProvider? {
   match value {
-    "openseek" | "openseek-staging" | "deepseek" => Some(Deepseek)
+    "deepseek" => Some(Deepseek)
     "moonbit365" => Some(MoonBit365)
     "openai_oauth" | "openai-oauth" => Some(OpenAIOAuth)
     "glm" => Some(Glm)
@@ -449,9 +443,6 @@ pub async fn update_settings(
     }
     raw["followup_behavior"] = Json(value)
   }
-  // Version 2 retired the WSL engine mode. A settings write also removes the
-  // old group so the durable file no longer advertises an ignored capability.
-  raw.remove("wsl")
   raw["version"] = Json(EngineSettingsVersion.to_double())
   if custom_prompt is Some(_) {
     let path = custom_prompt_path(manager.workspaces)
@@ -890,43 +881,6 @@ async test "a saved key round-trips as presence, never as text" {
 }
 
 ///|
-async test "retired hosted providers converge on the DeepSeek default" {
-  with_settings_dir((dir, manager) => {
-    // A store left behind by a hosted-API build must not wedge: it reads
-    // as the BYOK default, which needs a key and therefore routes to
-    // Settings.
-    @fsx.write_text(settings_file(dir), "{\"provider\": \"openseek\"}")
-    assert_true(load_engine_settings(manager.runtime_dir).provider is Deepseek)
-    // A write carrying a retired name (e.g. from an older client) is
-    // accepted and persisted as the default it means now.
-    let status = update_settings(manager, {
-      provider: Some("openseek-staging"),
-      providers: None,
-    })
-    json_inspect(status, content={
-      "revision": 1,
-      "provider": "deepseek",
-      "providers": {
-        "deepseek": { "has_api_key": false },
-        "moonbit365": { "has_api_key": false },
-        "openai_oauth": { "has_api_key": false },
-        "glm": { "has_api_key": false },
-        "openrouter": { "has_api_key": false },
-        "custom": { "has_api_key": false },
-      },
-      "followup_behavior": "steer",
-      "prompt_source": "builtin_moonbit_guide",
-      "custom_prompt": "",
-    })
-    let text = @fsx.read_text(settings_file(dir))
-    assert_true(text.contains("\"provider\": \"deepseek\""))
-    // Remote access is a SeekMoon relay service and no longer depends on
-    // the chat provider, so it stays on the production origin.
-    assert_eq(remote_server_base(), "https://moonbit365.com")
-  })
-}
-
-///|
 async test "a present-but-blank field clears the stored value" {
   with_settings_dir((_dir, manager) => {
     let _ = update_settings(manager, {
@@ -957,30 +911,6 @@ async test "a present-but-blank field clears the stored value" {
       "prompt_source": "builtin_moonbit_guide",
       "custom_prompt": "",
     })
-  })
-}
-
-///|
-async test "a save removes the retired WSL settings group" {
-  with_settings_dir((dir, manager) => {
-    @fsx.write_text(
-      settings_file(dir),
-      "{\"version\": 1, \"provider\": \"deepseek\", \"wsl\": {\"enabled\": true, \"distro\": \"Ubuntu\"}}",
-    )
-    let _ = update_settings(manager, {
-      provider: None,
-      providers: Some({
-        "deepseek": { api_url: None, api_key: Some("sk-kept"), },
-      }),
-    })
-    guard @json.parse(@fsx.read_text(settings_file(dir))) is Object(fields) else {
-      fail("settings file is not valid JSON")
-    }
-    assert_true(fields.get("wsl") is None)
-    assert_true(
-      fields.get("version") is Some(Number(version, ..)) &&
-      version.to_int() == EngineSettingsVersion,
-    )
   })
 }
 
@@ -1089,7 +1019,7 @@ async test "a newer-version file is read best-effort but never rewritten" {
     assert_true(settings.provider_config(Deepseek).api_key is Some("sk-kept"))
     // Writes are refused so a downgrade cannot eat the newer schema.
     let refused = try
-      update_settings(manager, { provider: Some("openseek"), providers: None, })
+      update_settings(manager, { provider: Some("deepseek"), providers: None, })
     catch {
       EngineError(message) => message
       _ => ""

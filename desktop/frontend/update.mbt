@@ -1721,7 +1721,6 @@ fn update_msg(
             local_console=model.is_local_console(),
             allow_guest=model.supports_guest(),
           ),
-          @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
           load_saved_settings(is_desktop=model.is_desktop, dispatch),
           watch_color_scheme(dispatch, model.is_desktop),
@@ -14365,12 +14364,12 @@ test "host settings edits wait for the focused host snapshot" {
 ///|
 test "an unusable first settings snapshot opens the setup modal" {
   let dispatch = test_dispatch()
-  // A hosted-provider value left by an older build parses as the BYOK
-  // default: keyless DeepSeek, which needs setup.
+  // An unknown stored provider value falls back to the BYOK default:
+  // keyless DeepSeek, which needs setup.
   let (_, zero_config) = update_dev(
     dispatch,
     HostSettingsLoaded(
-      host_settings(provider="openseek"),
+      host_settings(provider="unknown"),
       connection_generation=None,
     ),
     test_model(),
@@ -15576,7 +15575,7 @@ test "a newer peer broadcast beats a delayed local settings reply" {
   let (_, settled) = update_dev(
     dispatch,
     HostSettingsApplied(
-      host_settings(provider="openseek", revision=6),
+      host_settings(provider="deepseek", revision=6),
       connection_generation=0,
     ),
     broadcast,
@@ -19744,13 +19743,8 @@ test "switching the chat provider leaves the update answer alone" {
     ),
     test_model(),
   )
-  // A retired hosted-provider value lands on the BYOK default and the
-  // update channel no longer derives from the chat provider.
-  let (_, switched) = update(
-    dispatch,
-    ProviderChanged("openseek-staging"),
-    available,
-  )
+  // The update channel does not derive from the chat provider.
+  let (_, switched) = update(dispatch, ProviderChanged("deepseek"), available)
   assert_true(switched.api_provider() is Deepseek)
   assert_eq(switched.self_update, available.self_update)
   let (_, kept) = update(dispatch, ProviderChanged("custom"), available)
