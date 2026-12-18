@@ -688,7 +688,8 @@ internal fun SidebarDrawerPanel(
                     }
                     items(shortcutTools, key = { "tool_${it.id}" }) { tool ->
                         val iconRes = when (tool.id) {
-                            "importCloud", "importGithub" -> R.drawable.ic_download
+                            "importCloud" -> R.drawable.ic_download
+                            "importGithub" -> R.drawable.ic_git_branch
                             "skills" -> R.drawable.ic_extension
                             "scheduled" -> R.drawable.ic_schedule
                             else -> R.drawable.ic_grid
@@ -894,8 +895,8 @@ private fun DrawerActionRow(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(19.dp),
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(21.dp),
         )
         Text(
             text = title,
