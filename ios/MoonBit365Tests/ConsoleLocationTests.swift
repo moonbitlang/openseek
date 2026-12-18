@@ -47,20 +47,16 @@ import XCTest
         defer { window.isHidden = true }
 
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
-        let accountSettled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("account storage document", timeout: WebKitTimeout.launch) {
             controller.accountWeb.url != nil && !controller.accountWeb.isLoading
-        }, object: nil)
-        let accountOutcome = await XCTWaiter.fulfillment(of: [accountSettled], timeout: 30)
-        XCTAssertEqual(accountOutcome, .completed)
+        }
         try await ConsoleController.installAccount("fixture", in: controller.accountWeb)
 
         let consoleURL = URL(string: "https://moonbit365.com/cloud/session/s-1")!
         controller.loadLocalHTML("<html><body><div id='app'></div></body></html>", at: consoleURL)
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("location fixture", timeout: WebKitTimeout.launch) {
             web.url == consoleURL && !web.isLoading && !controller.awaitingDocumentCommit
-        }, object: nil)
-        let loadedOutcome = await XCTWaiter.fulfillment(of: [loaded], timeout: 15)
-        XCTAssertEqual(loadedOutcome, .completed)
+        }
 
         let rawGranted = try await web.callAsyncJavaScript(
             "return await window.__openseekMobileLocation.getCurrent(JSON.stringify({ session: 's-1', desired_accuracy: 'approximate' }));",
