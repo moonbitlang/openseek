@@ -88,10 +88,6 @@ children created with `inherit_env=false`. Login shells can replace `PATH`, so
 terminal activation must restore the packaged directories afterward. On
 Windows, avoid creating separate `Path` and `PATH` entries.
 
-Development may use a documented system command because `package/dev` does
-not stage the production resource tree. A successful development run is not
-evidence that the installed lookup works.
-
 ## Validation
 
 ### Development checks

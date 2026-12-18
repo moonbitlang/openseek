@@ -182,7 +182,6 @@ fn settings_text(fields : Map[String, Json], key : String) -> String? {
 
 ///|
 fn decode_settings(raw : Map[String, Json]) -> EngineSettings {
-  migrate_provider_settings(raw)
   {
     raw,
     // Missing reads as 1: version stamping arrived with the first format,

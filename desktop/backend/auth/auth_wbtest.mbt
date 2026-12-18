@@ -66,26 +66,7 @@ test "auth.json codec round-trips and reads corruption as signed out" {
   assert_true(reloaded.server_url == AccountOrigin)
   assert_true(session_from_json(null) is None)
   assert_true(session_from_json({ "server_url": "x" }) is None)
-}
-
-///|
-test "a sign-in saved against a legacy origin loads as the current one" {
-  let session = sample_session(avatar="")
-  guard session_to_json(session) is Object(fields) else {
-    fail("expected an object")
-  }
-  for legacy in [PreviousAccountOrigin, LegacyAccountOrigin] {
-    fields["server_url"] = Json(legacy)
-    guard session_from_json(Json::object(fields)) is Some(reloaded) else {
-      fail("a legacy-origin sign-in was dropped: \{legacy}")
-    }
-    assert_true(reloaded.server_url == AccountOrigin)
-    assert_true(reloaded.account.token == "ts_secret")
-    assert_true(
-      reloaded.device.map(device => device.token) ==
-      session.device.map(device => device.token),
-    )
-  }
+  guard json is Object(fields) else { fail("expected an object") }
   fields["server_url"] = Json("https://elsewhere.example")
   assert_true(session_from_json(Json::object(fields)) is None)
 }

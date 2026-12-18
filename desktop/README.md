@@ -433,11 +433,9 @@ direct users to the release page.
 
 - The [`moon`](https://www.moonbitlang.com/download) toolchain.
 
-No separate `openseek` engine is needed on your `PATH`: both packaging and the
-development launcher build it from the monorepo's root CLI package.
-Packaged apps run the bundled engine and MoonBit toolchain seed. The unbundled
-development host runs that checkout's `_build` engine and resolves a local
-MoonBit toolchain through the normal fallback chain.
+No separate `openseek` engine is needed on your `PATH`: packaging builds it
+from the monorepo's root CLI package, and packaged apps run the bundled engine
+and MoonBit toolchain seed.
 
 ## Setup
 
@@ -577,44 +575,19 @@ settings remain host-owned files.
 
 ## Run during development
 
-From the monorepo root, run:
+From the monorepo root, build the current host's packaged development app:
 
 ```sh
-just desktop-dev
+just desktop-package
 ```
 
-The shared program builds the frontend, viz application, and engine, then runs
-`proton_cli dev --no-frontend`. Proton prepares the CEF environment,
-builds and launches the bare host. The CLI runs through `moonx`,
-which fetches the published CLI into the registry cache rather than installing
-anything, and installs the matching CEF runtime and subprocess helper into
-Proton's user-level immutable store. That first setup may download a large
-archive; later development and platform-package runs reuse the validated store
-entries.
-
-The executable in `package/dev` is only a compatibility entry. It accepts no
-path or build-mode arguments and contains no build or launch implementation.
-
-Development does not use Moon's `data_dir` and does not assemble a package
-asset directory. `desktop-dev.html` is served with the repository as its asset
-root: it loads the frontend straight from `_build`, the application's source
-CSS, and the generated xterm files under `desktop/target/web/`. Mermaid loads
-from the verified distribution staged under that same directory. Production
-copies those outputs into the fixed package resource tree.
-
-The launcher declares `desktop/` as Proton's development resource directory.
-The host derives the checkout HTML and the fixed native/debug engine from that
-directory without passing its executable through those APIs. The executable
-location is still used for the worktree-local `desktop/target/dev-state` and
-self-update, whose meaning genuinely depends on the running process. The
-engine then finds the local MoonBit toolchain through the same deterministic
-resolver as production: a bundled seed when one exists, otherwise `moon` on
-`PATH`, then `~/.moon/bin`. The development launcher accepts no path arguments.
-
-The shared build program remains the release-layout test. The `just` recipe
-builds debug artifacts; release automation passes `--release` through the same
-platform command. Package commands cache verified upstream archives below
-`desktop/target/vendor-web/cache`; they do not require npm or `node_modules`.
+The shared build program builds the frontend, viz application, and engine, stages
+the `seekmoon/` resource tree, and packages the development application (for
+example `desktop/dist/MoonBit365Dev.app` on macOS) under a `.dev` application
+identity so it can run beside an installed release without sharing single-instance
+locks or overwriting `engine-settings.json`. Package commands cache verified
+upstream archives below `desktop/target/vendor-web/cache`; they do not require
+npm or `node_modules`.
 
 ## Test policy
 

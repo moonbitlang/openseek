@@ -90,7 +90,7 @@ let default_wasm_policy : @wasm_policy.Policy = Policy(
     ("proton_cli", ["build"]),
     ("proton_cli", ["package"]),
     ("proton_cli", ["doctor"]),
-    ("proton_cli", ["cef"]),
+    ("proton_cli", ["setup"]),
     ("proton_cli", ["updater"]),
     // Version control, listed per subcommand for two reasons. The obvious one is
     // that whole dangerous subcommands can be left out. The second falls out of

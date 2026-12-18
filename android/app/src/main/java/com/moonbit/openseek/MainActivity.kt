@@ -358,7 +358,6 @@ class MainActivity : ComponentActivity() {
             isLaunching = false
         }
         updater.restoreState(savedInstanceState)
-        LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
     private val drawerAllowed get() = catalog != null && !welcomeVisible && !loadingCoverVisible &&

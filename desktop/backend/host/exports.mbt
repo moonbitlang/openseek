@@ -6,24 +6,12 @@
 /// unused. They are exported on purpose, not accidentally.
 
 ///|
-/// Locate the frontend from the resource directory. The supported
-/// development launcher exposes `desktop/` as that directory, while every
-/// installed app exposes the package root containing canonical `seekmoon/`.
+/// Locate the frontend from the resource directory holding canonical
+/// `seekmoon/`.
 ///
 /// Exported for the Desktop window host, which serves it as the window asset
 /// (`desktop/app/main.mbt`).
 pub async fn frontend_entry_path(resources : @resources.Resources) -> String {
-  if !resources.packaged {
-    let path = resources.dir
-      .dirname()
-      .join("desktop-dev.html")
-      .normalize()
-      .to_string()
-    guard @fs.exists(path) else {
-      raise HostError("development frontend does not exist: \{path}")
-    }
-    return path
-  }
   let path = resources.dir
     .join(PackagedFrontendEntryPath)
     .normalize()
@@ -62,32 +50,16 @@ pub fn app_bundle_path(executable : String) -> String? {
 /// Exported for the Desktop window host, which is the only caller that knows
 /// Proton's resource directory and packaging state (`desktop/app/main.mbt`).
 pub fn desktop_resources(resources : @resources.Resources) -> HostResources {
-  let assets : VizAssets = if resources.packaged {
-    let viz = resources.dir.join(PackagedVizDir)
-    {
-      shell: viz.join("index.html").normalize().to_string(),
-      bundle: viz.join("viz_app.js").normalize().to_string(),
-    }
-  } else {
-    let checkout = resources.dir.dirname()
-    {
-      shell: checkout.join(DevelopmentVizShellPath).normalize().to_string(),
-      bundle: checkout.join(DevelopmentVizBundlePath).normalize().to_string(),
-    }
+  let viz = resources.dir.join(PackagedVizDir)
+  let assets : VizAssets = {
+    shell: viz.join("index.html").normalize().to_string(),
+    bundle: viz.join("viz_app.js").normalize().to_string(),
   }
   {
     moonbit: DesktopBundle,
     viz: Some(assets),
-    skills: Some(
-      resources.dir
-      .join(if resources.packaged { "seekmoon/skills" } else { "skills" })
-      .normalize(),
-    ),
-    share: if resources.packaged {
-      Some(resources.dir.join("seekmoon/share").normalize())
-    } else {
-      None
-    },
+    skills: Some(resources.dir.join("seekmoon/skills").normalize()),
+    share: Some(resources.dir.join("seekmoon/share").normalize()),
   }
 }
 

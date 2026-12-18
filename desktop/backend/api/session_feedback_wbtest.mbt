@@ -27,10 +27,7 @@ async test "feedback uploads metadata and both complete files from one conversat
     record_dir.join("openseek_session-session-1.jsonl").to_string(),
     records.to_string(),
   )
-  let resources = @host.desktop_resources({
-    dir: root.to_path(),
-    packaged: true,
-  })
+  let resources = @host.desktop_resources({ dir: root.to_path(), })
   let viz = root.join("seekmoon/web/viz")
   @fs.mkdir(viz.to_string(), recursive=true)
   @fs.write_text(

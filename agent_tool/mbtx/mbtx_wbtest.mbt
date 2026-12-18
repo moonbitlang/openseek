@@ -153,9 +153,9 @@ test "the mbtx description carries the rendered spawn list" {
       #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
       #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
       #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
+      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor,
+      #|  setup, updater. Set `Cmd.cwd` for the project directory; the global
+      #|  `-C`/`--cwd` options before the subcommand are refused.
       #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
@@ -270,9 +270,9 @@ test "the mbtx description for the main agent" {
       #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
       #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
       #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
+      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor,
+      #|  setup, updater. Set `Cmd.cwd` for the project directory; the global
+      #|  `-C`/`--cwd` options before the subcommand are refused.
       #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,
@@ -423,9 +423,9 @@ test "the mbtx description for a read-only child" {
       #|  tree, search, clean, new, ide, doc, explain, coverage, cram, package,
       #|  version, `--version`, `--help`, plus `publish --dry-run`. (Not plain
       #|  `publish`, `login` or `register`.)
-      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor, cef,
-      #|  updater. Set `Cmd.cwd` for the project directory; the global `-C`/`--cwd`
-      #|  options before the subcommand are refused.
+      #|- `proton_cli` — `--version`, `--help`, new, dev, build, package, doctor,
+      #|  setup, updater. Set `Cmd.cwd` for the project directory; the global
+      #|  `-C`/`--cwd` options before the subcommand are refused.
       #|- `git` — `--version`, `--help`, status, log, diff, show, blame, describe,
       #|  rev-parse, rev-list, show-ref, for-each-ref, cat-file, check-ignore,
       #|  merge-base, range-diff, ls-files, ls-tree, ls-remote, shortlog, grep,

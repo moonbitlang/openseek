@@ -49,7 +49,7 @@ const rootExclusions = [
   "desktop", "editor", "connectors", "schedules", "github_workspace", "moon_workspace", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
   "tests", "eval", "docs/plans", ".github", ".agents", ".codex",
   "moon.work", "justfile", "AGENTS.md", "agent-improvement-guide.md",
-  "improvement.md", "shrink_package.md", "desktop-dev.html", "web/viz_app.js",
+  "improvement.md", "shrink_package.md", "web/viz_app.js",
 ];
 const generatedDirectories = new Set([
   "_build", "target", ".mooncakes", "node_modules", ".moonagent", ".repos",
