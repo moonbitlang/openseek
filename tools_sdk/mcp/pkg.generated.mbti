@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn call(String, String, @json.Json) -> CallResult
 
+pub async fn describe(server~ : String, tool~ : String) -> ToolDescription raise SearchError
+
 pub async fn search(query? : String, server? : String, limit? : Int32, offset? : Int32) -> SearchPage raise SearchError
 
 // Errors
@@ -32,18 +34,26 @@ pub struct CallResult {
 pub struct SearchPage {
   text : String
   instructions : String?
-  tools : Array[Tool]
+  tools : Array[ToolSummary]
   total : Int32
   next_offset : Int32?
 }
 pub impl Show for SearchPage
 
-pub struct Tool {
+pub struct ToolDescription {
   server : String
   name : String
   description : String
+  instructions : String?
   input_schema : @json.Json
-  output_schema : @json.Json?
+  text : String
+}
+pub impl Show for ToolDescription
+
+pub struct ToolSummary {
+  server : String
+  name : String
+  description : String
 }
 
 // Type aliases

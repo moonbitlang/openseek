@@ -4,7 +4,7 @@ package "openseek_desktop/frontend/cloud_client"
 import {
   "moonbitlang/async/http",
   "moonbitlang/core/json",
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
 }

@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -15,7 +16,6 @@ import {
   "openseek_desktop/frontend/image_input",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
-  "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",
   "openseek_desktop/frontend/transcript",
@@ -23,7 +23,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @cmd.Emit[Action], native_editor? : @rabbita.Val[NativeEditorPresentation], header? : @rabbita.Val[@html.Html]) -> (@rabbita.Val[@html.Html], @cmd.Emit[QuoteReply], @cmd.Emit[CommandResult])
 
 pub fn dirty_paths_preview(Array[String], Int32) -> String
 
@@ -198,7 +198,7 @@ pub(all) struct GitControl {
 
 #derive(Eq)
 type GitPresentation
-pub fn GitPresentation::GitPresentation(branch~ : String, changes? : GitChanges, pull_request? : GitPullRequest, compare_url? : String, missing_pull_request? : String) -> Self
+pub fn GitPresentation::GitPresentation(branch~ : String, changes? : GitChanges, pull_request? : GitPullRequest, compare_url? : String, missing_pull_request? : String, allow_links? : Bool) -> Self
 pub fn GitPresentation::tone(Self) -> String
 
 #derive(Eq)

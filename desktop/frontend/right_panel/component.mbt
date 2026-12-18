@@ -10,6 +10,7 @@ struct Input {
   file_ctx : @fileeditor.Ctx
   is_desktop : Bool
   share_files : Bool
+  allow_github : Bool
   visible : Bool
   menu_open : Bool
   expanded : Bool
@@ -30,6 +31,7 @@ pub fn Input::Input(
   file_ctx~ : @fileeditor.Ctx,
   is_desktop~ : Bool,
   share_files~ : Bool = true,
+  allow_github~ : Bool = true,
   visible~ : Bool = false,
   menu_open~ : Bool,
   expanded~ : Bool,
@@ -46,6 +48,7 @@ pub fn Input::Input(
     file_ctx,
     is_desktop,
     share_files,
+    allow_github,
     visible,
     menu_open,
     expanded,
@@ -108,40 +111,52 @@ pub fn component(
     )
   })
   let localized_input = input.map2(locale, (input, locale) => (input, locale))
-  let tab_menu = @action_menu.component(
-    localized_input,
-    (localized, target) => {
-      let (input, locale) = localized
-      @dock.tab_menu(
-        owner=input.file_ctx.owner,
-        locale~,
-        input.dock,
-        target,
-        actions.dock,
-        actions.close_tabs,
-      )
-    },
-    on_open_change=actions.tab_menu_changed,
-  )
   let resize_handles = @fileeditor.resize_handles(
     locale,
     input.map(input => input.file_panel),
     input.map(input => input.file_ctx),
   )
-  localized_input.view4(semantic_review, tab_menu, resize_handles, (
-    localized,
-    semantic_review,
-    tab_menu,
-    resize_handles,
-  ) => {
-    let (input, locale) = localized
-    panel_view(
-      locale~,
-      input,
-      actions,
-      semantic_review~,
-      tab_menu~,
-      resize_handles~,
-    )
-  })
+  @menu.root(
+    id="tab-actions",
+    close_on_resize=true,
+    on_open_change=open => (actions.tab_menu_changed)(open),
+    on_open_sub=close => {
+      @dismiss.on_back("tab-actions-back", level=TopLayer, _ => close)
+    },
+    children=menu => {
+      let target = menu.target()
+      let definition = localized_input.map2(target, (localized, target) => {
+        let (input, locale) = localized
+        guard target is Some(target) else { return None }
+        @dock.tab_menu(
+          owner=input.file_ctx.owner,
+          locale~,
+          input.dock,
+          target,
+          actions.dock,
+          actions.close_tabs,
+        )
+      })
+      let tab_menu = @action_menu.content(menu, definition)
+      localized_input.view5(semantic_review, tab_menu, resize_handles, target, (
+        localized,
+        semantic_review,
+        tab_menu,
+        resize_handles,
+        target,
+      ) => {
+        let (input, locale) = localized
+        panel_view(
+          locale~,
+          input,
+          actions,
+          semantic_review~,
+          tab_menu~,
+          menu~,
+          target~,
+          resize_handles~,
+        )
+      })
+    },
+  )
 }

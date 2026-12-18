@@ -6,7 +6,7 @@ import {
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/encoding/utf8",
   "openseek_desktop/protocol",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/uuid",

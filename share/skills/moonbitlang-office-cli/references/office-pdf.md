@@ -41,6 +41,8 @@ moon run --target wasm office-cli -- pdf info pdflite/fixtures/camlpdf/logo.pdf 
 | Remove bookmarks | `bookmarks remove INPUT.pdf OUTPUT.pdf` |
 | Export/import labels | `labels export INPUT.pdf [--output LABELS.json]`; `labels import INPUT.pdf OUTPUT.pdf LABELS.json` |
 | Remove viewer page labels | `labels remove INPUT.pdf OUTPUT.pdf` |
+| Inspect editable text lines | `text inspect INPUT.pdf [--pages SPEC] [--output REPORT]` |
+| Rewrite PDF text in place | `text edit INPUT.pdf OUTPUT.pdf --page PAGE [--line LINE_ID \| --bbox X0,Y0,X1,Y1] --expect TEXT --replace TEXT [--font FONT.ttf]...` |
 
 Use `office pdf <operation> --help` (and the nested action's `--help`) for the
 complete flags. Every operation accepts `--json`, `--jsonl`, `--dry-run`, and
@@ -124,6 +126,24 @@ Styles are `DecimalArabic`, `UppercaseRoman`, `LowercaseRoman`,
 `UppercaseLetters`, `LowercaseLetters`, and `NoLabelPrefixOnly`. `startpage` must
 be in the document and increasing; `startvalue` is positive. Viewer labels do
 not draw text onto a page.
+
+## In-place text inspection and editing
+
+`text inspect` extracts logical text lines in Page User Space (`[min_x, min_y, max_x, max_y]`,
+independent of viewer zoom or rotation), including `line_id`, `status`
+(`Editable` or a `ReadOnly*` reason), `font_profile`, `font_size_user`, and
+decoded Unicode text (including nested Form XObjects).
+
+`text edit` performs single-line surgical replacement without disturbing
+unrelated content operators, vector paths, images, or annotations:
+- Omit `--line` and `--bbox` when `--expect` matches a unique full line or
+  substring on `--page`; if multiple spans match, disambiguate with `--line`
+  (plus optional UTF-16 `--char-range START,END`) or `--bbox MIN_X,MIN_Y,MAX_X,MAX_Y`
+  (`--iou`, default `0.25`).
+- Characters verified present with non-empty outlines in the original PDF font
+  are reused directly; missing characters are subset-embedded as a compressed
+  `/Type0` (`/Identity-H`) CID font with `/ToUnicode` from `--font PATH[#FACE]`
+  or host system fonts (disable host probing with `--no-system-fonts`).
 
 ## Passwords and limits
 

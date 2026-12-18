@@ -607,6 +607,13 @@ pub fn endpoints(
     }) {
     endpoints.push(endpoint)
   }
+  if local_share {
+    endpoints.push(
+      Endpoint(@commands.auth_delete_account, payload => {
+        auth_delete_account(state, payload)
+      }),
+    )
+  }
   if local_feedback {
     endpoints.push(
       Endpoint(@commands.session_feedback, payload => {

@@ -376,7 +376,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
       ],
     },
   }
-  let sections = model.sidebar_component_input().chat_sections
+  let sections = model.sidebar_component_input().sections
   let ids : Array[String] = []
   for section in sections {
     for entry in section.entries {
@@ -389,7 +389,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
   assert_true(
     sections.any(section => {
       section.action
-      is Some({ intent: NewCloudConversation, disabled: false, .. })
+      is Some({ intent: UnifiedNewConversation, disabled: false, .. })
     }),
   )
 }
@@ -783,19 +783,15 @@ test "late Cloud creation cannot replace a project New chat" {
 }
 
 ///|
-test "the new-chat shortcut follows the visible conversation instead of the sidebar" {
+test "the new-chat shortcut follows the visible conversation" {
   let model = integrated_cloud_model()
-  let (_, cloud) = update(test_dispatch(), NewChatRequested, {
-    ..model,
-    sidebar_mode: WorkMode,
-  })
+  let (_, cloud) = update(test_dispatch(), NewChatRequested, model)
   assert_true(cloud.cloud.creation is Some(_))
   let (_, work) = update(
     test_dispatch(),
     OpenSession(Local, "desktop-test"),
     model,
   )
-  let work = { ..work, sidebar_mode: ChatMode, }
   let (_, navigating) = update(test_dispatch(), NewChatRequested, work)
   let (_, rotated) = update(
     test_dispatch(),
@@ -829,10 +825,7 @@ test "managed local Chats start Cloud even when browsing Work" {
     ..model.find_conversation(channel, "desktop-test").unwrap(),
     checkout_location: Project(root=managed),
   })
-  let model = {
-    ..model.activate(channel, "desktop-test", managed),
-    sidebar_mode: WorkMode,
-  }
+  let model = model.activate(channel, "desktop-test", managed)
   let (_, created) = update(test_dispatch(), NewChatRequested, model)
   assert_true(created.cloud.creation is Some(_))
   for message in [OpenSetup, OpenSkills, OpenSchedules] {
@@ -881,7 +874,7 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
   )
   assert_true(returned.cloud.list_request > initial_request)
   assert_true(returned.cloud.list_status is ForegroundRefreshing)
-  let chats = returned.sidebar_component_input().chat_sections[0]
+  let chats = returned.sidebar_component_input().sections[0]
   assert_false(
     chats.entries.any(entry => {
       entry is @section.Placeholder({ id: "cloud-list-status", .. })

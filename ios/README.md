@@ -15,7 +15,14 @@ Before the first TestFlight upload:
    - `ASC_ISSUER_ID`
    - `ASC_KEY_P8` (raw `.p8` PEM text or base64-encoded `.p8`)
 
-To upload from GitHub Actions, trigger **Actions → iOS TestFlight** (`workflow_dispatch`). Leave `version` empty to use `MARKETING_VERSION` from the Release build settings, and `build_number` defaults to `github.run_number`. Uncheck `upload` for a dry run that runs unit tests and verifies the Release archive without touching App Store Connect.
+To upload from GitHub Actions, trigger **Actions → iOS TestFlight** (`workflow_dispatch`). Leave `version` empty to use `MARKETING_VERSION` from the Release build settings, and `build_number` defaults to `github.run_number`. Uncheck `upload` to exercise the same test selection and verify the unsigned Release archive without contacting App Store Connect.
+
+To run the full simulator suite ahead of a release, start [iOS Integration](../.github/workflows/ios-integration.yml) on the candidate branch or tag. This manual workflow runs without distribution credentials. After it passes, dispatch [iOS TestFlight](../.github/workflows/ios-testflight.yml) on the same commit.
+
+- If the latest iOS Integration run for that exact commit passed, TestFlight runs the Swift unit tests on macOS and four simulator smoke tests covering signed-out startup, browser resources, composer input and native import, and distribution metadata.
+- If the commit changed, the latest run is unfinished or unsuccessful, or GitHub cannot confirm the result, TestFlight runs the full simulator suite, including the unit tests.
+
+Both paths build a fresh browser bundle with the requested version and build number and use it for testing and archiving. The run summary records the selected path and links to any reused result. The ordinary iOS PR check does not start either workflow.
 
 To upload manually from Xcode, select **Any iOS Device (arm64)**, run **Product → Archive**, and choose **Distribute App → App Store Connect**.
 
@@ -88,7 +95,18 @@ Keep the authentication sheet in the foreground while signing in. A dedicated, s
 
 ## Check the prototype
 
-From the repository root, list installed devices with `xcrun simctl list devices available`. Substitute an installed iPhone name for `iPhone 17` if necessary:
+The [iOS pull request workflow](../.github/workflows/ios.yml) lints Swift and resources, runs native unit tests on macOS, and packages the simulator app without booting a simulator. Run the unit tests from the repository root with `swift test --package-path ios`.
+
+Put logic that can run without the app host in [MoonBit365/Core](MoonBit365/Core) and its tests in [MoonBit365Tests/Core](MoonBit365Tests/Core). SwiftPM builds just these directories. Xcode includes the same files in the app and the full test suite. Both test environments use the [shared protocol fixture](../desktop/frontend/mobile_shell/fixtures/protocol.json).
+
+To reproduce the lint checks with SwiftLint 0.65.1, run these commands from `ios/`:
+
+```sh
+swiftlint lint --strict
+plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
+```
+
+To run all UIKit and WKWebView integration tests on GitHub, use **Actions → iOS Integration**. To run locally, list installed devices with `xcrun simctl list devices available` and use an available iPhone name in this command from the repository root.
 
 ```sh
 xcodebuild -project ios/MoonBit365.xcodeproj -scheme MoonBit365 \

@@ -26,7 +26,7 @@ import {
   "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/review_changes",
-  "openseek_desktop/frontend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",

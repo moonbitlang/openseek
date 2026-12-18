@@ -1,6 +1,6 @@
 import { test, expect } from './support/test.js';
 import { readFileSync } from 'node:fs';
-import { CloudHarness, authOrigin, sessionA, sessionC } from './support/cloud_harness.js';
+import { CloudHarness, domesticGuest, guest, sessionA, sessionC } from './support/cloud_harness.js';
 
 const bytes = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url));
 const png = bytes.toString('base64');
@@ -9,8 +9,8 @@ const markdown = { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.f
 const document = { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nfixture') };
 
 class AttachmentHarness extends CloudHarness {
-  constructor(page) {
-    super(page);
+  constructor(page, options) {
+    super(page, options);
     this.imports = [];
     this.prepares = [];
     this.importStatus = 200;
@@ -22,7 +22,7 @@ class AttachmentHarness extends CloudHarness {
     const path = new URL(request.url()).pathname;
     const match = path.match(/^\/v1\/sessions\/([^/]+)\/files\/(prepare|import)$/);
     if (!match) return super.cloudRequest(route);
-    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+    const headers = { 'Access-Control-Allow-Origin': this.authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const body = request.postDataJSON();
     expect(Object.keys(body)).toEqual(['source']);
@@ -83,6 +83,29 @@ test('blank Cloud keeps confirmed files and images in memory until first Send, t
   await expect(page.locator('#transcript .mention-chip').filter({ hasText: 'two-colors.png' })).toBeVisible();
   expect(cloud.imports.every(upload => /^Bearer ts_fixture-/.test(upload.headers.authorization))).toBe(true);
   expect(cloud.imports.every(upload => upload.headers.cookie === undefined)).toBe(true);
+});
+
+test('A guest can send only an attachment through the normal Cloud upload on first send', async ({ page }) => {
+  const { cloud, claims } = await domesticGuest(page, { Harness: AttachmentHarness });
+  await page.addInitScript(() => localStorage.setItem('openseek.language', 'en'));
+  await page.goto(cloud.authOrigin + '/cloud');
+  await expect(page.locator('#task')).toBeEditable();
+  await select(page, document);
+  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
+  await expect(page.locator('.composer .mention-chip')).toContainText('report.pdf');
+  expect(claims).toHaveLength(0);
+  expect(cloud.imports).toHaveLength(0);
+  expect(creations(cloud)).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => messages(cloud).length).toBe(1);
+  expect(claims).toHaveLength(1);
+  expect(creations(cloud)).toHaveLength(1);
+  expect(cloud.imports).toHaveLength(1);
+  expect(cloud.imports[0].source.data_base64).toBe(document.buffer.toString('base64'));
+  expect(cloud.imports[0].headers.authorization).toBe('Bearer ' + guest.token);
+  expect(messages(cloud)[0].headers.authorization).toBe('Bearer ' + guest.token);
+  expect(JSON.parse(messages(cloud)[0].body).command.content).toContain('.openseek/attachments/fixture-1/report.pdf');
 });
 
 test('existing Cloud documents use Upload confirmation and retain bytes after a failed import', async ({ page }) => {

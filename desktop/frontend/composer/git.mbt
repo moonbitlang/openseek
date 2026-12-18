@@ -83,6 +83,7 @@ struct GitPresentation {
   pull_request : GitPullRequest?
   compare_url : String?
   missing_pull_request : String?
+  allow_links : Bool
 }
 
 ///|
@@ -92,8 +93,16 @@ pub fn GitPresentation::GitPresentation(
   pull_request? : GitPullRequest,
   compare_url? : String,
   missing_pull_request? : String,
+  allow_links~ : Bool = true,
 ) -> GitPresentation {
-  { branch, changes, pull_request, compare_url, missing_pull_request, }
+  {
+    branch,
+    changes,
+    pull_request,
+    compare_url,
+    missing_pull_request,
+    allow_links,
+  }
 }
 
 ///|
@@ -173,27 +182,49 @@ fn GitPresentation::render_details(
   }
   if self.pull_request is Some(pull_request) {
     rows.push(@html.div(class="composer-git-rule", @html.nothing))
-    rows.push(
-      GitPopoverLink::{
-        label: pull_request.label(),
-        note: Some(pull_request.title),
-        href: pull_request.url,
-        tone: "none",
-        glyph: @icons.icon(@icons.icon_pull_request),
-      }.render(locale~),
-    )
-    if pull_request.checks is Some(checks) {
+    if self.allow_links {
       rows.push(
         GitPopoverLink::{
-          label: "CI",
-          note: Some(checks.summary(locale~)),
-          href: "\{pull_request.url}/checks",
-          tone: checks.tone(),
-          glyph: @icons.icon(@icons.icon_tasklist),
+          label: pull_request.label(),
+          note: Some(pull_request.title),
+          href: pull_request.url,
+          tone: "none",
+          glyph: @icons.icon(@icons.icon_pull_request),
         }.render(locale~),
       )
+      if pull_request.checks is Some(checks) {
+        rows.push(
+          GitPopoverLink::{
+            label: "CI",
+            note: Some(checks.summary(locale~)),
+            href: "\{pull_request.url}/checks",
+            tone: checks.tone(),
+            glyph: @icons.icon(@icons.icon_tasklist),
+          }.render(locale~),
+        )
+      }
+    } else {
+      rows.push(
+        GitPopoverRow::{
+          key: "PR",
+          value: @html.span(class="composer-git-value", pull_request.label()),
+          note: Some(pull_request.title),
+        }.render(locale~),
+      )
+      if pull_request.checks is Some(checks) {
+        rows.push(
+          GitPopoverRow::{
+            key: "CI",
+            value: @html.span(
+              class="composer-git-value",
+              checks.summary(locale~),
+            ),
+            note: None,
+          }.render(locale~),
+        )
+      }
     }
-  } else if self.compare_url is Some(url) {
+  } else if self.allow_links && self.compare_url is Some(url) {
     rows.push(@html.div(class="composer-git-rule", @html.nothing))
     rows.push(
       GitPopoverLink::{

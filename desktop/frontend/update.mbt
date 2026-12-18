@@ -1684,6 +1684,7 @@ fn update_msg(
             model.is_desktop,
             model.account_epoch,
             local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
           ),
           @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
@@ -1730,7 +1731,8 @@ fn update_msg(
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
-        sidebar_mode: @sidebar.ChatMode,
+        cloud_new_session_pending: false,
+        pending_draft_move_from: None,
         select_menu: None,
       })
       (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
@@ -1740,11 +1742,11 @@ fn update_msg(
       guard token == model.account.map(account => account.token) else {
         return (@cmd.none, model)
       }
-      expire_account(dispatch, model)
+      reset_account(dispatch, model)
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
-      let language = preference.unwrap_or(@i18n.Preference::System)
+      let language = preference.unwrap_or(model.display.language)
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
@@ -1956,14 +1958,13 @@ fn update_msg(
         model.new_chat_project() is Ok(Some(current)) else {
         return (@cmd.none, closed)
       }
-      // The selected row is still actionable so keyboard and pointer behavior
-      // are uniform, but choosing it must not rotate a second empty session.
       if current == workspace {
         (@cmd.none, closed)
       } else {
         update_msg(dispatch, NewChatIn(model.focused, Some(workspace)), closed)
       }
     }
+    SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
     ModelPicked(value) => {
       guard ModelChoice::parse(value) is Some(OpenSeekModel(parsed_model)) else {
         return (@cmd.none, model)
@@ -2327,6 +2328,17 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
+    GuestLoaded(epoch, session, action) =>
+      guest_loaded(dispatch, model, epoch, session, action)
+    GuestReplaced(epoch, account) =>
+      account_loaded(
+        dispatch,
+        model,
+        epoch,
+        Ok(Some(account)),
+        guest=false,
+        replaced_guest=true,
+      )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
@@ -2343,7 +2355,9 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.account is Some(account) else { return (@cmd.none, model) }
+      guard model.relay_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2364,7 +2378,9 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.account_controls.connecting {
+        if model.is_desktop &&
+          !model.account_controls.connecting &&
+          !model.account_controls.deletion.is_busy() {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -2388,6 +2404,7 @@ fn update_msg(
           model.is_desktop,
           epoch,
           local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
         ),
         {
           ..model,
@@ -2478,6 +2495,7 @@ fn update_msg(
       )
     }
     RemoteDisconnectClicked => sign_out_account(dispatch, model)
+    AccountDeletion(msg) => update_account_deletion(dispatch, msg, model)
     RemoteAccessSetFailed(message) =>
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>
@@ -2510,7 +2528,9 @@ fn update_msg(
         },
       )
     CloudConnectors(epoch, msg) => {
-      guard model.cloud.epoch == epoch && model.account is Some(account) else {
+      guard !model.is_domestic_web() &&
+        model.cloud.epoch == epoch &&
+        model.account is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, cloud_connectors) = @connectors.update(
@@ -2544,7 +2564,7 @@ fn update_msg(
           } else {
             @cmd.none
           },
-          if model.account is Some(_) {
+          if !model.is_domestic_web() && model.account is Some(_) {
             dispatch(CloudConnectors(model.cloud.epoch, Refresh))
           } else {
             @cmd.none
@@ -2679,52 +2699,14 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
-    SidebarModeSelected(sidebar_mode) => {
-      guard model.work_available() else {
-        return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      }
-      if model.mode_switch_moves_column(sidebar_mode) {
-        let location : @routes.Location = match sidebar_mode {
-          ChatMode => { device: None, target: Cloud, }
-          WorkMode => { device: model.console.page_device, target: ChatNew, }
-        }
-        let next = if sidebar_mode is WorkMode {
-          { ..model, selected_conversation: None, }
-        } else {
-          model
-        }
-        let (cmd, next) = enter_location(
-          dispatch,
-          next,
-          location,
-          replace=false,
-        )
-        (
-          cmd,
-          {
-            ..next,
-            sidebar_mode,
-            sidebar_revealed: None,
-            sidebar: model.sidebar,
-          },
-        )
+    NewCloudRepoChat(repo) => {
+      let resource = if repo.is_empty() {
+        None
       } else {
-        (@cmd.none, { ..model, sidebar_mode, })
+        Some((repo, model.latest_cloud_repo_branch(repo)))
       }
+      switch_draft_to_cloud(dispatch, model, github_resource=resource)
     }
-    // A conversation already on screen has claimed the list, and a Cloud
-    // destination shows the Chat list; the stored pick only decides what any
-    // other empty page shows.
-    SidebarModeLoaded(sidebar_mode) =>
-      if !model.work_available() {
-        (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      } else if model.sidebar_revealed is None &&
-        !(model.navigation.location is Some(location) &&
-        location.target.is_cloud()) {
-        (@cmd.none, { ..model, sidebar_mode, })
-      } else {
-        (@cmd.none, model)
-      }
     WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
@@ -2825,12 +2807,14 @@ fn update_msg(
     }
     SaveApiKey => model.commit_staged_api_key(dispatch, settle_setup=true)
     OpenDownloads => {
+      guard model.show_app_downloads() else { return (@cmd.none, model) }
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
       (cmd, { ..model, downloads, })
     }
     OpenAddDevice => {
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
+        include_downloads=!model.is_domestic_web(),
       )
       (
         cmd,
@@ -2978,31 +2962,41 @@ fn update_msg(
       )
     }
     NewChatRequested => {
+      if model.cloud_selected() || !model.work_available() {
+        if model.can_create_cloud_conversation() {
+          let active_repo = match model.cloud_identity() {
+            Some(@interop.Cloud(session~, ..)) =>
+              model.cloud
+              .sidebar_sessions()
+              .iter()
+              .find_first(item => item.id == session)
+              .bind(item => item.github_resource)
+            _ => model.cloud.draft_github_resource()
+          }
+          return switch_draft_to_cloud(
+            dispatch,
+            model,
+            github_resource=active_repo,
+          )
+        } else if model.work_available() {
+          return update(dispatch, NewChat, model)
+        } else {
+          return update(dispatch, CloudAction(@cloud.Create), model)
+        }
+      }
       let target = model
         .conversation_selection()
         .map(selection => (selection.channel, selection.workspace))
-      let mode : @sidebar.Mode = if model.cloud_identity() is Some(_) ||
-        model.cloud_draft_identity() is Some(_) {
-        ChatMode
-      } else if target is Some((channel, project)) {
-        if model
-          .device_state(channel)
-          .map_or(false, dev => dev.is_chat_workspace(project)) {
-          ChatMode
-        } else {
-          WorkMode
-        }
-      } else {
-        model.sidebar_mode
-      }
-      if mode is @sidebar.WorkMode {
-        match target {
-          Some((channel, project)) =>
+      match target {
+        Some((channel, project)) =>
+          if model
+            .device_state(channel)
+            .map_or(false, dev => dev.is_chat_workspace(project)) {
+            update(dispatch, CloudAction(@cloud.Create), model)
+          } else {
             update(dispatch, NewChatIn(channel, Some(project)), model)
-          None => update(dispatch, NewChat, model)
-        }
-      } else {
-        update(dispatch, CloudAction(@cloud.Create), model)
+          }
+        None => update(dispatch, NewChat, model)
       }
     }
     TranscriptLinkOpened(slot~, path~) => {
@@ -3038,8 +3032,30 @@ fn update_msg(
       )
     }
     NewChat => {
+      if model.cloud_selected() {
+        return switch_draft_to_host_channel(dispatch, model, model.focused)
+      }
+      let model = { ..model, cloud_new_session_pending: false, }
       if model.at_blank_new_page() {
         return (@cmd.none, model)
+      }
+      if model.focused_device() is Some(dev) && dev.active_project is None {
+        match dev.target_project() {
+          Some(ws) =>
+            return update(dispatch, NewChatIn(dev.channel, Some(ws)), model)
+          None => {
+            let model = model.request_new_navigation()
+            return (
+              @cmd.none,
+              {
+                ..model,
+                active_session: "",
+                selected_conversation: None,
+                loading_conversation: None,
+              },
+            )
+          }
+        }
       }
       let model = model.request_new_navigation()
       // A fresh conversation can start at any time: the current one keeps
@@ -3052,6 +3068,7 @@ fn update_msg(
       )
     }
     NewChatIn(channel, workspace) => {
+      let model = { ..model, cloud_new_session_pending: false, }
       let blank = model.at_blank_new_page()
       let current_project = model
         .active_conversation()
@@ -3233,15 +3250,17 @@ fn update_msg(
           conv
         }
       })
-      (
-        @cmd.none,
-        {
-          ..activated,
-          conversations,
-          screen: Chat,
-          loading_conversation: None,
-        },
+      let activated = {
+        ..activated,
+        conversations,
+        screen: Chat,
+        loading_conversation: None,
+        cloud_new_session_pending: false,
+      }.with_composer_draft_moved(
+        model.pending_draft_move_from,
+        @interop.Host(owner),
       )
+      (@cmd.none, { ..activated, pending_draft_move_from: None, })
     }
     Ssh(msg) => update_ssh(dispatch, msg, model)
     PickProject(channel) => {
@@ -3732,6 +3751,8 @@ fn update_msg(
           ..model,
           selected_conversation: Some(HostSelection(target)),
           conversation_load_failure: None,
+          cloud_new_session_pending: false,
+          pending_draft_move_from: None,
           screen: Chat,
         }
         let (cmd, model) = open_session_on(dispatch, channel, model, session_id)
@@ -3784,6 +3805,8 @@ fn update_msg(
           HostSelection({ channel, session, workspace, record: ArchivedRecord, }),
         ),
         conversation_load_failure: None,
+        cloud_new_session_pending: false,
+        pending_draft_move_from: None,
         screen: Chat,
       }
       let (cmd, model) = model.open_archived_session_on(
@@ -4402,13 +4425,15 @@ fn update_msg(
       }
       (@cmd.batch([cmd, git_cmd, review_cmd, update_cmd]), model)
     }
-    GithubRequested =>
+    GithubRequested => {
+      guard !model.is_domestic_web() else { return (@cmd.none, model) }
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
           @dock.open_github(model.dock_state()),
         ),
       )
+    }
     JobsRequested =>
       (
         @cmd.none,
@@ -7984,7 +8009,6 @@ fn test_model() -> Model {
     ],
     focused: @interop.ChannelId::Local,
     console: local_console_state(login_return_to="/console/"),
-    sidebar_mode: WorkMode,
     active_session: "desktop-test",
     conversations: [test_conversation()],
   }
@@ -8263,36 +8287,6 @@ test "Cloud preferences are local while device settings retain their owner" {
       model,
     )
     assert_true(loaded == model)
-  }
-}
-
-///|
-test "device-less sidebar mode stays Chat for loaded and selected Work preferences" {
-  let dispatch = test_dispatch()
-  let base = test_model()
-  let cloud = {
-    ..base,
-    devices: [],
-    console: { ..base.console, page_device: None, },
-    sidebar_mode: WorkMode,
-  }
-  for message in [SidebarModeLoaded(WorkMode), SidebarModeSelected(WorkMode)] {
-    let (_, once) = update_msg(dispatch, message, cloud)
-    let (_, twice) = update_msg(dispatch, message, cloud)
-    assert_true(once.sidebar_mode is ChatMode)
-    assert_true(once.sidebar_mode == twice.sidebar_mode)
-    for host in [base, { ..base, devices: [], }] {
-      let (_, selected) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      let (_, repeated) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      assert_true(selected.sidebar_mode is WorkMode)
-      assert_true(selected.sidebar_mode == repeated.sidebar_mode)
-    }
   }
 }
 
@@ -16864,7 +16858,7 @@ test "the delete confirmation states what the host reported" {
   }
   let plain = body(LiveChat(checkout=None))
   assert_true(plain.contains("Fix the parser"))
-  assert_true(plain.contains("Project files and Git branches remain."))
+  assert_true(plain.contains("Files and Git branches remain."))
   assert_false(plain.contains("worktree"))
   assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
   let clean = body(
@@ -16884,7 +16878,9 @@ test "the delete confirmation states what the host reported" {
       }),
     ),
   )
-  assert_true(dirty.contains("Uncommitted changes will be lost."))
+  assert_true(
+    dirty.contains("Uncommitted, untracked, and ignored files will be lost."),
+  )
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 

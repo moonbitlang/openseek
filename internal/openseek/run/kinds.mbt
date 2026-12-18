@@ -127,7 +127,6 @@ priv enum KindOutcome {
 /// caller's per-request step ceiling, when its request carried one.
 priv struct KindLaunch {
   matches : @argparse.Matches
-  thinking : @deepseek.ThinkingMode
   workspace_root : String
   requested_max_steps : Int32?
   session_id : String
@@ -164,39 +163,28 @@ async fn Kind::run(
   if self.check_input(input) is Some(reason) {
     return Rejected(reason)
   }
-  let { matches, thinking, workspace_root, .. } = launch
+  let { matches, workspace_root, .. } = launch
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
-  async fn resolve_runtime() -> (
-    @deepseek.Model,
-    String,
-    @client.AuthSource?,
-    String?,
-  ) {
+  async fn resolve_client() -> @client.Client {
     let resolved = @setup.resolve_chat_runtime(matches, None)
     (launch.record_model)(resolved.session_model())
-    (resolved.model, resolved.api_key, resolved.auth, resolved.api_url)
+    resolved.client(retry_attempts?, retry_backoff_ms?)
   }
   match self {
     Explore => {
-      let (model, api_key, auth, api_url) = resolve_runtime()
+      let client = resolve_client()
       let scratch_dir = @setup.new_scratch_lab("openseek-explore-lab-")
       defer @async.protect_from_cancel(() => {
         @setup.remove_scratch_lab(scratch_dir)
       })
       let report = @agent_explore.run_child(
         input,
-        api_key~,
-        auth?,
-        model~,
+        client~,
         max_steps=step_ceiling(
           matches,
           launch.requested_max_steps,
           @agent_explore.default_explore_max_steps,
         ),
-        thinking~,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
         workspace_root~,
         session_id=launch.session_id,
         append_item=launch.append_item,
@@ -210,7 +198,7 @@ async fn Kind::run(
         Ok(target) => target
         Err(reason) => return Rejected(reason)
       }
-      let (model, api_key, auth, api_url) = resolve_runtime()
+      let client = resolve_client()
       let scratch_dir = @setup.new_scratch_lab("openseek-review-lab-")
       defer @async.protect_from_cancel(() => {
         @setup.remove_scratch_lab(scratch_dir)
@@ -220,18 +208,12 @@ async fn Kind::run(
           @agent_review.run_goal_audit(
             goal~,
             baseline~,
-            api_key~,
-            auth?,
-            model~,
+            client~,
             max_steps=step_ceiling(
               matches,
               launch.requested_max_steps,
               @agent_review.default_audit_max_steps,
             ),
-            thinking~,
-            api_url?,
-            retry_attempts?,
-            retry_backoff_ms?,
             workspace_root~,
             session_id=launch.session_id,
             append_item=launch.append_item,
@@ -240,18 +222,12 @@ async fn Kind::run(
         Base(base) =>
           @agent_review.run_review(
             base~,
-            api_key~,
-            auth?,
-            model~,
+            client~,
             max_steps=step_ceiling(
               matches,
               launch.requested_max_steps,
               @agent_review.default_review_max_steps,
             ),
-            thinking~,
-            api_url?,
-            retry_attempts?,
-            retry_backoff_ms?,
             workspace_root~,
             session_id=launch.session_id,
             append_item=launch.append_item,
@@ -265,24 +241,18 @@ async fn Kind::run(
         Ok(request) => request
         Err(reason) => return Rejected(reason)
       }
-      let (model, api_key, auth, api_url) = resolve_runtime()
+      let client = resolve_client()
       // No scratch lab: the one experiment a reviewer might want — running
       // the operation under review — is the harm the review exists to
       // prevent.
       let verdict = @agent_approval.run_approval_review(
         request~,
-        api_key~,
-        auth?,
-        model~,
+        client~,
         max_steps=step_ceiling(
           matches,
           launch.requested_max_steps,
           @agent_approval.default_approval_review_max_steps,
         ),
-        thinking~,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
         workspace_root~,
         session_id=launch.session_id,
         append_item=launch.append_item,
@@ -290,7 +260,7 @@ async fn Kind::run(
       Ran(report=verdict.map(verdict => Json(verdict)))
     }
     Worker => {
-      let (model, api_key, auth, api_url) = resolve_runtime()
+      let client = resolve_client()
       // No scratch lab: the worker's whole worktree is writable, and its
       // geometry (worktree, denied roots, allowed paths) arrives in the
       // input from the worker controller — the child enforces with what it
@@ -298,18 +268,12 @@ async fn Kind::run(
       match
         @agent_worker.run_child(
           input,
-          api_key~,
-          auth?,
-          model~,
+          client~,
           max_steps=step_ceiling(
             matches,
             launch.requested_max_steps,
             @agent_worker.default_worker_max_steps,
           ),
-          thinking~,
-          api_url?,
-          retry_attempts?,
-          retry_backoff_ms?,
           session_id=launch.session_id,
           append_item=launch.append_item,
         ) {
@@ -326,13 +290,11 @@ async fn Kind::run(
         } else {
         return Rejected("pattern-repair requires pattern and instruction")
       }
-      let (model, api_key, auth, api_url) = resolve_runtime()
+      let client = resolve_client()
       let report = @agent_pattern_repair.run(
         pattern,
         instruction,
-        api_key~,
-        auth?,
-        model~,
+        client~,
         // Pattern repair is bounded by its host's wall timeout. Keep the
         // agent loop unbounded by default so a repair can validate, inspect
         // the diagnostic, and retry as many times as needed.
@@ -341,10 +303,6 @@ async fn Kind::run(
           launch.requested_max_steps,
           @agent.unbounded_max_steps,
         ),
-        thinking~,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
         workspace_root~,
         session_id=launch.session_id,
         append_item=launch.append_item,

@@ -2,12 +2,10 @@ package com.moonbit.openseek
 
 import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,18 +14,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,9 +39,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,12 +59,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -69,6 +76,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -89,14 +97,14 @@ internal fun AccountAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(ConsoleTheme.colors.avatarBackground),
         contentAlignment = Alignment.Center,
     ) {
         if (initial.isNotEmpty()) {
             Text(
                 text = initial,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = ConsoleTheme.colors.avatarForeground,
             )
         }
         if (!url.isNullOrEmpty()) {
@@ -110,15 +118,20 @@ internal fun AccountAvatar(
     }
 }
 
+internal data class LaunchCoverModel(
+    val isLaunching: Boolean,
+    val slow: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 @Composable
 internal fun LaunchCover(
-    isLaunching: Boolean,
-    slow: Boolean,
-    errorMessage: String?,
+    model: LaunchCoverModel,
     onRetry: () -> Unit,
     onOpenCloud: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val (isLaunching, slow, errorMessage) = model
     val context = LocalContext.current
     val animationsEnabled = remember(context) {
         runCatching {
@@ -177,72 +190,41 @@ internal fun LaunchCover(
     }
 }
 
+private const val HopMillis = 1900
+
+private fun hopScale(takeoff: Float, peak: Float, landing: Float) = infiniteRepeatable(
+    animation = keyframes {
+        durationMillis = HopMillis
+        1f at 0 using LinearEasing
+        1f at 418
+        takeoff at 608
+        peak at 1007
+        landing at 1349
+        1f at 1577
+        1f at HopMillis using LinearEasing
+    },
+)
+
+private val HopScaleX = hopScale(1.035f, 0.99f, 1.025f)
+private val HopScaleY = hopScale(0.955f, 1.013f, 0.969f)
+private val HopLift = infiniteRepeatable(
+    animation = keyframes {
+        durationMillis = HopMillis
+        0f at 0 using LinearEasing
+        0f at 608
+        0.12f at 1007
+        0f at 1349
+        0f at HopMillis using LinearEasing
+    },
+)
+
 @Composable
 private fun HoppingRabbitMark(animate: Boolean) {
     val description = stringResource(R.string.opening_app)
-    val scaleX: Float
-    val scaleY: Float
-    val liftFraction: Float
-    if (animate) {
-        val transition = rememberInfiniteTransition(label = "launchHop")
-        val duration = 1900
-        scaleX = transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    1.0f at 0 using LinearEasing
-                    1.0f at 418
-                    1.035f at 608
-                    0.99f at 1007
-                    1.025f at 1349
-                    1.0f at 1577
-                    1.0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopScaleX",
-        ).value
-        scaleY = transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    1.0f at 0 using LinearEasing
-                    1.0f at 418
-                    0.955f at 608
-                    1.013f at 1007
-                    0.969f at 1349
-                    1.0f at 1577
-                    1.0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopScaleY",
-        ).value
-        liftFraction = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = duration
-                    0f at 0 using LinearEasing
-                    0f at 608
-                    0.12f at 1007
-                    0f at 1349
-                    0f at duration using LinearEasing
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "hopLift",
-        ).value
-    } else {
-        scaleX = 1f
-        scaleY = 1f
-        liftFraction = 0f
-    }
+    val transition = if (animate) rememberInfiniteTransition(label = "launchHop") else null
+    val scaleX = transition?.animateFloat(1f, 1f, HopScaleX, label = "hopScaleX")
+    val scaleY = transition?.animateFloat(1f, 1f, HopScaleY, label = "hopScaleY")
+    val liftFraction = transition?.animateFloat(0f, 0f, HopLift, label = "hopLift")
 
     Icon(
         painter = painterResource(R.drawable.ic_launch_rabbit),
@@ -251,9 +233,9 @@ private fun HoppingRabbitMark(animate: Boolean) {
         modifier = Modifier
             .size(width = 40.dp, height = 60.dp)
             .graphicsLayer {
-                this.scaleX = scaleX
-                this.scaleY = scaleY
-                translationY = size.height * (0.48f * (1f - scaleY) - liftFraction)
+                this.scaleX = scaleX?.value ?: 1f
+                this.scaleY = scaleY?.value ?: 1f
+                translationY = size.height * (0.48f * (1f - this.scaleY) - (liftFraction?.value ?: 0f))
             },
     )
 }
@@ -291,13 +273,13 @@ internal fun WelcomeScreen(
                         modifier = Modifier
                             .size(68.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF3B6EF5)),
+                            .background(MaterialTheme.colorScheme.onBackground),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_launch_rabbit),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.background,
                             modifier = Modifier.size(width = 30.dp, height = 45.dp),
                         )
                     }
@@ -353,30 +335,89 @@ internal fun WelcomeScreen(
 }
 
 @Composable
-internal fun FloatingMenuButton(
+internal fun ChatTopBar(
+    title: String,
+    backgroundColor: Color,
+    showNavigation: Boolean,
+    onOpenNavigation: () -> Unit,
+    actions: List<CatalogTool>,
+    onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = backgroundColor,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showNavigation) {
+                IconButton(onClick = onOpenNavigation) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_menu_two_line),
+                        contentDescription = stringResource(R.string.navigation),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+            if (title.isNotEmpty()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (actions.isNotEmpty()) {
+                ChatActionsMenu(actions = actions, onAction = onAction)
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JumpToLatestButton(
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navDescription = stringResource(R.string.navigation)
-
-    Box(modifier = modifier) {
-        Surface(
+    Box(
+        modifier = modifier.size(56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        ConsoleFloatingSurface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 3.dp,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .semantics { contentDescription = navDescription }
-                .clickable(role = Role.Button, onClick = onClick),
+            modifier = Modifier.size(40.dp),
+            color = ConsoleTheme.colors.composerSurface,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_menu_two_line),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    painter = painterResource(R.drawable.ic_arrow_down),
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -388,155 +429,254 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_more_vertical), stringResource(R.string.conversation_actions))
+            Icon(
+                painter = painterResource(R.drawable.ic_more_vertical),
+                contentDescription = stringResource(R.string.conversation_actions),
+                modifier = Modifier.size(20.dp),
+            )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ConsoleDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
             actions.forEach { action ->
-                DropdownMenuItem(text = { Text(action.title) }, onClick = {
-                    expanded = false
-                    onAction(action.id)
-                })
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = action.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onAction(action.id)
+                    },
+                )
             }
         }
     }
 }
 
+private data class CloudChatGroup(
+    val id: String,
+    val repository: String?,
+    val chats: List<RecentChat>,
+)
+
 @Composable
 internal fun SidebarDrawerPanel(
+    open: Boolean,
     catalog: ConsoleCatalog,
     recentChats: List<RecentChat>,
     onOpenChat: (RecentChatId) -> Unit,
     onAction: (String) -> Unit,
+    onNewCloudChat: (String?) -> Unit = { onAction("newCloud") },
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var foldedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var showsSearch by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocus = remember { FocusRequester() }
+    val hasQuery = query.isNotBlank()
     val filteredChats = remember(recentChats, query) {
-        if (query.isBlank()) recentChats
-        else recentChats.filter { it.title.contains(query, ignoreCase = true) }
+        if (!hasQuery) recentChats
+        else recentChats.filter { chat ->
+            chat.title.contains(query, ignoreCase = true) ||
+                (chat.repository?.contains(query, ignoreCase = true) == true)
+        }
     }
-    val nonSettingsTools = remember(catalog.tools) {
-        catalog.tools.filter { it.id != "settings" && it.id != "retry" }
+    val cloudGroups = remember(filteredChats) {
+        val repoOrder = mutableListOf<String>()
+        val repoBuckets = LinkedHashMap<String, MutableList<RecentChat>>()
+        val loose = mutableListOf<RecentChat>()
+        for (chat in filteredChats) {
+            val repo = chat.repository?.takeIf { it.isNotEmpty() }
+            if (repo != null) {
+                val bucket = repoBuckets.getOrPut(repo) {
+                    repoOrder += repo
+                    mutableListOf()
+                }
+                bucket += chat
+            } else {
+                loose += chat
+            }
+        }
+        buildList {
+            for (repo in repoOrder) {
+                val chats = repoBuckets[repo].orEmpty()
+                if (chats.isNotEmpty()) add(CloudChatGroup("repo:$repo", repo, chats))
+            }
+            if (loose.isNotEmpty()) add(CloudChatGroup("cloud:loose", null, loose))
+        }
+    }
+    val newChatTool = remember(catalog.tools) {
+        catalog.tools.firstOrNull { it.id == "newCloud" }
+    }
+    val shortcutTools = remember(catalog.tools) {
+        catalog.tools.filter { it.id != "newCloud" && it.id != "settings" && it.id != "retry" }
     }
     val settingsTool = remember(catalog.tools) {
         catalog.tools.firstOrNull { it.id == "settings" }
     }
 
+    LaunchedEffect(showsSearch, open) {
+        if (showsSearch && open) {
+            searchFocus.requestFocus()
+            keyboardController?.show()
+        } else if (!open) {
+            showsSearch = false
+            query = ""
+        }
+    }
+
     Surface(
-        modifier = modifier
-            .fillMaxHeight()
-            .fillMaxWidth(0.82f)
-            .widthIn(min = 280.dp, max = 340.dp),
+        modifier = modifier.fillMaxSize(),
+        shape = RectangleShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        tonalElevation = 2.dp,
-        shadowElevation = 8.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
-                IconButton(onClick = onClose) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sidebar_left),
-                        contentDescription = stringResource(R.string.close_sidebar),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-
-            // Search bar
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .heightIn(min = 46.dp),
-            ) {
+            if (showsSearch) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = if (query.isEmpty()) 14.dp else 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    val searchLabel = stringResource(R.string.search_recent_chats)
-                    Box(
+                    // Leave search gestures to the text field (cursor, selection and scrolling).
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart,
+                            .heightIn(min = 44.dp),
                     ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .semantics { contentDescription = searchLabel },
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                                .padding(start = 14.dp, end = if (query.isNotEmpty()) 4.dp else 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.clear_search),
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
+                            val searchLabel = stringResource(R.string.search_recent_chats)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.search),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                BasicTextField(
+                                    enabled = open,
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocus)
+                                        .semantics { contentDescription = searchLabel },
+                                )
+                            }
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        query = ""
+                                        searchFocus.requestFocus()
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_close),
+                                        contentDescription = stringResource(R.string.clear_search),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                     }
+                    SidebarCircleButton(
+                        iconRes = R.drawable.ic_check,
+                        description = stringResource(R.string.done),
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            query = ""
+                            showsSearch = false
+                        },
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 22.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
+                    )
+                    SidebarCircleButton(
+                        iconRes = R.drawable.ic_search,
+                        description = stringResource(R.string.search_recent_chats),
+                        onClick = { showsSearch = true },
+                    )
+                    SidebarCircleButton(
+                        iconRes = R.drawable.ic_sidebar_left,
+                        description = stringResource(R.string.close_sidebar),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onClose,
+                    )
                 }
             }
 
+            // A matching chat can be the first visible keyed row in both lists.
+            // Don't let that anchor push the shortcuts offscreen when clearing search.
+            val sidebarList = rememberLazyListState()
+            val resultsList = rememberLazyListState()
             LazyColumn(
+                state = if (showsSearch) resultsList else sidebarList,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (query.isEmpty()) {
+                if (!showsSearch) {
                     item(key = "action_workspaces") {
                         DrawerActionRow(
                             title = stringResource(R.string.workspaces),
@@ -546,10 +686,10 @@ internal fun SidebarDrawerPanel(
                             onClick = onOpenWorkspaces,
                         )
                     }
-                    items(nonSettingsTools, key = { "tool_${it.id}" }) { tool ->
+                    items(shortcutTools, key = { "tool_${it.id}" }) { tool ->
                         val iconRes = when (tool.id) {
-                            "newCloud" -> R.drawable.ic_edit_square
-                            "importCloud", "importGithub" -> R.drawable.ic_download
+                            "importCloud" -> R.drawable.ic_download
+                            "importGithub" -> R.drawable.ic_git_branch
                             "skills" -> R.drawable.ic_extension
                             "scheduled" -> R.drawable.ic_schedule
                             else -> R.drawable.ic_grid
@@ -561,24 +701,44 @@ internal fun SidebarDrawerPanel(
                             onClick = { onAction(tool.id) },
                         )
                     }
+                    item(key = "shortcuts_divider") {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
                 }
 
-                item(key = "recent_header") {
-                    Text(
-                        text = stringResource(R.string.recent_chats),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp)
-                            .semantics { heading() },
-                    )
-                }
-
-                items(filteredChats, key = { it.id }) { chat ->
-                    DrawerChatRow(
-                        chat = chat,
-                        onClick = { onOpenChat(chat.id) },
-                    )
+                for (group in cloudGroups) {
+                    val expanded = hasQuery || group.id !in foldedGroups
+                    item(key = "group_${group.id}") {
+                        DrawerCloudGroupHeader(
+                            title = group.repository ?: stringResource(R.string.no_project_chats),
+                            iconRes = if (group.repository != null) R.drawable.ic_git_branch else R.drawable.ic_cloud_outline,
+                            expanded = expanded,
+                            canCreate = newChatTool?.enabled == true,
+                            newChatDescription = if (group.repository != null) {
+                                stringResource(R.string.new_chat_in_project, group.repository)
+                            } else {
+                                stringResource(R.string.start_cloud_conversation)
+                            },
+                            onToggle = {
+                                if (!hasQuery) {
+                                    foldedGroups = if (expanded) foldedGroups + group.id else foldedGroups - group.id
+                                }
+                            },
+                            onNewChat = { onNewCloudChat(group.repository) },
+                        )
+                    }
+                    if (expanded) {
+                        items(group.chats, key = { it.id }) { chat ->
+                            DrawerChatRow(
+                                chat = chat,
+                                indented = true,
+                                onClick = { onOpenChat(chat.id) },
+                            )
+                        }
+                    }
                 }
 
                 if (catalog.notice.isNotEmpty()) {
@@ -601,7 +761,7 @@ internal fun SidebarDrawerPanel(
                     item(key = "empty") {
                         Text(
                             text = stringResource(
-                                if (query.isEmpty()) R.string.no_cloud_conversations
+                                if (!hasQuery) R.string.no_cloud_conversations
                                 else R.string.no_matching_conversations
                             ),
                             style = MaterialTheme.typography.bodySmall,
@@ -612,47 +772,103 @@ internal fun SidebarDrawerPanel(
                 }
             }
 
-            // Footer account bar
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-            ) {
+            // Footer: New conversation capsule (left) + circular account/settings button (right).
+            if (!showsSearch) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (catalog.account.isNotEmpty()) {
-                        AccountAvatar(name = catalog.account, url = catalog.avatar, size = 34.dp)
-                        Text(
-                            text = catalog.account,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (newChatTool != null) {
+                            Button(
+                                onClick = { onAction(newChatTool.id) },
+                                enabled = newChatTool.enabled,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit_square),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = newChatTool.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                     if (settingsTool != null) {
-                        IconButton(
+                        Surface(
                             onClick = { onAction(settingsTool.id) },
                             enabled = settingsTool.enabled,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .alpha(if (settingsTool.enabled) 1f else 0.45f)
+                                .semantics {
+                                    contentDescription = settingsTool.title
+                                    if (catalog.account.isNotEmpty()) stateDescription = catalog.account
+                                },
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_settings),
-                                contentDescription = settingsTool.title,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                if (catalog.account.isEmpty()) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_settings),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                } else {
+                                    AccountAvatar(name = catalog.account, url = catalog.avatar, size = 34.dp)
+                                }
+                            }
                         }
+                    } else if (catalog.account.isNotEmpty()) {
+                        Text(
+                            text = catalog.account,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SidebarCircleButton(
+    iconRes: Int,
+    description: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = tint,
+        modifier = Modifier
+            .size(44.dp)
+            .semantics { contentDescription = description },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -668,7 +884,7 @@ private fun DrawerActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.45f)
@@ -680,7 +896,7 @@ private fun DrawerActionRow(
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(21.dp),
         )
         Text(
             text = title,
@@ -701,28 +917,112 @@ private fun DrawerActionRow(
 }
 
 @Composable
+private fun DrawerCloudGroupHeader(
+    title: String,
+    iconRes: Int,
+    expanded: Boolean,
+    canCreate: Boolean,
+    newChatDescription: String,
+    onToggle: () -> Unit,
+    onNewChat: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 42.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+            )
+        }
+        if (canCreate) {
+            IconButton(
+                onClick = onNewChat,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit_square),
+                    contentDescription = newChatDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DrawerChatRow(
     chat: RecentChat,
+    indented: Boolean = false,
     onClick: () -> Unit,
 ) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(background)
             .semantics { selected = chat.current }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(
+                start = if (indented) 34.dp else 12.dp,
+                end = 12.dp,
+                top = 9.dp,
+                bottom = 9.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (chat.current) {
+            Box(
+                modifier = Modifier
+                    .size(width = 3.dp, height = 16.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
         Text(
             text = chat.title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (chat.current) FontWeight.Medium else FontWeight.Normal,
+            ),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }

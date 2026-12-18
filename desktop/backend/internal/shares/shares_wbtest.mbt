@@ -34,7 +34,7 @@ async test "multipart size preflight matches encoded framing at the byte limit" 
   // Place a surrogate pair across the 4096-code-unit chunk boundary.
   let html = "a".repeat(4095) +
     "😀" +
-    "a".repeat(20 * 1024 * 1024 - overhead - 4095 - 4)
+    "a".repeat(100 * 1024 * 1024 - overhead - 4095 - 4)
   ignore(Snapshot(key~, title="Test", html~, json=""))
   try Snapshot(key~, title="Test", html=html + "x", json="") catch {
     Oversized => ()

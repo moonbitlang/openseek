@@ -1,8 +1,8 @@
 import {
-  "moonbitlang/openseek/schedules",
-  "moonbitlang/moon_workspace/types" @workspace_types,
+  "moonbitlang/openseek_schedules" @schedules,
+  "moonbitlang/moonbit365_workspace/moon/types" @workspace_types,
   "moonbitlang/openseek_connectors/types" @connector_types,
-  "moonbitlang/github_workspace/types",
+  "moonbitlang/moonbit365_workspace/github/types",
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/core/json",
 }

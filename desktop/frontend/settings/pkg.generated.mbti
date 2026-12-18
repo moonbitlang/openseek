@@ -25,6 +25,14 @@ pub(all) enum Message {
   Status
   Account
   SignOut
+  DeleteAccount
+  DeletingAccount
+  DeleteAccountWarning
+  DeleteAccountReauthRequired
+  DeleteAccountBusyRetryAfter(Int32)
+  DeleteAccountBusy
+  DeleteAccountUnavailable
+  DeleteAccountTimedOut
   Devices
   DeviceOffline
   RemoveDevice

@@ -904,8 +904,14 @@ fn transcript_sub_loader(
       }
       target.add_event_listener_with_options("scroll", listener, capture=true)
       let at_top = (event : @dom.Event) => {
-        event.target().to_element() is Some(element) &&
-        element.closest("#transcript") is Some(transcript) &&
+        guard event.target().to_element() is Some(element) &&
+          element.closest("#transcript") is Some(transcript) else {
+          return false
+        }
+        if element.closest(".minimal-call-list") is Some(list) &&
+          list.get_scroll_top() > 0.0 {
+          return false
+        }
         transcript.get_scroll_top() <= 4.0
       }
       // When a single turn fits the viewport, an upward gesture produces

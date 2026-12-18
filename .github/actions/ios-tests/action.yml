@@ -1,0 +1,101 @@
+name: iOS simulator tests
+description: Boot the simulator during tool setup and run MoonBit365 against the packaged browser.
+
+inputs:
+  version:
+    description: TestFlight marketing version. Standalone tests use the Xcode project settings.
+    required: false
+  build-number:
+    description: TestFlight build number.
+    required: false
+  integration-run:
+    description: ID of the successful integration run for this commit. Omit to run the full suite.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - name: Start iPhone simulator
+      id: simulator
+      shell: bash
+      run: |
+        set -euo pipefail
+        device="$(xcrun simctl list devices available --json | jq -er '
+          [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
+           | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
+           | .value[] | select(.name | startswith("iPhone")) | { $version, name, udid, state }]
+          | max_by(.version, .name) // error("No available iPhone simulator")
+          | [.udid, .state] | @tsv
+        ')"
+        read -r sim_id state <<< "$device"
+        # Start booting now. xcodebuild waits for the destination when it needs it.
+        if [[ "$state" == "Shutdown" ]]; then
+          xcrun simctl boot "$sim_id"
+        fi
+        echo "id=$sim_id" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Set up MoonBit
+      uses: ./.github/actions/setup-moonbit
+
+    - name: Run Swift unit tests on macOS
+      if: inputs.integration-run != ''
+      shell: bash
+      run: swift test --package-path ios
+
+    # Standalone tests let Xcode build the browser. TestFlight needs the same
+    # versioned bundle in the simulator and in the subsequent Release archive.
+    - name: Build shared browser frontend for TestFlight
+      if: inputs.version != ''
+      shell: bash
+      env:
+        SEEKMOON_BROWSER_RELEASE: ${{ inputs.version }} (${{ inputs.build-number }})
+      run: |
+        set -euo pipefail
+        staging="$RUNNER_TEMP/seekmoon-browser"
+        node desktop/package/build.mjs browser --release --staging-dir "$staging"
+        test -f "$staging/browser/index.html"
+        echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
+
+    - name: Run simulator tests
+      shell: bash
+      env:
+        SIM_ID: ${{ steps.simulator.outputs.id }}
+        VERSION: ${{ inputs.version }}
+        BUILD_NUMBER: ${{ inputs.build-number }}
+        INTEGRATION_RUN: ${{ inputs.integration-run }}
+      run: |
+        set -euo pipefail
+        result="$RUNNER_TEMP/MoonBit365.xcresult"
+        args=(-project ios/MoonBit365.xcodeproj -scheme MoonBit365
+              -destination "platform=iOS Simulator,id=$SIM_ID"
+              -derivedDataPath "$RUNNER_TEMP/derived-sim" -resultBundlePath "$result"
+              -parallel-testing-enabled NO)
+        if [[ -n "$VERSION" ]]; then
+          args+=(MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+                 SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR")
+        fi
+        minimum=1
+        if [[ -n "$INTEGRATION_RUN" ]]; then
+          smoke=(
+            testSignedOutStartupUsesLocalWelcomeAndCoversAnEmptyConsoleUntilItRenders
+            testBrowserArchiveRendersAndLoadsLazyAssetsAtAnUnreachableOrigin
+            testPackagedComposerAndNativeImport
+            testDistributionMetadataAndPrivacyManifestAreInAppBundle
+          )
+          for test in "${smoke[@]}"; do
+            args+=("-only-testing:MoonBit365Tests/MoonBit365Tests/$test")
+          done
+          minimum=${#smoke[@]}
+        fi
+        xcodebuild test "${args[@]}"
+        # A renamed -only-testing selector can silently match no tests.
+        xcrun xcresulttool get test-results summary --path "$result" |
+          jq -er --argjson minimum "$minimum" '
+            if .passedTests >= $minimum then "\(.passedTests) simulator tests passed"
+            else error("Expected at least \($minimum) passing simulator tests, got \(.passedTests)") end
+          '

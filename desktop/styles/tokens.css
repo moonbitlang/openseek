@@ -155,7 +155,7 @@
     var(--color-text-primary) 62%,
     transparent
   );
-  --hover-weight: 10%;
+  --hover-weight: var(--light-hover-weight);
   --color-hover-subtle: color-mix(
     in srgb,
     var(--color-text-primary) var(--hover-weight),
@@ -255,4 +255,11 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --hover-weight: var(--dark-hover-weight);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --hover-weight: var(--dark-hover-weight);
+  }
 }

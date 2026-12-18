@@ -216,6 +216,29 @@ fn handle_composer_feedback_sign_in(
 }
 
 ///|
+/// The first send can move a local draft to the newly acquired account.
+fn submit_cloud_draft(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationIdentity,
+  action : @composer.Action,
+) -> (@cmd.Cmd, Model) {
+  let msg = match action {
+    @composer.DraftSubmitted(draft~, ..) => @cloud.Submit(owner, draft)
+    @composer.DraftAttachmentsSubmitted(draft~, attachments~, ..) =>
+      @cloud.SubmitAttachments(owner, draft, attachments)
+    _ => return (@cmd.none, model)
+  }
+  let (command, next) = update_cloud(dispatch, msg, model)
+  if model.cloud_identity() == Some(owner) ||
+    model.cloud_draft_identity() == Some(owner) {
+    (@cmd.batch([command, @transcript_component.scroll_to_latest()]), next)
+  } else {
+    (command, next)
+  }
+}
+
+///|
 fn update_cloud_composer_action(
   dispatch : @cmd.Emit[Msg],
   action : @composer.Action,
@@ -283,23 +306,13 @@ fn update_cloud_composer_action(
         @cloud.ControlAction(identity.owner, action),
         model,
       )
-    @composer.DraftSubmitted(identity~, draft~)
-    | @composer.DraftAttachmentsSubmitted(identity~, draft~, ..) => {
-      let msg = match action {
-        @composer.DraftAttachmentsSubmitted(attachments~, ..) =>
-          @cloud.SubmitAttachments(identity.owner, draft, attachments)
-        _ => @cloud.Submit(identity.owner, draft)
+    @composer.DraftSubmitted(identity~, ..)
+    | @composer.DraftAttachmentsSubmitted(identity~, ..) =>
+      if model.account is None {
+        start_guest(dispatch, model, action)
+      } else {
+        submit_cloud_draft(dispatch, model, identity.owner, action)
       }
-      let (command, next) = update_cloud(dispatch, msg, model)
-      (
-        if selected {
-          @cmd.batch([command, @transcript_component.scroll_to_latest()])
-        } else {
-          command
-        },
-        next,
-      )
-    }
     @composer.MentionOpened(identity~, mention~) => {
       if mention.ref_ is @mention_context.SemanticSearch(_) &&
         model.cloud_identity() == Some(identity.owner) {
@@ -352,6 +365,7 @@ fn update_cloud_composer_action(
     | @composer.ReasoningMenuToggled(identity~) => {
       guard model.screen is Chat &&
         selected &&
+        model.cloud_draft_identity() != Some(identity.owner) &&
         model.cloud.can_choose_settings(identity.owner.session()) else {
         return (@cmd.none, model)
       }

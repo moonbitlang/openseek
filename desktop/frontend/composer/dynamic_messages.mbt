@@ -108,15 +108,15 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (Japanese, DReconnecting(p0)) =>
       "\{p0} に接続できません。再接続中…"
     (English, DArchiveWarning(p0, p1)) =>
-      "Worktree \{p0} has uncommitted changes.\{p1} Archiving deletes this checkout and permanently discards its uncommitted, untracked, and ignored files. Committed work is saved for recovery."
+      "Worktree \{p0} has uncommitted changes.\{p1} Archiving deletes it and discards uncommitted, untracked, and ignored files. Commits stay recoverable."
     (Spanish, DArchiveWarning(p0, p1)) =>
-      "El worktree \{p0} tiene cambios sin confirmar.\{p1} Al archivarlo se elimina esta copia de trabajo y se descartan de forma permanente los cambios sin confirmar y los archivos sin seguimiento e ignorados. Los commits se guardan para su recuperación."
+      "El worktree \{p0} tiene cambios sin confirmar.\{p1} Archivar lo elimina y descarta cambios y archivos sin seguimiento o ignorados. Los commits se conservan."
     (SimplifiedChinese, DArchiveWarning(p0, p1)) =>
-      "工作树 \{p0} 中有未提交的更改。\{p1} 归档会删除此检出目录，永久丢弃未提交、未跟踪和已忽略的文件。已提交的内容将被保存以供恢复。"
+      "工作树 \{p0} 有未提交更改。\{p1} 归档会删除此目录并丢弃未提交、未跟踪和忽略文件；已提交内容可恢复。"
     (TraditionalChinese, DArchiveWarning(p0, p1)) =>
-      "工作樹 \{p0} 中有未提交的更改。\{p1} 歸檔會刪除此檢出目錄，永久丟棄未提交、未追蹤和已忽略的檔案。已提交的內容將被儲存以供恢復。"
+      "工作樹 \{p0} 有未提交更改。\{p1} 歸檔會刪除此目錄並丟棄未提交、未追蹤和忽略檔案；已提交內容可恢復。"
     (Japanese, DArchiveWarning(p0, p1)) =>
-      "ワークツリー \{p0} に未コミットの変更があります。\{p1} アーカイブするとこのチェックアウトが削除され、未コミット・未追跡・無視されたファイルは完全に失われます。コミット済みの内容は復元用に保存されます。"
+      "ワークツリー \{p0} に未コミットの変更があります。\{p1} アーカイブすると削除され、未コミット・未追跡・無視ファイルは失われます（コミット済みは復元可）。"
     (English, DArchiveQuestion(p0)) => "Archive this \{p0}?"
     (Spanish, DArchiveQuestion(_)) => "¿Archivar esta conversación?"
     (SimplifiedChinese, DArchiveQuestion(_)) => "归档此对话？"

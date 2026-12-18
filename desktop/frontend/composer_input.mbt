@@ -119,13 +119,16 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       enabled: !conv.is_running(),
     }),
   )
-  if conv.git_presentation() is Some(presentation) {
-    status.push(
-      @composer.GitStatus({ presentation, open: self.git_details_open, }),
-    )
-  }
-  if self.worktree_control(conv) is Some(control) {
-    status.push(@composer.WorktreeStatus(control))
+  if !self.session_tray_editable() {
+    if conv.git_presentation(allow_links=!self.is_domestic_web())
+      is Some(presentation) {
+      status.push(
+        @composer.GitStatus({ presentation, open: self.git_details_open, }),
+      )
+    }
+    if self.worktree_control(conv) is Some(control) {
+      status.push(@composer.WorktreeStatus(control))
+    }
   }
   // The composer owns the stable container and every context view. The root
   // projects only typed state, so no caller-owned DOM or command can alter
@@ -467,8 +470,34 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     presentation: {
       images_enabled: false,
       context: [],
-      status: [],
-      placeholder: "",
+      status: if self.cloud_selected() && self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
+      placeholder: if self.session_tray_editable() {
+        if self.cloud_selected() && self.cloud_account() is None {
+          tray_text(
+            self.locale,
+            "Sign in above to start a Cloud conversation, or choose another environment below…",
+            "请先在上方登录以使用 Cloud，或在下方切换运行环境…",
+            "請先在上方登入以使用 Cloud，或在下方切換執行環境…",
+            "上でサインインして Cloud を使用するか、下で実行環境を切り替えてください…",
+            "Inicia sesión arriba para usar Cloud, o elige otro entorno abajo…",
+          )
+        } else {
+          tray_text(
+            self.locale,
+            "Choose a project folder below to start a conversation…",
+            "请先在下方选择项目文件夹以开始新对话…",
+            "請先在下方選擇專案資料夾以開始新對話…",
+            "下でプロジェクトフォルダを選択して会話を開始してください…",
+            "Elige una carpeta de proyecto abajo para iniciar una conversación…",
+          )
+        }
+      } else {
+        ""
+      },
       disabled: true,
       starting: false,
       primary_action: @composer.Send(available=false),

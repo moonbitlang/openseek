@@ -13,7 +13,7 @@ fn Model::mobile_presentation(self : Model) -> MobilePresentation {
     sheet.presentation()
   } else if !self.native_toolbar_uncovered() ||
     (self.schedules_dialog_open && !self.native_schedules()) ||
-    self.github_import is Some(_) ||
+    self.github_import is Some({ native_open: true, .. }) ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)

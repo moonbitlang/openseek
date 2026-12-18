@@ -28,11 +28,13 @@ pub fn Section::available(
   desktop~ : Bool,
   host~ : Bool,
   account~ : Bool,
+  connectors~ : Bool = true,
 ) -> Bool {
   match self {
     General | Appearance | Data => true
     Engine => host
-    Connectors | Remote => desktop || account
+    Connectors => (desktop || account) && connectors
+    Remote => desktop || account
   }
 }
 

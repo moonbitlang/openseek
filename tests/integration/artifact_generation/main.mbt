@@ -74,13 +74,10 @@ fn main {
           runtime~,
           scope~,
           tools~,
-          api_key~,
-          model~,
-          thinking=High,
+          client=Client(api_key~, model~, thinking=High, retry_attempts=1),
           session=latest.val,
           content~,
           max_steps=32,
-          retry_attempts=1,
           append_item=(session, item) => {
             let next = session.append(item)
             latest.val = next

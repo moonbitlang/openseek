@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/fs",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/core/async",
 }
 

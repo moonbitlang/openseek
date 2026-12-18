@@ -40,10 +40,6 @@ fn load_saved_settings(
       is Some(layout) {
       scheduler.add(dispatch(WorkSidebarLayoutLoaded(layout)))
     }
-    if load_setting(SidebarModeStorageKey).bind(parse_sidebar_mode)
-      is Some(mode) {
-      scheduler.add(dispatch(SidebarModeLoaded(mode)))
-    }
     if load_setting(PinnedConversationsStorageKey) is Some(stored) {
       scheduler.add(
         dispatch(
@@ -82,32 +78,8 @@ fn load_saved_settings(
 }
 
 ///|
-fn sidebar_mode_wire(mode : @sidebar.Mode) -> String {
-  match mode {
-    ChatMode => "chat"
-    WorkMode => "work"
-  }
-}
-
-///|
-fn parse_sidebar_mode(text : String) -> @sidebar.Mode? {
-  match text {
-    "chat" => Some(ChatMode)
-    "work" => Some(WorkMode)
-    _ => None
-  }
-}
-
-///|
 fn save_work_sidebar_layout(layout : WorkSidebarLayout) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => save_setting(WorkSidebarLayoutStorageKey, layout.wire()))
-}
-
-///|
-fn save_sidebar_mode(mode : @sidebar.Mode) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
-    save_setting(SidebarModeStorageKey, sidebar_mode_wire(mode))
-  })
 }
 
 ///|

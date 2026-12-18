@@ -1,0 +1,372 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/github/types"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct BranchPage {
+  branches : Array[String]
+  has_more : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GitBranchReply {
+  branch : String?
+  diffstat : GitDiffStat?
+}
+pub fn GitBranchReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GitBranchReply
+pub impl @json.ToJson for GitBranchReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GitChecks {
+  passed : Int32
+  failed : Int32
+  pending : Int32
+}
+pub fn GitChecks::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GitChecks
+pub impl @json.ToJson for GitChecks
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GitDiffStat {
+  added : Int32
+  removed : Int32
+  files : Int32
+  base : String?
+  partial : Bool
+}
+pub fn GitDiffStat::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GitDiffStat
+pub impl @json.ToJson for GitDiffStat
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GitPullRequest {
+  number : Int32
+  title : String
+  state : String
+  draft : Bool
+  url : String
+  base : String
+  additions : Int32
+  deletions : Int32
+  changed_files : Int32
+  checks : GitChecks?
+}
+pub fn GitPullRequest::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GitPullRequest
+pub impl @json.ToJson for GitPullRequest
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GitPullRequestReply {
+  pull_request : GitPullRequest?
+  compare_url : String?
+  branch : String?
+}
+pub fn GitPullRequestReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GitPullRequestReply
+pub impl @json.ToJson for GitPullRequestReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubCheck {
+  name : String
+  state : String
+  url : String?
+  workflow : String?
+}
+pub fn GithubCheck::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubCheck
+pub impl @json.ToJson for GithubCheck
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubCheckoutChanges {
+  Ask
+  Stash
+  Discard
+  Carry
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubCheckoutPayload {
+  cwd : String
+  repository_url : String
+  number : Int32
+  changes : GithubCheckoutChanges
+  update : Bool
+}
+pub fn GithubCheckoutPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubCheckoutPayload
+pub impl @json.ToJson for GithubCheckoutPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubCheckoutReply {
+  CheckoutSuccess(String)
+  CheckoutNeedsConfirmation
+  CheckoutFailure(String, String?)
+}
+pub fn GithubCheckoutReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubCheckoutReply
+pub impl @json.ToJson for GithubCheckoutReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubCheckoutStatus {
+  branch : String?
+  pull_request_url : String?
+  has_open_pull_request : Bool
+}
+pub fn GithubCheckoutStatus::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubCheckoutStatus
+pub impl @json.ToJson for GithubCheckoutStatus
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubComment {
+  author : String?
+  body_html : String
+  url : String
+  created_at : String
+}
+pub fn GithubComment::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubComment
+pub impl @json.ToJson for GithubComment
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubCommentableFile {
+  path : String
+  left_lines : Array[Int32]
+  right_lines : Array[Int32]
+}
+pub fn GithubCommentableFile::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubCommentableFile
+pub impl @json.ToJson for GithubCommentableFile
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubItem {
+  number : Int32
+  title : String
+  url : String
+  author : String?
+  avatar_url : String?
+  draft : Bool
+}
+pub fn GithubItem::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubItem
+pub impl @json.ToJson for GithubItem
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubListKind {
+  CreatedByMe
+  AllOpen
+  Issues
+}
+pub fn GithubListKind::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubListKind
+pub impl @json.ToJson for GithubListKind
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubListPayload {
+  cwd : String
+  kind : GithubListKind
+  limit : Int32
+}
+pub fn GithubListPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubListPayload
+pub impl @json.ToJson for GithubListPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubListReply {
+  repository : String
+  repository_url : String
+  items : Array[GithubItem]
+  has_more : Bool
+  avatar_error : String?
+}
+pub fn GithubListReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubListReply
+pub impl @json.ToJson for GithubListReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubPullRequestDetail {
+  item : GithubItem
+  state : String
+  mergeable : String
+  body_html : String
+  base : String
+  head : String
+  additions : Int32
+  deletions : Int32
+  changed_files : Int32
+  comments : Array[GithubComment]
+  checks : Array[GithubCheck]
+  created_at : String
+  reviewers : Array[GithubReviewer]
+  assignees : Array[String]
+  labels : Array[String]
+  milestone : String?
+}
+pub fn GithubPullRequestDetail::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubPullRequestDetail
+pub impl @json.ToJson for GithubPullRequestDetail
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubPullRequestPayload {
+  cwd : String
+  repository_url : String
+  number : Int32
+}
+pub fn GithubPullRequestPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubPullRequestPayload
+pub impl @json.ToJson for GithubPullRequestPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReview {
+  url : String
+  head : String
+  base : String
+  threads : Array[GithubReviewThread]
+  commentable : Array[GithubCommentableFile]
+}
+pub fn GithubReview::can_comment(Self, String, Bool, Int32) -> Bool
+pub fn GithubReview::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReview
+pub impl @json.ToJson for GithubReview
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubReviewAction {
+  Post(path~ : String, side~ : String, line~ : Int32, body~ : String, head~ : String)
+  Reply(comment~ : String, body~ : String)
+  Delete(comment~ : String)
+  Resolve(thread~ : String, resolved~ : Bool)
+}
+pub fn GithubReviewAction::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewAction
+pub impl @json.ToJson for GithubReviewAction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewComment {
+  id : String
+  body_html : String
+  url : String
+  author : String?
+  avatar_url : String?
+  created_at : String
+  can_delete : Bool
+}
+pub fn GithubReviewComment::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewComment
+pub impl @json.ToJson for GithubReviewComment
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewFile {
+  path : String
+  original : String?
+  modified : String?
+}
+pub fn GithubReviewFile::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewFile
+pub impl @json.ToJson for GithubReviewFile
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewFilePayload {
+  cwd : String
+  path : String
+  base : String
+  head : String
+}
+pub fn GithubReviewFilePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewFilePayload
+pub impl @json.ToJson for GithubReviewFilePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubReviewFileReply {
+  ReviewFileLoaded(GithubReviewFile?)
+  ReviewFileFailed(String)
+}
+pub fn GithubReviewFileReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewFileReply
+pub impl @json.ToJson for GithubReviewFileReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewMutationPayload {
+  cwd : String
+  url : String
+  action : GithubReviewAction
+}
+pub fn GithubReviewMutationPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewMutationPayload
+pub impl @json.ToJson for GithubReviewMutationPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubReviewMutationReply {
+  ReviewMutationSuccess
+  ReviewMutationFailure(String)
+}
+pub fn GithubReviewMutationReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewMutationReply
+pub impl @json.ToJson for GithubReviewMutationReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubReviewReply {
+  ReviewLoaded(GithubReview?)
+  ReviewLoadFailed(String)
+}
+pub fn GithubReviewReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewReply
+pub impl @json.ToJson for GithubReviewReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewThread {
+  id : String
+  path : String
+  side : String
+  line : Int32?
+  original_line : Int32?
+  resolved : Bool
+  outdated : Bool
+  can_reply : Bool
+  can_resolve : Bool
+  can_unresolve : Bool
+  comments : Array[GithubReviewComment]
+}
+pub fn GithubReviewThread::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewThread
+pub impl @json.ToJson for GithubReviewThread
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GithubReviewer {
+  name : String
+  state : String
+}
+pub fn GithubReviewer::to_json(Self) -> @json.Json
+pub impl @json.FromJson for GithubReviewer
+pub impl @json.ToJson for GithubReviewer
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Repository {
+  full_name : String
+  owner : String
+  owner_type : String
+  default_branch : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct RepositoryPage {
+  connected : Bool
+  authorize_url : String
+  repos : Array[Repository]
+  has_more : Bool
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
+
+// Type aliases
+
+// Traits

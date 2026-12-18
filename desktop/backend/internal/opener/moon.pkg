@@ -4,7 +4,7 @@ import {
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/workspaces",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/backend/platform",
   "openseek_desktop/protocol",
   "moonbitlang/core/async",

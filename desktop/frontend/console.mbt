@@ -127,22 +127,6 @@ fn ConsoleState::login_url(self : ConsoleState) -> String {
 }
 
 ///|
-test "a Cloud route keeps the Chat list over the stored sidebar pick" {
-  let model = {
-    ..console_test_model(),
-    console: empty_console_state(None, login_return_to="/cloud"),
-    navigation: {
-      ..console_test_model().navigation,
-      location: Some({ device: None, target: Cloud, }),
-    },
-    sidebar_mode: ChatMode,
-    sidebar_revealed: None,
-  }
-  let (_, next) = update(test_dispatch(), SidebarModeLoaded(WorkMode), model)
-  assert_true(next.sidebar_mode is ChatMode)
-}
-
-///|
 test "browser sign-in returns to the same versioned console URL" {
   let console = empty_console_state(
     Some("d_abc"),
@@ -355,7 +339,13 @@ fn update_console_msg(
       let epoch = model.account_epoch + (if local_console { 1 } else { 0 })
       (
         @cmd.batch([
-          fetch_account(dispatch, false, epoch, local_console~),
+          fetch_account(
+            dispatch,
+            false,
+            epoch,
+            local_console~,
+            allow_guest=model.supports_guest(),
+          ),
           if local_console {
             fetch_console_me(dispatch)
           } else {

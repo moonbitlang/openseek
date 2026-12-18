@@ -277,6 +277,7 @@ fn Entry::view(
   action_emit : @cmd.Emit[Action],
   input : Input,
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   if native && @mobile_shell.owns(ComposerControls) {
     return @html.nothing
@@ -437,7 +438,7 @@ fn Entry::view(
     .map(menu => self.followup_menu(locale~, menu, emit)),
     overlay: completion.map(completion => completion.view(locale~, emit)),
   }
-  view.render(locale~, native~, emit)
+  view.render(locale~, native~, header~, emit)
 }
 
 ///|

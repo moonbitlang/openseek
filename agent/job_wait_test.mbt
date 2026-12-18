@@ -70,12 +70,15 @@ async fn exercise_job_wait(wake : WaitWake) -> Unit {
           @agent.run_turn_in_scope(
             runtime~,
             scope~,
-            api_key="test",
-            model=Deepseek(V4Flash),
+            client=Client(
+              api_key="test",
+              model=Deepseek(V4Flash),
+              api_url=url,
+              thinking=Max,
+            ),
             session=saved,
             content=Content([Text("process the result")]),
             tools~,
-            api_url=url,
             max_steps=3,
             append_item=(session, item) => {
               saved = session.append(item)
@@ -231,11 +234,14 @@ async fn exercise_plain_finish(existing : Bool) -> Unit {
     let result = @agent.run_turn_in_scope(
       runtime~,
       scope~,
-      api_key="test",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session=Session(SessionId("finish-live-job"), system_prompt="system"),
       content=Content([Text("start server")]),
-      api_url=url,
       max_steps=3,
       tools=Tools(
         [@job_wait.definition(), @finish.definition()],
@@ -297,11 +303,14 @@ async test "job_wait unknown ids return a tool error and let the model recover" 
     let result = @agent.run_turn_in_scope(
       runtime~,
       scope~,
-      api_key="test",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session=Session(SessionId("wait-invalid"), system_prompt="system"),
       content=Content([Text("test")]),
-      api_url=url,
       max_steps=2,
       tools=Tools([@job_wait.definition()], background_jobs=jobs),
       append_item=(session, item) => session.append(item),
@@ -327,11 +336,14 @@ async test "job_wait in the last model step records an error rather than waiting
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session=Session(SessionId("wait-budget"), system_prompt="system"),
       content=Content([Text("test")]),
-      api_url=url,
       max_steps=1,
       tools=Tools([@job_wait.definition()]),
       append_item=(session, item) => session.append(item),
@@ -390,11 +402,14 @@ async test "mixed job_wait batch returns an error and executes the following too
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session=Session(SessionId("wait-mixed"), system_prompt="system"),
       content=Content([Text("test")]),
-      api_url=url,
       max_steps=2,
       tools=Tools([@job_wait.definition(), @finish.definition()]),
       append_item=(session, item) => session.append(item),

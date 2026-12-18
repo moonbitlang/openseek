@@ -684,6 +684,10 @@ test('appearance sync alone keeps the Web settings form usable', {tag: '@webkit-
 test('native device removal opens a Web confirmation and retires the covered form', {tag: '@webkit-layout'}, async ({page}) => {
   await new CloudHarness(page).install();
   await openShellSettings(page, 'remote', 'settingsDevices');
+  await expect.poll(() => shellState(page, 'settingsDevices')).toMatchObject({
+    refresh: {enabled: true},
+    devices: [{id: 'device-a', status: 'Connected'}],
+  });
   const {token, devices} = await expectShellSnapshot(page, shellFixtures.settingsDevices);
   expect(devices[0].name).toBe('Test Mac');
   expect(devices[0].remove.id).toBe(shellFixtures.removeDevice.action);

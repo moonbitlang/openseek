@@ -217,10 +217,6 @@ const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
 const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
 
 ///|
-/// The sidebar list (Chat or Work) this page last showed.
-const SidebarModeStorageKey : String = "openseek.sidebar_mode"
-
-///|
 /// Browser Cloud preferences must not replace any connected host's settings.
 const CloudFollowupBehaviorStorageKey : String = "openseek.cloud_followup_behavior"
 
@@ -1361,12 +1357,22 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
+  TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(
+    query~ : String,
+    github_open~ : Bool,
+    owner_open~ : Bool,
+    hover_seq~ : Int32,
+  )
+  TrayBranchMenu
 }
 
 ///|
 fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
   match (self, other) {
     (ProjectMenu(..), ProjectMenu(..)) => true
+    (TrayEnvironmentMenu(..), TrayEnvironmentMenu(..)) => true
+    (TrayProjectMenu(..), TrayProjectMenu(..)) => true
     _ => self == other
   }
 }
@@ -1579,6 +1585,8 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  pending_draft_move_from : @interop.ConversationIdentity?
+  cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -1640,12 +1648,6 @@ priv struct Model {
   narrow : Bool
   // Wide-column and narrow-drawer visibility for the left sidebar.
   sidebar : SidebarState
-  // Which list the sidebar shows. The switch in its header sets this, and it
-  // follows the conversation on screen: `sidebar_revealed` is the activation
-  // the mode last followed, so only a different one moves it again and a
-  // manual pick holds while the same conversation stays up.
-  sidebar_mode : @sidebar.Mode
-  sidebar_revealed : (@sidebar.Mode, String)?
   // Right-panel visibility is shared by the shell grid, file-editor lifecycle,
   // and native Browser geometry, so the application root is its single owner.
   // The right-panel component receives these values as read-only input.
@@ -1827,6 +1829,8 @@ priv struct Model {
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
+  // Guest mode includes the local draft before the first send obtains a session.
+  is_guest : Bool
   account_epoch : Int32
   account_controls : AccountControls
   remote_access : RemoteAccess?
@@ -1843,6 +1847,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  deletion : AccountDeletion
   preferences : AccountPreferences
   background_access : AccountPreferences
   web_push : @web_push.State
@@ -1854,6 +1859,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    deletion: Idle,
     preferences: AccountPreferences::empty(),
     background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
@@ -2028,6 +2034,7 @@ priv enum Msg {
   CloseSelectMenu
   ProjectMenuQueryChanged(String)
   ProjectMenuProjectChosen(@common.Uri)
+  SessionTray(SessionTrayMsg)
   // A pick in the unified model chip, as a `ModelChoice` wire value. Within
   // the visible conversation's own agent it selects that conversation's
   // model; on a composing conversation a cross-agent pick hands the fresh
@@ -2067,6 +2074,8 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
+  GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,
@@ -2098,6 +2107,7 @@ priv enum Msg {
   AccountCancelFinished(Int32)
   // The account's Sign out button.
   RemoteDisconnectClicked
+  AccountDeletion(AccountDeletionMsg)
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)
@@ -2121,10 +2131,7 @@ priv enum Msg {
   // The API-setup modal's explicit "Done" button once Custom setup is usable.
   FinishApiSetup
   ToggleSidebar
-  // The sidebar header's Chat/Work switch, and the stored pick read back at
-  // startup.
-  SidebarModeSelected(@sidebar.Mode)
-  SidebarModeLoaded(@sidebar.Mode)
+  NewCloudRepoChat(String)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -3044,6 +3051,11 @@ fn initial_model(
   } else {
     ("/console/", false)
   }
+  let language : @i18n.Preference = if !desktop && domestic_site {
+    SimplifiedChinese
+  } else {
+    System
+  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -3102,24 +3114,18 @@ fn initial_model(
     system_dark: host_prefers_dark(desktop),
     display: {
       theme: System,
-      language: System,
+      language,
       app_font_size: None,
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
       work_sidebar_layout: BrowseByProject,
     },
-    locale: English,
+    locale: language.resolve([]),
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
     sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
-    sidebar_mode: if !desktop && page_device is None {
-      ChatMode
-    } else {
-      WorkMode
-    },
-    sidebar_revealed: None,
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,
@@ -3191,6 +3197,8 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    pending_draft_move_from: None,
+    cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,
@@ -3199,6 +3207,7 @@ fn initial_model(
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
     account: None,
+    is_guest: false,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
@@ -3263,6 +3272,10 @@ fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
   if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
     return self
   }
+  if menu is (TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+    !self.session_tray_editable() {
+    return self
+  }
   let select_menu = if self.select_menu is Some(open_menu) &&
     open_menu.same_menu(menu) {
     None
@@ -3287,7 +3300,7 @@ fn Model::is_relay_console(self : Model) -> Bool {
 
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
-  self.is_relay_console() && !self.is_android_app
+  self.is_relay_console() && !self.is_android_app && !self.is_domestic_web()
 }
 
 ///|

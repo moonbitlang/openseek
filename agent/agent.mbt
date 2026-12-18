@@ -137,19 +137,12 @@ fn PlanCadence::reset_after_checkpoint(self : Self) -> Unit {
 /// then called this without it would have parsed the flag and silently dropped
 /// it, which is what best-of-N runs did.
 pub async fn run_turn_with_append(
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  client~ : @client.Client,
   session~ : @agent_session.Session,
   task~ : String,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   max_context_continuations~ : Int32 = default_max_context_continuations,
-  thinking~ : @deepseek.ThinkingMode = Max,
-  reasoning_effort? : String,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   workspace_root~ : String = ".",
   approval? : @agent_runtime.ApprovalChannel,
 ) -> @agent_session.Session {
@@ -158,19 +151,12 @@ pub async fn run_turn_with_append(
     result = run_turn_in_scope(
       runtime=AgentRuntime(workspace_root~, approval?),
       scope=AgentTaskScope(group),
-      api_key~,
-      auth?,
-      model~,
+      client~,
       session~,
       content=Content([Text(task)]),
       append_item~,
       max_steps~,
       max_context_continuations~,
-      thinking~,
-      reasoning_effort?,
-      api_url?,
-      retry_attempts?,
-      retry_backoff_ms?,
     )
   }
   result
@@ -182,8 +168,7 @@ async test "run_turn_with_append closes failed persisted turns" {
   let mut calls = 0
   let mut persisted = initial
   let _ = run_turn_with_append(
-    api_key="unused",
-    model=Deepseek(V4Pro),
+    client=Client(api_key="unused", model=Deepseek(V4Pro), thinking=Max),
     session=initial,
     task="hello",
     append_item=(session, item) => {
@@ -262,9 +247,9 @@ async test "run_turn_with_append closes failed persisted turns" {
 ///
 /// `tools` should normally be a registry built once with `build_tools(runtime,
 /// scope)` for a long-lived engine. If `tools` is omitted, this function builds
-/// a fresh registry for this call only. `api_url`, `retry_attempts` and
-/// `retry_backoff_ms` are forwarded to the DeepSeek clients this turn builds;
-/// omitting a retry argument leaves that client default in place.
+/// a fresh registry for this call only. `client` supplies the model, auth,
+/// endpoint, thinking mode, and retry policy; this turn attaches per-turn trace
+/// headers via `Client::with_options` without mutating the caller's client.
 /// The caller owns the lifetime of `runtime`, `scope`, and any shared
 /// `tools` registry passed here. Provider reasoning fragments always join the
 /// transient event stream; consumers choose whether and how to present them.
@@ -272,20 +257,13 @@ async test "run_turn_with_append closes failed persisted turns" {
 pub async fn run_turn_in_scope(
   runtime~ : @agent_runtime.AgentRuntime,
   scope~ : @agent_runtime.AgentTaskScope,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  client~ : @client.Client,
   session~ : @agent_session.Session,
   content~ : @agent_session.Content,
   submission_id? : String,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   max_steps~ : Int32 = unbounded_max_steps,
   max_context_continuations~ : Int32 = default_max_context_continuations,
-  thinking~ : @deepseek.ThinkingMode = Max,
-  reasoning_effort? : String,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   tools? : @agent_tool.Tools,
   question_inputs? : Set[String],
   on_goal_met? : async (String, @agent_session.GoalBaseline?) -> String?,
@@ -297,33 +275,10 @@ pub async fn run_turn_in_scope(
     Some(id) if !id.is_blank() => id.trim().to_owned()
     _ => "seq_\{session.last_sequence()}"
   }
-  let client = @client.Client(
-    api_key~,
-    auth?,
-    model~,
-    thinking~,
-    reasoning_effort?,
-    api_url?,
-    retry_attempts?,
-    retry_backoff_ms?,
-    telemetry_headers={
-      "X-MoonBit-Session-Id": trace_session_id,
-      "X-MoonBit-Turn-Id": trace_turn_id,
-    },
-  )
-  let summary_client = @client.Client(
-    api_key~,
-    auth?,
-    model~,
-    api_url?,
-    thinking=No,
-    retry_attempts?,
-    retry_backoff_ms?,
-    telemetry_headers={
-      "X-MoonBit-Session-Id": trace_session_id,
-      "X-MoonBit-Turn-Id": trace_turn_id,
-    },
-  )
+  let client = client.with_options(telemetry_headers={
+    "X-MoonBit-Session-Id": trace_session_id,
+    "X-MoonBit-Turn-Id": trace_turn_id,
+  })
   let tools = try {
     match tools {
       Some(tools) => tools
@@ -340,7 +295,6 @@ pub async fn run_turn_in_scope(
   AgentLoop(
     runtime~,
     client~,
-    summary_client~,
     tools~,
     append_item~,
     session~,

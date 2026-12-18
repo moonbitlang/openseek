@@ -432,6 +432,7 @@ fn Model::work_sidebar_projects(
       conversations: stamped,
       row: {
         id,
+        kind: @project.Workspace,
         title: match host_name {
           None => ws.uri.path
           Some(name) => name + " · " + ws.uri.path
@@ -504,7 +505,6 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
     physical_equal(self.devices, previous.devices) &&
     self.is_desktop == previous.is_desktop &&
     physical_equal(self.ssh_ui.hosts, previous.ssh_ui.hosts) &&
-    self.sidebar_mode == previous.sidebar_mode &&
     physical_equal(self.folded_projects, previous.folded_projects) &&
     physical_equal(self.session_search_hosts, previous.session_search_hosts) &&
     self.screen == previous.screen &&
@@ -544,13 +544,59 @@ fn Model::work_overview_entries(
 }
 
 ///|
+
+///|
+fn Model::cloud_sidebar_status_entries(self : Model) -> Array[@section.Entry] {
+  if self.account is None {
+    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
+    [
+      @section.Placeholder({
+        id: "cloud-sign-in",
+        label: match self.account_controls.login {
+          Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
+          Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
+          None => @sidebar_messages.text(self.locale, CloudSidebarSignInHint)
+        },
+        class_name: "cloud-sign-in",
+        nested: false,
+        action: Some({
+          title: @settings.text(
+            self.locale,
+            if can_cancel {
+              Cancel
+            } else {
+              SignIn
+            },
+          ),
+          intent: if can_cancel {
+            CancelCloudSignIn
+          } else {
+            CloudSignIn
+          },
+          disabled: if can_cancel {
+            self.account_controls.login is Some(Cancelling(..))
+          } else {
+            self.account_controls.connecting
+          },
+        }),
+      }),
+    ]
+  } else if self.cloud_list_placeholder() is Some(row) {
+    [@section.Placeholder(row)]
+  } else {
+    []
+  }
+}
+
+///|
 fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
   let mut current : @project.Input? = None
   let recent : Array[(RowStamp, @conversation.Input)] = []
   for device in self.devices {
     guard device.state is Some(dev) else { continue }
     for project in self.work_sidebar_projects(dev) {
-      let is_current = dev.channel == self.focused &&
+      let is_current = !self.cloud_selected() &&
+        dev.channel == self.focused &&
         dev.active_project == Some(project.workspace)
       if is_current {
         current = Some(project.project_input())
@@ -560,6 +606,23 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
       }
     }
   }
+  let (repo_groups, loose_group) = self.cloud_sidebar_groups()
+  if current is None && self.cloud_selected() {
+    for group in repo_groups {
+      if group.activation is Some(_) {
+        current = Some(group)
+        break
+      }
+    }
+    if current is None &&
+      loose_group is Some(group) &&
+      group.activation is Some(_) {
+      current = Some(group)
+    }
+  }
+  for pair in self.cloud_chat_rows(grouped=false, nested=false) {
+    recent.push(pair)
+  }
   let current = match current {
     Some(project) => @section.Project(project)
     None =>
@@ -568,10 +631,9 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
         label: @sidebar_messages.text(self.locale, CurrentWorkspace),
         action: Some({
           title: @sidebar_messages.text(self.locale, NewConversation),
-          disabled: !self
-          .focused_device()
-          .map_or(false, dev => self.can_start_work_chat(dev)),
-          intent: NewWorkConversation,
+          disabled: !self.work_available() &&
+          !self.can_create_cloud_conversation(),
+          intent: UnifiedNewConversation,
         }),
         conversations: [],
       })
@@ -588,30 +650,50 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
-fn Model::work_sidebar_sections(
+fn Model::unified_sidebar_sections(
   self : Model,
   overview? : Array[@project.Input],
 ) -> Array[@section.Input] {
   // Older mobile shells need every project mounted to read its controls.
   let project_focus = (!self.native_sidebar || overview is Some(_)) &&
     self.display.work_sidebar_layout is RecentConversations
-  if !self.has_active_devices() && !project_focus {
-    return []
-  }
-  // A relay can browse projects from several devices, but can only add to
-  // the device the page is working on.
-  let picker_owner = if self.is_relay_console() {
-    self.focused_device()
+  let entries : Array[@section.Entry] = if project_focus {
+    let items = self.cloud_sidebar_status_entries()
+    items.append(self.work_focus_entries())
+    items
   } else {
-    self.devices.get(0).bind(device => device.state)
+    let items : Array[@section.Entry] = self.cloud_sidebar_status_entries()
+    let (repo_groups, loose_group) = self.cloud_sidebar_groups()
+    for group in repo_groups {
+      items.push(@section.Project(group))
+    }
+    if loose_group is Some(group) {
+      items.push(@section.Project(group))
+    }
+    if self.has_active_devices() {
+      if overview is Some(projects) {
+        for project in projects {
+          items.push(@section.Project(project))
+        }
+      } else {
+        for device in self.devices {
+          if device.state is Some(dev) {
+            items.append(self.work_overview_entries(dev))
+          }
+        }
+      }
+    }
+    items
   }
+  let can_create_new = self.work_available() ||
+    self.can_create_cloud_conversation()
   [
     @section.Input::{
       id: "openseek.projects",
-      action: picker_owner.map(dev => {
+      action: Some({
         title: @sidebar_messages.text(self.locale, New),
-        disabled: false,
-        intent: PickProject(dev.channel),
+        disabled: !can_create_new,
+        intent: UnifiedNewConversation,
       }),
       secondary_actions: [],
       project_row_scope: if project_focus {
@@ -619,39 +701,9 @@ fn Model::work_sidebar_sections(
       } else {
         None
       },
-      entries: if project_focus {
-        self.work_focus_entries()
-      } else if overview is Some(projects) {
-        projects.map(project => @section.Project(project))
-      } else {
-        let entries : Array[@section.Entry] = []
-        for device in self.devices {
-          if device.state is Some(dev) {
-            entries.append(self.work_overview_entries(dev))
-          }
-        }
-        entries
-      },
+      entries,
     },
   ]
-}
-
-///|
-/// The list holding the conversation on screen, with that conversation's
-/// identity; `None` on a page that shows no conversation. Cloud conversations
-/// belong to Chats; registered project conversations belong to Work. Cloud
-/// home and a Cloud draft claim no list, even while the host keeps its
-/// project's conversation behind them.
-fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
-  if self.cloud_selected() {
-    return self.cloud_identity().map(owner => (ChatMode, owner.session()))
-  }
-  guard self.focused_device() is Some(dev) else { return None }
-  guard dev.active_project is Some(project) else { return None }
-  if dev.is_chat_workspace(project) {
-    return None
-  }
-  Some((WorkMode, self.active_session))
 }
 
 ///|
@@ -684,17 +736,14 @@ fn Model::sidebar_component_input(
         }
     }
   }
-  let work_sections = self.work_sidebar_sections(overview?)
+  let sections = self.unified_sidebar_sections(overview?)
   @sidebar.Input::{
     search: self.session_search,
     search_state: self.sidebar_search_state(),
     notices,
     locale: self.locale,
-    mode: self.sidebar_mode,
-    work_available: self.work_available(),
     tools: self.sidebar_tools(),
-    chat_sections: self.chat_sidebar_sections(),
-    work_sections,
+    sections,
     update_label: self.self_update.sidebar_label(locale=self.locale),
     update_enabled: self.self_update.sidebar_enabled(),
     settings_active: self.settings_dialog_open(),
@@ -832,12 +881,19 @@ fn settings_account_banner(
       )
   }
   let controls = if account is Some(_) {
+    let disabled = model.connecting || busy || model.deletion.is_busy()
     [
       @rui.button(
         variant=Secondary,
-        disabled=model.connecting || busy,
+        disabled~,
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(locale, SignOut),
+      ),
+      @rui.button(
+        variant=Destructive,
+        disabled~,
+        on_click=dispatch(AccountDeletion(Open)),
+        @settings.text(locale, DeleteAccount),
       ),
     ]
   } else {
@@ -1812,6 +1868,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
+          allow_links=!model.is_domestic_web(),
           Host(key),
           checkout,
           model.changes,
@@ -2051,17 +2108,23 @@ fn web_topbar(
   model : Model,
   column : ChatColumn,
 ) -> @html.Html {
-  let header = if column is Access(Device(_)) || model.cloud_selected() {
+  let header = if column is Access(Device(_)) ||
+    model.cloud_selected() ||
+    model.session_tray_editable() {
     [
       @html.h1(
         class="topbar-title",
         if column is Access(Device(_)) {
           "MoonBit 365"
-        } else {
+        } else if model.cloud_selected() {
           model.cloud_title()
+        } else {
+          shell_text(model.locale, NewChatLabel)
         },
       ),
-      if model.cloud_selected() && model.cloud_display_status() is Some(status) {
+      if model.cloud_selected() &&
+        !model.session_tray_editable() &&
+        model.cloud_display_status() is Some(status) {
         run_indicator(
           status,
           status is (Running | Step(_)),
@@ -2104,12 +2167,12 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
+  let (quick_open_html, selection_actions_html) = shell_overlays
   let column = model.chat_column()
   let host_gated = column is Access(Device(_))
   let notice = if !host_gated || model.navigation.phase is Invalid {
@@ -2200,6 +2263,7 @@ fn view(
                       workspace.map_or([], w => (w.rows)()) +
                       @session_changes.rows(
                         locale=model.locale,
+                        allow_links=!model.is_domestic_web(),
                         owner,
                         None,
                         model.changes,
@@ -2217,17 +2281,24 @@ fn view(
         (content, Chat)
       }
       Access(gate) => {
-        let body = match gate {
-          Cloud(account) => account.cloud_view(dispatch, model)
+        let items = match gate {
+          Cloud(account) =>
+            if model.session_tray_editable() && model.has_host() {
+              [account.cloud_view(dispatch, model), composer_html]
+            } else {
+              [account.cloud_view(dispatch, model)]
+            }
           Device(device) =>
-            device.web_view(
-              dispatch,
-              model.console,
-              model.locale,
-              mobile_page=native_page is Some(_),
-            )
+            [
+              device.web_view(
+                dispatch,
+                model.console,
+                model.locale,
+                mobile_page=native_page is Some(_),
+              ),
+            ]
         }
-        ([body], gate.page())
+        (items, gate.page())
       }
       LoadFailed(message~, retry~) =>
         (
@@ -2242,7 +2313,37 @@ fn view(
           ChatError,
         )
       Loading => ([conversation_loading_view(locale=model.locale)], Loading)
-      Onboarding => ([onboarding_view(dispatch, model)], Ready)
+      Onboarding =>
+        if model.session_tray_editable() {
+          (
+            [
+              @html.section(id="transcript", class="transcript", [
+                @html.div(class="stream", [
+                  @html.div(class="empty", [
+                    @html.div(class="empty-badge", [
+                      @icons.icon(@icons.icon_logo),
+                    ]),
+                    @html.h2(
+                      class="empty-title",
+                      tray_text(
+                        model.locale,
+                        "What would you like to build?",
+                        "想构建什么？",
+                        "想建構什麼？",
+                        "何を作りますか？",
+                        "¿Qué te gustaría construir?",
+                      ),
+                    ),
+                  ]),
+                ]),
+              ]),
+              composer_html,
+            ],
+            Ready,
+          )
+        } else {
+          ([onboarding_view(dispatch, model)], Ready)
+        }
       Transcript(conversation=conv, ..) => {
         let content = [
           transcript_html,
@@ -2364,6 +2465,7 @@ fn view(
       ],
     ),
     remove_device_dialog(dispatch, model),
+    delete_account_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
       dispatch,
@@ -2393,21 +2495,20 @@ fn view(
       dispatch.map(msg => FileShareDialog(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    model.downloads.dialog(
+    if model.show_app_downloads() {
+      model.downloads.dialog(model.locale)
+    } else {
+      @html.nothing
+    },
+    model.downloads.add_device_dialog(
       model.locale,
-      include_android=!model.is_domestic_web(),
+      include_downloads=!model.is_domestic_web(),
     ),
-    model.downloads.add_device_dialog(model.locale),
     ssh_modal(dispatch, model),
     @project_picker.view(
       locale=model.locale,
       dispatch.map(msg => ProjectPicker(msg)),
       model.project_picker,
-      location?=if model.is_desktop && model.project_picker is Some(_) {
-        Some(ssh_locations(dispatch, model, project_source_html))
-      } else {
-        None
-      },
     ),
     artifact_followup_dialog(dispatch, model),
     model.self_update.confirm_restart_modal(
@@ -2718,92 +2819,6 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
       intent: RefreshCloudConversations,
     }),
   })
-}
-
-///|
-fn Model::can_create_cloud_conversation(self : Model) -> Bool {
-  self.cloud_account() is Some(_) && !self.cloud.creating_session()
-}
-
-///|
-fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
-  let entries : Array[@section.Entry] = []
-  if self.account is None {
-    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
-    entries.push(
-      @section.Placeholder({
-        id: "cloud-sign-in",
-        label: match self.account_controls.login {
-          Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
-          Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
-          None => @sidebar_messages.text(self.locale, CloudSignInHint)
-        },
-        class_name: "cloud-sign-in",
-        nested: false,
-        action: Some({
-          title: @settings.text(
-            self.locale,
-            if can_cancel {
-              Cancel
-            } else {
-              SignIn
-            },
-          ),
-          intent: if can_cancel {
-            CancelCloudSignIn
-          } else {
-            CloudSignIn
-          },
-          disabled: if can_cancel {
-            self.account_controls.login is Some(Cancelling(..))
-          } else {
-            self.account_controls.connecting
-          },
-        }),
-      }),
-    )
-  } else if self.cloud_list_placeholder() is Some(row) {
-    entries.push(@section.Placeholder(row))
-  }
-  for row in ordered_conversations(self.cloud_chat_rows()) {
-    entries.push(@section.Conversation(row))
-  }
-  // Archived Cloud chats live on Settings' archived page.
-  let chats : @section.Input = {
-    id: "cloud.chats",
-    project_row_scope: None,
-    action: Some({
-      title: @sidebar_messages.text(self.locale, New),
-      disabled: !self.can_create_cloud_conversation(),
-      intent: NewCloudConversation,
-    }),
-    secondary_actions: [
-      GithubRepository(disabled=self.cloud_account() is None),
-      ImportConversation(disabled=self.cloud_account() is None),
-    ],
-    entries,
-  }
-  [chats]
-}
-
-///|
-fn scheduled_read_only_view(
-  locale : @i18n.Locale,
-  dispatch : @cmd.Emit[Msg],
-) -> @html.Html {
-  @html.div(class="composer archived-read-only", [
-    @html.div(class="archived-read-only-bar", [
-      @html.span(
-        class="archived-read-only-text",
-        shell_text(locale, ScheduleReadOnly),
-      ),
-      @html.button(
-        class="archived-read-only-restore",
-        on_click=dispatch(OpenSchedules),
-        shell_text(locale, ViewTask),
-      ),
-    ]),
-  ])
 }
 
 ///|

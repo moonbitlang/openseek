@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbitlang/openseek/schedules"
+package "moonbitlang/openseek_schedules"
 
 import {
   "moonbitlang/core/debug",
@@ -24,13 +24,31 @@ pub fn save(SchedulesReply, ScheduleSavePayload, Int64, () -> String raise) -> S
 
 pub fn take_due(SchedulesReply, Int64, (ScheduleEntry) -> Bool raise) -> SchedulesReply? raise
 
+pub fn tick(SchedulesReply, Int64, (ScheduleEntry, String) -> RunTarget? raise) -> (SchedulesReply?, Array[Launch]) raise
+
+pub fn wake_at(SchedulesReply, Int64) -> Int64?
+
 // Errors
 
 // Types and methods
+pub(all) struct Launch {
+  run : ScheduleRun
+  spec : ScheduleSpec
+  approval : String
+  max_steps : Int32
+  deadline : Int64
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum PauseReason {
   Manual
   InsufficientCredits
+}
+
+pub(all) struct RunTarget {
+  session : String
+  workspace : String
+  log_path : String?
 }
 
 #derive(Eq, @debug.Debug)

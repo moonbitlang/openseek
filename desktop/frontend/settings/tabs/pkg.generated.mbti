@@ -23,7 +23,7 @@ pub(all) enum Section {
   Remote
   Data
 }
-pub fn Section::available(Self, desktop~ : Bool, host~ : Bool, account~ : Bool) -> Bool
+pub fn Section::available(Self, desktop~ : Bool, host~ : Bool, account~ : Bool, connectors? : Bool) -> Bool
 pub fn Section::id(Self) -> String
 pub fn Section::label(Self, @i18n.Locale) -> String
 

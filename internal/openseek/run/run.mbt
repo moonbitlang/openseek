@@ -226,15 +226,15 @@ async fn run_general(
   }
   match @setup.resolved_session_id(matches) {
     None => {
-      let resolved = @setup.resolve_chat_runtime(matches, None)
-      let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+      let chat = @setup.resolve_chat_runtime(matches, None)
+      let client = chat.client(retry_attempts?, retry_backoff_ms?)
       let session_scratch_dir = @fs.tmpdir(prefix="openseek-session-")
       defer @async.protect_from_cancel(() => {
         @fs.remove(session_scratch_dir, recursive=true)
       })
       let system_prompt_text = @setup.configured_system_prompt(
         matches,
-        model,
+        chat.model,
         workspace_root~,
         session_scratch_dir~,
         resources~,
@@ -255,17 +255,11 @@ async fn run_general(
         turn~,
         append_item=(session, item) => session.append(item),
         session_scratch_dir~,
-        api_key~,
-        auth?,
-        model~,
+        chat~,
+        client~,
         task~,
         max_steps?,
         max_context_continuations?,
-        thinking~,
-        reasoning_effort?,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
         workspace_root~,
         review_deadline_ms~,
         approval_policy~,
@@ -285,12 +279,12 @@ async fn run_general(
       // A resumed session keeps the model it recorded unless this run was
       // configured with another one.
       let recorded = store.model(id)
-      let resolved = @setup.resolve_chat_runtime(matches, recorded)
-      let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+      let chat = @setup.resolve_chat_runtime(matches, recorded)
+      let client = chat.client(retry_attempts?, retry_backoff_ms?)
       let writer = @setup.SessionWriter(
         store,
         id,
-        resolved.session_model(),
+        chat.session_model(),
         recorded,
       )
       // Name the recording up front so a user scanning the event stream knows
@@ -315,7 +309,7 @@ async fn run_general(
         store,
         id,
         matches,
-        model,
+        chat.model,
         workspace_root~,
         resources~,
       )
@@ -327,17 +321,11 @@ async fn run_general(
         append_item=(session, item) => writer.append(session, item),
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
-        api_key~,
-        auth?,
-        model~,
+        chat~,
+        client~,
         task~,
         max_steps?,
         max_context_continuations?,
-        thinking~,
-        reasoning_effort?,
-        api_url?,
-        retry_attempts?,
-        retry_backoff_ms?,
         workspace_root~,
         review_deadline_ms~,
         approval_policy~,
@@ -458,7 +446,6 @@ async fn run_preset(
   }
   kind.run(input, {
     matches,
-    thinking,
     workspace_root,
     requested_max_steps,
     session_id,

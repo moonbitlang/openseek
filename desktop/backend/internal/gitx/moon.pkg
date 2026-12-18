@@ -1,5 +1,5 @@
 import {
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/backend/internal/processx",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env" @sys,

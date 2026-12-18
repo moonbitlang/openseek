@@ -61,7 +61,7 @@ pub async fn reveal_path(path : String) -> Int32 {
   } else if @async.platform is MacOS {
     @process.run("open", ["-R", path]).exit_code
   } else {
-    @process.run("xdg-open", [@path.Path(path).dirname().to_string()]).exit_code
+    @process.run("xdg-open", [@pathx.Path(path).dirname().to_string()]).exit_code
   }
 }
 

@@ -41,9 +41,8 @@ fn compaction_messages(
 
 ///|
 /// Generate a handoff summary of the session's projected history through one
-/// model call, failing when the endpoint returns an empty summary. Pass a
-/// `thinking=No` client where the model honors the control (Kimi models
-/// ignore it): a checkpoint summary needs no reasoning budget.
+/// model call, failing when the endpoint returns an empty summary. Keep the
+/// turn's reasoning settings and let the provider choose the output limit.
 pub async fn generate_compaction_summary(
   client~ : @client.Client,
   session : @agent_session.Session,
@@ -84,12 +83,7 @@ pub async fn compact_session(
   store? : @store.SessionStore,
   session : @agent_session.Session,
   append_item? : async (@agent_session.SessionItem) -> @agent_session.Session,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
+  client~ : @client.Client,
 ) -> @agent_session.Session {
   let from_sequence = 1
   let to_sequence = session.last_sequence()
@@ -97,19 +91,10 @@ pub async fn compact_session(
     fail("session compaction requires at least one event")
   }
   @emit.emit(CompactionStarted(from_sequence~, to_sequence~))
-  let client = @client.Client(
-    api_key~,
-    auth?,
-    model~,
-    api_url?,
-    thinking=No,
-    retry_attempts?,
-    retry_backoff_ms?,
-    telemetry_headers={
-      "X-MoonBit-Session-Id": session.id().value(),
-      "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
-    },
-  )
+  let client = client.with_options(telemetry_headers={
+    "X-MoonBit-Session-Id": session.id().value(),
+    "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
+  })
   let summary = generate_compaction_summary(client~, session)
   // The serve loop can receive question activity while this model call runs.
   // Its writer appends the summary of the original range to the latest log.

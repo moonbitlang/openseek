@@ -10,7 +10,8 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/conversation_overview",
   "openseek_desktop/frontend/dock",
@@ -22,7 +23,6 @@ import {
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/office_capture",
   "openseek_desktop/frontend/office_location",
-  "openseek_desktop/frontend/pathx",
   "openseek_desktop/frontend/pdf_capture",
   "openseek_desktop/protocol",
 }

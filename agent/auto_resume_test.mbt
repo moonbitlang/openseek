@@ -51,12 +51,15 @@ async test "soft-ceiling tool batch checkpoints and auto-continues to finish" {
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("build the parser")]),
       append_item=(session, item) => session.append(item),
-      api_url=url,
       tools=probe_tools(["raw-probe-output"]),
     )
     assert_eq(main_requests.length(), 2)
@@ -98,13 +101,16 @@ async test "hard-ceiling batch skip-closes, checkpoints, and auto-continues via 
       system_prompt="system",
     )
     let result = @agent.run_turn_with_append(
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       task="large task",
       append_item=(session, item) => session.append(item),
       max_context_continuations=1,
-      api_url=url,
     )
     assert_eq(main_requests.length(), 2)
     assert_eq(checkpoint_requests.length(), 1)
@@ -141,12 +147,15 @@ async test "running batch budget stops mid-batch, checkpoints, and auto-continue
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("process batches")]),
       append_item=(session, item) => session.append(item),
-      api_url=url,
       tools=flood_tools(59_000),
     )
     assert_eq(main_requests.length(), 2)
@@ -178,13 +187,16 @@ async test "multi-cycle auto-resume chains checkpoints and yields once continuat
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("long grind")]),
       append_item=(session, item) => session.append(item),
       max_context_continuations=2,
-      api_url=url,
       tools=probe_tools(["r1", "r2", "r3"]),
     )
     // Two continuations allow 3 context-window cycles; the 3rd ceiling crossing
@@ -237,12 +249,15 @@ async test "pre-checkpoint and late steers survive into the auto-continued reque
     let result = @agent.run_turn_in_scope(
       runtime~,
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("initial task")]),
       append_item=(session, item) => session.append(item),
-      api_url=url,
     )
     assert_eq(main_requests.length(), 2)
     assert_eq(checkpoint_requests.length(), 1)
@@ -331,12 +346,15 @@ async test "standing goal and active plan checklist re-surface after checkpoint 
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("start working")]),
       append_item=(session, item) => session.append(item),
-      api_url=url,
       tools~,
     )
     assert_eq(main_requests.length(), 3)

@@ -131,7 +131,7 @@ test('history restores the project before creating the next conversation', async
   await expect(page.locator('.topbar-workspace')).toContainText('project-a');
   const shortcut = await page.evaluate(() => navigator.platform.includes('Mac') ? 'Meta+N' : 'Control+N');
   await page.keyboard.press(shortcut); await expect(page).toHaveURL(/\/chat\/new$/);
-  await expect(page.locator('.topbar-workspace')).toContainText('project-a');
+  await expect(page.locator('#session-tray-project-trigger')).toContainText('project-a');
 });
 
 test('archived session deep links report errors and recover on retry', async ({ page }) => {

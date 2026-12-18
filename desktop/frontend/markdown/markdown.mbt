@@ -334,7 +334,10 @@ pub fn workspace_file_card(
   open_file : ((String) -> @cmd.Cmd)?,
 ) -> @html.Html {
   let kind_class = workspace_file_kind_class(reference.kind)
-  let kind_label = workspace_file_kind_label(locale, reference.kind)
+  let badge_label = match reference.extension {
+    Some(extension) => extension.to_upper()
+    None => "FILE"
+  }
   let label = if reference.artifact { reference.name } else { reference.path }
   let title = match locale {
     SimplifiedChinese => "打开 \{label}"
@@ -350,14 +353,11 @@ pub fn workspace_file_card(
     .data_set("context-workspace-file", reference.path)
   let children = [
     @html.span(
-      class="workspace-file-glyph \{kind_class}",
+      class="workspace-file-badge",
       attrs=@html.Attrs::build().aria_hidden("true"),
-      [@icons.codicon(@workspace_file_ref.file_icon_path(reference.kind))],
+      badge_label,
     ),
-    @html.span(class="workspace-file-copy", [
-      @html.span(class="workspace-file-name", reference.name),
-      @html.span(class="workspace-file-kind", kind_label),
-    ]),
+    @html.span(class="workspace-file-name", reference.name),
   ]
   match open_file {
     Some(open) =>

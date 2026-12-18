@@ -1,8 +1,8 @@
 import {
-  "moonbitlang/moon_workspace/language" @workspace_ide,
+  "moonbitlang/moonbit365_workspace/moon/language" @workspace_ide,
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/moonbit",
-  "openseek_desktop/backend/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/core/async/fs",
 }
 

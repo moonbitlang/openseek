@@ -3,7 +3,7 @@
 /// The type is opaque so every consumer uses the same validated `_build`
 /// layout instead of reconstructing parent-directory counts independently.
 struct Layout {
-  checkout_root : @path.Path
+  checkout_root : @pathx.Path
 }
 
 ///|
@@ -13,8 +13,8 @@ struct Layout {
 /// `desktop/app/moon.work`, so its `_build` sits beside that workspace file
 /// rather than at the checkout root. Installed executables deliberately do
 /// not match this layout.
-pub fn Layout::detect(executable : String) -> Layout? raise @path.ResolveError {
-  let command_dir = @path.Path(executable).dirname().resolve()
+pub fn Layout::detect(executable : String) -> Layout? raise @pathx.ResolveError {
+  let command_dir = @pathx.Path(executable).dirname().resolve().to_path()
   guard command_dir.basename() == "app" else { return None }
   let module_dir = command_dir.dirname()
   guard module_dir.basename() == "openseek_desktop" else { return None }

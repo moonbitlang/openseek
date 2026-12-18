@@ -2,7 +2,7 @@ PDF slide animations and progressive reveals with Touying.
 
 # Touying for PDF Animations
 
-Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations. Use plain Typst for static slides.
+Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations, and `@preview/touying` is available in local Typst package or cache directories (Wasm `moonx` does not download packages from Typst Universe). Use plain Typst for `.pptx` output or static PDF slides.
 
 ```typst
 #import "@preview/touying:0.7.4": *

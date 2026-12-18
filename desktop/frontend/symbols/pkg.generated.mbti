@@ -6,7 +6,7 @@ import {
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/interop",
 }

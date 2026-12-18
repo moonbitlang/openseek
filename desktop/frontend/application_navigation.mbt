@@ -41,7 +41,7 @@ fn reconcile_navigation(
       },
     }
   }
-  if previous.cloud.user_id != next.cloud.user_id &&
+  if previous.cloud.epoch != next.cloud.epoch &&
     next.navigation.location is Some({ target: Cloud, .. }) {
     next = { ..next, navigation: { ..next.navigation, phase: Waiting, }, }
   }

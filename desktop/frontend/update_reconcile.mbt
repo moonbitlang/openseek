@@ -28,6 +28,7 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
   model.adding_device ||
   model.archive_confirm is Some(_) ||
   model.web_delete_open() ||
+  model.web_delete_account_open() ||
   model.quick_open.is_open() ||
   model.api_setup.is_open() ||
   model.self_update.confirming_restart()
@@ -101,6 +102,7 @@ fn sync_browser_view(
 
 ///|
 fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
+  ignore(model)
   match self {
     OpenCloudConversation(..)
     | OpenSession(_, _)
@@ -110,9 +112,9 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | NewChatIn(_, _)
     | CloudAction(@cloud.Create)
     | NewChatRequested
+    | NewCloudRepoChat(_)
     | ExplorerRequested(_)
     | NotificationLinkOpened(_) => true
-    SidebarModeSelected(mode) => model.mode_switch_moves_column(mode)
     _ => false
   }
 }
@@ -174,6 +176,11 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       !@mobile_shell.owns(DeviceDialogs),
       model.console.device_removal is Confirming(_) &&
       !@mobile_shell.owns(DeviceDialogs),
+    ),
+    (
+      "delete-account-dialog",
+      previous.web_delete_account_open(),
+      model.web_delete_account_open(),
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
@@ -266,7 +273,8 @@ fn reconcile_pre_navigation_invariants(
     !model.settings_section.available(
       desktop=model.is_desktop,
       host=model.has_host(),
-      account=model.account is Some(_),
+      account=model.relay_account() is Some(_),
+      connectors=!model.is_domestic_web(),
     ) {
     { ..model, settings_section: General, select_menu: None, }
   } else {
@@ -314,6 +322,7 @@ fn reconcile_transient_overlays(
   previous : Model,
   model : Model,
 ) -> Model {
+  ignore(msg)
   let account_changed = previous.account.map(a => a.token) !=
     model.account.map(a => a.token)
   let model = if model.cloud_subagents is Some(page) &&
@@ -334,6 +343,24 @@ fn reconcile_transient_overlays(
       !model.settings_dialog_open()
     ) {
     { ..model, console: { ..model.console, device_removal: Idle, }, }
+  } else {
+    model
+  }
+  // Account deletion confirmation belongs to Settings and the confirmed user.
+  let deletion_user_mismatch = match model.account_controls.deletion {
+    Idle => false
+    Confirming(user_id~, ..) | Deleting(user_id~, ..) =>
+      model.account.map(a => a.user.user_id) != Some(user_id)
+  }
+  let model = if deletion_user_mismatch ||
+    (
+      model.account_controls.deletion is Confirming(..) &&
+      !model.settings_dialog_open()
+    ) {
+    {
+      ..model,
+      account_controls: { ..model.account_controls, deletion: Idle, },
+    }
   } else {
     model
   }
@@ -394,8 +421,15 @@ fn reconcile_transient_overlays(
   // A registry refresh can retire the title control without changing the
   // active session. Do not leave its root menu flag hiding a native Browser
   // view after the control itself has disappeared.
-  let model = if model.select_menu is Some(ProjectMenu(..)) &&
-    !model.can_choose_new_chat_project() {
+  let model = if (
+      model.select_menu is Some(ProjectMenu(..)) &&
+      !model.can_choose_new_chat_project()
+    ) ||
+    (
+      model.select_menu
+      is Some(TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+      !model.session_tray_editable()
+    ) {
     { ..model, select_menu: None, }
   } else {
     model
@@ -407,7 +441,6 @@ fn reconcile_transient_overlays(
   // switch is the exception so the newly picked list stays visible.
   let model = if model.narrow &&
     model.sidebar.drawer_open &&
-    !(msg is SidebarModeSelected(_)) &&
     (
       model.active_session != previous.active_session ||
       model.focused != previous.focused ||
@@ -458,36 +491,12 @@ fn reconcile_sidebar_and_search(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  // The sidebar lists one kind of conversation at a time, so a conversation
-  // arriving on screen by any route — a click, Cmd+N, a toast, a restored
-  // session — brings its own list with it. The stamp makes this an edge: the
-  // header switch can browse the other list while the conversation stays up.
-  let model = match model.sidebar_activation() {
-    Some((sidebar_mode, _)) as revealed if revealed != model.sidebar_revealed =>
-      { ..model, sidebar_mode, sidebar_revealed: revealed, }
-    _ => model
-  }
-  let sidebar_mode_changed = model.sidebar_mode != previous.sidebar_mode
-  let model = if sidebar_mode_changed {
-    { ..model, session_search: @session_search.Model(), }
-  } else {
-    model
-  }
   let session_search_hosts = model.session_search_hosts.reconcile(
-    model.sidebar_mode,
     model.session_search.query(),
     model.devices,
   )
-  let model = { ..model, session_search_hosts, }
-  let sidebar_mode_cmd = if sidebar_mode_changed {
-    @cmd.batch([
-      save_sidebar_mode(model.sidebar_mode),
-      @session_search.clear_input(focus=false),
-    ])
-  } else {
-    @cmd.none
-  }
-  (sidebar_mode_cmd, model)
+  ignore(previous)
+  (@cmd.none, { ..model, session_search_hosts, })
 }
 
 ///|
@@ -550,15 +559,19 @@ fn reconcile_right_panel_and_github(
   }
   let ctx = file_ctx(model)
   let owns_panel = model.file_panel.owner == Some(ctx.owner)
-  let source : (@github.GithubHost, String)? = match ctx.owner {
-    Host(owner) =>
-      ctx.placement
-      .bind(placement => placement.checkout_root())
-      .map(root => (@github.Desktop(owner.channel), root.path))
-    Cloud(account~, session~) =>
-      ctx.cloud_files.map(files => {
-        (@github.Cloud(account~, session~, token=files.token), "/")
-      })
+  let source : (@github.GithubHost, String)? = if model.is_domestic_web() {
+    None
+  } else {
+    match ctx.owner {
+      Host(owner) =>
+        ctx.placement
+        .bind(placement => placement.checkout_root())
+        .map(root => (@github.Desktop(owner.channel), root.path))
+      Cloud(account~, session~) =>
+        ctx.cloud_files.map(files => {
+          (@github.Cloud(account~, session~, token=files.token), "/")
+        })
+    }
   }
   let checkout = source.map(source => {
     let (host, cwd) = source
@@ -579,7 +592,8 @@ fn reconcile_right_panel_and_github(
       },
     }
   })
-  let github_visible = model.file_panel_visible() &&
+  let github_visible = !model.is_domestic_web() &&
+    model.file_panel_visible() &&
     (match ctx.owner {
       Cloud(..) => ctx.cloud_files is Some(_)
       Host(owner) =>

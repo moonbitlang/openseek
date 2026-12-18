@@ -70,15 +70,15 @@ async fn run_serve(
     }
     None => (None, None)
   }
-  let resolved = @setup.resolve_chat_runtime(matches, recorded)
-  let { model, thinking, reasoning_effort, api_url, api_key, auth, } = resolved
+  let chat = @setup.resolve_chat_runtime(matches, recorded)
   let (retry_attempts, retry_backoff_ms) = @options.retry_overrides(matches)
+  let client = chat.client(retry_attempts?, retry_backoff_ms?)
   let max_steps = @options.max_steps(matches)
   let max_context_continuations = @options.max_context_continuations(matches)
   let review_deadline_ms = @options.review_deadline_ms(matches)
   let writer = match durable {
     Some((store, id)) =>
-      Some(@setup.SessionWriter(store, id, resolved.session_model(), recorded))
+      Some(@setup.SessionWriter(store, id, chat.session_model(), recorded))
     None => None
   }
   let ephemeral_scratch = if session_id is None {
@@ -93,7 +93,13 @@ async fn run_serve(
     Some((store, id)) =>
       (
         Some(store),
-        @setup.load_or_new_session(store, id, matches, model, workspace_root~),
+        @setup.load_or_new_session(
+          store,
+          id,
+          matches,
+          chat.model,
+          workspace_root~,
+        ),
       )
     // No durable session requested: the conversation still spans every
     // prompt of this process's lifetime, it just leaves nothing behind.
@@ -108,7 +114,7 @@ async fn run_serve(
           ),
           system_prompt=@setup.configured_system_prompt(
             matches,
-            model,
+            chat.model,
             workspace_root~,
             session_scratch_dir?=ephemeral_scratch,
           ),
@@ -166,10 +172,7 @@ async fn run_serve(
       approval_desk,
       reviewer=@execution.build_approval_reviewer(
         self_exe=exe,
-        model~,
-        api_key~,
-        auth?,
-        api_url~,
+        chat~,
         workspace_root~,
         intent=() => @execution.approval_intent(session),
         child_session?,
@@ -246,10 +249,8 @@ async fn run_serve(
       on_change=() => ignore(steps.try_put(McpChanged) catch { _ => false }),
     )
     let extra_tools = @execution.build_extra_tools(
-      model~,
-      api_key~,
+      chat~,
       deepseek_api_key?=@options.deepseek_api_key(matches),
-      api_url?,
       web_search_url?=@options.web_search_url,
     )
     // What this engine holds of its MCP servers goes out unasked: once now,
@@ -271,9 +272,7 @@ async fn run_serve(
       Some(
         @execution.build_goal_met_gate(
           self_exe=exe,
-          model~,
-          auth?,
-          api_url~,
+          chat~,
           workspace_root~,
           review_deadline_ms?,
           child_session?,
@@ -294,10 +293,7 @@ async fn run_serve(
           @execution.subagents(
             scope,
             self_exe=exe,
-            model~,
-            api_key~,
-            auth?,
-            api_url~,
+            chat~,
             workspace_root~,
             children~,
             result_dir="\{store.scratch_dir(initial_session.id())}/subagent-results",
@@ -347,28 +343,14 @@ async fn run_serve(
     let mut title_task : @core_async.Task[Unit]? = None
     // Preserve model and thinking mode: disabling thinking changes DeepSeek's
     // cached prefix even when the message array and tool schemas are identical.
-    let prediction_client = @client.Client(
-      api_key~,
-      auth?,
-      model~,
-      api_url?,
-      thinking~,
-      reasoning_effort?,
-      retry_attempts=1,
-      telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
-    )
+    let prediction_client = client.with_options(retry_attempts=1, telemetry_headers={
+      "X-MoonBit-Session-Id": initial_session.id().value(),
+    })
     // Title generation is a standalone tool-free request; disable thinking
     // where supported to keep latency and token spend low.
-    let title_client = @client.Client(
-      api_key~,
-      auth?,
-      model~,
-      api_url?,
-      thinking=No,
-      reasoning_effort?,
-      retry_attempts=1,
-      telemetry_headers={ "X-MoonBit-Session-Id": initial_session.id().value() },
-    )
+    let title_client = client.with_options(thinking=No, retry_attempts=1, telemetry_headers={
+      "X-MoonBit-Session-Id": initial_session.id().value(),
+    })
     fn cancel_prediction() {
       if prediction is Some((_, task)) {
         prediction = None
@@ -426,12 +408,7 @@ async fn run_serve(
         @compact.compact_session(
           append_item=append_session_item,
           current,
-          api_key~,
-          auth?,
-          model~,
-          api_url?,
-          retry_attempts?,
-          retry_backoff_ms?,
+          client~,
         ),
       ) catch {
         error => @emit.emit(CompactionFailed(error="\{error}"))
@@ -582,9 +559,7 @@ async fn run_serve(
         let _ = @agent.run_turn_in_scope(
           runtime~,
           scope~,
-          api_key~,
-          auth?,
-          model~,
+          client~,
           session~,
           content~,
           submission_id?,
@@ -593,11 +568,6 @@ async fn run_serve(
           append_item=(_, item) => append_session_item(item),
           max_steps?,
           max_context_continuations?,
-          thinking~,
-          reasoning_effort?,
-          api_url?,
-          retry_attempts?,
-          retry_backoff_ms?,
           tools~,
         ) catch {
           error => {

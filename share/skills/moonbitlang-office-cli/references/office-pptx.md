@@ -1,5 +1,10 @@
 # PPTX integration
 
+Use the `typst` skill to create new presentations/PPTX or revise decks when
+their `.typ` source is available. Use `office` PPTX commands only when handling
+an existing `.pptx` file that was not generated from Typst or whose `.typ`
+source cannot be obtained.
+
 The source-tree Office CLI supports PPTX identification, a slide outline,
 slide/notes text extraction, static HTML/SVG/PDF rendering, and fresh one-slide
 creation. Check the installed

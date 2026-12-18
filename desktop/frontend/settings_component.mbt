@@ -3,6 +3,7 @@ fn available_settings_sections(
   desktop : Bool,
   host : Bool,
   account : Bool,
+  connectors~ : Bool = true,
 ) -> Array[SettingsSection] {
   let sections : Array[SettingsSection] = [
     General,
@@ -12,7 +13,9 @@ fn available_settings_sections(
     Remote,
     Data,
   ]
-  sections.filter(section => section.available(desktop~, host~, account~))
+  sections.filter(section => {
+    section.available(desktop~, host~, account~, connectors~)
+  })
 }
 
 ///|
@@ -44,12 +47,17 @@ fn settings_component(
 ) -> @rabbita.Val[@html.Html] {
   let locale = state.map(model => model.locale)
   let available = state
-    .map(m => m.is_desktop)
-    .map3(
-      state.map(Model::has_host),
-      state.map(m => m.account is Some(_)),
-      available_settings_sections,
-    )
+    .map(m => {
+      (
+        m.is_desktop,
+        m.has_host(),
+        m.relay_account() is Some(_),
+        !m.is_domestic_web(),
+      )
+    })
+    .map(flags => {
+      available_settings_sections(flags.0, flags.1, flags.2, connectors=flags.3)
+    })
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
   if @mobile_shell.owns(SettingsNavigation) {
     return state
@@ -96,7 +104,9 @@ fn settings_section_component(
       let account = state
         .map(m => m.account_controls)
         .view5(
-          state.map(m => m.account).map(session => session.map(a => a.user)),
+          state
+          .map(Model::relay_account)
+          .map(session => session.map(a => a.user)),
           state.map(m => m.is_desktop),
           state.map(m => m.console.busy),
           locale,
@@ -162,7 +172,7 @@ fn settings_section_component(
       let notifications = notifications_select.view3(
         locale,
         state.map(m => {
-          if !m.is_desktop && m.account is Some(_) {
+          if !m.is_desktop && m.relay_account() is Some(_) {
             Some(m.account_controls.web_push)
           } else {
             None
@@ -306,7 +316,7 @@ fn settings_section_component(
         state.map(m => m.console_url),
         state.map(m => m.remote_access),
         state.map(m => m.remote_access_error),
-        state.map(m => m.account is Some(_)),
+        state.map(m => m.relay_account() is Some(_)),
         state.map(m => m.account_controls),
         (locale, url, access, error, signed_in, account) => {
           remote_access_settings(
@@ -340,7 +350,7 @@ fn settings_section_component(
         state.map(m => m.is_desktop),
         state.map(m => m.connectors),
         state.map(m => {
-          if m.account is Some(_) {
+          if !m.is_domestic_web() && m.relay_account() is Some(_) {
             Some(m.cloud.epoch)
           } else {
             None
@@ -373,7 +383,7 @@ fn settings_section_component(
       )
     Data => {
       let privacy = state
-        .map(m => m.account is Some(_))
+        .map(m => m.relay_account() is Some(_))
         .view4(
           state.map(m => m.account_controls),
           state.map(m => m.console.busy),

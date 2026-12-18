@@ -33,35 +33,6 @@ import XCTest
         return UserDefaults(suiteName: name)!
     }()
 
-    func testPlaceFormattingDeduplicatesMunicipalityAndCombinesChineseAddress() {
-        let place = ConsoleLocationPlace.from(
-            country: "中国",
-            province: "上海市",
-            city: "上海市",
-            district: "黄浦区",
-            street: "西藏中路",
-            neighborhood: "来福士广场"
-        )
-        XCTAssertEqual(place?.formattedAddress, "上海市黄浦区西藏中路来福士广场")
-
-        let englishPlace = ConsoleLocationPlace.from(
-            country: "China",
-            province: "Shanghai",
-            city: "Shanghai",
-            district: "Huangpu",
-            street: "East Nanjing Rd",
-            neighborhood: nil
-        )
-        XCTAssertEqual(englishPlace?.formattedAddress, "Shanghai, Huangpu, East Nanjing Rd")
-    }
-
-    func testAccuracyParsingDefaultsToPreciseAndAcceptsApproximate() {
-        XCTAssertEqual(ConsoleLocation.parseAccuracy(from: "{}"), .precise)
-        XCTAssertEqual(ConsoleLocation.parseAccuracy(from: "{\"desired_accuracy\":\"approximate\"}"), .approximate)
-        XCTAssertEqual(ConsoleLocation.parseAccuracy(from: "{\"desired_accuracy\":\"precise\"}"), .precise)
-        XCTAssertEqual(ConsoleLocation.parseAccuracy(from: "{\"desired_accuracy\":\"invalid\"}"), .precise)
-    }
-
     func testPageContentWorldBridgeDeliversCoordinatesAndPermissionDenialsOnTrustedConsoleOnly() async throws {
         let provider = MockLocationProvider()
         let controller = ConsoleController(
@@ -76,20 +47,16 @@ import XCTest
         defer { window.isHidden = true }
 
         let web = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? WKWebView }.first)
-        let accountSettled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("account storage document", timeout: WebKitTimeout.launch) {
             controller.accountWeb.url != nil && !controller.accountWeb.isLoading
-        }, object: nil)
-        let accountOutcome = await XCTWaiter.fulfillment(of: [accountSettled], timeout: 30)
-        XCTAssertEqual(accountOutcome, .completed)
+        }
         try await ConsoleController.installAccount("fixture", in: controller.accountWeb)
 
         let consoleURL = URL(string: "https://moonbit365.com/cloud/session/s-1")!
         controller.loadLocalHTML("<html><body><div id='app'></div></body></html>", at: consoleURL)
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil("location fixture", timeout: WebKitTimeout.launch) {
             web.url == consoleURL && !web.isLoading && !controller.awaitingDocumentCommit
-        }, object: nil)
-        let loadedOutcome = await XCTWaiter.fulfillment(of: [loaded], timeout: 15)
-        XCTAssertEqual(loadedOutcome, .completed)
+        }
 
         let rawGranted = try await web.callAsyncJavaScript(
             "return await window.__openseekMobileLocation.getCurrent(JSON.stringify({ session: 's-1', desired_accuracy: 'approximate' }));",

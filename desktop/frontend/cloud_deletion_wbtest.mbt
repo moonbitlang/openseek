@@ -26,12 +26,8 @@ test "Cloud delete captures its title and uses the shared confirmation" {
 }
 
 ///|
-test "Cloud deletion falls back within Cloud regardless of the sidebar mode" {
-  let model = {
-    ..integrated_cloud_model(),
-    is_desktop: false,
-    sidebar_mode: @sidebar.WorkMode,
-  }
+test "Cloud deletion falls back within Cloud" {
+  let model = { ..integrated_cloud_model(), is_desktop: false, }
   let pending = delete_cloud(model, "cloud-a")
   let request = pending.cloud.deletions["cloud-a"]
   let (_, removed) = update(

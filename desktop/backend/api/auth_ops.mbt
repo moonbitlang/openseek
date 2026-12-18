@@ -35,6 +35,31 @@ async fn auth_connect(state : ApiState) -> @protocol.AuthConnectReply {
 }
 
 ///|
+fn evict_stale_cloud_clients(
+  state : ApiState,
+  clients : Array[(String, CloudMcpClient)],
+) -> Unit {
+  let current = state.auth.account().map(account => account.token)
+  for entry in clients {
+    let (account, client) = entry
+    if state.cloud_clients
+      .get(account)
+      .map_or(false, active => physical_equal(active, client)) &&
+      current != Some(client.token) {
+      state.cloud_clients.remove(account)
+    }
+  }
+}
+
+///|
+async fn publish_settings_status(state : ApiState) -> Unit {
+  if (Some(@engine.settings_status_changed(state.manager)) catch { _ => None })
+    is Some(settings) {
+    state.hub.publish(SettingsChanged(settings))
+  }
+}
+
+///|
 /// Sign out: the durable local clear wins, the relay-side revoke is
 /// best-effort, and the ordinary remote supervisor parks once poked.
 async fn auth_disconnect(state : ApiState) -> @protocol.AuthActionReply {
@@ -43,24 +68,14 @@ async fn auth_disconnect(state : ApiState) -> @protocol.AuthActionReply {
   // sign_out serializes the local clear with persistence.
   let clients = state.cloud_clients.iter().collect()
   defer {
-    for (account, client) in clients {
-      if state.cloud_clients
-        .get(account)
-        .map_or(false, current => physical_equal(current, client)) &&
-        store.account().map(account => account.token) != Some(client.token) {
-        state.cloud_clients.remove(account)
-      }
-    }
+    evict_stale_cloud_clients(state, clients)
     state.hub.publish(AuthChanged(store.status()))
   }
   store.sign_out() catch {
     @auth.AuthError(message) => return AuthError(message)
     error => return AuthError("sign-out failed: \{error}")
   }
-  if (Some(@engine.settings_status_changed(state.manager)) catch { _ => None })
-    is Some(settings) {
-    state.hub.publish(SettingsChanged(settings))
-  }
+  publish_settings_status(state)
   AuthStatus(auth_status(state))
 }
 
@@ -83,4 +98,28 @@ async fn remote_access_set(
     error => return AuthError("\{error}")
   }
   AuthStatus(auth_status(state))
+}
+
+///|
+/// Delete the signed-in account through `DELETE /v2/auth/account`. Only
+/// acceptance (`202`) or expiry (`401`) clears local credentials.
+async fn auth_delete_account(
+  state : ApiState,
+  payload : @protocol.AccountDeletePayload,
+) -> @protocol.AccountDeleteReply {
+  let store = state.auth
+  let clients = state.cloud_clients.iter().collect()
+  let before = store.account().map(account => account.token)
+  defer (if store.account().map(account => account.token) != before {
+    evict_stale_cloud_clients(state, clients)
+    state.hub.publish(AuthChanged(store.status()))
+  })
+  let reply = store.delete_account(expected_user_id=payload.expected_user_id) catch {
+    @auth.AuthError(message) => return Failed(message)
+    error => return Failed("account deletion failed: \{error}")
+  }
+  if reply is (Deleting(..) | Unauthorized(..)) {
+    publish_settings_status(state)
+  }
+  reply
 }

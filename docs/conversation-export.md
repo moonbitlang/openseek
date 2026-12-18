@@ -39,7 +39,9 @@ key, so a retry can never create a second share. If that retry also fails, the
 modal shows the server's error text when it sent one, or the transport failure
 otherwise. A disconnected outer RPC/Cloud request is not automatically
 resubmitted; another explicit Share click starts a new capture with a new key. The full multipart request
-must fit the server's 20 MiB limit. Share titles are trimmed and capped at 1024
+for a conversation share, including HTML, JSON, title and framing, must fit
+the server's 100 MiB limit. Feedback uploads still have a 20 MiB limit.
+Share titles are trimmed and capped at 1024
 UTF-8 bytes on a Unicode character boundary; this metadata limit never
 truncates the HTML or JSON conversation.
 

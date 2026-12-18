@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/core/path",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 import {

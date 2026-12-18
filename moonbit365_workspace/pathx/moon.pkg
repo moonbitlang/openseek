@@ -1,0 +1,15 @@
+#cfg(not(target="js"))
+import {
+  "moonbitlang/core/path",
+}
+
+supported_targets = "+native+wasm+js"
+
+options(
+  targets: {
+    "pathx.mbt": [ "native", "llvm", "wasm", "wasm-gc" ],
+    "pathx_test.mbt": [ "native", "llvm", "wasm", "wasm-gc" ],
+  },
+)
+
+warnings = "+missing_doc+test_unqualified_package+unnecessary_annotation+unnecessary_view_op+ambiguous_range_direction+unqualified_local_using"
