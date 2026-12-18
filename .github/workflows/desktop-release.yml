@@ -471,6 +471,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      id-token: write
     env:
       OPENSEEK_API_ORIGIN: https://moonbit365.com
       OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
@@ -556,6 +557,45 @@ jobs:
       - name: Verify release
         shell: bash
         run: node desktop/scripts/release.mjs verify "v$RELEASE_VERSION"
+
+      # Publish the verified GitHub bytes before the Shenzhen manifest points
+      # users at the new version. A rerun has restored the public assets in dist/.
+      - name: Set up Alibaba Cloud CLI
+        uses: aliyun/setup-aliyun-cli-action@09a5f86915bb556e27bf050e9a5e339aeb073df5 # v1
+        with:
+          version: "3.5.4"
+
+      - name: Obtain installer publishing credentials
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          role-to-assume: ${{ vars.DESKTOP_DOWNLOAD_ROLE_ARN }}
+
+      - name: Upload installers to Shenzhen OSS and warm ESA
+        working-directory: desktop/dist
+        env:
+          ALIBABA_CLOUD_REGION_ID: cn-shenzhen
+          BUCKET: ${{ vars.DESKTOP_OSS_BUCKET }}
+          SITE_ID: ${{ vars.ESA_SITE_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          urls=()
+          for file in MoonBit365-windows-x64-setup.exe MoonBit365.dmg; do
+            key="$GITHUB_REPOSITORY/releases/download/v$RELEASE_VERSION/$file"
+            aliyun ossutil api put-object --bucket "$BUCKET" --key "$key" --body "file://$file" \
+              --content-type application/octet-stream --content-disposition "attachment; filename=\"$file\"" \
+              --cache-control "public, max-age=2592000, immutable" --read-timeout 300
+            urls+=("https://download.moonbitlang.cn/$key")
+          done
+
+          # A cold cache can still serve both files from OSS.
+          if task=$(aliyun esa PreloadCaches --region cn-hangzhou --SiteId "$SITE_ID" \
+            --Content "$(jq -cn --args '$ARGS.positional' "${urls[@]}")" | jq -er '.TaskId'); then
+            echo "Submitted ESA prefetch task $task for ${urls[*]}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::ESA prefetch submission failed for ${urls[*]}"
+          fi
 
       - name: Publish and verify the same release in Shenzhen
         env:
