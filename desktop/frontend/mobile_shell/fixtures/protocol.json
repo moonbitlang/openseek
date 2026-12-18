@@ -18,7 +18,7 @@
   "completed": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"completed"},
   "rejected": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"rejected"},
   "failed": {"version":2,"documentId":"doc-a","type":"result","requestId":"request-1","domain":"cloudHistory","status":"failed","reason":"offline"},
-  "sidebar": {"version":2,"documentId":"doc-a","type":"state","domain":"sidebar","data":{"account":"account-a","scope":"7","identity":{"login":"octocat","avatar":null},"notice":null,"actions":[{"id":"newCloud","title":"New conversation"},{"id":"settings","title":"Settings"},{"id":"skills","title":"Skills"}]}},
+  "sidebar": {"version":2,"documentId":"doc-a","type":"state","domain":"sidebar","data":{"account":"account-a","scope":"7","identity":{"login":"octocat","avatar":null},"notice":null,"actions":[{"id":"newCloud","title":"New"},{"id":"settings","title":"Settings"},{"id":"skills","title":"Skills"}]}},
   "openSidebar": {"version":2,"documentId":"doc-a","type":"event","domain":"sidebar","data":{"event":"open","account":"account-a","scope":"7"}},
   "conversation": {"version":2,"documentId":"doc-a","type":"state","domain":"presentation","data":{"kind":"none","presentationId":"conversation-1","accountScope":"7"}},
   "settingsOverview": {"version":2,"documentId":"doc-a","type":"state","domain":"presentation","data":{"kind":"settings","page":"overview","presentationId":"settings-1","accountScope":"7"}},

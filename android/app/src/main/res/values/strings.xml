@@ -19,6 +19,7 @@
     <string name="search">Search</string>
     <string name="search_recent_chats">Search recent chats</string>
     <string name="clear_search">Clear search</string>
+    <string name="done">Done</string>
     <string name="new_chat">New chat</string>
     <string name="import_conversation">Import conversation</string>
     <string name="workspaces">Workspaces</string>

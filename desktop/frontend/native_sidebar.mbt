@@ -109,7 +109,7 @@ fn NativeSidebarCatalog::actions(
 ) -> Array[DrawerAction] {
   let items : Array[DrawerAction] = []
   if self.can_create {
-    items.push(Section("newCloud", NewConversation, NewCloudConversation))
+    items.push(Section("newCloud", New, NewCloudConversation))
   }
   if self.can_import {
     items.push(Section("importGithub", ImportGithub, ImportGithubRepository))

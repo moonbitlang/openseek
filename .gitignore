@@ -48,3 +48,4 @@ eval/ptc_prompt/_build/
 
 # Startup log written to CWD by Windows Chromium / CEF (Playwright or Proton).
 debug.log
+ios/MoonBit365.xcodeproj/project.xcworkspace/contents.xcworkspacedata

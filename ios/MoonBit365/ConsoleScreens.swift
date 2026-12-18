@@ -343,9 +343,9 @@ struct ConsoleNavigator: View {
                     Label {
                         Text(verbatim: create.title)
                     } icon: { Image(systemName: "square.and.pencil") }
-                        .font(.headline).foregroundStyle(.white)
+                        .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
                 }
-                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
+                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
                 .accessibilityHint("Start a cloud conversation")
                 .accessibilityIdentifier("navigation.newCloud")
             }
