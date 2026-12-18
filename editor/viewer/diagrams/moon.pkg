@@ -1,0 +1,10 @@
+import {
+  "moonbit-community/rabbita/js",
+  "moonbitlang/async",
+}
+
+import {
+  "moonbitlang/core/test",
+} for "test"
+
+supported_targets = "js"
