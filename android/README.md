@@ -1,7 +1,7 @@
 # MoonBit 365 for Android
 
 Jetpack Compose + Material 3 shell hosting the bundled MoonBit frontend over `SeekMoonMobileShell/2`.
-See [Mobile App Design & Style Constraints](../docs/mobile-app-design.md) for UI/style rules and [Mobile Shell V2](../desktop/frontend/mobile_shell/README.md) for protocol contracts.
+See [Mobile App Design & Style Constraints](../docs/design/mobile-app.md) for UI/style rules and [Mobile Shell V2](../desktop/frontend/mobile_shell/README.md) for protocol contracts.
 
 ## Build & Install
 

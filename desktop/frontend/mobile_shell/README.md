@@ -1,6 +1,6 @@
 # Mobile Shell V2 Protocol Contract
 
-`SeekMoonMobileShell/2` bridges the shared MoonBit frontend (`desktop/frontend/mobile_shell/`) with native mobile hosts (Android & iOS). Design and visual constraints live in [docs/mobile-app-design.md](../../../docs/mobile-app-design.md).
+`SeekMoonMobileShell/2` bridges the shared MoonBit frontend (`desktop/frontend/mobile_shell/`) with native mobile hosts (Android & iOS). Design and visual constraints live in [docs/design/mobile-app.md](../../../docs/design/mobile-app.md).
 
 Source of truth for wire names, dependencies, and schemas:
 - Domain registry & negotiation: [protocol.mbt](protocol.mbt)

@@ -1,5 +1,5 @@
-// Deliberate exports with no consumer inside the root workspace (see
-// shrink_package.md). `moon ide analyze` counts only uses from the packages of
+// Deliberate exports with no consumer inside the root workspace.
+// `moon ide analyze` counts only uses from the packages of
 // the workspace it runs in, and every block below is used by `desktop/app`:
 // the window host, module `openseek_desktop/app`, which builds in its own
 // `desktop/app/moon.work` and so is invisible to the analyzer. It binds and

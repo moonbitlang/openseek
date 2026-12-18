@@ -65,7 +65,7 @@ worker and the relay's sender must agree on it:
   notification: iOS revokes subscriptions whose pushes show nothing.
 
 The host side of `finished` and `approval` is the `notify` control frame in
-`docs/remote-protocol.md`.
+`docs/protocols/remote-protocol.md`.
 
 ## Icons
 

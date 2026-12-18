@@ -7,7 +7,8 @@ encoding can be tested without network access.
 
 For a picture of how the pieces fit together — module architecture, the core
 data model, and the life of one agent turn — see
-[`docs/architecture.md`](docs/architecture.md).
+[`docs/architecture.md`](docs/architecture.md). For protocols, contributor
+guides, and platform builds, see the [documentation index](docs/README.md).
 
 ## Running without a checkout
 
@@ -404,7 +405,7 @@ and exposes each on `PATH` as `<name>.exe` (e.g. `openseek.exe`).
 - [`tests/cram/run-requests.md`](tests/cram/run-requests.md) — `run` driven by a
   parent: a JSON request on stdin, presets (`--kind`), the result file, refusals,
   cancellation by closing stdin, and the one-general-child lease
-  ([`docs/run-result.md`](docs/run-result.md) is the contract). It uses the
+  ([`docs/protocols/run-result.md`](docs/protocols/run-result.md) is the contract). It uses the
   modelless `echo` preset and a closed local port, and needs no API key.
 - [`tests/cram/read-workflow.md`](tests/cram/read-workflow.md) — a tested guide
   to `read.mbtx`: numbered files, ranges, errors, and output limits. See
@@ -416,7 +417,7 @@ and exposes each on `PATH` as `<name>.exe` (e.g. `openseek.exe`).
   package and asserts on typed `Json` values — no `jq` — without pinning
   nondeterministic content such as token counts or model phrasing.
 
-See [`agent-improvement-guide.md`](agent-improvement-guide.md) for semantic CLI
+See [Agent Improvement Guide](docs/guides/agent-improvement.md) for semantic CLI
 validation, native CLI error handling, bounded IDE output, and guardrails for
 manifest changes, temporary files, and edits.
 

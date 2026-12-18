@@ -407,7 +407,7 @@ Notifications:
 #### Session artifacts
 
 The `session.artifacts_*` commands above serve authenticated Desktop frontends.
-The agent-facing [host MCP tools](../desktop/backend/mcp/README.md#session-artifacts)
+The agent-facing [host MCP tools](../../desktop/backend/mcp/README.md#session-artifacts)
 are `artifacts_list({})` and `artifacts_attach({type, url})`; their session
 identity comes from the bearer grant, never from tool arguments. MCP exposes
 only listing and attachment. Frontends can list and remove artifacts. Each
@@ -506,7 +506,7 @@ has opened the same run.
 | `schedules.action` | `{id, action}` | same as `schedules.save` |
 
 `state` has the `schedules.list` shape. Actions are `pause`, `resume`, `run`,
-`stop`, and `delete`. See [schedule types](../schedules/types.mbt) for the
+`stop`, and `delete`. See [schedule types](../../schedules/types.mbt) for the
 specification and refusal reasons.
 
 ### connectors.*
@@ -519,7 +519,7 @@ specification and refusal reasons.
 | `connectors.cancel` | `{id, attempt}` | same as `connectors.list` |
 | `connectors.disconnect` | `{id, attempt}` | same as `connectors.list` |
 
-The [connector messages](../connectors/types/connectors.mbt) require the
+The [connector messages](../../connectors/types/connectors.mbt) require the
 `attempt` field even when it is `null`. Replies likewise include `authorization`
 and `error`, each `null` when absent.
 
@@ -551,7 +551,7 @@ still signs out a session whose issuer no longer matches the origin.
 | `settings.get` | `{}` | the status shape below |
 | `settings.set` | `{expected_revision?, provider?, providers?: {[name]: {api_url?, api_key?}}, followup_behavior?, prompt_source?, custom_prompt?, models?}` | the status shape below, post-write |
 | `settings.test` | `{revision, model?}` | `{}` or `{error}` — short streamed text probe of the selected provider at the given settings revision |
-| `settings.balance` | `{}` | [balance or quota reply](../desktop/protocol/api_balance.mbt) with `status` `reported`, `quota`, `unsupported`, or `failed` |
+| `settings.balance` | `{}` | [balance or quota reply](../../desktop/protocol/api_balance.mbt) with `status` `reported`, `quota`, `unsupported`, or `failed` |
 
 `settings.set` rejects a stale `expected_revision` or an unknown provider.
 Omitted or null fields stay unchanged. Provider entries merge independently;
@@ -1131,5 +1131,5 @@ Desktop SSH uses the same command catalog over WebSocket on a local loopback
 port forwarded with `ssh -L` to `openseek-app-server` on remote loopback TCP.
 The native bridge forwards host-qualified requests and notifications; the
 renderer never connects a remote resource to its local host by fallback.
-See [SSH working hosts](../desktop/backend/ssh/README.md) for bootstrap,
+See [SSH working hosts](../../desktop/backend/ssh/README.md) for bootstrap,
 initialization, process lifetime, installation and validation details.

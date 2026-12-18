@@ -339,7 +339,7 @@ Artifacts are stored in `artifacts.json` beside the transcript, survive
 restart, and follow the conversation through archive and restore. This
 feature applies to OpenSeek conversations. Authenticated frontend clients can list and remove artifacts
 through the separate
-[session protocol commands](../docs/remote-protocol.md#session-artifacts).
+[session protocol commands](../docs/protocols/remote-protocol.md#session-artifacts).
 
 ## API endpoint
 

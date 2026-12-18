@@ -2,7 +2,7 @@ import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { openAccountSettings } from './support/settings.js';
 
-// The `auth.status` shape (docs/remote-protocol.md): absent fields, never
+// The `auth.status` shape (docs/protocols/remote-protocol.md): absent fields, never
 // null, stand for a signed-out user and device.
 const relay = 'https://moonbit365.com';
 const signedOut = { connected: false, server_url: relay };
