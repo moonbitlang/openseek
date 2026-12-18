@@ -395,7 +395,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|}
           #|      #|```
           #|      #|
-          #|      #|`@mcp.search` returns lightweight tool summaries (`server`, `name`, and a short description) without argument schemas so large catalogs fit on a single page. Inspect the full description and arguments schema of the tool you want with `@mcp.describe(server=..., tool=...)`:
+          #|      #|`@mcp.search` returns tool summaries (`server`, `name`, and a short description) without argument schemas. Inspect a selected tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)`:
           #|      #|
           #|      #|```mbtx
           #|      #|---
