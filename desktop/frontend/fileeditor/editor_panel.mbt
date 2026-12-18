@@ -103,12 +103,14 @@ priv struct ViewerHost {
   mut mbti_resource : String?
   mut mbti_source : String?
   mut mbti_diagram_viewports : @diagram_viewport.DiagramViewports?
+  mut mbti_diagram_epoch : Int32
   // Package graph layout is also imperative. Cache the complete presentation
   // so root-level sync messages cannot recreate a loading/error live region or
   // make a screen reader announce the same status repeatedly. Its generated
   // SVG has an independent Markdown diagram viewport lifetime.
   mut package_graph : PackageGraphState?
   mut package_diagram_viewports : @diagram_viewport.DiagramViewports?
+  mut package_diagram_epoch : Int32
   // Desired full-comparison layout survives a pre-mount command in the same
   // way font settings do for the source Viewer.
   mut diff_options : @viewer.DiffEditorOptions
@@ -172,8 +174,10 @@ let viewer_state : ViewerHost = {
   mbti_resource: None,
   mbti_source: None,
   mbti_diagram_viewports: None,
+  mbti_diagram_epoch: 0,
   package_graph: None,
   package_diagram_viewports: None,
+  package_diagram_epoch: 0,
   diff_options: @viewer.DiffEditorOptions(
     editor_options=@viewer.ViewerOptions(
       theme="light",
@@ -1177,11 +1181,36 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
   }
   viewer_state.mbti_resource = Some(resource_key)
   viewer_state.mbti_source = Some(source)
+  viewer_state.mbti_diagram_epoch += 1
+  let epoch = viewer_state.mbti_diagram_epoch
   if viewer_state.mbti_diagram_viewports is Some(viewports) {
     viewports.dispose()
   }
   viewer_state.mbti_diagram_viewports = None
-  match @viewer.render_mbti_diagram_svg(source) {
+  if @diagrams.try_get(Mbti) is Some(renderer) {
+    show_mbti_diagram_result(host, renderer.render(source))
+    return
+  }
+  host.set_inner_html("")
+  @js.Promise::from_async(() => {
+    let loaded = @diagrams.load(Mbti) catch { _ => None }
+    guard viewer_state.mbti_diagram_epoch == epoch else { return }
+    if loaded is Some(renderer) {
+      show_mbti_diagram_result(host, renderer.render(source))
+    } else {
+      // Clear the cached resource/source so a later revisit retries loading
+      // the diagram module instead of skipping via the cache guard.
+      viewer_state.mbti_resource = None
+      viewer_state.mbti_source = None
+      show_mbti_diagram_result(host, None)
+    }
+  })
+  |> ignore
+}
+
+///|
+fn show_mbti_diagram_result(host : @dom.Element, svg : String?) -> Unit {
+  match svg {
     Some(svg) =>
       viewer_state.mbti_diagram_viewports = Some(
         mount_generated_svg_viewport(host, svg),
@@ -1210,6 +1239,7 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
 fn clear_mbti_diagram() -> Unit {
   viewer_state.mbti_resource = None
   viewer_state.mbti_source = None
+  viewer_state.mbti_diagram_epoch += 1
   if viewer_state.mbti_diagram_viewports is Some(viewports) {
     viewports.dispose()
   }
@@ -1252,6 +1282,8 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
       return
     }
     viewer_state.package_graph = Some(state)
+    viewer_state.package_diagram_epoch += 1
+    let epoch = viewer_state.package_diagram_epoch
     match state {
       PackageGraphLoading(_) =>
         show_package_diagram_status(
@@ -1265,30 +1297,27 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
           },
         )
       PackageGraphReady(_, source) =>
-        match @viewer.render_package_dep_diagram_svg(source) {
-          Some(svg) => {
-            if viewer_state.package_diagram_viewports is Some(viewports) {
-              viewports.dispose()
-            }
-            viewer_state.package_diagram_viewports = Some(
-              mount_generated_svg_viewport(host, svg),
-            )
+        if @diagrams.try_get(PackageDeps) is Some(renderer) {
+          show_package_graph_result(host, renderer.render(source))
+        } else {
+          if viewer_state.package_diagram_viewports is Some(viewports) {
+            viewports.dispose()
+            viewer_state.package_diagram_viewports = None
+            host.set_inner_html("")
           }
-          None =>
-            show_package_diagram_status(
-              host,
-              match viewer_locale() {
-                SimplifiedChinese =>
-                  "无法渲染依赖图，请查看源码。"
-                TraditionalChinese =>
-                  "無法渲染依賴圖，請檢視原始碼。"
-                Japanese =>
-                  "依存関係グラフを表示できません。ソースを確認してください。"
-                English => "Cannot render dependency graph. View source."
-                Spanish =>
-                  "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
-              },
-            )
+          @js.Promise::from_async(() => {
+            let loaded = @diagrams.load(PackageDeps) catch { _ => None }
+            guard viewer_state.package_diagram_epoch == epoch else { return }
+            if loaded is Some(renderer) {
+              show_package_graph_result(host, renderer.render(source))
+            } else {
+              // Clear the cached graph so toggling back retries loading the
+              // diagram module instead of skipping via the equality guard.
+              viewer_state.package_graph = None
+              show_package_graph_result(host, None)
+            }
+          })
+          |> ignore
         }
       PackageGraphFailed(_, message) =>
         show_package_diagram_status(
@@ -1307,8 +1336,36 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
 }
 
 ///|
+fn show_package_graph_result(host : @dom.Element, svg : String?) -> Unit {
+  match svg {
+    Some(svg) => {
+      if viewer_state.package_diagram_viewports is Some(viewports) {
+        viewports.dispose()
+      }
+      viewer_state.package_diagram_viewports = Some(
+        mount_generated_svg_viewport(host, svg),
+      )
+    }
+    None =>
+      show_package_diagram_status(
+        host,
+        match viewer_locale() {
+          SimplifiedChinese => "无法渲染依赖图，请查看源码。"
+          TraditionalChinese => "無法渲染依賴圖，請檢視原始碼。"
+          Japanese =>
+            "依存関係グラフを表示できません。ソースを確認してください。"
+          English => "Cannot render dependency graph. View source."
+          Spanish =>
+            "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
+        },
+      )
+  }
+}
+
+///|
 fn clear_package_graph() -> Unit {
   viewer_state.package_graph = None
+  viewer_state.package_diagram_epoch += 1
   if viewer_state.package_diagram_viewports is Some(viewports) {
     viewports.dispose()
   }

@@ -4,7 +4,7 @@ import {
   "moonbitlang/editor/base/common" @base_common,
   "moonbitlang/editor/internal/viewer/markdown" @markdown_core,
   "moonbitlang/editor/viewer/common/math",
-  "moonbitlang/editor/viewer/diagrams/svg" @diagrams_svg,
+  "moonbitlang/editor/viewer/diagrams",
   "moonbit-community/rabbita/dom" @rdom,
 }
 
