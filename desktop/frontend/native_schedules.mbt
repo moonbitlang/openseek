@@ -10,7 +10,7 @@ fn SchedulePage::native_form(
   }
   let enabled = !self.changing()
   form.navigation(
-    text(ScheduledTasks),
+    self.title(locale),
     shell_text(locale, DismissLabel),
     CloseSchedules,
   )
@@ -28,25 +28,28 @@ fn SchedulePage::native_form(
       value => SchedulePage(Field(Name(value))),
       enabled~,
     )
-    let options = [("auto", text(AutomaticallyCreate))]
-    for project in projects {
-      options.push((project.path, project.path))
+    if self.owner is Some(Device(_)) {
+      let options = [("auto", text(AutomaticallyCreate))]
+      for project in projects {
+        options.push((project.path, project.path))
+      }
+      if draft.workspace is Some(path) &&
+        !options.any(option => option.0 == path) {
+        options.push((path, path))
+      }
+      form.picker(
+        "workspace",
+        text(WorkingDirectory),
+        draft.workspace.unwrap_or("auto"),
+        options,
+        path => {
+          SchedulePage(
+            Field(Workspace(if path == "auto" { None } else { Some(path) })),
+          )
+        },
+        enabled~,
+      )
     }
-    if draft.workspace is Some(path) && !options.any(option => option.0 == path) {
-      options.push((path, path))
-    }
-    form.picker(
-      "workspace",
-      text(WorkingDirectory),
-      draft.workspace.unwrap_or("auto"),
-      options,
-      path => {
-        SchedulePage(
-          Field(Workspace(if path == "auto" { None } else { Some(path) })),
-        )
-      },
-      enabled~,
-    )
     form.field(
       "task",
       text(TaskLabel),
@@ -121,10 +124,10 @@ fn SchedulePage::native_form(
     }
     let state = schedule_state_text(locale, entry)
     form.section(entry.spec.name)
-    let meta = [
-      timing + " · " + state,
-      entry.spec.workspace.unwrap_or(text(AutomaticDirectory)),
-    ]
+    let meta = [timing + " · " + state]
+    if self.owner is Some(Device(_)) {
+      meta.push(entry.spec.workspace.unwrap_or(text(AutomaticDirectory)))
+    }
     if entry.spec.model is Some(model) {
       meta.push(model)
     }

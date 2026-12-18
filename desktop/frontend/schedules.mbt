@@ -39,8 +39,24 @@ priv enum SchedulePending {
 
 ///|
 #derive(Eq)
+priv enum ScheduleOwner {
+  Device(@interop.ChannelId)
+  Cloud(String?, Int32)
+}
+
+///|
+fn Model::schedule_owner(self : Model) -> ScheduleOwner {
+  if self.cloud_selected() || (!self.has_host() && self.account is Some(_)) {
+    Cloud(self.cloud_account(), self.account_epoch)
+  } else {
+    Device(self.focused)
+  }
+}
+
+///|
+#derive(Eq)
 priv struct SchedulePage {
-  owner : @interop.ChannelId?
+  owner : ScheduleOwner?
   snapshot : @protocol.SchedulesReply
   form : ScheduleForm?
   pending : SchedulePending?
@@ -49,6 +65,18 @@ priv struct SchedulePage {
   log : (String, String)?
   // The schedule whose card is asking whether to delete it.
   confirm_delete : String?
+}
+
+///|
+fn SchedulePage::title(self : SchedulePage, locale : @i18n.Locale) -> String {
+  ui(
+    locale,
+    if self.owner is Some(Cloud(_, _)) {
+      CloudSchedules
+    } else {
+      ScheduledTasks
+    },
+  )
 }
 
 ///|
@@ -110,7 +138,7 @@ priv enum SchedulePageMsg {
   Action(String, @protocol.ScheduleAction)
   AskDelete(String)
   CancelDelete
-  Loaded(@interop.ChannelId, Int32, Bool, ScheduleOutcome)
+  Loaded(ScheduleOwner, Int32, Bool, ScheduleOutcome)
   Log(String)
   LogLoaded(@interop.ChannelId, String, Result[String, String])
   CloseLog
@@ -133,6 +161,41 @@ priv enum ScheduleRequest {
 }
 
 ///|
+async fn cloud_schedules(
+  token : String,
+  locale : @i18n.Locale,
+  request : ScheduleRequest,
+) -> ScheduleOutcome {
+  try {
+    let (path, body) : (String, Json?) = match request {
+      List => ("/v1/schedules", None)
+      Save(payload) => ("/v1/schedules/save", Some(payload.to_json()))
+      Action(payload) => ("/v1/schedules/action", Some(payload.to_json()))
+    }
+    let reply = @cloud_client.request(
+      @cloud_client.cloud_origin,
+      path,
+      if body is None {
+        Get
+      } else {
+        Post
+      },
+      token~,
+      body?,
+    )
+    match request {
+      List => Snapshot(@json.from_json(reply))
+      _ => ScheduleOutcome::of_change(@json.from_json(reply))
+    }
+  } catch {
+    @cloud_client.RequestError(Http(403 | 503)) if !(request is List) =>
+      BridgeFailed(ui(locale, CloudSchedulesUnavailable))
+    @cloud_client.RequestError(error) => BridgeFailed(error.text(locale))
+    _ => BridgeFailed(@cloud_client.Failure::Malformed.text(locale))
+  }
+}
+
+///|
 fn request_schedules(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -149,39 +212,51 @@ fn request_schedules(
       Change
     }
   }
-  let channel = model.focused
+  let owner = model.schedule_owner()
   let sequence = page.sequence + 1
   let cmd = @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result : ScheduleOutcome = try {
-        match request {
-          List =>
-            Snapshot(
-              @interop.bridge_request(
-                channel,
-                @commands.schedules_list,
-                @protocol.EmptyPayload::NoPayload,
-              ),
-            )
-          Save(payload) =>
-            ScheduleOutcome::of_change(
-              @interop.bridge_request(
-                channel, @commands.schedules_save, payload,
-              ),
-            )
-          Action(payload) =>
-            ScheduleOutcome::of_change(
-              @interop.bridge_request(
-                channel, @commands.schedules_action, payload,
-              ),
-            )
-        }
-      } catch {
-        error => BridgeFailed(@interop.bridge_error_text(error))
+      let result : ScheduleOutcome = match owner {
+        Cloud(account, _) =>
+          match model.relay_account() {
+            Some(auth) if account == Some(auth.user.user_id) =>
+              cloud_schedules(auth.token, model.locale, request)
+            _ =>
+              BridgeFailed(
+                @cloud_client.Failure::Unauthorized.text(model.locale),
+              )
+          }
+        Device(channel) =>
+          try {
+            match request {
+              List =>
+                Snapshot(
+                  @interop.bridge_request(
+                    channel,
+                    @commands.schedules_list,
+                    @protocol.EmptyPayload::NoPayload,
+                  ),
+                )
+              Save(payload) =>
+                ScheduleOutcome::of_change(
+                  @interop.bridge_request(
+                    channel, @commands.schedules_save, payload,
+                  ),
+                )
+              Action(payload) =>
+                ScheduleOutcome::of_change(
+                  @interop.bridge_request(
+                    channel, @commands.schedules_action, payload,
+                  ),
+                )
+            }
+          } catch {
+            error => BridgeFailed(@interop.bridge_error_text(error))
+          }
       }
       scheduler.add(
         dispatch(
-          SchedulePage(Loaded(channel, sequence, request is Save(_), result)),
+          SchedulePage(Loaded(owner, sequence, request is Save(_), result)),
         ),
       )
     })
@@ -193,7 +268,7 @@ fn request_schedules(
       ..model,
       schedules: {
         ..page,
-        owner: Some(channel),
+        owner: Some(owner),
         pending: Some(pending),
         sequence,
         error: if request is List {
@@ -211,7 +286,7 @@ fn open_schedules(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let page = if model.schedules.owner == Some(model.focused) {
+  let page = if model.schedules.owner == Some(model.schedule_owner()) {
     model.schedules
   } else {
     { ..SchedulePage::empty(), sequence: model.schedules.sequence, }
@@ -241,6 +316,7 @@ fn schedule_time(locale~ : @i18n.Locale = English, at : Int64) -> String {
 
 ///|
 fn schedule_form_spec(
+  owner : ScheduleOwner,
   locale~ : @i18n.Locale = English,
   form : ScheduleForm,
 ) -> Result[@protocol.ScheduleSpec, String] {
@@ -258,7 +334,11 @@ fn schedule_form_spec(
   }
   Ok({
     name: form.name.trim().to_owned(),
-    workspace: form.workspace,
+    workspace: if owner is Device(_) {
+      form.workspace
+    } else {
+      None
+    },
     task: form.task,
     model: if form.model.is_blank() {
       None
@@ -286,8 +366,10 @@ fn update_schedules(
 ) -> (@cmd.Cmd, Model) {
   let page = model.schedules
   match msg {
-    Loaded(channel, sequence, saved, result) => {
-      guard page.owner == Some(channel) && sequence == page.sequence else {
+    Loaded(owner, sequence, saved, result) => {
+      guard (owner is Device(_) || owner == model.schedule_owner()) &&
+        page.owner == Some(owner) &&
+        sequence == page.sequence else {
         return (@cmd.none, model)
       }
       let page = match result {
@@ -314,7 +396,9 @@ fn update_schedules(
       (@cmd.none, { ..model, schedules: page, })
     }
     Opened(channel, session, result) => {
-      guard model.schedules_dialog_open && model.focused == channel else {
+      guard page.owner == Some(Device(channel)) &&
+        model.schedules_dialog_open &&
+        model.focused == channel else {
         return (@cmd.none, model)
       }
       let items = match result {
@@ -387,7 +471,13 @@ fn update_schedules(
     }
     Poll => {
       guard model.wants_schedule_updates() else { return (@cmd.none, model) }
-      let model = if page.owner != Some(model.focused) {
+      if !model.schedules_dialog_open && model.scheduled_cloud_run() {
+        guard model.cloud.list_status is (Idle | Failed) else {
+          return (@cmd.none, model)
+        }
+        return update_cloud(dispatch, @cloud.Refresh, model)
+      }
+      let model = if page.owner != Some(model.schedule_owner()) {
         {
           ..model,
           schedules: { ..SchedulePage::empty(), sequence: page.sequence + 1, },
@@ -452,7 +542,8 @@ fn update_schedules(
       guard !page.changing() && page.form is Some(form) else {
         return (@cmd.none, model)
       }
-      match schedule_form_spec(locale=model.locale, form) {
+      match
+        schedule_form_spec(model.schedule_owner(), locale=model.locale, form) {
         Err(error) =>
           (@cmd.none, { ..model, schedules: { ..page, error: Some(error), }, })
         Ok(spec) =>
@@ -478,6 +569,9 @@ fn update_schedules(
       (@cmd.none, { ..model, schedules: { ..page, confirm_delete: None, }, })
     CloseLog => (@cmd.none, { ..model, schedules: { ..page, log: None, }, })
     Log(path) => {
+      guard page.owner == Some(Device(model.focused)) else {
+        return (@cmd.none, model)
+      }
       let channel = model.focused
       (
         @cmd.custom_cmd(scheduler => {
@@ -506,7 +600,9 @@ fn update_schedules(
       )
     }
     LogLoaded(channel, path, result) => {
-      guard model.schedules_dialog_open && model.focused == channel else {
+      guard page.owner == Some(Device(channel)) &&
+        model.schedules_dialog_open &&
+        model.focused == channel else {
         return (@cmd.none, model)
       }
       match result {
@@ -552,6 +648,30 @@ fn update_schedules(
       }
     }
     Open(run) => {
+      if page.owner is Some(Cloud(account, _)) {
+        guard account is Some(account) &&
+          page.owner == Some(model.schedule_owner()) &&
+          !model.cloud.retired.contains(run.session) else {
+          return (
+            @cmd.none,
+            {
+              ..model,
+              schedules: {
+                ..page,
+                error: Some(ui(model.locale, SessionUnavailable)),
+              },
+            },
+          )
+        }
+        // The scheduler may have created this session since the last catalog read.
+        let (refresh, next) = update_cloud(dispatch, @cloud.Refresh, model)
+        let (open, next) = update_msg(
+          dispatch,
+          OpenCloudConversation(account~, session=run.session),
+          next.close_sidebar_tool_dialogs(),
+        )
+        return (@cmd.batch([refresh, open]), next)
+      }
       let channel = model.focused
       (
         @cmd.custom_cmd(scheduler => {
@@ -584,7 +704,7 @@ fn Model::scheduled_session_read_only(
   self : Model,
   conv : Conversation,
 ) -> Bool {
-  if self.schedules.owner == Some(conv.device) {
+  if self.schedules.owner == Some(Device(conv.device)) {
     if self.schedules.snapshot.runs
       .iter()
       .find_first(run => run.session == conv.session_id)
@@ -596,8 +716,17 @@ fn Model::scheduled_session_read_only(
 }
 
 ///|
+fn Model::scheduled_cloud_run(self : Model) -> Bool {
+  self.screen is Chat &&
+  self.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
+  self.cloud_account() == Some(account) &&
+  self.cloud.is_scheduled(session)
+}
+
+///|
 fn Model::wants_schedule_updates(self : Model) -> Bool {
   self.schedules_dialog_open ||
+  self.scheduled_cloud_run() ||
   (
     self.screen is Chat &&
     self.active_conversation() is Some(conv) &&

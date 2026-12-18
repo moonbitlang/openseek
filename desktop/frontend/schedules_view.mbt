@@ -229,20 +229,24 @@ fn schedule_entry_row(
   } else {
     @rui.badge(variant=Outline, label)
   }
-  let workspace_label = entry.spec.workspace.unwrap_or(
-    ui(locale, AutomaticDirectory),
-  )
   let meta_items : Array[@html.Html] = [
     @html.span(class="schedule-meta-item", [@html.text("\{timing} · "), state]),
-    @html.span(
-      class="schedule-meta-item schedule-meta-workspace",
-      title=workspace_label,
-      [
-        @icons.icon(@icons.icon_folder),
-        @html.span(class="schedule-meta-path", workspace_label),
-      ],
-    ),
   ]
+  if page.owner is Some(Device(_)) {
+    let workspace_label = entry.spec.workspace.unwrap_or(
+      ui(locale, AutomaticDirectory),
+    )
+    meta_items.push(
+      @html.span(
+        class="schedule-meta-item schedule-meta-workspace",
+        title=workspace_label,
+        [
+          @icons.icon(@icons.icon_folder),
+          @html.span(class="schedule-meta-path", workspace_label),
+        ],
+      ),
+    )
+  }
   if entry.spec.model is Some(model_name) && !model_name.is_blank() {
     meta_items.push(
       @html.span(class="schedule-meta-item schedule-meta-model", model_name),
@@ -446,13 +450,6 @@ fn schedule_form_page(
   projects : Array[@common.Uri],
   form : ScheduleForm,
 ) -> @html.Html {
-  let workspace = form.workspace.unwrap_or("auto")
-  let options = [
-    @rui.native_select_option(value="auto", ui(locale, AutomaticallyCreate)),
-  ]
-  for project in projects {
-    options.push(@rui.native_select_option(value=project.path, project.path))
-  }
   let form_title = if form.id is Some(_) {
     ui(locale, EditSchedule)
   } else {
@@ -491,21 +488,33 @@ fn schedule_form_page(
         on_input=emit.map(value => Field(Name(value))),
       ),
     ),
-    schedule_form_row(
-      "schedule-workspace",
-      ui(locale, WorkingDirectory),
-      @rui.native_select(
-        id="schedule-workspace",
-        class="schedule-select",
-        value=workspace,
-        wrapper_style=["width:100%"],
-        attrs=@html.Attrs::build().data_set("focus-owner", ""),
-        on_change=emit.map(value => {
-          Field(Workspace(if value == "auto" { None } else { Some(value) }))
-        }),
-        options,
-      ),
-    ),
+    if page.owner is Some(Device(_)) {
+      let options = [
+        @rui.native_select_option(value="auto", ui(locale, AutomaticallyCreate)),
+      ]
+      for project in projects {
+        options.push(
+          @rui.native_select_option(value=project.path, project.path),
+        )
+      }
+      schedule_form_row(
+        "schedule-workspace",
+        ui(locale, WorkingDirectory),
+        @rui.native_select(
+          id="schedule-workspace",
+          class="schedule-select",
+          value=form.workspace.unwrap_or("auto"),
+          wrapper_style=["width:100%"],
+          attrs=@html.Attrs::build().data_set("focus-owner", ""),
+          on_change=emit.map(value => {
+            Field(Workspace(if value == "auto" { None } else { Some(value) }))
+          }),
+          options,
+        ),
+      )
+    } else {
+      @html.nothing
+    },
     schedule_form_row(
       "schedule-task",
       ui(locale, TaskLabel),

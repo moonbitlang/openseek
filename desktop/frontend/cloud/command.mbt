@@ -63,7 +63,7 @@ fn State::update_command(
     self.user_id == Some(account) else {
     return Some((self, @cmd.none))
   }
-  guard !self.is_archived(session) &&
+  guard self.can_compose(session) &&
     !self.deletions.contains(session) &&
     !(self.metadata_saves.get(session) is Some({ edit: Archive(true), .. })) &&
     self.conversations.get(session) is Some(conversation) &&

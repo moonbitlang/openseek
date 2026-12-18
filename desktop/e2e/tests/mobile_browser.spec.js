@@ -358,7 +358,10 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
   });
   const {scope} = await shellState(page, 'sidebar');
   expect(await command(page, 'sidebar', 'newCloud', {account: 'previous-account', scope})).toBe(false);
-  expect(await act('scheduled')).toBe(false);
+  expect(await act('scheduled')).toBe(true);
+  await expect(page.getByRole('heading', {name: 'Cloud scheduled tasks'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#schedules-dialog')).not.toBeVisible();
   expect(await act('newCloud')).toBe(true);
   await expect.poll(() => page.evaluate(() => window.snapshots.composer?.disabled)).toBe(false);
   expect(await act('skills')).toBe(true);
@@ -580,6 +583,25 @@ test('native engine discards orphaned keys and reports rejected saves on the for
   await expect.poll(() => writes.at(-1)).toEqual({api_url: 'https://new.invalid', api_key: 'replacement'});
 });
 
+test('native Cloud schedules omit the device workspace picker', {tag: '@webkit-layout'}, async ({page}) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'schedules']);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => shellState(page, 'sidebar')).toMatchObject({account: '123'});
+  expect(await performSidebar(page, 'scheduled')).toBe(true);
+  const schedules = () => shellState(page, 'schedules');
+  // A list refresh can replace the form token between two browser calls.
+  await expect.poll(() => page.evaluate(() => {
+    const form = window.snapshots.schedules;
+    return form?.items.some(item => item.id === 'new' && item.enabled) &&
+      window.shellCommand('schedules', 'new', {token: form.token});
+  })).toBe(true);
+  const fields = async () => (await schedules()).items.map(row => row.id);
+  await expect.poll(fields).toContain('task');
+  expect(await fields()).not.toContain('workspace');
+});
+
 test('native device settings and scheduled tasks edit the connected host', {tag: '@webkit-layout'}, async ({page}) => {
   const cloud = new CloudHarness(page);
   const reply = cloud.device.replyFor.bind(cloud.device);
@@ -616,6 +638,9 @@ test('native device settings and scheduled tasks edit the connected host', {tag:
   await expect.poll(() => item('schedules', 'new')).toMatchObject({enabled: true});
   expect(await act('schedules', 'new')).toBe(true);
   await expect.poll(() => item('schedules', 'name')).toMatchObject({value: ''});
+  expect((await item('schedules', 'workspace')).options).toContainEqual(
+    expect.objectContaining({id: 'workspace:auto', selected: true}),
+  );
   const old = await schedules();
   for (const [id, value] of [['name', 'Daily summary'], ['task', 'Summarize changes.']]) {
     expect(await act('schedules', id, {value})).toBe(true);

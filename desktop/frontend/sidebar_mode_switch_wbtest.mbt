@@ -35,6 +35,7 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
   let sessions : Array[@cloud.Session] = [
     {
       github_resource: Some(("moonbitlang/core", "release-0.6")),
+      scheduled: false,
       pull_requests: [],
       id: "gh-1",
       title: Some("Add binary search"),
@@ -47,6 +48,7 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
     },
     {
       github_resource: None,
+      scheduled: false,
       pull_requests: [],
       id: "loose-1",
       title: Some("Weather today"),
@@ -100,6 +102,7 @@ test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
   let base_signed_in = work_after_cloud()
   let cloud_session : @cloud.Session = {
     github_resource: None,
+    scheduled: false,
     pull_requests: [],
     id: "cloud-top-1",
     title: Some("Top Cloud chat"),

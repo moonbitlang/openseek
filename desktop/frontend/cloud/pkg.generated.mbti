@@ -400,6 +400,7 @@ pub(all) struct Session {
   title : String?
   updated_at : Double?
   generating : Bool
+  scheduled : Bool
   archived : Bool
   approval : String
   model : @deepseek.DsVariant
@@ -450,6 +451,7 @@ pub(all) struct State {
   notice : Notice?
 }
 pub fn State::can_choose_settings(Self, String) -> Bool
+pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_send(Self, String) -> Bool
@@ -458,6 +460,7 @@ pub fn State::draft_github_resource(Self) -> (String, String)?
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
+pub fn State::is_scheduled(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
 pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::session_github_resource(Self, String) -> (String, String)?

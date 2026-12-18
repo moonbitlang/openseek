@@ -309,6 +309,7 @@ export class CloudHarness {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     this.requests.push({ side: 'cloud', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
+    if (path === '/v1/schedules' && request.method() === 'GET') return json({ entries: [], runs: [] });
     if (path.endsWith('/questions/answer') && request.method() === 'POST') {
       const {session, id} = request.postDataJSON();
       const previous = this.controlState(session).data.questions;
@@ -402,7 +403,6 @@ export class CloudHarness {
       await this.publishControl(session, { queue, steers });
       return json({ accepted: true, task_id: body.task_id, action: body.action, id: body.id });
     }
-    if (path === '/v1/me/background-grant') return json({ enabled: false });
     if (path === '/v1/me/preferences') return json({ allow_content_improvement: false });
     if (path === '/v1/skills/catalog') return json({ skills: this.skillCatalog });
     const preview = path.match(/^\/v1\/skills\/catalog\/([^/]+)\/([^/]+)$/);

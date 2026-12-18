@@ -10,8 +10,10 @@ priv struct NativeSettingsNavigation {
 
 ///|
 fn Model::native_incompatible_tool(self : Model) -> Bool {
-  (self.settings_open || self.schedules_dialog_open) &&
-  self.host_incompatible() &&
+  (
+    (self.settings_open && self.host_incompatible()) ||
+    (self.schedules_dialog_open && self.schedules_host_incompatible())
+  ) &&
   @mobile_shell.owns(Recovery)
 }
 

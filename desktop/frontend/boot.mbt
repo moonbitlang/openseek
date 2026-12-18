@@ -267,7 +267,8 @@ priv enum QuoteTarget {
 fn Model::quote_screen(self : Model) -> QuoteScreen? {
   guard self.cloud_selected() || !self.is_console_gated() else { return None }
   match self.chat_column() {
-    CloudTranscript(..) if !self.cloud_archived() => Some(ChatQuote)
+    CloudTranscript(..) if !self.cloud_archived() && !self.scheduled_cloud_run() =>
+      Some(ChatQuote)
     Transcript(conversation=conv, ..) if !conv.is_archived_read_only() &&
       !self.scheduled_session_read_only(conv) => Some(ChatQuote)
     _ => None
