@@ -86,7 +86,9 @@ test('turning notifications on registers the worker, re-registers on reload, and
   await page.goto('/index.html?device=device-a');
   await openNotificationSettings(page);
   await expect(toggle(page)).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByRole('button', { name: 'Send test', exact: true })).toHaveCount(0);
+  const row = page.locator('.form-row').filter({ has: toggle(page) });
+  const sendTest = row.getByRole('button');
+  await expect(sendTest).toHaveCount(0);
   // The worker is served at the root, so it controls every page route.
   await expect.poll(() => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration('/');
@@ -104,8 +106,12 @@ test('turning notifications on registers the worker, re-registers on reload, and
     body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture', keys: { p256dh: 'BPUB', auth: 'AUTH' }, locale: 'en' },
   }]);
 
-  await page.getByRole('button', { name: 'Send test', exact: true }).click();
-  await expect(page.getByText(/^Test sent\./)).toBeVisible();
+  const description = row.locator('.form-row-description');
+  const before = await description.innerText();
+  await sendTest.click();
+  await expect(description).not.toHaveText(before);
+  await expect(sendTest).toBeEnabled();
+  await expect(row.getByRole('alert')).toHaveCount(0);
   expect(calls[1]).toMatchObject({ path: 'test', method: 'POST', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' } });
 
   // A subscribed browser registers again with the relay when the page loads.

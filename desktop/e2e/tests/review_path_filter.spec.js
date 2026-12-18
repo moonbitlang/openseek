@@ -12,16 +12,16 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   await app.openSession();
   await app.openReview();
   const changes = page.locator('#review-changes-body');
-  const input = page.getByRole('textbox', { name: 'Filter changed files by path' });
-  const rows = changes.locator('.change-row');
-  const trigger = page.getByRole('button', { name: 'Filter by file extension' });
-  const menu = page.getByRole('dialog', { name: 'File types', exact: true });
+  const input = page.locator('#review-path-filter-input');
+  const rows = changes.locator('[role="treeitem"][data-path]:not([aria-expanded])');
+  const trigger = page.locator('#review-file-types-trigger');
+  const menu = page.locator('#review-file-types');
   await expect(trigger).toHaveAttribute('popovertarget', 'review-file-types');
   expect(await trigger.evaluate((element) => element.popoverTargetElement?.id)).toBe('review-file-types');
   await expect(rows).toHaveCount(4);
-  await expect(trigger).toHaveAccessibleName("Filter by file extension, all file types");
-  await expect(trigger).toHaveAccessibleDescription("Filtering working tree");
-  await expect(input).toHaveAccessibleDescription("Filtering working tree");
+  await expect(trigger).toHaveAccessibleName(/\S/);
+  await expect(trigger).toHaveAccessibleDescription(/\S/);
+  await expect(input).toHaveAccessibleDescription(/\S/);
 
   // The host's Back closes the browser-owned File types popover before any layer.
   const back = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
@@ -35,24 +35,25 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
 
   // Path filter updates live, supports arrow-key navigation, clears on Escape, and preserves the open diff.
   await changes.locator('[data-path="src/main.mbt"]').click();
-  const activeTab = page.locator('.editor-tab.active');
-  await expect(activeTab).toContainText('main.mbt');
+  const currentFile = page.locator('.viewer-breadcrumb .crumb-file');
+  await expect(currentFile).toContainText('main.mbt');
   await input.fill('SRC/');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByRole('status')).toHaveText('Showing 2 of 4 files');
+  const count = page.locator('.review-filter-controls').getByRole('status');
+  await expect(count).toContainText(/\b2\D+4\b/);
   await expect(input).toBeFocused();
   await changes.locator('[data-path="src/main.mbt"]').press('ArrowDown');
   await expect(changes.locator('[data-path="src/lib.mbt"]')).toBeFocused();
-  await expect(activeTab).toContainText('main.mbt');
+  await expect(currentFile).toContainText('main.mbt');
   await page.keyboard.press('Enter');
-  await expect(activeTab).toContainText('lib.mbt');
+  await expect(currentFile).toContainText('lib.mbt');
   await input.fill('docs/');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('guide.md');
-  await expect(activeTab).toContainText('lib.mbt');
+  await expect(currentFile).toContainText('lib.mbt');
   await input.fill('does-not-exist');
   await expect(rows).toHaveCount(0);
-  await expect(changes.getByText('No files match these filters.', { exact: true })).toBeVisible();
+  await expect(count).toContainText(/\b0\D+4\b/);
   await input.press('Escape');
   await expect(rows).toHaveCount(4);
   await expect(input).toBeFocused();
@@ -69,13 +70,13 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   await expect(menu.getByRole('checkbox', { name: '.mbt', exact: true })).toBeChecked();
   await expect(menu.getByRole('checkbox', { name: '.md', exact: true })).toBeChecked();
   await expect(menu.getByRole('checkbox', { name: 'No extension', exact: true })).toBeChecked();
-  await expect(menu.locator('.review-type-option').filter({ hasText: '.mbt' })).toContainText('2');
+  await expect(menu.locator('label').filter({ hasText: '.mbt' })).toContainText('2');
   await menu.getByRole('checkbox', { name: '.md', exact: true }).uncheck();
   await expect(menu).toBeVisible();
   await expect(rows).toHaveCount(3);
   await menu.getByRole('checkbox', { name: 'No extension', exact: true }).uncheck();
   await expect(rows).toHaveCount(2);
-  await expect(trigger).toHaveAccessibleName('Filter by file extension, .mbt');
+  await expect(trigger).toHaveAccessibleName(/\.mbt/);
   await menu.getByRole('checkbox', { name: '.mbt', exact: true }).focus();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
@@ -100,5 +101,5 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   await menu.getByRole('checkbox', { name: '.md', exact: true }).uncheck();
   await menu.getByRole('checkbox', { name: 'No extension', exact: true }).uncheck();
   await expect(rows).toHaveCount(0);
-  await expect(trigger).toContainText('none');
+  await expect(menu.getByRole('checkbox', { checked: true })).toHaveCount(0);
 });

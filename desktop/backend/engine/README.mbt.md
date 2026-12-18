@@ -360,5 +360,5 @@ test "engine errors carry their message" {
   follower is built on.
 - `desktop/backend/internal/session_store` — store layout, archived/deleting roots.
 - `desktop/backend/internal/workspaces` — workspace registry and store placement.
-- `docs/remote-protocol.md` — the client-facing contract for `session.event`
+- `docs/protocols/remote-protocol.md` — the client-facing contract for `session.event`
   commits vs. the live `agent.event` stream.

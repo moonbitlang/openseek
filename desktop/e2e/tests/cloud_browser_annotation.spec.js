@@ -17,9 +17,9 @@ test('Desktop Cloud sends the picked browser element with its draft and discards
   await cloud.install();
   await cloud.goto();
   await cloud.open(sessionA);
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await page.locator('.right-panel-toggle').click();
   await page.locator('.dock-launcher').getByRole('button', { name: /^Browse / }).click();
-  const address = page.locator('.browser-address');
+  const address = page.locator('#browser-address-input');
   await address.fill(element.url);
   await address.press('Enter');
 
@@ -42,7 +42,7 @@ test('Desktop Cloud sends the picked browser element with its draft and discards
   await expect(chip).toContainText('<button id="buy">');
   await expect(task).toHaveValue('Change this button');
   await expect(task).toBeFocused();
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => cloud.postCount).toBe(1);
   const send = cloud.requests.find(r => r.method === 'POST' && r.path.endsWith('/commands'));
   expect(send.path).toContain(sessionA);

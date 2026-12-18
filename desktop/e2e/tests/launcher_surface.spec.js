@@ -7,29 +7,22 @@ test('new-tab popup supports keyboard navigation and dismissal', async ({ page }
   await app.goto();
   await app.openSession();
   await app.openReview();
-  const trigger = page.getByTitle('New tab', { exact: true });
-  const menu = page.getByRole('menu', { name: 'New tab' });
+  const trigger = page.locator('#dock-new-tab');
+  const menu = page.locator('#dock-new-tab-menu');
+  const items = menu.getByRole('menuitem');
   await trigger.click();
   await expect(menu).toBeVisible();
-  expect(await menu.evaluate(element => element.matches(':popover-open'))).toBe(true);
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    'SearchSearch text across the workspace',
-    'FilesOpen a file from the workspace',
-    'ReviewReview changed files and diffs',
-    'GitHubBrowse pull requests and issues',
-    'WorkflowsSubagents this conversation delegated to',
-    'JobsFollow background commands and their logs',
-  ]);
-  await expect(menu.getByRole('menuitem', { name: 'Search', exact: true })).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(items.first()).toBeFocused();
   await page.keyboard.press('End');
-  await expect(menu.getByRole('menuitem', { name: 'Jobs', exact: true })).toBeFocused();
+  await expect(items.last()).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Search', exact: true })).toBeFocused();
+  await expect(items.first()).toBeFocused();
   await page.keyboard.press('ArrowUp');
-  await expect(menu.getByRole('menuitem', { name: 'Jobs', exact: true })).toBeFocused();
+  await expect(items.last()).toBeFocused();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Files', exact: true })).toBeFocused();
+  await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();

@@ -43,7 +43,7 @@ class AttachmentHarness extends CloudHarness {
 
 async function select(page, files) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await page.locator('#composer-attach').click();
   await (await chooser).setFiles(files);
 }
 
@@ -64,7 +64,7 @@ test('blank Cloud keeps confirmed files and images in memory until first Send, t
   expect(cloud.imports).toEqual([]);
   expect(cloud.prepares).toEqual([]);
   await page.locator('#task').fill('Inspect the attachments');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => messages(cloud).length).toBe(1);
   await expect(page.locator('#task')).toHaveValue('');
   expect(creations(cloud)).toHaveLength(1);
@@ -97,7 +97,7 @@ test('A guest can send only an attachment through the normal Cloud upload on fir
   expect(cloud.imports).toHaveLength(0);
   expect(creations(cloud)).toHaveLength(0);
 
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => messages(cloud).length).toBe(1);
   expect(claims).toHaveLength(1);
   expect(creations(cloud)).toHaveLength(1);
@@ -116,7 +116,7 @@ test('existing Cloud documents use Upload confirmation and retain bytes after a 
   expect(creations(cloud)).toHaveLength(0);
   expect(cloud.imports).toHaveLength(0);
   await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.composer-image-notice.error')).toContainText('Cloud answered HTTP 503');
+  await expect(page.locator('.composer-image-notice')).toContainText('Cloud answered HTTP 503');
   await expect(page.getByRole('button', { name: 'Upload to workspace', exact: true })).toBeVisible();
   expect(cloud.imports).toHaveLength(1);
   cloud.importStatus = 200;
@@ -124,7 +124,7 @@ test('existing Cloud documents use Upload confirmation and retain bytes after a 
   await expect(page.locator('.composer .mention-chip')).toContainText('report.pdf');
   expect(cloud.imports).toHaveLength(2);
   expect(cloud.imports[0].source).toEqual(cloud.imports[1].source);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => messages(cloud).length).toBe(1);
   expect(JSON.parse(messages(cloud)[0].body).command.content).toContain('.openseek/attachments/fixture-2/report.pdf');
   expect(creations(cloud)).toHaveLength(0);

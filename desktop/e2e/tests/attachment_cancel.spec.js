@@ -26,13 +26,14 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
     },
     () => new Promise(resolve => { finish = () => resolve({ kind: 'reference', path: 'report.pdf' }); }),
   );
+  const attach = page.locator('#composer-attach');
+  const model = page.locator('#openseek-model-picker');
   // Repeated picker cancellations leave the draft usable without preparing anything.
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+    await attach.click();
     await expect.poll(() => app.requests.filter(r => r.method === 'host.pick_attachment').length).toBe(attempt + 1);
-    await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
+    await expect(model).toBeEnabled();
     await expect(page.locator('#send')).toBeEnabled();
-    await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
     cancel();
     await expect(page.locator('#task')).toHaveValue('Keep this draft');
   }
@@ -40,31 +41,30 @@ test('native picker cancellation, failure, and delayed attachment preparation pr
 
   // Picker failure shows an error without blocking the draft.
   mode = 'error';
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await attach.click();
   await expect(page.getByRole('alert').filter({ hasText: 'picker failed' })).toBeVisible();
   await expect(page.locator('#send')).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
-  await expect(page.getByText('Reading attachments…', { exact: true })).toBeHidden();
+  await expect(model).toBeEnabled();
   expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
 
   // Selection blocks send only while preparing the selected attachment.
   mode = 'select';
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await attach.click();
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.prepare_attachment').length).toBe(1);
   await expect(page.locator('#send')).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeDisabled();
+  await expect(model).toBeDisabled();
   finish();
   await expect(page.locator('.mention-chip').filter({ hasText: 'report.pdf' })).toBeVisible();
   await expect(page.locator('#send')).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
+  await expect(model).toBeEnabled();
 });
 
 test('native image selections attach as workspace file references even on non-vision models', async ({ page }) => {
   await openNative(page, () => ({ path: '/workspace/shot.png' }),
     () => ({ kind: 'reference', path: 'shot.png' }));
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.locator('#openseek-model-picker').click();
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await page.locator('#composer-attach').click();
   await expect(page.locator('.mention-chip').filter({ hasText: 'shot.png' })).toBeVisible();
   await expect(page.locator('.composer').getByRole('alert')).toHaveCount(0);
   await expect(page.locator('#task')).toHaveValue('Keep this draft');

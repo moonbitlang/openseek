@@ -7,7 +7,7 @@ async function conversationOrder(page) {
 
 async function openRowMenu(row) {
   await row.hover();
-  await row.getByRole('button', { name: 'Conversation actions', exact: true }).click();
+  await row.locator('[id$=":actions-trigger"]').click();
 }
 
 test('pinning a work conversation moves it to the top and persists across reload', async ({ page }) => {
@@ -28,7 +28,7 @@ test('pinning a work conversation moves it to the top and persists across reload
 
   const oldRow = page.locator('.conversation-row[title="session-old"]');
   await openRowMenu(oldRow);
-  const menu = page.getByRole('menu', { name: 'Conversation actions' });
+  const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', { name: 'Pin', exact: true }).click();
 
   await expect.poll(() => conversationOrder(page)).toEqual([
@@ -36,8 +36,9 @@ test('pinning a work conversation moves it to the top and persists across reload
     'Newest discussion',
     'Middle discussion',
   ]);
-  await page.locator('main').click({ position: { x: 40, y: 40 } });
-  await expect(oldRow.getByLabel('Pinned', { exact: true })).toBeVisible();
+  await page.locator('#task').hover();
+  const pin = oldRow.getByRole('img');
+  await expect(pin).toBeVisible();
 
   // Reload and verify the pinned order and menu action persist from localStorage.
   await app.goto();
@@ -47,18 +48,16 @@ test('pinning a work conversation moves it to the top and persists across reload
     'Middle discussion',
   ]);
 
-  const reloadedOldRow = page.locator('.conversation-row[title="session-old"]');
-  await expect(reloadedOldRow.getByLabel('Pinned', { exact: true })).toBeVisible();
-  await reloadedOldRow.locator('.conversation-open').click({ button: 'right' });
-  await page.getByRole('menu', { name: 'Conversation actions' })
-    .getByRole('menuitem', { name: 'Unpin', exact: true }).click();
+  await expect(pin).toBeVisible();
+  await oldRow.locator('.conversation-open').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
 
   await expect.poll(() => conversationOrder(page)).toEqual([
     'Newest discussion',
     'Middle discussion',
     'Old discussion',
   ]);
-  await expect(reloadedOldRow.getByLabel('Pinned', { exact: true })).toHaveCount(0);
+  await expect(pin).toHaveCount(0);
 
   await app.goto();
   await expect.poll(() => conversationOrder(page)).toEqual([

@@ -2,7 +2,7 @@ import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-const details = page => page.getByRole('dialog', { name: 'Skill details', exact: true });
+const details = page => page.locator('#skill-detail-dialog');
 const library = page => page.getByRole('dialog', { name: 'Skills', exact: true });
 
 const market = {
@@ -83,7 +83,7 @@ class SkillsHarness extends DesktopBrowserHarness {
     await this.install();
     await this.goto();
     await this.openSkills();
-    if (section === 'Installed') await library(this.page).getByRole('tab', { name: /^Installed/ }).click();
+    if (section === 'Installed') await this.page.locator('#skills-tab-installed').click();
     await library(this.page).locator('.skill-summary').filter({ hasText: installed.name }).first().click();
     await expect.poll(() => this.requests.some(request =>
       request.method === 'skills.content' || request.method === 'skills.installed_content')).toBe(true);
@@ -161,7 +161,7 @@ test('skill enablement survives list/detail navigation, reload, and handwritten 
   expect(app.requests.filter(r => r.method === 'skills.set_enabled').map(r => r.params))
     .toEqual([{ id: installed.id, enabled: false }]);
   await details(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
-  const installedTab = library(page).getByRole('tab', { name: /^Installed/ });
+  const installedTab = page.locator('#skills-tab-installed');
   await installedTab.click();
   const listToggle = library(page).getByRole('switch').first();
   await expect(listToggle).toHaveAttribute('aria-checked', 'false');
@@ -222,9 +222,9 @@ test('installed status filter dismisses on outside click and reopens on the next
   await app.install();
   await app.goto();
   await app.openSkills();
-  await library(page).getByRole('tab', { name: /^Installed/ }).click();
+  await page.locator('#skills-tab-installed').click();
 
-  const status = library(page).getByRole('combobox', { name: 'Skill status', exact: true });
+  const status = page.locator('#skills-status-filter');
   await status.click();
   await expect(status).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('option', { name: 'Disabled', exact: true })).toBeVisible();
@@ -236,6 +236,6 @@ test('installed status filter dismisses on outside click and reopens on the next
   await status.click();
   await expect(status).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('option', { name: 'Disabled', exact: true }).click();
-  await expect(status).toContainText('Disabled');
+  await expect(status).toHaveAttribute('aria-expanded', 'false');
   await expect(library(page).locator('.skills-empty')).toBeVisible();
 });

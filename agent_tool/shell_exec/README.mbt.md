@@ -94,5 +94,4 @@ flowchart TD
   exec["shell_exec.ShellExecution\n(process + status)"] --> sink["shell_exec.ShellOutputSink\n(memory head + spill file)"]
 ```
 
-See `docs/plans/shell-execution-model.md` for the full architecture narrative,
-and `agent_tool/bgjobs` for the session-scoped registry built on this model.
+See `agent_tool/bgjobs` for the session-scoped registry built on this model.

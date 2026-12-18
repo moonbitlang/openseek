@@ -12,9 +12,9 @@ test('wheel gestures scroll the split tree diff horizontally and vertically', as
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await page.getByRole('button', { name: 'Tree diff', exact: true }).click();
-  await page.getByRole('button', { name: 'Split diff layout', exact: true }).click();
+  await page.locator('#review-file-tree').locator('[data-path="src/main.mbt"]').click();
+  await page.locator('[data-diff-mode="tree"]').click();
+  await page.locator('[data-layout="side-by-side"]').click();
 
   const host = page.locator('#semantic-review-host');
   const entry = host.locator('.semantic-diff-editor-host').first();

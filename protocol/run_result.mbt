@@ -33,7 +33,7 @@ pub(all) enum RunStatus {
 
 ///|
 /// What `openseek run --result-file PATH` writes to `PATH`: the one
-/// authoritative account of how the run ended. See `docs/run-result.md` for
+/// authoritative account of how the run ended. See `docs/protocols/run-result.md` for
 /// the file's lifecycle and the exact JSON.
 #derive(Eq, Debug)
 pub(all) struct RunResult {

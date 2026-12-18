@@ -5,7 +5,7 @@ stream — the events the desktop host, the TUI, and any script driving `serve`
 decode (`run` drains the same events through a text renderer instead). It is
 the effectful half of `moonbitlang/openseek_protocol`, the
 way `deepseek/client` is the effectful half of `deepseek`: the parent package
-is pure and portable, this one is native-only and does the I/O.
+is pure and portable, while this one handles I/O on Wasm and native targets.
 
 ```mbt nocheck
 @emit.emit(AssistantDelta(content=delta))
@@ -23,18 +23,16 @@ drops every event — see below.
 ## Why it is a separate package
 
 Writing a stream line is I/O, not encoding: the line must reach fd 1 whole and
-in order, which means an asynchronous writer (`@stdio.stdout`) that only a
-native process can run. Keeping that here is what lets the parent package build
-for js, wasm and wasm-gc, and that is not hypothetical: `desktop/frontend`
-compiles to js and decodes this stream. A reader must not have to link a writer
-to read what it is sent.
+in order. Keeping the asynchronous writer (`@stdio.stdout`) here lets readers
+use the parent package without linking the writer. For example, `desktop/frontend`
+compiles to js and decodes this stream.
 
 So the split runs along the effect, not along the data:
 
 | | package | targets |
 | --- | --- | --- |
 | `Event`, `Usage`, `to_json`, `parse` | `moonbitlang/openseek_protocol` | js, wasm, wasm-gc, native |
-| `emit`, the stdout sink | `moonbitlang/openseek_protocol/emit` (here) | native |
+| `emit`, the stdout sink | `moonbitlang/openseek_protocol/emit` (here) | wasm, native |
 
 ## What this package owns
 

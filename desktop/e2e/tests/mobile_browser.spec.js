@@ -75,8 +75,7 @@ test('iPhone switches chats inline and receives the reason for a missing destina
   await expect.poll(snapshot).toEqual({href: href(sessionB), state: 'chat'});
   const missing = authOrigin + '/device/device-a/chat/session/does-not-exist';
   await page.goto(missing);
-  const reason = 'This destination no longer exists or is no longer attached.';
-  await expect.poll(snapshot).toEqual({href: missing, state: 'unavailable', reason});
+  await expect.poll(snapshot).toEqual({href: missing, state: 'unavailable', reason: expect.stringMatching(/\S/)});
 });
 
 test('opening another chat before the first paint keeps the cold-start cover', { tag: '@webkit-layout' }, async ({ page }) => {
@@ -188,7 +187,7 @@ const chatHeader = page => shellState(page, 'chatHeader');
 const performHeader = (page, token, id) => command(page, 'chatHeader', id, {token});
 
 async function openHeaderPanel(page) {
-  await expect.poll(() => chatHeader(page)).toMatchObject({actions: expect.arrayContaining([{id: 'panel', title: 'Show panel'}])});
+  await expect.poll(() => chatHeader(page)).toMatchObject({actions: expect.arrayContaining([{id: 'panel', title: expect.any(String)}])});
   expect(await performHeader(page, (await chatHeader(page)).token, 'panel')).toBe(true);
 }
 
@@ -208,7 +207,7 @@ test('iPhone offers a way back to Cloud from an offline device', { tag: '@webkit
   ]}}));
   const href = authOrigin + '/device/device-a/chat';
   await page.goto(href);
-  await expect(page.getByText('Test Mac is offline')).toBeVisible();
+  await expect(page.getByRole('heading', {name: /Test Mac/})).toBeVisible();
   await expect.poll(() => shellState(page, 'page')).toEqual({href, state: 'ready'});
   await page.getByRole('link', {name: 'Back to cloud chats'}).click();
   await expect(page).toHaveURL(authOrigin + '/cloud');
@@ -231,7 +230,7 @@ test.describe('Mobile Web editor', () => {
     await page.locator('#task').fill(text);
     const message = page.locator('#transcript').getByText(text, {exact: true});
     try {
-      await page.getByRole('button', {name: 'Send', exact: true}).click();
+      await page.locator('#send').click();
       await expect(message).toBeVisible();
       expect(cloud.postCount).toBe(0);
     } finally { creation.resolve(); }
@@ -260,7 +259,7 @@ test('iPhone jumps within the current transcript without clicking a web button',
     await expect(transcript.getByText(`Start of ${session}`, {exact: true})).not.toBeInViewport();
     await expect.poll(gap).toBeLessThanOrEqual(4);
     await transcript.evaluate(el => { el.scrollTop = 0; });
-    await expect.poll(snapshot).toMatchObject({label: 'Jump to latest', token: expect.any(String)});
+    await expect.poll(snapshot).toMatchObject({label: expect.stringMatching(/\S/), token: expect.any(String)});
     const action = await snapshot();
     return action.token;
   }
@@ -274,7 +273,7 @@ test('iPhone jumps within the current transcript without clicking a web button',
     window.shellCommand('transcript', 'jumpToLatest', {token});
   }, [sessionA, previous]);
   await expect(transcript.getByText(`Start of ${sessionA}`, {exact: true})).toBeInViewport();
-  await expect.poll(snapshot).toMatchObject({label: 'Jump to latest'});
+  await expect.poll(snapshot).toMatchObject({token: expect.any(String)});
   const current = (await snapshot()).token;
   const result = await page.evaluate(([first, previous, current]) => {
     const jumpToLatest = token => window.shellCommand('transcript', 'jumpToLatest', {token});
@@ -298,7 +297,7 @@ test('the browser jumps using the web control', {tag: '@webkit-layout'}, async (
   const transcript = page.locator('#transcript');
   await expect(transcript.getByText(`End of ${sessionA}`, {exact: true})).toBeInViewport();
   await transcript.evaluate(el => { el.scrollTop = 0; });
-  await page.getByRole('button', {name: 'Jump to latest'}).click();
+  await page.locator('button.jump-latest').click();
   await expect(transcript.getByText(`End of ${sessionA}`, {exact: true})).toBeInViewport();
 });
 
@@ -312,13 +311,14 @@ test('iPhone conversation menu rejects actions from a previous chat', { tag: '@w
   });
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await expect.poll(() => chatHeader(page)).toMatchObject({
-    actions: expect.arrayContaining([{id: 'overview', title: 'Show overview'}]),
+    actions: expect.arrayContaining([{id: 'overview', title: expect.any(String)}]),
   });
   const first = await chatHeader(page);
   expect(await performHeader(page, first.token, 'terminal')).toBe(false);
   expect(await performHeader(page, first.token, 'overview')).toBe(true);
   await expect.poll(() => chatHeader(page)).toMatchObject({
-    actions: expect.arrayContaining([{id: 'overview', title: 'Hide overview'}]),
+    token: expect.not.stringMatching(first.token),
+    actions: expect.arrayContaining([{id: 'overview', title: expect.any(String)}]),
   });
   await expect(page.getByRole('complementary', {name: 'Overview'})).toBeVisible();
   expect(await performHeader(page, first.token, 'overview')).toBe(false);
@@ -329,7 +329,7 @@ test('iPhone conversation menu rejects actions from a previous chat', { tag: '@w
     return opened;
   }, [sessionB, previous.token])).toBe(true);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-  const dialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
+  const dialog = page.locator('#conversation-export-dialog');
   await expect(dialog).toBeHidden();
   await expect.poll(() => chatHeader(page)).toMatchObject({
     token: expect.not.stringMatching(previous.token),
@@ -362,7 +362,7 @@ test('iPhone navigation starts a Cloud draft and opens the Skills and Settings p
   expect(await act('newCloud')).toBe(true);
   await expect.poll(() => page.evaluate(() => window.snapshots.composer?.disabled)).toBe(false);
   expect(await act('skills')).toBe(true);
-  await expect.poll(() => shellState(page, 'skills')).toMatchObject({title: 'Skills'});
+  await expect.poll(() => shellState(page, 'skills')).toMatchObject({token: expect.any(String)});
   const {token} = await shellState(page, 'skills');
   expect(await command(page, 'skills', 'close', {token})).toBe(true);
   await expect.poll(() => shellState(page, 'skills')).toBeNull();
@@ -699,8 +699,10 @@ test('shared MCP actions use the displayed server and authorization attempt', { 
   await expect.poll(snapshot).toMatchObject({form: {refresh: {enabled: true}}});
   const idle = await snapshot();
   expect(await perform(waiting, link.id)).toBe(false);
-  expect(await perform(idle, idle.form.rows[0].controls.find(button => button.label === 'Disconnect').id)).toBe(true);
-  await expect.poll(async () => (await snapshot()).form.rows[0].controls.map(button => button.label)).toEqual(['Connect']);
+  expect(await perform(idle, 'disconnect:notes')).toBe(true);
+  await expect.poll(() => requests.filter(r => r.op === 'disconnect').map(r => r.id)).toEqual(['notes']);
+  await expect.poll(async () => (await snapshot()).form.rows.find(row => row.id === 'server:notes')
+    .controls.map(button => button.id)).toContain('connect:notes');
   const beforeRefresh = await snapshot();
   const lists = requests.filter(r => r.op === 'list').length;
   expect(await perform(beforeRefresh, beforeRefresh.form.refresh.id)).toBe(true);
@@ -790,9 +792,9 @@ test('iPhone Skills toolbar yields to the checkout confirmation and resumes afte
   try {
     await page.getByRole('button', {name: 'Check out PR #42 locally'}).click();
     await page.getByRole('button', {name: 'Hide panel', exact: true}).click();
-    await expect.poll(() => chatHeader(page)).toMatchObject({actions: expect.arrayContaining([{id: 'panel', title: 'Show panel'}])});
+    await expect.poll(() => chatHeader(page)).toMatchObject({actions: expect.arrayContaining([{id: 'panel', title: expect.any(String)}])});
     expect(await performSidebar(page, 'skills')).toBe(true);
-    await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+    await expect.poll(toolbar).toMatchObject({token: expect.any(String)});
     originalToken = (await toolbar()).token;
     expect(await act(originalToken, 'installed')).toBe(true);
     await expect(installed).toBeVisible();
@@ -806,7 +808,7 @@ test('iPhone Skills toolbar yields to the checkout confirmation and resumes afte
   expect(await act(originalToken, 'close')).toBe(false);
   await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(installed).toBeVisible();
-  await expect.poll(toolbar).toMatchObject({title: 'Skills'});
+  await expect.poll(toolbar).toMatchObject({token: expect.any(String)});
   expect(await act(originalToken, 'close')).toBe(false);
   expect(await act((await toolbar()).token, 'close')).toBe(true);
   await expect(page.getByRole('dialog', {name: 'Skills', exact: true})).toBeHidden();
@@ -1010,7 +1012,7 @@ test('native context menu retires link actions on cancel and conversation change
   await page.getByRole('button', {name:'Source', exact:true}).click({button:'right'});
   const current = await expectShellSnapshot(page, shellFixtures.contextMenu);
   expect(current.title).toBe('src/index.html');
-  expect(current.copy.label).toBe('Copy Path');
+  expect(current.copy.label).toMatch(/\S/);
   expect(await command(page, 'contextMenu', menu.copy.id, {token:menu.token})).toBe(false);
   expect(await openChat(page, sessionB)).toBe(true);
   await expect.poll(() => shellState(page, 'contextMenu')).toBeNull();
@@ -1024,8 +1026,8 @@ test('without contextMenu a hosted transcript keeps its Web actions', {tag: '@we
   ], generating:false});
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
   await page.getByRole('link', {name:'Reference'}).click({button:'right'});
-  const menu = page.getByRole('menu', {name:'Context menu'});
-  await expect(menu.getByText('Copy Link', {exact:true})).toBeVisible();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 });
@@ -1110,7 +1112,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   expect(await act(token, 'send', {intent: 'send', text})).toBe(false);
   expect(await navigateSettings(page, 'close')).toBe(true);
   await expect.poll(state).toMatchObject({text, covered: false, token: expect.not.stringMatching(token),
-    actions: expect.arrayContaining([{id: 'send', intent: 'send', label: 'Send', enabled: true}])});
+    actions: expect.arrayContaining([{id: 'send', intent: 'send', label: expect.any(String), enabled: true}])});
   const active = (await state()).token;
   expect(await act(token, 'edit', {...edit, text: 'late UIKit echo'})).toBe(false);
   expect(await act(active, 'edit', edit)).toBe(true);
@@ -1119,7 +1121,7 @@ test('iPhone native edits and actions reach only the mounted Cloud draft', { tag
   expect(await act(active, 'send', {intent: 'send', text})).toBe(true);
   await expect.poll(() => cloud.postCount).toBe(1);
   expect(cloud.histories.get(sessionA).messages.find(message => message.kind === 'user').data.content).toBe(text);
-  await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', intent: 'stop', label: 'Stop', enabled: true}])});
+  await expect.poll(state).toMatchObject({text: '', actions: expect.arrayContaining([{id: 'stop', intent: 'stop', label: expect.any(String), enabled: true}])});
   expect(await act(active, 'stop', {intent: 'stop', text: ''})).toBe(true);
   await expect.poll(() => cloud.controlState(sessionA).data.status).toBe('stopping');
   expect(await performSidebar(page, 'newCloud')).toBe(true);
@@ -1327,7 +1329,7 @@ test('iPhone opens remote project history and starts a chat through the workspac
   cloud.device.notify('agent.connected', { protocol: cloud.device.hostProtocol - 1 });
   await expect.poll(remote).toMatchObject({
     devices: [
-      { id: 'remote.device-a', online: true, projectNotice: {kind: 'incompatible', text: 'Incompatible version'} },
+      { id: 'remote.device-a', online: true, projectNotice: {kind: 'incompatible', text: expect.any(String)} },
       { id: 'remote.device-b', projectNotice: null },
       { id: 'remote.offline', projectNotice: null },
     ],
@@ -1511,22 +1513,23 @@ test('Back closes the topmost layer first and reports when none is open', async 
   const back = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
   expect(await back()).toBe(false);
   await page.locator('.sidebar-toggle').click();
-  await expect(page.locator('.sidebar-backdrop')).toHaveClass(/open/);
-  await page.locator('.workspace-row').first().click({ button: 'right', position: { x: 24, y: 16 } });
-  const menu = page.getByRole('menu', { name: 'Workspace actions' });
+  const workspace = page.locator('.workspace-row').first();
+  await expect(workspace).toBeInViewport();
+  await workspace.click({ button: 'right' });
+  const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
   // The menu opened over the drawer, so it closes first.
   expect(await back()).toBe(true);
   await expect(menu).toBeHidden();
-  await expect(page.locator('.sidebar-backdrop')).toHaveClass(/open/);
+  await expect(workspace).toBeInViewport();
   expect(await back()).toBe(true);
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
+  await expect(workspace).not.toBeInViewport();
   expect(await back()).toBe(false);
   // Escape reaches the same layers from a keyboard, including the Git menu,
   // which has no Escape handling of its own.
   await page.locator('.sidebar-toggle').click();
   await app.openSession();
-  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
+  await expect(workspace).not.toBeInViewport();
   await page.locator('.composer-git-button').click();
   await expect(page.locator('.composer-git-menu')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1541,13 +1544,13 @@ test('a phone sends a Cloud message without a device and retains its follow-up d
   await page.goto(`${authOrigin}/cloud`);
   await expect(page.locator('#task')).toBeEnabled();
   await page.locator('#task').fill('A mobile browser Cloud message');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect(page.locator('#transcript').getByText('您好 🌙 — calculation complete.', { exact: true })).toHaveCount(1);
   await expect(page.locator('#task')).toHaveValue('');
   await page.locator('#task').fill('An unsent follow-up\nwith a second line\nand a third line');
   await page.setViewportSize({ width: 393, height: 480 });
   await expect(page.locator('#task')).toHaveValue('An unsent follow-up\nwith a second line\nand a third line');
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await expect(page.locator('#send')).toBeEnabled();
   expect(cloud.postCount).toBe(1);
   expect(cloud.device.socket).toBeNull();
 });

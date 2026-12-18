@@ -13,16 +13,17 @@ test('breadcrumb picker opens a sibling of the file selected in the tree', async
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await page.locator('#explorer-files-tab').click();
+  const tree = page.locator('#workspace-file-tree');
   await tree.getByRole('treeitem', { name: 'socket', exact: true }).click();
 
   await tree.getByRole('treeitem', { name: 'addr_utils.mbt', exact: true }).click();
-  await page.locator('.crumb-directory', { hasText: 'socket' }).click();
-  const picker = page.getByRole('menu', { name: 'Files in socket' });
+  await page.getByRole('button', { name: 'socket', exact: true }).click();
+  const picker = page.locator('#breadcrumb-directory-picker').getByRole('menu');
   await expect(picker).toBeVisible();
   await picker.getByRole('menuitem', { name: 'happy_eyeball.mbt', exact: true }).click();
-  await expect(page.locator('.crumb-file')).toHaveText('happy_eyeball.mbt');
+  await expect(tree.locator('[data-path="socket/happy_eyeball.mbt"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#viewer-host')).toContainText(/fn\s+main/);
 });
 
 test('switching editors reveals the active file inside collapsed directories', async ({ page }) => {
@@ -39,8 +40,8 @@ test('switching editors reveals the active file inside collapsed directories', a
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await page.locator('#explorer-files-tab').click();
+  const tree = page.locator('#workspace-file-tree');
   const src = tree.getByRole('treeitem', { name: 'src', exact: true });
   const main = tree.getByRole('treeitem', { name: 'main.mbt', exact: true });
   await src.click();
@@ -52,7 +53,7 @@ test('switching editors reveals the active file inside collapsed directories', a
   await expect(src).toHaveAttribute('aria-expanded', 'true');
   await expect(main).toHaveAttribute('aria-selected', 'true');
   await expect(tree.locator(':focus')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
+  await page.locator('.panel-expand').click();
   await expect(main).toBeVisible();
   await expect(main).toHaveAttribute('aria-selected', 'true');
   await expect(src).toHaveAttribute('aria-expanded', 'true');
@@ -70,9 +71,9 @@ test('Quick Open expands the ancestors of the selected file without taking tree 
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  const files = page.getByRole('tab', { name: 'Files', exact: true });
+  const files = page.locator('#explorer-files-tab');
   await files.click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const tree = page.locator('#workspace-file-tree');
   await app.openQuickOpen();
   await page.getByRole('option', { name: /file_40\.mbt/ }).click();
   const row = tree.getByRole('treeitem', { name: 'file_40.mbt', exact: true });
@@ -100,8 +101,8 @@ test('a late directory reply cannot reveal an editor that is no longer active', 
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await page.locator('#explorer-files-tab').click();
+  const tree = page.locator('#workspace-file-tree');
   const readme = tree.getByRole('treeitem', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
   // Delay only the directory response, so the newer editor can win first.
@@ -115,7 +116,7 @@ test('a late directory reply cannot reveal an editor that is no longer active', 
   await expect(readme).toHaveAttribute('aria-selected', 'true');
   await expect(readme).toHaveAttribute('tabindex', '0');
   await expect(main).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('.editor-tab.active')).toContainText('README.md');
+  await expect(page.locator('.crumb-file')).toContainText('README.md');
 });
 
 test('a failed ancestor listing stops until the next explicit reveal', async ({ page }) => {
@@ -127,9 +128,9 @@ test('a failed ancestor listing stops until the next explicit reveal', async ({ 
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  const files = page.getByRole('tab', { name: 'Files', exact: true });
+  const files = page.locator('#explorer-files-tab');
   await files.click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const tree = page.locator('#workspace-file-tree');
   const src = tree.getByRole('treeitem', { name: 'src', exact: true });
   await expect(src).toBeVisible();
   app.rpcErrors.set('fs.read_directory', 'Directory unavailable');
@@ -142,7 +143,7 @@ test('a failed ancestor listing stops until the next explicit reveal', async ({ 
   await src.focus();
   expect(app.requests.filter(request => request.method === 'fs.read_directory' && request.params?.path === '/workspace/src')).toHaveLength(1);
   app.rpcErrors.delete('fs.read_directory');
-  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  await page.locator('#explorer-search-tab').click();
   await files.click();
   await expect(tree.getByRole('treeitem', { name: 'main.mbt', exact: true })).toHaveAttribute('aria-selected', 'true');
   expect(app.requests.filter(request => request.method === 'fs.read_directory' && request.params?.path === '/workspace/src')).toHaveLength(2);
@@ -165,9 +166,9 @@ test('file tree exposes hierarchy and one keyboard entry with directional naviga
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await app.openReview();
-  const files = page.getByRole('tab', { name: 'Files', exact: true });
+  const files = page.locator('#explorer-files-tab');
   await files.click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const tree = page.locator('#workspace-file-tree');
   const src = tree.getByRole('treeitem', { name: 'src', exact: true });
   const readme = tree.getByRole('treeitem', { name: 'README.md', exact: true });
   await expect(src).toBeVisible();
@@ -202,7 +203,7 @@ test('file tree exposes hierarchy and one keyboard entry with directional naviga
   await expect(main).toHaveAttribute('aria-selected', 'false');
   await main.press('Enter');
   await expect(main).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.editor-tabs .editor-tab.active')).toContainText('main.mbt');
+  await expect(page.locator('#viewer-host')).toContainText(/fn\s+main/);
   await main.focus();
   await main.press('End');
   await expect(readme).toBeFocused();
@@ -254,18 +255,19 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   await app.install();
   await app.goto();
   await app.openSession();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const tree = page.locator('#workspace-file-tree');
   await app.openQuickOpen();
   await page.getByRole('option', { name: /a\.mbt/ }).click();
-  await expect(page.locator('.editor-tab.active')).toContainText('a.mbt');
+  const currentFile = page.locator('.crumb-file');
+  await expect(currentFile).toContainText('a.mbt');
   await expect(tree).toBeHidden();
 
   await app.openReview();
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.locator('#explorer-files-tab').click();
   await expect(tree).toBeVisible();
   for (const name of ['a.mbt', 'b.mbt']) {
     await tree.getByRole('treeitem', { name, exact: true }).click();
-    await expect(page.locator('.editor-tab.active')).toContainText(name);
+    await expect(currentFile).toContainText(name);
     await expect(tree).toBeVisible();
   }
   await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
@@ -278,7 +280,7 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   await expect(tree).toBeHidden();
   await page.getByTitle('Show file tree', { exact: true }).click();
   await tree.getByRole('treeitem', { name: 'b.mbt', exact: true }).click();
-  await expect(page.locator('.editor-tab.active')).toContainText('b.mbt');
+  await expect(currentFile).toContainText('b.mbt');
   await expect(tree).toBeHidden();
 });
 
@@ -300,7 +302,7 @@ test('directory link group_40/nested focuses and reveals its destination after l
   await app.goto();
   await app.openSession();
   const link = page.locator('.transcript').getByRole('button', { name: 'Target directory' });
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const tree = page.locator('#workspace-file-tree');
   const destination = tree.getByRole('treeitem', { name: 'nested', exact: true });
   await link.click();
   await expect(destination).toBeFocused();
@@ -327,8 +329,8 @@ test('a repeated directory link retries failed listings without rereading cached
   await app.openSession();
   // Cache the root listing, then fail both the target and its ancestor.
   await app.openReview();
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await page.locator('#explorer-files-tab').click();
+  const tree = page.locator('#workspace-file-tree');
   await expect(tree.getByRole('treeitem', { name: 'src', exact: true })).toBeVisible();
   app.rpcErrors.set('fs.read_directory', 'Directory unavailable');
   const link = page.locator('.transcript').getByRole('button', { name: 'Target directory' });
@@ -338,7 +340,7 @@ test('a repeated directory link retries failed listings without rereading cached
   await expect.poll(() => reads('/workspace/src/nested')).toBe(1);
   // Unrelated focus updates must not automatically retry.
   await tree.getByRole('treeitem', { name: 'src', exact: true }).focus();
-  await page.getByRole('tab', { name: 'Files', exact: true }).focus();
+  await page.locator('#explorer-files-tab').focus();
   expect(reads('/workspace/src')).toBe(1);
   expect(reads('/workspace/src/nested')).toBe(1);
   const rootReads = reads('/workspace');

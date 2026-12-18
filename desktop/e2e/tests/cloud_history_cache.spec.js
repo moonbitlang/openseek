@@ -79,7 +79,10 @@ for (const desktop of [true, false]) {
     });
     await cloud.goto();
     await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
-    await expect(cloud.row(sessionB)).toHaveText('New chat');
+    const untitled = cloud.row(sessionB);
+    await expect(untitled).toHaveText(/\S/);
+    await expect(untitled).not.toContainText(sessionB);
+    await expect(untitled).not.toContainText('Cloud fixture B');
     if (!desktop) {
       expect(await page.evaluate(() => window.historyPageReads)).toEqual([]);
     }
@@ -95,17 +98,18 @@ for (const desktop of [true, false]) {
     await expect(transcript.getByText('Saved reply A')).toBeVisible();
     await cloud.row(sessionB).click();
     await expect(transcript.getByText('Saved reply B')).toBeVisible();
-    await expect(transcript).toContainText('Cloud is unreachable');
+    await expect(transcript.locator('.transcript-error-message')).toBeVisible();
     releaseHistory();
     releaseList();
     const unchanged = await firstRead.response();
     expect(unchanged.status()).toBe(304);
     expect((await cache()).get(sessionA).etag).toBe(etag);
 
-    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    const retry = page.locator('aside .console-account-action');
+    await expect(retry).toBeVisible();
     cloud.listStatus = 200;
     await page.unroute(offlineHistory, offlineRead);
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await retry.click();
     await expect(cloud.row(sessionA)).toHaveText('Cloud fixture A');
     await expect(cloud.row(sessionB)).toHaveText('Cloud fixture B');
     await cloud.open(sessionA);
@@ -120,9 +124,9 @@ for (const desktop of [true, false]) {
 
     const row = cloud.rowContainer(sessionA);
     await row.hover();
-    await row.getByRole('button', { name: 'Conversation actions', exact: true }).click();
+    await row.locator('[id$=":actions-trigger"]').click();
     await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click();
-    await page.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+    await page.locator('#delete-chat-dialog').getByRole('button', { name: 'Delete permanently', exact: true }).click();
     await expect.poll(async () => (await cache()).has(sessionA)).toBe(false);
     expect((await cache()).has(sessionB)).toBe(true);
     expect(cloud.requests.some(request => request.method === 'DELETE' && request.path === `/v1/sessions/${sessionA}`)).toBe(true);

@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountSettings } from './support/settings.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function seed(page) {
@@ -36,9 +36,9 @@ test('a ticket response arriving after browser logout cannot open a socket', asy
   await page.route('**/v2/auth/logout', route => route.fulfill({ status: 204 }));
   await page.goto('/index.html?device=device-a');
   await expect.poll(() => app.ticketRequests.length).toBe(1);
-  await selectAccountMenuItem(page, 'Account');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  const account = await openAccountSettings(page);
+  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
   finish();
   await expect.poll(() => app.issuedTickets.size).toBe(1);
   expect(app.socketURLs).toEqual([]);
@@ -58,7 +58,7 @@ test('ticket HTTP 503 preserves the account and retries, while 401 expires it', 
 
   app.ticketStatus = 401;
   await app.socket.close({ code: 1001, reason: 'Fixture expire' });
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
 });
 

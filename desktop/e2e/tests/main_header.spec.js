@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function expectHeader(page, title) {
@@ -13,25 +13,36 @@ test('loading and failure retain the selected conversation title', async ({ page
   await app.goto();
   await page.locator('.conversation-row[title="session-1"]').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  app.rpcDelays.set('session.load', 700);
-  app.rpcErrors.set('session.load', 'fixture unavailable');
-  await page.locator('.conversation-row[title="session-2"]').click();
-  await expect(page.getByText('Loading conversation…', { exact: true })).toBeVisible();
-  await expectHeader(page, 'Second conversation');
-  await expect(page.getByText('Could not load conversation', { exact: true })).toBeVisible();
-  await expectHeader(page, 'Second conversation');
-  app.rpcErrors.delete('session.load');
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(page.locator('main > .topbar h1')).not.toHaveText('MoonBit 365');
-  const title = await page.locator('main > .topbar h1').textContent();
-  const composer = page.getByRole('textbox', { name: 'Ask MoonBit 365' });
-  await composer.fill('Keep my unfinished draft');
-  for (const entry of ['Settings', 'Skills', 'Scheduled']) {
-    await selectAccountMenuItem(page, entry);
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true }).click();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const restore = app.onRpc('session.load', async () => {
+    await pending;
+    throw new Error('fixture unavailable');
+  });
+  const loadState = page.locator('.conversation-load-state');
+  try {
+    await page.locator('.conversation-row[title="session-2"]').click();
+    await expect.poll(() => app.requests.some(r => r.method === 'session.load' && r.params.session === 'session-2')).toBe(true);
+    await expect(loadState).toHaveAttribute('aria-busy', 'true');
+    await expectHeader(page, 'Second conversation');
+  } finally {
+    release();
   }
-  await expectHeader(page, title);
+  await expect(loadState).toContainText('fixture unavailable');
+  await expectHeader(page, 'Second conversation');
+  restore();
+  await loadState.getByRole('button').click();
+  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
+  await expectHeader(page, 'Second conversation');
+  const composer = page.locator('#task');
+  await composer.fill('Keep my unfinished draft');
+  for (const entry of ['settings', 'skills', 'scheduled']) {
+    await openAccountMenu(page);
+    await page.locator(`#sidebar-menu-${entry}`).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  await expectHeader(page, 'Second conversation');
   await expect(composer).toHaveValue('Keep my unfinished draft');
 });

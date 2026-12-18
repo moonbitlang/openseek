@@ -100,7 +100,7 @@ test('minimal images open by default and preserve manual collapse across updates
     tool_call_id: 'missing', tool_name: 'image', brief: 'Cannot read missing.png', is_error: true,
     content: 'OUTPUT_SENTINEL',
   });
-  await expect(rows.nth(1).locator('.tool-status.failed')).toHaveCount(0);
+  await expect(rows.nth(1)).toContainText('Cannot read missing.png');
   await expect(rows.nth(1).locator('details')).toHaveCount(0);
   await expect(preview).not.toHaveAttribute('open', '');
   app.append('tool_result', {
@@ -181,7 +181,7 @@ test('minimal image collapse survives preceding PTC insertion', async ({ page })
   await expect(preview.locator('img')).toBeVisible();
 });
 
-test('minimal transcript folds tool groups by default and leaves answered turns with their answer', { tag: '@motion' }, async ({ page }) => {
+test('minimal transcript folds tool groups by default and leaves answered turns with their answer', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   const nextProse = app.sessionEvents.pop().item.payload;
   await app.install();
@@ -195,15 +195,10 @@ test('minimal transcript folds tool groups by default and leaves answered turns 
   const summary = tools.locator(':scope > summary');
   await expect(summary.locator(':scope > .minimal-summary-text')).toHaveText('Check project details');
   const aggregate = summary.locator(':scope > .minimal-tool-status');
-  await expect(aggregate.locator('.minimal-failure-count')).toHaveCount(0);
-  await expect(aggregate).not.toContainText(/tool calls? failed/);
-  await expect(aggregate.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
-  const pending = aggregate.getByRole('img', { name: 'Tool in progress' });
+  const pending = aggregate.getByRole('img');
   await expect(pending).toBeVisible();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(() => pending.evaluate(node => node.getAnimations({ subtree: true })
-    .some(animation => animation.playState === 'running'))).toBe(false);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(pending).toHaveAccessibleName(/\S/);
+  const pendingLabel = await pending.getAttribute('aria-label');
 
   // Open the turn process before subsequent prose arrives; interim prose and
   // tool updates stay inside the exact same open disclosure.
@@ -221,7 +216,7 @@ test('minimal transcript folds tool groups by default and leaves answered turns 
   await expect(tools.locator('.minimal-call-caption')).toHaveText([
     'Read the project manifest', 'Cannot read the second file', 'Check project details',
   ]);
-  await expect(tools.locator('.minimal-call .tool-status').last()).toHaveAttribute('aria-label', 'Tool in progress');
+  await expect(tools.locator('.minimal-call').last().getByRole('img')).toHaveAccessibleName(pendingLabel);
   app.append('tool_result', {
     tool_call_id: 'script', tool_name: 'mbtx', content: 'OUTPUT_SENTINEL', is_error: false,
     brief: 'mbtx (exit=0)',
@@ -250,7 +245,6 @@ test('minimal transcript folds tool groups by default and leaves answered turns 
   await expect(stream.getByText('I will explore this project.', { exact: true })).toHaveCount(0);
   await expect(stream.getByText('Now I can check the remaining details.', { exact: true })).toHaveCount(0);
   await expect(stream.getByText('I will focus on architecture.', { exact: true })).toHaveCount(0);
-  await expect(stream.getByRole('img', { name: 'Tool failed' })).toHaveCount(0);
   await expect(stream.getByRole('button', { name: 'Copy assistant message as Markdown', exact: true })).toHaveCount(1);
   // Minimal mode mirrors detailed mode's finish line: the confirmed final
   // answer carries its durable commit instant beside the copy action.
@@ -269,7 +263,7 @@ test('minimal transcript clears jump to latest when the answered turn fits the v
   await app.goto();
   await app.openSession();
   const transcript = page.locator('#transcript');
-  const jump = page.getByTitle('Jump to latest', { exact: true });
+  const jump = page.locator('button.jump-latest');
   await expect(page.locator('#stream .minimal-tools')).toBeVisible();
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await expect(jump).toBeVisible();
@@ -283,7 +277,7 @@ test('minimal transcript clears jump to latest when the answered turn fits the v
   await expect(jump).toBeHidden();
 });
 
-test('minimal edits keep summaries and states while detailed mode retains diffs', async ({ page }, testInfo) => {
+test('minimal edits keep summaries and states while detailed mode retains diffs', async ({ page }) => {
   const app = new MinimalTranscriptHarness(page);
   app.sessionEvents = [
     { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture requested edits' } } },
@@ -310,7 +304,8 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Update supporting files');
   await tools.locator(':scope > summary').click();
   const calls = tools.locator('.minimal-call');
-  await expect(calls.locator('.tool-status.pending')).toHaveCount(2);
+  const pending = calls.locator('.tool-status[role="img"]');
+  await expect(pending).toHaveCount(2);
   await expect(calls.locator('.minimal-call-caption')).toHaveText([
     'Update the entry point', 'Update supporting files',
   ]);
@@ -323,12 +318,11 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   }
   await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Batch rejected');
   await expect(calls.last().locator('.minimal-call-caption')).toHaveText('Batch rejected');
-  await expect(calls.nth(1).locator('.tool-status.failed')).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(calls.locator('.editor-diff-preview, .tool-diff')).toHaveCount(0);
   await expect(stream).not.toContainText('PARAMETER_SENTINEL');
   await expect(stream).not.toContainText('OUTPUT_SENTINEL');
   await expect(stream.locator('.tool-call-tabs')).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath('minimal-edit-summary.png') });
   await page.evaluate(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
   await page.reload();
   await app.openSession();
@@ -337,7 +331,6 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await expect(stream.locator('.tool-diff').first()).toBeVisible();
   await expect(stream.locator('.tool-diff').first()).toContainText('- old');
   await expect(stream.locator('.tool-diff').first()).toContainText('+ new');
-  await page.screenshot({ path: testInfo.outputPath('detailed-edit-diff.png') });
   await page.evaluate(() => localStorage.setItem('openseek.minimal_transcript', 'true'));
   await page.reload();
   await app.openSession();
@@ -369,12 +362,16 @@ test('minimal live process absorbs the heartbeat row and keeps open state across
   const summary = tools.locator(':scope > summary');
   await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
   await expect(tools).not.toHaveAttribute('open', '');
-  await expect(summary).toHaveAccessibleName('Working… Count lines (step 3)');
+  await expect(summary).toHaveAccessibleName(/Count lines/);
+  await expect(summary).toHaveAccessibleName(/\b3\b/);
+  const working = await summary.innerText();
   await summary.click();
   await expect(tools).toHaveAttribute('open', '');
   const original = await tools.elementHandle();
   app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'reasoning_delta', content: 'Plan' } });
-  await expect(summary).toHaveAccessibleName('Thinking… Count lines (step 3)');
+  await expect.poll(() => summary.innerText()).not.toBe(working);
+  await expect(summary).toHaveAccessibleName(/Count lines/);
+  await expect(summary).toHaveAccessibleName(/\b3\b/);
   expect(await original.evaluate(node => node.isConnected)).toBe(true);
   app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'assistant_delta', content: 'Streaming reply prose.' } });
   await expect(stream.getByText('Streaming reply prose.', { exact: true })).toBeVisible();

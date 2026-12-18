@@ -36,7 +36,7 @@ WebSocket is paired, it carries the normal JSON-RPC client protocol unchanged;
   `push_notifier.mbt` decides which hub notifications become `notify`.
 - `openseek-api` owns the public service, authentication, device ownership,
   stream pairing, and browser-facing endpoints.
-- `docs/remote-protocol.md#relay-tunnel` is the full protocol contract and must
+- `docs/protocols/remote-protocol.md#relay-tunnel` is the full protocol contract and must
   stay synchronized with both repositories.
 
 Malformed or unexpected control messages terminate the current connection.

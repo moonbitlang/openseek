@@ -199,7 +199,7 @@ fn AuthStore::managed_by_env(self : AuthStore) -> Bool {
 }
 
 ///|
-/// The status shape (docs/remote-protocol.md `auth.*`): also the params of
+/// The status shape (docs/protocols/remote-protocol.md `auth.*`): also the params of
 /// every `auth.changed` notification. `server_url` reflects the signed-in
 /// session's issuer when there is one, the override's origin in override
 /// mode, and otherwise the caller-provided current selection (absent when

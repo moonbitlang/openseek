@@ -15,6 +15,15 @@ You can browse and install extra skills here:
   requirement. State the triggering input or user action and the expected
   result so the check has a concrete purpose and completion criterion.
 
+## Documentation Layout
+
+- Keep only `README.md` and `AGENTS.md` at the repository root.
+- Put cross-module docs in `docs/design/`, `docs/protocols/`, or `docs/guides/`
+  and index them in [docs/README.md](docs/README.md).
+- Keep single-module docs in the owning package directory.
+- Keep `docs/plans/`, `docs/workflows/`, and dated one-off experiment logs out
+  of the main repository.
+
 ## Project Structure
 
 - MoonBit packages are organized per directory; each directory contains a
@@ -93,20 +102,30 @@ Full gates remain available when justified or explicitly required: `just check`,
 Root gates exclude `desktop/app` and browser suites; use the host-specific
 entries in the linked guides. CI requirements are unchanged.
 
-### When To Add End-To-End Tests
+### End-To-End Test Rules
 
 Before adding an end-to-end test or assertion, name the triggering action,
 the observable outcome that must remain true across valid implementations,
 and the integration failure a narrower test would miss. If the outcome is
 not a durable behavioral invariant, or a smaller test can protect it, do
-not add the end-to-end assertion.
+not add the end-to-end assertion. Keep state permutations in unit/model tests.
 
-UI styling is not such an invariant. Do not use end-to-end assertions or
-pixel snapshots to lock down the current look: colors, spacing, decorative
-node counts, CSS classes, keyframes, and animation timing can change without
-breaking behavior. A test that fails on a valid redesign creates maintenance
-work without protecting correctness. Review presentation against the current
-design in a preview instead. If a style change can make a control unreachable,
-assert that the user can still reach and use it, not how it is laid out. For
-example, check that finishing a task removes its live status row, not how
-many dots the row shows while the task runs.
+- **Do not lock fragile surface details**: never use end-to-end assertions,
+  selectors, or pixel snapshots to pin volatile presentation or copy data
+  that can legitimately change without breaking behavior — including colors,
+  spacing, decorative node counts, CSS classes, keyframes, animation timing,
+  localized UI wording/translations, or incidental ordering/formatting.
+  Review presentation in a preview; assert only durable behavior (e.g.,
+  finishing a task removes its live status row, not its wording or dot count).
+- **Use stable selectors and retrying assertions**: target controls via
+  stable `id`, explicit `data-testid`, or structural/landmark roles rather
+  than hardcoded display copy (assert specific text only when the wording
+  itself is a product or compliance contract); use retrying assertions
+  instead of fixed sleeps.
+- **Avoid unrelated entry coupling**: do not route a test through an unrelated
+  UI entry or feature gate just to trigger setup (e.g., triggering auth or
+  connector loads through an optional menu item that may be hidden on some
+  sites or platforms).
+- **Run affected specs when changing visibility or gating**: when changing
+  visible UI entries, platform/site gates (such as `is_domestic_web()`), or
+  menu availability, run the affected browser specs alongside unit tests.

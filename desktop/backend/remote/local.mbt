@@ -4,7 +4,7 @@
 // independent browser account login via `/v2/auth/login` and `/cb`,
 // `/v1/devices` roster naming this host as device `host`, and
 // `/v1/devices/host/ws` upgraded into the JSON-RPC connection a relayed
-// browser gets (docs/remote-protocol.md). The page is the same bundle and
+// browser gets (docs/protocols/remote-protocol.md). The page is the same bundle and
 // document the window loads, so a browser here runs the console exactly as
 // it would against the relay, with the relay out of the loop. The window
 // itself never uses this origin; it stays on the proton bridge.

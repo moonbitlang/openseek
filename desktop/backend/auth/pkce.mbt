@@ -1,4 +1,4 @@
-// The PKCE pieces of the loopback sign-in (docs/remote-protocol.md,
+// The PKCE pieces of the loopback sign-in (docs/protocols/remote-protocol.md,
 // "Desktop sign-in"): the start URL the system browser opens and the
 // loopback callback parser. All pure — the flow in signin.mbt wires them to
 // the listener and the exchange.

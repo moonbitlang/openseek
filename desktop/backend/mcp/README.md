@@ -231,7 +231,7 @@ concurrent attachments retain both additions without a read-then-write step.
 The list lives beside the session transcript in `artifacts.json`, and moves
 with that session when archived/restored/deleted. Artifacts are explicit
 associations; automatic checkout facts are not written into this list.
-The [Desktop session protocol](../../../docs/remote-protocol.md#session-artifacts)
+The [Desktop session protocol](../../../docs/protocols/remote-protocol.md#session-artifacts)
 documents frontend list/remove commands and the `session.artifacts_changed`
 notification emitted after a save. Removal targets an exact type and URL
 against the latest list, preserving unrelated concurrent additions.

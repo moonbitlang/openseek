@@ -14,13 +14,18 @@ const largeSelection = () => Array.from({ length: 101 }, (_, index) => ({
 async function openCodeSearch(page) {
   await page.keyboard.press(await page.evaluate(() =>
     navigator.platform.includes('Mac') ? 'Meta+Shift+F' : 'Control+Shift+F'));
-  await page.getByRole('button', { name: 'Code search', exact: true }).click();
-  await page.getByRole('textbox', { name: 'pattern', exact: true }).fill('inspect($(x:arg))');
+  const code = page.getByRole('button', { name: 'Code search', exact: true });
+  await code.click();
+  await expect(code).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.search-query-row').getByRole('textbox').fill('inspect($(x:arg))');
 }
+
+const patternToggle = page => page.locator('.search-semantic-pattern-header [aria-pressed]');
+const selectedMatches = page => page.locator('[data-semantic-hit-key] button[aria-pressed="true"]');
 
 async function selectWholePattern(page) {
   await openCodeSearch(page);
-  await page.getByLabel('Select pattern', { exact: true }).click();
+  await patternToggle(page).click();
 }
 
 test('semantic selection follows match, file, and pattern controls', async ({ page }) => {
@@ -36,29 +41,33 @@ test('semantic selection follows match, file, and pattern controls', async ({ pa
   await openCodeSearch(page);
 
   const results = page.locator('.search-results');
-  const chip = page.locator('.mention-chip');
-  await expect(results.getByRole('button', { name: 'Select match', exact: true })).toHaveCount(3);
-  await results.getByRole('button', { name: 'Select match', exact: true }).first().click();
-  await expect(chip).toContainText('1 matches');
+  const chip = page.locator('.composer .mention-chip');
+  const file = results.getByTitle('src/main.mbt', { exact: true });
+  const fileToggle = file.locator('[aria-pressed]');
+  const match = results.locator('[data-semantic-hit-key] button[aria-pressed]').first();
+  const selected = selectedMatches(page);
+  await match.click();
+  await expect(selected).toHaveCount(1);
+  await expect(chip).toBeVisible();
   // A partially selected file becomes fully selected without collapsing it.
-  await results.getByLabel('Select file', { exact: true }).first().click();
-  await expect(results.getByRole('button', { name: 'Deselect match', exact: true })).toHaveCount(2);
-  await expect(chip).toContainText('2 matches');
-  await results.getByLabel('Deselect file', { exact: true }).click();
+  await fileToggle.click();
+  await expect(file).toHaveAttribute('aria-expanded', 'true');
+  await expect(selected).toHaveCount(2);
+  await expect(chip).toContainText(/\b2\b/);
+  await fileToggle.click();
   await expect(chip).toHaveCount(0);
-  await results.getByRole('button', { name: 'Select match', exact: true }).first().click();
-  await results.getByLabel('Select pattern', { exact: true }).click();
-  await expect(results.getByRole('button', { name: 'Deselect match', exact: true })).toHaveCount(3);
-  await expect(results.locator('.search-selection-toolbar')).toContainText('3 selected');
-  await expect(chip).toContainText('3 matches');
-  await results.getByLabel('Deselect pattern', { exact: true }).click();
+  await match.click();
+  await patternToggle(page).click();
+  await expect(selected).toHaveCount(3);
+  await expect(chip).toContainText(/\b3\b/);
+  await patternToggle(page).click();
   await expect(chip).toHaveCount(0);
-  await results.getByLabel('Select pattern', { exact: true }).click();
+  await patternToggle(page).click();
   await results.getByRole('button', { name: 'Clear selection', exact: true }).click();
-  await expect(results.getByRole('button', { name: 'Select match', exact: true })).toHaveCount(3);
+  await expect(selected).toHaveCount(0);
   await expect(chip).toHaveCount(0);
-  await results.getByRole('button', { name: 'Select match', exact: true }).first().click();
-  await expect(chip).toContainText('1 matches');
+  await match.click();
+  await expect(chip).toBeVisible();
   await page.getByRole('button', { name: 'Text search', exact: true }).click();
   await expect(chip).toHaveCount(0);
   await page.getByRole('button', { name: 'Code search', exact: true }).click();
@@ -75,20 +84,20 @@ test('large semantic selection retries and sends its original draft while later 
   await app.goto();
   await app.openSession();
   await selectWholePattern(page);
-  const chips = page.getByRole('button', { name: /Semantic search · / });
-  await expect(chips).toContainText('101 matches');
+  const chips = page.locator('.composer .mention-chip');
+  await expect(chips).toContainText(/\b101\b/);
   expect(app.requests.filter(request => request.method === method)).toHaveLength(0);
 
   const composer = page.locator('#task');
   await composer.fill('Inspect the original selection');
-  await page.getByTitle('Send', { exact: true }).click();
-  await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
+  await page.locator('#send').click();
+  await expect(page.getByText('disk full', { exact: false })).toBeVisible();
   await expect(composer).toBeEnabled();
   await expect(composer).toHaveValue('Inspect the original selection');
   expect(app.requests.filter(request => request.method === 'agent.start')).toHaveLength(0);
 
   app.rpcErrors.delete(method);
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
   await expect.poll(() => app.requests.filter(request => request.method === method).length).toBe(2);
   const attempts = app.requests.filter(request => request.method === method);
@@ -96,8 +105,9 @@ test('large semantic selection retries and sends its original draft while later 
   expect(attempts[1].params.matches).toHaveLength(101);
 
   // Preparing disables text input, but search selection remains interactive.
-  await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
-  await expect(chips.filter({ hasText: '100 matches' })).toHaveCount(1);
+  await selectedMatches(page).first().click();
+  await expect(selectedMatches(page)).toHaveCount(100);
+  await expect(chips).toContainText(/\b100\b/);
   expect(app.requests.filter(request => request.method === 'agent.start')).toHaveLength(0);
   materialization.resolve({ path, match_count: 101, file_count: 1 });
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')?.params.task)
@@ -107,7 +117,7 @@ test('large semantic selection retries and sends its original draft while later 
   await expect(composer).toBeEnabled();
   await expect(composer).toHaveValue('');
   await expect(chips).toHaveCount(1);
-  await expect(chips).toContainText('100 matches');
+  await expect(chips).toContainText(/\b100\b/);
   expect(app.requests.filter(request => request.method === 'agent.start')).toHaveLength(1);
 });
 
@@ -119,12 +129,13 @@ test('closing the follow-up menu does not steal focus back from the composer', a
   await app.openSession();
   const composer = page.locator('#task');
   await composer.fill('Start a turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  const choice = page.getByRole('button', { name: 'Follow-up action', exact: true });
-  await expect(choice).toContainText('Steer now');
+  await page.locator('#send').click();
+  const choice = page.locator('#composer-followup-select');
+  await expect(choice).toBeVisible();
   await composer.fill('Queued draft to preserve');
   await choice.click();
-  await expect(page.getByRole('listbox', { name: 'Follow-up action' })).toBeVisible();
+  const menu = page.locator('#composer-followup-select-menu');
+  await expect(menu).toBeVisible();
 
   // Put the user's next focus change between selection and the closing paint.
   // Enter must still reach the composer when that paint eventually completes.
@@ -132,7 +143,7 @@ test('closing the follow-up menu does not steal focus back from the composer', a
   await page.getByRole('option', { name: 'Queue next', exact: true }).click();
   await composer.focus();
   await page.clock.runFor(32);
-  await expect(choice).toContainText('Queue next');
+  await expect(menu).toBeHidden();
   await expect(composer).toBeFocused();
   await page.clock.resume();
   await page.keyboard.press('Enter');
@@ -150,9 +161,9 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
   await app.openSession();
   const composer = page.locator('#task');
   await composer.fill('Start a turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  const choice = page.getByRole('button', { name: 'Follow-up action', exact: true });
-  await expect(choice).toContainText('Steer now');
+  await page.locator('#send').click();
+  const choice = page.locator('#composer-followup-select');
+  await expect(choice).toBeVisible();
   await composer.fill('Queued draft to preserve');
   await choice.click();
   await page.getByRole('option', { name: 'Queue next', exact: true }).click();
@@ -162,7 +173,7 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
 
   await selectWholePattern(page);
   await composer.fill('Inspect the original selection');
-  await page.getByTitle('Steer the running task', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
   // Edit is inert while the frozen draft waits for its file.
   await queued.getByTitle('Edit', { exact: true }).click();
@@ -180,7 +191,7 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
   await queued.getByTitle('Edit', { exact: true }).click();
   await expect(composer).toHaveValue('Queued draft to preserve');
   await composer.fill('Edited after preparation');
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(queued).toContainText('Edited after preparation');
 });
 
@@ -194,16 +205,16 @@ test('failed preparation restores the latest selection', async ({ page }) => {
   await app.openSession();
   await selectWholePattern(page);
   const composer = page.locator('#task');
-  const chips = page.locator('.mention-chip');
+  const chips = page.locator('.composer .mention-chip');
   await composer.fill('Inspect selected matches');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
-  await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
-  await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
+  await selectedMatches(page).first().click();
+  await expect(page.getByText('disk full', { exact: false })).toBeVisible();
   await expect(composer).toHaveValue('Inspect selected matches');
   await expect(chips).toHaveCount(1);
-  await expect(chips).toContainText('100 matches');
-  await page.getByTitle('Send', { exact: true }).click();
+  await expect(chips).toContainText(/\b100\b/);
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')).toBeTruthy();
   const sent = app.requests.find(request => request.method === 'agent.start').params.task;
   expect(sent.match(/<match file=/g) || []).toHaveLength(100);

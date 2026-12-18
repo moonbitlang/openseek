@@ -7,10 +7,10 @@ test('Review tree supports keyboard folding and independent tri-state review che
   await app.goto();
   await app.openSession();
   await app.openReview();
-  const tree = page.getByRole('tree', { name: 'Changed files', exact: true });
+  const tree = page.locator('#review-file-tree');
   const src = tree.getByRole('treeitem', { name: 'src', exact: true });
-  const main = tree.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ });
-  const lib = tree.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ });
+  const main = tree.locator('[data-path="src/main.mbt"]');
+  const lib = tree.locator('[data-path="src/lib.mbt"]');
   const srcCheck = src.getByRole('checkbox');
   await expect(src).toHaveAttribute('aria-expanded', 'true');
   await src.focus();
@@ -28,11 +28,11 @@ test('Review tree supports keyboard folding and independent tri-state review che
   await expect(main).toHaveAttribute('aria-selected', 'false');
   await expect(main).toBeFocused();
   await main.press('Enter');
-  await expect(page.locator('.editor-tab.active')).toContainText('main.mbt');
-  await expect(page.getByRole('button', { name: 'Mark file unreviewed', exact: true })).toBeVisible();
+  await expect(main).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.review-progress[aria-pressed="true"]')).toBeVisible();
   await lib.getByRole('checkbox').click();
   await expect(srcCheck).toBeChecked();
-  await expect(page.locator('.editor-tab.active')).toContainText('main.mbt');
+  await expect(main).toHaveAttribute('aria-current', 'page');
   await expect(lib).toBeFocused();
   await srcCheck.click();
   await expect(srcCheck).not.toBeChecked();
@@ -40,7 +40,7 @@ test('Review tree supports keyboard folding and independent tri-state review che
   await expect(lib.getByRole('checkbox')).not.toBeChecked();
   await expect(src).toHaveAttribute('aria-expanded', 'true');
   await src.press('ArrowLeft');
-  const input = page.getByRole('textbox', { name: 'Filter changed files by path' });
+  const input = page.locator('#review-path-filter-input');
   await input.fill('main');
   await expect(main).toBeVisible();
   await expect(lib).toBeHidden();

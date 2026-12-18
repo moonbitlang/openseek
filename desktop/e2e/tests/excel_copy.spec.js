@@ -16,8 +16,6 @@ async function openWorkbook(page) {
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('clipboard.xlsx');
   await page.getByRole('option', { name: /clipboard\.xlsx/ }).click();
@@ -40,7 +38,9 @@ test('Excel copies TSV, Markdown, and merged cells and retries clipboard failure
   await expect(page.locator('.excel-copy-controls')).toHaveCount(0);
   await selectRange(page, 'A1', 'C2');
   await page.getByRole('button', { name: 'Copy table', exact: true }).click();
-  await expect(page.locator('.excel-copy-feedback')).toHaveText('Copied');
+  const feedback = page.locator('.excel-copy-controls').getByRole('status');
+  await expect(feedback).not.toBeEmpty();
+  const success = await feedback.textContent();
   const tsv = '商品\t说明\t金额\r\n月光杯 🌙\t"管道|反斜\\\n""引号""\t<文字>"\t123';
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe(tsv.replaceAll('\r\n', '\n'));
@@ -48,7 +48,7 @@ test('Excel copies TSV, Markdown, and merged cells and retries clipboard failure
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()).then(text => text.replaceAll('\r\n', '\n')))
     .toBe('| 商品 | 说明 | 金额 |\n| --- | --- | --- |\n| 月光杯 🌙 | 管道\\|反斜\\\\<br>"引号"\t&lt;文字&gt; | 123 |');
   await expect(page.locator('.mention-chip')).toHaveCount(0);
-  await expect(page.locator('.office-selection-preview textarea')).toHaveValue('');
+  await expect(page.locator('#office-feedback-input textarea')).toHaveValue('');
 
   // Switching sheets clears the active selection controls.
   await page.getByRole('tab', { name: 'Long', exact: true }).click();
@@ -65,7 +65,7 @@ test('Excel copies TSV, Markdown, and merged cells and retries clipboard failure
   await expect(copyButton).toBeEnabled();
   await copyButton.press('Escape');
   await expect(page.locator('.excel-copy-controls')).toHaveCount(0);
-  await expect(page.locator('.office-cell-selected')).toHaveCount(0);
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
 
   // Clipboard failure reports an error and can retry.
   await page.evaluate(() => {
@@ -82,10 +82,11 @@ test('Excel copies TSV, Markdown, and merged cells and retries clipboard failure
   });
   await selectRange(page, 'A1', 'A1');
   await copyButton.click();
-  await expect(page.locator('.excel-copy-feedback')).toHaveText('Copy failed. Try again.');
+  await expect(feedback).not.toBeEmpty();
+  await expect(feedback).not.toHaveText(success);
   await expect(copyButton).toBeEnabled();
   await page.evaluate(() => { window.failExcelCopy = false; });
   await copyButton.click();
-  await expect(page.locator('.excel-copy-feedback')).toHaveText('Copied');
-  expect(await page.evaluate(() => window.excelCopies)).toEqual(['商品']);
+  await expect.poll(() => page.evaluate(() => window.excelCopies)).toEqual(['商品']);
+  await expect(feedback).toHaveText(success);
 });

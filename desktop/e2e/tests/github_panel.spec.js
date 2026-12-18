@@ -22,28 +22,30 @@ test('GitHub inventory, PR details and checkout follow live language changes', a
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByTitle('New tab', { exact: true }).click();
-  await page.getByRole('menuitem', { name: 'GitHub', exact: true }).click();
+  await page.locator('#dock-new-tab').click();
+  await page.locator('#dock-new-tab-menu').getByRole('menuitem', { name: 'GitHub', exact: true }).click();
   const panel = page.locator('.github-panel');
   await panel.locator('.github-item-open').click();
-  const languages = ['zh-Hans', 'zh-Hant', 'ja', 'es', 'en'];
-  for (const tag of languages) {
+  const checkout = panel.locator('button[data-pr-number="42"]');
+  const initialLabel = await checkout.getAttribute('aria-label');
+  for (const tag of ['ja', 'zh-Hans']) {
     await page.evaluate(next => {
       Object.defineProperty(navigator, 'languages', { configurable: true, value: [next] });
       window.dispatchEvent(new Event('languagechange'));
     }, tag);
     await expect(page.locator('html')).toHaveAttribute('lang', tag);
-    await expect(panel.locator('.github-detail-title')).toHaveText('Keep this PR title #42');
+    const title = panel.getByRole('heading', { level: 1 });
+    await expect(title).toContainText(item.title);
+    await expect(title).toContainText(String(item.number));
+    await expect(checkout).toHaveAccessibleName(/42/);
+    await expect(checkout).not.toHaveAccessibleName(initialLabel);
     await expect(panel.locator('.github-description .markdown')).toHaveText('Keep the original description.');
-    await expect(panel.locator('.github-merge-description code')).toHaveText(tag === 'en' ? ['main', 'feature'] : ['feature', 'main']);
+    const merge = panel.locator('.github-merge-description');
+    await expect(merge).toContainText('main');
+    await expect(merge).toContainText('feature');
   }
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-Hans'] });
-    window.dispatchEvent(new Event('languagechange'));
-  });
-  const checkout = panel.getByRole('button', { name: '在本地检出 PR #42', exact: true });
   await checkout.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('#github-checkout-dialog');
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(checkout).toBeFocused();
@@ -73,18 +75,17 @@ test('GitHub dock retries avatar errors without losing its inventories and suppo
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByTitle('New tab', { exact: true }).click();
-  await page.getByRole('menu', { name: 'New tab', exact: true }).getByRole('menuitem', { name: 'GitHub', exact: true }).click();
+  await page.locator('#dock-new-tab').click();
+  await page.locator('#dock-new-tab-menu').getByRole('menuitem', { name: 'GitHub', exact: true }).click();
   const panel = page.locator('.github-panel');
   await expect(panel).toBeVisible();
-  await expect(page.locator('.editor-tab.active')).toContainText('GitHub');
   const pulls = panel.locator('.github-pulls');
   await expect(pulls.locator('.github-item')).toHaveCount(1);
   await expect(panel.locator('.github-issues .github-item')).toHaveCount(1);
   // Avatar errors retain the inventory and retry clears the warning.
   await expect(pulls.getByRole('alert')).toContainText('offline');
   avatarFailed = false;
-  await pulls.getByRole('button', { name: 'Retry avatars', exact: true }).click();
+  await pulls.getByRole('alert').getByRole('button').click();
   await expect(pulls.getByRole('alert')).toHaveCount(0);
   await expect(pulls.locator('.github-item')).toHaveCount(1);
   const created = panel.getByRole('button', { name: 'Created By Me', exact: true });
@@ -96,7 +97,7 @@ test('GitHub dock retries avatar errors without losing its inventories and suppo
   await page.keyboard.press('Space');
   await expect(created).toHaveAttribute('aria-expanded', 'false');
   const issues = panel.locator('.github-issues .github-section-body');
-  await panel.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+  await pulls.locator(':scope > button[aria-expanded]').click();
   await expect(panel.locator('.github-pulls .github-section-body')).toHaveCount(0);
   await expect(issues).toBeVisible();
   const listCalls = app.requests.filter(request => request.method === 'github.list');

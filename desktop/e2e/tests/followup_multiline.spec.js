@@ -53,7 +53,7 @@ test('queued and steered multiline follow-ups stay expanded across approval upda
   await expect(composer).toHaveValue(content);
   await expect(queued).toHaveAttribute('open', '');
 
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await queued.getByTitle('Steer', { exact: true }).click();
   await verifyDisclosure('steer');
 });
@@ -85,7 +85,7 @@ test('queue disclosures keep their own state when earlier messages are removed',
   await expect(composer).toHaveValue('Third message');
   await expect(third).not.toHaveAttribute('open');
   await composer.fill('Third message\nEdited details');
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(third.locator('.followup-content')).toHaveText('Third message\nEdited details');
   await expect(third).not.toHaveAttribute('open');
   await second.getByTitle('Delete', { exact: true }).click();

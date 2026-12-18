@@ -1,7 +1,7 @@
 // The fan-out point between the engine's EventSink and connected clients.
 // Notifications go directly to each transport's bounded inbox. A full inbox
 // pauses that subscription until its transport reconnects or resyncs through
-// session.list and agent.runs (docs/remote-protocol.md).
+// session.list and agent.runs (docs/protocols/remote-protocol.md).
 
 ///|
 /// The hub is owned by `ApiState`; transports reach it through
@@ -293,7 +293,7 @@ fn Hub::sink(
       // Clients that understand it build their durable transcript from these
       // plus `session.load` snapshots; the `agent.event` stream above only
       // settles transient stream and lifecycle state in commit-aware clients
-      // (docs/remote-protocol.md).
+      // (docs/protocols/remote-protocol.md).
       SessionCommit(payload) => self.publish(SessionEvent(payload))
       SessionChanged(payload) => self.publish(SessionChanged(payload))
       PredictionReady(payload) => self.publish(AgentPrediction(payload))

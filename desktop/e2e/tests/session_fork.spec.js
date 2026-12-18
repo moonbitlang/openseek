@@ -62,11 +62,11 @@ test('minimal Fork uses the terminal boundary and opens an idle copy', async ({ 
   await page.keyboard.press('Enter');
   await expect(buttons.first()).toBeDisabled();
   await expect(buttons.last()).toBeDisabled();
-  await expect(page.locator('.conversation-row[title="fork-session"]')).toHaveClass(/active/);
-  await expect(page.getByRole('button', { name: 'Fork from here', exact: true })).toHaveCount(1);
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', 'fork-session');
+  await expect(buttons).toHaveCount(1);
   await expect(page.locator('#transcript')).not.toContainText('Second answer.');
   await expect(page.locator('#transcript')).not.toContainText('Still working.');
-  await expect(page.getByRole('textbox', { name: 'Ask MoonBit 365', exact: true })).toBeFocused();
+  await expect(page.locator('#task')).toBeFocused();
   expect(app.requests.filter(r => r.method === 'session.fork').map(r => r.params.through)).toEqual([3]);
   expect(app.requests.find(r => r.method === 'session.fork').params.source_title).toBe('Rabbita browser fixture');
   await expect(page.getByRole('button', { name: 'Rabbita browser fixture', exact: true })).toHaveCount(2);
@@ -92,12 +92,12 @@ test('a delayed fork cannot replace a newer missing destination', async ({ page 
   await expect(page.locator('.conversation-row[title="session-other"]')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
-  const unavailable = page.getByText('This destination no longer exists or is no longer attached.');
+  const unavailable = page.locator('[data-route-unavailable]');
   await expect(unavailable).toBeVisible();
   pending.resolve(finishFork());
   const fork = page.locator('.conversation-row[title="fork-session"]');
   await expect(fork).toBeVisible();
-  await expect(fork).not.toHaveClass(/active/);
+  await expect(fork.locator('[aria-current]')).toHaveAttribute('aria-current', 'false');
   await expect(unavailable).toBeVisible();
   await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
 });
@@ -125,7 +125,7 @@ test('minimal edit supports cancel, Escape, failed retry, and stays inline until
   await target.getByRole('button', { name: 'Edit message', exact: true }).click();
   await expect(input).toHaveValue('Explore another approach.');
   await expect(input).toBeFocused();
-  await expect(original).toHaveClass(/active/);
+  await expect(original.locator('[aria-current]')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('#transcript')).toContainText('Second answer.');
   await expect(page.locator('#transcript')).toContainText('Still working.');
   await expect(page.locator('#task')).toHaveValue('Keep my original draft');
@@ -155,7 +155,7 @@ test('minimal edit supports cancel, Escape, failed retry, and stays inline until
   await input.press('Enter');
   await expect(input).toBeDisabled();
   await expect(page.locator('#transcript')).toContainText('Second answer.');
-  await expect(page.locator('.conversation-row[title="fork-session"]')).toHaveClass(/active/);
+  await expect(page.locator('#transcript')).toHaveAttribute('data-transcript-session', 'fork-session');
   await expect.poll(() => app.requests.filter(r => r.method === 'session.edit').length).toBe(2);
   const sent = app.requests.filter(r => r.method === 'session.edit').at(-1);
   expect(sent.params.through).toBe(3);
