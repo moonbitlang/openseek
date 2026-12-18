@@ -24,6 +24,12 @@ import {
 }
 
 import {
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content" @pdfcontent,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/geometry" @pdfgeom,
+  "moonbitlang/pdflite/page" @pdfpage,
+  "moonbitlang/pdflite/syntax" @pdfsyntax,
   "openseek_desktop/backend/internal/processx",
 } for "test"
 

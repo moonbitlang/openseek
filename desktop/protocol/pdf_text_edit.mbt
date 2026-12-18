@@ -174,8 +174,7 @@ pub impl FromJson for PdfEditableLine with fn from_json(json, path) {
   let is_monospace = object.optional_bool("is_monospace").unwrap_or(false)
   let is_bold = object.optional_bool("is_bold").unwrap_or(false)
   let is_italic = object.optional_bool("is_italic").unwrap_or(false)
-  let raw_color = object.optional_string("text_color").unwrap_or("#000000")
-  let text_color = if raw_color.is_empty() { "#000000" } else { raw_color }
+  let text_color = object.optional_string("text_color").unwrap_or("#000000")
   let editable : Bool = @json.from_json(
     object.required_json("editable"),
     path=path.add_key("editable"),

@@ -273,3 +273,94 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   assert_eq(lines2[0].text, "OpenSeek PDF after drift")
   assert_eq(lines2[1].text, "Second edit without false conflict")
 }
+
+///|
+async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn and empty string for Pattern fills" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-colourspace-")
+  defer @fs.remove(dir, recursive=true)
+  let pdf_name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
+  let doc = @pdf.pdf_document_empty()
+  let helv = @pdf.PdfFont::PdfFontStandard({
+    font: PdfHelvetica,
+    encoding: PdfWinAnsiEncoding,
+  })
+  let font_num = doc.write_font(helv)
+  let icc_stream_num = doc.add_object(
+    @pdfsyntax.pdf_stream(
+      PdfDictionary([
+        (pdf_name("/N"), PdfInteger(3)),
+        (pdf_name("/Alternate"), PdfNameObject(pdf_name("/DeviceRGB"))),
+        (pdf_name("/Length"), PdfInteger(0)),
+      ]),
+      StreamGot(b""),
+    ),
+  )
+  let ops : Array[@pdfcontent.PdfContentOp] = [
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 740.0, }),
+    Op_Tj(b"Implicit Black"),
+    Op_ET,
+    Op_q,
+    Op_cs(pdf_name("/CsSrgb")),
+    Op_scn([29.0 / 255.0, 78.0 / 255.0, 216.0 / 255.0]),
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 710.0, }),
+    Op_Tj(b"Typst Blue Heading"),
+    Op_ET,
+    Op_scn([1.0, 1.0, 1.0]),
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 680.0, }),
+    Op_Tj(b"White Banner Text"),
+    Op_ET,
+    Op_Q,
+    Op_cs(pdf_name("/Pattern")),
+    Op_scnName(pdf_name("/P1"), []),
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 650.0, }),
+    Op_Tj(b"Pattern Heading"),
+    Op_ET,
+  ]
+  let stream_num = doc.add_object(@pdf.pdf_content_stream_of_ops(ops))
+  let blank = @pdfpage.pdf_page_blank(@pdfgeom.paper_a4)
+  let resources = @pdfsyntax.PdfObject::PdfDictionary([
+    (
+      pdf_name("/Font"),
+      PdfDictionary([(pdf_name("/F1"), PdfIndirect(font_num))]),
+    ),
+    (
+      pdf_name("/ColorSpace"),
+      PdfDictionary([
+        (
+          pdf_name("/CsSrgb"),
+          PdfArray([
+            PdfNameObject(pdf_name("/ICCBased")),
+            PdfIndirect(icc_stream_num),
+          ]),
+        ),
+      ]),
+    ),
+  ])
+  let page = { ..blank, content: [PdfIndirect(stream_num)], resources, }
+  let pt_num = doc.add_pagetree([page])
+  ignore(doc.add_root(pt_num, []))
+  let pdf_bytes = @pdf.pdf_write_document(doc)
+  let pdf_path = "\{dir}/colourspace.pdf"
+  @fs.write_binary(pdf_path, pdf_bytes, create_mode=CreateOrTruncate)
+  let uri_path = @pathx.Path(@fs.realpath(pdf_path))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  guard @files.inspect_pdf_text({ path: uri_path, }) is PdfTextLines(lines~, ..) else {
+    fail("expected PdfTextLines")
+  }
+  assert_eq(lines.length(), 4)
+  assert_eq(lines[0].text_color, "#000000")
+  assert_eq(lines[1].text_color, "#1d4ed8")
+  assert_eq(lines[2].text_color, "#ffffff")
+  assert_eq(lines[3].text_color, "")
+}

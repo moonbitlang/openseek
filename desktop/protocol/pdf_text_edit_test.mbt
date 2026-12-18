@@ -114,4 +114,21 @@ test "PdfEditableLine decoder rejects inverted bounding boxes and invalid pages"
   assert_false(minimal_line.is_bold)
   assert_false(minimal_line.is_italic)
   assert_eq(minimal_line.text_color, "#000000")
+  let pattern_line : @protocol.PdfEditableLine = @json.from_json({
+    "page": 1,
+    "line_id": "p1:s0:o7-7:l0",
+    "min_x": 72.0,
+    "min_y": 660.0,
+    "max_x": 200.0,
+    "max_y": 680.0,
+    "text": "Pattern fill",
+    "font_size_user": 16.0,
+    "text_color": "",
+    "editable": true,
+  })
+  assert_eq(pattern_line.text_color, "")
+  let roundtrip_pattern : @protocol.PdfEditableLine = @json.from_json(
+    pattern_line.to_json(),
+  )
+  assert_eq(roundtrip_pattern, pattern_line)
 }

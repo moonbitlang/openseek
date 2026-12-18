@@ -20,13 +20,15 @@ let bundled_office_font_files : ReadOnlyArray[(String, String)] = [
 
 ///|
 let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
+  // macOS CJK Sans & Serif
   ("HiraginoSansGB-W3", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
-  ("HiraginoSansGB-Bold", "/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
+  ("HiraginoSansGB-W6", "/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
   ("STHeitiSC-Medium", "/System/Library/Fonts/STHeiti Medium.ttc", 1),
+  ("STHeitiSC-Light", "/System/Library/Fonts/STHeiti Light.ttc", 1),
   ("STSongti-SC-Regular", "/System/Library/Fonts/Supplemental/Songti.ttc", 6),
   ("STSongti-SC-Bold", "/System/Library/Fonts/Supplemental/Songti.ttc", 1),
   ("STSongti-SC-Light", "/System/Library/Fonts/Supplemental/Songti.ttc", 3),
-  ("STHeitiSC-Light", "/System/Library/Fonts/STHeiti Light.ttc", 1),
+  // macOS Latin Sans
   ("Helvetica", "/System/Library/Fonts/Helvetica.ttc", 0),
   ("Helvetica-Bold", "/System/Library/Fonts/Helvetica.ttc", 1),
   ("Helvetica-Oblique", "/System/Library/Fonts/Helvetica.ttc", 2),
@@ -35,17 +37,65 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
   ("HelveticaNeue-Bold", "/System/Library/Fonts/HelveticaNeue.ttc", 1),
   ("HelveticaNeue-Italic", "/System/Library/Fonts/HelveticaNeue.ttc", 2),
   ("HelveticaNeue-BoldItalic", "/System/Library/Fonts/HelveticaNeue.ttc", 3),
+  ("ArialMT", "/System/Library/Fonts/Supplemental/Arial.ttf", 0),
+  ("Arial-BoldMT", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+  ("Arial-ItalicMT", "/System/Library/Fonts/Supplemental/Arial Italic.ttf", 0),
+  (
+    "Arial-BoldItalicMT", "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+    0,
+  ),
+  // macOS Latin Serif
   ("Times-Roman", "/System/Library/Fonts/Times.ttc", 0),
   ("Times-Bold", "/System/Library/Fonts/Times.ttc", 1),
   ("Times-Italic", "/System/Library/Fonts/Times.ttc", 2),
   ("Times-BoldItalic", "/System/Library/Fonts/Times.ttc", 3),
-  ("Courier", "/System/Library/Fonts/Courier.ttc", 0),
-  ("Courier-Bold", "/System/Library/Fonts/Courier.ttc", 1),
+  (
+    "TimesNewRomanPSMT", "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-BoldMT", "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-ItalicMT", "/System/Library/Fonts/Supplemental/Times New Roman Italic.ttf",
+    0,
+  ),
+  (
+    "TimesNewRomanPS-BoldItalicMT", "/System/Library/Fonts/Supplemental/Times New Roman Bold Italic.ttf",
+    0,
+  ),
+  ("Georgia", "/System/Library/Fonts/Supplemental/Georgia.ttf", 0),
+  ("Georgia-Bold", "/System/Library/Fonts/Supplemental/Georgia Bold.ttf", 0),
+  ("Georgia-Italic", "/System/Library/Fonts/Supplemental/Georgia Italic.ttf", 0),
+  (
+    "Georgia-BoldItalic", "/System/Library/Fonts/Supplemental/Georgia Bold Italic.ttf",
+    0,
+  ),
+  // macOS Monospace (`Menlo` precedes `Courier` so generic monospace prefers Menlo)
   ("Menlo-Regular", "/System/Library/Fonts/Menlo.ttc", 0),
   ("Menlo-Bold", "/System/Library/Fonts/Menlo.ttc", 1),
-  ("ArialMT", "/System/Library/Fonts/Supplemental/Arial.ttf", 0),
-  ("Arial-BoldMT", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+  ("Menlo-Italic", "/System/Library/Fonts/Menlo.ttc", 2),
+  ("Menlo-BoldItalic", "/System/Library/Fonts/Menlo.ttc", 3),
+  ("CourierNewPSMT", "/System/Library/Fonts/Supplemental/Courier New.ttf", 0),
+  (
+    "CourierNewPS-BoldMT", "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+    0,
+  ),
+  (
+    "CourierNewPS-ItalicMT", "/System/Library/Fonts/Supplemental/Courier New Italic.ttf",
+    0,
+  ),
+  (
+    "CourierNewPS-BoldItalicMT", "/System/Library/Fonts/Supplemental/Courier New Bold Italic.ttf",
+    0,
+  ),
+  ("Courier", "/System/Library/Fonts/Courier.ttc", 0),
+  ("Courier-Bold", "/System/Library/Fonts/Courier.ttc", 1),
+  ("Courier-Oblique", "/System/Library/Fonts/Courier.ttc", 2),
+  ("Courier-BoldOblique", "/System/Library/Fonts/Courier.ttc", 3),
   ("ArialUnicodeMS", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
+  // Linux Latin & CJK
   (
     "LiberationSans", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     0,
@@ -55,29 +105,104 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
     0,
   ),
   (
+    "LiberationSans-Italic", "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationSans-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+    0,
+  ),
+  (
     "LiberationSerif", "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-Bold", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-Italic", "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationSerif-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf",
     0,
   ),
   (
     "LiberationMono", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
     0,
   ),
+  (
+    "LiberationMono-Bold", "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+    0,
+  ),
+  (
+    "LiberationMono-Italic", "/usr/share/fonts/truetype/liberation/LiberationMono-Italic.ttf",
+    0,
+  ),
+  (
+    "LiberationMono-BoldItalic", "/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf",
+    0,
+  ),
   ("DejaVuSans", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+  ("DejaVuSans-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
   ("DejaVuSerif", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", 0),
   (
+    "DejaVuSerif-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    0,
+  ),
+  ("DejaVuSansMono", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+  (
+    "DejaVuSansMono-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+    0,
+  ),
+  (
     "NotoSansCJKsc-Regular", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    2,
+  ),
+  (
+    "NotoSansCJKsc-Bold", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
     2,
   ),
   (
     "NotoSerifCJKsc-Regular", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
     2,
   ),
+  (
+    "NotoSerifCJKsc-Bold", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+    2,
+  ),
+  // Windows Latin & CJK
   ("ArialMT", "C:/Windows/Fonts/arial.ttf", 0),
+  ("Arial-BoldMT", "C:/Windows/Fonts/arialbd.ttf", 0),
+  ("Arial-ItalicMT", "C:/Windows/Fonts/ariali.ttf", 0),
+  ("Arial-BoldItalicMT", "C:/Windows/Fonts/arialbi.ttf", 0),
   ("Calibri", "C:/Windows/Fonts/calibri.ttf", 0),
+  ("Calibri-Bold", "C:/Windows/Fonts/calibrib.ttf", 0),
+  ("Calibri-Italic", "C:/Windows/Fonts/calibrii.ttf", 0),
+  ("Calibri-BoldItalic", "C:/Windows/Fonts/calibriz.ttf", 0),
   ("TimesNewRomanPSMT", "C:/Windows/Fonts/times.ttf", 0),
+  ("TimesNewRomanPS-BoldMT", "C:/Windows/Fonts/timesbd.ttf", 0),
+  ("TimesNewRomanPS-ItalicMT", "C:/Windows/Fonts/timesi.ttf", 0),
+  ("TimesNewRomanPS-BoldItalicMT", "C:/Windows/Fonts/timesbi.ttf", 0),
+  ("Georgia", "C:/Windows/Fonts/georgia.ttf", 0),
+  ("Georgia-Bold", "C:/Windows/Fonts/georgiab.ttf", 0),
+  ("Georgia-Italic", "C:/Windows/Fonts/georgiai.ttf", 0),
+  ("Georgia-BoldItalic", "C:/Windows/Fonts/georgiaz.ttf", 0),
+  ("Consolas", "C:/Windows/Fonts/consola.ttf", 0),
+  ("Consolas-Bold", "C:/Windows/Fonts/consolab.ttf", 0),
+  ("Consolas-Italic", "C:/Windows/Fonts/consolai.ttf", 0),
+  ("Consolas-BoldItalic", "C:/Windows/Fonts/consolaz.ttf", 0),
   ("CourierNewPSMT", "C:/Windows/Fonts/cour.ttf", 0),
+  ("CourierNewPS-BoldMT", "C:/Windows/Fonts/courbd.ttf", 0),
+  ("CourierNewPS-ItalicMT", "C:/Windows/Fonts/couri.ttf", 0),
+  ("CourierNewPS-BoldItalicMT", "C:/Windows/Fonts/courbi.ttf", 0),
   ("MicrosoftYaHei", "C:/Windows/Fonts/msyh.ttc", 0),
+  ("MicrosoftYaHei-Bold", "C:/Windows/Fonts/msyhbd.ttc", 0),
+  ("DengXian", "C:/Windows/Fonts/Deng.ttf", 0),
+  ("DengXian-Bold", "C:/Windows/Fonts/Dengb.ttf", 0),
   ("SimSun", "C:/Windows/Fonts/simsun.ttc", 0),
+  ("SimHei", "C:/Windows/Fonts/simhei.ttf", 0),
 ]
 
 ///|
@@ -235,7 +360,9 @@ fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
 ///|
 fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
   match colour {
-    None => "#000000"
+    // Non-solid fills (e.g. colored `/Pattern` or `/Separation /None`) emit `""`
+    // so the frontend falls back to rendered `<canvas>` glyph sampling.
+    None => ""
     Some(PdfContentGrey(grey)) => {
       let v = clamp_unit_colour_byte(grey)
       pdf_rgb_to_css_hex(v, v, v)

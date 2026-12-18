@@ -878,15 +878,15 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      }
   #|    };
   #|    if (norm.includes("pingfang")) {
-  #|      push('"PingFang SC"');
+  #|      push('"PingFang SC"', '"Hiragino Sans GB"');
   #|    } else if (norm.includes("hiraginosans")) {
-  #|      push('"Hiragino Sans GB"', '"PingFang SC"');
+  #|      push('"Hiragino Sans GB"');
   #|    } else if (norm.includes("stheiti") || norm.includes("simhei") || norm.includes("heiti")) {
-  #|      push('"Heiti SC"', '"STHeiti"', '"SimHei"', '"PingFang SC"');
+  #|      push('"Heiti SC"', '"STHeiti"', '"SimHei"', '"Hiragino Sans GB"');
   #|    } else if (norm.includes("yahei")) {
-  #|      push('"Microsoft YaHei"', '"PingFang SC"');
+  #|      push('"Microsoft YaHei"', '"Hiragino Sans GB"');
   #|    } else if (norm.includes("dengxian")) {
-  #|      push('"DengXian"', '"PingFang SC"');
+  #|      push('"DengXian"', '"Microsoft YaHei"', '"Hiragino Sans GB"');
   #|    } else if (
   #|      norm.includes("songti") ||
   #|      norm.includes("stsong") ||
@@ -897,11 +897,11 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    ) {
   #|      push('"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"');
   #|    } else if (norm.includes("kaiti") || norm.includes("stkaiti") || norm.includes("fandolkai")) {
-  #|      push('"Kaiti SC"', '"STKaiti"', '"KaiTi"');
+  #|      push('"Kaiti SC"', '"STKaiti"', '"KaiTi"', '"Songti SC"', '"STSong"');
   #|    } else if (norm.includes("fangsong")) {
-  #|      push('"FangSong"', '"STFangsong"');
+  #|      push('"FangSong"', '"STFangsong"', '"Songti SC"', '"STSong"');
   #|    } else if (norm.includes("times")) {
-  #|      push('"Times New Roman"', '"Times"');
+  #|      push('"Times New Roman"', '"Times"', '"Liberation Serif"');
   #|    } else if (
   #|      norm.includes("libertinus") ||
   #|      norm.includes("newcm") ||
@@ -910,25 +910,25 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      norm.startsWith("cmbx") ||
   #|      norm.startsWith("cmti")
   #|    ) {
-  #|      push('"Libertinus Serif"', '"Latin Modern Roman"', '"Times New Roman"');
+  #|      push('"Libertinus Serif"', '"Latin Modern Roman"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
   #|    } else if (norm.includes("helveticaneue")) {
-  #|      push('"Helvetica Neue"', '"Helvetica"');
+  #|      push('"Helvetica Neue"', '"Helvetica"', '"Arial"', '"Liberation Sans"');
   #|    } else if (norm.includes("helvetica")) {
-  #|      push('"Helvetica"', '"Helvetica Neue"');
+  #|      push('"Helvetica"', '"Helvetica Neue"', '"Arial"', '"Liberation Sans"');
   #|    } else if (norm.includes("arial")) {
-  #|      push('"Arial"', '"Helvetica Neue"');
+  #|      push('"Arial"', '"Helvetica"', '"Helvetica Neue"', '"Liberation Sans"');
   #|    } else if (norm.includes("calibri") || norm.includes("carlito")) {
-  #|      push('"Calibri"', '"Carlito"');
+  #|      push('"Calibri"', '"Carlito"', '"Liberation Sans"');
   #|    } else if (norm.includes("cambria")) {
-  #|      push('"Cambria"', '"Times New Roman"');
+  #|      push('"Cambria"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
   #|    } else if (norm.includes("georgia")) {
-  #|      push('"Georgia"', '"Times New Roman"');
+  #|      push('"Georgia"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
   #|    } else if (norm.includes("menlo")) {
-  #|      push('"Menlo"', '"SFMono-Regular"');
+  #|      push('"Menlo"', '"Consolas"', '"Courier New"', '"Courier"', '"Liberation Mono"');
   #|    } else if (norm.includes("consolas")) {
-  #|      push('"Consolas"', '"Menlo"');
+  #|      push('"Consolas"', '"Menlo"', '"Courier New"', '"Liberation Mono"');
   #|    } else if (norm.includes("courier")) {
-  #|      push('"Courier New"', '"Courier"');
+  #|      push('"Courier New"', '"Courier"', '"Liberation Mono"', '"Menlo"');
   #|    } else if (
   #|      norm.includes("dejavusansmono") ||
   #|      norm.includes("firamono") ||
@@ -937,17 +937,19 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    ) {
   #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Light|Book).*$/i, "");
   #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
-  #|      push('"Menlo"', '"SFMono-Regular"');
+  #|      push('"Menlo"', '"Consolas"', '"DejaVu Sans Mono"', '"Liberation Mono"');
   #|    } else if (clean) {
   #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Demi|Light|Thin|Black|Heavy|W[0-9]|PSMT|MT).*$/i, "");
   #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
   #|    }
+  #|    // Align category fallbacks 1:1 with `host_system_font_candidates` and
+  #|    // `bundled_office_font_files` so live editing preview matches embedded glyphs on save.
   #|    if (line.is_monospace) {
-  #|      push('"SFMono-Regular"', '"Menlo"', '"Monaco"', '"Consolas"', '"Liberation Mono"', '"Courier New"', '"PingFang SC"', "monospace");
+  #|      push('"Menlo"', '"Consolas"', '"Courier New"', '"Courier"', '"DejaVu Sans Mono"', '"Liberation Mono"', '"Hiragino Sans GB"', '"Heiti SC"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', "monospace");
   #|    } else if (line.is_serif) {
-  #|      push('"Times New Roman"', '"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"', '"Liberation Serif"', "Georgia", "serif");
+  #|      push('"Times New Roman"', '"Times"', '"Georgia"', '"Liberation Serif"', '"DejaVu Serif"', '"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"', "serif");
   #|    } else {
-  #|      push('"Helvetica Neue"', '"Helvetica"', '"Arial"', '"PingFang SC"', '"Hiragino Sans GB"', '"Heiti SC"', '"Microsoft YaHei"', '"Liberation Sans"', '"Noto Sans SC Variable"', "sans-serif");
+  #|      push('"Helvetica"', '"Helvetica Neue"', '"Arial"', '"Calibri"', '"Carlito"', '"Liberation Sans"', '"DejaVu Sans"', '"Hiragino Sans GB"', '"Heiti SC"', '"STHeiti"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', '"PingFang SC"', '"Noto Sans SC Variable"', "sans-serif");
   #|    }
   #|    return families.join(", ");
   #|  };
@@ -966,7 +968,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    const fontWeight = resolveFontWeight(line);
   #|    const fontStyle = line.is_italic ? "italic" : "normal";
   #|    const fontShorthand = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-  #|    const textColor = typeof line.text_color === "string" && line.text_color ? line.text_color : "#000000";
+  #|    const textColor = typeof line.text_color === "string" ? line.text_color.trim() : "";
   #|    return { fontSize, fontFamily, fontWeight, fontStyle, fontShorthand, textColor };
   #|  };
   #|  const measureCanvas = document.createElement("canvas");
@@ -1012,18 +1014,20 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|  };
   #|  const sampleCanvas = document.createElement("canvas");
   #|  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
-  #|  const sampleLineColors = (pageEl, left, top, width, height, fallbackFg) => {
-  #|    const defaultFg = typeof fallbackFg === "string" && fallbackFg ? fallbackFg : "#000000";
+  #|  const sampleLineColors = (pageEl, left, top, width, height, exactFg) => {
+  #|    const hasExactFg = typeof exactFg === "string" && exactFg.length > 0;
+  #|    const defaultFg = hasExactFg ? exactFg : "#000000";
+  #|    const fallbackBg = hasExactFg && /^#(fff|ffffff)$/i.test(exactFg) ? "#0f172a" : "#ffffff";
   #|    try {
   #|      const canvas =
   #|        pageEl?.querySelector?.(".canvasWrapper canvas:not(.hiddenCanvasElement)") ||
   #|        pageEl?.querySelector?.(".canvasWrapper canvas");
   #|      if (!canvas || !canvas.width || !canvas.height || !sampleCtx) {
-  #|        return { bg: "#ffffff", fg: defaultFg };
+  #|        return { bg: fallbackBg, fg: defaultFg };
   #|      }
   #|      const cw = canvas.clientWidth || pageEl.clientWidth;
   #|      const ch = canvas.clientHeight || pageEl.clientHeight;
-  #|      if (!cw || !ch) return { bg: "#ffffff", fg: defaultFg };
+  #|      if (!cw || !ch) return { bg: fallbackBg, fg: defaultFg };
   #|      const rx = canvas.width / cw;
   #|      const ry = canvas.height / ch;
   #|      const padX = Math.max(2, Math.round(3 * rx));
@@ -1039,7 +1043,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const w = x1 - x0;
   #|      const h = y1 - y0;
   #|      if (w <= 0 || h <= 0 || w > 8192 || h > 2048) {
-  #|        return { bg: "#ffffff", fg: defaultFg };
+  #|        return { bg: fallbackBg, fg: defaultFg };
   #|      }
   #|      sampleCanvas.width = w;
   #|      sampleCanvas.height = h;
@@ -1078,6 +1082,13 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const bgG = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumG / bestBg.count) : 255;
   #|      const bgB = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumB / bestBg.count) : 255;
   #|      const bg = `rgb(${bgR}, ${bgG}, ${bgB})`;
+  #|      // When `pdflite` resolved an exact mathematical vector fill color from
+  #|      // the PDF content stream (`Device*`, `ICCBased`, `Cal*`, `Lab`, `Indexed`,
+  #|      // `Separation`, `DeviceN`), use it directly without anti-aliasing dilution.
+  #|      // Only sample interior glyph pixels for non-solid `/Pattern` fills (`""`).
+  #|      if (hasExactFg) {
+  #|        return { bg, fg: exactFg };
+  #|      }
   #|      const innerLeft = Math.max(0, ix0 - x0);
   #|      const innerTop = Math.max(0, iy0 - y0);
   #|      const innerRight = Math.min(w, ix1 - x0);
@@ -1142,7 +1153,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const fgB = bestFg.hiCount > 0 ? Math.round(bestFg.hiB / bestFg.hiCount) : bestFg.peakB;
   #|      return { bg, fg: `rgb(${fgR}, ${fgG}, ${fgB})` };
   #|    } catch {
-  #|      return { bg: "#ffffff", fg: defaultFg };
+  #|      return { bg: fallbackBg, fg: defaultFg };
   #|    }
   #|  };
   #|  const caretIndexFromClick = (text, typo, offsetX) => {
