@@ -135,6 +135,20 @@
   min-height: 100%;
   color: var(--color-text-primary);
   background: var(--color-bg-canvas);
+  --office-warning-bg: color-mix(in srgb, var(--color-warning) 8%, var(--color-bg-surface));
+  --office-warning-border: color-mix(in srgb, var(--color-warning) 32%, var(--color-border));
+  --office-warning-fg: var(--color-text-secondary);
+}
+
+.office-viewer-surface :is(.office-font-substitutions, .office-render-warning) {
+  background: var(--office-warning-bg) !important;
+  border-color: var(--office-warning-border) !important;
+  color: var(--office-warning-fg) !important;
+  border-radius: var(--radius-control);
+}
+
+.office-viewer-surface :is(.office-font-substitutions, .office-render-warning)>summary {
+  cursor: pointer;
 }
 
 /* PDF.js owns page, canvas, text, and annotation geometry. Its scroll container
