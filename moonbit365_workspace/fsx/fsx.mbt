@@ -4,9 +4,11 @@ pub async fn exists(path : @pathx.Path) -> Bool {
 }
 
 ///|
-pub async fn try_read_text(path : @pathx.Path) -> String? {
+/// Only a missing file is absent. Callers decide how to handle read errors.
+pub async fn read_text_if_exists(path : @pathx.Path) -> String? {
   Some(@fs.read_text(path.to_string())) catch {
-    _ => None
+    @os_error.OsError(NotFound, ..) => None
+    error => raise error
   }
 }
 

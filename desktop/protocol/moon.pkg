@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/moonbit365_workspace/json_object",
   "moonbitlang/moonbit365_workspace/worktree/types" @worktree_types,
   "moonbitlang/openseek_schedules" @schedules,
   "moonbitlang/moonbit365_workspace/moon/types" @workspace_types,

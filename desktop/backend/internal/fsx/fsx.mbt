@@ -3,7 +3,7 @@ pub using @workspace_fs {
   type FileLock,
   exists,
   is_dir,
-  try_read_text,
+  read_text_if_exists,
   write_text,
   ensure_dir,
 }
@@ -34,10 +34,9 @@ pub async fn read_text(path : @pathx.Path) -> String {
 }
 
 ///|
-pub async fn read_text_if_exists(path : @pathx.Path) -> String? {
-  Some(@fs.read_text(path.to_string())) catch {
-    @os_error.OsError(NotFound, ..) => None
-    error => raise error
+pub async fn try_read_text(path : @pathx.Path) -> String? {
+  read_text_if_exists(path) catch {
+    _ => None
   }
 }
 

@@ -7,6 +7,7 @@
 | `types` | Host-scoped project identifiers, project display names and conversation locations |
 | `worktree`, `worktree/types` | Native Git worktree lifecycle and cross-platform request, reply and event codecs |
 | `git`, `fsx` | Git subprocesses, repository queries, filesystem operations and advisory locks |
+| `json_object` | Required and optional JSON field readers with precise error paths for protocol codecs |
 | `pathx`, `policy`, `process`, `watch` | File paths, directory exclusions, subprocesses and file events |
 | `moon/language`, `moon/remote`, `moon/types` | Moon IDE queries, HTTP editor integration and shared types |
 | `github`, `github/repository`, `github/monitor`, `github/types` | Git operations, repositories, pull requests and CI checks |

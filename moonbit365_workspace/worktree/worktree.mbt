@@ -155,7 +155,9 @@ async fn Registry::read_worktrees_unlocked(
   registry : Registry,
   workspace : @pathx.Absolute,
 ) -> Array[WorktreeEntry] {
-  let text = @fsx.try_read_text(registry.worktrees_file(workspace).to_path()) catch {
+  let text = @fsx.read_text_if_exists(
+    registry.worktrees_file(workspace).to_path(),
+  ) catch {
     _ => return []
   }
   guard text is Some(text) else { return [] }
@@ -709,7 +711,7 @@ pub async fn Registry::add_session_to_new_worktree(
   )
   let workspace_settings = settings(workspace)
   let name = fresh_worktree_name(workspace, entries)
-  guard @env.rand(16).map(bytes => @hex.encode(bytes)) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree")
   }
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
@@ -1094,7 +1096,7 @@ pub async fn Host::create(
   }
   // A unique reference keeps archived commits reachable without creating a
   // user branch. Creating it with an expected absent old value is atomic.
-  guard @env.rand(16).map(bytes => @hex.encode(bytes)) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree")
   }
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
@@ -1161,7 +1163,7 @@ async fn restore_worktree_checkout(
   let commit = @gitx.run(dir, ["rev-parse", "--verify", "\{revision}^{commit}"])
   finish_worktree_creation(dir, entry)
   remove_missing_checkout(dir, entry.name)
-  guard @env.rand(16).map(bytes => @hex.encode(bytes)) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree repair")
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"

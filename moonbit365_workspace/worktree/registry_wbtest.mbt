@@ -115,7 +115,7 @@ async test "single-member registry rows read as member lists and are rewritten a
   // Blank, repeated, and non-string members name no further conversation.
   assert_eq(shared.sessions, ["s2", "s3"])
   registry.write_worktrees(root, [single, shared])
-  guard @fsx.try_read_text(registry.worktrees_file(root).to_path())
+  guard @fsx.read_text_if_exists(registry.worktrees_file(root).to_path())
     is Some(text) else {
     fail("the registry must be readable after a commit")
   }

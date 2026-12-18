@@ -9,9 +9,9 @@ pub async fn exclude_from_git(dir : @pathx.Absolute, entry : String) -> Unit {
   let is_repo = @fsx.is_dir(git_dir.to_path()) catch { _ => false }
   guard is_repo else { return }
   let exclude = git_dir.join("info").join("exclude")
-  let existing = (@fsx.try_read_text(exclude.to_path()) catch { _ => None }).unwrap_or(
-    "",
-  )
+  let existing = (@fsx.read_text_if_exists(exclude.to_path()) catch {
+    _ => None
+  }).unwrap_or("")
   for line in existing.split("\n") {
     let line = line.trim()
     if line == entry || line == "\{entry}/" {

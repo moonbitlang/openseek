@@ -15,12 +15,41 @@ fn worktrees_file(repo : @pathx.Absolute) -> @pathx.Absolute {
 }
 
 ///|
-#derive(FromJson, ToJson)
 priv struct DetachedRow {
   name : String
   recovery_ref : String
   base : String
   sessions : Array[String]
+}
+
+///|
+impl FromJson for DetachedRow with fn from_json(json, path) {
+  guard json
+    is {
+      "name": String(name),
+      "recovery_ref": String(recovery_ref),
+      "base": String(base),
+      "sessions": sessions,
+      ..
+    } else {
+    raise JsonDecodeError((path, "expected a detached worktree row"))
+  }
+  {
+    name,
+    recovery_ref,
+    base,
+    sessions: @json.from_json(sessions, path=path.add_key("sessions")),
+  }
+}
+
+///|
+impl ToJson for DetachedRow with fn to_json(self) {
+  {
+    "name": self.name,
+    "recovery_ref": self.recovery_ref,
+    "base": self.base,
+    "sessions": self.sessions,
+  }
 }
 
 ///|
