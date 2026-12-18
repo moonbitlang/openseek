@@ -83,14 +83,7 @@ pub async fn compact_session(
   store? : @store.SessionStore,
   session : @agent_session.Session,
   append_item? : async (@agent_session.SessionItem) -> @agent_session.Session,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
-  thinking? : @deepseek.ThinkingMode,
-  reasoning_effort? : String,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
+  client~ : @client.Client,
 ) -> @agent_session.Session {
   let from_sequence = 1
   let to_sequence = session.last_sequence()
@@ -98,20 +91,10 @@ pub async fn compact_session(
     fail("session compaction requires at least one event")
   }
   @emit.emit(CompactionStarted(from_sequence~, to_sequence~))
-  let client = @client.Client(
-    api_key~,
-    auth?,
-    model~,
-    api_url?,
-    thinking?,
-    reasoning_effort?,
-    retry_attempts?,
-    retry_backoff_ms?,
-    telemetry_headers={
-      "X-MoonBit-Session-Id": session.id().value(),
-      "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
-    },
-  )
+  let client = client.with_options(telemetry_headers={
+    "X-MoonBit-Session-Id": session.id().value(),
+    "X-MoonBit-Turn-Id": "compact_\{to_sequence}",
+  })
   let summary = generate_compaction_summary(client~, session)
   // The serve loop can receive question activity while this model call runs.
   // Its writer appends the summary of the original range to the latest log.

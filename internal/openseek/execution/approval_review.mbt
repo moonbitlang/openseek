@@ -55,10 +55,7 @@ pub fn approval_intent(session : @agent_session.Session) -> Array[String] {
 /// spawn failure) escalates.
 pub fn build_approval_reviewer(
   self_exe~ : String,
-  model~ : @deepseek.Model,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  api_url~ : String?,
+  chat~ : @setup.ResolvedChatRuntime,
   workspace_root~ : String,
   intent~ : () -> Array[String],
   deadline_ms~ : Int32 = ApprovalReviewDeadlineMs,
@@ -79,8 +76,8 @@ pub fn build_approval_reviewer(
     "--result-file",
     @spawn.ResultFilePlaceholder,
     "--model",
-    "\{model}",
-    ..if api_url is Some(url) {
+    "\{chat.model}",
+    ..if chat.api_url is Some(url) {
       ["--api-url", url]
     },
   ]
@@ -94,7 +91,7 @@ pub fn build_approval_reviewer(
       kind~,
       label=@agent_tool.brief_line("\{ask.tool_name}: \{ask.detail}", limit=48),
       cwd=workspace_root,
-      extra_env=child_model_env(model, api_key~, auth?),
+      extra_env=child_model_env(chat),
       child_session?,
     )
     result.value().map(verdict => verdict.decision()).unwrap_or(Escalate)

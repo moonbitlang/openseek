@@ -143,9 +143,12 @@ async fn run_answer_kind(
       ])
     },
     max_steps~,
-    api_key="test-key",
-    model=Deepseek(V4Flash),
-    api_url=url,
+    client=Client(
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      thinking=Max,
+      api_url=url,
+    ),
     append_item?,
     instructions?,
   )

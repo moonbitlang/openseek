@@ -144,14 +144,18 @@ async test "interactive answer generation repairs script and component diagnosti
         )
       }
       let url = "http://127.0.0.1:\{server.local_addr().port}/chat/completions"
+      let client = @client.Client(
+        api_key="offline",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      )
       let session = @async.with_timeout(120000, () => {
         @agent.run_turn_in_scope(
           runtime~,
           scope~,
           tools~,
-          api_key="offline",
-          model=Deepseek(V4Flash),
-          api_url=url,
+          client~,
           session=Session(
             SessionId("interactive-answer"),
             system_prompt=@fs.read_text("prompt/default_prompt.mbt.md"),
@@ -193,9 +197,7 @@ async test "interactive answer generation repairs script and component diagnosti
         runtime~,
         scope~,
         tools~,
-        api_key="offline",
-        model=Deepseek(V4Flash),
-        api_url=url,
+        client~,
         session~,
         content=Content([Text(selected)]),
         max_steps=2,
