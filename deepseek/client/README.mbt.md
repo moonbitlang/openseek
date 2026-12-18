@@ -9,7 +9,7 @@ Use this package when code needs to call a supported provider API. Keep pure
 request/response tests in `moonbitlang/openseek/deepseek`; use this package for
 transport behavior such as retries, HTTP errors, and streaming.
 
-The package depends on `moonbitlang/async/http` and is native-only.
+The package depends on `moonbitlang/async/http` and supports Wasm and native targets.
 
 ## API Shape
 

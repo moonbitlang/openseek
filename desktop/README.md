@@ -16,7 +16,7 @@ Inside them:
 - `backend/engine/` — the native process owner: manages persistent
   engines, streaming, conversation storage, and workspace directories.
 - `app/internal/extension/` — IPC command registration and bundled frontend asset lookup.
-- `backend/internal/skillmarket/` — the mooncakes.io skill registry client and local skills-library manager.
+- `backend/internal/skills/` — the Desktop protocol adapter for the skill catalog and local skills library.
 - `backend/internal/env/` — process-environment reads (blank means unset).
 - `backend/internal/home/` — the user's home directory and `~` expansion.
 - `backend/internal/userdirs/` — platform-specific Documents directory lookup.
@@ -26,7 +26,7 @@ Inside them:
   packages owned directly by the root `desktop` module.
 - `frontend/transcript/` — pure decoders from the engine's wire data to display items: engine events, session-list and session-replay replies, runtime updates.
 - `frontend/markdown/` — markdown rendering for transcript content (cmark to Rabbita nodes, panic-guarded).
-- `frontend/interop/` — the typed `@js` helpers shared by the frontend; no frontend package embeds raw JavaScript.
+- `frontend/interop/` — typed `@js` helpers shared by the frontend. Some browser bindings also embed JavaScript via `extern "js"`, as in `frontend/browser_ffi.mbt`.
 
 The native `backend` and JS `frontend` modules both depend on the root
 `desktop` module. They do not depend on each other; backend packaging builds
@@ -56,9 +56,10 @@ report an error and retain the link for retry.
 Each conversation is served by one persistent `openseek serve` engine
 process: the host spawns it on the conversation's first prompt and then talks
 to it over stdio (`{"command": "prompt"|"cancel", ...}` JSONL in, the usual
-event stream out). Because the process spans turns, stateful tools survive
-turn boundaries — a `moon_check` watcher started in turn 1 keeps reporting in
-turn 5 — and cancelling interrupts the turn without killing the engine.
+event stream out). If an `mbtx` command outlasts its foreground grace period,
+the session's `bgjobs` registry tracks it as a background job. A later turn
+can read its output with `job_output` or stop it with `job_stop`. Cancelling
+a turn interrupts that turn without killing the engine.
 
 Conversations run concurrently: the host keeps an engine per session id, so
 starting a prompt in one conversation never waits on (or disturbs) another.
@@ -73,11 +74,12 @@ its stderr as diagnostics, and the next prompt respawns on the same durable
 session. An engine left idle for twelve hours, with no background job
 running, is stopped; the next prompt in that conversation starts a new one.
 
-Each conversation is also backed by a durable engine session: the frontend
-generates a `desktop-YYYYMMDD-HHMMSS-mmm` session id at launch and sends it
-with every `start`, so the conversation survives the engine process and the
-app. The sidebar's **New chat** button rotates to a fresh id — usable at any
-time; a conversation that is still running keeps going in the background.
+Each conversation has a durable engine session. The frontend generates a
+`desktop-YYYYMMDD-HHMMSS-mmm-sssssssss` id from a UTC timestamp and a
+nine-digit random salt to distinguish chats created in the same millisecond.
+It sends the id with every `start`, so the conversation survives engine and
+app restarts. The sidebar's **New chat** button generates a fresh id without
+interrupting a conversation running in the background.
 Sessions are stored under the `session_root` start-payload field, falling back
 to `~/.openseek` (absolute, so a packaged app whose working directory is `/`
 still works). They are interoperable with the CLI/TUI stores: resume one with
@@ -121,7 +123,7 @@ clears both live previews and the heartbeat reads "Retrying · attempt 2/5 ·
 reason" until the engine next reports progress on that request (a delta, the
 response's usage, a tool result, or the next step). It leaves the
 current model step and all durable rows untouched; the retry notice is live
-state and is not written to `session.jsonl`.
+state and is not written to `openseek_session-<id>.jsonl`.
 
 After a successful OpenSeek turn leaves the engine idle, it generates and saves
 one next-message prediction. The host broadcasts the completed result as
@@ -341,22 +343,26 @@ through the separate
 
 ## API endpoint
 
-SeekMoon is bring-your-own-key: there is no hosted chat proxy, so requests
-go straight from the machine running the host to the configured provider,
-billed to that account. The default, **DeepSeek official**, sends requests
-to `api.deepseek.com` with your own key; the engine also falls back to the
-`DEEPSEEK` environment variable when no key is stored. **Z.AI GLM** sends
-requests to `api.z.ai` with its own key (env fallback `GLM`) and offers the
-GLM 5.3 models on the composer's model chip. **OpenRouter** uses its
-canonical chat-completions endpoint and independent credentials; its
-setup form only asks for an API key. Choose Flash or Pro in the composer, just
-as with DeepSeek official. The shared request encoder maps each tier to its
-OpenRouter id (`deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4-pro`) and
-translates the reasoning fields; Desktop keeps the same model preference for
-both endpoints. **Custom URL**
-accepts an OpenAI-compatible base URL or full chat-completions endpoint, with the key
-optional — whether one is needed is the endpoint's business. The provider
-choice, the custom URL, and the keys live in the host's settings store
+Choose a provider in Settings. Two providers use account sign-in instead of
+an API key:
+
+- **MoonBit 365** routes DeepSeek requests through the hosted proxy using
+  your signed-in MoonBit 365 account.
+- **OpenAI (ChatGPT OAuth)** uses your ChatGPT account to access OpenAI's
+  Codex Responses API and model catalog. OAuth credentials stay on the host
+  in `openai-oauth.json` beside `engine-settings.json`.
+
+The other providers connect directly from the host:
+
+- **DeepSeek official** (default) uses your API key for `api.deepseek.com`,
+  falling back to `DEEPSEEK` if no key is stored.
+- **Z.AI GLM** uses its own key for `api.z.ai`, falling back to `GLM`.
+- **OpenRouter** requires its own API key and uses its standard chat-completions
+  endpoint. It shares the composer's Flash or Pro preference with DeepSeek official.
+- **Custom URL** accepts an OpenAI-compatible base URL or full chat-completions
+  endpoint. Supply a key only if the endpoint requires one.
+
+The provider choice, custom URL, and API keys live in the host's settings store
 (`engine-settings.json` in the runtime dir), shared by the desktop window
 and every remote page; a key is never echoed back to a client, only its
 presence. The current selection remains in `provider`; each provider's
@@ -371,7 +377,8 @@ remain unchanged, while an empty string clears a URL or key. For example,
 `{"providers":{"custom":{"api_url":"https://host/v1"}}}` edits Custom
 without changing the selected `provider`. Replies and broadcasts return
 `providers[name]` with `api_url` and `has_api_key`; credentials are never
-returned. `has_api_key` includes the official provider's environment fallback.
+returned. `has_api_key` reflects sign-in status for account providers and
+includes environment fallbacks for DeepSeek official and Z.AI GLM.
 
 **Test connection** sends one short text prompt through the selected provider's
 saved API settings and reports whether it received streamed text. Built-in
@@ -548,30 +555,17 @@ the matched paragraph's rendered text; Excel switches sheets and highlights
 the cited cells. These are navigation highlights rather than Office edits or
 persisted annotations.
 
-What still needs preparing, beyond the MoonBit packages:
-
-- The native host links `libproton`, which in turn needs CEF. The Proton
-  package ships `libproton` for each platform but not CEF, so the first native
-  build assembles a runtime from the two — see "Run during development" below.
-- The shared build program stages web files, the engine, licenses, and the
-  MoonBit seed below `seekmoon/`. Packaged code asks Proton for its resource
-  directory and resolves only this fixed relative tree.
-
 ## Build
 
-Moon compiles programs, one sequential Node program assembles browser assets
-and stages `seekmoon/`, and Proton owns the final package. Check the shared
-program and all Moon compatibility entries with:
+From the repository root, run `just desktop-dev` to launch the development
+host or `just desktop-package` to build a debug package for your platform.
+Proton may download the CEF runtime on the first run.
 
-```sh
-moonx cli/just desktop-build-scripts-check
-```
-
-Build the current host's debug package with `moonx cli/just desktop-package`.
-The `just` recipe selects the existing platform-specific Moon entry, and that
-entry forwards its arguments unchanged to `package/build.mjs`. See
-[BUILD.md](BUILD.md) for file ownership, execution order, caching, and
-validation limits.
+- [BUILD.md](BUILD.md) lists the build checks and platform-specific release
+  commands, including macOS signing and notarization.
+- [package/README.md](package/README.md) describes the installed layout and
+  how to acquire, verify, stage, and locate bundled tools. Test runtime lookup
+  in an installed package: development runs directly from the checkout.
 
 Release builds use a single instance per application identity so Proton can
 persist the browser profile, including localStorage preferences such as theme
@@ -580,47 +574,6 @@ and font size. A second launch activates the existing window. Pass
 temporary profile instead. Development builds keep temporary profiles by
 design, including when `--single-instance` is passed. Account and engine
 settings remain host-owned files.
-
-## Run during development
-
-From the monorepo root, run:
-
-```sh
-moonx cli/just desktop-dev
-```
-
-The shared program builds the frontend, viz application, and engine, then runs
-`proton_cli dev --no-frontend`. Proton prepares the CEF environment,
-builds and launches the bare host. The CLI runs through `moonx`,
-which fetches the published CLI into the registry cache rather than installing
-anything, and installs the matching CEF runtime and subprocess helper into
-Proton's user-level immutable store. That first setup may download a large
-archive; later development and platform-package runs reuse the validated store
-entries.
-
-The executable in `package/dev` is only a compatibility entry. It accepts no
-path or build-mode arguments and contains no build or launch implementation.
-
-Development does not use Moon's `data_dir` and does not assemble a package
-asset directory. `desktop-dev.html` is served with the repository as its asset
-root: it loads the frontend straight from `_build`, the application's source
-CSS, and the generated xterm files under `desktop/target/web/`. Mermaid loads
-from the verified distribution staged under that same directory. Production
-copies those outputs into the fixed package resource tree.
-
-The launcher declares `desktop/` as Proton's development resource directory.
-The host derives the checkout HTML and the fixed native/debug engine from that
-directory without passing its executable through those APIs. The executable
-location is still used for the worktree-local `desktop/target/dev-state` and
-self-update, whose meaning genuinely depends on the running process. The
-engine then finds the local MoonBit toolchain through the same deterministic
-resolver as production: a bundled seed when one exists, otherwise `moon` on
-`PATH`, then `~/.moon/bin`. The development launcher accepts no path arguments.
-
-The shared build program remains the release-layout test. The `just` recipe
-builds debug artifacts; release automation passes `--release` through the same
-platform command. Package commands cache verified upstream archives below
-`desktop/target/vendor-web/cache`; they do not require npm or `node_modules`.
 
 ## Test policy
 
@@ -641,149 +594,7 @@ creation/archive/restore, settings persistence, skill installation, OpenAI
 narrow-viewport layout without requiring a packaged Desktop host. The repository
 root also exposes `moonx cli/just desktop-test-browser` as an alias.
 
-When adding another command-line binary to the Desktop bundle, follow
-[`package/README.md`](package/README.md). Copying a file into the package is
-only one part of the contract: runtime lookup, child-process and integrated
-terminal `PATH`, licensing, signing, platform dependencies, and installed
-package smoke tests must move together.
-
-**OpenAI (ChatGPT OAuth)** authenticates with your ChatGPT Plus or Pro
-subscription using OAuth 2.0 PKCE (`localhost:1455/auth/callback` with manual
-redirect-URL paste fallback). Credentials live exclusively on the host under
-0600 permissions (`openai-oauth.json` beside `engine-settings.json`), never
-cross to browser clients or SSH hosts, and requests run directly through
-OpenSeek's own harness against OpenAI's Codex Responses API with live models
-fetched dynamically from the account's catalog.
-
-## Package (Windows)
-
-Build the Windows package on Windows with:
-
-```powershell
-cd desktop
-moon run package/windows
-```
-
-The shared build program builds and verifies the application inputs under
-`desktop/seekmoon/`, then calls Proton once to create the portable application,
-ZIP, and NSIS outputs under `desktop/dist/`. Proton owns the CEF/runtime files,
-package metadata, portable layout, compression, installer layout, and Windows
-signing targets. Pass `--release` for optimized MoonBit artifacts. `--target`
-is repeatable; for example, build only the portable application and ZIP with:
-
-```powershell
-moon run package/windows -- --release --target app --target zip
-```
-
-This does not require NSIS. Installer builds require Proton's NSIS dependency,
-including `makensis.exe`, on `PATH`.
-
-The Windows package also stages a read-only MoonBit toolchain seed under the
-app bundle. At runtime the host copies that seed into the app's per-user
-runtime directory, runs `moon bundle --all` and `moon bundle --target wasm-gc`
-there, and passes the writable copy as `MOON_HOME` to the engine.
-
-On Windows, the platform native stub embeds the MSVC linker directives that
-select the GUI subsystem while retaining MoonBit's generated C `main` entry.
-The Windows host requires an MSVC-compatible toolchain; MinGW and GCC-style
-Clang are not supported. The shared program patches only the
-packaged engine copy to the GUI subsystem; Proton performs the final package
-work.
-
-Inside every Windows output, application-owned resources have one fixed path:
-`Resources/seekmoon/`, independent of machine and package format.
-
-## Package (macOS)
-
-The shared build program builds the `openseek` engine from the monorepo's
-root CLI package and prepares the frontend and MoonBit toolchain inputs.
-It delegates the App layout, CEF runtime, helper bundles, package metadata,
-signing, ZIP, and DMG to `proton_cli package`. Build a debug app with:
-
-```sh
-moonx cli/just desktop-package
-# Equivalent macOS entry from the repository root:
-moon run ./desktop/package/macos
-```
-
-The app-only output is ad-hoc signed by Proton for local use.
-
-To build a distribution artifact, select `dmg` or `zip`:
-
-```sh
-cd desktop
-moon run package/macos -- --release --no-open --target dmg
-moon run package/macos -- --release --no-open --target zip
-```
-
-- `dist/MoonBit365.dmg` is for first-time installation. It
-  contains the app and an `/Applications` shortcut so users can install by
-  dragging the app into Applications.
-- `dist/MoonBit365.app.zip` carries the same app for in-app
-  updates.
-
-`--target` is the compatible repeatable package option. The `dmg` and `zip`
-targets always include the app bundle they package.
-
-The bundled engine is built from the same checkout, so the desktop app and its
-engine never drift out of version with each other.
-
-The app also contains a read-only MoonBit toolchain seed under
-`Contents/Resources`. The signed bundle is not modified on first launch; the
-host initializes a writable copy under the per-user runtime directory before
-setting `MOON_HOME` for the engine.
-
-The `dmg` or `zip` targets fully ad-hoc sign the app bundle when no identity is
-supplied. Such output runs on the build machine, but it is not a distributable
-build that Gatekeeper will trust on another machine. For distribution, sign
-with a Developer ID Application identity (hardened runtime and a secure
-timestamp are applied automatically) and notarize:
-
-```sh
-# one-time: xcrun notarytool store-credentials openseek \
-#   --apple-id you@example.com --team-id TEAMID --password <app-specific-pw>
-moon run package/macos -- \
-  --release --no-open --target dmg --target zip \
-  --sign "Developer ID Application: Your Name (TEAMID)" \
-  --notarize openseek
-```
-
-`--notarize` passes the configured keychain profile to Proton, which submits the
-signed artifact, waits for approval, and staples the resulting ticket. Without
-`--notarize`, the artifacts are not notarized; without `--sign`, the app is only
-ad-hoc signed. Such outputs are not intended for distribution.
-
-## Package (Linux)
-
-The shared build program builds and verifies the same `seekmoon/` input tree,
-then asks Proton to create the AppDir, CEF/runtime layout, launcher, RPATH, metadata, and
-final AppImage under `desktop/dist/`. Build debug artifacts with:
-
-```sh
-moonx cli/just desktop-package
-```
-
-For an optimized AppImage, invoke the Linux entry from `desktop/`:
-
-```sh
-moon run package/linux -- --release
-```
-
-Build requirements: `pkg-config` plus the GTK3 and WebKitGTK dev packages
-(`libgtk-3-dev` and `libwebkit2gtk-4.1-dev` on Debian/Ubuntu; `gtk3` and
-`webkit2gtk-4.1` on Arch), and `curl` (used to fetch `appimagetool` on first
-run if it is not already on `PATH`).
-
-The AppImage bundles the desktop host, the engine, and the frontend assets,
-plus a read-only MoonBit toolchain seed. The first engine run initializes a
-writable toolchain copy under the per-user runtime directory and uses that as
-`MOON_HOME`. The AppImage still links against the system WebKitGTK: running it
-requires GTK3 and
-`libwebkit2gtk-4.1` installed on the host system, which is the standard
-arrangement for webview-based AppImages. If your system lacks FUSE2, run it
-with `APPIMAGE_EXTRACT_AND_RUN=1`.
-
-### Office width fitting
+## Office width fitting
 
 The fit-width integration requires the pinned `moonbit-community/office-viewer`
 package for width measurement, observation, document rendering, selections,

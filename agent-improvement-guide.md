@@ -1,18 +1,7 @@
 # OpenSeek Agent Improvement Guide
 
-This guide turns the May–June 2026 evaluation runs into a practical direction
-for improving OpenSeek. The short version is simple: DeepSeek V4 Pro is already
-capable enough to build substantial MoonBit libraries when it gets tight,
-well-shaped feedback. The highest return now is not another broad prompt. It is
-better proof that the delivered tool actually behaves the way a user will call
-it.
-
-## Core Thesis
-
-The agent's current failure mode is rarely "cannot write code at all." Across
-the TOML, JSON Schema, jqmini, JSONPath, CSVQL, semver, Markdown outline, and
-route matcher runs, V4 Pro repeatedly recovered from compiler walls and got
-large libraries to pass tests. The repeated miss was contract reliability:
+Validate the delivered tool the way a user will call it. Passing library tests
+and a clean build can still hide contract failures:
 
 - a CLI accepts inline JSON even though the task requested file paths
 - `moon run` reports success while the built native binary exits nonzero
@@ -20,49 +9,20 @@ large libraries to pass tests. The repeated miss was contract reliability:
 - generated tests pass, but README commands or stdin/file modes are not proven
 - broad tool output or native build artifacts flood context and stop the run
 
-That pattern is important. It means the next improvement should make external
-behavior hard to fake. A smarter model may reduce syntax mistakes, but a
-contract checker prevents the agent from declaring victory when users would
-still see broken output.
+Use prompts to explain the contract and independent checks to show whether the
+agent met it. A useful failure report identifies the violated expectation and
+shows just enough evidence to guide the next edit.
 
-## Reference Evidence
+## Semantic CLI Validation
 
-The best positive reference is the semver solver guarded V2 run. It passed
-`moon check --target all`, passed native tests, and proved file success, file
-conflict, backtracking, and stdin behavior. That run is valuable because it
-validated behavior the same way a user would call it.
+Check stdout, stderr, and exit status independently. When users will run a
+native binary, repeat the probes against that binary rather than relying on
+`moon run` alone.
 
-The strongest negative references all point at the same gap:
+### Example: conflict reporting
 
-- JSON Schema V4 passed `moon check` and tests, but the final CLI consumed inline
-  JSON strings instead of schema and instance file paths. The library worked; the
-  user contract did not.
-- JSONPath, Markdown outline, and route matcher exposed `moon run` versus built
-  binary mismatches. A run could look successful through `moon run` while the
-  native binary had the real nonzero exit behavior.
-- The dependency solver produced the intended JSON conflict object, then leaked
-  extra runtime failure output. Tests were not enough to catch dirty stdout.
-- JSON Schema V1 and V2 failed from context blowups after generated native C was
-  printed into the transcript. Output caps fixed the next run.
-- Jqmini crashed after an oversized semantic-doc response for `@array`. The model
-  did not need more text; it needed smaller, shaped documentation.
-
-These are not isolated task bugs. They are system design signals.
-
-## Priority 1: Semantic CLI Validation
-
-### Motivation
-
-Most projects in the evals eventually compiled. The remaining user-visible
-failures were CLI contract failures. A semantic validator would turn those into
-first-class checks instead of hoping the agent remembers to inspect stdout,
-stderr, and exit codes correctly.
-
-### Good Example
-
-For the semver resolver, the task says conflict mode must print exactly one
-compact JSON object and exit nonzero. A good acceptance check is not just
-"command ran"; it is:
+For a semver resolver whose conflict mode must print exactly one compact JSON
+object and exit nonzero, check both the process result and the object:
 
 ```text
 command:
@@ -78,7 +38,10 @@ assert:
   stderr is empty, or only contains accepted moon wrapper text
 ```
 
-For JSON Schema, the validator should prove that arguments are file paths:
+### Example: file arguments
+
+For JSON Schema, use fixtures that distinguish reading a file from parsing the
+argument itself as JSON:
 
 ```text
 setup:
@@ -95,12 +58,9 @@ assert:
   stdout does not include "Invalid character"
 ```
 
-That single check would have caught the V4 schema-validator contract gap.
+### Structured assertions
 
-### Design Direction
-
-Add a `moon_accept` tool, or extend a structured moon-command runner, with
-structured assertions:
+A reusable acceptance check can express the contract with these fields:
 
 - `command`: array of argv, not a shell string
 - `stdin`: optional string
@@ -112,23 +72,13 @@ structured assertions:
 - `compare_native_binary`: optional check that the built binary behaves like
   `moon run`
 
-This is high ROI because it converts ambiguous transcript inspection into a
-small, reusable proof step. It also gives the agent better feedback: "stdout is
-valid JSON but contains forbidden runtime output" is far more actionable than a
-large raw command dump.
+Report specific mismatches, such as “expected one JSON object, found trailing
+runtime output,” rather than returning a large raw command dump.
 
-## Priority 2: CLI And Error-Handling Cookbook
+## CLI And Error-Handling Cookbook
 
-### Motivation
-
-The agent repeatedly rediscovered native CLI basics: argument shape,
-file/stdin reads, stdout versus stderr, JSON output, and nonzero exits without
-abort noise. Prompt reminders helped, but the same mistakes came back across
-task shapes.
-
-### Good Example
-
-The cookbook should show a proven pattern for each common CLI contract:
+Document each CLI pattern with its inputs, output channel, and failure behavior.
+For example:
 
 ```text
 Pattern: file argument with stdin fallback
@@ -145,45 +95,17 @@ Required behavior:
   according to the task contract, and exits nonzero without abort stack output
 ```
 
-The guide should also include "bad examples" copied from eval patterns:
+Call out mistakes that can pass library tests:
 
-```text
-Bad:
-  treating @env.args()[0] as the user file when it is the generated native path
-  using abort("...") for normal user input errors
-  printing debug/native generated output before the JSON result
-  validating only a hardcoded fixture inside main
-```
+- treating `@env.args()[0]` as the user file when it is the generated native path
+- using `abort("...")` for normal user input errors
+- printing debug or generated native output before the JSON result
+- validating only a hardcoded fixture inside `main`
 
-### Why It Matters
+## Shape Semantic Docs And Source Output
 
-MoonBit library quality and CLI quality are different skills. The model can pass
-library tests while still failing the delivery surface. A cookbook gives it a
-known-good route through native I/O and error behavior, so the model spends its
-reasoning budget on the domain logic instead of guessing MoonBit runtime APIs.
-
-## Priority 3: Route MoonBit Commands Through Structured Policy
-
-*Resolved.* The shell tool and its command policy are gone: every command now
-runs as an `mbtx` snippet that spawns processes through the shell-free
-`moonbitlang/async/shell` API, so there is no raw-shell path that can bypass a
-guarded command and no shell quoting to get wrong. The eval finding that
-motivated this priority — a guarded path rejected `moon test --update` and the
-agent re-ran it through shell — cannot recur.
-
-## Priority 4: Shape Semantic Docs And Source Output
-
-### Motivation
-
-Semantic doc lookups improved API discovery, especially for JSON, async file
-reads, and `io.Data`. But broad doc/source output caused avoidable waste.
-Jqmini's oversized semantic-doc response for `@array` was followed by a transport
-reset. JSON Schema spent many steps reading too much dependency source before
-finding the relevant file-read pattern.
-
-### Good Example
-
-Prefer shaped responses:
+Bound documentation, source reads, and command output. Return enough context
+to choose the next edit, with a way to request more. For example:
 
 ```text
 semantic doc @json.Json
@@ -207,29 +129,9 @@ response:
   package/import hint
 ```
 
-### Why It Matters
+## Manifest, Debug, And Edit Guardrails
 
-Agents need semantic context, not unbounded source dumps. Smaller, shaped
-responses make API discovery faster and reduce the chance of losing the run to
-context bloat. This is the same lesson as command output caps: the tool should
-return enough information to choose the next edit, not enough text to make the
-model forget the task.
-
-## Priority 5: Manifest, Debug, And Edit Guardrails
-
-### Motivation
-
-Several runs touched manifests or debug files in ways that almost worked but
-damaged final quality:
-
-- confusing current `moon.mod` with legacy `moon.mod.json`
-- overwriting `moon.pkg` with suspiciously tiny content
-- leaving `debug_main.mbt` or debug-named tests inside deliverable packages
-- failing brittle `old_string` edits after a file changed
-
-### Good Example
-
-Manifest writes should be checked immediately:
+Check manifest writes immediately, especially when replacing an existing file:
 
 ```text
 after writing moon.mod or moon.pkg:
@@ -238,18 +140,11 @@ after writing moon.mod or moon.pkg:
   run moon check on the affected package
 ```
 
-Temporary experiments should go outside deliverable packages:
+Distinguish the current `moon.mod` format from legacy `moon.mod.json`. Keep
+temporary experiments outside deliverable packages so that debug entry points
+and probe tests do not ship with the result.
 
-```text
-allowed:
-  .moonagent/scratch/<run-id>/probe.mbt
-
-not allowed:
-  cmd/main/debug.mbt
-  root debug_main.mbt
-```
-
-Edit failures should return compact repair context:
+When an edit fails, return compact repair context instead of dumping the file:
 
 ```text
 old_string not found:
@@ -258,57 +153,9 @@ old_string not found:
   nearby 8 lines
 ```
 
-### Why It Matters
-
-These guardrails do not make the model smarter, but they prevent cheap mistakes
-from turning into long repair loops. They also protect final deliverables from
-temporary code that was useful during diagnosis but should never ship.
-
-## Why Prompting Alone Is Not Enough
-
-The agent already had prompt guidance for:
-
-- current `moon.mod`
-- flat MoonBit package structure
-- smaller files
-- bounded reads
-- native CLI arguments
-
-Those prompts helped, but they did not eliminate repeated contract misses. The
-reason is structural: a prompt can ask the model to remember a rule, while a tool
-can make the wrong state impossible to overlook. The strongest improvements so
-far were tool-level:
-
-- output caps prevented JSON Schema context blowups
-- bounded reads (today the `@builtin/read.mbtx` workflow) made repair loops
-  more focused
-
-The next investments should follow that same pattern.
-
-## Recommended Implementation Order
-
-1. Build semantic CLI validation first.
-   This directly targets the most common final-quality gap. Start with JSON,
-   JSON Lines, exit-code, forbidden-output, stderr, file-mode, and stdin-mode
-   checks.
-2. Add a CLI/error cookbook and inject it into the agent prompt.
-   This gives the model a reliable native CLI pattern while the semantic
-   validator proves the result.
-3. (Done.) MoonBit command routing — commands now run as `mbtx` snippets with
-   no shell path beside them.
-4. Shape semantic-doc responses and broad source reads.
-   Keep API discovery useful but bounded.
-5. Add manifest/debug/edit guardrails.
-   Prevent recurring cleanup and package-regression failures.
-
-This order matters. Semantic CLI validation catches bad outcomes immediately.
-The cookbook gives the agent a better path to a good outcome. Command and output
-guardrails then reduce wasted steps. Manifest/debug/edit guardrails protect
-quality as tasks get larger.
-
 ## Definition Of Success
 
-The improvement program is working when future eval summaries can say:
+For each applicable requirement, record the evidence in the eval summary:
 
 - `moon check` and `moon test` pass
 - file-mode CLI probes pass
@@ -319,6 +166,3 @@ The improvement program is working when future eval summaries can say:
 - README commands are executed, not merely written
 - no debug files remain in deliverable packages
 - logs stay small enough that context never becomes the reason a run fails
-
-At that point the agent is not just generating plausible MoonBit code. It is
-shipping behavior that survives the way users actually call the tool.

@@ -1,8 +1,8 @@
 # moonbitlang/openseek
 
 OpenSeek is a small MoonBit foundation for an OpenAI-compatible coding agent
-supporting DeepSeek, Kimi, and Z.AI GLM models. The module is split into pure
-data, HTTP transport, agent orchestration, and a CLI entry point so request
+supporting DeepSeek, Kimi, Z.AI GLM, and OpenAI via OAuth. The module is split
+into pure data, HTTP transport, agent orchestration, and a CLI entry point so request
 encoding can be tested without network access.
 
 For a picture of how the pieces fit together — module architecture, the core
@@ -112,7 +112,7 @@ git submodule update --init editor/vscode     # opt-in performance suite
 | `moonbitlang/openseek/deepseek/client` | HTTP transport (native or wasm) for supported chat-completions providers. | `deepseek/client/README.mbt.md` |
 | `moonbitlang/openseek/agent_runtime` | Agent task-group (native or wasm) and extensible runtime event queue. | `agent_runtime/README.mbt.md` |
 | `moonbitlang/openseek/agent_session` | Typed durable conversation state and DeepSeek message projection. | `agent_session/README.mbt.md` |
-| `moonbitlang/openseek/agent_session/store` | Native filesystem-backed append-only session store. | `agent_session/store/README.mbt.md` |
+| `moonbitlang/openseek/agent_session/store` | Filesystem-backed append-only session store (native or wasm). | `agent_session/store/README.mbt.md` |
 | `moonbitlang/openseek/agent_session/log` | Lenient session-file reader: header plus events, with per-line error capture. | — |
 | `moonbitlang/openseek/agent_session/compact` | Context-checkpoint (compaction) request building and summary handling. | — |
 | `moonbitlang/openseek/agent_tool` | Tool registry, executor, output, and control-action types; one subpackage per built-in tool. | `agent_tool/README.mbt.md` |
@@ -170,8 +170,8 @@ event queue available to stateful tools.
 The `agent_session` package owns typed durable conversation state, append-only
 session events, JSON round-tripping, and projection from a session into
 DeepSeek chat messages. It is separate from TUI transcript rendering so
-resumable sessions can be type-safe and process-independent. The native
-`agent_session/store` package persists those sessions as a small header plus an
+resumable sessions can be type-safe and process-independent. On both native and
+wasm, `agent_session/store` persists those sessions as a small header plus an
 append-only JSONL event log.
 
 The `agent` subpackage contains the OpenSeek agent loop, native DeepSeek
@@ -184,13 +184,12 @@ The root package is the headless automation entry point — a subcommand
 tree (`run`/`serve`/`mcp`/`sessions`). The interactive terminal
 UI is the separate `openseek_tui` binary, its own module in
 [`openseek_tui/`](openseek_tui/README.md). `openseek run` parses arguments and
-runs the agent package. The agent sends DeepSeek native function tools and
-supports built-in local tools: `mbtx` — both the scripting surface and the
-command runner, spawning processes through the shell-free
-`moonbitlang/async/shell` API, with
-`job_output` and `job_stop` watching anything it detaches as a background job —
-plus `edit`, `multi_edit`, `write`, `plan`, `goal`, and
-`finish`. There is no shell tool, so no command ever goes through a shell.
+runs the agent package. The built-in `mbtx` tool runs scripts and spawns
+processes through the shell-free `moonbitlang/async/shell` API. Use `job_output`,
+`job_wait`, and `job_stop` to manage background jobs. Other built-ins are
+`image`, `edit`, `multi_edit`, `write`, `plan`, `goal`, and `finish`.
+The agent registers `subagent` and `subagent_send` only when the session
+allows delegation.
 
 To run it on your own project without installing anything, `moonx` fetches the
 published package and runs it in the current directory:
@@ -417,10 +416,9 @@ and exposes each on `PATH` as `<name>.exe` (e.g. `openseek.exe`).
   package and asserts on typed `Json` values — no `jq` — without pinning
   nondeterministic content such as token counts or model phrasing.
 
-For the evaluation-backed roadmap, see
-[`agent-improvement-guide.md`](agent-improvement-guide.md). It explains why the
-next highest-ROI work is semantic CLI validation, native CLI/error-handling
-guidance, shaped IDE output, and manifest/debug/edit guardrails.
+See [`agent-improvement-guide.md`](agent-improvement-guide.md) for semantic CLI
+validation, native CLI error handling, bounded IDE output, and guardrails for
+manifest changes, temporary files, and edits.
 
 The file-editing eval harness is available under `eval/file_edit`. It runs the
 real agent against isolated fixtures and checks exact final file state, making
