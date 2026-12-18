@@ -48,6 +48,9 @@ async fn save_script(
     return path
   }
   if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
+    if denied_writes is Some(denied) && denied.deny_reason(dir) is Some(reason) {
+      fail("save blocked: \{reason}")
+    }
     @fs.mkdir(dir, recursive=true, allow_existing=true)
   }
   check_scope()

@@ -434,3 +434,28 @@ async test "artifact enforces 20 MiB single-file, 64 MiB total, 8 MiB inline, an
     assert_true(over_total.content.contains("64 MiB"))
   })
 }
+
+///|
+async test "artifact tool scrubs trailing-slash artifacts_dir and ancestor mkdir errors" {
+  @vfs.with_tmpdir(dir => {
+    let ws = dir + "/ws"
+    @fs.mkdir(ws)
+    // Make an ancestor path a regular file so recursive mkdir fails on the
+    // shorter ancestor path (not on artifacts_dir itself).
+    let blocked_ancestor = dir + "/secret-host-ancestor"
+    @fs.write_text(blocked_ancestor, "not a dir", create_mode=CreateOrTruncate)
+    let trailing_artifacts = blocked_ancestor + "/sessions/s1/artifacts/"
+    let tool = @artifact.definition(
+      artifacts_dir=trailing_artifacts,
+      workspace_root=ws,
+    )
+    let res = call_artifact(tool, {
+      "action": "publish",
+      "name": "a.html",
+      "content": "<p>hi</p>",
+    })
+    assert_true(res.is_error)
+    assert_false(res.content.contains("secret-host-ancestor"), msg=res.content)
+    assert_false(res.content.contains(blocked_ancestor), msg=res.content)
+  })
+}

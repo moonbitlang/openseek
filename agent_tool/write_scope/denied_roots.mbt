@@ -121,9 +121,34 @@ fn same_ascii_drive(a : String, b : String) -> Bool {
 }
 
 ///|
+/// Unwrap Win32 extended-length (`\\?\`) and device (`\\.\`) prefixes that
+/// normalize cleanly to standard drive or UNC paths (`C:/...`, `//srv/share/...`).
+/// Returns `None` (fail closed) for raw Win32 device namespaces such as
+/// `\\?\Volume{...}`, `\\?\GLOBALROOT\...`, `\\.\PhysicalDrive0`, or
+/// drive-relative extended paths (`\\?\C:rel`) whose targets cannot be
+/// compared reliably against protected roots.
+fn normalize_windows_device_prefix(slash_path : String) -> String? {
+  if slash_path == "//?" || slash_path == "//." {
+    return None
+  }
+  if slash_path.has_prefix("//?/") || slash_path.has_prefix("//./") {
+    let tail = slash_path.exact_view(start=4).to_owned()
+    if tail.length() >= 4 && tail.exact_view(end=4).to_lower() == "unc/" {
+      return Some("//" + tail.exact_view(start=4).to_owned())
+    }
+    if is_windows_drive_absolute(tail) {
+      return Some(tail)
+    }
+    return None
+  }
+  Some(slash_path)
+}
+
+///|
 fn strip_root_slash(path : String, windows~ : Bool) -> String {
   let normalized = if windows {
-    path.replace_all(old="\\", new="/")
+    let slash = path.replace_all(old="\\", new="/")
+    normalize_windows_device_prefix(slash).unwrap_or(slash)
   } else {
     path
   }
@@ -153,13 +178,25 @@ fn split_anchor_and_segments(
   windows~ : Bool,
 ) -> (String, Array[String])? {
   let clean_cwd = strip_root_slash(cwd, windows~)
-  let path = if windows { raw.replace_all(old="\\", new="/") } else { raw }
+  let path = if windows {
+    guard normalize_windows_device_prefix(raw.replace_all(old="\\", new="/"))
+      is Some(unwrapped) else {
+      return None
+    }
+    unwrapped
+  } else {
+    raw
+  }
   let (anchor, rest) : (String, String) = if windows {
     if path.has_prefix("//") {
       // UNC path: //server/share/rest
       let body = path.exact_view(start=2).to_owned()
       let parts = body.split("/").map(p => p.to_owned()).collect()
-      guard parts.length() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() else {
+      guard parts.length() >= 2 &&
+        !parts[0].is_empty() &&
+        !parts[1].is_empty() &&
+        !parts[0].contains_char(':') &&
+        !parts[1].contains_char(':') else {
         return None
       }
       let unc_root = "//\{parts[0]}/\{parts[1]}"
@@ -189,6 +226,11 @@ fn split_anchor_and_segments(
     let seg = part.to_owned()
     if seg.is_empty() || seg == "." {
       continue
+    }
+    // Reject colons in non-drive Windows segments (blocks NTFS ADS such as
+    // `artifacts::$INDEX_ALLOCATION` and `:stream` aliases).
+    if windows && seg.contains_char(':') {
+      return None
     }
     segments.push(seg)
   }
@@ -280,10 +322,12 @@ async fn resolve_namei(
 
 ///|
 fn absolutize_fallback(cwd : String, path : String, windows~ : Bool) -> String {
-  let joined = if @path.Path(path).is_absolute() {
-    path
+  let clean = if windows { strip_root_slash(path, windows=true) } else { path }
+  let joined = if @path.Path(clean).is_absolute() ||
+    (windows && (clean.has_prefix("//") || is_windows_drive_absolute(clean))) {
+    clean
   } else {
-    join_step(strip_root_slash(cwd, windows~), path)
+    join_step(strip_root_slash(cwd, windows~), clean)
   }
   strip_root_slash(@path.Path(joined).normalize().to_string(), windows~)
 }

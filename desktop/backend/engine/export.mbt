@@ -337,6 +337,75 @@ async fn SessionExport::sessions(
 }
 
 ///|
+/// Verify every untrusted directory hop from `self.root` down to a session
+/// artifact file (`sessions/<session>/artifacts/<name>` or legacy
+/// `sessions/<session>/scratch/artifact/<rel>`) is a real non-symlink entry
+/// whose canonical path stays beneath `self.root/sessions/<session>`.
+async fn SessionExport::validate_session_artifact_path(
+  self : SessionExport,
+  session : String,
+  location : @workspace_file_ref.ArtifactLocation,
+) -> (String, String)? {
+  let root_real = @pathx.Path(@fs.realpath(self.root.to_string())).resolve()
+  let sessions_dir = self.root.join("sessions")
+  guard @fs.kind(sessions_dir.to_string(), follow_symlink=false) is Directory else {
+    return None
+  }
+  let session_dir = sessions_dir.join(session)
+  guard @fs.kind(session_dir.to_string(), follow_symlink=false) is Directory else {
+    return None
+  }
+  let session_real = @pathx.Path(@fs.realpath(session_dir.to_string())).resolve()
+  guard session_real.relative_to(root=root_real) is Some(_) else { return None }
+  match location {
+    SessionArtifact(name) => {
+      let artifacts_dir = session_dir.join("artifacts")
+      guard @fs.kind(artifacts_dir.to_string(), follow_symlink=false)
+        is Directory else {
+        return None
+      }
+      let artifacts_real = @pathx.Path(@fs.realpath(artifacts_dir.to_string())).resolve()
+      guard artifacts_real.relative_to(root=session_real) is Some(_) else {
+        return None
+      }
+      let target = artifacts_dir.join(name)
+      guard @fs.kind(target.to_string(), follow_symlink=false) is Regular else {
+        return None
+      }
+      Some((artifacts_dir.resource_path(), name))
+    }
+    LegacyScratchArtifact(rel) => {
+      let scratch_dir = session_dir.join("scratch")
+      guard @fs.kind(scratch_dir.to_string(), follow_symlink=false) is Directory else {
+        return None
+      }
+      let legacy_dir = scratch_dir.join("artifact")
+      guard @fs.kind(legacy_dir.to_string(), follow_symlink=false) is Directory else {
+        return None
+      }
+      let legacy_real = @pathx.Path(@fs.realpath(legacy_dir.to_string())).resolve()
+      guard legacy_real.relative_to(root=session_real) is Some(_) else {
+        return None
+      }
+      let parts = rel.split("/").collect()
+      guard !parts.is_empty() else { return None }
+      let mut cur = legacy_dir
+      let last = parts.length() - 1
+      for i, part in parts {
+        cur = cur.join(part.to_owned())
+        let kind = @fs.kind(cur.to_string(), follow_symlink=false)
+        if i < last {
+          guard kind is Directory else { return None }
+        } else {
+          guard kind is Regular else { return None }
+        }
+      }
+      Some((legacy_dir.resource_path(), rel))
+    }
+  }
+}
+
+///|
 async fn SessionExport::artifacts(
   self : SessionExport,
   session : String,
@@ -385,33 +454,34 @@ async fn SessionExport::artifacts(
           }
           let (ns_key, read_root, read_path, legacy_rel) = match
             artifact_location {
-            Some(SessionArtifact(name)) =>
+            Some(SessionArtifact(name)) => {
+              let validated = self.validate_session_artifact_path(
+                session,
+                SessionArtifact(name),
+              ) catch {
+                _ => None
+              }
               (
                 Some("artifacts/" + name),
-                Some(
-                  self.root
-                  .join("sessions")
-                  .join(session)
-                  .join("artifacts")
-                  .resource_path(),
-                ),
-                name,
+                validated.map(pair => pair.0),
+                validated.map(pair => pair.1).unwrap_or(name),
                 None,
               )
-            Some(LegacyScratchArtifact(rel)) =>
+            }
+            Some(LegacyScratchArtifact(rel)) => {
+              let validated = self.validate_session_artifact_path(
+                session,
+                LegacyScratchArtifact(rel),
+              ) catch {
+                _ => None
+              }
               (
                 Some("scratch/artifact/" + rel),
-                Some(
-                  self.root
-                  .join("sessions")
-                  .join(session)
-                  .join("scratch")
-                  .join("artifact")
-                  .resource_path(),
-                ),
-                rel,
+                validated.map(pair => pair.0),
+                validated.map(pair => pair.1).unwrap_or(rel),
                 Some(rel),
               )
+            }
             None =>
               (
                 None,

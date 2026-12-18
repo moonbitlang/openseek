@@ -442,3 +442,75 @@ async test "ConversationExport::capture blocks intra-session symlink escapes and
   let prepared = @session_import.prepare(JsonFile(text=exported.json))
   assert_eq(prepared[0].artifacts.length(), 2)
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "ConversationExport::capture blocks symlinked artifacts, scratch, and scratch/artifact directories" {
+  let dir = @fs.tmpdir(prefix="openseek-export-dirlink-")
+  defer @fs.remove(dir, recursive=true)
+  let outside = "\{dir}/outside-private"
+  @fsx.ensure_dir(Path(outside))
+  @fs.write_text("\{outside}/secret.html", "OUTSIDE_SECRET_HTML")
+  @fsx.ensure_dir(Path("\{outside}/artifact"))
+  @fs.write_text("\{outside}/artifact/legacy.html", "OUTSIDE_LEGACY_HTML")
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+
+  // Case 1: sessions/<id>/artifacts -> /outside-private AND sessions/<id>/scratch -> /outside-private
+  let id1 : @agent_session.SessionId = SessionId("dirlink-1")
+  let answer1 =
+    $|```openseek-file artifact
+    $|artifact/secret.html
+    $|```
+    $|```openseek-file artifact
+    $|scratch/artifact/legacy.html
+    $|```
+  store.create(
+    @agent_session.Session(id1, system_prompt="system")
+    .append(User(UserMessage(Content([Text("check")]))))
+    .append(Terminal(Finished(answer1))),
+  )
+  let s1_dir = "\{dir}/ws/.openseek/sessions/dirlink-1"
+  @fs.symlink(target=outside, "\{s1_dir}/artifacts")
+  @fs.symlink(target=outside, "\{s1_dir}/scratch")
+  let exported1 = ConversationExport::capture(
+    manager,
+    { session: "dirlink-1", workspace, title: "DirLink1", archived: false, },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  assert_false(exported1.json.contains("OUTSIDE_SECRET_HTML"))
+  assert_false(exported1.json.contains("OUTSIDE_LEGACY_HTML"))
+
+  // Case 2: sessions/<id>/scratch/artifact -> /outside-private AND leaf symlink inside artifacts/
+  let id2 : @agent_session.SessionId = SessionId("dirlink-2")
+  let answer2 =
+    $|```openseek-file artifact
+    $|artifact/alias.html
+    $|```
+    $|```openseek-file artifact
+    $|scratch/artifact/secret.html
+    $|```
+  store.create(
+    @agent_session.Session(id2, system_prompt="system")
+    .append(User(UserMessage(Content([Text("check")]))))
+    .append(Terminal(Finished(answer2))),
+  )
+  let s2_dir = "\{dir}/ws/.openseek/sessions/dirlink-2"
+  @fsx.ensure_dir(Path("\{s2_dir}/artifacts"))
+  @fs.write_text("\{s2_dir}/artifacts/real.html", "REAL_ONLY")
+  @fs.symlink(target="real.html", "\{s2_dir}/artifacts/alias.html")
+  @fsx.ensure_dir(Path("\{s2_dir}/scratch"))
+  @fs.symlink(target=outside, "\{s2_dir}/scratch/artifact")
+  let exported2 = ConversationExport::capture(
+    manager,
+    { session: "dirlink-2", workspace, title: "DirLink2", archived: false, },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  assert_false(exported2.json.contains("REAL_ONLY"))
+  assert_false(exported2.json.contains("OUTSIDE_SECRET_HTML"))
+}

@@ -472,10 +472,12 @@ async test "write blocks denied_writes roots directly, via symlink .., and via e
     )
     let tool = @write.definition(workspace_root=ws, denied_writes=denied)
     guard tool.execute is Async(run) else { fail("expected async write") }
-    // Direct and absolute symlink-`..` writes fail before creating artifacts/.
+    // Direct, backslash-parent, and absolute symlink-`..` writes fail before creating artifacts/.
     for
       path in [
         ".openseek/sessions/s1/artifacts/pwn.html",
+        ".openseek\\sessions\\s1\\artifacts\\poison\\x.txt",
+        ".openseek\\sessions\\s1\\artifacts\\x.txt",
         "\{ws}/scratch-link/../artifacts/pwn.html",
       ] {
       guard run({ "path": Json(path), "content": "<p>bad</p>" })
