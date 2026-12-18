@@ -17,7 +17,8 @@ The MoonBit 365 desktop app offers tools through its MCP server
   document, code) to the user.
 - `artifacts_*`: list and attach this session's pull requests and branches.
 
-From an mbtx script, find which of them this host offers, and their
-arguments, with `@mcp.search(server="seekmoon")`; call one with
+From an mbtx script, find which tools this host offers with
+`@mcp.search(server="seekmoon")`, inspect a tool's arguments schema with
+`@mcp.describe(server="seekmoon", tool="<tool>")`, and call one with
 `@mcp.call("seekmoon", "<tool>", arguments)`. The server connects on the
-first search or call.
+first search, describe, or call.

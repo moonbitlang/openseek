@@ -240,7 +240,7 @@ When `web_search` is available, search related queries in one run and return eac
 ---
 import {
   "moonbitlang/core/env",
-  "moonbitlang/openseek_tools@0.4.2" @tools,
+  "moonbitlang/openseek_tools@0.5.0" @tools,
 }
 ---
 
@@ -266,13 +266,13 @@ PTC write calls make real edits, not dry runs. Check `is_error` and prefer struc
 
 ### MCP services
 
-MCP tools for external services do not go through `@tools.call`; import `"moonbitlang/openseek_tools@0.4.2/mcp" @mcp`. First discover available servers, tools, and schemas with `println(@mcp.search(query="list open issues").text)`, then call `@mcp.call(server, tool, arguments)` and check `is_error`. Never probe with a write operation.
+MCP tools for external services do not go through `@tools.call`; import `"moonbitlang/openseek_tools@0.5.0/mcp" @mcp`. First discover available servers and tools with `println(@mcp.search(query="list open issues").text)`, inspect a selected tool's arguments schema with `println(@mcp.describe(server="tracker", tool="list_issues").text)`, then call `@mcp.call(server, tool, arguments)` and check `is_error`. Never probe with a write operation.
 
-After discovery confirms a contract (for example, `tracker` / `list_issues`), prefer structured `data` with a text fallback to `content`:
+After `describe` confirms a tool's contract (for example, `tracker` / `list_issues`), prefer structured `data` with a text fallback to `content`:
 
 ```mbtx
 ---
-import { "moonbitlang/openseek_tools@0.4.2/mcp" }
+import { "moonbitlang/openseek_tools@0.5.0/mcp" }
 ---
 
 ///|

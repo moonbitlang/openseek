@@ -299,8 +299,9 @@ override like this in `~/.openseek/mcp.json`:
 }
 ```
 
-The agent's scripts reach the tools as `@mcp.call("seekmoon", tool, arguments)`
-and find them with `@mcp.search(server="seekmoon")`. The host supplies the
+The agent's scripts find the tools with `@mcp.search(server="seekmoon")`,
+inspect a tool's arguments with `@mcp.describe(server="seekmoon", tool=...)`,
+and call them with `@mcp.call("seekmoon", tool, arguments)`. The host supplies the
 address and conversation token in the engine's environment; no relay process
 or credentials on disk are needed. The generated configuration stores only the
 placeholders shown above. Outside a desktop-launched engine the variables are
