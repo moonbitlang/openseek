@@ -1588,6 +1588,38 @@ fn render_tray_project_popover(
       ),
     )
     primary.push(tray_divider())
+    primary.push(
+      tray_option(
+        title=tray_text(
+          locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
+          "GitHub リポジトリから", "Desde GitHub",
+        ),
+        leading=tray_icon(@icons.icon_github),
+        selected=model.cloud.draft_github_resource() is Some(_),
+        active_sub=github_open,
+        arrow=true,
+        on_enter=() => {
+          if !github_open {
+            emit(SetProjectGithubOpen(true))
+          } else {
+            emit(KeepProjectGithubOpen)
+          }
+        },
+        on_click=emit(SetProjectGithubOpen(!github_open)),
+      ),
+    )
+    primary.push(tray_divider())
+    primary.push(
+      tray_option(
+        title=@sidebar_messages.text(locale, ImportConversation),
+        leading=tray_icon(@icons.icon_chat_import),
+        compact=true,
+        action_link=true,
+        disabled=model.cloud_account() is None,
+        on_enter=close_gh_on_hover,
+        on_click=emit(ImportCloudConversation),
+      ),
+    )
   } else {
     let channel = model.focused
     primary.push(
@@ -1598,7 +1630,6 @@ fn render_tray_project_popover(
           "Buscar proyectos…",
         ),
         autofocus=true,
-        on_enter=close_gh_on_hover,
         on_input=emit.map(q => SetProjectQuery(q)),
       ),
     )
@@ -1619,7 +1650,6 @@ fn render_tray_project_popover(
             compact=true,
             ellipsis=true,
             tooltip=uri.path,
-            on_enter=close_gh_on_hover,
             on_click=emit(ChooseHostProject(channel, uri)),
           ),
         )
@@ -1637,71 +1667,27 @@ fn render_tray_project_popover(
       )
     }
     primary.push(@html.div(class="session-tray-scroll-list", project_rows))
-    primary.push(tray_divider())
-  }
-
-  primary.push(
-    tray_option(
-      title=tray_text(
-        locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
-        "GitHub リポジトリから", "Desde GitHub",
-      ),
-      desc=if is_cloud {
-        ""
-      } else {
-        tray_text(
-          locale, "Switches to Cloud sandbox", "在云端沙箱检出运行", "在雲端沙箱檢出執行",
-          "Cloud サンドボックスで実行", "Ejecutar en el entorno Cloud",
-        )
-      },
-      leading=tray_icon(@icons.icon_github),
-      selected=is_cloud && model.cloud.draft_github_resource() is Some(_),
-      active_sub=github_open,
-      arrow=true,
-      on_enter=() => {
-        if !github_open {
-          emit(SetProjectGithubOpen(true))
-        } else {
-          emit(KeepProjectGithubOpen)
-        }
-      },
-      on_click=emit(SetProjectGithubOpen(!github_open)),
-    ),
-  )
-
-  if is_cloud {
-    primary.push(tray_divider())
-    primary.push(
-      tray_option(
-        title=@sidebar_messages.text(locale, ImportConversation),
-        leading=tray_icon(@icons.icon_chat_import),
-        compact=true,
-        action_link=true,
-        disabled=model.cloud_account() is None,
-        on_enter=close_gh_on_hover,
-        on_click=emit(ImportCloudConversation),
-      ),
-    )
-  } else if model.work_available() {
-    primary.push(
-      tray_option(
-        title=tray_text(
-          locale, "New Project…", "新建 / 添加项目…", "新增專案…",
-          "新しいプロジェクト…", "Nuevo proyecto…",
+    if model.work_available() {
+      primary.push(tray_divider())
+      primary.push(
+        tray_option(
+          title=tray_text(
+            locale, "New Project…", "新建 / 添加项目…", "新增專案…",
+            "新しいプロジェクト…", "Nuevo proyecto…",
+          ),
+          leading=tray_icon(@icons.icon_add),
+          compact=true,
+          action_link=true,
+          on_click=emit(NewProject(model.focused)),
         ),
-        leading=tray_icon(@icons.icon_add),
-        compact=true,
-        action_link=true,
-        on_enter=close_gh_on_hover,
-        on_click=emit(NewProject(model.focused)),
-      ),
-    )
+      )
+    }
   }
 
   let panes : Array[@html.Html] = [
     @html.div(class="menu-surface session-tray-pane", primary),
   ]
-  if github_open {
+  if is_cloud && github_open {
     panes.push(render_tray_github_subpane(dispatch, model, owner_open))
   }
   @html.div(class="session-tray-popover", panes)

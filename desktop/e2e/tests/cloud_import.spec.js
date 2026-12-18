@@ -76,10 +76,9 @@ test('New Session cascading submenus stay stationary, overlap inside viewport on
   const groupLabels = page.locator('aside .sidebar-project .workspace-disclosure > .sidebar-label');
   await expect(groupLabels.first()).toHaveText('No-project chats');
 
-  // Switch to This computer draft so the project menu has search + project list + From GitHub.
-  await page.locator('#session-tray-env-trigger').click();
-  await page.locator('.session-tray-popover').getByRole('button', { name: /^This computer/i }).click();
-
+  // Under Cloud environment, From GitHub submenu opens without moving primary pane
+  // and overlaps cleanly inside narrow viewports.
+  await cloud.create();
   await page.locator('#session-tray-project-trigger').click();
   const primary = page.locator('.session-tray-popover > .session-tray-pane:not(.session-tray-subpane)');
   await expect(primary).toBeVisible();
@@ -118,11 +117,14 @@ test('New Session cascading submenus stay stationary, overlap inside viewport on
   await page.keyboard.press('Escape');
   await expect(primary).toHaveCount(0);
 
-  // Tall multiline draft in a short viewport pushes `.session-tray-bar` upward:
-  // top search box inside the upward-opening project menu must stay reachable inside the viewport.
+  // Under This computer environment, From GitHub is NOT offered in the project menu;
+  // tall multiline drafts in a short viewport keep the top project search box reachable.
   await page.setViewportSize({ width: 720, height: 500 });
+  await page.locator('#session-tray-env-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /^This computer/i }).click();
   await page.locator('#task').fill(Array.from({ length: 14 }, (_, i) => `Line ${i + 1}`).join('\n'));
   await page.locator('#session-tray-project-trigger').click();
+  await expect(primary.getByRole('button', { name: /^From GitHub/ })).toHaveCount(0);
   const searchInput = primary.getByRole('textbox', { name: 'Search projects…', exact: true });
   await expect(searchInput).toBeVisible();
   const searchBox = await searchInput.boundingBox();
