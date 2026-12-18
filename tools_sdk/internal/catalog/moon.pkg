@@ -4,7 +4,6 @@ import {
 
 import {
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/json",
 } for "test"
 
 warnings = "+unnecessary_annotation"

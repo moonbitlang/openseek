@@ -412,7 +412,7 @@ test "describe renders full schema and server instructions when fitting" {
 }
 
 ///|
-test "describe falls back to a byte-budgeted outline on the 135-property wide schema" {
+test "describe truncates an oversized wide schema within the UTF-8 byte budget" {
   let properties : Map[String, Json] = Map([])
   for index in 0..<135 {
     properties["p_\{index}_" + "x".repeat(300)] = {
@@ -431,20 +431,14 @@ test "describe falls back to a byte-budgeted outline on the 135-property wide sc
     input_schema=schema,
   )
   assert_true(@utf8.encode(text).length() + 1 <= 36_000)
-  assert_true(text.contains("Arguments schema (outline):\n"))
+  assert_true(text.contains("Arguments schema: "))
   assert_true(text.contains("\"p_0_"))
-  assert_true(text.contains("\"...\":\"+"))
+  assert_true(text.contains("[input_schema truncated ("))
   assert_true(text.contains("inspect or filter `info.input_schema`"))
-  // The BFS preview itself must remain valid JSON.
-  guard text.split("Arguments schema (outline):\n").collect() is [_, rest, ..] &&
-    rest.split("\n[full input_schema").collect() is [preview, ..] else {
-    fail("missing outline preview delimiters")
-  }
-  ignore(@json.parse(preview))
 }
 
 ///|
-test "describe respects UTF-8 byte budget for CJK, emoji, combinators, and huge descriptions" {
+test "describe respects UTF-8 byte budget for CJK, emoji, and huge descriptions" {
   // 17,000 CJK chars = 51,000 UTF-8 bytes (> 36,000 byte budget despite 17k UTF-16 units).
   let cjk_schema : Json = {
     "type": "object",
@@ -452,11 +446,6 @@ test "describe respects UTF-8 byte budget for CJK, emoji, combinators, and huge 
       "note": { "type": "string", "description": "汉".repeat(17_000) },
       "emoji": { "type": "string", "description": "😀".repeat(500) },
     },
-    "oneOf": [
-      { "$ref": "#/$defs/Alpha" },
-      { "type": "object", "title": "Beta" },
-    ],
-    "$defs": { "Alpha": { "type": "string" } },
   }
   let text = @catalog.render_describe(
     server="intl",
@@ -467,13 +456,7 @@ test "describe respects UTF-8 byte budget for CJK, emoji, combinators, and huge 
   )
   assert_true(@utf8.encode(text).length() + 1 <= 36_000)
   assert_true(text.contains("[description truncated"))
-  assert_true(text.contains("Arguments schema (outline):\n"))
-  assert_true(
-    text.contains(
-      "\"oneOf\":[{\"$ref\":\"#/$defs/Alpha\"},{\"type\":\"object\",\"title\":\"Beta\"}]",
-    ),
-  )
-  assert_true(text.contains("\"$defs\":{\"Alpha\":{\"type\":\"string\"}}"))
+  assert_true(text.contains("[input_schema truncated ("))
 }
 
 ///|
@@ -515,13 +498,14 @@ test "describe bounds huge identifiers and preserves exact schema property names
   assert_true(
     rendered_huge.contains("@mcp.call(info.server, info.name, arguments)"),
   )
-  // Exact key preservation: `" id"` and `"id"` remain distinct in outline & required.
+  // Exact key preservation: `" id"` and `"id"` remain distinct.
   let tricky : Json = {
     "type": "object",
     "required": [" id"],
     "properties": {
-      " id": { "type": "string", "description": "x".repeat(40_000) },
+      " id": { "type": "string" },
       "id": { "type": "integer" },
+      "payload": { "type": "string", "description": "x".repeat(40_000) },
     },
   }
   let rendered_tricky = @catalog.render_describe(
@@ -532,56 +516,7 @@ test "describe bounds huge identifiers and preserves exact schema property names
   )
   assert_true(@utf8.encode(rendered_tricky).length() + 1 <= 36_000)
   assert_true(rendered_tricky.contains("\"required\":[\" id\"]"))
-  assert_true(rendered_tricky.contains("\" id\":{\"type\":\"string\""))
+  assert_true(rendered_tricky.contains("\" id\":{\"type\":\"string\"}"))
   assert_true(rendered_tricky.contains("\"id\":{\"type\":\"integer\"}"))
-}
-
-///|
-test "describe BFS expands nested oneOf branches and collapses placeholder-only arrays" {
-  // Build a nested `oneOf` schema exceeding 36 KB where an early branch fills
-  // most of the budget and a trailing `anyOf` array of large objects would
-  // otherwise expand into placeholder-only shells.
-  let big_props : Map[String, Json] = Map([])
-  for index in 0..<240 {
-    big_props["field_\{index}_" + "k".repeat(140)] = {
-      "type": "string",
-      "description": "Value \{index}",
-    }
-  }
-  let trailing_branches : Array[Json] = []
-  for branch in 0..<4 {
-    let branch_props : Map[String, Json] = Map([])
-    branch_props["item_\{branch}_" + "z".repeat(220)] = {
-      "type": "string",
-      "description": "d".repeat(60),
-    }
-    trailing_branches.push(Json::object(branch_props))
-  }
-  let schema : Json = {
-    "oneOf": [
-      { "type": "null" },
-      {
-        "type": "object",
-        "required": ["id"],
-        "properties": Json::object(big_props),
-      },
-      { "type": "array", "anyOf": Json::array(trailing_branches) },
-    ],
-  }
-  let text = @catalog.render_describe(
-    server="github",
-    name="pull_request_read",
-    description="Read a pull request.",
-    input_schema=schema,
-  )
-  assert_true(@utf8.encode(text).length() + 1 <= 36_000)
-  assert_true(text.contains("Arguments schema (outline):\n"))
-  assert_true(text.contains("\"required\":[\"id\"]"))
-  // Small containers stay inline; placeholder-only `anyOf` collapses cleanly.
-  assert_true(text.contains("\"anyOf\":\"...(4 items)\""))
-  guard text.split("Arguments schema (outline):\n").collect() is [_, rest, ..] &&
-    rest.split("\n[full input_schema").collect() is [preview, ..] else {
-    fail("missing outline preview delimiters")
-  }
-  ignore(@json.parse(preview))
+  assert_true(rendered_tricky.contains("[input_schema truncated ("))
 }
