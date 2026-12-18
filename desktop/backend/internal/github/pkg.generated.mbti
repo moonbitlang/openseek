@@ -2,8 +2,7 @@
 package "openseek_desktop/backend/internal/github"
 
 import {
-  "moonbitlang/github_workspace",
-  "moonbitlang/github_workspace/types",
+  "moonbitlang/moonbit365_workspace/github/types",
   "openseek_desktop/protocol",
 }
 
@@ -22,7 +21,7 @@ pub async fn mutate_review(@types.GithubReviewMutationPayload) -> @types.GithubR
 
 pub async fn pull_request(@types.GithubPullRequestPayload) -> @types.GithubPullRequestDetail
 
-pub async fn pull_request_checks_batch(Array[String]) -> Map[String, @github_workspace.PullRequestCheckSnapshot]
+pub async fn pull_request_checks_batch(Array[String]) -> Map[String, @moonbitlang/moonbit365_workspace/github.PullRequestCheckSnapshot]
 
 pub async fn pull_request_summaries(@protocol.GithubPullRequestSummariesPayload) -> @protocol.GithubPullRequestSummariesReply
 
@@ -46,8 +45,8 @@ pub impl Show for GithubError
 // Types and methods
 
 // Type aliases
-pub using @github_workspace {type PullRequestCheckSnapshot}
+pub using @moonbitlang/moonbit365_workspace/github {type PullRequestCheckSnapshot}
 
-pub using @github_workspace {type PullRequestChecks}
+pub using @moonbitlang/moonbit365_workspace/github {type PullRequestChecks}
 
 // Traits

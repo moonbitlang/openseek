@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/moon_workspace/process" @workspace_process,
+  "moonbitlang/moonbit365_workspace/process" @workspace_process,
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",
 }

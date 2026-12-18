@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
-  "moonbitlang/github_workspace/types",
+  "moonbitlang/moonbit365_workspace/github/types",
   "openseek_desktop/frontend/github",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",

@@ -1,0 +1,19 @@
+import {
+  "moonbitlang/moonbit365_workspace/moon/types" @protocol,
+  "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/process" @processx,
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "tonyfettes/xlog",
+}
+
+supported_targets = "+native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+  ],
+)

@@ -2,7 +2,7 @@ import {
   "openseek_desktop/backend/internal/env",
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/internal/fsx",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
 }

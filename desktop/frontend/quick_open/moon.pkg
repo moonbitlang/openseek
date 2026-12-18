@@ -15,7 +15,7 @@ import {
   "openseek_desktop/frontend/files",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/interop",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/symbols",
 }
@@ -26,6 +26,6 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/interop",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/resource",
 } for "test"

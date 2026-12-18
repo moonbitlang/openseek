@@ -18,8 +18,7 @@ on:
           - editor
           - connectors
           - schedules
-          - github_workspace
-          - moon_workspace
+          - moonbit365_workspace
           - tools_sdk
           - inspect
           - openseek_tui
