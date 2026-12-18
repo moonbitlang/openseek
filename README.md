@@ -303,7 +303,7 @@ A `command` entry is launched as a stdio subprocess (in the agent's workspace,
 inheriting the environment plus any `env` overrides); a `url` entry speaks the
 Streamable HTTP transport. The servers' tools form a catalog that the agent's
 mbtx scripts search and call through the tools SDK's `mcp` package
-(`@mcp.search`, `@mcp.call(server, tool, arguments)`), for `run`, `serve`, and
+(`@mcp.search`, `@mcp.describe(server=..., tool=...)`, `@mcp.call(server, tool, arguments)`), for `run`, `serve`, and
 the TUI (which forwards `OPENSEEK_MCP_CONFIG` to its engine). They are not in
 the model's function list, so the request stays the same size however many
 servers are configured. A server that fails to start, handshake, or list its
