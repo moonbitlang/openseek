@@ -231,6 +231,17 @@ extension XCTestCase {
         WKUserScript(source: """
             localStorage.setItem('openseek.language', 'zh-Hans');
             const network = window.network = {online: false, reads: []};
+            if (!\(allowSignIn)) {
+                // Hold the real cache reply until the network refresh starts, regardless of simulator speed.
+                const refresh = new Promise(resolve => network.releaseHistory = resolve);
+                const handlers = Object.getPrototypeOf(window.webkit.messageHandlers.consoleHistoryCache);
+                const post = handlers.postMessage;
+                handlers.postMessage = function(request) {
+                    const reply = post.call(this, request);
+                    if (request?.action !== 'read' || request.session !== '\(session)') return reply;
+                    return Promise.all([reply, refresh]).then(([result]) => result);
+                };
+            }
             window.WebSocket = class extends EventTarget { close() {} };
             window.fetch = async (input, options) => {
                 const path = new URL(new Request(input, options).url).pathname;
@@ -241,6 +252,7 @@ extension XCTestCase {
                 }
                 if (path.endsWith('/messages')) {
                     network.reads.push(path.split('/')[3]);
+                    network.releaseHistory?.();
                     if (!network.online) {
                         await new Promise(resolve => network.disconnect = resolve);
                         network.failed = true;
