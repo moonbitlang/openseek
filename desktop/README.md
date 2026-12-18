@@ -360,9 +360,7 @@ choice, the custom URL, and the keys live in the host's settings store
 and every remote page; a key is never echoed back to a client, only its
 presence. The current selection remains in `provider`; each provider's
 configuration is stored independently under `providers[name]`. Switching
-providers preserves every other provider's URL and key. Version 3 migrates
-older flat settings on read and writes the new structure on the next save;
-an old OpenRouter preset becomes an independent OpenRouter entry.
+providers preserves every other provider's URL and key.
 
 The settings protocol uses the same `providers` map. A `settings.set` request
 merges only the named entries and supplied fields: omitted or null fields

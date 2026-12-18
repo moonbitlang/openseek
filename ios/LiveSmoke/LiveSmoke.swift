@@ -126,7 +126,7 @@ final class LiveSmoke: XCTestCase {
 
     @MainActor func testRemoteWorkspaceBrowser() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.moonbit.seekmoon.ios.prototype")
+        let app = XCUIApplication(bundleIdentifier: "com.moonbit.moonbit365")
         app.launch()
         let navigation = app.buttons["navigation.open"]
         let login = app.buttons["welcome.github"]

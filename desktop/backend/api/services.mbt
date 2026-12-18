@@ -1,6 +1,6 @@
 ///|
-/// Bring the backend up on the caller's task group. The first-launch and
-/// migration work on the workspace registry finishes first, before anything
+/// Bring the backend up on the caller's task group. The first-launch setup on
+/// the workspace registry finishes first, before anything
 /// here can serve a client; then the app-lifetime owners start: the engine
 /// supervisor, the schedule runner, the host pumps, and the host's tool server
 /// when it has one. Every host of the backend

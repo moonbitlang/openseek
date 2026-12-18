@@ -5,8 +5,7 @@ one persistent `openseek serve` process per conversation, feeds those processes
 prompts over stdin, consumes their JSONL event streams, and tails each
 conversation's durable record so committed transcript events reach every
 connected client. It also owns the operations built around those processes —
-session listing and loading, archiving, host-owned endpoint settings, and the
-one-time global-store migration.
+session listing and loading, archiving, and host-owned endpoint settings.
 
 The package sits between the extension API layer and the engine executable:
 
