@@ -80,7 +80,7 @@ pub fn root_command() -> @argparse.Command {
     subcommands=[
       Command(
         "setup",
-        about="Install bundled rg and missing dependencies in ~/.moon and ~/.openseek.",
+        about="Install the CLI and its resources in ~/.openseek, and the MoonBit toolchain in ~/.moon if missing.",
       ),
       Command(
         "run",
