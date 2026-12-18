@@ -879,7 +879,7 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 .msg-content.markdown .chat-code-block>pre,
-.msg-content.markdown .chat-code-block>:is(.chat-mermaid, .chat-diago)>pre {
+.msg-content.markdown .chat-code-block>:is(.chat-mermaid, .chat-diago, .chat-uml)>pre {
   min-width: 0;
   margin: 0;
   border: none;
@@ -892,7 +892,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
    explicit and system themes. */
 .msg-content.markdown .chat-markdown-diagram,
 .msg-content.markdown .chat-mermaid .moonbit-viewer-markdown-diagram,
-.msg-content.markdown .chat-diago .moonbit-viewer-markdown-diagram {
+.msg-content.markdown .chat-diago .moonbit-viewer-markdown-diagram,
+.msg-content.markdown .chat-uml .moonbit-viewer-markdown-diagram {
   --vscode-editor-foreground: var(--color-text-primary);
   --vscode-descriptionForeground: var(--color-text-secondary);
   --vscode-editorWidget-background: var(--color-bg-surface);

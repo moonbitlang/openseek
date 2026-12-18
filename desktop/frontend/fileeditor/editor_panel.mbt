@@ -97,18 +97,15 @@ priv struct ViewerHost {
   mut markdown_viewer : @viewer.MarkdownViewer?
   // The MBTI host uses the same interactive SVG viewport as diagrams rendered
   // in Markdown. Cache the rendered input so unrelated app updates do not
-  // repeat UML layout while its stable host remains mounted, and retain the
-  // viewport handle so every borrowed listener and DOM node is released before
-  // replacing that SVG.
+  // repeat UML layout while its stable host remains mounted.
   mut mbti_resource : String?
   mut mbti_source : String?
-  mut mbti_diagram_viewports : @diagram_viewport.DiagramViewports?
+  mbti_slot : DiagramSlot
   // Package graph layout is also imperative. Cache the complete presentation
   // so root-level sync messages cannot recreate a loading/error live region or
-  // make a screen reader announce the same status repeatedly. Its generated
-  // SVG has an independent Markdown diagram viewport lifetime.
+  // make a screen reader announce the same status repeatedly.
   mut package_graph : PackageGraphState?
-  mut package_diagram_viewports : @diagram_viewport.DiagramViewports?
+  package_slot : DiagramSlot
   // Desired full-comparison layout survives a pre-mount command in the same
   // way font settings do for the source Viewer.
   mut diff_options : @viewer.DiffEditorOptions
@@ -171,9 +168,9 @@ let viewer_state : ViewerHost = {
   markdown_viewer: None,
   mbti_resource: None,
   mbti_source: None,
-  mbti_diagram_viewports: None,
+  mbti_slot: DiagramSlot(),
   package_graph: None,
-  package_diagram_viewports: None,
+  package_slot: DiagramSlot(),
   diff_options: @viewer.DiffEditorOptions(
     editor_options=@viewer.ViewerOptions(
       theme="light",
@@ -1165,6 +1162,61 @@ fn mount_generated_svg_viewport(
 }
 
 ///|
+/// Shared imperative lifetime for a generated SVG diagram host (MBTI or
+/// package-dependency graph). Each transition advances `epoch` and disposes
+/// any mounted viewport so late async loads can never overwrite a newer view.
+priv struct DiagramSlot {
+  mut epoch : Int32
+  mut viewports : @diagram_viewport.DiagramViewports?
+}
+
+///|
+fn DiagramSlot::DiagramSlot() -> DiagramSlot {
+  { epoch: 0, viewports: None, }
+}
+
+///|
+fn DiagramSlot::dispose_viewports(self : DiagramSlot) -> Unit {
+  if self.viewports is Some(viewports) {
+    viewports.dispose()
+  }
+  self.viewports = None
+}
+
+///|
+fn DiagramSlot::clear(self : DiagramSlot, host_id : String) -> Unit {
+  self.epoch += 1
+  self.dispose_viewports()
+  if @dom.document().get_element_by_id(host_id).to_option() is Some(host) {
+    host.set_inner_html("")
+  }
+}
+
+///|
+fn DiagramSlot::render_async(
+  self : DiagramSlot,
+  host : @dom.Element,
+  kind : @diagrams.DiagramKind,
+  source : String,
+  on_error : (@dom.Element) -> Unit,
+) -> Unit {
+  self.epoch += 1
+  let epoch = self.epoch
+  self.dispose_viewports()
+  host.set_inner_html("")
+  @js.Promise::from_async(() => {
+    let loaded = @diagrams.load(kind) catch { _ => None }
+    guard self.epoch == epoch else { return }
+    if loaded is Some(renderer) && renderer.render(source) is Some(svg) {
+      self.viewports = Some(mount_generated_svg_viewport(host, svg))
+    } else {
+      on_error(host)
+    }
+  })
+  |> ignore
+}
+
+///|
 /// Render a generated interface into the stable MBTI host at most once per
 /// resource/content pair. The UML module returns generated SVG at this trusted
 /// insertion boundary; a malformed interface gets an explicit error surface
@@ -1183,48 +1235,39 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
   }
   viewer_state.mbti_resource = Some(resource_key)
   viewer_state.mbti_source = Some(source)
-  if viewer_state.mbti_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.mbti_diagram_viewports = None
-  match @viewer.render_mbti_diagram_svg(source) {
-    Some(svg) =>
-      viewer_state.mbti_diagram_viewports = Some(
-        mount_generated_svg_viewport(host, svg),
-      )
-    None => {
-      // language = htmlmixed
-      let message =
-        #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
-      host.set_inner_html(
-        match viewer_locale() {
-          SimplifiedChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
-          TraditionalChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
-          Japanese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
-          English => message
-          Spanish =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
-        },
-      )
-    }
-  }
+  viewer_state.mbti_slot.render_async(
+    host,
+    Mbti,
+    source,
+    show_mbti_diagram_error,
+  )
+}
+
+///|
+fn show_mbti_diagram_error(host : @dom.Element) -> Unit {
+  // language = htmlmixed
+  let message =
+    #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
+  host.set_inner_html(
+    match viewer_locale() {
+      SimplifiedChinese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
+      TraditionalChinese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
+      Japanese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
+      English => message
+      Spanish =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
+    },
+  )
 }
 
 ///|
 fn clear_mbti_diagram() -> Unit {
   viewer_state.mbti_resource = None
   viewer_state.mbti_source = None
-  if viewer_state.mbti_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.mbti_diagram_viewports = None
-  if @dom.document().get_element_by_id(MbtiDiagramHostId).to_option()
-    is Some(host) {
-    host.set_inner_html("")
-  }
+  viewer_state.mbti_slot.clear(MbtiDiagramHostId)
 }
 
 ///|
@@ -1232,10 +1275,7 @@ fn clear_mbti_diagram() -> Unit {
 /// Host-provided text as HTML. Only SVG returned by the pinned UML renderer is
 /// inserted through the trusted `innerHTML` boundary below.
 fn show_package_diagram_status(host : @dom.Element, message : String) -> Unit {
-  if viewer_state.package_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.package_diagram_viewports = None
+  viewer_state.package_slot.dispose_viewports()
   host.set_inner_html("")
   let status = @dom.document().create_element("div")
   status.set_attribute("class", "package-diagram-status")
@@ -1260,7 +1300,8 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
     }
     viewer_state.package_graph = Some(state)
     match state {
-      PackageGraphLoading(_) =>
+      PackageGraphLoading(_) => {
+        viewer_state.package_slot.epoch += 1
         show_package_diagram_status(
           host,
           match viewer_locale() {
@@ -1271,33 +1312,25 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
             Spanish => "Cargando grafo de dependencias…"
           },
         )
+      }
       PackageGraphReady(_, source) =>
-        match @viewer.render_package_dep_diagram_svg(source) {
-          Some(svg) => {
-            if viewer_state.package_diagram_viewports is Some(viewports) {
-              viewports.dispose()
-            }
-            viewer_state.package_diagram_viewports = Some(
-              mount_generated_svg_viewport(host, svg),
-            )
-          }
-          None =>
-            show_package_diagram_status(
-              host,
-              match viewer_locale() {
-                SimplifiedChinese =>
-                  "无法渲染依赖图，请查看源码。"
-                TraditionalChinese =>
-                  "無法渲染依賴圖，請檢視原始碼。"
-                Japanese =>
-                  "依存関係グラフを表示できません。ソースを確認してください。"
-                English => "Cannot render dependency graph. View source."
-                Spanish =>
-                  "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
-              },
-            )
-        }
-      PackageGraphFailed(_, message) =>
+        viewer_state.package_slot.render_async(host, PackageDeps, source, host => {
+          show_package_diagram_status(
+            host,
+            match viewer_locale() {
+              SimplifiedChinese => "无法渲染依赖图，请查看源码。"
+              TraditionalChinese =>
+                "無法渲染依賴圖，請檢視原始碼。"
+              Japanese =>
+                "依存関係グラフを表示できません。ソースを確認してください。"
+              English => "Cannot render dependency graph. View source."
+              Spanish =>
+                "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
+            },
+          )
+        })
+      PackageGraphFailed(_, message) => {
+        viewer_state.package_slot.epoch += 1
         show_package_diagram_status(
           host,
           match viewer_locale() {
@@ -1309,6 +1342,7 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
             Spanish => "No se pudo cargar el grafo de dependencias: \{message}"
           },
         )
+      }
     }
   })
 }
@@ -1316,14 +1350,7 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
 ///|
 fn clear_package_graph() -> Unit {
   viewer_state.package_graph = None
-  if viewer_state.package_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.package_diagram_viewports = None
-  if @dom.document().get_element_by_id(PackageDiagramHostId).to_option()
-    is Some(host) {
-    host.set_inner_html("")
-  }
+  viewer_state.package_slot.clear(PackageDiagramHostId)
 }
 
 ///|
@@ -1367,6 +1394,7 @@ fn show_file_in_viewer(
   annotation? : String,
   restore_scroll~ : Bool = false,
   markdown_source~ : Bool = false,
+  mbti_diagram~ : Bool = false,
   review_original? : String,
   diff? : (String, String),
   search_highlights? : @grep_search.EditorHighlights,
@@ -1395,8 +1423,10 @@ fn show_file_in_viewer(
         _ => return
       }
     }
-    if uses_mbti_presentation(name) {
+    if uses_mbti_presentation(name) && mbti_diagram {
       show_mbti_diagram(uri, content)
+    } else {
+      clear_mbti_diagram()
     }
     if !uses_moon_mod_presentation(name) {
       clear_package_graph()

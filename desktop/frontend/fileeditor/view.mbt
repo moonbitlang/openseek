@@ -2612,6 +2612,16 @@ fn markdown_source_selected(
 }
 
 ///|
+/// Whether `doc` at `path` is shown as a rendered MBTI diagram rather than
+/// source. Only an ordinary tab follows its Source/Diagram selection, so
+/// opening `.mbti` source never downloads the lazy diagram module.
+fn mbti_diagram_selected(state : State, path : @common.Uri, doc : Doc) -> Bool {
+  doc.review is None &&
+  uses_mbti_presentation(doc.name) &&
+  state.mbti_view_mode(path) == MbtiDiagram
+}
+
+///|
 /// Only an ordinary, loaded Markdown file offers Rendered and Source.
 /// Reviews and historical comparisons keep their own surfaces.
 fn markdown_view_available(state : State, ctx : Ctx) -> Bool {

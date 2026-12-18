@@ -296,6 +296,7 @@ fn ContentHoverWidget::set_rendered_hover(
 /// `_registerListenersOnRenderedParts` `tabIndex = 0`.
 fn render_hover_rows(
   localization~ : @localization.Localization = Localization(),
+  on_size_changed? : () -> Unit,
   parts : Array[@hover.HoverPart],
   language_id : String,
 ) -> HoverRowsRender {
@@ -304,7 +305,12 @@ fn render_hover_rows(
   for part in parts {
     let row = match part {
       MarkdownHover(contents~, ..) =>
-        render_markdown_hover_row(disposables, contents, language_id)
+        render_markdown_hover_row(
+          disposables,
+          contents,
+          language_id,
+          on_size_changed?,
+        )
       MarkerHover(marker~, ..) =>
         marker_hover_row(localization~, marker.message)
       LoadingHover(message~, ..) =>
@@ -329,6 +335,7 @@ fn render_markdown_hover_row(
   render_disposables : Array[@base_common.Disposable],
   contents : Array[@language.HoverContent],
   language_id : String,
+  on_size_changed? : () -> Unit,
 ) -> @rdom.Element {
   let document = @rdom.document()
   let row = document.create_element("div")
@@ -345,7 +352,21 @@ fn render_markdown_hover_row(
       Markdown(markdown) => {
         let options = @browser_markdown.MarkdownRenderOptions(
           language_id~,
-          code_block_renderer=@hover.render_hover_code_block,
+          on_size_changed?,
+          code_block_renderer=(code_block, active_language_id) => {
+            let fallback = @hover.render_hover_code_block(
+              code_block, active_language_id,
+            )
+            if @browser_markdown.render_diagram_code_block(
+                code_block,
+                fallback~,
+              )
+              is Some(html) {
+              Some(html)
+            } else {
+              Some(fallback)
+            }
+          },
         )
         let rendered = @browser_markdown.render_markdown(
           markdown,
@@ -442,6 +463,11 @@ fn ContentHoverWidget::render_rendered_hover(
 ) -> Unit {
   let hover_rows = render_hover_rows(
     localization=self.localization,
+    on_size_changed=() => {
+      if self.rendered_hover is Some(_) {
+        self.handle_contents_changed()
+      }
+    },
     rendered_hover.parts,
     rendered_hover.language_id,
   )

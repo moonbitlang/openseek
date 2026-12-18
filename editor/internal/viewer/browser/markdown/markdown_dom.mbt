@@ -6,8 +6,7 @@ priv struct MarkdownDomLifetime {
   listeners : Array[@base_common.Disposable]
   mermaid_diagrams : Array[MermaidDiagram]
   mermaid_module_loader : MermaidModuleLoader
-  on_size_changed : (() -> Unit)?
-  mermaid_enabled : Bool
+  options : MarkdownRenderOptions
   mut target_token : MarkdownTargetToken?
   mut active : Bool
 }
@@ -46,8 +45,7 @@ fn install_markdown_dom(
     listeners: [],
     mermaid_diagrams: [],
     mermaid_module_loader,
-    on_size_changed: options.on_size_changed,
-    mermaid_enabled: options.mermaid_theme is Some(_),
+    options,
     target_token: None,
     active: true,
   }
@@ -57,24 +55,36 @@ fn install_markdown_dom(
     () => lifetime.dispose(),
   )
   lifetime.target_token = Some(token)
-  let content = parse_markdown_content(owner_document, html)
-  postprocess_markdown_inputs(content)
-  lifetime.postprocess_images(
-    content,
-    options.base_uri,
-    options.allow_remote_images,
-  )
-  lifetime.postprocess_anchors(
-    content,
-    options.base_uri,
-    options.action_handler,
-  )
-  lifetime.postprocess_diagrams(content)
+  let content = lifetime.sanitized_content(html)
+  let pending_diagrams = lifetime.postprocess_diagrams(content)
   replace_target_with_markdown_content(target, content)
+  lifetime.render_diagrams(pending_diagrams)
   if options.mermaid_theme is Some(theme) {
     lifetime.rerender_mermaid(mermaid_theme_name(theme))
   }
   lifetime
+}
+
+///|
+/// Parses `html` into an inert fragment and applies the input, image and link
+/// policy every fragment passes before it reaches the live DOM.
+fn MarkdownDomLifetime::sanitized_content(
+  self : MarkdownDomLifetime,
+  html : String,
+) -> MarkdownParsedContent {
+  let content = parse_markdown_content(self.owner_document, html)
+  postprocess_markdown_inputs(content)
+  self.postprocess_images(
+    content,
+    self.options.base_uri,
+    self.options.allow_remote_images,
+  )
+  self.postprocess_anchors(
+    content,
+    self.options.base_uri,
+    self.options.action_handler,
+  )
+  content
 }
 
 ///|
@@ -111,7 +121,7 @@ fn MarkdownDomLifetime::postprocess_images(
       continue
     }
     image.set_attribute("src", resolved)
-    if self.on_size_changed is Some(on_size_changed) {
+    if self.options.on_size_changed is Some(on_size_changed) {
       self.listen(image, "load", _event => if self.active { on_size_changed() })
     }
   }
@@ -178,18 +188,27 @@ fn MarkdownDomLifetime::postprocess_anchors(
 fn MarkdownDomLifetime::postprocess_diagrams(
   self : MarkdownDomLifetime,
   content : MarkdownParsedContent,
-) -> Unit {
+) -> Array[(@rdom.Element, @diagrams.DiagramKind)] {
+  let pending : Array[(@rdom.Element, @diagrams.DiagramKind)] = []
   for diagram in markdown_content_query_all(content, "div") {
     if !markdown_element_has_class(diagram, "moonbit-viewer-markdown-diagram") {
       continue
     }
-    if self.mermaid_enabled &&
-      markdown_attribute_or_empty(diagram, "data-diagram-language") == "mermaid" {
+    let language = markdown_attribute_or_empty(diagram, "data-diagram-language")
+    if self.options.mermaid_theme is Some(_) && language == "mermaid" {
       self.mermaid_diagrams.push({
         wrapper: diagram,
-        source: markdown_mermaid_source(diagram),
+        source: markdown_diagram_source(diagram),
         epoch: 0,
       })
+    }
+    if markdown_attribute_or_empty(diagram, "data-diagram-state") == "fallback" {
+      match language {
+        "diago" if @diagrams.is_configured(Diago) =>
+          pending.push((diagram, Diago))
+        "uml" if @diagrams.is_configured(Uml) => pending.push((diagram, Uml))
+        _ => ()
+      }
     }
     self.listen(diagram, "wheel", event => {
       if !self.active ||
@@ -227,6 +246,56 @@ fn MarkdownDomLifetime::postprocess_diagrams(
         event.stop_propagation()
       }
     })
+  }
+  pending
+}
+
+///|
+/// Replaces deferred Diago/UML fallbacks with compiled SVGs grouped by kind so
+/// each kind loads at most once per render, slow or failed kinds do not block
+/// siblings, and `on_size_changed` fires once per rendered batch.
+fn MarkdownDomLifetime::render_diagrams(
+  self : MarkdownDomLifetime,
+  pending : Array[(@rdom.Element, @diagrams.DiagramKind)],
+) -> Unit {
+  guard !pending.is_empty() else { return }
+  let by_kind : Map[@diagrams.DiagramKind, Array[@rdom.Element]] = Map([])
+  for entry in pending {
+    let (wrapper, kind) = entry
+    match by_kind.get(kind) {
+      Some(wrappers) => wrappers.push(wrapper)
+      None => by_kind[kind] = [wrapper]
+    }
+  }
+  for kind, wrappers in by_kind {
+    @js.Promise::from_async(() => {
+      guard self.is_current() else { return }
+      guard (@diagrams.load(kind) catch { _ => None }) is Some(renderer) else {
+        return
+      }
+      guard self.is_current() else { return }
+      let mut rendered_any = false
+      for wrapper in wrappers {
+        guard self.is_current() else { return }
+        guard markdown_target_contains_if_supported(self.target, wrapper) else {
+          continue
+        }
+        let source = markdown_diagram_source(wrapper)
+        guard renderer.render(source) is Some(svg) else { continue }
+        replace_target_with_markdown_content(
+          wrapper,
+          self.sanitized_content(svg),
+        )
+        wrapper.set_attribute("data-diagram-state", "rendered")
+        rendered_any = true
+      }
+      if rendered_any &&
+        self.is_current() &&
+        self.options.on_size_changed is Some(on_size_changed) {
+        on_size_changed()
+      }
+    })
+    |> ignore
   }
 }
 
@@ -279,7 +348,7 @@ fn MarkdownDomLifetime::rerender_mermaid(
   self : MarkdownDomLifetime,
   theme : String,
 ) -> Unit {
-  if !self.active || !self.mermaid_enabled {
+  if !self.active || self.options.mermaid_theme is None {
     return
   }
   for diagram in self.mermaid_diagrams {
@@ -367,7 +436,7 @@ fn markdown_element_has_class(
 }
 
 ///|
-fn markdown_mermaid_source(wrapper : @rdom.Element) -> String {
+fn markdown_diagram_source(wrapper : @rdom.Element) -> String {
   let root = for candidate in wrapper.query_selector_all("div") {
     if markdown_element_has_class(candidate, "monaco-tokenized-source") {
       break candidate
