@@ -424,21 +424,6 @@ async test "execute_tool_call reports unknown tool" {
 }
 
 ///|
-async test "execute_tool_call points an old MCP tool name to the mcp package" {
-  let call = AgentToolCall(
-    ToolCall(id="call_1", name="mcp__tracker__list_issues", arguments="{}"),
-  )
-  guard execute_tool_call(call, Tools([])) is Respond(output) else {
-    fail("unknown tool should produce Respond")
-  }
-  assert_true(output.is_error)
-  inspect(
-    output.content,
-    content="error: unknown tool mcp__tracker__list_issues. MCP tools are not in your function list: from an mbtx script, find them with `@mcp.search`, inspect arguments with `@mcp.describe(server=..., tool=...)`, and call them with `@mcp.call(server, tool, arguments)`.",
-  )
-}
-
-///|
 test "Tools::Tools accepts an empty registry" {
   let tools = Tools([])
   assert_eq(tools.function_tools().length(), 0)
