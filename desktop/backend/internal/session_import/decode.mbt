@@ -1,13 +1,4 @@
 ///|
-const CanonicalArtifactPrefix = "artifact/"
-
-///|
-const LegacyArtifactPrefix = "scratch/artifact/"
-
-///|
-const MaxFlatArtifactNameBytes : Int32 = 128
-
-///|
 pub const MaxArtifactBytes : Int32 = 8_388_608
 
 ///|
@@ -15,17 +6,6 @@ pub const MaxArtifactsTotalBytes : Int32 = 16_777_216
 
 ///|
 pub const MaxArtifactFiles : Int32 = 64
-
-///|
-const MaxImportArtifactDepth = 8
-
-///|
-const MaxImportSegmentBytes = 255
-
-///|
-fn is_ascii_alpha(unit : UInt16) -> Bool {
-  (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z')
-}
 
 ///|
 fn ascii_lower(value : String) -> String {
@@ -38,215 +18,6 @@ fn ascii_lower(value : String) -> String {
     }
   }
   out.to_string()
-}
-
-///|
-fn has_ascii_prefix_ignore_case(value : String, prefix : String) -> Bool {
-  if value.length() < prefix.length() {
-    return false
-  }
-  for i in 0..<prefix.length() {
-    let a = value[i]
-    let b = prefix[i]
-    let lower_a = if a >= 'A' && a <= 'Z' { a + 32 } else { a }
-    let lower_b = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
-    if lower_a != lower_b {
-      return false
-    }
-  }
-  true
-}
-
-///|
-fn is_absolute_or_uri(path : String) -> Bool {
-  path.has_prefix("/") ||
-  path.has_prefix("\\") ||
-  path == "~" ||
-  path.has_prefix("~/") ||
-  path.has_prefix("~\\") ||
-  has_ascii_prefix_ignore_case(path, "file:") ||
-  (path.length() >= 2 && is_ascii_alpha(path[0]) && path[1] == ':')
-}
-
-///|
-fn is_windows_reserved_device_name(segment : String) -> Bool {
-  let raw_stem = match segment.find(".") {
-    Some(index) => segment.exact_view(end=index).to_owned()
-    None => segment
-  }
-  let mut end = raw_stem.length()
-  while end > 0 && raw_stem[end - 1] == ' ' {
-    end -= 1
-  }
-  let stem = raw_stem.exact_view(end~).to_owned()
-  let upper = StringBuilder()
-  for ch in stem {
-    if ch >= 'a' && ch <= 'z' {
-      upper.write_char((ch.to_int() - 32).unsafe_to_char())
-    } else {
-      upper.write_char(ch)
-    }
-  }
-  upper.to_string()
-  is ("CON"
-  | "PRN"
-  | "AUX"
-  | "NUL"
-  | "CONIN$"
-  | "CONOUT$"
-  | "COM1"
-  | "COM2"
-  | "COM3"
-  | "COM4"
-  | "COM5"
-  | "COM6"
-  | "COM7"
-  | "COM8"
-  | "COM9"
-  | "COM¹"
-  | "COM²"
-  | "COM³"
-  | "LPT1"
-  | "LPT2"
-  | "LPT3"
-  | "LPT4"
-  | "LPT5"
-  | "LPT6"
-  | "LPT7"
-  | "LPT8"
-  | "LPT9"
-  | "LPT¹"
-  | "LPT²"
-  | "LPT³")
-}
-
-///|
-fn has_unsafe_segment_chars(segment : String) -> Bool {
-  if segment.has_suffix(".") || segment.has_suffix(" ") {
-    return true
-  }
-  for ch in segment {
-    let code = ch.to_int()
-    if code < 0x20 ||
-      ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
-      return true
-    }
-  }
-  false
-}
-
-///|
-fn skipped_entry_name(segment : String) -> Bool {
-  segment.is_empty() ||
-  segment == "." ||
-  segment == ".." ||
-  @utf8.encode(segment).length() > MaxImportSegmentBytes ||
-  has_unsafe_segment_chars(segment) ||
-  is_windows_reserved_device_name(segment) ||
-  segment.has_prefix(".sync-tmp-") ||
-  segment
-  is (".git"
-  | "_build"
-  | "target"
-  | "node_modules"
-  | ".mooncakes"
-  | ".DS_Store")
-}
-
-///|
-/// Canonicalize a portable relative path using the shared OpenSeek grammar:
-/// rejects absolute/URI/drive paths, control characters, trailing slashes, and
-/// `..`; converts `\` to `/` and folds empty and `.` segments.
-fn normalize_export_artifact_path(raw : String) -> String? {
-  guard !raw.is_empty() &&
-    !raw.contains_char('\u{0}') &&
-    !raw.contains_char('\t') &&
-    !raw.contains_char('\n') &&
-    !raw.contains_char('\r') &&
-    !raw.contains("://") &&
-    !is_absolute_or_uri(raw) else {
-    return None
-  }
-  let replaced = raw.replace_all(old="\\", new="/")
-  guard !replaced.has_suffix("/") else { return None }
-  let segments : Array[String] = []
-  for part in replaced.split("/") {
-    let segment = part.to_owned()
-    if segment == ".." {
-      return None
-    }
-    if segment.is_empty() || segment == "." {
-      continue
-    }
-    segments.push(segment)
-  }
-  guard !segments.is_empty() else { return None }
-  Some(segments.join("/"))
-}
-
-///|
-/// Validate an exported artifact key. Returns:
-/// - `Some(SessionArtifact(name))` for canonical flat `artifact/<name>` entries
-/// - `Some(LegacyScratchArtifact(rel))` for legacy `scratch/artifact/<rel>` entries
-/// - `None` for safe workspace-relative entries (including nested `artifact/a/b.html`)
-///   bundled only for standalone offline viewing
-/// or raises `SessionImportError` for unsafe paths.
-fn classify_export_artifact_path(
-  raw : String,
-) -> @workspace_file_ref.ArtifactLocation? raise {
-  let invalid = "The export contains an invalid artifact path."
-  guard normalize_export_artifact_path(raw) is Some(canonical) else {
-    raise SessionImportError(invalid)
-  }
-  if canonical.strip_prefix(CanonicalArtifactPrefix) is Some(rest) {
-    let name = rest.to_owned()
-    if name.contains("/") {
-      // Nested paths under `artifact/` belong to the workspace, not the flat
-      // session artifact store.
-      return None
-    }
-    if name.has_prefix(".") {
-      // Hidden entries under `artifact/` are not session artifacts.
-      if has_unsafe_segment_chars(name) || is_windows_reserved_device_name(name) {
-        raise SessionImportError(invalid)
-      }
-      return None
-    }
-    guard !skipped_entry_name(name) &&
-      @utf8.encode(name).length() <= MaxFlatArtifactNameBytes else {
-      raise SessionImportError(invalid)
-    }
-    return Some(SessionArtifact(name))
-  }
-  guard canonical.strip_prefix(LegacyArtifactPrefix) is Some(rest) else {
-    return None
-  }
-  let rel = rest.to_owned()
-  guard !rel.is_empty() else { raise SessionImportError(invalid) }
-  let rel_parts = rel.split("/").collect()
-  guard !rel_parts.is_empty() &&
-    rel_parts.length() <= MaxImportArtifactDepth + 1 else {
-    raise SessionImportError(invalid)
-  }
-  for segment in rel_parts {
-    guard !skipped_entry_name(segment.to_owned()) else {
-      raise SessionImportError(invalid)
-    }
-  }
-  Some(LegacyScratchArtifact(rel))
-}
-
-///|
-/// Return the validated session artifact location when `raw` is a portable,
-/// import-safe session artifact path (`artifact/<name>` or legacy
-/// `scratch/artifact/<rel>`), or `None` otherwise. Shared with local export so
-/// exported datasets stay within import validation rules.
-pub fn valid_session_artifact_location(
-  raw : String,
-) -> @workspace_file_ref.ArtifactLocation? {
-  classify_export_artifact_path(raw) catch {
-    _ => None
-  }
 }
 
 ///|
@@ -293,8 +64,8 @@ fn decode_artifacts(
         )
       }
       let byte_len = @utf8.encode(content).length()
-      match classify_export_artifact_path(raw_path) {
-        Some(location) => {
+      match @workspace_file_ref.classify_export_artifact_path(raw_path) {
+        SessionArtifact(location) => {
           let (ns_key, folded, legacy_rel) = match location {
             SessionArtifact(name) =>
               ("artifacts/" + name, "artifacts/" + ascii_lower(name), None)
@@ -353,8 +124,12 @@ fn decode_artifacts(
           restored_by_ns[ns_key] = content
           restored.push({ location, content, })
         }
-        None => {
-          let canonical = normalize_export_artifact_path(raw_path).unwrap()
+        InvalidSessionArtifact =>
+          raise SessionImportError(
+            "The export contains an invalid artifact path.",
+          )
+        WorkspacePath => {
+          let canonical = @workspace_file_ref.normalize_relative_path(raw_path).unwrap()
           match seen_non_restored.get(canonical) {
             Some(existing) => {
               guard existing == content else {

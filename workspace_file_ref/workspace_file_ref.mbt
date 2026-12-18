@@ -67,6 +67,16 @@ pub fn file_icon_path(kind : FileKind) -> String {
 }
 
 ///|
+/// Maximum UTF-8 byte length for a flat session artifact filename (`artifact/<name>`).
+pub const MaxFlatArtifactNameBytes : Int32 = 128
+
+///|
+const MaxLegacyArtifactDepth : Int32 = 8
+
+///|
+const MaxLegacySegmentBytes : Int32 = 255
+
+///|
 /// Decode one already-parsed fenced code block.
 ///
 /// `closed` must be true for a renderer to replace the source with a card.
@@ -120,75 +130,194 @@ pub(all) enum ArtifactLocation {
 }
 
 ///|
-fn is_flat_artifact_name(name : String) -> Bool {
+/// Three-way classification of an exported or referenced artifact path:
+/// - `SessionArtifact(loc)`: valid portable session artifact (archived & restored)
+/// - `InvalidSessionArtifact`: malformed path or invalid session artifact path
+///   (skipped on export, rejected on import, never falls back to workspace)
+/// - `WorkspacePath`: valid workspace-relative path (including nested
+///   `artifact/sub/...` and safe dotfiles like `artifact/.hidden.html`)
+#derive(Eq, Debug)
+pub(all) enum ExportArtifactClass {
+  SessionArtifact(ArtifactLocation)
+  InvalidSessionArtifact
+  WorkspacePath
+}
+
+///|
+fn utf8_byte_length(value : String) -> Int32 {
+  let mut bytes = 0
+  for ch in value {
+    let code = ch.to_int()
+    if code < 0x80 {
+      bytes += 1
+    } else if code < 0x800 {
+      bytes += 2
+    } else if code < 0x10000 {
+      bytes += 3
+    } else {
+      bytes += 4
+    }
+  }
+  bytes
+}
+
+///|
+/// Return whether `segment` contains control characters (`< 0x20` or `0x7f`),
+/// path separators or Windows-illegal filename characters, or ends with `.` or `' '`.
+pub fn has_unsafe_filename_chars(segment : String) -> Bool {
+  if segment.has_suffix(".") || segment.has_suffix(" ") {
+    return true
+  }
+  for ch in segment {
+    let code = ch.to_int()
+    if code < 0x20 ||
+      code == 0x7f ||
+      ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{0}') {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Return whether `segment`'s stem (before the first `.`, with trailing spaces
+/// stripped) matches a Windows reserved device name (case-insensitively).
+pub fn is_windows_reserved_name(segment : String) -> Bool {
+  let raw_stem = match segment.find(".") {
+    Some(index) => segment.exact_view(end=index).to_owned()
+    None => segment
+  }
+  let mut end = raw_stem.length()
+  while end > 0 && raw_stem[end - 1] == ' ' {
+    end -= 1
+  }
+  let stem = raw_stem.exact_view(end~).to_owned()
+  let upper = StringBuilder()
+  for ch in stem {
+    if ch >= 'a' && ch <= 'z' {
+      upper.write_char((ch.to_int() - 32).unsafe_to_char())
+    } else {
+      upper.write_char(ch)
+    }
+  }
+  upper.to_string()
+  is ("CON"
+  | "PRN"
+  | "AUX"
+  | "NUL"
+  | "CONIN$"
+  | "CONOUT$"
+  | "COM1"
+  | "COM2"
+  | "COM3"
+  | "COM4"
+  | "COM5"
+  | "COM6"
+  | "COM7"
+  | "COM8"
+  | "COM9"
+  | "COM¹"
+  | "COM²"
+  | "COM³"
+  | "LPT1"
+  | "LPT2"
+  | "LPT3"
+  | "LPT4"
+  | "LPT5"
+  | "LPT6"
+  | "LPT7"
+  | "LPT8"
+  | "LPT9"
+  | "LPT¹"
+  | "LPT²"
+  | "LPT³")
+}
+
+///|
+/// Return whether `name` is a valid flat session artifact filename under
+/// `artifact/<name>` (1..=128 UTF-8 bytes, no leading/trailing whitespace, no
+/// leading `.`, no unsafe filename characters, and not a Windows reserved name).
+pub fn is_valid_flat_artifact_name(name : String) -> Bool {
   guard !name.is_empty() &&
     name.trim().to_owned() == name &&
     !name.has_prefix(".") &&
-    !name.has_suffix(".") &&
-    !name.has_suffix(" ") &&
-    name != "." &&
-    name != ".." else {
+    !has_unsafe_filename_chars(name) &&
+    utf8_byte_length(name) <= MaxFlatArtifactNameBytes &&
+    !is_windows_reserved_name(name) else {
     return false
   }
-  let mut utf8_bytes = 0
-  for ch in name {
-    let code = ch.to_int()
-    if ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{0}') ||
-      code < 0x20 ||
-      code == 0x7f {
-      return false
-    }
-    if code < 0x80 {
-      utf8_bytes += 1
-    } else if code < 0x800 {
-      utf8_bytes += 2
-    } else if code < 0x10000 {
-      utf8_bytes += 3
-    } else {
-      utf8_bytes += 4
-    }
-    if utf8_bytes > 128 {
-      return false
-    }
+  true
+}
+
+///|
+/// Canonicalize a portable relative path: rejects empty strings, NUL, tabs,
+/// newlines, URI schemes, absolute or Windows drive paths, trailing slashes,
+/// and `..`; converts `\` to `/` and folds redundant empty and `.` segments.
+pub fn normalize_relative_path(raw : String) -> String? {
+  guard !raw.is_empty() &&
+    !raw.contains_char('\u{0}') &&
+    !raw.contains_char('\t') &&
+    !raw.contains_char('\n') &&
+    !raw.contains_char('\r') &&
+    !raw.contains("://") &&
+    !is_absolute_or_uri(raw) else {
+    return None
   }
-  let raw_stem = match name.split_once(".") {
-    Some((prefix, _)) => prefix.to_owned()
-    None => name
+  let replaced = raw.replace_all(old="\\", new="/")
+  guard !replaced.has_suffix("/") else { return None }
+  normalize_segments(replaced).map(segments => segments.join("/"))
+}
+
+///|
+fn is_valid_legacy_segment(segment : String) -> Bool {
+  !segment.is_empty() &&
+  !segment.has_prefix(".") &&
+  utf8_byte_length(segment) <= MaxLegacySegmentBytes &&
+  !has_unsafe_filename_chars(segment) &&
+  !is_windows_reserved_name(segment) &&
+  !(segment is ("_build" | "target" | "node_modules"))
+}
+
+///|
+/// Classify a raw artifact or workspace reference path into a valid session
+/// artifact, an invalid/unsafe path, or a safe workspace-relative path.
+pub fn classify_export_artifact_path(raw : String) -> ExportArtifactClass {
+  guard normalize_relative_path(raw) is Some(canonical) else {
+    return InvalidSessionArtifact
   }
-  let stem = raw_stem.trim_end(chars=" ").to_owned().to_upper()
-  match stem {
-    "CON"
-    | "PRN"
-    | "AUX"
-    | "NUL"
-    | "CONIN$"
-    | "CONOUT$"
-    | "COM1"
-    | "COM2"
-    | "COM3"
-    | "COM4"
-    | "COM5"
-    | "COM6"
-    | "COM7"
-    | "COM8"
-    | "COM9"
-    | "COM¹"
-    | "COM²"
-    | "COM³"
-    | "LPT1"
-    | "LPT2"
-    | "LPT3"
-    | "LPT4"
-    | "LPT5"
-    | "LPT6"
-    | "LPT7"
-    | "LPT8"
-    | "LPT9"
-    | "LPT¹"
-    | "LPT²"
-    | "LPT³" => false
-    _ => true
+  if canonical.strip_prefix("artifact/") is Some(rest) {
+    let name = rest.to_owned()
+    if name.contains("/") {
+      return WorkspacePath
+    }
+    if name.has_prefix(".") {
+      if has_unsafe_filename_chars(name) || is_windows_reserved_name(name) {
+        return InvalidSessionArtifact
+      }
+      return WorkspacePath
+    }
+    if is_valid_flat_artifact_name(name) {
+      return SessionArtifact(SessionArtifact(name))
+    }
+    return InvalidSessionArtifact
   }
+  if canonical.strip_prefix("scratch/artifact/") is Some(rest) {
+    let rel = rest.to_owned()
+    if rel.is_empty() {
+      return InvalidSessionArtifact
+    }
+    let rel_parts = rel.split("/").collect()
+    if rel_parts.is_empty() || rel_parts.length() > MaxLegacyArtifactDepth + 1 {
+      return InvalidSessionArtifact
+    }
+    for part in rel_parts {
+      if !is_valid_legacy_segment(part.to_owned()) {
+        return InvalidSessionArtifact
+      }
+    }
+    return SessionArtifact(LegacyScratchArtifact(rel))
+  }
+  WorkspacePath
 }
 
 ///|
@@ -196,7 +325,7 @@ fn is_flat_artifact_name(name : String) -> Bool {
 /// follow-up references: flat valid names use the canonical `artifact/<name>`
 /// form while legacy nested names retain `scratch/artifact/<rel>`.
 pub fn artifact_display_path(relative : String) -> String {
-  if is_flat_artifact_name(relative) {
+  if is_valid_flat_artifact_name(relative) {
     "artifact/\{relative}"
   } else {
     "scratch/artifact/\{relative}"
@@ -210,17 +339,10 @@ pub fn artifact_display_path(relative : String) -> String {
 pub fn WorkspaceFileRef::artifact_location(
   self : WorkspaceFileRef,
 ) -> ArtifactLocation? {
-  let path = self.normalized_path()
-  if path.strip_prefix("artifact/") is Some(rest) {
-    let name = rest.to_owned()
-    if is_flat_artifact_name(name) {
-      return Some(SessionArtifact(name))
-    }
-    return None
+  match classify_export_artifact_path(self.normalized_path()) {
+    SessionArtifact(location) => Some(location)
+    InvalidSessionArtifact | WorkspacePath => None
   }
-  path
-  .strip_prefix("scratch/artifact/")
-  .map(rest => LegacyScratchArtifact(rest.to_owned()))
 }
 
 ///|
@@ -617,4 +739,131 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
   assert_eq(tilde_files, [
     "scratch/artifact/tilde.html", "scratch/artifact/final.svg",
   ])
+}
+
+///|
+test "SSOT artifact validators and three-way classifier enforce portable rules" {
+  // Valid flat names, including names that would be skipped only in legacy trees.
+  for
+    valid in [
+      "dashboard-v1.html",
+      "deck.pptx",
+      "target",
+      "target.html",
+      "node_modules",
+      "a".repeat(128),
+      "中".repeat(42),
+    ] {
+    assert_true(is_valid_flat_artifact_name(valid))
+    assert_eq(
+      classify_export_artifact_path("artifact/" + valid),
+      SessionArtifact(SessionArtifact(valid)),
+    )
+  }
+
+  // Invalid flat names: empty, whitespace, dotfiles, unsafe chars, DEL, UTF-8 > 128, Windows devices.
+  for
+    invalid in [
+      "",
+      " ",
+      " a.html",
+      "a.html ",
+      ".hidden.html",
+      "a.html.",
+      "sub/a.html",
+      "a\\b.html",
+      "a:b.html",
+      "a<b.html",
+      "a>b.html",
+      "a\"b.html",
+      "a|b.html",
+      "a?b.html",
+      "a*b.html",
+      "bad\u{7f}.html",
+      "bad\u{01}.html",
+      "a".repeat(129),
+      "中".repeat(43),
+      "CON",
+      "con.html",
+      "NUL .html",
+      "CONIN$.txt",
+      "CONOUT$.html",
+      "COM1.svg",
+      "COM¹.html",
+      "LPT9.pdf",
+      "LPT³.html",
+    ] {
+    assert_false(is_valid_flat_artifact_name(invalid))
+  }
+
+  // Three-way classification distinguishes invalid session artifacts from safe workspace paths.
+  assert_eq(
+    classify_export_artifact_path("artifact/sub/page.html"),
+    WorkspacePath,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.hidden.html"),
+    WorkspacePath,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.bad\u{7f}.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/.bad<>.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/NUL.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/NUL .html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/ a.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/" + "中".repeat(43)),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("artifact/bad\u{7f}.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(
+    classify_export_artifact_path("../escape.html"),
+    InvalidSessionArtifact,
+  )
+  assert_eq(classify_export_artifact_path("reports/page.html"), WorkspacePath)
+
+  // Legacy scratch/artifact/<rel> rules: 1..=9 segments, no leading `.`, no unsafe/Windows/skipped dirs.
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/charts/revenue.html"),
+    SessionArtifact(LegacyScratchArtifact("charts/revenue.html")),
+  )
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/a/b/c/d/e/f/g/h/i.html"),
+    SessionArtifact(LegacyScratchArtifact("a/b/c/d/e/f/g/h/i.html")),
+  )
+  assert_eq(
+    classify_export_artifact_path("scratch/artifact/a/b/c/d/e/f/g/h/i/j.html"),
+    InvalidSessionArtifact,
+  )
+  for
+    bad_legacy in [
+      "scratch/artifact/.chart.html",
+      "scratch/artifact/sub/.hidden.html",
+      "scratch/artifact/.git/config",
+      "scratch/artifact/target/out.html",
+      "scratch/artifact/_build/out.html",
+      "scratch/artifact/node_modules/a.html",
+      "scratch/artifact/bad\u{7f}.html",
+      "scratch/artifact/CONIN$.html",
+      "scratch/artifact/" + "a".repeat(256),
+    ] {
+    assert_eq(classify_export_artifact_path(bad_legacy), InvalidSessionArtifact)
+  }
 }

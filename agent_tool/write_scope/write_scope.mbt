@@ -231,31 +231,26 @@ async fn resolve_existing_prefix(path : String) -> String? noraise {
 
 ///|
 /// Path separators for comparison purposes: backslash is a separator only on
-/// Windows; on POSIX it is an ordinary filename byte.
-#cfg(platform="windows")
+/// Windows; on POSIX it is an ordinary filename byte. Evaluated at runtime via
+/// `@async.platform` so a single Wasm build adapts to its host OS.
 fn normalize_separators(path : String) -> String {
-  path.replace_all(old="\\", new="/")
-}
-
-///|
-#cfg(not(platform="windows"))
-fn normalize_separators(path : String) -> String {
-  path
+  if @async.platform is Windows {
+    path.replace_all(old="\\", new="/")
+  } else {
+    path
+  }
 }
 
 ///|
 /// Whether a backslash in `path` must fail closed: true on POSIX (where it is
 /// a filename byte the surrounding path machinery would still treat as a
 /// separator), false on Windows (where it IS the separator and is normalized).
-#cfg(platform="windows")
-fn backslash_is_hostile(_path : String) -> Bool {
-  false
-}
-
-///|
-#cfg(not(platform="windows"))
 fn backslash_is_hostile(path : String) -> Bool {
-  path.contains("\\")
+  if @async.platform is Windows {
+    false
+  } else {
+    path.contains("\\")
+  }
 }
 
 ///|

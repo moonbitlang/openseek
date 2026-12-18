@@ -145,3 +145,48 @@ async test "fork rejects subdirectories inside durable artifacts_dir" {
     }
   })
 }
+
+///|
+async test "fork copies combined flat artifacts and legacy scratch artifacts and rejects symlinks or oversized files" {
+  @vfs.with_tmpdir(root => {
+    let store = @store.SessionStore(root + "/store")
+    let source : @agent_session.SessionId = SessionId("mixed-source")
+    let fork : @agent_session.SessionId = SessionId("mixed-fork")
+    store.create(
+      @agent_session.Session(source, system_prompt="system")
+      .append(User(UserMessage(Content([Text("hi")]))))
+      .append(Terminal(Finished("done"))),
+    )
+    @fs.mkdir(store.artifacts_dir(source), recursive=true)
+    @fs.write_text(store.artifacts_dir(source) + "/new.html", "<p>new</p>")
+    @fs.mkdir(store.artifact_dir(source) + "/sub", recursive=true)
+    @fs.write_text(store.artifact_dir(source) + "/sub/old.html", "<p>old</p>")
+    ignore(store.fork(source, fork, system_prompt="fork"))
+    assert_eq(
+      @fs.read_text(store.artifacts_dir(fork) + "/new.html"),
+      "<p>new</p>",
+    )
+    assert_eq(
+      @fs.read_text(store.artifact_dir(fork) + "/sub/old.html"),
+      "<p>old</p>",
+    )
+    // Symlink inside durable artifacts_dir causes fork to fail.
+    let sym_src : @agent_session.SessionId = SessionId("sym-source")
+    store.create(
+      @agent_session.Session(sym_src, system_prompt="system")
+      .append(User(UserMessage(Content([Text("hi")]))))
+      .append(Terminal(Finished("done"))),
+    )
+    @fs.mkdir(store.artifacts_dir(sym_src), recursive=true)
+    let outside = root + "/outside.txt"
+    @fs.write_text(outside, "secret")
+    @fs.symlink(target=outside, store.artifacts_dir(sym_src) + "/leak.html")
+    try
+      ignore(store.fork(sym_src, SessionId("sym-fork"), system_prompt="fork"))
+    catch {
+      err => assert_true("\{err}".contains("symlink"))
+    } noraise {
+      _ => fail("expected fork to reject symlink in artifacts_dir")
+    }
+  })
+}

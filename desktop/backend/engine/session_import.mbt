@@ -98,7 +98,11 @@ async fn write_imported_artifacts(
         }
         for part in parts {
           let segment = part.to_owned()
-          guard !segment.is_empty() && segment != "." && segment != ".." else {
+          guard !segment.is_empty() &&
+            segment != "." &&
+            segment != ".." &&
+            !segment.has_prefix(".") &&
+            !segment.contains("\\") else {
             raise EngineError("invalid imported artifact path")
           }
         }

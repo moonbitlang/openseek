@@ -25,3 +25,44 @@ async test "saved script reads wait for a shared edit and rollback to settle" {
     })
   })
 }
+
+///|
+async test "save_script blocks writes into denied_writes roots directly and via symlink .." {
+  @vfs.with_tmpdir(ws => {
+    let artifacts = "\{ws}/.openseek/sessions/s1/artifacts"
+    let scratch = "\{ws}/.openseek/sessions/s1/scratch"
+    @fs.mkdir(scratch, recursive=true)
+    let link = "\{ws}/scratch-link"
+    @fs.symlink(target=scratch, link)
+    let denied = @write_scope.DeniedWriteRoots(
+      [artifacts],
+      reason="artifacts directory is managed by the artifact tool",
+    )
+    for
+      candidate in [
+        ".openseek/sessions/s1/artifacts/pwn.mbtx",
+        "\{ws}/scratch-link/../artifacts/pwn.mbtx",
+      ] {
+      try
+        ignore(
+          save_script(
+            ws,
+            candidate,
+            "fn main { println(1) }\n",
+            read_only=false,
+            denied_writes=denied,
+            scratch_dir=scratch,
+          ),
+        )
+      catch {
+        err => {
+          assert_true("\{err}".contains("save blocked"))
+          assert_true("\{err}".contains("artifact tool"))
+        }
+      } noraise {
+        _ => fail("expected save_script to block \{candidate}")
+      }
+    }
+    assert_false(@fs.exists(artifacts))
+  })
+}

@@ -375,3 +375,70 @@ async test "ConversationExport::capture embeds canonical artifact/<name> files f
   assert_true(live_export.json.contains("artifact/dashboard-v1.html"))
   assert_true(live_export.json.contains("Canonical durable artifact"))
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "ConversationExport::capture blocks intra-session symlink escapes and skips invalid session artifact names" {
+  let dir = @fs.tmpdir(prefix="openseek-export-security-")
+  defer @fs.remove(dir, recursive=true)
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let id : @agent_session.SessionId = SessionId("sec-art")
+  let long_name = "中".repeat(43) + ".html"
+  let answer =
+    $|```openseek-file artifact
+    $|artifact/good.html
+    $|```
+    $|```openseek-file artifact
+    $|artifact/leak.html
+    $|```
+    $|```openseek-file artifact
+    $|artifact/NUL.html
+    $|```
+    $|```openseek-file artifact
+    $|artifact/\{long_name}
+    $|```
+    $|```openseek-file artifact
+    $|scratch/artifact/.chart.html
+    $|```
+    $|```openseek-file artifact
+    $|artifact/target.html
+    $|```
+  store.create(
+    @agent_session.Session(id, system_prompt="system")
+    .append(User(UserMessage(Content([Text("check")]))))
+    .append(Terminal(Finished(answer))),
+  )
+  let artifacts_dir = store.artifacts_dir(id)
+  let scratch_dir = store.scratch_dir(id)
+  @fsx.ensure_dir(Path(artifacts_dir))
+  @fsx.ensure_dir(Path("\{scratch_dir}/artifact"))
+  @fs.write_text("\{artifacts_dir}/good.html", "<p>good</p>")
+  @fs.write_text("\{artifacts_dir}/target.html", "<p>target</p>")
+  @fs.write_text("\{scratch_dir}/secret.txt", "SECRET_SCRATCH_TOKEN")
+  @fs.write_text("\{scratch_dir}/artifact/.chart.html", "HIDDEN_LEGACY_TOKEN")
+  // Intra-session symlink from artifacts/ into sibling scratch/ must be blocked.
+  @fs.symlink(target="../scratch/secret.txt", "\{artifacts_dir}/leak.html")
+  // Workspace files with invalid session artifact names must NEVER be exported via workspace fallback.
+  @fsx.ensure_dir(Path("\{dir}/ws/artifact"))
+  @fs.write_text("\{dir}/ws/artifact/NUL.html", "POISON_NUL")
+  @fs.write_text("\{dir}/ws/artifact/\{long_name}", "POISON_LONG")
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let exported = ConversationExport::capture(
+    manager,
+    { session: "sec-art", workspace, title: "Security", archived: false, },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  assert_true(exported.json.contains("artifact/good.html"))
+  assert_true(exported.json.contains("artifact/target.html"))
+  assert_false(exported.json.contains("SECRET_SCRATCH_TOKEN"))
+  assert_false(exported.json.contains("HIDDEN_LEGACY_TOKEN"))
+  assert_false(exported.json.contains("POISON_NUL"))
+  assert_false(exported.json.contains("POISON_LONG"))
+  // The resulting export must cleanly pass session_import validation.
+  let prepared = @session_import.prepare(JsonFile(text=exported.json))
+  assert_eq(prepared[0].artifacts.length(), 2)
+}

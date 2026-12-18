@@ -377,25 +377,48 @@ async fn SessionExport::artifacts(
           !files.contains(reference.path) {
           budget.references_examined += 1
           let normalized = reference.normalized_path()
-          let is_session_artifact = reference.artifact_location() is Some(_)
-          let artifact_location = if is_session_artifact {
-            match @session_import.valid_session_artifact_location(normalized) {
-              Some(location) => Some(location)
-              None => continue
-            }
-          } else {
-            None
+          let (is_session_artifact, artifact_location) = match
+            @workspace_file_ref.classify_export_artifact_path(normalized) {
+            SessionArtifact(location) => (true, Some(location))
+            InvalidSessionArtifact => continue
+            WorkspacePath => (false, None)
           }
-          let (ns_key, read_path, legacy_rel) = match artifact_location {
+          let (ns_key, read_root, read_path, legacy_rel) = match
+            artifact_location {
             Some(SessionArtifact(name)) =>
-              (Some("artifacts/" + name), "artifacts/" + name, None)
+              (
+                Some("artifacts/" + name),
+                Some(
+                  self.root
+                  .join("sessions")
+                  .join(session)
+                  .join("artifacts")
+                  .resource_path(),
+                ),
+                name,
+                None,
+              )
             Some(LegacyScratchArtifact(rel)) =>
               (
                 Some("scratch/artifact/" + rel),
-                "scratch/artifact/" + rel,
+                Some(
+                  self.root
+                  .join("sessions")
+                  .join(session)
+                  .join("scratch")
+                  .join("artifact")
+                  .resource_path(),
+                ),
+                rel,
                 Some(rel),
               )
-            None => (None, normalized, None)
+            None =>
+              (
+                None,
+                checkout.map(path => path.resource_path()),
+                normalized,
+                None,
+              )
           }
           if ns_key is Some(key) {
             if restored_by_canonical.get(key) is Some(cached) {
@@ -475,12 +498,7 @@ async fn SessionExport::artifacts(
           if max_read <= 0 {
             continue
           }
-          let root = if is_session_artifact {
-            Some(self.root.join("sessions").join(session).resource_path())
-          } else {
-            checkout.map(path => path.resource_path())
-          }
-          guard root is Some(root) else {
+          guard read_root is Some(root) else {
             if ns_key is Some(key) {
               restored_by_canonical[key] = None
             } else {

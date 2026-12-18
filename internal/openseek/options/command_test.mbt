@@ -101,3 +101,69 @@ test "root command reports its version for --version and -V" {
     assert_eq(text, "openseek 0.9.3")
   }
 }
+
+///|
+test "artifact CLI options live only on run and serve and reject contradictions" {
+  for subcommand in ["run", "serve"] {
+    guard @options.root_command().parse(
+        argv=[subcommand, "--artifacts-dir", "out/art"],
+        env=Map([]),
+      ).subcommand
+      is Some((_, matches)) else {
+      fail("expected \{subcommand} subcommand")
+    }
+    @options.reject_artifacts_contradiction(matches)
+    guard @options.root_command().parse(
+        argv=[subcommand, "--no-artifacts"],
+        env=Map([]),
+      ).subcommand
+      is Some((_, disabled)) else {
+      fail("expected \{subcommand} subcommand")
+    }
+    @options.reject_artifacts_contradiction(disabled)
+    guard @options.root_command().parse(
+        argv=[subcommand, "--no-artifacts", "--artifacts-dir", "out/art"],
+        env=Map([]),
+      ).subcommand
+      is Some((_, conflict)) else {
+      fail("expected \{subcommand} subcommand")
+    }
+    try @options.reject_artifacts_contradiction(conflict) catch {
+      err =>
+        assert_true(
+          "\{err}".contains("--no-artifacts contradicts --artifacts-dir"),
+        )
+    } noraise {
+      _ => fail("expected --no-artifacts + --artifacts-dir conflict")
+    }
+    guard @options.root_command().parse(
+        argv=[subcommand, "--artifacts-dir", ""],
+        env=Map([]),
+      ).subcommand
+      is Some((_, empty)) else {
+      fail("expected \{subcommand} subcommand")
+    }
+    try @options.reject_artifacts_contradiction(empty) catch {
+      err => assert_true("\{err}".contains("--artifacts-dir must not be empty"))
+    } noraise {
+      _ => fail("expected empty --artifacts-dir to fail")
+    }
+  }
+  for
+    argv in [
+      ["mcp", "--artifacts-dir", "out"],
+      ["mcp", "--no-artifacts"],
+      ["sessions", "list", "--artifacts-dir", "out"],
+      ["sessions", "list", "--no-artifacts"],
+      ["auth", "status", "--artifacts-dir", "out"],
+      ["auth", "status", "--no-artifacts"],
+    ] {
+    try {
+      @options.root_command().parse(argv~, env=Map([])) |> ignore
+      let cmd = argv.join(" ")
+      fail("expected \{cmd} to be rejected")
+    } catch {
+      err => assert_true("\{err}".contains("unexpected argument"))
+    }
+  }
+}

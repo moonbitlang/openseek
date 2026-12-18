@@ -221,3 +221,216 @@ async test "artifact enforces session file count quota" {
     assert_true(over.content.contains("count limit"))
   })
 }
+
+///|
+async test "artifact rejects case collisions, portable-unsafe names, and scrubs host paths" {
+  @vfs.with_tmpdir(root => {
+    let ws = root + "/workspace"
+    let scratch = root + "/scratch"
+    let artifacts = root + "/secret-host-artifacts"
+    @fs.mkdir(ws)
+    let tool = @artifact.definition(
+      artifacts_dir=artifacts,
+      workspace_root=ws,
+      scratch_dir=scratch,
+    )
+    // Extended Windows reserved names, unsafe chars, DEL, and UTF-8 > 128B CJK are rejected.
+    for
+      bad in [
+        "a<b.html",
+        "a>b.html",
+        "a\"b.html",
+        "a|b.html",
+        "a?b.html",
+        "a*b.html",
+        "bad\u{7f}.html",
+        "NUL .html",
+        "CONIN$.txt",
+        "CONOUT$.html",
+        "COM¹.html",
+        "LPT³.svg",
+        "中".repeat(43),
+      ] {
+      let res = call_artifact(tool, {
+        "action": "publish",
+        "name": bad,
+        "content": "x",
+      })
+      assert_true(res.is_error, msg="expected rejection for '\{bad}'")
+    }
+    // Failed publishes leave zero filesystem side effects.
+    assert_false(@fs.exists(artifacts))
+    // 126-byte UTF-8 CJK name and flat `target` are accepted.
+    assert_false(
+      call_artifact(tool, {
+        "action": "publish",
+        "name": "中".repeat(42),
+        "content": "ok",
+      }).is_error,
+    )
+    assert_false(
+      call_artifact(tool, {
+        "action": "publish",
+        "name": "target",
+        "content": "ok",
+      }).is_error,
+    )
+    // ASCII case-insensitive collision is rejected even on case-sensitive FS.
+    assert_false(
+      call_artifact(tool, {
+        "action": "publish",
+        "name": "Dashboard-v1.html",
+        "content": "<h1>v1</h1>",
+      }).is_error,
+    )
+    let collision = call_artifact(tool, {
+      "action": "publish",
+      "name": "dashboard-v1.html",
+      "content": "<h1>v2</h1>",
+    })
+    assert_true(collision.is_error)
+    assert_true(
+      collision.content.contains("already exists") ||
+      collision.content.contains("conflicts with existing artifact"),
+      msg=collision.content,
+    )
+    // list uses strict lexicographical order and ignores symlinks, subdirs, and dotfiles.
+    @fs.mkdir(artifacts + "/nested-dir")
+    @fs.write_text(artifacts + "/.hidden.tmp", "tmp")
+    let outside = root + "/outside.txt"
+    @fs.write_text(outside, "secret")
+    @fs.symlink(target=outside, artifacts + "/sym.txt")
+    let listed = call_artifact(tool, { "action": "list" })
+    assert_false(listed.is_error, msg=listed.content)
+    guard listed.data is Some({ "artifacts": Array(rows), .. }) else {
+      fail("expected structured list data")
+    }
+    let names = rows.map(row => {
+      match row {
+        { "name": String(name), .. } => name
+        _ => ""
+      }
+    })
+    assert_eq(names, ["Dashboard-v1.html", "target", "中".repeat(42)])
+    // read and copy_to_scratch reject symlinked entries inside artifacts_dir.
+    assert_true(
+      call_artifact(tool, { "action": "read", "name": "sym.txt" }).is_error,
+    )
+    assert_true(
+      call_artifact(tool, { "action": "copy_to_scratch", "name": "sym.txt" }).is_error,
+    )
+    // copy_to_scratch rejects .git/.worktrees/reserved dests BEFORE creating scratch.
+    for bad_dest in [".git/config", ".worktrees/a", "sub/NUL .txt", "a<b.txt"] {
+      let res = call_artifact(tool, {
+        "action": "copy_to_scratch",
+        "name": "Dashboard-v1.html",
+        "dest": bad_dest,
+      })
+      assert_true(res.is_error, msg="expected dest rejection for \{bad_dest}")
+    }
+    assert_false(@fs.exists(scratch))
+    // OS errors never leak the physical artifacts_dir path.
+    let blocked_dir = root + "/not-a-dir-secret-path"
+    @fs.write_text(blocked_dir, "file, not dir")
+    let bad_tool = @artifact.definition(
+      artifacts_dir=blocked_dir,
+      workspace_root=ws,
+    )
+    let err = call_artifact(bad_tool, {
+      "action": "publish",
+      "name": "a.html",
+      "content": "<p>x</p>",
+    })
+    assert_true(err.is_error)
+    assert_false(
+      err.content.contains("not-a-dir-secret-path"),
+      msg="error leaked physical artifacts_dir: \{err.content}",
+    )
+  })
+}
+
+///|
+async test "artifact enforces 20 MiB single-file, 64 MiB total, 8 MiB inline, and 1 MiB read bounds" {
+  @vfs.with_tmpdir(root => {
+    let ws = root + "/workspace"
+    let scratch = root + "/scratch"
+    let artifacts = root + "/artifacts"
+    @fs.mkdir(ws)
+    @fs.mkdir(scratch)
+    let tool = @artifact.definition(
+      artifacts_dir=artifacts,
+      workspace_root=ws,
+      scratch_dir=scratch,
+    )
+    // 1 MiB + 1 text artifact publishes cleanly, but read() rejects with copy_to_scratch guidance.
+    let over_read = "a".repeat(@artifact.MaxArtifactReadBytes + 1)
+    let pub_text = call_artifact(tool, {
+      "action": "publish",
+      "name": "big.txt",
+      "content": over_read,
+    })
+    assert_false(pub_text.is_error, msg=pub_text.content)
+    let read_over = call_artifact(tool, { "action": "read", "name": "big.txt" })
+    assert_true(read_over.is_error)
+    assert_true(read_over.content.contains("1 MiB"))
+    assert_true(read_over.content.contains("copy_to_scratch"))
+    // 8 MiB + 1 HTML publishes cleanly with inline_preview=false and plain openseek-file fence.
+    let over_inline_path = scratch + "/large.html"
+    let over_inline_bytes = Bytes::make(
+      @artifact.InlinePreviewLimitBytes + 1,
+      b'x',
+    )
+    @fs.write_binary(over_inline_path, over_inline_bytes)
+    let pub_html = call_artifact(tool, {
+      "action": "publish",
+      "name": "large.html",
+      "from_path": over_inline_path,
+    })
+    assert_false(pub_html.is_error, msg=pub_html.content)
+    assert_true(
+      pub_html.content.contains("```openseek-file\nartifact/large.html\n```"),
+    )
+    assert_false(pub_html.content.contains("openseek-file artifact"))
+    assert_true(pub_html.data is Some({ "inline_preview": False, .. }))
+    // 20 MiB + 1 single file is rejected.
+    let over_single_path = scratch + "/huge.bin"
+    @fs.write_binary(
+      over_single_path,
+      Bytes::make(@artifact.MaxArtifactFileBytes + 1, b'y'),
+    )
+    let pub_huge = call_artifact(tool, {
+      "action": "publish",
+      "name": "huge.bin",
+      "from_path": over_single_path,
+    })
+    assert_true(pub_huge.is_error)
+    assert_true(
+      pub_huge.content.contains("limit") || pub_huge.content.contains("20 MiB"),
+      msg=pub_huge.content,
+    )
+    // 64 MiB session total cap: already used ~9 MiB; adding three 19 MiB files exceeds 64 MiB on the 3rd.
+    let chunk_path = scratch + "/chunk19.bin"
+    @fs.write_binary(chunk_path, Bytes::make(19 * 1024 * 1024, b'z'))
+    assert_false(
+      call_artifact(tool, {
+        "action": "publish",
+        "name": "part-1.bin",
+        "from_path": chunk_path,
+      }).is_error,
+    )
+    assert_false(
+      call_artifact(tool, {
+        "action": "publish",
+        "name": "part-2.bin",
+        "from_path": chunk_path,
+      }).is_error,
+    )
+    let over_total = call_artifact(tool, {
+      "action": "publish",
+      "name": "part-3.bin",
+      "from_path": chunk_path,
+    })
+    assert_true(over_total.is_error)
+    assert_true(over_total.content.contains("64 MiB"))
+  })
+}

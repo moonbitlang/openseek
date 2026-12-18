@@ -418,4 +418,26 @@ test "artifacts_dir_override returns None when omitted, resolves relative paths,
   } noraise {
     _ => fail("expected empty --artifacts-dir to be rejected")
   }
+  let disabled = @testkit.run_matches(
+    argv=["--no-artifacts", "write", "MoonBit"],
+    env={ "DEEPSEEK": "test-key" },
+  )
+  assert_true(@setup.artifacts_disabled(disabled))
+  assert_false(@setup.artifacts_disabled(omitted))
+  let conflict = @testkit.run_matches(
+    argv=[
+      "--no-artifacts", "--artifacts-dir", "out/artifacts", "write", "MoonBit",
+    ],
+    env={ "DEEPSEEK": "test-key" },
+  )
+  try
+    ignore(@setup.artifacts_dir_override(conflict, workspace_root="/work"))
+  catch {
+    err =>
+      assert_true(
+        "\{err}".contains("--no-artifacts contradicts --artifacts-dir"),
+      )
+  } noraise {
+    _ => fail("expected --no-artifacts + --artifacts-dir conflict")
+  }
 }

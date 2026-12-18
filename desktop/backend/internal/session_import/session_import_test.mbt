@@ -338,6 +338,15 @@ async test "JSON import decodes session-scoped artifacts, skips workspace previe
       parent_artifacts=Map([("scratch/artifact/demo.html.", "trailing-dot")]),
     ),
     dataset_with_artifacts(
+      parent_artifacts=Map([("artifact/ a.html", "leading-space")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("artifact/bad\u{7f}.html", "del-char")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("scratch/artifact/.chart.html", "hidden-legacy")]),
+    ),
+    dataset_with_artifacts(
       parent_artifacts=Map([("scratch/artifact/demo.html ", "trailing-space")]),
     ),
   ]
@@ -366,4 +375,13 @@ async test "JSON import decodes session-scoped artifacts, skips workspace previe
     error => raise error
   }
   assert_true(unknown_owner_refused)
+  // Flat `artifact/target` is accepted (nested dir blacklist applies only to legacy trees).
+  let flat_target = dataset_with_artifacts(
+    parent_artifacts=Map([("artifact/target", "ok")]),
+  )
+  let target_records = @session_import.prepare(JsonFile(text=flat_target))
+  assert_eq(
+    find_artifact(target_records[0].artifacts, SessionArtifact("target")),
+    Some("ok"),
+  )
 }

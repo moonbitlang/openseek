@@ -117,6 +117,7 @@ pub fn definition(
   read_only~ : Bool = false,
   file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   bg_runtime? : @bgjobs.BgJobRuntime,
   job_dir? : String,
   scratch_dir? : String,
@@ -181,6 +182,7 @@ pub fn definition(
           read_only~,
           file_state~,
           write_scope?,
+          denied_writes?,
           saved~,
           bg_runtime?,
           job_dir?,
@@ -335,6 +337,7 @@ async fn execute(
   read_only~ : Bool,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   saved~ : Ref[String?],
   bg_runtime? : @bgjobs.BgJobRuntime,
   job_dir? : String,
@@ -376,6 +379,7 @@ async fn execute(
           source,
           read_only~,
           write_scope?,
+          denied_writes?,
           scratch_dir?,
         )
       }) catch {
@@ -1902,7 +1906,7 @@ fn description(
   if artifacts {
     sb <+ "\n\n"
     sb <+
-      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`, also callable from PTC scripts via `@tools.call("artifact", { "action": "publish", ... })`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
   }
   sb.to_string()
 }

@@ -45,7 +45,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|**Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
           #|      #|
-          #|      #|The published `artifacts/` files are retained across turns, saved-session restarts, archive/restore, exports, and forks. Permanent session deletion removes them.
+          #|      #|The published `artifacts/` files are retained across turns, saved-session restarts, archive/restore, and local forks; permanent session deletion removes them. Inline HTML/SVG deliverables (≤ 8 MiB UTF-8) are also bundled into conversation exports and shares, while binary or larger deliverables (PPTX, PDF, DOCX, PNG, etc.) remain attached to the session for preview, download, and single-file sharing.
           #|      #|
           #|      #|## Using the `artifact` tool
           #|      #|
@@ -78,7 +78,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|   - For text artifacts (HTML, SVG, Markdown, CSV), call `artifact(action="read", name="planner-v1.html")` to inspect the prior revision, then publish `planner-v2.html`.
           #|      #|   - For binary or large artifacts (PPTX, PDF, DOCX, PNG), call `artifact(action="copy_to_scratch", name="deck-v1.pptx", dest="edit/deck.pptx")`, modify it in `scratch/` with CLI tools, and publish `deck-v2.pptx` via `from_path`.
           #|      #|
-          #|      #|Quotas: up to 20 MiB per file (8 MiB for inline HTML/SVG iframe preview), 64 files and 64 MiB total per session, flat single filenames only (no subdirectories or leading dots).
+          #|      #|Quotas: up to 20 MiB per file (8 MiB for inline HTML/SVG iframe preview, 1 MiB for `artifact(action="read")`), 64 files and 64 MiB total per session, flat single filenames up to 128 UTF-8 bytes (no subdirectories, leading dots, or case-insensitive duplicates).
           #|      #|
           #|      #|## Interactive answers
           #|      #|
@@ -93,7 +93,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|3. **Flow naturally**: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
           #|      #|4. **Interactive charts in HTML**: for standard interactive charts (hover tooltips, series toggles, sliders, comparisons), render inline SVG or Canvas directly in the HTML page using the host theme tokens. For quantitative/scientific charts that need precise statistical calculations or scales (histograms, box/violin plots, contours, heatmaps, error bars, polar/date axes), generate a static `.svg` with MoonPlot in `scratch/` (see `guide:diagrams/charts`) and publish it via `artifact(action="publish", name="<name>-v1.svg", from_path=...)`.
           #|      #|5. **Wire the bridge**: call `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
-          #|      #|6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>.html` directly with an `openseek-file artifact` fence.
+          #|      #|6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>` directly with an `openseek-file artifact` fence.
           #|      #|
           #|      #|If a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there, and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
           #|      #|

@@ -35,9 +35,53 @@ async fn validate_artifact_directory(
 }
 
 ///|
+const MaxForkFlatArtifactBytes : Int32 = 20 * 1024 * 1024
+
+///|
+async fn read_regular_file_capped(path : String, max_bytes : Int32) -> Bytes {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  guard file.kind() is Regular else {
+    fail(
+      "cannot fork session artifacts containing a subdirectory, symlink, or special file",
+    )
+  }
+  let size = file.size()
+  guard size <= max_bytes.to_int64() else {
+    fail("cannot fork session artifact exceeding 20 MiB")
+  }
+  let initial = if size <= 0L { 4096 } else { size.to_int() + 1 }
+  let cap = if initial > max_bytes + 1 { max_bytes + 1 } else { initial }
+  let buf = Buffer(capacity=cap)
+  let chunk = FixedArray::make(65536, b'\x00')
+  let mut total = 0
+  for ;; {
+    let remaining = max_bytes + 1 - total
+    guard remaining > 0 else {
+      fail("cannot fork session artifact exceeding 20 MiB")
+    }
+    let want = if remaining < chunk.length() {
+      remaining
+    } else {
+      chunk.length()
+    }
+    let n = file.read_into(chunk.mut_view(end=want))
+    if n == 0 {
+      break
+    }
+    total += n
+    guard total <= max_bytes else {
+      fail("cannot fork session artifact exceeding 20 MiB")
+    }
+    buf.write_bytesview(Bytes::from_array(chunk[:n]))
+  }
+  buf.to_bytes()
+}
+
+///|
 /// Copy flat durable artifacts from `source` to `destination`, skipping hidden
-/// staging files (`.` prefix) and refusing subdirectories, symlinks, or
-/// special files.
+/// staging files (`.` prefix) and refusing subdirectories, symlinks, special
+/// files, or files exceeding 20 MiB.
 async fn copy_flat_artifacts(source : String, destination : String) -> Unit {
   let names : Array[String] = []
   for name in @fs.readdir(source, include_hidden=true) {
@@ -58,7 +102,8 @@ async fn copy_flat_artifacts(source : String, destination : String) -> Unit {
   for name in names {
     let from = "\{source}/\{name}"
     let to = "\{destination}/\{name}"
-    @fs.write_binary(to, @fs.read_binary(from), create_mode=CreateNew)
+    let bytes = read_regular_file_capped(from, MaxForkFlatArtifactBytes)
+    @fs.write_binary(to, bytes, create_mode=CreateNew, permission=0o600)
   }
 }
 

@@ -280,6 +280,7 @@ pub async fn build_tools(
       @mbtx.definition(
         workspace_root~,
         file_state~,
+        denied_writes?,
         bg_runtime~,
         job_dir=scratch,
         scratch_dir?=session_scratch_dir,
