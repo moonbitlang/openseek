@@ -66,6 +66,14 @@ fn toggle_class(element : @dom.Element, name : String, enabled : Bool) -> Unit {
 }
 
 ///|
+fn has_class(element : @dom.Element, name : String) -> Bool {
+  let classes : @js.Value = @js.Value::cast_from(element).get_with_string(
+    "classList",
+  )
+  classes.apply_with_string("contains", [@js.Value::cast_from(name)])
+}
+
+///|
 fn element_style(element : @dom.Element) -> @dom.CSSStyleDeclaration {
   @js.Value::cast_from(element).get_with_string("style")
 }
