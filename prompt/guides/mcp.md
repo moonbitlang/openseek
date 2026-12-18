@@ -2,7 +2,7 @@ Discovering and using external services through MCP.
 
 # MCP services
 
-MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. Their tools are not in your function list, and `@openseek_tools.call` does not reach them; a script uses the SDK's `mcp` package. When a task may involve such a service, or before concluding that something cannot be done, search the catalog for candidate tools:
+MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. MCP tools are not exposed as direct tools or via `@tools.call`; access them from an `mbtx` script using the SDK's `mcp` package. When a task may involve such a service, or before concluding that something cannot be done, search the catalog for candidate tools:
 
 ```mbtx
 ---
@@ -54,6 +54,6 @@ fn main {
 }
 ```
 
-`data` comes from the server's `structuredContent`; `content` renders its content blocks as text. A tool can return either or both. `data` is absent when the server supplies no structured result or it exceeds the reply budget. Use `content` for text results. For a read that needs structured data, narrow an oversized query or reduce its page size. Images are saved as files listed in `images`; pass a path to `@openseek_tools.call("image", { "path": path })` to view one. To apply a known operation across catalog entries, such as the same check on every server, iterate over `page.tools` in one script. Each `ToolSummary` has `server`, `name`, and `description`; a page holds a limited number of tools and `next_offset` continues the listing. Each `ToolDescription` from `@mcp.describe` has `server`, `name`, `description`, `instructions : String?`, `input_schema : Json`, and `text : String` — if a huge `input_schema` is truncated in `info.text`, inspect or filter `info.input_schema` directly in your script.
+`data` comes from the server's `structuredContent`; `content` renders its content blocks as text. A tool can return either or both. `data` is absent when the server supplies no structured result or it exceeds the reply budget. Use `content` for text results. For a read that needs structured data, narrow an oversized query or reduce its page size. Images are saved as files listed in `images`; pass a path to `@tools.call("image", { "path": path })` to view one. To apply a known operation across catalog entries, such as the same check on every server, iterate over `page.tools` in one script. Each `ToolSummary` has `server`, `name`, and `description`; a page holds a limited number of tools and `next_offset` continues the listing. Each `ToolDescription` from `@mcp.describe` has `server`, `name`, `description`, `instructions : String?`, `input_schema : Json`, and `text : String` — if a huge `input_schema` is truncated in `info.text`, inspect or filter `info.input_schema` directly in your script.
 
 An MCP call that changes something (posts, creates, updates, deletes) acts on real systems: make each intended change once and treat its successful result as the outcome. Never send a test or probe call to learn how a tool behaves, and do not repeat a change to verify it; read state with a reading tool when you need to check it.
