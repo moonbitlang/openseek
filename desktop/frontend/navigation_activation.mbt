@@ -95,13 +95,20 @@ fn activate_navigation(
     )
   }
   if location.target is CloudDraft(account=owner, id~) {
+    if owner is None && model.account is None {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
+      )
+    }
     guard model.account is Some(account) &&
       model.cloud.user_id == Some(account.user.user_id) else {
       return (@cmd.none, { ..model, selected_conversation: None, })
     }
     let account = account.user.user_id
-    guard (owner is None || owner == Some(account)) &&
-      model.cloud.draft_identity() == Some(@interop.Cloud(account~, session=id)) else {
+    if owner is Some(owner) && owner != account {
       return (
         @cmd.none,
         {
@@ -109,6 +116,15 @@ fn activate_navigation(
           selected_conversation: None,
           navigation: { ..model.navigation, phase: Missing, },
         },
+      )
+    }
+    guard model.cloud.draft_identity() ==
+      Some(@interop.Cloud(account~, session=id)) else {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
       )
     }
     return (
