@@ -582,7 +582,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "slides/design" => (
           #|      #|# Presentation Design Guidelines
           #|      #|
-          #|      #|**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document.
+          #|      #|**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document. Default to Typst (read the `typst` skill, `guide:slides/typst-layout`, and `guide:slides/typst-syntax-cautions`) when creating new presentations or `.pptx`/PDF slide decks, or when revising a deck whose `.typ` source is available.
           #|      #|
           #|      #|## 1. Understanding the Requirements
           #|      #|
@@ -630,10 +630,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Compile with the MoonBit Typst CLI
           #|      #|
-          #|      #|Run the CLI directly with `moonx cli/typst`:
+          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`:
           #|      #|
           #|      #|```sh
-          #|      #|moonx cli/typst compile slide.typ slide.pdf
+          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pptx
+          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
           #|      #|```
           #|      #|
           #|      #|Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
@@ -656,11 +657,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Finding Local Fonts
           #|      #|
-          #|      #|When you need to set a specific font in a Typst document, you can list the fonts available on the device in a way like the following (using Simplified Chinese SC as an example):
-          #|      #|
-          #|      #|```
-          #|      #|@shell.Pipeline([@shell.Cmd("moonx", ["cli/typst", "fonts"]), @shell.Cmd("rg", ["SC"])]).output()
-          #|      #|```
+          #|      #|When you need to set a specific font in a Typst document, list the fonts available on the device with `moonx moonbitlang/typst/cmd -- fonts` and filter the output in your script (for example, matching `SC` for Simplified Chinese fonts).
           #|      #|
           #|    )
           #|    "slides/typst-syntax-cautions" => (
@@ -714,13 +711,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|$dots.c$ // ⋯ (centered ellipsis)
           #|      #|```
           #|      #|
-          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx cli/typst eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
+          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx moonbitlang/typst/cmd -- eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
           #|      #|
           #|    )
           #|    "slides/typst-touying" => (
           #|      #|# Touying for PDF Animations
           #|      #|
-          #|      #|Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations. Use plain Typst for static slides.
+          #|      #|Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations, and `@preview/touying` is available in local Typst package or cache directories (Wasm `moonx` does not download packages from Typst Universe). Use plain Typst for `.pptx` output or static PDF slides.
           #|      #|
           #|      #|```typst
           #|      #|#import "@preview/touying:0.7.4": *

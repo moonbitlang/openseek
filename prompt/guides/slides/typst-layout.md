@@ -4,10 +4,11 @@ Slide layout in Typst.
 
 ## Compile with the MoonBit Typst CLI
 
-Run the CLI directly with `moonx cli/typst`:
+Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`:
 
 ```sh
-moonx cli/typst compile slide.typ slide.pdf
+moonx moonbitlang/typst/cmd -- compile slide.typ slide.pptx
+moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
 ```
 
 Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
@@ -30,8 +31,4 @@ When page numbers are needed, use Typst's automatic page numbering instead of ha
 
 ## Finding Local Fonts
 
-When you need to set a specific font in a Typst document, you can list the fonts available on the device in a way like the following (using Simplified Chinese SC as an example):
-
-```
-@shell.Pipeline([@shell.Cmd("moonx", ["cli/typst", "fonts"]), @shell.Cmd("rg", ["SC"])]).output()
-```
+When you need to set a specific font in a Typst document, list the fonts available on the device with `moonx moonbitlang/typst/cmd -- fonts` and filter the output in your script (for example, matching `SC` for Simplified Chinese fonts).
