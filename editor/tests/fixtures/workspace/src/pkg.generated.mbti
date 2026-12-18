@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "readonly/fixture/src"
+
+// Values
+pub let another_documented_value : Int32
+
+pub let documented_value : Int32
+
+pub fn guarded_step() -> Int32
+
+pub fn main_fixture() -> Unit
+
+pub fn startup_event() -> StartupEvent
+
+pub let undocumented_value : Int32
+
+// Errors
+
+// Types and methods
+pub struct StartupEvent {
+  message : String
+}
+
+// Type aliases
+
+// Traits

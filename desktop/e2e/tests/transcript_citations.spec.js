@@ -32,14 +32,14 @@ test('detailed answers render reusable citation numbers and open their sources',
   await page.getByText('文档分析与来源引用', { exact: true }).first().click();
   const markdown = page.locator('#transcript .msg-content.markdown');
   await expect(markdown.locator('.citation')).toHaveText(['1', '2', '3', '1']);
-  const sources = markdown.getByRole('group', { name: '来源', exact: true });
+  const sources = markdown.locator('details').filter({ has: page.locator('[data-source]') });
   await expect(sources).not.toHaveAttribute('open');
   await expect(sources.locator('.citation-source')).toHaveCount(3);
   await expect(sources.locator('.citation-source-list')).toBeHidden();
   await expect(sources.locator('.citation-source-number')).toHaveText(['1', '2', '3']);
-  await expect(sources).toContainText('example.test');
-  await expect(sources).toContainText('12');
-  await expect(sources).toContainText('B2:D8');
+  await expect(sources.locator('[data-source="1"]')).toContainText('12');
+  await expect(sources.locator('[data-source="2"]')).toContainText('B2:D8');
+  await expect(sources.locator('[data-source="3"]')).toContainText('example.test');
   await expect(markdown.locator('.citation').first().getByRole('button')).toHaveAttribute('title', /年度报告\.pdf/);
 
   // Capture the real packaged browser frontend with only demo conversation data.

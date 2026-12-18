@@ -1,5 +1,6 @@
 import { test, expect } from './support/test.js';
-import { accountMenuTrigger, selectAccountMenuItem } from './support/account_menu.js';
+import { accountMenuTrigger } from './support/account_menu.js';
+import { openAccountSettings } from './support/settings.js';
 import { LocalConsoleHarness, browserAccount } from './support/local_console_harness.js';
 import { sessionA } from './support/cloud_harness.js';
 
@@ -51,13 +52,14 @@ test('local Console signs in independently, keeps its account across reload, and
   await openLocalWork(page, local);
   await page.locator('#task').fill('Keep this local draft');
   const sockets = local.localSockets.length;
-  await selectAccountMenuItem(page, 'Account');
+  const account = await openAccountSettings(page);
+  const signOut = account.getByRole('button', { name: 'Sign out', exact: true });
   local.logoutStatus = 503;
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('503');
+  await signOut.click();
+  await expect(account.getByRole('alert')).toContainText('503');
   expect(await storedAccount(page)).toEqual(browserAccount);
   local.logoutStatus = 204;
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut.click();
   await page.keyboard.press('Escape');
   await expect(accountMenuTrigger(page)).toHaveAccessibleName(signedOutName);
   expect(await storedAccount(page)).toBeNull();

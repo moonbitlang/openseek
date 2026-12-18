@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { CloudHarness, authOrigin } from './support/cloud_harness.js';
 
 const library = page => page.locator('#skills-dialog');
@@ -12,10 +12,12 @@ const alpha = {
   description: 'Plan alpha work.', author: 'acme', repository: '',
 };
 
-async function showSidebar(page) {
+async function openSkills(page) {
   if (!await page.locator('#sidebar-account-menu-trigger').isVisible()) {
     await page.locator('.sidebar-toggle').click();
   }
+  await openAccountMenu(page);
+  await page.locator('#sidebar-menu-skills').click();
 }
 
 test('browser Cloud manages the account skill library and completes its skills', async ({ page }) => {
@@ -24,11 +26,10 @@ test('browser Cloud manages the account skill library and completes its skills',
   await cloud.install();
   await page.goto(`${authOrigin}/cloud`);
   await expect(page.locator('#task')).toBeEnabled();
-  await showSidebar(page);
-  await selectAccountMenuItem(page, 'Skills');
+  await openSkills(page);
 
   // The selector identifies Cloud even when no device page is open.
-  await expect(library(page).getByRole('combobox')).toContainText('Cloud');
+  await expect(page.locator('#skills-library-trigger')).toContainText('Cloud');
   await row(page, 'alpha').getByRole('button', { name: 'Install', exact: true }).click();
   await expect.poll(() => cloud.requests.some(r => r.method === 'POST' && r.path === '/v1/me/skills')).toBe(true);
   await page.locator('#skills-tab-installed').click();
@@ -50,8 +51,7 @@ test('browser Cloud manages the account skill library and completes its skills',
   await expect(labels.filter({ hasText: '$typst' })).toBeVisible();
   await expect(labels.filter({ hasText: '$alpha' })).toBeVisible();
 
-  await showSidebar(page);
-  await selectAccountMenuItem(page, 'Skills');
+  await openSkills(page);
   await page.locator('#skills-tab-installed').click();
   await row(page, 'alpha').getByRole('switch').click();
   await expect(row(page, 'alpha').getByRole('switch')).not.toBeChecked();
@@ -83,10 +83,9 @@ test('a signed-in browser selects the named device library and Cloud', async ({ 
   await cloud.install();
   await cloud.goto();
   await expect.poll(() => cloud.device.requests.length).toBeGreaterThan(0);
-  await showSidebar(page);
-  await selectAccountMenuItem(page, 'Skills');
+  await openSkills(page);
 
-  const libraries = library(page).getByRole('combobox');
+  const libraries = page.locator('#skills-library-trigger');
   await expect(libraries).toContainText('Test Mac');
   await page.locator('#skills-tab-installed').click();
   await expect(row(page, 'local-notes')).toBeVisible();

@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function expectHeader(page, title) {
@@ -33,15 +33,16 @@ test('loading and failure retain the selected conversation title', async ({ page
   restore();
   await loadState.getByRole('button').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  const title = await page.locator('main > .topbar h1').innerText();
-  expect(title).not.toBe('');
+  await expectHeader(page, 'Second conversation');
   const composer = page.locator('#task');
   await composer.fill('Keep my unfinished draft');
-  for (const entry of ['Settings', 'Skills', 'Scheduled']) {
-    await selectAccountMenuItem(page, entry);
+  for (const entry of ['settings', 'skills', 'scheduled']) {
+    await openAccountMenu(page);
+    await page.locator(`#sidebar-menu-${entry}`).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
   }
-  await expectHeader(page, title);
+  await expectHeader(page, 'Second conversation');
   await expect(composer).toHaveValue('Keep my unfinished draft');
 });

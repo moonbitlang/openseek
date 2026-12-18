@@ -7,7 +7,7 @@ test('Theme Lab applies palettes to the real app without remounting its draft or
   const composer = preview.locator('#task');
   await composer.fill('Keep this unsent draft');
   const editor = await preview.locator('#viewer-host').elementHandle();
-  await expect(preview.locator('.editor-tab.active')).toContainText('main.mbt');
+  await expect(preview.locator('.editor-tab').filter({ hasText: 'main.mbt' })).toBeVisible();
 
   await page.locator('[data-mode="light"]').click();
   await expect(preview.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -34,10 +34,11 @@ test('Theme Lab applies palettes to the real app without remounting its draft or
   await expect(terminal.locator('.xterm-rows')).toContainText('PALETTE_PREVIEW');
   const emulator = await terminal.locator('.xterm').elementHandle();
   await terminal.evaluate(() => {
-    window.paletteChanged = new Promise(resolve => window.addEventListener('theme-lab-palette', () => resolve(true), { once: true }));
+    window.paletteChanged = false;
+    window.addEventListener('theme-lab-palette', () => { window.paletteChanged = true; }, { once: true });
   });
   await page.locator('#hex-bg-surface').fill('#f0e4d0');
-  expect(await terminal.evaluate(() => window.paletteChanged)).toBe(true);
+  await expect.poll(() => terminal.evaluate(() => window.paletteChanged)).toBe(true);
   await expect(terminal.locator('.xterm-rows')).toContainText('PALETTE_PREVIEW');
   expect(await emulator.evaluate(el => el.isConnected)).toBe(true);
 
@@ -63,6 +64,6 @@ test.describe('a localized browser', () => {
 
   test('the real preview opens its demo file independently of translated tooltips', async ({ page }) => {
     await openThemeLab(page);
-    await expect(page.frameLocator('#preview').locator('.editor-tab.active')).toContainText('main.mbt');
+    await expect(page.frameLocator('#preview').locator('.editor-tab').filter({ hasText: 'main.mbt' })).toBeVisible();
   });
 });

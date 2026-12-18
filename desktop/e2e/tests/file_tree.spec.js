@@ -258,7 +258,8 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   const tree = page.locator('#workspace-file-tree');
   await app.openQuickOpen();
   await page.getByRole('option', { name: /a\.mbt/ }).click();
-  await expect(page.locator('.editor-tab.active')).toContainText('a.mbt');
+  const currentFile = page.locator('.crumb-file');
+  await expect(currentFile).toContainText('a.mbt');
   await expect(tree).toBeHidden();
 
   await app.openReview();
@@ -266,7 +267,7 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   await expect(tree).toBeVisible();
   for (const name of ['a.mbt', 'b.mbt']) {
     await tree.getByRole('treeitem', { name, exact: true }).click();
-    await expect(page.locator('.editor-tab.active')).toContainText(name);
+    await expect(currentFile).toContainText(name);
     await expect(tree).toBeVisible();
   }
   await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
@@ -279,7 +280,7 @@ test('file tree stays open from Explorer, remembers manual toggle, and dismisses
   await expect(tree).toBeHidden();
   await page.getByTitle('Show file tree', { exact: true }).click();
   await tree.getByRole('treeitem', { name: 'b.mbt', exact: true }).click();
-  await expect(page.locator('.editor-tab.active')).toContainText('b.mbt');
+  await expect(currentFile).toContainText('b.mbt');
   await expect(tree).toBeHidden();
 });
 

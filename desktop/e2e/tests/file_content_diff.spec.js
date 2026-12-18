@@ -18,9 +18,10 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   const file = page.locator('[data-review-mode="file"]');
   const diff = mode => page.locator(`[data-diff-mode="${mode}"]`);
   const token = diff('token');
+  const tokenView = page.locator('#semantic-review-host [data-mode="token"]');
   await expect(tabs).toHaveCount(1);
   await expect(token).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#semantic-review-host[data-mode="token"]')).toBeVisible();
+  await expect(tokenView).toBeVisible();
   const baselineReads = app.requests.filter(request => request.method === 'git.original_file').length;
 
   for (const mode of [file, diff('line'), file, diff('tree'), file, token, file]) {
@@ -46,6 +47,6 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   await expect(tabs).toHaveCount(2);
   await expect(file).toHaveAttribute('aria-pressed', 'true');
   await token.click();
-  await expect(page.locator('#semantic-review-host[data-mode="token"]')).toBeVisible();
+  await expect(tokenView).toBeVisible();
   expect(await originalTab.evaluate(node => node.isConnected)).toBe(true);
 });

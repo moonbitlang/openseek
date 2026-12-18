@@ -105,7 +105,7 @@ test('Back closes export and restores the focused Web draft', {tag: '@webkit-lay
   await editor.fill('Keep this draft');
   const {token} = await expectShellSnapshot(page, shellFixtures.chatHeader);
   expect(await performSample(page, shellFixtures.export, {token})).toBe(true);
-  const dialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
+  const dialog = page.locator('#conversation-export-dialog');
   await expect(dialog.getByRole('button', {name: 'Share', exact: true})).toBeEnabled();
   await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'web'});
   expect(await page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', {cancelable: true})))).toBe(true);
@@ -130,7 +130,7 @@ test('a phone can answer a question and tap the editor with a hosted header', {t
   const choice = page.getByRole('button', {name: 'Just this chat', exact: true});
   const editor = page.locator('#task');
   await choice.tap();
-  await page.locator('.user-question-card').getByRole('button', {name: 'Send', exact: true}).tap();
+  await page.locator('.user-question-actions').getByRole('button').tap();
   await expect(choice).toBeHidden();
   const answers = cloud.requests.filter(r => r.path.endsWith('/questions/answer'));
   expect(answers.map(r => JSON.parse(r.body).answers)).toEqual([{scope: 'Just this chat'}]);
@@ -248,8 +248,7 @@ test('an editor and transfer acknowledgements expire when their presentation clo
 });
 
 for (const [surface, action, dismiss] of [
-  ['export dialog', 'export', page => page.getByRole('dialog', {name: 'Export conversation', exact: true})
-    .getByRole('button', {name: /close/i}).first()],
+  ['export dialog', 'export', page => page.locator('#conversation-export-dialog [data-slot="dialog-close"]')],
   ['full-screen file panel', 'panel', page => page.getByRole('button', {name: 'Hide panel', exact: true})],
 ]) {
   test(`closing the ${surface} restores the transcript jump with a fresh token`, {tag: '@webkit-layout'}, async ({page}) => {

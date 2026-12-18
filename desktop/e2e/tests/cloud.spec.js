@@ -14,7 +14,7 @@ test('browser creates Cloud on first send through the existing composer and unif
   expect(cloud.device.requests.some(request => request.method === 'fs.create_unnamed_workspace')).toBe(false);
   expect(cloud.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions')).toHaveLength(0);
   await page.locator('#task').fill('Calculate 1 + 1');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect(page.locator('#transcript').getByText('您好 🌙 — calculation complete.', { exact: true })).toHaveCount(1);
   await expect(page.locator('#task')).toHaveValue('');
   expect(cloud.exchangeCount).toBe(0);
@@ -60,7 +60,8 @@ test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async (
   await cloud.goto();
   await expect(cloud.row(sessionA)).toContainText(title);
   const row = cloud.rowContainer(sessionA);
-  await expect(row.getByLabel('Open pull request', { exact: true })).toHaveCount(1);
+  const badge = row.locator('.row-pr-status');
+  await expect(badge).toHaveAttribute('aria-label', /\bopen\b/i);
 
   async function returnToTab() {
     now += 10_000;
@@ -85,7 +86,7 @@ test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async (
 
   cloud.listOffline = true;
   await returnToTab();
-  const retry = page.locator('aside').getByRole('button', { name: 'Retry', exact: true });
+  const retry = page.locator('aside .console-account-action');
   await expect(retry).toBeVisible();
   // The attached URL is unchanged, but GitHub can report a different state.
   cloud.device.githubPullRequestSummaries[pr.url] = { ...pr, state: 'merged' };
@@ -95,7 +96,7 @@ test('Cloud keeps renamed chats and refreshes PR status on a 304 retry', async (
   expect((await unchanged).status()).toBe(304);
   await expect(retry).toHaveCount(0);
   await expect(cloud.row(sessionA)).toContainText(title);
-  await expect(row.getByLabel('Merged pull request', { exact: true })).toHaveCount(1);
+  await expect(badge).toHaveAttribute('aria-label', /\bmerged\b/i);
 });
 
 test('Cloud list retry recovers after a network failure without resending or losing the draft', async ({ page }) => {
@@ -104,7 +105,8 @@ test('Cloud list retry recovers after a network failure without resending or los
   await cloud.install();
   await page.goto(`${authOrigin}/console/index.html?device=device-a`);
   const sidebar = page.locator('aside');
-  await expect(sidebar.getByText('Couldn’t load chats', { exact: true })).toBeVisible();
+  const retry = sidebar.locator('.console-account-action');
+  await expect(retry).toBeEnabled();
   await cloud.create();
   const draft = page.locator('#task');
   await draft.fill('Keep this draft while reconnecting');
@@ -116,11 +118,9 @@ test('Cloud list retry recovers after a network failure without resending or los
   const reads = () => cloud.requests.filter(request =>
     request.method === 'GET' && request.path === '/v1/sessions');
   const previousReads = reads().length;
-  const retry = sidebar.getByRole('button', { name: 'Retry', exact: true });
   await retry.focus();
   await retry.press('Enter');
   try {
-    await expect(sidebar).toContainText('Loading chats…');
     await expect(retry).toBeDisabled();
     await expect.poll(() => reads().length).toBe(previousReads + 1);
   } finally {

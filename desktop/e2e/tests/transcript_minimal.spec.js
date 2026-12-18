@@ -263,7 +263,7 @@ test('minimal transcript clears jump to latest when the answered turn fits the v
   await app.goto();
   await app.openSession();
   const transcript = page.locator('#transcript');
-  const jump = page.getByTitle('Jump to latest', { exact: true });
+  const jump = page.locator('button.jump-latest');
   await expect(page.locator('#stream .minimal-tools')).toBeVisible();
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await expect(jump).toBeVisible();
@@ -304,7 +304,8 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Update supporting files');
   await tools.locator(':scope > summary').click();
   const calls = tools.locator('.minimal-call');
-  await expect(calls.getByRole('img')).toHaveCount(2);
+  const pending = calls.locator('.tool-status[role="img"]');
+  await expect(pending).toHaveCount(2);
   await expect(calls.locator('.minimal-call-caption')).toHaveText([
     'Update the entry point', 'Update supporting files',
   ]);
@@ -317,7 +318,7 @@ test('minimal edits keep summaries and states while detailed mode retains diffs'
   }
   await expect(tools.locator(':scope > summary > .minimal-summary-text')).toHaveText('Batch rejected');
   await expect(calls.last().locator('.minimal-call-caption')).toHaveText('Batch rejected');
-  await expect(calls.getByRole('img')).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(calls.locator('.editor-diff-preview, .tool-diff')).toHaveCount(0);
   await expect(stream).not.toContainText('PARAMETER_SENTINEL');
   await expect(stream).not.toContainText('OUTPUT_SENTINEL');
@@ -361,14 +362,16 @@ test('minimal live process absorbs the heartbeat row and keeps open state across
   const summary = tools.locator(':scope > summary');
   await expect(stream.locator(':scope > .transcript-run-status')).toHaveCount(0);
   await expect(tools).not.toHaveAttribute('open', '');
-  await expect(summary).toHaveAccessibleName(/Count lines.*3/);
+  await expect(summary).toHaveAccessibleName(/Count lines/);
+  await expect(summary).toHaveAccessibleName(/\b3\b/);
   const working = await summary.innerText();
   await summary.click();
   await expect(tools).toHaveAttribute('open', '');
   const original = await tools.elementHandle();
   app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'reasoning_delta', content: 'Plan' } });
   await expect.poll(() => summary.innerText()).not.toBe(working);
-  await expect(summary).toHaveAccessibleName(/Count lines.*3/);
+  await expect(summary).toHaveAccessibleName(/Count lines/);
+  await expect(summary).toHaveAccessibleName(/\b3\b/);
   expect(await original.evaluate(node => node.isConnected)).toBe(true);
   app.notify('agent.event', { run_id: 'run-e2e', session: 'session-1', event: { event: 'assistant_delta', content: 'Streaming reply prose.' } });
   await expect(stream.getByText('Streaming reply prose.', { exact: true })).toBeVisible();

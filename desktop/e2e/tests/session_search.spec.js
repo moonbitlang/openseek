@@ -244,7 +244,7 @@ test('stale body search replies are discarded and failures stay distinct from ze
   await input.fill('gasket');
   await expect.poll(() => app.requests.some(r => r.method === 'session.cancel_search')).toBe(true);
   // Error alert appears instead of "No matching conversations", while title hit remains visible and stale hit is discarded.
-  await expect(page.locator('.sidebar-search-status')).toContainText('cli/rg unavailable on host');
+  await expect(page.getByRole('alert')).toContainText('cli/rg unavailable on host');
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toContainText('Gasket spec');
 });

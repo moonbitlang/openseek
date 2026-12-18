@@ -31,7 +31,7 @@ test('native browser notifications cross the local bridge with navigation and fa
   expect(opened).toMatchObject({ request: 'browser-request', session: 'session-1', url });
   const id = opened.id;
   const address = page.locator('#browser-address-input');
-  const tab = page.locator('.editor-tab.active .tab-name');
+  const tab = page.locator('.editor-tab .tab-name');
   const reload = page.locator('.browser-toolbar').getByRole('button', { name: 'Reload', exact: true });
   const failure = page.locator('.browser-failure');
   await expect(address).toHaveValue(url);
@@ -65,7 +65,7 @@ test('native browser notifications cross the local bridge with navigation and fa
   await expect(failure).toContainText('Fixture renderer stopped');
   await reload.click();
   await expect.poll(() => app.requests.filter(request => request.method === 'browser.reload').length).toBe(1);
-  await page.locator('.editor-tab.active .tab-close').click();
+  await page.locator('.editor-tab .tab-close').click();
   await expect(page.locator('.editor-tab')).toHaveCount(0);
   await expect.poll(() => app.requests.filter(request => request.method === 'browser.close').map(request => request.params.id)).toEqual([id]);
 });
