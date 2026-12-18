@@ -4057,7 +4057,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// structured report, and fails on a blocker finding; no retries or
           #|/// automatic edits. In swarm mode several reviewers audit in parallel, one
           #|/// per lens, their findings are merged, and fresh reviewers try to refute
-          #|/// each serious one (docs/plans/review-swarm.md).
+          #|/// each serious one.
           #|const Usage : String =
           #|  #|usage: @builtin/review.mbtx [--sha COMMIT [--dirty]]
           #|  #|                            [--swarm | --lens NAME ...] [--verify N]
@@ -4960,7 +4960,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// finds nothing left to shrink: one worker per package resolves each
           #|/// exported item no other package uses, a fresh explore child reviews each
           #|/// change, and each round becomes one pull request stacked on the previous
-          #|/// round's, never merged (docs/plans/shrink-fixed-point.md).
+          #|/// round's, never merged.
           #|let shrink_command : @argparse.Command = @argparse.Command(
           #|  "@builtin/shrink.mbtx",
           #|  about=(
@@ -5144,8 +5144,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|const NameChars : Int = 40
           #|
           #|///|
-          #|/// What workers and reviewers are told about shrinking a package's API: the
-          #|/// method of shrink_package.md and the traps past sweeps hit.
+          #|/// Guidance for workers and reviewers on shrinking a package's API and
+          #|/// avoiding the traps past sweeps hit.
           #|const Guidance : String =
           #|  #|# Shrinking a MoonBit package's public API
           #|  #|
@@ -5814,7 +5814,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// Packages that other packages import only for their tests: test kits,
-          #|/// whose test-only items are their purpose (shrink_package.md).
+          #|/// whose test-only items are their purpose.
           #|async fn test_kits() -> Array[String] {
           #|  let production : Array[String] = []
           #|  let tests : Array[String] = []
@@ -7099,7 +7099,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// simplifications: explore scouts list candidates, one worker per chosen
           #|/// package makes the change in its own worktree, a fresh explore child
           #|/// reviews each change, and each accepted one is pushed and opened as its own
-          #|/// pull request, never merged (docs/plans/simplify-swarm.md).
+          #|/// pull request, never merged.
           #|let simplify_command : @argparse.Command = @argparse.Command(
           #|  "@builtin/simplify.mbtx",
           #|  about=(

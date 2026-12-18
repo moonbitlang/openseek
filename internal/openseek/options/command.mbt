@@ -98,7 +98,7 @@ pub fn root_command() -> @argparse.Command {
           OptionArg(
             "result-file",
             long="result-file",
-            about="Write how the run ended (status, answer, session, token usage) to this file as JSON once it is over; see docs/run-result.md. A missing file means the run did not finish.",
+            about="Write how the run ended (status, answer, session, token usage) to this file as JSON once it is over; see docs/protocols/run-result.md. A missing file means the run did not finish.",
           ),
           OptionArg(
             "result-root",
@@ -120,7 +120,7 @@ pub fn root_command() -> @argparse.Command {
             "input-format",
             long="input-format",
             default_values=["text"],
-            about="text: the task is the command-line words. json: read one JSON request from stdin instead (see docs/run-result.md).",
+            about="text: the task is the command-line words. json: read one JSON request from stdin instead (see docs/protocols/run-result.md).",
           ),
         ],
         flags=[

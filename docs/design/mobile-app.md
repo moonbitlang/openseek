@@ -1,7 +1,7 @@
 # Mobile App Design & Style Constraints
 
 Canonical design, interaction, and visual rules for MoonBit 365 mobile apps (Android & iOS).
-Protocol wire details live in [Mobile Shell V2](../desktop/frontend/mobile_shell/README.md); build and release commands live in [android/README.md](../android/README.md) and [ios/README.md](../ios/README.md).
+Protocol wire details live in [Mobile Shell V2](../../desktop/frontend/mobile_shell/README.md); build and release commands live in [android/README.md](../../android/README.md) and [ios/README.md](../../ios/README.md).
 
 ## 1. Ownership & Architecture Boundaries
 
@@ -18,7 +18,7 @@ Protocol wire details live in [Mobile Shell V2](../desktop/frontend/mobile_shell
 
 ### Palette & Theme Alignment
 
-Native light/dark colors must stay aligned with the shared semantic palette in [palette-light.css](../desktop/styles/palette-light.css) and [palette-dark.css](../desktop/styles/palette-dark.css) (Android: [ConsoleTheme.kt](../android/app/src/main/java/com/moonbit/openseek/ConsoleTheme.kt)).
+Native light/dark colors must stay aligned with the shared semantic palette in [palette-light.css](../../desktop/styles/palette-light.css) and [palette-dark.css](../../desktop/styles/palette-dark.css) (Android: [ConsoleTheme.kt](../../android/app/src/main/java/com/moonbit/openseek/ConsoleTheme.kt)).
 
 | Role | Light | Dark | Usage |
 | --- | --- | --- | --- |

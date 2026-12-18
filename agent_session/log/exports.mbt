@@ -1,5 +1,4 @@
-// Deliberate exports whose consumers live outside this workspace (see
-// shrink_package.md).
+// Deliberate exports whose consumers live outside this workspace.
 
 ///|
 /// pub(all): cmd/viz_app (its own module — invisible to this workspace's

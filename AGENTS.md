@@ -15,6 +15,15 @@ You can browse and install extra skills here:
   requirement. State the triggering input or user action and the expected
   result so the check has a concrete purpose and completion criterion.
 
+## Documentation Layout
+
+- Keep only `README.md` and `AGENTS.md` at the repository root.
+- Put cross-module docs in `docs/design/`, `docs/protocols/`, or `docs/guides/`
+  and index them in [docs/README.md](docs/README.md).
+- Keep single-module docs in the owning package directory.
+- Keep `docs/plans/`, `docs/workflows/`, and dated one-off experiment logs out
+  of the main repository.
+
 ## Project Structure
 
 - MoonBit packages are organized per directory; each directory contains a

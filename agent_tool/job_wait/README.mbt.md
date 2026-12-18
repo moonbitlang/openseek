@@ -13,7 +13,7 @@ stop the job. This control is not eligible for context-ceiling salvage.
 
 Plain-text completion with pending jobs prompts a decision. Explicit `finish`
 still completes the work; it is not held hostage by a long-lived background
-process. See [turn_finish.md](../../docs/turn_finish.md).
+process. See [turn_finish.md](turn_finish.md).
 
 Use the full opaque job ID returned by `mbtx`; the Jobs panel’s short label is
 for display only. “Copy job ID” copies the complete job ID.

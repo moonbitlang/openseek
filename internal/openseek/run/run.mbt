@@ -2,7 +2,7 @@
 /// `openseek run [TASK…]` — a headless one-shot agent run: the answer on
 /// stdout, minimal progress on stderr. With
 /// `--input-format json` it reads one request from stdin instead, and with
-/// `--kind` it runs a preset; see docs/run-result.md.
+/// `--kind` it runs a preset; see docs/protocols/run-result.md.
 pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
   let result_file = result_file_path(matches)
   // A launch that pins `--result-root` decides where the result may go: the

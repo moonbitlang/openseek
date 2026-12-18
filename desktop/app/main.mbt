@@ -163,7 +163,7 @@ fn main {
   // channel the frontend listens on — only to the local origin its asset
   // entry serves from. Host commands use the bridge; account, Cloud and
   // publication requests use their HTTP APIs. Remote browsers use the host
-  // method catalog over the relay WebSocket (docs/remote-protocol.md).
+  // method catalog over the relay WebSocket (docs/protocols/remote-protocol.md).
   // One host per identity: `single_instance` hands a later launch to the
   // process already holding that identity's lock, and that process brings its
   // window to the front. It also gives Proton exclusive ownership of the
