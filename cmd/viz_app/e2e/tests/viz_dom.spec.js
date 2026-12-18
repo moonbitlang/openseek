@@ -171,7 +171,7 @@ for (const mode of ['Raw log', 'Model view']) {
 
     const buildFailure = page.locator('details.card').filter({ hasText: 'type mismatch' });
     await buildFailure.locator(':scope > summary').click();
-    await expect(buildFailure).toContainText('type mismatch');
+    await expect(buildFailure).toContainText('type mismatch', { useInnerText: true });
     const buildCall = page.locator('summary.tool-call-name').filter({ hasText: 'Check <compiler> diagnostics' });
     const runtimeCall = page.locator('summary.tool-call-name').filter({ hasText: 'mbtx run' });
     await expect(buildCall).toBeVisible();
@@ -406,7 +406,7 @@ test('rendered write arguments preserve code and plain text bodies', async ({ pa
   for (const [path, text] of [['git.mbtx', 'println("hi")'], ['notes.txt', 'fn is not code here']]) {
     const call = page.locator('details.tool-call').filter({ hasText: path });
     await call.locator('summary').click();
-    await expect(call.locator('pre').filter({ hasText: text })).toBeVisible();
+    await expect(call.locator('pre:visible').filter({ hasText: text })).toBeVisible();
   }
   expect(viewer.pageErrors).toEqual([]);
 });

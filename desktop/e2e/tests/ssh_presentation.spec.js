@@ -67,7 +67,7 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   const error = page.locator('.onboarding-card').getByRole('alert');
   await expect.poll(() => error.innerText()).toBe(warning);
 
-  const status = page.locator('.ssh-status[role="status"]');
+  const status = page.getByRole('status').and(page.locator('.ssh-status'));
   await expect(status).toHaveAccessibleName(/\S/);
   const failed = await status.getAttribute('aria-label');
   await retry.click();

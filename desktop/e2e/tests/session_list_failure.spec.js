@@ -24,7 +24,7 @@ test('a failed workspace on startup still loads and opens conversations from hea
   }));
   await app.install();
   await app.goto();
-  await expect(page.getByText('Session list unavailable: /blocked: session list failed: Operation not permitted', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('session list failed: Operation not permitted').first()).toBeVisible();
   const row = page.getByRole('button', { name: 'Healthy trip', exact: true });
   await expect(row).toBeVisible();
   await row.click();

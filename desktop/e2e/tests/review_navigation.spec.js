@@ -8,7 +8,7 @@ import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 // shortcut scope. Only select a mode that is not shown yet, so every wait
 // below observes a real change.
 async function selectDiffMode(page, mode) {
-  const button = page.getByRole('button', { name: `${mode} diff`, exact: true });
+  const button = page.locator(`[data-diff-mode="${mode.toLowerCase()}"]`);
   if (await button.getAttribute('aria-pressed') !== 'true') {
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -48,25 +48,25 @@ test('Tree each navigation click retains its target among short sections without
   await selectDiffMode(page, 'Tree');
   const position = page.locator('.review-hunk-position');
   await settleReviewScroll(page);
-  await expect(position).toHaveText('Change 1 of 12');
+  await expect(position).toHaveText(/\b1\D+12\b/);
   pauseGitRefresh = true;
   await expect.poll(() => heldGitRefreshes).toBeGreaterThan(0);
   for (let i = 2; i <= 12; i++) {
     await page.locator('[data-action="next-diff-change"]').click();
     await settleReviewScroll(page);
-    await expect(position).toHaveText(`Change ${i} of 12`, { timeout: 1500 });
+    await expect(position).toHaveText(new RegExp(`\\b${i}\\D+12\\b`));
     await expect(page.locator('.semantic-diff-entry').nth(i - 1).locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: `100 + ${i - 1}` }).first()).toBeInViewport();
   }
   for (let i = 11; i >= 1; i--) {
     await page.locator('[data-action="previous-diff-change"]').click();
     await settleReviewScroll(page);
-    await expect(position).toHaveText(`Change ${i} of 12`, { timeout: 1500 });
+    await expect(position).toHaveText(new RegExp(`\\b${i}\\D+12\\b`));
     await expect(page.locator('.semantic-diff-entry').nth(i - 1).locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: `100 + ${i - 1}` }).first()).toBeInViewport();
   }
   // Reading with the wheel must still update the active hunk after a reveal.
   await page.locator('#semantic-review-host').hover();
   await page.mouse.wheel(0, 700);
-  await expect(position).not.toHaveText('Change 1 of 12');
+  await expect(position).not.toHaveText(/\b1\D+12\b/);
 });
 
 for (const mode of ['Line', 'Tree']) {
@@ -86,44 +86,44 @@ for (const mode of ['Line', 'Tree']) {
     const main = changes.locator('[data-path="src/main.mbt"]');
     const lib = changes.locator('[data-path="src/lib.mbt"]');
     await main.click();
-    await page.getByRole('button', { name: `${mode} diff`, exact: true }).click();
-    const navigation = page.getByRole('group', { name: 'Diff change navigation' });
+    await page.locator(`[data-diff-mode="${mode.toLowerCase()}"]`).click();
+    const navigation = page.locator('#review-change-navigation');
     const position = navigation.locator('.review-hunk-position');
     await expect(navigation).toHaveCount(1);
     await expect(page.getByRole('group', { name: 'Changed file navigation' })).toHaveCount(0);
-    await expect(position).toHaveText('Change 1 of 2');
+    await expect(position).toHaveText(/\b1\D+2\b/);
     // Backward entry into an uncached file must survive its asynchronous read
     // and land on the last change, not the normal first-change initialization.
-    await navigation.getByRole('button', { name: 'Previous change', exact: true }).click();
+    await navigation.locator('[data-action="previous-diff-change"]').click();
     await expect(lib).toHaveAttribute('aria-current', 'page');
-    await expect(position).toHaveText('Change 2 of 2');
-    await expect(navigation.locator('.review-nav-position')).toHaveText('File 2 of 2');
+    await expect(position).toHaveText(/\b2\D+2\b/);
+    await expect(navigation.locator('.review-nav-position')).toHaveText(/\b2\D+2\b/);
     await page.keyboard.press('p');
-    await expect(position).toHaveText('Change 1 of 2');
+    await expect(position).toHaveText(/\b1\D+2\b/);
     await expect(lib).toHaveAttribute('aria-current', 'page');
     await page.keyboard.press('p');
     await expect(main).toHaveAttribute('aria-current', 'page');
-    await expect(position).toHaveText('Change 2 of 2');
+    await expect(position).toHaveText(/\b2\D+2\b/);
     await page.keyboard.press('n');
     await expect(lib).toHaveAttribute('aria-current', 'page');
-    await expect(position).toHaveText('Change 1 of 2');
-    await navigation.getByRole('button', { name: 'Next change', exact: true }).click();
-    await expect(position).toHaveText('Change 2 of 2');
+    await expect(position).toHaveText(/\b1\D+2\b/);
+    await navigation.locator('[data-action="next-diff-change"]').click();
+    await expect(position).toHaveText(/\b2\D+2\b/);
     await page.keyboard.press('n');
     await expect(main).toHaveAttribute('aria-current', 'page');
-    await expect(position).toHaveText('Change 1 of 2');
+    await expect(position).toHaveText(/\b1\D+2\b/);
     if (mode === 'Tree') {
       // Tree review toolbar receives n/p/m keyboard shortcuts when focused.
-      const next = navigation.getByRole('button', { name: 'Next change', exact: true });
+      const next = navigation.locator('[data-action="next-diff-change"]');
       const mark = page.locator('.review-navigation-controls .review-progress');
       await expect(page.locator('#review-navigation-controls')).toHaveAttribute('aria-busy', 'false');
       await expect(next).toBeEnabled();
       await next.focus();
       await expect(next).toBeFocused();
       await page.keyboard.press('n');
-      await expect(position).toHaveText('Change 2 of 2');
+      await expect(position).toHaveText(/\b2\D+2\b/);
       await page.keyboard.press('p');
-      await expect(position).toHaveText('Change 1 of 2');
+      await expect(position).toHaveText(/\b1\D+2\b/);
       await page.keyboard.press('m');
       await expect(mark).toHaveAttribute('aria-pressed', 'true');
       await page.keyboard.press('m');

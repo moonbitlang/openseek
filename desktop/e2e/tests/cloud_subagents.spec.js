@@ -47,7 +47,8 @@ test('open a saved Cloud transcript only from its parent tool card', async ({ pa
   await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
   const chips = await expandReview(page);
   await chips.click();
-  const dialog = page.getByRole('dialog', { name: /Subagent transcripts · sr-2/ });
+  const dialog = page.locator('#cloud-subagent-transcripts');
+  await expect(dialog).toHaveAccessibleName(/sr-2/);
   await expect(dialog.getByRole('button', { name: title, exact: true })).toHaveCount(0);
   await expect(dialog).toContainText('Child question');
   await expect(dialog).toContainText('Child answer');
@@ -75,7 +76,8 @@ test('retry a saved child transcript from an archived Cloud parent', async ({ pa
   await archived.getByRole('button', { name: /^Cloud fixture B/ }).click();
   const chips = await expandReview(page);
   await chips.click();
-  const dialog = page.getByRole('dialog', { name: /Subagent transcripts · sr-1/ });
+  const dialog = page.locator('#cloud-subagent-transcripts');
+  await expect(dialog).toHaveAccessibleName(/sr-1/);
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(dialog).toContainText('Archived child');
 });
@@ -113,12 +115,12 @@ test('Workflows restores a script run and opens its child from a Cloud chat', as
   await app.open();
   await expect(page.locator('#transcript')).toContainText('repo-map');
   const chatReads = reads;
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await page.locator('.right-panel-toggle').click();
   await page.getByRole('button', { name: /^Workflows / }).click();
   const panel = page.locator('.workflow-panel');
   await expect(panel).toContainText('@builtin/repo-map.mbtx');
   await expect(panel).toContainText('finished');
   expect(reads).toBe(chatReads);
   await panel.getByRole('button', { name: /Map architecture/ }).click();
-  await expect(page.getByRole('dialog', { name: /Subagent transcripts/ })).toContainText('Identify the entry point');
+  await expect(page.locator('#cloud-subagent-transcripts')).toContainText('Identify the entry point');
 });

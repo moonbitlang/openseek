@@ -46,7 +46,7 @@ test('client MCP authenticates before discovery, opens a visible Cloud pane, and
   await expect.poll(() => app.mcpFrames.some(f => f.frame.id === 2)).toBe(true);
   expect(app.mcpFrames.find(f => f.frame.id === 2).frame.result.tools.map(t => t.name)).toEqual(['browser_open', 'preview_open']);
   request(app, sessionA, 3, 'tools/call', { name: 'browser_open', arguments: { url: 'https://example.test/demo' } });
-  await expect(page.locator('.browser-address')).toHaveValue('https://example.test/demo');
+  await expect(page.locator('#browser-address-input')).toHaveValue('https://example.test/demo');
   await expect.poll(() => nativeRequests.some(r => r.method === 'browser.set_bounds' && r.params.width > 0)).toBe(true);
   await expect.poll(() => nativeRequests.some(r => r.method === 'browser.set_visible' && r.params.visible)).toBe(true);
   await app.open(sessionB);
@@ -55,7 +55,6 @@ test('client MCP authenticates before discovery, opens a visible Cloud pane, and
   await expect.poll(() => nativeRequests.filter(r => r.method === 'browser.set_visible').at(-1)?.params.visible).toBe(false);
   await app.open(sessionA);
   await expect.poll(() => nativeRequests.filter(r => r.method === 'browser.set_visible').at(-1)?.params.visible).toBe(true);
-  await page.screenshot({ path: 'test-results/cloud-client-mcp-browser.png' });
 });
 
 test('desktop sends wait for MCP ready and logout closes every connection', async ({ page }) => {

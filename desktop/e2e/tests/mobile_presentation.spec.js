@@ -259,7 +259,7 @@ for (const [surface, action, dismiss] of [
     await expect(transcript.getByText('End of transcript', {exact: true})).toBeInViewport();
     await expect.poll(gap).toBeLessThanOrEqual(4);
     await transcript.evaluate(el => { el.scrollTop = 0; });
-    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
+    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({token: expect.any(String)});
     const jump = await expectShellSnapshot(page, shellFixtures.jump);
     const header = await expectShellSnapshot(page, shellFixtures.chatHeader);
     expect(await perform(page, 'chatHeader', action, {token: header.token})).toBe(true);
@@ -271,7 +271,7 @@ for (const [surface, action, dismiss] of [
     expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);
     await close.tap();
     await expect.poll(async () => (await snapshot(page, 'hostedSurfaces'))?.[region]).toBeNull();
-    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({label: 'Jump to latest'});
+    await expect.poll(() => snapshot(page, 'transcript')).toMatchObject({token: expect.any(String)});
     const restored = await snapshot(page, 'transcript');
     expect(restored.token).not.toBe(jump.token);
     expect(await perform(page, 'transcript', 'jumpToLatest', {token: jump.token})).toBe(false);

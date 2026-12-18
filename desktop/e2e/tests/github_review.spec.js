@@ -76,7 +76,7 @@ test('mounted GitHub comments, draft failures and focus follow live language cha
       return setItem.call(this, key, value);
     };
   });
-  await right.getByRole('textbox', { name: 'Reply', exact: true }).fill(draft);
+  await right.getByRole('textbox').fill(draft);
   const languages = [
     { tag: 'zh-Hans', label: 'GitHub 评论', reply: '回复', send: '发送', resolve: '解决讨论', line: '第 8 行', error: '草稿仍保留在此窗口中，但无法保存到本地：', mode: 'token' },
     { tag: 'zh-Hant', label: 'GitHub 留言', reply: '回覆', send: '傳送', resolve: '解決討論', line: '第 8 行', error: '草稿仍保留在此視窗中，但無法儲存至本機：', mode: 'tree' },
@@ -140,7 +140,7 @@ test('inline Review comments render HTML and media and preserve disclosure state
   await page.keyboard.press('Enter');
   await expect(outer.getByText('Final paragraph still inside', { exact: false })).toBeVisible();
   const handle = await outer.elementHandle();
-  await page.locator('.github-review-inline-block [data-thread-id="right"]').getByRole('textbox', { name: 'Reply', exact: true }).fill('Local draft triggers a render');
+  await page.locator('.github-review-inline-block [data-thread-id="right"]').getByRole('textbox').fill('Local draft triggers a render');
   await expect.poll(() => handle.evaluate(el => el.isConnected && el.open)).toBe(true);
   await expect.poll(() => comment.locator('relative-time').evaluate(el => Boolean(el.shadowRoot?.textContent))).toBe(true);
 });
@@ -150,7 +150,7 @@ test('missing PR commits recover from Update checkout with retry, pending feedba
   const update = page.getByRole('button', { name: 'Update checkout', exact: true });
   await expect(update).toBeVisible();
   await page.locator('.github-review-unplaced summary').click();
-  const reply = page.locator('.github-review-unplaced [data-thread-id="right"]').getByRole('textbox', { name: 'Reply', exact: true });
+  const reply = page.locator('.github-review-unplaced [data-thread-id="right"]').getByRole('textbox');
   await reply.fill('Keep this draft while updating.');
   const activeTab = await page.locator('.editor-tab.active').textContent();
   fixture.checkoutFailure = 'Could not fetch the PR. Check your connection and retry.';
@@ -169,7 +169,7 @@ test('missing PR commits recover from Update checkout with retry, pending feedba
   await expect(update).toHaveCount(0);
   const inline = page.locator('.github-review-inline-block [data-thread-id="right"]');
   await expect(inline).toBeVisible();
-  await expect(inline.getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue('Keep this draft while updating.');
+  await expect(inline.getByRole('textbox')).toHaveValue('Keep this draft while updating.');
   await expect(page.locator('.editor-tab.active')).toHaveText(activeTab);
   expect(app.requests.filter(r => r.method === 'github.review').length).toBeGreaterThan(reviews);
   expect(app.requests.filter(r => r.method === 'git.changes').length).toBeGreaterThan(changes);
@@ -183,7 +183,7 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
   const right = page.locator('.github-review-inline-block [data-thread-id="right"]');
   await expect(right.locator('strong').filter({ hasText: 'coverage' })).toBeVisible();
   for (const mode of ['Line', 'Token', 'Tree']) {
-    await page.getByRole('button', { name: `${mode} diff`, exact: true }).click();
+    await page.locator(`[data-diff-mode="${mode.toLowerCase()}"]`).click();
     const editor = page.locator(mode === 'Line' ? '#diff-editor-host' : `.semantic-review[data-mode="${mode.toLowerCase()}"]`);
     await expect(editor).toBeVisible();
     await expect(right).toBeVisible();
@@ -219,13 +219,13 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
       await page.locator('.github-review-inline-block').filter({ has: input }).getByRole('button', { name: 'Cancel', exact: true }).click();
     }
   }
-  const reply = right.getByRole('textbox', { name: 'Reply', exact: true });
+  const reply = right.getByRole('textbox');
   await reply.click();
   await reply.pressSequentially('I will cover the last attempt.');
   await expect(reply).toBeFocused();
   expect(app.requests.filter(r => r.method === 'github.review_mutate')).toHaveLength(0);
   await expect.poll(() => page.evaluate(url => JSON.parse(localStorage.getItem(`seekmoon.github-comment-drafts.v1:${url}`) || '[]')[0]?.body, prURL)).toBe('I will cover the last attempt.');
-  await right.getByRole('button', { name: 'Send', exact: true }).click();
+  await right.locator('.github-review-send').click();
   await expect(right.getByText('I will cover the last attempt.', { exact: true })).toBeVisible();
   await expect(reply).toHaveValue('');
   await right.getByRole('button', { name: 'Resolve conversation', exact: true }).click();
@@ -268,7 +268,7 @@ test('comment actions follow GitHub patch lines and local line drafts survive re
   await input.fill('Please test the delay too.');
   const draft = page.locator('.github-review-inline-block').filter({ has: input });
   fixture.failure = 'GitHub rejected this request. Your draft is kept.';
-  await draft.getByRole('button', { name: 'Send', exact: true }).click();
+  await draft.locator('.github-review-send').click();
   await expect(page.getByRole('alert').filter({ hasText: fixture.failure })).toBeVisible();
   await expect(input).toHaveValue('Please test the delay too.');
   await page.getByRole('button', { name: /Unified diff|Unified layout|Unified/, exact: false }).click();
@@ -282,7 +282,7 @@ test('comment actions follow GitHub patch lines and local line drafts survive re
   input = page.getByRole('textbox', { name: 'Write a comment' });
   await expect(input).toHaveValue('Please test the delay too.');
   fixture.failure = undefined;
-  await page.locator('.github-review-inline-block').filter({ has: input }).getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('.github-review-inline-block').filter({ has: input }).locator('.github-review-send').click();
   await expect(page.getByText('Please test the delay too.', { exact: true })).toBeVisible();
   const posted = app.requests.filter(r => r.method === 'github.review_mutate').at(-1).params;
   expect(posted.url).toBe(prURL);
@@ -314,7 +314,7 @@ test('GitHub comments disable feedback during loading; file switches and refresh
   fixture.pendingReview = undefined;
   await expect(page.locator('.github-review-inline-block [data-thread-id="right"]')).toBeVisible();
   fixture.pendingReview = new Promise(resolve => { fixture.releaseReview = resolve; });
-  await page.getByTitle('Refresh GitHub comments', { exact: true }).click();
+  await page.locator('.github-review-refresh').click();
   await line.hover();
   const add = page.locator('#diff-editor-host').getByRole('button', { name: 'Add line comment', exact: true });
   await expect(add).toBeVisible();
@@ -333,6 +333,6 @@ test('GitHub comments disable feedback during loading; file switches and refresh
   expect(app.requests.filter(r => r.method === 'github.review')).toHaveLength(reads);
   fixture.releaseReview();
   fixture.pendingReview = undefined;
-  await expect(page.getByTitle('Refresh GitHub comments', { exact: true })).toBeEnabled();
+  await expect(page.locator('.github-review-refresh')).toBeEnabled();
   await expect(input).toHaveValue('Draft without waiting for refreshed discussions.');
 });

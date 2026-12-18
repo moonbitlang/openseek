@@ -18,11 +18,12 @@ test('breadcrumb picker opens a sibling of the file selected in the tree', async
   await tree.getByRole('treeitem', { name: 'socket', exact: true }).click();
 
   await tree.getByRole('treeitem', { name: 'addr_utils.mbt', exact: true }).click();
-  await page.locator('.crumb-directory', { hasText: 'socket' }).click();
-  const picker = page.getByRole('menu', { name: 'Files in socket' });
+  await page.getByRole('button', { name: 'socket', exact: true }).click();
+  const picker = page.locator('#breadcrumb-directory-picker').getByRole('menu');
   await expect(picker).toBeVisible();
   await picker.getByRole('menuitem', { name: 'happy_eyeball.mbt', exact: true }).click();
-  await expect(page.locator('.crumb-file')).toHaveText('happy_eyeball.mbt');
+  await expect(tree.locator('[data-path="socket/happy_eyeball.mbt"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#viewer-host')).toContainText(/fn\s+main/);
 });
 
 test('switching editors reveals the active file inside collapsed directories', async ({ page }) => {
@@ -115,7 +116,7 @@ test('a late directory reply cannot reveal an editor that is no longer active', 
   await expect(readme).toHaveAttribute('aria-selected', 'true');
   await expect(readme).toHaveAttribute('tabindex', '0');
   await expect(main).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('.editor-tab.active')).toContainText('README.md');
+  await expect(page.locator('.crumb-file')).toContainText('README.md');
 });
 
 test('a failed ancestor listing stops until the next explicit reveal', async ({ page }) => {
@@ -202,7 +203,7 @@ test('file tree exposes hierarchy and one keyboard entry with directional naviga
   await expect(main).toHaveAttribute('aria-selected', 'false');
   await main.press('Enter');
   await expect(main).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.editor-tabs .editor-tab.active')).toContainText('main.mbt');
+  await expect(page.locator('#viewer-host')).toContainText(/fn\s+main/);
   await main.focus();
   await main.press('End');
   await expect(readme).toBeFocused();

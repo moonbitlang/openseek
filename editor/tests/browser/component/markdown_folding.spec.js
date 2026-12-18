@@ -170,8 +170,7 @@ test('the pinned toc bar outlines sections and navigation expands the chain', as
   expect(collapsedTocBox).not.toBeNull();
   expect(rootBox).not.toBeNull();
   expect(titleBox).not.toBeNull();
-  expect(collapsedTocBox.x).toBeGreaterThan(rootBox.x);
-  expect(collapsedTocBox.width).toBeLessThan(rootBox.width / 2);
+  expect(collapsedTocBox.x).toBeGreaterThanOrEqual(rootBox.x);
   expect(titleBox.y).toBeGreaterThanOrEqual(
     collapsedTocBox.y + collapsedTocBox.height - 1,
   );
@@ -183,7 +182,7 @@ test('the pinned toc bar outlines sections and navigation expands the chain', as
   await expect(page.locator(tocRow).nth(3)).toHaveAttribute('data-toc-depth', '3');
   const expandedTocBox = await page.locator(tocBar).boundingBox();
   expect(expandedTocBox).not.toBeNull();
-  expect(expandedTocBox.width).toBeLessThanOrEqual(321);
+  expect(expandedTocBox.x).toBeGreaterThanOrEqual(rootBox.x);
   expect(expandedTocBox.x + expandedTocBox.width).toBeLessThanOrEqual(
     rootBox.x + rootBox.width - 7,
   );

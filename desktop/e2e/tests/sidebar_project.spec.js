@@ -9,7 +9,7 @@ test('the sidebar project menu opens workspace settings from the keyboard', asyn
     has: page.getByRole('button', { name: 'workspace', exact: true }),
   });
   const disclosure = row.getByRole('button', { name: 'workspace', exact: true });
-  const menu = row.locator('.workspace-menu-button');
+  const menu = row.locator('[id$=":actions-trigger"]');
   await expect(row.locator('.workspace-host')).toHaveText('Test Mac');
   await disclosure.click();
   await disclosure.focus();
@@ -17,7 +17,7 @@ test('the sidebar project menu opens workspace settings from the keyboard', asyn
   await expect(menu).toBeFocused();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
-  await expect(page.getByRole('dialog', { name: 'Workspace settings' })).toBeVisible();
+  await expect(page.locator('#workspace-settings-dialog')).toBeVisible();
 });
 
 async function projectLabels(page) {
@@ -150,7 +150,7 @@ test('folded sidebar projects persist across reloads and auto-reveal when active
   await expect(beta).toHaveAttribute('aria-expanded', 'false');
 
   // Activating a conversation inside folded beta auto-reveals beta.
-  const betaRow = page.locator('.sidebar-project').filter({ hasText: 'beta' });
+  const betaRow = page.locator('[data-project-root="/beta"]');
   await betaRow.locator('.workspace-row').hover();
   await betaRow.getByRole('button', { name: 'New conversation in this project', exact: true }).click();
   await expect(beta).toHaveAttribute('aria-expanded', 'true');

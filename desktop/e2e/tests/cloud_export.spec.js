@@ -40,7 +40,7 @@ async function setup(page, { desktop = false } = {}) {
   });
   await cloud.goto(); await cloud.open();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export conversation', exact: true });
+  const dialog = page.locator('#conversation-export-dialog');
   await expect(dialog).toBeVisible();
   return { cloud, uploads, dialog };
 }
@@ -49,7 +49,7 @@ test('Cloud downloads the original server snapshot and shares without a host exp
   const { cloud, uploads, dialog } = await setup(page);
   const beforeHistory = cloud.requests.filter(request => request.path.endsWith('/messages')).length;
   await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(`${authOrigin}/v1/shares/sh_fixture`);
+  await expect(dialog.getByRole('textbox')).toHaveValue(`${authOrigin}/v1/shares/sh_fixture`);
   const shares = cloud.requests.filter(request => request.path.endsWith('/share'));
   expect(shares).toHaveLength(1);
   expect(shares[0].headers.authorization).toBe('Bearer ts_fixture-123');
@@ -88,13 +88,13 @@ test('desktop Cloud downloads use the window save dialog and preserve cancel, sa
   await download.click();
   await expect.poll(() => saves().length).toBe(1);
   await expect(download).toBeEnabled();
-  await expect(dialog).not.toContainText("couldn't");
+  await expect(dialog.locator('.export-status')).toBeEmpty();
   expect(saves()[0].params.session).toBe(sessionA);
   expect(saves()[0].params.html).toBe(snapshot.html);
   expect(saves()[0].params).not.toHaveProperty('path');
   reply = { path: '/exports/cloud.html', opened: false };
   await download.click();
-  await expect(dialog).toContainText("couldn't open it automatically");
+  await expect(dialog.locator('.export-status')).toContainText(reply.path);
   failure = 'could not save the conversation export: disk full';
   await download.click();
   await expect(dialog).toContainText('disk full');

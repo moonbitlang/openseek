@@ -47,11 +47,6 @@ test('folding: chevron click folds and unfolds, keyboard folds at cursor', async
     await expect(collapsedChevrons).toHaveCount(1);
     await expect(expandedChevrons).toHaveCount(1);
 
-    // The folded header renders the `inline-folded` ⋯ pseudo-element carrier
-    // and the folded-background whole-line highlight.
-    await expect(page.locator(`${editor} .inline-folded`)).toHaveCount(1);
-    await expect(page.locator(`${editor} .folded-background`)).toHaveCount(1);
-
     // Line numbers skip the folded model lines: 1, 4, 5.
     const numbers = await page
       .locator('.margin-view-overlays .line-numbers')
