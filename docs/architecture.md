@@ -8,10 +8,10 @@ natively by GitHub.
 
 ## System overview
 
-One shared engine, three frontends. The root CLI package is the engine (headless
-automation: `run`/`serve`/`mcp`/`sessions`; the desktop app and the
-viz server are separate executables that spawn or read from it): its `serve`
-mode reads JSONL commands on stdin and streams typed JSONL events
+One shared engine, three frontends. The root CLI package is the engine.
+`review` is a [run kind](../internal/openseek/run/kinds.mbt) (`run --kind review`),
+not a top-level command. The desktop app and the viz server are separate
+executables that spawn or read from the engine. Its `serve` mode reads JSONL commands on stdin and streams typed JSONL events
 (`moonbitlang/openseek_protocol`) on stdout. The terminal UI (`openseek_tui`, its own module in
 [`openseek_tui/`](../openseek_tui/README.md)), the desktop app,
 and headless `run` all drive that same engine and event stream. Durable state lives in append-only session files that
@@ -26,16 +26,16 @@ flowchart LR
   end
 
   subgraph engine ["openseek engine (root CLI)"]
-    SERVE["serve / run / review / sessions / mcp"]
+    SERVE["setup / run / serve / mcp / auth / sessions"]
     AGENT["agent — turn loop"]
-    TOOLS["agent_tool — registry:<br/>mbtx·job_output·job_stop·job_wait<br/>edit·multi_edit·write·remove<br/>plan·goal·finish"]
+    TOOLS["agent_tool — registry<br/>e.g. image, edit, mbtx, job_wait, finish"]
     MCP["mcp — client + catalog<br/>(@mcp.search / @mcp.call in scripts)"]
     PROMPT["prompt + agent_skill —<br/>system prompt & skills"]
     SESSION["agent_session (+ store) —<br/>durable event log"]
   end
 
   subgraph outside [Outside]
-    API["DeepSeek / Kimi chat API"]
+    API["Configured chat provider"]
     MCPSRV["MCP servers<br/>(stdio & Streamable HTTP)"]
     FILES[("openseek_session-&lt;id&gt;.jsonl<br/>under .openseek/")]
   end
@@ -55,11 +55,17 @@ flowchart LR
   FILES --> VIZ
 ```
 
+The [tool registry](../agent/tool_definition.mbt) assembles the built-in tools.
+Chat options include DeepSeek, Kimi, GLM, configurable models, and OpenAI OAuth.
+See [Desktop engine settings](../desktop/backend/engine/settings.mbt) for how
+Desktop selects an endpoint and supplies credentials.
+
 The engine ↔ frontend wire contract is `moonbitlang/openseek_protocol`: commands
 in (`prompt`, `steer`, `cancel`, `compact`, `goal`), events out (steps,
 deltas, tool results, goal/plan reminders, compaction, terminals). The
 protocol module is backend-neutral so any frontend — including the JS ones —
-can decode it; only `protocol/emit` (the writer) is native-only.
+can decode it. The [`protocol/emit` writer](../protocol/emit/moon.pkg) targets
+Wasm and native (`+wasm+native`).
 
 ## Core data model
 
@@ -161,17 +167,17 @@ sequenceDiagram
   participant UI as TUI / desktop
   participant Serve as openseek serve
   participant Turn as agent turn loop
-  participant DS as DeepSeek/Kimi API
+  participant API as Configured chat provider
   participant Tool as agent_tool / mcp
   participant Store as session store
 
-  UI->>Serve: {"command":"prompt","text":…}
+  UI->>Serve: {"command":"prompt","content":"do it"}
   Serve->>Turn: run_turn_in_scope(session, task)
   Turn->>Store: append User(task)
   loop until a plain final answer, a control tool, or the context ceiling
     Turn-->>UI: AgentStep
-    Turn->>DS: chat(messages, tool schemas)
-    DS-->>Turn: streamed deltas, then the assistant message
+    Turn->>API: chat(messages, tool schemas)
+    API-->>Turn: streamed deltas, then the assistant message
     Turn-->>UI: AssistantDelta stream · ReasoningMessage · AssistantMessage
     alt assistant returned tool calls
       Turn->>Store: append Assistant (message + tool calls)
@@ -219,4 +225,6 @@ The visualizer (`openseek` sessions in a browser: `inspect`) and
 `sessions list` both read these files directly. The engine's durable state is
 exactly these per-session directories; the desktop app additionally keeps its
 own metadata under the session root (`workspaces.json`, `archived/sessions`)
-and its settings in webview localStorage.
+and stores engine settings and API keys in the host's `engine-settings.json`
+in its runtime directory. Browser-local `localStorage` holds presentation
+preferences such as the theme.

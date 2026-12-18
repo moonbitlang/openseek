@@ -123,7 +123,7 @@ and the engine is waiting out its backoff before attempt `attempt` of
 deltas and should show the retry (Desktop replaces the step heartbeat with
 "Retrying · attempt 2/5 · reason"), but must not remove durable transcript rows
 or advance the step. It is never a `session.event` and never appears in
-`session.jsonl`.
+`openseek_session-<id>.jsonl`.
 Before publishing a new `agent_step` or a successful terminal lifecycle event,
 the Desktop host drains that session's serialized follower. Consequently every
 durable commit preceding the boundary reaches both local and remote clients
@@ -497,24 +497,50 @@ Likewise, an old host's `agent.started` has no `submission_id`. The exact
 that response to settle its local submission after the id-less Started push
 has opened the same run.
 
-### settings.* — the host-owned engine endpoint settings
+### schedules.*
 
-The server selection and its credentials live on the **host**
-(`engine-settings.json` in its runtime dir, versioned, 0600) — never in a
-client. Clients edit them here and consume them as status; key
-material never travels down the wire, only presence. Runs read the store
-at config time, so a change replaces the conversation's engine process on
-its next start.
+| method | params | result |
+|---|---|---|
+| `schedules.list` | `{}` | `{entries, runs}` |
+| `schedules.save` | `{id?, spec, run_now}` | `{status: "changed", state}` or `{status: "refused", reason}` |
+| `schedules.action` | `{id, action}` | same as `schedules.save` |
 
-`provider` is the chat endpoint selection: `deepseek` (the official
-endpoint with the user's key), `glm` (the official Z.AI GLM endpoint
-with its own key), `openrouter` (OpenRouter with its own key), `openai_oauth`
-(local ChatGPT Plus/Pro PKCE OAuth routed directly by the OpenSeek engine;
-never forwarded over SSH), `moonbit365` (SeekMoon account endpoint), or
-`custom` (any OpenAI-compatible chat-completions URL; key optional). SeekMoon
-runs are bring-your-own-key only — the hosted proxy is retired, and the retired
-names `openseek` / `openseek-staging` are accepted aliases that resolve
-to `deepseek`. The update channel is always `production` and remote
+`state` has the `schedules.list` shape. Actions are `pause`, `resume`, `run`,
+`stop`, and `delete`. See [schedule types](../schedules/types.mbt) for the
+specification and refusal reasons.
+
+### connectors.*
+
+| method | params | result |
+|---|---|---|
+| `connectors.list` | `{}` | `{connectors, authorization, error}` |
+| `connectors.connect` | `{id, attempt}` | same as `connectors.list` |
+| `connectors.poll` | `{id, attempt}` | same as `connectors.list` |
+| `connectors.cancel` | `{id, attempt}` | same as `connectors.list` |
+| `connectors.disconnect` | `{id, attempt}` | same as `connectors.list` |
+
+The [connector messages](../connectors/types/connectors.mbt) require the
+`attempt` field even when it is `null`. Replies likewise include `authorization`
+and `error`, each `null` when absent.
+
+### settings.* — host-owned engine settings
+
+The **host** stores engine settings and API keys in `engine-settings.json`
+in its runtime directory. Clients can submit keys with `settings.set`, but
+status replies and notifications never return keys or OAuth tokens. Runs read
+the store at config time, so a change replaces the conversation's engine
+process on its next start.
+
+`provider` selects the chat endpoint:
+
+- `deepseek`, `glm` (Z.AI), and `openrouter` use provider-specific API keys.
+- `custom` uses an OpenAI-compatible chat-completions URL with an optional key.
+- `moonbit365` uses the signed-in MoonBit 365 account for the hosted DeepSeek proxy.
+- `openai_oauth` uses the host's ChatGPT Plus/Pro OAuth sign-in directly through
+  the OpenSeek engine. Credentials are not forwarded over SSH.
+
+`openseek` and `openseek-staging` are legacy aliases for `deepseek`, not
+`moonbit365`. The update channel is always `production` and remote
 access always targets the SeekMoon relay origin: both live on the
 SeekMoon origin independently of the chat provider. A settings commit
 still signs out a session whose issuer no longer matches the origin.
@@ -523,23 +549,43 @@ still signs out a session whose issuer no longer matches the origin.
 |---|---|---|
 | `app.info` | `{}` | `{version, console_url?}` — the installed package version and a development build's loopback console URL |
 | `settings.get` | `{}` | the status shape below |
-| `settings.set` | `{provider?, providers?: {[name]: {api_url?, api_key?}}}` — absent or null fields stay unchanged; provider entries merge independently; a present string field is trimmed and, when empty, **clears** the stored value; an unknown `provider` is refused. | the status shape below, post-write |
+| `settings.set` | `{expected_revision?, provider?, providers?: {[name]: {api_url?, api_key?}}, followup_behavior?, prompt_source?, custom_prompt?, models?}` | the status shape below, post-write |
+| `settings.test` | `{revision, model?}` | `{}` or `{error}` — short streamed text probe of the selected provider at the given settings revision |
+| `settings.balance` | `{}` | [balance or quota reply](../desktop/protocol/api_balance.mbt) with `status` `reported`, `quota`, `unsupported`, or `failed` |
 
-The status shape, also the params of every `settings.changed` notification:
+`settings.set` rejects a stale `expected_revision` or an unknown provider.
+Omitted or null fields stay unchanged. Provider entries merge independently;
+blank `api_key` or `api_url` strings clear the corresponding stored value.
+Only `custom` accepts `api_url`. Neither account-based provider accepts `api_key`.
 
-```jsonc
+`followup_behavior` is `steer` or `queue`. `prompt_source` selects
+`builtin_moonbit_guide` or `custom`; `custom_prompt` holds the user's text.
+`models` replaces the ordered list of `{id, label?, context_window}` entries.
+Send `[]` to clear it; status omits `models` when empty.
+
+Example status, also the params of a `settings.changed` notification:
+
+```json
 {
-  "revision": 7,                    // host-process monotonic revision
-  "provider": "deepseek" | "glm" | "openrouter" | "openai_oauth" | "moonbit365" | "custom",
+  "revision": 7,
+  "provider": "deepseek",
   "providers": {
     "deepseek": { "has_api_key": false },
     "glm": { "has_api_key": false },
     "openrouter": { "has_api_key": false },
     "openai_oauth": { "has_api_key": false },
-    "custom": { "api_url": "https://…", "has_api_key": false }
-  } // api_url is absent when unset; key text and OAuth tokens never leave the host
+    "moonbit365": { "has_api_key": false },
+    "custom": { "has_api_key": false }
+  },
+  "followup_behavior": "steer",
+  "prompt_source": "builtin_moonbit_guide",
+  "custom_prompt": ""
 }
 ```
+
+For `moonbit365` and `openai_oauth`, `has_api_key` indicates sign-in, not a
+stored API key. `api_url` is omitted when unset; a signed-in `moonbit365`
+entry includes the account's proxy URL.
 
 Successful writes are serialized and increment `revision` before the status
 is returned and broadcast. Clients ignore a lower revision within one host
