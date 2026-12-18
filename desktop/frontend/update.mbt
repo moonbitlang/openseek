@@ -2528,7 +2528,9 @@ fn update_msg(
         },
       )
     CloudConnectors(epoch, msg) => {
-      guard model.cloud.epoch == epoch && model.account is Some(account) else {
+      guard !model.is_domestic_web() &&
+        model.cloud.epoch == epoch &&
+        model.account is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, cloud_connectors) = @connectors.update(
@@ -2562,7 +2564,7 @@ fn update_msg(
           } else {
             @cmd.none
           },
-          if model.account is Some(_) {
+          if !model.is_domestic_web() && model.account is Some(_) {
             dispatch(CloudConnectors(model.cloud.epoch, Refresh))
           } else {
             @cmd.none
@@ -4423,13 +4425,15 @@ fn update_msg(
       }
       (@cmd.batch([cmd, git_cmd, review_cmd, update_cmd]), model)
     }
-    GithubRequested =>
+    GithubRequested => {
+      guard !model.is_domestic_web() else { return (@cmd.none, model) }
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
           @dock.open_github(model.dock_state()),
         ),
       )
+    }
     JobsRequested =>
       (
         @cmd.none,

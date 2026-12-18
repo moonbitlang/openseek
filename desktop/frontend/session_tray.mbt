@@ -264,7 +264,9 @@ fn ensure_github_picker_loaded(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
+  guard !model.is_domestic_web() && model.cloud_account() is Some(_) else {
+    return (@cmd.none, model)
+  }
   match model.github_import {
     None => {
       let picker = GithubPicker::fresh()
@@ -532,7 +534,8 @@ fn update_session_tray(
     }
     AddSshHost => update(dispatch, Ssh(Open), { ..model, select_menu: None, })
     ToggleProjectMenu => {
-      let github_default = model.cloud_selected() &&
+      let github_default = !model.is_domestic_web() &&
+        model.cloud_selected() &&
         model.cloud.draft_github_resource() is Some(_)
       let toggled = model.toggle_select_menu(
         TrayProjectMenu(
@@ -568,7 +571,8 @@ fn update_session_tray(
       } else {
         (@cmd.none, model)
       }
-    SetProjectGithubOpen(github_open) =>
+    SetProjectGithubOpen(github_open) => {
+      let github_open = github_open && !model.is_domestic_web()
       if model.select_menu is Some(TrayProjectMenu(query~, hover_seq~, ..)) {
         let next = {
           ..model,
@@ -590,6 +594,7 @@ fn update_session_tray(
       } else {
         (@cmd.none, model)
       }
+    }
     ToggleGithubOwnerMenu =>
       if model.select_menu
         is Some(TrayProjectMenu(query~, github_open~, owner_open~, hover_seq~)) {
@@ -1568,6 +1573,7 @@ fn render_tray_project_popover(
       @cmd.none
     }
   }
+  let allow_github = !model.is_domestic_web()
   let primary : Array[@html.Html] = []
 
   if is_cloud {
@@ -1588,27 +1594,29 @@ fn render_tray_project_popover(
       ),
     )
     primary.push(tray_divider())
-    primary.push(
-      tray_option(
-        title=tray_text(
-          locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
-          "GitHub リポジトリから", "Desde GitHub",
+    if allow_github {
+      primary.push(
+        tray_option(
+          title=tray_text(
+            locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
+            "GitHub リポジトリから", "Desde GitHub",
+          ),
+          leading=tray_icon(@icons.icon_github),
+          selected=model.cloud.draft_github_resource() is Some(_),
+          active_sub=github_open,
+          arrow=true,
+          on_enter=() => {
+            if !github_open {
+              emit(SetProjectGithubOpen(true))
+            } else {
+              emit(KeepProjectGithubOpen)
+            }
+          },
+          on_click=emit(SetProjectGithubOpen(!github_open)),
         ),
-        leading=tray_icon(@icons.icon_github),
-        selected=model.cloud.draft_github_resource() is Some(_),
-        active_sub=github_open,
-        arrow=true,
-        on_enter=() => {
-          if !github_open {
-            emit(SetProjectGithubOpen(true))
-          } else {
-            emit(KeepProjectGithubOpen)
-          }
-        },
-        on_click=emit(SetProjectGithubOpen(!github_open)),
-      ),
-    )
-    primary.push(tray_divider())
+      )
+      primary.push(tray_divider())
+    }
     primary.push(
       tray_option(
         title=@sidebar_messages.text(locale, ImportConversation),
@@ -1687,7 +1695,7 @@ fn render_tray_project_popover(
   let panes : Array[@html.Html] = [
     @html.div(class="menu-surface session-tray-pane", primary),
   ]
-  if is_cloud && github_open {
+  if is_cloud && allow_github && github_open {
     panes.push(render_tray_github_subpane(dispatch, model, owner_open))
   }
   @html.div(class="session-tray-popover", panes)

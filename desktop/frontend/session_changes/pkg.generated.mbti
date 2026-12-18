@@ -13,7 +13,7 @@ import {
 }
 
 // Values
-pub fn rows(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg]) -> Array[@html.Html]
+pub fn rows(locale? : @i18n.Locale, allow_links? : Bool, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg]) -> Array[@html.Html]
 
 pub fn summary(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State) -> String?
 

@@ -274,6 +274,7 @@ fn reconcile_pre_navigation_invariants(
       desktop=model.is_desktop,
       host=model.has_host(),
       account=model.relay_account() is Some(_),
+      connectors=!model.is_domestic_web(),
     ) {
     { ..model, settings_section: General, select_menu: None, }
   } else {
@@ -558,15 +559,19 @@ fn reconcile_right_panel_and_github(
   }
   let ctx = file_ctx(model)
   let owns_panel = model.file_panel.owner == Some(ctx.owner)
-  let source : (@github.GithubHost, String)? = match ctx.owner {
-    Host(owner) =>
-      ctx.placement
-      .bind(placement => placement.checkout_root())
-      .map(root => (@github.Desktop(owner.channel), root.path))
-    Cloud(account~, session~) =>
-      ctx.cloud_files.map(files => {
-        (@github.Cloud(account~, session~, token=files.token), "/")
-      })
+  let source : (@github.GithubHost, String)? = if model.is_domestic_web() {
+    None
+  } else {
+    match ctx.owner {
+      Host(owner) =>
+        ctx.placement
+        .bind(placement => placement.checkout_root())
+        .map(root => (@github.Desktop(owner.channel), root.path))
+      Cloud(account~, session~) =>
+        ctx.cloud_files.map(files => {
+          (@github.Cloud(account~, session~, token=files.token), "/")
+        })
+    }
   }
   let checkout = source.map(source => {
     let (host, cwd) = source
@@ -587,7 +592,8 @@ fn reconcile_right_panel_and_github(
       },
     }
   })
-  let github_visible = model.file_panel_visible() &&
+  let github_visible = !model.is_domestic_web() &&
+    model.file_panel_visible() &&
     (match ctx.owner {
       Cloud(..) => ctx.cloud_files is Some(_)
       Host(owner) =>

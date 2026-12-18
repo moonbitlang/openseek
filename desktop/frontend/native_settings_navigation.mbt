@@ -37,6 +37,7 @@ fn Model::native_settings_navigation(self : Model) -> NativeSettingsNavigation? 
       self.is_desktop,
       self.has_host(),
       self.account is Some(_),
+      connectors=!self.is_domestic_web(),
     ),
   })
 }

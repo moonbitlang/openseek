@@ -120,7 +120,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     }),
   )
   if !self.session_tray_editable() {
-    if conv.git_presentation() is Some(presentation) {
+    if conv.git_presentation(allow_links=!self.is_domestic_web())
+      is Some(presentation) {
       status.push(
         @composer.GitStatus({ presentation, open: self.git_details_open, }),
       )
