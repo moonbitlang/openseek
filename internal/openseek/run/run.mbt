@@ -247,6 +247,11 @@ async fn run_general(
         ),
         system_prompt=system_prompt_text,
       )
+      let session_artifacts_dir = if delegate {
+        @setup.artifacts_dir_override(matches, workspace_root~)
+      } else {
+        None
+      }
       // Ephemeral parent: children keep their transcripts in-memory too —
       // a sibling session of a parent that never persisted would dangle.
       run_task_turn(
@@ -255,6 +260,7 @@ async fn run_general(
         turn~,
         append_item=(session, item) => session.append(item),
         session_scratch_dir~,
+        session_artifacts_dir?,
         chat~,
         client~,
         task~,
@@ -313,6 +319,14 @@ async fn run_general(
         workspace_root~,
         resources~,
       )
+      let session_artifacts_dir = if delegate {
+        match @setup.artifacts_dir_override(matches, workspace_root~) {
+          Some(dir) => Some(dir)
+          None => Some(store.artifacts_dir(id))
+        }
+      } else {
+        None
+      }
       turn.session = Some(id.value())
       run_task_turn(
         matches,
@@ -321,6 +335,7 @@ async fn run_general(
         append_item=(session, item) => writer.append(session, item),
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
+        session_artifacts_dir?,
         chat~,
         client~,
         task~,

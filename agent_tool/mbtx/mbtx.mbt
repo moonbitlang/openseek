@@ -127,6 +127,7 @@ pub fn definition(
   approval? : @agent_runtime.ApprovalChannel,
   approval_guidance? : String,
   subagents~ : Bool = false,
+  artifacts~ : Bool = false,
   program_service? : @ptc.Service,
   on_program_trace? : (Json) -> Unit,
   on_program_output? : (@bgjobs.ImageOutput) -> Unit,
@@ -148,11 +149,11 @@ pub fn definition(
       escalation=approval is Some(_),
       approval_guidance?,
       delegation=subagents,
+      artifacts~,
       auto_background_after_ms~,
       foreground_timeout_ms~,
       build_timeout_ms~,
       workspace_writes~,
-      scratch_dir?,
     ),
     schema=JsonSchema(
       schema(
@@ -1715,11 +1716,11 @@ fn description(
   escalation~ : Bool,
   approval_guidance? : String,
   delegation~ : Bool,
+  artifacts~ : Bool,
   auto_background_after_ms~ : Int32,
   foreground_timeout_ms~ : Int32,
   build_timeout_ms~ : Int32,
   workspace_writes~ : WorkspaceWrites,
-  scratch_dir? : String,
 ) -> String {
   // Paragraphs are written in the order the model reads them; `"\n\n"`
   // separates paragraphs and `"\n"` continues a bullet list.
@@ -1896,12 +1897,12 @@ fn description(
       $|This context has no background-job runtime. A run may stay in the foreground
       $|for up to \{duration_label(foreground_timeout_ms)}; at that deadline it is cancelled and reported as a timeout.
   }
-  // File artifacts live under the session scratch directory, so the
-  // instructions for producing them exist only where that directory does.
-  if scratch_dir is Some(_) {
+  // Session artifacts are advertised only where the `artifact` tool is wired
+  // (also reachable via PTC from mbtx scripts).
+  if artifacts {
     sb <+ "\n\n"
     sb <+
-      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
   }
   sb.to_string()
 }

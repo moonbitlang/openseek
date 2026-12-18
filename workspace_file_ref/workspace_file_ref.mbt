@@ -107,11 +107,94 @@ pub fn parse(
 }
 
 ///|
-/// Decode the path inside the session's scratch/artifact directory.
+/// Storage location of a session-scoped artifact reference.
+#derive(Eq, Debug)
+pub(all) enum ArtifactLocation {
+  /// New canonical flat session artifact (`artifact/<name>`).
+  SessionArtifact(String)
+  /// Legacy compatibility path inside session scratch (`scratch/artifact/<rel>`).
+  LegacyScratchArtifact(String)
+}
+
+///|
+fn is_flat_artifact_name(name : String) -> Bool {
+  guard !name.is_empty() &&
+    name.trim().to_owned() == name &&
+    name.length() <= 128 &&
+    !name.has_prefix(".") &&
+    !name.has_suffix(".") &&
+    !name.has_suffix(" ") &&
+    name != "." &&
+    name != ".." else {
+    return false
+  }
+  for ch in name {
+    let code = ch.to_int()
+    if ch is ('/' | '\\' | ':' | '\u{0}') || code < 0x20 || code == 0x7f {
+      return false
+    }
+  }
+  let stem = match name.split_once(".") {
+    Some((prefix, _)) => prefix.to_owned().to_upper()
+    None => name.to_upper()
+  }
+  match stem {
+    "CON"
+    | "PRN"
+    | "AUX"
+    | "NUL"
+    | "COM1"
+    | "COM2"
+    | "COM3"
+    | "COM4"
+    | "COM5"
+    | "COM6"
+    | "COM7"
+    | "COM8"
+    | "COM9"
+    | "LPT1"
+    | "LPT2"
+    | "LPT3"
+    | "LPT4"
+    | "LPT5"
+    | "LPT6"
+    | "LPT7"
+    | "LPT8"
+    | "LPT9" => false
+    _ => true
+  }
+}
+
+///|
+/// Decode whether this reference targets a session-scoped artifact and whether
+/// it uses the canonical `artifact/<name>` namespace or the legacy
+/// `scratch/artifact/<rel>` prefix.
+pub fn WorkspaceFileRef::artifact_location(
+  self : WorkspaceFileRef,
+) -> ArtifactLocation? {
+  let path = self.path.replace_all(old="\\", new="/")
+  if path.strip_prefix("artifact/") is Some(rest) {
+    let name = rest.to_owned()
+    if is_flat_artifact_name(name) {
+      return Some(SessionArtifact(name))
+    }
+    return None
+  }
+  path
+  .strip_prefix("scratch/artifact/")
+  .map(rest => LegacyScratchArtifact(rest.to_owned()))
+}
+
+///|
+/// Decode the session-relative path for either a canonical `artifact/<name>`
+/// reference or a legacy `scratch/artifact/<rel>` reference.
 /// The presentation flag is independent of this storage location.
 pub fn WorkspaceFileRef::artifact_path(self : WorkspaceFileRef) -> String? {
-  let path = self.path.replace_all(old="\\", new="/")
-  path.strip_prefix("scratch/artifact/").map(rest => rest.to_owned())
+  match self.artifact_location() {
+    Some(SessionArtifact(name)) => Some(name)
+    Some(LegacyScratchArtifact(relative)) => Some(relative)
+    None => None
+  }
 }
 
 ///|
@@ -290,6 +373,31 @@ test "file presentation is explicit and independent of its path" {
   )
   assert_true(
     parts is [File({ artifact: true, path: "scratch/artifact/page.html", .. })],
+  )
+  let canonical = parse(
+    ArtifactFenceLanguage,
+    "artifact/dashboard-v1.html",
+    closed=true,
+  ).unwrap()
+  assert_eq(
+    canonical.artifact_location(),
+    Some(SessionArtifact("dashboard-v1.html")),
+  )
+  assert_eq(canonical.artifact_path(), Some("dashboard-v1.html"))
+  let deck = parse(FenceLanguage, "artifact/deck-v1.pptx", closed=true).unwrap()
+  assert_false(deck.artifact)
+  assert_eq(deck.artifact_location(), Some(SessionArtifact("deck-v1.pptx")))
+  assert_eq(deck.artifact_path(), Some("deck-v1.pptx"))
+  // Nested paths under `artifact/` or hidden names are NOT session artifacts.
+  let nested = parse(FenceLanguage, "artifact/sub/page.html", closed=true).unwrap()
+  assert_eq(nested.artifact_location(), None)
+  assert_eq(nested.artifact_path(), None)
+  let hidden = parse(FenceLanguage, "artifact/.hidden.html", closed=true).unwrap()
+  assert_eq(hidden.artifact_location(), None)
+  // Legacy scratch/artifact/ stays recognized as LegacyScratchArtifact.
+  assert_eq(
+    inline.artifact_location(),
+    Some(LegacyScratchArtifact("charts/revenue.html")),
   )
 }
 

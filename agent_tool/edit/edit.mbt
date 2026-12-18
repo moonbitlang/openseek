@@ -61,6 +61,7 @@ pub(all) struct PostEditCheck {
 pub fn definition(
   workspace_root~ : String = ".",
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
@@ -183,6 +184,7 @@ pub fn definition(
         workspace_root,
         arguments,
         write_scope?,
+        denied_writes?,
         post_check?,
       )
     }),
@@ -194,6 +196,7 @@ async fn execute_with_workspace(
   workspace_root : String,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
@@ -211,8 +214,7 @@ async fn execute_with_workspace(
   // nothing, so they stay readable everywhere; the write itself is gated
   // again in commit_edit, immediately before the file is touched.
   if !input.replace_all_preview &&
-    write_scope is Some(scope) &&
-    scope.deny_reason(path) is Some(reason) {
+    @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
     return failure(
       path,
       "write blocked: \{reason}",
@@ -222,7 +224,7 @@ async fn execute_with_workspace(
   }
   // A filesystem failure (a missing or unreadable file) is an outcome of
   // this tool, with data, not a raise for the dispatcher to render without.
-  edit_file(input, path~, write_scope?, post_check?) catch {
+  edit_file(input, path~, write_scope?, denied_writes?, post_check?) catch {
     error =>
       failure(
         path,
@@ -238,6 +240,7 @@ async fn edit_file(
   input : @decode.EditInput,
   path~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   // Every failure names the file it tried to edit so the viz can show
@@ -310,6 +313,7 @@ async fn edit_file(
       summary~,
       ok_brief~,
       write_scope?,
+      denied_writes?,
       post_check?,
     )
   }
@@ -363,6 +367,7 @@ async fn edit_file(
     summary~,
     ok_brief="edited \{@agent_tool.brief_basename(path)}:\{match_line} (1×)",
     write_scope?,
+    denied_writes?,
     post_check?,
   )
 }
@@ -764,6 +769,7 @@ async fn commit_edit(
   summary~ : String,
   ok_brief~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   if @manifest_error.write_error(path, new_content) is Some(message) {
@@ -871,9 +877,10 @@ async fn commit_edit(
   // Containment re-check at the moment of writing: everything above awaited
   // (the parse gate, the baseline check), and a path component may have been
   // re-linked underneath the tool meanwhile.
-  if write_scope is Some(scope) {
+  if write_scope is Some(_) || denied_writes is Some(_) {
     for candidate in [path, target] {
-      if scope.deny_reason(candidate) is Some(reason) {
+      if @write_scope.deny_write(write_scope?, denied_writes?, candidate)
+        is Some(reason) {
         return failure(
           path,
           "write blocked: \{reason}",
@@ -895,6 +902,7 @@ async fn commit_edit(
           original_content,
           written=new_content,
           write_scope?,
+          denied_writes?,
         )
       })
       // Cancellation carries no data, so a rollback that failed while
@@ -995,6 +1003,7 @@ async fn commit_edit(
       head="moon check could not verify the tree after the edit (\{reason})",
       detail="",
       write_scope?,
+      denied_writes?,
     )
   }
 
@@ -1032,6 +1041,7 @@ async fn commit_edit(
         tally,
         keep,
         write_scope?,
+        denied_writes?,
       )
   }
 }
@@ -1123,6 +1133,7 @@ async fn guarded_outcome(
   after : @auto_check.CheckErrors,
   keep : (String?, Map[String, Json]) -> @agent_tool.ToolAction,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   // Identity differences describe diagnostics; only count changes decide rollback.
   let delta = @auto_check.introduced(before, after)
@@ -1224,6 +1235,7 @@ async fn guarded_outcome(
     head=what,
     detail="\{detail}\{caveat}\{advice}",
     write_scope?,
+    denied_writes?,
   )
 }
 
@@ -1242,12 +1254,14 @@ async fn revert_edit(
   head~ : String,
   detail~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   let restore_failure = restore_content(
     target,
     original_content,
     written~,
     write_scope?,
+    denied_writes?,
   )
   let content = match restore_failure {
     None =>
@@ -1274,8 +1288,9 @@ async fn restore_content(
   original_content : String,
   written~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> String? {
-  if write_scope is Some(scope) && scope.deny_reason(path) is Some(reason) {
+  if @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
     return Some("write blocked: \{reason}")
   }
   // `path` is the resolved target pinned before the baseline; if it now

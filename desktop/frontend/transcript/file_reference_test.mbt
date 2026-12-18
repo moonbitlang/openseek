@@ -35,4 +35,39 @@ test "session file paths follow their workspace, archive and fork while workspac
     @transcript.file_target(Some(project), None, "../other", false, path),
     None,
   )
+  // Canonical flat session artifacts resolve to sessions/<id>/artifacts/<name>.
+  let canonical = "artifact/dashboard-v1.html"
+  assert_eq(
+    @transcript.file_target(
+      Some(project),
+      Some(checkout),
+      "one",
+      false,
+      canonical,
+    ),
+    Some((project, ".openseek/sessions/one/artifacts/dashboard-v1.html")),
+  )
+  assert_eq(
+    @transcript.file_target(
+      Some(project),
+      Some(checkout),
+      "one",
+      true,
+      canonical,
+    ),
+    Some(
+      (project, ".openseek/archived/sessions/one/artifacts/dashboard-v1.html"),
+    ),
+  )
+  // Non-flat paths under `artifact/` remain workspace checkout paths.
+  assert_eq(
+    @transcript.file_target(
+      Some(project),
+      Some(checkout),
+      "one",
+      false,
+      "artifact/nested/page.html",
+    ),
+    Some((checkout, "artifact/nested/page.html")),
+  )
 }

@@ -48,3 +48,42 @@ async test "ConversationExport::capture embeds interactive HTML referenced only 
   )
   assert_true(archived_export.json.contains("Interactive finish artifact"))
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "ConversationExport::capture embeds canonical artifact/<name> files from sessions/<id>/artifacts" {
+  let dir = @fs.tmpdir(prefix="openseek-export-canonical-artifact-")
+  defer @fs.remove(dir, recursive=true)
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let id : @agent_session.SessionId = SessionId("canonical-art")
+  let answer = "View:\n\n```openseek-file artifact\nartifact/dashboard-v1.html\n```"
+  store.create(
+    @agent_session.Session(id, system_prompt="system")
+    .append(User(UserMessage(Content([Text("build dashboard")]))))
+    .append(Terminal(Finished(answer))),
+  )
+  let artifacts_dir = store.artifacts_dir(id)
+  @fsx.ensure_dir(Path(artifacts_dir))
+  @fs.write_text(
+    "\{artifacts_dir}/dashboard-v1.html",
+    "<!doctype html><main>Canonical durable artifact</main>",
+  )
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let live_export = ConversationExport::capture(
+    manager,
+    {
+      session: "canonical-art",
+      workspace,
+      title: "Canonical",
+      archived: false,
+    },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  assert_true(live_export.json.contains("/api/artifacts/canonical-art"))
+  assert_true(live_export.json.contains("artifact/dashboard-v1.html"))
+  assert_true(live_export.json.contains("Canonical durable artifact"))
+}

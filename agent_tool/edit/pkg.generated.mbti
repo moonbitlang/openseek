@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn definition(workspace_root? : String, write_scope? : @write_scope.WriteScope, post_check? : PostEditCheck) -> @agent_tool.AgentToolDefinition
+pub fn definition(workspace_root? : String, write_scope? : @write_scope.WriteScope, denied_writes? : @write_scope.DeniedWriteRoots, post_check? : PostEditCheck) -> @agent_tool.AgentToolDefinition
 
 // Errors
 

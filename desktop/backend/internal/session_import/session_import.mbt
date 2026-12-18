@@ -13,9 +13,16 @@ pub impl Show for SessionImportError with fn output(self, logger) {
 const MaxBytes : Int32 = 16 * 1024 * 1024
 
 ///|
+pub struct ImportedArtifact {
+  location : @workspace_file_ref.ArtifactLocation
+  content : String
+}
+
+///|
 pub struct Record {
   title : String
   session : @agent_session.Session
+  artifacts : Array[ImportedArtifact]
 }
 
 ///|

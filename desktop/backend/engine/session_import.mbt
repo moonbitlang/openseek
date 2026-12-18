@@ -40,6 +40,7 @@ pub async fn import_session(
     worktree_of=payload.worktree_of.unwrap_or(""),
     _ => {
       for record in records.rev_iter() {
+        write_imported_artifacts(store, record.session.id(), record.artifacts)
         store.create(record.session)
         ignore(store.set_title(record.session.id(), record.title)) catch {
           error =>
@@ -59,4 +60,40 @@ pub async fn import_session(
   )
   on_created(session_id)
   session_id
+}
+
+///|
+async fn write_imported_artifacts(
+  store : @store.SessionStore,
+  id : @agent_session.SessionId,
+  artifacts : Array[@session_import.ImportedArtifact],
+) -> Unit {
+  guard !artifacts.is_empty() else { return }
+  let artifacts_root = store.artifacts_dir(id)
+  let legacy_root = store.artifact_dir(id)
+  for item in artifacts {
+    let target = match item.location {
+      SessionArtifact(name) => {
+        @fs.mkdir(
+          artifacts_root,
+          recursive=true,
+          allow_existing=true,
+          permission=0o700,
+        )
+        "\{artifacts_root}/\{name}"
+      }
+      LegacyScratchArtifact(relative) => {
+        let dest = "\{legacy_root}/\{relative}"
+        let parent = @pathx.Path(dest).dirname().to_string()
+        @fs.mkdir(parent, recursive=true, allow_existing=true, permission=0o700)
+        dest
+      }
+    }
+    @fs.write_text(
+      target,
+      item.content,
+      create_mode=CreateNew,
+      permission=0o600,
+    )
+  }
 }

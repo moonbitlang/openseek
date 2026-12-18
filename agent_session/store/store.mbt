@@ -589,8 +589,13 @@ pub async fn SessionStore::fork(
       fail("session \{fork.value()} already exists")
     error => raise error
   }
+  let source_artifacts = self.artifacts_dir(source)
+  if path_entry_exists_no_follow(source_artifacts) {
+    validate_artifact_directory(self.session_dir(source), source_artifacts)
+    copy_flat_artifacts(source_artifacts, self.artifacts_dir(fork))
+  }
   let source_files = self.artifact_dir(source)
-  if @fs.exists(source_files) {
+  if path_entry_exists_no_follow(source_files) {
     validate_artifact_directory(self.scratch_dir(source), source_files)
     let destination = self.artifact_dir(fork)
     @fs.mkdir(destination, recursive=true, permission=0o700)

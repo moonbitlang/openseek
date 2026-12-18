@@ -78,6 +78,7 @@ pub async fn build_tools(
   mbtx_approval_guidance? : String,
   job_log_dir? : String,
   session_scratch_dir? : String,
+  session_artifacts_dir? : String,
   extra_tools~ : Array[@agent_tool.AgentToolDefinition] = [],
   subagents? : @subagent.Subagents,
   mcp_service? : @mcphost.Service,
@@ -209,12 +210,29 @@ pub async fn build_tools(
       wake()
     }
   }
+  let denied_writes = session_artifacts_dir.map(dir => {
+    @write_scope.DeniedWriteRoots(
+      [dir],
+      reason="artifacts directory is managed by the artifact tool; use artifact(action=\"publish\", ...)",
+    )
+  })
   let image_input_supported = Ref(false)
   let file_tools = [
     @image.definition(workspace_root~),
-    @edit.definition(workspace_root~),
-    @multi_edit.definition(workspace_root~),
-    @write.definition(workspace_root~),
+    @edit.definition(workspace_root~, denied_writes?),
+    @multi_edit.definition(workspace_root~, denied_writes?),
+    @write.definition(workspace_root~, denied_writes?),
+    ..match session_artifacts_dir {
+      Some(artifacts_dir) =>
+        [
+          @artifact.definition(
+            artifacts_dir~,
+            workspace_root~,
+            scratch_dir?=session_scratch_dir,
+          ),
+        ]
+      None => []
+    },
   ].map(tool => file_state.serialize(tool))
   let extras = extra_tools.map(tool => {
     if tool.is_concurrent_safe() {
@@ -268,6 +286,7 @@ pub async fn build_tools(
         approval?=runtime.approval_channel(),
         approval_guidance?=mbtx_approval_guidance,
         subagents=launcher is Some(_),
+        artifacts=session_artifacts_dir is Some(_),
         program_service~,
         on_program_trace=data => program_trace.val = Some(data),
         on_program_output=content => program_output.val = Some(content),

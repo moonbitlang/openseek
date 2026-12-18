@@ -117,15 +117,27 @@ async fn SessionExport::artifacts(
           reference.artifact &&
           reference.extension is Some("html" | "htm" | "svg") &&
           !files.contains(reference.path) {
-          let root = if reference.artifact_path() is Some(_) {
-            Some(self.root.join("sessions").join(session).resource_path())
-          } else {
-            checkout.map(path => path.resource_path())
+          let target = match reference.artifact_location() {
+            Some(SessionArtifact(name)) =>
+              Some(
+                (
+                  self.root.join("sessions").join(session).resource_path(),
+                  "artifacts/\{name}",
+                ),
+              )
+            Some(LegacyScratchArtifact(relative)) =>
+              Some(
+                (
+                  self.root.join("sessions").join(session).resource_path(),
+                  "scratch/artifact/\{relative}",
+                ),
+              )
+            None => checkout.map(path => (path.resource_path(), reference.path))
           }
-          guard root is Some(root) else { continue }
+          guard target is Some((root, read_path)) else { continue }
           let reply = @files.read_file({
             root: Some(root),
-            path: reference.path,
+            path: read_path,
             max_bytes: Some(8 * 1024 * 1024),
           }) catch {
             _ => continue

@@ -26,6 +26,12 @@ pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum ArtifactLocation {
+  SessionArtifact(String)
+  LegacyScratchArtifact(String)
+}
+
+#derive(Eq, @debug.Debug)
 pub enum FileKind {
   Spreadsheet
   Document
@@ -52,6 +58,7 @@ pub struct WorkspaceFileRef {
   kind : FileKind
   artifact : Bool
 }
+pub fn WorkspaceFileRef::artifact_location(Self) -> ArtifactLocation?
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
 
 // Type aliases

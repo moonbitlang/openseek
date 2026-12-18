@@ -118,6 +118,7 @@ test "the mbtx description carries the rendered spawn list" {
     background=true,
     escalation=false,
     delegation=false,
+    artifacts=false,
     auto_background_after_ms=5_000,
     foreground_timeout_ms=120_000,
     build_timeout_ms=20_000,
@@ -236,11 +237,11 @@ test "the mbtx description for the main agent" {
       background=true,
       escalation=true,
       delegation=true,
+      artifacts=true,
       auto_background_after_ms=AutoBackgroundAfterMs,
       foreground_timeout_ms=ForegroundTimeoutMs,
       build_timeout_ms=BuildTimeoutMs,
       workspace_writes=Allowed,
-      scratch_dir="/scratch",
     ),
     content=(
       #|Compile and run a self-contained MoonBit program and return its merged
@@ -374,7 +375,7 @@ test "the mbtx description for the main agent" {
       #|`summary`, `stats`) and a `findings=N blockers=M` line, and FAILS on a blocker
       #|finding: the claim does not hold yet.
       #|
-      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
     ),
   )
 }
@@ -389,11 +390,11 @@ test "the mbtx description for a read-only child" {
       background=false,
       escalation=false,
       delegation=false,
+      artifacts=false,
       auto_background_after_ms=AutoBackgroundAfterMs,
       foreground_timeout_ms=ForegroundTimeoutMs,
       build_timeout_ms=BuildTimeoutMs,
       workspace_writes=Denied,
-      scratch_dir="/scratch",
     ),
     content=(
       #|Compile and run a self-contained MoonBit program and return its merged
@@ -479,8 +480,6 @@ test "the mbtx description for a read-only child" {
       #|
       #|This context has no background-job runtime. A run may stay in the foreground
       #|for up to 300s; at that deadline it is cancelled and reported as a timeout.
-      #|
-      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
     ),
   )
 }
