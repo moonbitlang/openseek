@@ -881,6 +881,52 @@ test "auth action replies keep status shape and carry errors" {
 }
 
 ///|
+test "account deletion payload and replies round-trip" {
+  let payload : @protocol.AccountDeletePayload = { expected_user_id: "42", }
+  @debug.assert_eq(ToJson::to_json(payload), { "expected_user_id": "42" })
+  let decoded_payload : @protocol.AccountDeletePayload = @json.from_json(
+    ToJson::to_json(payload),
+  )
+  @debug.assert_eq(decoded_payload, payload)
+  let blank_payload_rejected = try {
+    let _ : @protocol.AccountDeletePayload = @json.from_json({
+      "expected_user_id": "  ",
+    })
+    false
+  } catch {
+    JsonDecodeError(_) => true
+  }
+  assert_true(blank_payload_rejected)
+  let delete_cases : Array[(@protocol.AccountDeleteReply, Json)] = [
+    (Deleting(cleanup_error=None), { "status": "deleting" }),
+    (
+      Deleting(cleanup_error=Some("could not remove auth.json")),
+      { "status": "deleting", "cleanup_error": "could not remove auth.json" },
+    ),
+    (ReauthenticationRequired, { "status": "reauthentication_required" }),
+    (
+      Busy(retry_after_seconds=Some(1)),
+      { "status": "busy", "retry_after_seconds": 1 },
+    ),
+    (Busy(retry_after_seconds=None), { "status": "busy" }),
+    (Unavailable, { "status": "unavailable" }),
+    (Unauthorized(cleanup_error=None), { "status": "unauthorized" }),
+    (
+      Unauthorized(cleanup_error=Some("could not clear cache")),
+      { "status": "unauthorized", "cleanup_error": "could not clear cache" },
+    ),
+    (TimedOut, { "status": "timed_out" }),
+    (Failed("network error"), { "status": "failed", "error": "network error" }),
+  ]
+  for entry in delete_cases {
+    let (reply, expected_json) = entry
+    @debug.assert_eq(ToJson::to_json(reply), expected_json)
+    let decoded : @protocol.AccountDeleteReply = @json.from_json(expected_json)
+    @debug.assert_eq(decoded, reply)
+  }
+}
+
+///|
 test "worktree creation results keep success compatible and carry refusals" {
   let created : @protocol.WorktreeCreateResult = WorktreeCreatedReply({
     name: "wt-1",

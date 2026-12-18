@@ -21,6 +21,8 @@ internal data class RecentChat(
     val id: RecentChatId,
     val title: String,
     val current: Boolean,
+    val repository: String? = null,
+    val branch: String? = null,
 )
 
 internal data class CatalogProject(

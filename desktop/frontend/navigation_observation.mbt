@@ -83,13 +83,16 @@ fn observe_navigation(
     previous.cloud.creation is Some(creation) &&
     creation.request == request &&
     next.cloud.creation is None &&
-    previous.cloud.user_id is Some(account) {
+    previous.cloud.user_id is Some(account) &&
+    previous.cloud_draft_identity() ==
+    Some(@interop.Cloud(account~, session=creation.id)) {
+    let old_target : @routes.Target = match previous.navigation.location {
+      Some({ target: Cloud, .. }) => Cloud
+      _ => CloudDraft(account=Some(account), id=creation.id)
+    }
     Some(
       (
-        {
-          device: None,
-          target: CloudDraft(account=Some(account), id=creation.id),
-        },
+        { device: None, target: old_target, },
         { device: None, target: CloudSession(account=Some(account), session~), },
       ),
     )
@@ -121,6 +124,11 @@ fn observe_navigation(
   let explicit = message.is_navigation_visit() ||
     cloud_opened ||
     fork_opened ||
+    message
+    is (NewChat
+    | NewChatIn(_, _)
+    | NewChatRequested
+    | ProjectMenuProjectChosen(_)) ||
     (message is SessionRotated(_) && previous.navigation.new_chat_requested)
   // Conversations this page itself deleted. Their replacement draft takes
   // over the current entry; a delete from elsewhere is only observed through

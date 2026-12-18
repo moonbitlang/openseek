@@ -10,23 +10,18 @@ async fn run_task_turn(
   session : @agent_session.Session,
   turn~ : TurnRecord,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  chat~ : @setup.ResolvedChatRuntime,
+  client~ : @client.Client,
   task~ : String,
   max_steps? : Int32,
   max_context_continuations? : Int32,
-  thinking~ : @deepseek.ThinkingMode,
-  reasoning_effort? : String,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   workspace_root~ : String,
   review_deadline_ms~ : Int32?,
   approval_policy~ : @execution.ApprovalPolicy,
   child_session? : @agent_subrun.ChildSession,
   job_log_dir? : String,
   session_scratch_dir~ : String,
+  session_artifacts_dir? : String,
   delegate~ : Bool,
 ) -> Unit {
   turn.started_after = session.last_sequence()
@@ -45,10 +40,7 @@ async fn run_task_turn(
       ApprovalDesk(now_ms=@env.now().reinterpret_as_int64()),
       reviewer=@execution.build_approval_reviewer(
         self_exe=exe,
-        model~,
-        api_key~,
-        auth?,
-        api_url~,
+        chat~,
         workspace_root~,
         intent=() => @execution.approval_intent(latest_session),
         child_session?,
@@ -69,10 +61,8 @@ async fn run_task_turn(
       workspace_root~,
     )
     let extra_tools = @execution.build_extra_tools(
-      model~,
-      api_key~,
+      chat~,
       deepseek_api_key?=@options.deepseek_api_key(matches),
-      api_url?,
       web_search_url?=@options.web_search_url,
     )
     // Subagents, for the model and its scripts, in a run that may delegate
@@ -84,10 +74,7 @@ async fn run_task_turn(
         @execution.subagents(
           scope,
           self_exe=exe,
-          model~,
-          api_key~,
-          auth?,
-          api_url~,
+          chat~,
           workspace_root~,
           children~,
           result_dir="\{session_scratch_dir}/subagent-results",
@@ -106,14 +93,13 @@ async fn run_task_turn(
       subagents?,
       job_log_dir?,
       session_scratch_dir~,
+      session_artifacts_dir?,
     )
     let on_goal_met = if delegate && @options.review_gate_enabled(matches) {
       Some(
         @execution.build_goal_met_gate(
           self_exe=exe,
-          model~,
-          auth?,
-          api_url~,
+          chat~,
           workspace_root~,
           review_deadline_ms?,
           child_session?,
@@ -125,9 +111,7 @@ async fn run_task_turn(
     @agent.run_turn_in_scope(
       runtime~,
       scope~,
-      api_key~,
-      auth?,
-      model~,
+      client~,
       session~,
       content=Content([Text(task)]),
       append_item=(current, item) => {
@@ -136,11 +120,6 @@ async fn run_task_turn(
       },
       max_steps?,
       max_context_continuations?,
-      thinking~,
-      reasoning_effort?,
-      api_url?,
-      retry_attempts?,
-      retry_backoff_ms?,
       tools~,
       on_goal_met?,
     )

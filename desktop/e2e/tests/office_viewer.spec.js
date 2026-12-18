@@ -434,17 +434,67 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await expect(slides.locator('svg image')).toHaveCount(2);
   expect(await slides.locator('clipPath').evaluateAll(nodes => nodes.map(node => node.id))).toEqual(['page1-c1', 'page2-c1']);
   await expect(page.getByRole('button', { name: 'Document fonts', exact: true })).toHaveCount(0);
+  const slideRail = page.getByRole('navigation', { name: 'Page thumbnails', exact: true });
+  const toggleButton = page.getByRole('button', { name: 'Page thumbnails', exact: true });
+  const fitButton = page.getByRole('button', { name: 'Fit page width', exact: true });
+  await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(slideRail).toBeHidden();
+  await expect(fitButton).toHaveAttribute('aria-pressed', 'true');
+  // Default open fits the full slide cleanly inside the surface without horizontal overflow.
+  await expect.poll(async () => {
+    const surfaceBox = await surface.boundingBox();
+    const slideBox = await slides.first().boundingBox();
+    return Boolean(surfaceBox && slideBox && slideBox.width <= surfaceBox.width + 1);
+  }).toBe(true);
+  const surfaceBoxClosed = await surface.boundingBox();
+  const zoomValue = page.locator('.office-viewer-zoom-value');
+  await expect.poll(async () => Number.parseInt((await zoomValue.textContent()) || '0', 10)).toBeLessThan(100);
+  const closedZoomLabel = (await zoomValue.textContent()).trim();
+  const closedZoomPercent = Number.parseInt(closedZoomLabel, 10);
+
+  // Opening the slide overview rail renders thumbnails and keeps the slide unobstructed.
+  await toggleButton.click();
+  await expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(slideRail).toBeVisible();
   const thumbnails = page.locator('#openseek-office-slide-list button');
   await expect(thumbnails).toHaveCount(2);
+  await expect.poll(async () => {
+    const railBox = await slideRail.boundingBox();
+    const surfaceBox = await surface.boundingBox();
+    const slideBox = await slides.first().boundingBox();
+    return Boolean(
+      railBox &&
+      surfaceBox &&
+      slideBox &&
+      slideBox.x >= railBox.x + railBox.width - 1 &&
+      slideBox.x + slideBox.width <= surfaceBox.x + surfaceBox.width + 1,
+    );
+  }).toBe(true);
+  const surfaceBoxOpen = await surface.boundingBox();
+  expect(surfaceBoxClosed.width).toBeGreaterThan(surfaceBoxOpen.width);
+  await expect.poll(async () => Number.parseInt((await zoomValue.textContent()) || '0', 10)).toBeLessThan(closedZoomPercent);
+
   await page.getByRole('searchbox', { name: 'Find in document', exact: true }).fill('Second');
   await expect(slides.nth(1).locator('text.office-search-hit')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Find in document', exact: true }).fill('');
   await thumbnails.nth(1).click();
   await expect(thumbnails.nth(1)).toHaveAttribute('aria-current', 'page');
+
+  // Hiding from the rail restores full width and refits the slide zoom.
+  await page.getByRole('button', { name: 'Hide page thumbnails', exact: true }).click();
+  await expect(slideRail).toBeHidden();
+  await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await surface.boundingBox())?.width ?? 0).toBeGreaterThan(surfaceBoxOpen.width);
+  await expect(zoomValue).toHaveText(closedZoomLabel);
+
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect(slides.nth(1)).toHaveCSS('zoom', '1.1');
+  const afterZoomIn = ((closedZoomPercent + 10) / 100).toString();
+  await expect(slides.nth(1)).toHaveCSS('zoom', afterZoomIn);
   await pinchZoom(page, slides.nth(1).locator('svg text').first());
-  await expect(slides.nth(1)).toHaveCSS('zoom', '1.22');
-  await page.getByRole('searchbox', { name: 'Find in document', exact: true }).fill('');
+  const afterPinch = await slides.nth(1).evaluate(node => Number.parseFloat(getComputedStyle(node).zoom));
+  expect(afterPinch).toBeGreaterThan((closedZoomPercent + 10) / 100);
+  await toggleButton.click();
+  await expect(slideRail).toBeVisible();
   await thumbnails.nth(1).click();
   const box = await slides.nth(1).boundingBox();
   await page.getByRole('button', { name: 'Annotate region', exact: true }).click();

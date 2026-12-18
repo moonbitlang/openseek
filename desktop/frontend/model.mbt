@@ -217,10 +217,6 @@ const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
 const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
 
 ///|
-/// The sidebar list (Chat or Work) this page last showed.
-const SidebarModeStorageKey : String = "openseek.sidebar_mode"
-
-///|
 /// Browser Cloud preferences must not replace any connected host's settings.
 const CloudFollowupBehaviorStorageKey : String = "openseek.cloud_followup_behavior"
 
@@ -739,10 +735,8 @@ priv struct Conversation {
   images : Array[@composer.Image]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
-  // outside the root Model. It keeps a fresh conversation reachable when the
-  // user switches away without putting every keystroke through root update.
-  // Once exposed in a draft URL, clearing its content keeps its identity.
-  draft_addressed : Bool
+  // outside the root Model. It lets each workspace retain its single unsent
+  // draft across navigation without putting every keystroke through root update.
   composer_draft_present : Bool
   // Where this conversation's run stands; see `RunPhase`. Replaces the old
   // `running`/`active_run_id`/`status` trio, whose redundant encodings could
@@ -1362,7 +1356,12 @@ priv enum SelectMenu {
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
   TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
-  TrayProjectMenu(query~ : String, github_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(
+    query~ : String,
+    github_open~ : Bool,
+    owner_open~ : Bool,
+    hover_seq~ : Int32,
+  )
   TrayBranchMenu
 }
 
@@ -1584,7 +1583,6 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
-  pending_draft_move_from : @interop.ConversationIdentity?
   cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
@@ -1609,6 +1607,8 @@ priv struct Model {
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
+  // Device capabilities do not change when rotation crosses NarrowBreakpoint.
+  mobile : Bool
   // Mobile shells with native navigation (iOS and Android) build Workspaces
   // from the mounted project tree.
   native_sidebar : Bool
@@ -1647,12 +1647,6 @@ priv struct Model {
   narrow : Bool
   // Wide-column and narrow-drawer visibility for the left sidebar.
   sidebar : SidebarState
-  // Which list the sidebar shows. The switch in its header sets this, and it
-  // follows the conversation on screen: `sidebar_revealed` is the activation
-  // the mode last followed, so only a different one moves it again and a
-  // manual pick holds while the same conversation stays up.
-  sidebar_mode : @sidebar.Mode
-  sidebar_revealed : (@sidebar.Mode, String)?
   // Right-panel visibility is shared by the shell grid, file-editor lifecycle,
   // and native Browser geometry, so the application root is its single owner.
   // The right-panel component receives these values as read-only input.
@@ -1834,6 +1828,8 @@ priv struct Model {
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
+  // Guest mode includes the local draft before the first send obtains a session.
+  is_guest : Bool
   account_epoch : Int32
   account_controls : AccountControls
   remote_access : RemoteAccess?
@@ -1850,6 +1846,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  deletion : AccountDeletion
   preferences : AccountPreferences
   background_access : AccountPreferences
   web_push : @web_push.State
@@ -1861,6 +1858,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    deletion: Idle,
     preferences: AccountPreferences::empty(),
     background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
@@ -2075,6 +2073,8 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
+  GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,
@@ -2107,6 +2107,7 @@ priv enum Msg {
   AccountCancelFinished(Int32)
   // The account's Sign out button.
   RemoteDisconnectClicked
+  AccountDeletion(AccountDeletionMsg)
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)
@@ -2130,10 +2131,7 @@ priv enum Msg {
   // The API-setup modal's explicit "Done" button once Custom setup is usable.
   FinishApiSetup
   ToggleSidebar
-  // The sidebar header's Chat/Work switch, and the stored pick read back at
-  // startup.
-  SidebarModeSelected(@sidebar.Mode)
-  SidebarModeLoaded(@sidebar.Mode)
+  NewCloudRepoChat(String)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -2954,7 +2952,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    draft_addressed: false,
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -3004,6 +3001,7 @@ fn initial_model(
   desktop~ : Bool,
   local_console~ : Bool = false,
   android~ : Bool = false,
+  mobile~ : Bool = false,
   native_sidebar~ : Bool = false,
   is_apple~ : Bool = false,
   domestic_site~ : Bool = @cloud_client.domestic_site,
@@ -3057,6 +3055,11 @@ fn initial_model(
   } else {
     ("/console/", false)
   }
+  let language : @i18n.Preference = if !desktop && domestic_site {
+    SimplifiedChinese
+  } else {
+    System
+  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -3097,6 +3100,7 @@ fn initial_model(
     is_desktop: desktop,
     domestic_site,
     is_android_app: android,
+    mobile: mobile || android,
     native_sidebar,
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
@@ -3115,24 +3119,18 @@ fn initial_model(
     system_dark: host_prefers_dark(desktop),
     display: {
       theme: System,
-      language: System,
+      language,
       app_font_size: None,
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
       work_sidebar_layout: BrowseByProject,
     },
-    locale: English,
+    locale: language.resolve([]),
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
     sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
-    sidebar_mode: if !desktop && page_device is None {
-      ChatMode
-    } else {
-      WorkMode
-    },
-    sidebar_revealed: None,
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,
@@ -3204,7 +3202,6 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
-    pending_draft_move_from: None,
     cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
@@ -3214,6 +3211,7 @@ fn initial_model(
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
     account: None,
+    is_guest: false,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
@@ -3306,7 +3304,7 @@ fn Model::is_relay_console(self : Model) -> Bool {
 
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
-  self.is_relay_console() && !self.is_android_app
+  self.is_relay_console() && !self.is_android_app && !self.is_domestic_web()
 }
 
 ///|
@@ -3451,6 +3449,22 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
     Some(project) => Some(project)
     None => self.workspaces.get(0).map(ws => ws.uri)
   }
+}
+
+///|
+/// The registered, non-chat project a workspace draft route may target:
+/// `active_project` only when it is still registered, otherwise the first
+/// registered work project.
+fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
+  if self.active_project is Some(project) &&
+    self.has_workspace(project) &&
+    !self.is_chat_workspace(project) {
+    return Some(project)
+  }
+  self.workspaces
+  .iter()
+  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .map(ws => ws.uri)
 }
 
 ///|
@@ -4557,6 +4571,26 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
 }
 
 ///|
+/// The single unsent draft conversation for `workspace` on `channel`, if one
+/// exists. Each workspace owns at most one draft; returning to that workspace's
+/// compose entry or draft route reuses it until its first turn begins.
+fn Model::workspace_draft(
+  self : Model,
+  channel : @interop.ChannelId,
+  workspace : @common.Uri,
+) -> Conversation? {
+  self.conversations
+  .rev_iter()
+  .find_first(conv => {
+    conv.device == channel &&
+    conv.project() == workspace &&
+    conv.sync is Synced &&
+    self.loading_conversation != Some({ channel, session: conv.session_id, }) &&
+    self.conversation_is_new_chat(conv)
+  })
+}
+
+///|
 /// Replace (or add) the entry sharing `conv`'s session id, copy-on-write —
 /// prior model snapshots keep their own conversations array. A turn that
 /// starts in the conversation on screen, from this client or another, locks
@@ -4788,14 +4822,12 @@ fn Model::activate(
 /// The goal halves count because `/goal` moves the user's text out of `task`:
 /// without them a fresh conversation looks abandoned while holding the only
 /// copy of a goal, and activating a neighbour would prune it away.
-/// Whether this conversation is worth keeping once focus moves elsewhere:
-/// it has begun, or it still holds writing that was never sent.
-///
-/// Retention and the sidebar row ask this same question, and have to. Keeping
-/// one the list cannot reach does not save the draft, it strands it — the
-/// conversation lives on in memory with no way back to it.
+/// Whether this conversation is worth keeping in memory once focus moves
+/// elsewhere: it has begun, or it still holds unsent draft content for its
+/// workspace. Empty drafts are dropped on leave and recreated when that
+/// workspace's draft is revisited.
 fn Conversation::worth_keeping(self : Conversation) -> Bool {
-  self.has_begun() || self.draft_addressed || !self.draft_empty()
+  self.has_begun() || !self.draft_empty()
 }
 
 ///|
@@ -4870,9 +4902,11 @@ fn Conversation::durable_frontier(self : Conversation) -> Int32 {
 
 ///|
 fn Conversation::has_begun(self : Conversation) -> Bool {
-  self.is_running() ||
+  !(self.run is NoRun(ended=None)) ||
+  self.last_run_id is Some(_) ||
   !self.messages.is_empty() ||
   !self.pending_steers.is_empty() ||
+  self.worktree_name() is Some(_) ||
   // A `!` command in flight is about to become transcript.
   !self.shell_commands.is_empty()
 }

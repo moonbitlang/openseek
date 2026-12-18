@@ -119,7 +119,7 @@ fn office_pages_command(
       } else {
         OfficePageListId
       },
-      enabled=config.kind == Some(PowerPoint) || state.office_pages_open,
+      enabled=state.office_pages_open,
       // Root-absolute: the page route never moves the shared resources.
       runtime_url="/assets/page-thumbnails.js",
     ),

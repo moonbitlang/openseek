@@ -3,7 +3,7 @@ package "openseek_desktop/frontend/resource"
 
 import {
   "moonbitlang/editor/base/common",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/interop",
 }
 

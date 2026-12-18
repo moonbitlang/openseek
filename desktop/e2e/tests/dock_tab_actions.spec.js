@@ -64,6 +64,34 @@ test('tab menu replaces sidebar menus, preserves selection and supports keyboard
   await expect(page.locator('.dock-launcher')).toBeVisible();
 });
 
+test('keyboard tab actions keep their target until the mouse moves', async ({ page }) => {
+  await openTabs(page, ['alpha', 'bravo']);
+  const tabs = page.locator('.editor-tab');
+  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  const close = menu.getByRole('menuitem', { name: 'Close', exact: true });
+  const closeAll = menu.getByRole('menuitem', { name: 'Close All', exact: true });
+
+  await expect(tabs.locator('.tab-name')).toHaveText(['alpha.mbt', 'bravo.mbt']);
+  await tabs.first().press('Shift+F10');
+  await closeAll.hover();
+  await page.keyboard.press('Home');
+  await expect(close).toBeFocused();
+
+  // WebKit's automated mouse reports zero movement even when its position changes.
+  await closeAll.dispatchEvent('mousemove', { movementX: 0, movementY: 0 });
+  await expect(close).toBeFocused();
+  await closeAll.dispatchEvent('mousemove', { movementX: 1 });
+  await expect(closeAll).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tabs.first()).toBeFocused();
+
+  // The pointer stays over Close All when the menu reopens.
+  await page.keyboard.press('Shift+F10');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tabs.locator('.tab-name')).toHaveText(['bravo.mbt']);
+});
+
 test('Close All from the toolbar preserves the expanded launcher and the next tab', async ({ page }) => {
   const app = await openTabs(page, ['alpha', 'bravo']);
   await page.getByRole('button', { name: 'Expand panel', exact: true }).click();

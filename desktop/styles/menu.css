@@ -51,3 +51,106 @@
 [id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
   background-image: var(--hover-layer);
 }
+
+/* Headless ui/menu surfaces, items, labels, and separators.
+   Reads OpenSeek's --rui-* theme tokens so menus match existing RUI overlays
+   in both light and dark modes while remaining free of inline style overrides. */
+[data-slot="menu-content"] {
+  position: fixed;
+  inset: auto;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: var(--rui-menu-min-width, 11rem);
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100vh - 1rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin: 0;
+  border: 0;
+  border-radius: var(--rui-radius, 0.625rem);
+  background: var(--rui-popover, oklch(1 0 0));
+  padding: 0.25rem;
+  color: var(--rui-popover-foreground, oklch(0.145 0 0));
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1),
+    0 0 0 1px color-mix(in oklab, var(--rui-foreground, oklch(0.145 0 0)) 10%, transparent);
+  outline: none;
+  transition: opacity 100ms ease, transform 100ms ease;
+}
+
+@starting-style {
+  [data-slot="menu-content"][data-state="open"]:popover-open {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="menu-content"] {
+    transition-duration: 0s;
+  }
+}
+
+[data-slot="menu-label"] {
+  padding: 0.375rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--rui-muted-foreground, oklch(0.556 0 0));
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-slot="menu-separator"] {
+  height: 1px;
+  margin: 0.25rem -0.25rem;
+  background: var(--rui-border, oklch(0.922 0 0));
+}
+
+[data-slot="menu-item"] {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  border-radius: calc(var(--rui-radius, 0.625rem) - 0.125rem);
+  background: transparent;
+  padding: 0.375rem 0.5rem;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: start;
+  white-space: nowrap;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* A stationary pointer can hover a different item from the one Enter activates. */
+[data-slot="menu-item"]:not(:disabled):not([aria-disabled="true"]):focus {
+  background: var(--rui-accent, oklch(0.97 0 0));
+  color: var(--rui-accent-foreground, oklch(0.205 0 0));
+}
+
+[data-slot="menu-item"][data-variant="destructive"] {
+  color: var(--rui-destructive, oklch(0.577 0.245 27.325));
+}
+
+[data-slot="menu-item"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):focus {
+  background: var(--rui-destructive-subtle, oklch(0.577 0.245 27.325 / 0.1));
+  color: var(--rui-destructive, oklch(0.577 0.245 27.325));
+}
+
+[data-slot="menu-item"]:disabled,
+[data-slot="menu-item"][aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

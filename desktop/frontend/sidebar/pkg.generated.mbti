@@ -42,7 +42,6 @@ pub(all) struct Actions {
   sign_in : @cmd.Cmd
   cancel_sign_in : @cmd.Cmd
   open_downloads : @cmd.Cmd
-  select_mode : (Mode) -> @cmd.Cmd
   section : @section.Actions
 }
 
@@ -51,12 +50,9 @@ pub(all) struct Input {
   search : @session_search.Model
   search_state : SearchState
   locale : @i18n.Locale
-  mode : Mode
-  work_available : Bool
   tools : Array[Tool]
   notices : Array[String]
-  chat_sections : Array[@section.Input]
-  work_sections : Array[@section.Input]
+  sections : Array[@section.Input]
   update_label : String?
   update_enabled : Bool
   settings_active : Bool
@@ -66,12 +62,6 @@ pub(all) struct Input {
 }
 pub fn Input::filtered(Self) -> Self
 pub fn Input::search_results(Self) -> Array[@conversation.Id]
-
-#derive(Eq, @debug.Debug)
-pub(all) enum Mode {
-  ChatMode
-  WorkMode
-}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SearchState {

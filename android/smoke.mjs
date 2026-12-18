@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { _android } from '../desktop/e2e/node_modules/playwright/index.mjs';
+import { androidControls } from './smoke_controls.mjs';
 import { DesktopBrowserHarness } from '../desktop/e2e/tests/support/desktop_browser_harness.js';
 
 const serial = process.env.ANDROID_SERIAL;
@@ -17,6 +18,8 @@ const device = (await _android.devices()).find(candidate => candidate.serial() =
 if (!device) throw new Error('Test emulator is not connected');
 const page = await (await device.webView({ pkg })).page();
 page.setDefaultTimeout(15000);
+const { nativeControls, tap: tapControl } = androidControls(page, run);
+const back = () => run('shell', 'input', 'keyevent', '4');
 const output = fileURLToPath(new URL('./app/build/smoke/', import.meta.url));
 mkdirSync(output, { recursive: true });
 const check = (ok, label) => { if (!ok) throw new Error(label); };
@@ -24,11 +27,29 @@ const resumed = () => run('shell', 'dumpsys', 'activity', 'activities')
   .match(/(?:topResumedActivity|mResumedActivity)[^\n]*/)?.[0] ?? '';
 const until = async (ok, label) => {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (ok()) return;
+    if (await ok()) return;
     await new Promise(resolve => setTimeout(resolve, 200));
   }
   throw new Error(label);
 };
+const visible = label => until(async () => (await nativeControls(label)).length > 0, `Missing native ${label}`);
+
+async function openGitMenu() {
+  // The Git chip follows the model, reasoning and approval pickers in a
+  // horizontally scrollable row. Locate that row in the UIAutomator snapshot.
+  await visible('Ask MoonBit 365');
+  const xml = run('shell', 'cat', '/data/local/tmp/openseek-shell.xml');
+  const [left, top, right, bottom] = await page.evaluate(xml => {
+    const tree = new DOMParser().parseFromString(xml, 'application/xml');
+    const model = tree.querySelector('node[content-desc^="Model, "]');
+    return model.closest('node[scrollable="true"]').getAttribute('bounds').match(/\d+/g).map(Number);
+  }, xml);
+  const y = String(Math.round((top + bottom) / 2));
+  run('shell', 'input', 'swipe', String(right - 20), y, String(left + 20), y, '350');
+  await tapControl('android/smoke, On branch android/smoke');
+  await visible('Create pull request');
+}
+
 try {
   // Keep unmocked requests off the network; the harness below owns every API
   // reply.
@@ -40,8 +61,9 @@ try {
       ? route.continue() : route.abort();
   });
   const app = new DesktopBrowserHarness(page);
-  // A Git checkout gives the composer its Git chip, whose menu Back closes.
-  app.gitBranch = { branch: 'android/smoke', diffstat: { added: 3, removed: 1, files: 1, partial: false } };
+  // The native Git chip opens a menu only when the checkout has a link.
+  app.gitBranch = { branch: 'android/smoke' };
+  app.gitPullRequest = { branch: 'android/smoke', compare_url: 'https://github.com/fixture/repo/compare/android/smoke' };
   // The export the Download step saves.
   const reply = app.replyFor.bind(app);
   app.replyFor = request => request.method === 'session.snapshot'
@@ -54,54 +76,53 @@ try {
   await page.route(url => url.origin === assets.origin &&
     (url.pathname === '/cloud' || url.pathname.startsWith('/cloud/') || url.pathname.startsWith('/device/')),
   route => route.continue());
-  // The entry lands on Cloud; choose the device from the sidebar's selector,
-  // which loads that device's page.
   await page.goto(home);
   await page.waitForURL(url => url.pathname === '/cloud');
-  await page.locator('.sidebar-toggle').click();
-  await page.getByRole('button', { name: 'Choose a device', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Test Mac', exact: true }).click();
-  await page.waitForURL(url => url.pathname.startsWith('/device/device-a/'));
-  await page.getByRole('main').waitFor();
-  await page.locator('.sidebar-toggle').click();
-  await app.openSession();
-  await page.locator('#task').click();
-  await page.locator('#task').fill('Android keyboard fixture');
-  await page.screenshot({ path: `${output}keyboard.png` });
-  await device.screenshot({ path: `${output}device-keyboard.png` });
-  run('shell', 'input', 'keyevent', '4');
-  await page.locator('#send').click();
-  await page.waitForFunction(() => !!document.querySelector('#stop'));
-  check(app.requests.filter(r => r.method === 'agent.start').length === 1, 'send count');
-  await page.locator('#stop').click();
-  // Back dismisses an open menu or modal instead of leaving the page beneath it.
+  await tapControl('Navigation');
+  await visible('Workspaces');
+  await device.screenshot({ path: `${output}drawer.png` });
+  back();
+  await tapControl('Navigation');
+  await tapControl('Workspaces');
+  await tapControl(app.liveSessions[0].title);
+  await page.waitForURL(url => url.pathname === '/device/device-a/chat/session/session-1');
   const deviceUrl = page.url();
-  await page.locator('main .topbar').getByRole('button', { name: 'Export', exact: true }).click();
-  const exportDialog = page.getByRole('dialog', { name: 'Export conversation', exact: true });
-  await exportDialog.waitFor();
-  // Download hands the export's blob to the system's save dialog; Back
-  // cancels it and returns to the export dialog.
-  await exportDialog.getByRole('button', { name: 'Download', exact: true }).click();
+  await openGitMenu();
+  back();
+  await visible('Ask MoonBit 365');
+  check(!(await nativeControls('Create pull request')).length, 'Back left the Git menu open');
+  check(page.url() === deviceUrl, 'Back left the page under the Git menu');
+
+  await tapControl('Ask MoonBit 365');
+  run('shell', 'input', 'text', 'Android%skeyboard%sfixture');
+  await visible('Android keyboard fixture');
+  check(run('shell', 'dumpsys', 'input_method').includes('mInputShown=true'), 'composer did not open the IME');
+  await device.screenshot({ path: `${output}device-keyboard.png` });
+  back();
+  await tapControl('Send');
+  await tapControl('Stop');
+  await until(() => app.requests.some(r => r.method === 'agent.cancel' && r.params.run_id === 'run-e2e'), 'stop request');
+  const starts = app.requests.filter(r => r.method === 'agent.start');
+  check(starts.length === 1 && starts[0].params.task === 'Android keyboard fixture', 'device prompt');
+
+  check(await page.evaluate(() => window.consoleMobileShellV2.capabilities.includes('exportSave')),
+    'The system save smoke requires exportSave');
+  await tapControl('Conversation actions');
+  await tapControl('Export');
+  await visible('Export conversation');
+  await tapControl('Download');
   await until(() => resumed().includes('documentsui'), 'Download did not open the save dialog');
   await device.screenshot({ path: `${output}device-download.png` });
-  run('shell', 'input', 'keyevent', '4');
+  back();
   await until(() => resumed().includes(pkg), 'cancelling the save dialog left the app');
-  await exportDialog.waitFor();
-  run('shell', 'input', 'keyevent', '4');
-  await exportDialog.waitFor({ state: 'hidden' });
-  check(page.url() === deviceUrl, 'Back left the page under the export dialog');
-  await page.locator('.composer-git-button').click();
-  await page.locator('.composer-git-menu').waitFor();
-  run('shell', 'input', 'keyevent', '4');
-  await page.locator('.composer-git-menu').waitFor({ state: 'detached' });
-  check(page.url() === deviceUrl, 'Back left the page under the Git menu');
-  await page.locator('.sidebar-toggle').click();
-  await page.waitForFunction(() => Math.abs(document.querySelector('aside').getBoundingClientRect().x) < 1);
-  await page.screenshot({ path: `${output}drawer.png` });
-  run('shell', 'input', 'keyevent', '4');
-  await page.waitForFunction(() => document.querySelector('.app.sidebar-collapsed'));
+  // The sheet offers Download again only after the cancelled save settles.
+  await visible('Download');
+  back();
+  await visible('Conversation actions');
+  check(!(await nativeControls('Export conversation')).length, 'Back left the export sheet open');
+  check(page.url() === deviceUrl, 'Back left the page under the export sheet');
   check(app.pageErrors.length === 0, `page errors: ${app.pageErrors.join('; ')}`);
-  console.log('PASS: bundled entry and device page, device selector, real IME, send/stop, Back on menu, modal and drawer, export download');
+  console.log('PASS: bundled entry and device page, native Workspaces and composer, send/stop, Back on menu, modal and drawer, export download');
 } finally {
   await page.unrouteAll({ behavior: 'wait' });
   // Reload disposes every fixture socket and restores the real application entry.

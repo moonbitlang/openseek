@@ -50,6 +50,19 @@ async test "ConversationExport::capture embeds interactive HTML referenced only 
 }
 
 ///|
+fn find_legacy_artifact(
+  artifacts : Array[@session_import.ImportedArtifact],
+  rel : String,
+) -> String? {
+  for item in artifacts {
+    if item.location == LegacyScratchArtifact(rel) {
+      return Some(item.content)
+    }
+  }
+  None
+}
+
+///|
 #cfg(not(platform="windows"))
 async test "ConversationExport::capture caps artifacts and filters non-portable entries so local re-import always succeeds" {
   with_worktree_fork_fixture((manager, repo, store, _checkout) => {
@@ -121,11 +134,21 @@ async test "ConversationExport::capture caps artifacts and filters non-portable 
     )
     let prepared = @session_import.prepare(JsonFile(text=exported.json))
     assert_eq(prepared[0].artifacts.length(), @session_import.MaxArtifactFiles)
-    assert_true(prepared[0].artifacts.get("w-0.html") is Some(_))
-    assert_true(prepared[0].artifacts.get("w-63.html") is Some(_))
-    assert_true(prepared[0].artifacts.get("w-64.html") is None)
-    assert_true(prepared[0].artifacts.get("target/skip.html") is None)
-    assert_true(prepared[0].artifacts.get("NUL .html") is None)
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "w-0.html") is Some(_),
+    )
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "w-63.html") is Some(_),
+    )
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "w-64.html") is None,
+    )
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "target/skip.html") is None,
+    )
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "NUL .html") is None,
+    )
     let imported_id = import_session(
       manager,
       { source: JsonFile(text=exported.json), workspace, worktree_of: None, },
@@ -176,9 +199,13 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
     )
     let prepared = @session_import.prepare(JsonFile(text=exported.json))
     assert_eq(prepared[0].artifacts.length(), 2)
-    assert_true(prepared[0].artifacts.get("p1.html") is Some(_))
-    assert_true(prepared[0].artifacts.get("p2.html") is Some(_))
-    assert_true(prepared[0].artifacts.get("p3.html") is None)
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "p1.html") is Some(_),
+    )
+    assert_true(
+      find_legacy_artifact(prepared[0].artifacts, "p2.html") is Some(_),
+    )
+    assert_true(find_legacy_artifact(prepared[0].artifacts, "p3.html") is None)
 
     // Multipart upload cap (e.g. share/feedback) must specifically account for
     // `<` -> `\u003c` escaping expansion in HTML: each 1.5 MB quote-free SVG has
@@ -236,8 +263,13 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
       JsonFile(text=share_export.json),
     )
     assert_eq(share_prepared[0].artifacts.length(), 1)
-    assert_true(share_prepared[0].artifacts.get("dense-1.svg") is Some(_))
-    assert_true(share_prepared[0].artifacts.get("dense-2.svg") is None)
+    assert_true(
+      find_legacy_artifact(share_prepared[0].artifacts, "dense-1.svg")
+      is Some(_),
+    )
+    assert_true(
+      find_legacy_artifact(share_prepared[0].artifacts, "dense-2.svg") is None,
+    )
 
     // Small non-UTF-8 / binary artifacts must charge only their actual read
     // bytes so they never exhaust the 32 MiB read budget and drop valid HTML.
@@ -282,7 +314,7 @@ async test "ConversationExport::capture budgets huge titles and share multipart 
     let bin_prepared = @session_import.prepare(JsonFile(text=bin_export.json))
     assert_eq(bin_prepared[0].artifacts.length(), 1)
     assert_eq(
-      bin_prepared[0].artifacts.get("good.html"),
+      find_legacy_artifact(bin_prepared[0].artifacts, "good.html"),
       Some("<h1>still exported</h1>"),
     )
   })
@@ -303,4 +335,43 @@ test "double_json_escaped_cost matches Json::stringify for controls, quotes, `<`
     assert_eq(json_cost, expected_json)
     assert_eq(html_extra, expected_html_extra)
   }
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "ConversationExport::capture embeds canonical artifact/<name> files from sessions/<id>/artifacts" {
+  let dir = @fs.tmpdir(prefix="openseek-export-canonical-artifact-")
+  defer @fs.remove(dir, recursive=true)
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let id : @agent_session.SessionId = SessionId("canonical-art")
+  let answer = "View:\n\n```openseek-file artifact\nartifact/dashboard-v1.html\n```"
+  store.create(
+    @agent_session.Session(id, system_prompt="system")
+    .append(User(UserMessage(Content([Text("build dashboard")]))))
+    .append(Terminal(Finished(answer))),
+  )
+  let artifacts_dir = store.artifacts_dir(id)
+  @fsx.ensure_dir(Path(artifacts_dir))
+  @fs.write_text(
+    "\{artifacts_dir}/dashboard-v1.html",
+    "<!doctype html><main>Canonical durable artifact</main>",
+  )
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let live_export = ConversationExport::capture(
+    manager,
+    {
+      session: "canonical-art",
+      workspace,
+      title: "Canonical",
+      archived: false,
+    },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  assert_true(live_export.json.contains("/api/artifacts/canonical-art"))
+  assert_true(live_export.json.contains("artifact/dashboard-v1.html"))
+  assert_true(live_export.json.contains("Canonical durable artifact"))
 }

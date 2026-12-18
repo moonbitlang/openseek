@@ -100,6 +100,26 @@ pub fn session_root(
 }
 
 ///|
+/// Resolve an explicit `--artifacts-dir` override relative to the workspace,
+/// returning `None` when omitted and rejecting an explicitly empty CLI value.
+pub fn artifacts_dir_override(
+  matches : @argparse.Matches,
+  workspace_root~ : String = ".",
+) -> String? raise {
+  let raw = match matches.values.get("artifacts-dir") {
+    Some([dir, ..]) => dir.trim().to_owned()
+    _ => ""
+  }
+  if raw.is_empty() {
+    if matches.sources.get("artifacts-dir") is Some(Argv) {
+      fail("--artifacts-dir must not be empty")
+    }
+    return None
+  }
+  Some(@workspace_path.resolve(workspace_root, raw))
+}
+
+///|
 /// Load a durable session or prepare a fresh one without writing until its first append.
 pub async fn load_or_new_session(
   store : @store.SessionStore,

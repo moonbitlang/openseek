@@ -21,7 +21,7 @@ fn reference_file(
         .unwrap_or(path.path.clamped_view())
         .to_owned()
       if path.scheme == "openseek-cloud-artifact" {
-        "scratch/artifact/\{relative}"
+        @workspace_file_ref.artifact_display_path(relative)
       } else {
         relative
       }

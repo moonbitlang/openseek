@@ -101,6 +101,21 @@ const QuoteSource : String = "[data-context-quote]"
 const SelectionReplyInput : String = "selection-reply-input"
 
 ///|
+fn focus_element(id : String, after_render : Bool) -> @cmd.Cmd {
+  let focus = _ => {
+    if @dom.document().get_element_by_id(id).to_option() is Some(element) &&
+      element.to_html_element() is Some(html) {
+      html.focus()
+    }
+  }
+  if after_render {
+    @cmd.custom_cmd(focus, kind=@cmd.after_render)
+  } else {
+    @cmd.custom_cmd(focus)
+  }
+}
+
+///|
 /// The CSS custom highlight that keeps the quoted range painted once focus
 /// has moved into the reply input. `overlays.css` styles the same name.
 const QuoteHighlight : String = "quote-reply"
@@ -423,6 +438,9 @@ pub fn[T : Eq] selection_component(
   target : @rabbita.Val[T?],
   deliver : (QuoteReply[T]) -> @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
+  if @mobile_shell.owns(InlineSurfaces) {
+    return @rabbita.Val::constant(@html.nothing)
+  }
   let (state, emit) = @rabbita.create_state_with_input(
     input=target,
     init=(_, _) => (SelectionState::{ open: None, batched: false, }, @cmd.none),

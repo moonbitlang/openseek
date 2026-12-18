@@ -193,5 +193,12 @@ pub fn agent_shared_options(
       global~,
       about="Directory containing durable OpenSeek sessions.",
     ),
+    OptionArg(
+      "artifacts-dir",
+      long="artifacts-dir",
+      default_values=[""],
+      global~,
+      about="Directory for durable session artifacts; defaults to <session-dir>/artifacts for durable sessions.",
+    ),
   ]
 }

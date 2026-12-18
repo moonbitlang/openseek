@@ -630,11 +630,11 @@ fn decode_event(json : Json) -> Event raise RequestError {
 
 ///|
 pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
-  if self.user_id is Some(account) && self.creation is Some(creation) {
-    Some(@interop.Cloud(account~, session=creation.id))
-  } else {
-    None
-  }
+  // A draft can exist before login. Its local owner never enters the
+  // account catalog or the history cache.
+  self.creation.map(creation => {
+    @interop.Cloud(account=self.user_id.unwrap_or(""), session=creation.id)
+  })
 }
 
 ///|

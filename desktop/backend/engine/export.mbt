@@ -377,17 +377,28 @@ async fn SessionExport::artifacts(
           !files.contains(reference.path) {
           budget.references_examined += 1
           let normalized = reference.normalized_path()
-          let is_session_artifact = reference.artifact_path() is Some(_)
-          let artifact_rel = if is_session_artifact {
-            match @session_import.valid_session_artifact_rel(normalized) {
-              Some(rel) => Some(rel)
+          let is_session_artifact = reference.artifact_location() is Some(_)
+          let artifact_location = if is_session_artifact {
+            match @session_import.valid_session_artifact_location(normalized) {
+              Some(location) => Some(location)
               None => continue
             }
           } else {
             None
           }
-          if artifact_rel is Some(rel) {
-            if restored_by_canonical.get(rel) is Some(cached) {
+          let (ns_key, read_path, legacy_rel) = match artifact_location {
+            Some(SessionArtifact(name)) =>
+              (Some("artifacts/" + name), "artifacts/" + name, None)
+            Some(LegacyScratchArtifact(rel)) =>
+              (
+                Some("scratch/artifact/" + rel),
+                "scratch/artifact/" + rel,
+                Some(rel),
+              )
+            None => (None, normalized, None)
+          }
+          if ns_key is Some(key) {
+            if restored_by_canonical.get(key) is Some(cached) {
               if cached is Some(existing) {
                 let (entry_json, entry_html) = ExportArtifactBudget::entry_cost(
                   reference.path,
@@ -406,34 +417,32 @@ async fn SessionExport::artifacts(
               }
               continue
             }
-            let folded = @session_import.ascii_lower_path(rel)
+            let folded = @session_import.ascii_lower_path(key)
             if (
-                restored_folded_files.get(folded) is Some(other) && other != rel
+                restored_folded_files.get(folded) is Some(other) && other != key
               ) ||
               restored_folded_dirs.contains(folded) {
-              restored_by_canonical[rel] = None
+              restored_by_canonical[key] = None
               continue
             }
-            let parts = rel.split("/").collect()
-            let mut prefix = ""
-            let mut conflict = false
-            for i in 0..<(parts.length() - 1) {
-              let segment = @session_import.ascii_lower_path(
-                parts[i].to_owned(),
-              )
-              prefix = if prefix.is_empty() {
-                segment
-              } else {
-                "\{prefix}/\{segment}"
+            if legacy_rel is Some(rel) {
+              let parts = rel.split("/").collect()
+              let mut prefix = "scratch/artifact"
+              let mut conflict = false
+              for i in 0..<(parts.length() - 1) {
+                let segment = @session_import.ascii_lower_path(
+                  parts[i].to_owned(),
+                )
+                prefix = "\{prefix}/\{segment}"
+                if restored_folded_files.contains(prefix) {
+                  conflict = true
+                  break
+                }
               }
-              if restored_folded_files.contains(prefix) {
-                conflict = true
-                break
+              if conflict {
+                restored_by_canonical[key] = None
+                continue
               }
-            }
-            if conflict {
-              restored_by_canonical[rel] = None
-              continue
             }
             if budget.restored_files >= @session_import.MaxArtifactFiles {
               continue
@@ -472,8 +481,8 @@ async fn SessionExport::artifacts(
             checkout.map(path => path.resource_path())
           }
           guard root is Some(root) else {
-            if artifact_rel is Some(rel) {
-              restored_by_canonical[rel] = None
+            if ns_key is Some(key) {
+              restored_by_canonical[key] = None
             } else {
               workspace_by_canonical[normalized] = None
             }
@@ -481,11 +490,11 @@ async fn SessionExport::artifacts(
           }
           budget.candidates_checked += 1
           let (loaded, bytes_read) = @files.read_utf8_capped(
-            root, normalized, max_read,
+            root, read_path, max_read,
           ) catch {
             _ => {
-              if artifact_rel is Some(rel) {
-                restored_by_canonical[rel] = None
+              if ns_key is Some(key) {
+                restored_by_canonical[key] = None
               } else {
                 workspace_by_canonical[normalized] = None
               }
@@ -494,8 +503,8 @@ async fn SessionExport::artifacts(
           }
           budget.bytes_read += bytes_read
           guard loaded is Some(content) else {
-            if artifact_rel is Some(rel) {
-              restored_by_canonical[rel] = None
+            if ns_key is Some(key) {
+              restored_by_canonical[key] = None
             } else {
               workspace_by_canonical[normalized] = None
             }
@@ -504,8 +513,8 @@ async fn SessionExport::artifacts(
           let byte_len = @utf8.encode(content).length().to_int64()
           if content.contains_char('\u{0}') ||
             byte_len > @session_import.MaxArtifactBytes.to_int64() {
-            if artifact_rel is Some(rel) {
-              restored_by_canonical[rel] = None
+            if ns_key is Some(key) {
+              restored_by_canonical[key] = None
             } else {
               workspace_by_canonical[normalized] = None
             }
@@ -525,8 +534,8 @@ async fn SessionExport::artifacts(
           let total_json = w_json + entry_json
           let total_html = w_html + entry_html
           if !budget.can_fit(total_json, total_html) {
-            if artifact_rel is Some(rel) {
-              restored_by_canonical[rel] = None
+            if ns_key is Some(key) {
+              restored_by_canonical[key] = None
             } else {
               workspace_by_canonical[normalized] = None
             }
@@ -537,27 +546,25 @@ async fn SessionExport::artifacts(
             val_json,
             val_html_extra,
           }
-          if artifact_rel is Some(rel) {
+          if ns_key is Some(key) {
             if budget.restored_bytes + byte_len >
               @session_import.MaxArtifactsTotalBytes.to_int64() {
-              restored_by_canonical[rel] = None
+              restored_by_canonical[key] = None
               continue
             }
-            let parts = rel.split("/").collect()
-            let mut prefix = ""
-            for i in 0..<(parts.length() - 1) {
-              let segment = @session_import.ascii_lower_path(
-                parts[i].to_owned(),
-              )
-              prefix = if prefix.is_empty() {
-                segment
-              } else {
-                "\{prefix}/\{segment}"
+            if legacy_rel is Some(rel) {
+              let parts = rel.split("/").collect()
+              let mut prefix = "scratch/artifact"
+              for i in 0..<(parts.length() - 1) {
+                let segment = @session_import.ascii_lower_path(
+                  parts[i].to_owned(),
+                )
+                prefix = "\{prefix}/\{segment}"
+                restored_folded_dirs[prefix] = ()
               }
-              restored_folded_dirs[prefix] = ()
             }
-            restored_folded_files[@session_import.ascii_lower_path(rel)] = rel
-            restored_by_canonical[rel] = Some(cached_entry)
+            restored_folded_files[@session_import.ascii_lower_path(key)] = key
+            restored_by_canonical[key] = Some(cached_entry)
             budget.restored_files += 1
             budget.restored_bytes += byte_len
           } else {

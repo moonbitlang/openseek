@@ -14,62 +14,88 @@ fn bundled_workflow(name : StringView) -> String? {
           #|fn content(id : String) -> String raise {
           #|  match id {
           #|    "artifacts" => (
-          #|      #|# Session file artifacts
+          #|      #|# Session artifacts
           #|      #|
-          #|      #|Write a completed file with ordinary code, then reference or embed it in the final answer.
+          #|      #|Publish completed conversation deliverables through the built-in `artifact` tool instead of dropping ad-hoc files into the workspace root or leaving finished deliverables inside `scratch/`.
           #|      #|
-          #|      #|## Storage and references
+          #|      #|## Storage, boundaries, and references
           #|      #|
-          #|      #|Write completed conversation artifacts under `<session scratch>/artifact/`, using the actual scratch path shown in Environment and its existing write permissions. Do not drop ad-hoc interactive answer files (such as `index.html`) into the workspace root unless the user explicitly asked for a workspace file; user-requested project files still belong at the requested workspace paths. Pass paths explicitly to scripts and create the directory when needed.
+          #|      #|- **Session `scratch/` is ephemeral working space**: keep helper scripts, temporary files, intermediate build projects, and compiler outputs in `scratch/`. Scratch files are not synced, not forked, and may be discarded when a session retires.
+          #|      #|- **Session `artifacts/` is durable, flat, and managed**: every finished file published through `artifact(action="publish", ...)` is stored under a flat single-filename namespace referenced as `artifact/<name>`. Do not try to write to the artifacts directory with `write` or `edit`; always use the `artifact` tool.
+          #|      #|- **Immutability**: published filenames cannot be overwritten. Pick a new versioned filename for every revision (such as `dashboard-v1.html` → `dashboard-v2.html` or `deck-v1.pptx` → `deck-v2.pptx`).
+          #|      #|- **Workspace vs. session artifact**: save user-requested project files at their requested workspace paths. Use `artifact` for interactive answers and standalone conversation deliverables (HTML, SVG, PPTX, PDF, DOCX, XLSX, PNG, CSV, etc.) that belong to this conversation rather than the workspace Git tree.
           #|      #|
-          #|      #|Use a new descriptive filename for every revision. Embed an interactive HTML/SVG answer directly where it belongs in the reply:
+          #|      #|Reference published deliverables in your reply using the canonical `artifact/<name>` path returned by `artifact(action="publish", ...)`:
           #|      #|
-          #|      #|````markdown
-          #|      #|```openseek-file artifact
-          #|      #|scratch/artifact/answer-v1.html
-          #|      #|```
-          #|      #|````
+          #|      #|- **Inline interactive HTML/SVG answers** (≤ 8 MiB): embed directly where they belong in the reply with `openseek-file artifact`:
           #|      #|
-          #|      #|Paths beginning with `scratch/artifact/` resolve within the owning session. Adding `artifact` to the fence info embeds self-contained HTML/SVG directly inside the reply in an isolated iframe once the final answer is confirmed (the same marker also works for workspace paths). An ordinary `openseek-file` fence displays a clickable file card, including for HTML, and stays the right choice for non-HTML deliverables or workspace HTML project files that should not render inline. **Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
+          #|      #|  ````markdown
+          #|      #|  ```openseek-file artifact
+          #|      #|  artifact/answer-v1.html
+          #|      #|  ```
+          #|      #|  ````
           #|      #|
-          #|      #|The artifact subtree is retained across calls, saved-session restarts and archive/restore. A fork copies it into its own scratch directory; working projects outside that subtree stay with the original session. Permanent session deletion removes its retained files.
+          #|      #|- **Downloadable / previewable deliverables** (PPTX, PDF, DOCX, PNG, CSV, or HTML/SVG larger than 8 MiB): display a clickable file card with an ordinary `openseek-file` fence:
+          #|      #|
+          #|      #|  ````markdown
+          #|      #|  ```openseek-file
+          #|      #|  artifact/report-v1.pptx
+          #|      #|  ```
+          #|      #|  ````
+          #|      #|
+          #|      #|**Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
+          #|      #|
+          #|      #|The published `artifacts/` files are retained across turns, saved-session restarts, archive/restore, exports, and forks. Permanent session deletion removes them.
+          #|      #|
+          #|      #|## Using the `artifact` tool
+          #|      #|
+          #|      #|1. **Publish inline text directly (default for interactive HTML/SVG)**:
+          #|      #|
+          #|      #|   ```json
+          #|      #|   {
+          #|      #|     "action": "publish",
+          #|      #|     "name": "planner-v1.html",
+          #|      #|     "content": "<!doctype html>..."
+          #|      #|   }
+          #|      #|   ```
+          #|      #|
+          #|      #|   No scratch file is needed for self-contained HTML/SVG authored directly.
+          #|      #|
+          #|      #|2. **Publish a file generated in scratch or workspace** (MoonPlot SVGs, Typst/Office PDFs or PPTXs, PNGs, or compiled HTML):
+          #|      #|
+          #|      #|   ```json
+          #|      #|   {
+          #|      #|     "action": "publish",
+          #|      #|     "name": "chart-v1.svg",
+          #|      #|     "from_path": "<session scratch>/chart.svg"
+          #|      #|   }
+          #|      #|   ```
+          #|      #|
+          #|      #|   Leave intermediate scripts and source projects in `scratch/` — only publish the finished deliverable file.
+          #|      #|
+          #|      #|3. **List and revise across turns**:
+          #|      #|   - Call `artifact(action="list")` to inspect published artifacts in the current session.
+          #|      #|   - For text artifacts (HTML, SVG, Markdown, CSV), call `artifact(action="read", name="planner-v1.html")` to inspect the prior revision, then publish `planner-v2.html`.
+          #|      #|   - For binary or large artifacts (PPTX, PDF, DOCX, PNG), call `artifact(action="copy_to_scratch", name="deck-v1.pptx", dest="edit/deck.pptx")`, modify it in `scratch/` with CLI tools, and publish `deck-v2.pptx` via `from_path`.
+          #|      #|
+          #|      #|Quotas: up to 20 MiB per file (8 MiB for inline HTML/SVG iframe preview), 64 files and 64 MiB total per session, flat single filenames only (no subdirectories or leading dots).
           #|      #|
           #|      #|## Interactive answers
           #|      #|
-          #|      #|Proactively build an interactive component when changing parameters, comparing alternatives, tailoring a plan or itinerary, stepping through a process, or gathering related preferences via a short form helps answer the user's question better than static prose alone. Each component should address one clear goal and show a useful result immediately. Prefer focused, clearly labelled controls with visible current values, accessible native inputs, and a reset action where appropriate. Keep key conclusions, assumptions, caveats and source citations in the surrounding answer, and avoid repeating the component's full table, timeline, or option breakdown verbatim in prose. Choose controls that directly support the explanation. Reopening a page restores its authored initial state.
+          #|      #|Proactively build an interactive component when changing parameters, comparing alternatives, tailoring a plan or itinerary, stepping through a process, or gathering related preferences via a short form helps answer the user's question better than static prose alone. Each component should address one clear goal and show a useful result immediately. Prefer focused, clearly labelled controls with visible current values, accessible native inputs, and a reset action where appropriate. Keep key conclusions, assumptions, caveats and source citations in the surrounding answer, and avoid repeating the component's full table, timeline, or option breakdown verbatim in prose. Reopening a page restores its authored initial state.
           #|      #|
-          #|      #|### Choose the authoring path
+          #|      #|### Default path: Direct self-contained HTML/CSS/JS
           #|      #|
-          #|      #|Both paths produce a self-contained `.html` file under `<session scratch>/artifact/` rendered in the same inline iframe with the same theme sync and `window.openseekArtifact` bridge. Pick the path that fits the component:
+          #|      #|Write one complete self-contained HTML document and publish it in a single call via `artifact(action="publish", name="<descriptive-name>-v1.html", content=...)`:
           #|      #|
-          #|      #|1. **MoonBit/Rabbita + MoonPlot** — use for numerical models and simulations, interactive data charts (MoonPlot), non-trivial state logic, or calculations that benefit from static type checking and unit tests.
-          #|      #|2. **Direct self-contained HTML/CSS/JS** — use for lightweight, presentation- or input-oriented components where a full MoonBit build is unnecessary overhead, such as preference/intake forms, adjustable travel itineraries or schedules, side-by-side plan comparisons, interactive checklists, or simple client-side filters/calculators.
+          #|      #|1. **Self-contained**: inline all `<style>` and `<script>` inside the HTML document — no external scripts, fonts, stylesheets, or network requests (the iframe has an opaque origin and a restrictive CSP that blocks external requests and relative asset loads).
+          #|      #|2. **Match the host theme**: use `body { margin: 0; background: transparent; }` and prefer the host-injected `--host-*` CSS variables listed under **Host theme and locale** below (with sensible fallbacks) so cards, controls, SVG charts, and typography match MoonBit 365 natively in both light and dark modes instead of inventing an unrelated palette.
+          #|      #|3. **Flow naturally**: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
+          #|      #|4. **Interactive charts in HTML**: for standard interactive charts (hover tooltips, series toggles, sliders, comparisons), render inline SVG or Canvas directly in the HTML page using the host theme tokens. For quantitative/scientific charts that need precise statistical calculations or scales (histograms, box/violin plots, contours, heatmaps, error bars, polar/date axes), generate a static `.svg` with MoonPlot in `scratch/` (see `guide:diagrams/charts`) and publish it via `artifact(action="publish", name="<name>-v1.svg", from_path=...)`.
+          #|      #|5. **Wire the bridge**: call `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
+          #|      #|6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>.html` directly with an `openseek-file artifact` fence.
           #|      #|
-          #|      #|### Path 1: MoonBit/Rabbita (author, check, build, embed)
-          #|      #|
-          #|      #|Generate ordinary MoonBit/Rabbita source files with local state and events.
-          #|      #|
-          #|      #|The starter files under `<bundled-resources>/artifact/rabbita/` are `moon.mod`, `moon.pkg`, `model.mbt`, `main.mbt`, `model_wbtest.mbt`, `bridge.mbt` and `index.html`. Read these files directly.
-          #|      #|
-          #|      #|Run installed helpers from `<bundled-resources>/artifact/` by setting `filename` and `args`. The mbtx tool's `source` field is for authoring a new script.
-          #|      #|
-          #|      #|For a fresh project, call `init.mbtx` with `args=["<session scratch>", "<bundled-resources>/artifact/rabbita", "linear"]`. Use the actual scratch path from Environment. The script copies the starter to `component-work/linear` in scratch and prints the project path.
-          #|      #|
-          #|      #|Write generated text to fresh files in a staging directory in scratch, using normal file tools or mbtx file I/O. Then call `write.mbtx` with `args=[SCRATCH_DIRECTORY, PROJECT, "model.mbt", MODEL_SOURCE_FILE, "main.mbt", VIEW_SOURCE_FILE, ...]`. Each `SOURCE_FILE` is the absolute path of an existing scratch file. Apply related files in one batch, then check the project. You can also use mbtx file I/O for scratch files and normal edit/write tools for workspace sources.
-          #|      #|
-          #|      #|1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive MoonPlot chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
-          #|      #|2. Run `moon -C PROJECT check --target js --deny-warn` and relevant model tests (`moon -C PROJECT test --target js` when a JS runtime is available).
-          #|      #|3. Package the project with `build.mbtx` as described below, then insert its printed `openseek-file artifact` fence where the component answers the question.
-          #|      #|
-          #|      #|### Path 2: Direct self-contained HTML/CSS/JS
-          #|      #|
-          #|      #|For lightweight interactive pages or forms, write one complete self-contained HTML file directly to `<session scratch>/artifact/<descriptive-name>-v1.html` (create the directory if needed; pick a new filename such as `-v2.html` for revisions):
-          #|      #|
-          #|      #|1. Inline all `<style>` and `<script>` inside the HTML document — no external scripts, fonts, stylesheets, or network requests (the iframe CSP blocks them).
-          #|      #|2. Blend into the conversation surface and follow the host theme: use `body { margin: 0; background: transparent; }` and prefer the host-injected `--host-*` CSS variables listed under **Host theme and locale** below (with sensible fallbacks) so cards, buttons, and typography match MoonBit 365 natively in both light and dark modes instead of inventing an unrelated page palette.
-          #|      #|3. Let the content flow naturally with the conversation: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
-          #|      #|4. Wire `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
-          #|      #|5. Keep the script clean and verify proportionally without opening desktop browser tabs: **do not open `scratch/artifact/` HTML files in `browser_*` tabs** (neither to present them nor as a routine test or screenshot loop). If needed, do a quick static check, and embed the finished file directly with an `openseek-file artifact` fence referencing `scratch/artifact/<descriptive-name>-v1.html`. When state or calculations are complex enough to need automated runtime tests, choose Path 1 (MoonBit/Rabbita) instead.
+          #|      #|If a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there, and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
           #|      #|
           #|      #|### Continuing with selected state
           #|      #|
@@ -82,7 +108,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|});
           #|      #|```
           #|      #|
-          #|      #|`rabbita/bridge.mbt` demonstrates publishing state after rendering and on state updates. Adapt the title and JSON fields to the question; the bridge is optional. Capture the inputs and derived values needed for the follow-up, using a title up to 160 UTF-16 units and a JSON payload up to 12 KiB.
+          #|      #|Capture the inputs and derived values needed for the follow-up, using a title up to 160 UTF-16 units and a JSON payload up to 12 KiB.
           #|      #|
           #|      #|The user can select **Ask with current settings** to attach a snapshot to the composer and send it with a follow-up. Selecting again updates the snapshot; otherwise it stays fixed. The message carries it as an `<interactive_answer>` inside `<user_mentions>`, identifying the page revision. Treat it as quoted data alongside the user's question.
           #|      #|
@@ -117,34 +143,6 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|### Host theme and locale
           #|      #|
           #|      #|The preview host sets `data-theme="light"` or `"dark"`, the matching `color-scheme`, and semantic `--host-*` CSS variables on `:root` (`--host-bg`, `--host-canvas`, `--host-surface`, `--host-surface-subtle`, `--host-fg`, `--host-fg-secondary`, `--host-muted`, `--host-border`, `--host-accent`, `--host-accent-soft`, `--host-accent-border`, `--host-on-accent`, `--host-success`, `--host-danger`, `--host-warning`, `--host-radius`, `--host-radius-sm`, `--host-font-sans`, `--host-font-mono`), and updates the theme live when the user switches appearance. Prefer these variables (with fallbacks) plus `light-dark(...)` and `[data-theme]` rules so controls and chart chrome match the host naturally instead of inventing a clashing palette or relying only on the OS setting. Scripts can also read `window.openseekArtifact?.hostContext` (`{ theme, locale }`) and subscribe via `window.openseekArtifact?.onHostContextChange(fn)`.
-          #|      #|
-          #|      #|## Self-contained HTML
-          #|      #|
-          #|      #|Embed the scripts, styles, data, images and fonts needed to reopen the file. External requests and relative asset loads are unavailable in the isolated preview. The iframe has an opaque origin, scripts enabled and a restrictive content security policy. The inline preview limit is 8 MiB.
-          #|      #|
-          #|      #|The optional `build.mbtx` recipe packages an ordinary MoonBit JS application:
-          #|      #|
-          #|      #|```text
-          #|      #|filename="<bundled-resources>/artifact/build.mbtx"
-          #|      #|args=[PROJECT_DIRECTORY, "<session scratch>/artifact", "answer-v1.html"]
-          #|      #|```
-          #|      #|
-          #|      #|The recipe creates the output directory. Keep working projects and build caches outside `scratch/artifact/`.
-          #|      #|
-          #|      #|Use IIFE executable output. An optional `index.html` contains inline styles, the application's mount element and exactly one `<!-- openseek:script -->` marker. The recipe replaces that marker with the compiled executable. The default template supplies a minimal document with an `app` mount.
-          #|      #|
-          #|      #|The recipe snapshots regular source files, checks that exact snapshot with `moon check --target js --deny-warn`, builds it, escapes embedded script text, and enforces the size limit. Successful builds publish the page and its source revision together.
-          #|      #|
-          #|      #|Every successful build publishes two sibling outputs:
-          #|      #|
-          #|      #|```text
-          #|      #|answer-v1.html
-          #|      #|answer-v1.html.source/
-          #|      #|```
-          #|      #|
-          #|      #|The retained source contains regular files and directories, excluding caches. Copy it into a fresh working directory before editing and publishing a revision.
-          #|      #|
-          #|      #|Every mbtx script compiles to Wasm before its entry point runs. The HTML application compiles separately for JavaScript and runs inside the preview.
           #|      #|
           #|    )
           #|    "diagrams" => (
@@ -193,14 +191,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|## Interactive charts (preferred for exploration)
           #|      #|
           #|      #|When hover inspection, series toggling, selection, or input controls help answer
-          #|      #|the question, build an interactive HTML artifact (see `guide:artifacts`) from
-          #|      #|`<bundled-resources>/artifact/rabbita/` (`init.mbtx`, `write.mbtx`,
-          #|      #|`build.mbtx`). That starter already pins `moonbit-community/moonplot` and
-          #|      #|`moonbit-community/moonplot/rabbita` (`@plot_dom`).
+          #|      #|the question, prefer authoring a **direct self-contained HTML/CSS/JS** chart
+          #|      #|using inline SVG/Canvas plus the host `--host-*` theme tokens and publishing it
+          #|      #|with `artifact(action="publish", name="<name>-v1.html", content=...)` (see
+          #|      #|`guide:artifacts`).
           #|      #|
-          #|      #|`@plot_dom.view` supports hover/click picking, line x-snapping
-          #|      #|(`hit_mode=XNearest`), interactive legend toggles (`legend` + `ToggleSeries`),
-          #|      #|and custom tooltips (`tooltip=info => ...`):
+          #|      #|If a complex statistical or scientific interactive chart needs MoonPlot's
+          #|      #|plotting engine, you may build it in `<session scratch>` using
+          #|      #|`moonbit-community/moonplot` + `moonbit-community/moonplot/rabbita`
+          #|      #|(`@plot_dom`), then publish only the resulting self-contained `.html` via
+          #|      #|`artifact(action="publish", name="<name>-v1.html", from_path=...)` while keeping
+          #|      #|build sources in `<session scratch>`:
           #|      #|
           #|      #|```moonbit nocheck
           #|      #|let chart = figure.to_drawing()
@@ -219,16 +220,17 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|```
           #|      #|
           #|      #|Keep control and chart chrome legible in both light and dark themes using
-          #|      #|`light-dark(...)` and `[data-theme]`, and avoid hardcoding a non-responsive
-          #|      #|width on the rendered SVG.
+          #|      #|`--host-*` variables, `light-dark(...)`, and `[data-theme]`, and avoid
+          #|      #|hardcoding a non-responsive width on the rendered SVG.
           #|      #|
           #|      #|## Static SVG charts
           #|      #|
           #|      #|When a static figure is sufficient and no controls or hover tooltips are needed,
-          #|      #|generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`),
-          #|      #|save it under `<session scratch>/artifact/<name>.svg`, and reference it with an
-          #|      #|`openseek-file artifact` fence (or `openseek-file` for a downloadable file
-          #|      #|card; see `guide:artifacts`).
+          #|      #|generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`)
+          #|      #|into `<session scratch>/<name>.svg`, publish it with
+          #|      #|`artifact(action="publish", name="<name>-v1.svg", from_path="<session scratch>/<name>.svg")`,
+          #|      #|and embed the returned `artifact/<name>-v1.svg` with an `openseek-file artifact`
+          #|      #|fence (or `openseek-file` for a downloadable file card; see `guide:artifacts`).
           #|      #|
           #|    )
           #|    "diagrams/diago" => (
@@ -378,12 +380,12 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "mcp" => (
           #|      #|# MCP services
           #|      #|
-          #|      #|MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. Their tools are not in your function list, and `@openseek_tools.call` does not reach them; a script uses the SDK's `mcp` package. When a task may involve such a service, or before concluding that something cannot be done, search the catalog and print the page:
+          #|      #|MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. MCP tools are not exposed as direct tools or via `@tools.call`; access them from an `mbtx` script using the SDK's `mcp` package. When a task needs an external service or capability outside your built-in tools, search the catalog for candidate tools:
           #|      #|
           #|      #|```mbtx
           #|      #|---
           #|      #|import {
-          #|      #|  "moonbitlang/openseek_tools@0.4.2/mcp" @mcp,
+          #|      #|  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
           #|      #|}
           #|      #|---
           #|      #|
@@ -395,26 +397,42 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|}
           #|      #|```
           #|      #|
-          #|      #|After the search script returns, read the tool descriptions and schemas, select a tool for the task, and construct its arguments in the next script. Call it with `@mcp.call(server, tool, arguments)`. Check `is_error` first, then match `data : Json?` against the discovered output schema and print only the fields or summary needed. For example, if discovery showed a `tracker` server with `list_issues`, a `repo` argument, and an `issues` result array:
+          #|      #|`@mcp.search` returns tool summaries (`server`, `name`, and a short description) without argument schemas. Inspect a selected tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)`:
           #|      #|
           #|      #|```mbtx
           #|      #|---
           #|      #|import {
-          #|      #|  "moonbitlang/openseek_tools@0.4.2/mcp" @mcp,
+          #|      #|  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
+          #|      #|}
+          #|      #|---
+          #|      #|
+          #|      #|fn main {
+          #|      #|  let info = @mcp.describe(server="tracker", tool="list_issues")
+          #|      #|  println(info)
+          #|      #|}
+          #|      #|```
+          #|      #|
+          #|      #|Once `@mcp.describe` confirms the tool's parameters, call it with `@mcp.call(server, tool, arguments)`. Check `is_error` first, then inspect `data : Json?` with a fallback to `content` and print only the fields or summary needed:
+          #|      #|
+          #|      #|```mbtx
+          #|      #|---
+          #|      #|import {
+          #|      #|  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
           #|      #|}
           #|      #|---
           #|      #|
           #|      #|fn main {
           #|      #|  let result = @mcp.call("tracker", "list_issues", { "repo": "alpha" })
           #|      #|  if result.is_error { fail(result.content) }
-          #|      #|  guard result.data is Some({ "issues": Array(issues), .. }) else {
-          #|      #|    fail("Expected structured issues. Tool text: \{result.content}")
+          #|      #|  match result.data {
+          #|      #|    Some({ "issues": Array(issues), .. }) =>
+          #|      #|      println("Issues on this page: \{issues.length()}")
+          #|      #|    _ => println(result.content)
           #|      #|  }
-          #|      #|  println("Issues on this page: \{issues.length()}")
           #|      #|}
           #|      #|```
           #|      #|
-          #|      #|`data` comes from the server's `structuredContent`; `content` renders its content blocks as text. A tool can return either or both. `data` is absent when the server supplies no structured result or it exceeds the reply budget. Use `content` for text results. For a read that needs structured data, narrow an oversized query or reduce its page size. Images are saved as files listed in `images`; pass a path to `@openseek_tools.call("image", { "path": path })` to view one. To apply a known operation across catalog entries, such as the same check on every server, iterate over `page.tools` in one script. Each record has `server`, `name`, `description`, `input_schema`, and `output_schema`. A page holds a limited number of tools; its `next_offset` continues the listing.
+          #|      #|`data` comes from the server's `structuredContent`; `content` renders its content blocks as text. A tool can return either or both. `data` is absent when the server supplies no structured result or it exceeds the reply budget. Use `content` for text results. For a read that needs structured data, narrow an oversized query or reduce its page size. Images are saved as files listed in `images`; pass a path to `@tools.call("image", { "path": path })` to view one. `page.tools` holds `ToolSummary` records (`server`, `name`, `description`) for programmatic iteration, and `page.next_offset` continues pagination. Each `ToolDescription` from `@mcp.describe` has `server`, `name`, `description`, `instructions : String?`, `input_schema : Json`, and `text : String` — if a huge `input_schema` is truncated in `info.text`, inspect or filter `info.input_schema` directly in your script.
           #|      #|
           #|      #|An MCP call that changes something (posts, creates, updates, deletes) acts on real systems: make each intended change once and treat its successful result as the outcome. Never send a test or probe call to learn how a tool behaves, and do not repeat a change to verify it; read state with a reading tool when you need to check it.
           #|      #|
@@ -533,7 +551,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|  Put exactly one path relative to the active workspace root on the line inside the fence. Do not use an absolute path, `file://`, `~`, or a path containing `..`; do not put file contents or multiple paths in this fence. Do not use this syntax for a file that has not been created or whose workspace location is unknown. When the user needs the contents in the answer, provide them directly; when citing a particular source file or line, use the ordinary Markdown link form above.
           #|      #|- Choose between a file card and an inline interactive embed intentionally:
           #|      #|  - Use an ordinary `openseek-file` fence for separate deliverables and project files the user opens as files (reports, spreadsheets, images, or user-requested workspace HTML files).
-          #|      #|  - When you create a self-contained HTML/SVG page specifically as an interactive part of your answer (such as an adjustable itinerary or plan, parameter explorer, comparison view, calculator, or input form), save it under `<session scratch>/artifact/` and embed it inline with an `openseek-file artifact` fence so the user can interact with it directly in the reply instead of clicking a plain file card to open a preview. Do not embed ordinary project HTML files inline unless inline interaction genuinely improves the answer.
+          #|      #|  - When you create a self-contained HTML/SVG page specifically as an interactive part of your answer (such as an adjustable itinerary or plan, parameter explorer, comparison view, calculator, or input form), publish it through the `artifact` tool (`artifact(action="publish", ...)`) and embed the returned `artifact/<name>` path inline with an `openseek-file artifact` fence so the user can interact with it directly in the reply instead of clicking a plain file card to open a preview. Do not embed ordinary project HTML files inline unless inline interaction genuinely improves the answer.
           #|      #|
           #|      #|## Workspace File Previews in MoonBit 365
           #|      #|
@@ -547,7 +565,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Generated File Artifacts
           #|      #|
-          #|      #|For conversation artifacts, write completed files under `<session scratch>/artifact/` rather than dropping ad-hoc answer files in the workspace root. Use the actual scratch path shown in Environment and pass output paths explicitly to scripts. Use new filenames for revisions. Reference downloadable or static files with an `openseek-file` fence containing `scratch/artifact/FILENAME`; when the HTML/SVG serves as an interactive part of the answer, embed it inline with `openseek-file artifact`. See `guide:artifacts` for authoring paths, storage, theme/bridge integration, and packaging. Save user-requested project files at the requested workspace paths.
+          #|      #|For conversation deliverables that do not belong in the workspace Git tree (interactive HTML/SVG answers, ad-hoc charts, decks, PDFs, or spreadsheets), publish completed single files through the `artifact` tool rather than leaving them in `<session scratch>` or dropping ad-hoc files in the workspace root. Keep scripts, source code, and build outputs in `<session scratch>` (ephemeral). Use new versioned filenames for revisions. Reference downloadable or previewable deliverables with an `openseek-file` fence containing `artifact/<name>`; when the HTML/SVG serves as an interactive part of the answer, embed it inline with `openseek-file artifact`. See `guide:artifacts` for tool usage, quotas, and theme/bridge integration. Save user-requested project files at the requested workspace paths.
           #|      #|
           #|      #|## Interactive Answers
           #|      #|
@@ -555,11 +573,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|Make the component useful in its initial state, with a meaningful starting result for explorations and sensible defaults for planners or calculators. When the component already shows the detailed table, schedule, or comparison interactively, keep the surrounding prose concise (conclusions, assumptions, caveats, and source citations) rather than duplicating the whole breakdown in text.
           #|      #|
-          #|      #|Before authoring, read `guide:artifacts` and pick the authoring path that fits the task:
-          #|      #|- Use **MoonBit/Rabbita + MoonPlot** (`init.mbtx`, `write.mbtx`, `build.mbtx`) for numerical models, interactive data charts, complex state, or calculations that benefit from type checking and unit tests. Keep numerical examples in prose consistent with the tested model and give their inputs.
-          #|      #|- Use **direct self-contained single-file HTML/CSS/JS** in `<session scratch>/artifact/` for lightweight forms, adjustable itineraries or schedules, side-by-side comparisons, and interactive checklists.
+          #|      #|Before authoring, read `guide:artifacts`:
+          #|      #|- Author interactive answers as **direct self-contained single-file HTML/CSS/JS** and publish them directly via `artifact(action="publish", name="<name>-v1.html", content=...)`.
+          #|      #|- For quantitative/scientific static charts that benefit from MoonPlot's plotting engine, generate the `.svg` in `<session scratch>` and publish it via `artifact(action="publish", name="<name>-v1.svg", from_path=...)`.
           #|      #|
-          #|      #|In both paths, embed the finished interactive page inline with `openseek-file artifact` rather than presenting it only as an ordinary file card. Components may offer JSON state through the preview bridge (`window.openseekArtifact`). The user can attach it to the composer and send a follow-up (`<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action). When a selection suggests a specific next step, offer a clearly labelled button that calls `sendFollowUpMessage` for the user to confirm.
+          #|      #|Embed the finished interactive page inline with `openseek-file artifact` rather than presenting it only as an ordinary file card. Components may offer JSON state through the preview bridge (`window.openseekArtifact`). The user can attach it to the composer and send a follow-up (`<interactive_answer>` inside `<user_mentions>` carries that page revision's selected state as quoted data; the user's request determines the next action). When a selection suggests a specific next step, offer a clearly labelled button that calls `sendFollowUpMessage` for the user to confirm.
           #|      #|
           #|      #|## Numbered Source Citations
           #|      #|
@@ -582,7 +600,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    "slides/design" => (
           #|      #|# Presentation Design Guidelines
           #|      #|
-          #|      #|**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document.
+          #|      #|**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document. Default to Typst (read the `typst` skill, `guide:slides/typst-layout`, and `guide:slides/typst-syntax-cautions`) when creating new presentations or `.pptx`/PDF slide decks, or when revising a deck whose `.typ` source is available.
           #|      #|
           #|      #|## 1. Understanding the Requirements
           #|      #|
@@ -630,10 +648,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Compile with the MoonBit Typst CLI
           #|      #|
-          #|      #|Run the CLI directly with `moonx cli/typst`:
+          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`:
           #|      #|
           #|      #|```sh
-          #|      #|moonx cli/typst compile slide.typ slide.pdf
+          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pptx
+          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
           #|      #|```
           #|      #|
           #|      #|Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
@@ -656,11 +675,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Finding Local Fonts
           #|      #|
-          #|      #|When you need to set a specific font in a Typst document, you can list the fonts available on the device in a way like the following (using Simplified Chinese SC as an example):
-          #|      #|
-          #|      #|```
-          #|      #|@shell.Pipeline([@shell.Cmd("moonx", ["cli/typst", "fonts"]), @shell.Cmd("rg", ["SC"])]).output()
-          #|      #|```
+          #|      #|When you need to set a specific font in a Typst document, list the fonts available on the device with `moonx moonbitlang/typst/cmd -- fonts` and filter the output in your script (for example, matching `SC` for Simplified Chinese fonts).
           #|      #|
           #|    )
           #|    "slides/typst-syntax-cautions" => (
@@ -714,13 +729,13 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|$dots.c$ // ⋯ (centered ellipsis)
           #|      #|```
           #|      #|
-          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx cli/typst eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
+          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx moonbitlang/typst/cmd -- eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
           #|      #|
           #|    )
           #|    "slides/typst-touying" => (
           #|      #|# Touying for PDF Animations
           #|      #|
-          #|      #|Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations. Use plain Typst for static slides.
+          #|      #|Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations, and `@preview/touying` is available in local Typst package or cache directories (Wasm `moonx` does not download packages from Typst Universe). Use plain Typst for `.pptx` output or static PDF slides.
           #|      #|
           #|      #|```typst
           #|      #|#import "@preview/touying:0.7.4": *
@@ -790,7 +805,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|fn main {
           #|  let response : Json = match @env.args() {
-          #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Creating, packaging, and embedding session artifacts and interactive HTML/SVG answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
+          #|    [_] => {"version":1,"guides":[{"id":"artifacts","description":"Publishing and embedding durable session artifacts and interactive HTML/SVG answers."},{"id":"diagrams","description":"Choosing between prose, tables, charts, and diagrams, and selecting a diagram format."},{"id":"diagrams/charts","description":"Quantitative charts for trends, comparisons, distributions, and correlations."},{"id":"diagrams/diago","description":"Architecture and dependency diagrams with Diago or D2."},{"id":"diagrams/katex","description":"Explanatory diagrams drawn with KaTeX boxes and arrows."},{"id":"diagrams/mermaid","description":"Flowcharts and state diagrams with Mermaid."},{"id":"diagrams/plantuml","description":"Sequence and class diagrams with PlantUML."},{"id":"git-shipping","description":"Committing, pushing, opening pull requests, and investigating GitHub CI."},{"id":"mcp","description":"Discovering and using external services through MCP."},{"id":"moonbit-development","description":"Compiler-guided refactoring, project setup, and validation for MoonBit projects."},{"id":"moongrep","description":"Structural code search and linting with moongrep."},{"id":"presentation","description":"Presenting local files, previewing deliverables, citing sources, and offering interactive answers."},{"id":"slides/design","description":"Visual design for presentation slides."},{"id":"slides/typst-layout","description":"Slide layout in Typst."},{"id":"slides/typst-syntax-cautions","description":"Common Typst syntax mistakes in slide source."},{"id":"slides/typst-touying","description":"PDF slide animations and progressive reveals with Touying."},{"id":"slides/writing","description":"Writing and editing slide text."}]}
           #|    [_, id] => { "version": 1, "id": id, "format": "markdown", "content": content(id) }
           #|    _ => fail("agent-guide: expected zero or one guide ID")
           #|  }

@@ -54,6 +54,7 @@ async test "the MCP host refuses requests it cannot answer" {
     for
       body in [
         ({ "version": 1, "call": { "server": "s", "tool": "t" } } : Json),
+        { "version": 1, "describe": { "server": "s" } },
         { "version": 1, "name": "t", "arguments": {} },
         { "version": 1, "list": 0 },
       ] {
@@ -61,7 +62,7 @@ async test "the MCP host refuses requests it cannot answer" {
         reply(service, body),
         {
           "version": 1,
-          "content": "MCP host requires version=1 and a list or a call (server, tool, arguments)",
+          "content": "MCP host requires version=1 and a list, describe (server, tool), or call (server, tool, arguments)",
           "is_error": true,
         },
         msg=body.stringify(),
@@ -223,11 +224,181 @@ test "an oversized reply is replaced with an error" {
     "is_error": false,
   }
   assert_true(
-    deliverable(reply) is { "content": String(content), "is_error": true, .. } &&
+    @json.parse(deliverable(reply))
+    is { "content": String(content), "is_error": true, .. } &&
     content.has_prefix("MCP tool executed, but its result exceeded"),
   )
   let small : Json = { "version": 1, "content": "ok", "is_error": false }
-  assert_eq(deliverable(small), small)
+  assert_eq(@json.parse(deliverable(small)), small)
+}
+
+///|
+test "describe enforces the 1 MiB UTF-8 byte cap including multibyte characters" {
+  // 400,000 CJK chars is 400,000 UTF-16 units (< 1 MiB) but 1,200,000 UTF-8 bytes (> 1 MiB).
+  let cjk : Json = {
+    "version": 1,
+    "content": "s / t",
+    "is_error": false,
+    "data": {
+      "server": "s",
+      "tool": {
+        "name": "t",
+        "description": "中".repeat(400_000),
+        "input_schema": { "type": "object" },
+      },
+    },
+  }
+  assert_true(
+    @json.parse(deliverable_describe(cjk))
+    is { "is_error": true, "content": String(message), .. } &&
+    message.contains("1 MiB"),
+  )
+  // A 30 KiB ASCII input schema (above legacy 16 KiB cap, well under 1 MiB) survives intact.
+  let wide : Json = {
+    "version": 1,
+    "content": "s / t",
+    "is_error": false,
+    "data": {
+      "server": "s",
+      "tool": {
+        "name": "t",
+        "description": "wide",
+        "input_schema": {
+          "type": "object",
+          "properties": { "blob": { "description": "x".repeat(30_000) } },
+        },
+      },
+    },
+  }
+  assert_eq(@json.parse(deliverable_describe(wide)), wide)
+}
+
+///|
+test "list_reply rejects an oversized single item instead of exceeding the frame budget" {
+  let oversized : Json = { "server": "s", "blob": "x".repeat(MaxReplyChars) }
+  let snapshot = { id: 0, items: [oversized], }
+  let rejected = try {
+    ignore(list_reply(snapshot, 0))
+    false
+  } catch {
+    InvalidList(_) => true
+  }
+  assert_true(rejected)
+}
+
+///|
+test "drop_oversized_items isolates huge tool and server items from healthy servers" {
+  let huge_name = "x".repeat(MaxReplyChars)
+  let filtered = drop_oversized_items([
+    { "server": "noisy" },
+    {
+      "server": "noisy",
+      "tool": {
+        "name": Json(huge_name),
+        "description": "too big",
+        "input_schema": { "type": "object" },
+      },
+    },
+    {
+      "server": "noisy",
+      "tool": {
+        "name": "ok_tool",
+        "description": "fits",
+        "input_schema": { "type": "object" },
+      },
+    },
+    { "server": Json(huge_name) },
+    {
+      "server": Json(huge_name),
+      "tool": {
+        "name": "orphan",
+        "description": "should drop with oversized server",
+        "input_schema": { "type": "object" },
+      },
+    },
+    { "server": "healthy" },
+    {
+      "server": "healthy",
+      "tool": {
+        "name": "list_issues",
+        "description": "fits",
+        "input_schema": { "type": "object" },
+      },
+    },
+  ])
+  assert_eq(
+    filtered.map(item => {
+      match item {
+        { "server": String(s), "tool": { "name": String(t), .. }, .. } =>
+          "\{s}/\{t}"
+        { "server": String(s), .. } => s
+        _ => "?"
+      }
+    }),
+    ["noisy", "noisy/ok_tool", "healthy", "healthy/list_issues"],
+  )
+  let reply = list_reply({ id: 0, items: filtered, }, 0)
+  assert_true(reply.stringify().length() <= MaxReplyChars)
+}
+
+///|
+test "inject_ask_user keeps seekmoon grouped ahead of later servers and survives offline device" {
+  let grouped = inject_ask_user([
+    { "server": "seekmoon" },
+    {
+      "server": "seekmoon",
+      "tool": {
+        "name": "browser_open",
+        "description": "Open",
+        "input_schema": { "type": "object" },
+      },
+    },
+    {
+      "server": "seekmoon",
+      "tool": {
+        "name": "ask_user",
+        "description": "stale",
+        "input_schema": { "type": "object" },
+      },
+    },
+    { "server": "github" },
+    {
+      "server": "github",
+      "tool": {
+        "name": "list_issues",
+        "description": "List",
+        "input_schema": { "type": "object" },
+      },
+    },
+  ])
+  assert_eq(
+    grouped.map(item => {
+      match item {
+        { "server": String(s), "tool": { "name": String(t), .. }, .. } =>
+          "\{s}/\{t}"
+        { "server": String(s), .. } => s
+        _ => "?"
+      }
+    }),
+    [
+      "seekmoon", "seekmoon/browser_open", "seekmoon/ask_user", "github", "github/list_issues",
+    ],
+  )
+  // Offline seekmoon device server must not hide synthetic ask_user.
+  let offline = inject_ask_user([
+    { "server": "seekmoon", "error": "connection refused" },
+    { "server": "github" },
+  ])
+  assert_true(
+    offline
+    is [
+      { "server": "seekmoon", "instructions": String(note), .. },
+      { "server": "seekmoon", "tool": { "name": "ask_user", .. }, .. },
+      { "server": "github", .. },
+    ] &&
+    !(offline[0] is { "error": _, .. }) &&
+    note.contains("connection refused"),
+  )
 }
 
 ///|
@@ -242,6 +413,10 @@ async test "a session with no device MCP lists and dispatches its async question
       "list": { "server": "seekmoon" },
     })
     assert_true(
+      @json.parse(service.env()["OPENSEEK_MCP"])
+      is { "features": ["describe"], .. },
+    )
+    assert_true(
       listed
       is {
         "data": {
@@ -253,6 +428,35 @@ async test "a session with no device MCP lists and dispatches its async question
         },
         ..
       },
+    )
+    let described = reply(service, {
+      "version": 1,
+      "describe": { "server": "seekmoon", "tool": "ask_user" },
+    })
+    assert_true(
+      described
+      is {
+        "is_error": false,
+        "data": {
+          "server": "seekmoon",
+          "tool": {
+            "name": "ask_user",
+            "description": String(_),
+            "input_schema": { "type": "object", .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
+    let missing = reply(service, {
+      "version": 1,
+      "describe": { "server": "seekmoon", "tool": "no_such_tool" },
+    })
+    assert_true(
+      missing is { "is_error": true, "content": String(msg), .. } &&
+      msg.contains("has no tool `no_such_tool`"),
     )
     let answer = reply(service, {
       "version": 1,

@@ -34,7 +34,15 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
                 val owner = id.get("account") as String
                 val session = id.get("session") as String
                 require(owner == account && session.isNotEmpty())
-                RecentChat(RecentChatId(owner, session), row.get("title") as String, row.get("current") as Boolean)
+                val repository = (row.opt("repository") as? String)?.takeIf { it.isNotEmpty() }
+                val branch = (row.opt("branch") as? String)?.takeIf { it.isNotEmpty() }
+                RecentChat(
+                    RecentChatId(owner, session),
+                    row.get("title") as String,
+                    row.get("current") as Boolean,
+                    repository = repository,
+                    branch = branch,
+                )
             }
             require(rows.map { it.id }.distinct().size == rows.size)
             AccountHistory(account, rows)
@@ -77,6 +85,7 @@ internal class MobileShellSession(
     private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
     private val update: (ConsoleBridgeEvent) -> Unit,
     private val scheduleTimeout: (Runnable) -> Runnable,
+    private val offeredCapabilities: Set<String> = CAPABILITIES,
 ) {
     private data class Candidate(val domains: Set<String>, val queued: MutableList<JSONObject> = mutableListOf())
     private class Request(val domain: String, val cancelTimeout: Runnable, val done: (Boolean) -> Unit) {
@@ -89,8 +98,9 @@ internal class MobileShellSession(
     private val requests = mutableMapOf<String, Request>()
     private var committed = false
     private var document: String? = null
+    val documentId: String? get() = document
     private var domains: Set<String> = emptySet()
-    private var account: String? = null
+    private var account: MobileAccount? = null
     var crashed = false
         private set
 
@@ -141,7 +151,7 @@ internal class MobileShellSession(
             val supported = buildSet {
                 for (index in 0 until offered.length()) {
                     val name = offered.opt(index) as? String ?: return
-                    if (name !in CAPABILITIES || !add(name)) return
+                    if (name !in offeredCapabilities || !add(name)) return
                 }
             }
             if (supported.isEmpty()) return
@@ -162,9 +172,9 @@ internal class MobileShellSession(
             "state" -> {
                 val data = message.optJSONObject("data")
                 if (domain == "account") {
-                    val id = (data?.opt("id") as? String)?.takeIf { it.isNotEmpty() }
-                    if (account != id) cancelRequests()
-                    account = id
+                    val next = MobileAccount.decode(data)
+                    if (account != next) cancelRequests()
+                    account = next
                 }
                 if (domain == "page" && MobileShellPage.decode(data)?.state == "crashed") {
                     crashed = true
@@ -204,12 +214,20 @@ internal class MobileShellSession(
     }
 
     companion object {
-        val CAPABILITIES = setOf("appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
-            "skills", "chatHeader", "transcript", "settingsNavigation", "settingsDevices", "settingsMCP",
-            "composer", "composerControls", "composerCloudOnly")
+        val CAPABILITIES = setOf(
+            "appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
+            "skills", "skillsContent", "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker",
+            "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
+            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
+            "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
+            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+        )
 
-        fun descriptor(): String {
-            val host = JSONObject().put("version", 2).put("capabilities", JSONArray(CAPABILITIES))
+        fun capabilities(downloadsSupported: Boolean): Set<String> =
+            if (downloadsSupported) CAPABILITIES else CAPABILITIES - "exportSave"
+
+        fun descriptor(downloadsSupported: Boolean = true): String {
+            val host = JSONObject().put("version", 2).put("capabilities", JSONArray(capabilities(downloadsSupported)))
             return "if (window === window.top && (/^\\/(cloud(?:\\/|$)|device\\/)/.test(location.pathname) || " +
                 "location.pathname === '/console/android/index.html')) window.seekMoonMobileShellHost = $host;"
         }

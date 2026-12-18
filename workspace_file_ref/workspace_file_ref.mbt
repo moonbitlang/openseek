@@ -110,13 +110,129 @@ pub fn WorkspaceFileRef::normalized_path(self : WorkspaceFileRef) -> String {
 }
 
 ///|
-/// Decode the path inside the session's scratch/artifact directory.
+/// Storage location of a session-scoped artifact reference.
+#derive(Eq, Debug)
+pub(all) enum ArtifactLocation {
+  /// New canonical flat session artifact (`artifact/<name>`).
+  SessionArtifact(String)
+  /// Legacy compatibility path inside session scratch (`scratch/artifact/<rel>`).
+  LegacyScratchArtifact(String)
+}
+
+///|
+fn is_flat_artifact_name(name : String) -> Bool {
+  guard !name.is_empty() &&
+    name.trim().to_owned() == name &&
+    !name.has_prefix(".") &&
+    !name.has_suffix(".") &&
+    !name.has_suffix(" ") &&
+    name != "." &&
+    name != ".." else {
+    return false
+  }
+  let mut utf8_bytes = 0
+  for ch in name {
+    let code = ch.to_int()
+    if ch is ('/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{0}') ||
+      code < 0x20 ||
+      code == 0x7f {
+      return false
+    }
+    if code < 0x80 {
+      utf8_bytes += 1
+    } else if code < 0x800 {
+      utf8_bytes += 2
+    } else if code < 0x10000 {
+      utf8_bytes += 3
+    } else {
+      utf8_bytes += 4
+    }
+    if utf8_bytes > 128 {
+      return false
+    }
+  }
+  let raw_stem = match name.split_once(".") {
+    Some((prefix, _)) => prefix.to_owned()
+    None => name
+  }
+  let stem = raw_stem.trim_end(chars=" ").to_owned().to_upper()
+  match stem {
+    "CON"
+    | "PRN"
+    | "AUX"
+    | "NUL"
+    | "CONIN$"
+    | "CONOUT$"
+    | "COM1"
+    | "COM2"
+    | "COM3"
+    | "COM4"
+    | "COM5"
+    | "COM6"
+    | "COM7"
+    | "COM8"
+    | "COM9"
+    | "COM¹"
+    | "COM²"
+    | "COM³"
+    | "LPT1"
+    | "LPT2"
+    | "LPT3"
+    | "LPT4"
+    | "LPT5"
+    | "LPT6"
+    | "LPT7"
+    | "LPT8"
+    | "LPT9"
+    | "LPT¹"
+    | "LPT²"
+    | "LPT³" => false
+    _ => true
+  }
+}
+
+///|
+/// Format a session artifact's relative path for user-facing labels and
+/// follow-up references: flat valid names use the canonical `artifact/<name>`
+/// form while legacy nested names retain `scratch/artifact/<rel>`.
+pub fn artifact_display_path(relative : String) -> String {
+  if is_flat_artifact_name(relative) {
+    "artifact/\{relative}"
+  } else {
+    "scratch/artifact/\{relative}"
+  }
+}
+
+///|
+/// Decode whether this reference targets a session-scoped artifact and whether
+/// it uses the canonical `artifact/<name>` namespace or the legacy
+/// `scratch/artifact/<rel>` prefix.
+pub fn WorkspaceFileRef::artifact_location(
+  self : WorkspaceFileRef,
+) -> ArtifactLocation? {
+  let path = self.normalized_path()
+  if path.strip_prefix("artifact/") is Some(rest) {
+    let name = rest.to_owned()
+    if is_flat_artifact_name(name) {
+      return Some(SessionArtifact(name))
+    }
+    return None
+  }
+  path
+  .strip_prefix("scratch/artifact/")
+  .map(rest => LegacyScratchArtifact(rest.to_owned()))
+}
+
+///|
+/// Decode the session-relative path for either a canonical `artifact/<name>`
+/// reference or a legacy `scratch/artifact/<rel>` reference.
 /// The presentation flag is independent of this storage location.
 pub fn WorkspaceFileRef::artifact_path(self : WorkspaceFileRef) -> String? {
-  self
-  .normalized_path()
-  .strip_prefix("scratch/artifact/")
-  .map(rest => rest.to_owned())
+  match self.artifact_location() {
+    Some(SessionArtifact(name)) => Some(name)
+    Some(LegacyScratchArtifact(relative)) => Some(relative)
+    None => None
+  }
 }
 
 ///|
@@ -330,6 +446,31 @@ test "file presentation is explicit and independent of its path" {
   assert_true(
     parts is [File({ artifact: true, path: "scratch/artifact/page.html", .. })],
   )
+  let canonical = parse(
+    ArtifactFenceLanguage,
+    "artifact/dashboard-v1.html",
+    closed=true,
+  ).unwrap()
+  assert_eq(
+    canonical.artifact_location(),
+    Some(SessionArtifact("dashboard-v1.html")),
+  )
+  assert_eq(canonical.artifact_path(), Some("dashboard-v1.html"))
+  let deck = parse(FenceLanguage, "artifact/deck-v1.pptx", closed=true).unwrap()
+  assert_false(deck.artifact)
+  assert_eq(deck.artifact_location(), Some(SessionArtifact("deck-v1.pptx")))
+  assert_eq(deck.artifact_path(), Some("deck-v1.pptx"))
+  // Nested paths under `artifact/` or hidden names are NOT session artifacts.
+  let nested = parse(FenceLanguage, "artifact/sub/page.html", closed=true).unwrap()
+  assert_eq(nested.artifact_location(), None)
+  assert_eq(nested.artifact_path(), None)
+  let hidden = parse(FenceLanguage, "artifact/.hidden.html", closed=true).unwrap()
+  assert_eq(hidden.artifact_location(), None)
+  // Legacy scratch/artifact/ stays recognized as LegacyScratchArtifact.
+  assert_eq(
+    inline.artifact_location(),
+    Some(LegacyScratchArtifact("charts/revenue.html")),
+  )
 }
 
 ///|
@@ -391,6 +532,11 @@ test "markdown parts replace only closed valid file fences" {
 test "workspace file references canonicalize dot, slash, backslash, and unicode colon paths" {
   for
     case in [
+      ("artifact//a.html", "artifact/a.html", Some("a.html")),
+      ("artifact/./a.html", "artifact/a.html", Some("a.html")),
+      ("./artifact/a.html", "artifact/a.html", Some("a.html")),
+      ("artifact\\a.html", "artifact/a.html", Some("a.html")),
+      ("artifact/sub/a.html", "artifact/sub/a.html", None),
       ("scratch/artifact//a.html", "scratch/artifact/a.html", Some("a.html")),
       ("scratch/artifact/./a.html", "scratch/artifact/a.html", Some("a.html")),
       ("./scratch/artifact/a.html", "scratch/artifact/a.html", Some("a.html")),
@@ -413,6 +559,20 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
     assert_eq(reference.normalized_path(), expected_norm)
     assert_eq(reference.artifact_path(), expected_artifact)
   }
+  assert_eq(
+    artifact_display_path("dashboard-v1.html"),
+    "artifact/dashboard-v1.html",
+  )
+  assert_eq(artifact_display_path("deck-v1.pptx"), "artifact/deck-v1.pptx")
+  assert_eq(
+    artifact_display_path("sub/chart.svg"),
+    "scratch/artifact/sub/chart.svg",
+  )
+  assert_eq(
+    artifact_display_path(".hidden.html"),
+    "scratch/artifact/.hidden.html",
+  )
+  assert_eq(artifact_display_path("NUL .html"), "scratch/artifact/NUL .html")
 
   // Bare dotfiles have no extension so they are never treated as HTML/SVG inline artifacts.
   let dotfile = parse(ArtifactFenceLanguage, ".html", closed=true).unwrap()

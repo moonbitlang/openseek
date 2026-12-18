@@ -2,8 +2,23 @@ package com.moonbit.openseek
 
 import org.json.JSONObject
 
+internal sealed interface PresentationTarget {
+    data object None : PresentationTarget
+    data object Web : PresentationTarget
+    data class Skills(val detail: Boolean) : PresentationTarget
+    data class Settings(val page: String) : PresentationTarget
+    data class Transfers(val page: TransferPage) : PresentationTarget
+    data class Schedules(val page: SchedulesPage) : PresentationTarget
+    data object ApiSetup : PresentationTarget
+    data class DeviceDialogs(val page: DeviceDialogPage) : PresentationTarget
+    data object ProjectPicker : PresentationTarget
+    data object Overview : PresentationTarget
+    data class WorkspacePanel(val tab: String?) : PresentationTarget
+    data class InlineSurfaces(val kind: String?) : PresentationTarget
+}
+
 internal object MobileShellPanels {
-    data class Presentation(val id: String, val accountScope: String, val kind: String, val page: String?) {
+    data class Presentation(val id: String, val accountScope: String, val target: PresentationTarget) {
         fun matches(data: JSONObject?) = data?.opt("presentationId") == id
     }
 
@@ -11,13 +26,55 @@ internal object MobileShellPanels {
         val obj = requireNotNull(data)
         val kind = obj.id("kind")
         val page = if (obj.has("page")) obj.nullableText("page") else null
-        require(when (kind) {
-            "none", "web" -> page == null
-            "skills" -> page == "list" || page == "detail"
-            "settings" -> !page.isNullOrEmpty()
-            else -> false
-        })
-        Presentation(obj.id("presentationId"), obj.id("accountScope"), kind, page)
+        require(page != "")
+        val target = when (kind) {
+            "skills" -> PresentationTarget.Skills(when (page) {
+                "list" -> false
+                "detail" -> true
+                else -> error("Invalid skills page")
+            })
+            "settings" -> {
+                require(page != null && page in setOf("overview", "general", "appearance", "engine", "data", "remote", "connectors"))
+                PresentationTarget.Settings(page)
+            }
+            "transfers" -> PresentationTarget.Transfers(when (page) {
+                "export" -> TransferPage.EXPORT
+                "file" -> TransferPage.FILE
+                "import" -> TransferPage.IMPORT
+                "github" -> TransferPage.GITHUB
+                else -> error("Invalid transfers page")
+            })
+            "schedules" -> PresentationTarget.Schedules(when (page) {
+                "list" -> SchedulesPage.LIST
+                "edit" -> SchedulesPage.EDIT
+                else -> error("Invalid schedules page")
+            })
+            "deviceDialogs" -> PresentationTarget.DeviceDialogs(when (page) {
+                "add" -> DeviceDialogPage.ADD
+                "remove" -> DeviceDialogPage.REMOVE
+                else -> error("Invalid deviceDialogs page")
+            })
+            "workspacePanel" -> {
+                require(page == null || WorkspaceTabKind.entries.any { it.name.lowercase() == page })
+                PresentationTarget.WorkspacePanel(page)
+            }
+            "inlineSurfaces" -> {
+                require(page == null || page in setOf("subagent", "artifactFollowup", "projectMenu", "reviewChanges"))
+                PresentationTarget.InlineSurfaces(page)
+            }
+            else -> {
+                require(page == null)
+                when (kind) {
+                    "none" -> PresentationTarget.None
+                    "web" -> PresentationTarget.Web
+                    "apiSetup" -> PresentationTarget.ApiSetup
+                    "projectPicker" -> PresentationTarget.ProjectPicker
+                    "overview" -> PresentationTarget.Overview
+                    else -> error("Unknown presentation kind")
+                }
+            }
+        }
+        Presentation(obj.id("presentationId"), obj.id("accountScope"), target)
     }.getOrNull()
 
     data class Header(val token: String, val actions: List<CatalogTool>)
@@ -97,14 +154,17 @@ internal object MobileShellPanels {
         Form(obj.id("token"), rows, listOf(button(form.getJSONObject("refresh"))), heading = form.text("heading"))
     }.getOrNull()
 
-    fun settings(nav: Navigation, form: Form?, domain: ControlDomain?, identity: AccountIdentity, title: String): ConsolePanel.Settings {
+    fun settings(
+        nav: Navigation, form: Form?, domain: ControlDomain?, identity: AccountIdentity, title: String,
+        formToken: String? = form?.token,
+    ): ConsolePanel.Settings {
         val page = ConsoleSettings(
             title = nav.sections.firstOrNull { it.id == nav.page }?.label ?: title,
             close = "close", overview = nav.page == "overview",
-            hosted = domain == null, identity = identity, sections = nav.sections,
+            hosted = formToken == null && nav.page != "overview", identity = identity, sections = nav.sections,
             actions = form?.controls.orEmpty(), rows = form?.rows.orEmpty(), alerts = form?.notices.orEmpty(),
             heading = form?.heading,
         )
-        return ConsolePanel.Settings(page, nav.token, domain, form?.token)
+        return ConsolePanel.Settings(page, nav.token, domain, formToken)
     }
 }

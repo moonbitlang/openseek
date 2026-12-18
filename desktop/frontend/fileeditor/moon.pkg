@@ -47,7 +47,7 @@ import {
   "moonbitlang/editor/syntax/lang_javascript",
   "moonbitlang/editor/syntax/lang_json",
   "moonbitlang/editor/syntax/lang_moon_config",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/dock",
   "openseek_desktop/protocol",
   "openseek_desktop/commands",

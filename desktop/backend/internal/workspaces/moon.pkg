@@ -3,7 +3,7 @@ import {
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
   "openseek_desktop/backend/internal/gitx",
   "openseek_desktop/backend/internal/home",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/internal/userdirs",
   "moonbitlang/core/async",

@@ -92,3 +92,131 @@ test "domestic web hides file sharing and conversation sharing while keeping HTM
   )
   assert_true(downloading.export_dialog != opened_cn.export_dialog)
 }
+
+///|
+test "domestic web hides MCP connectors tab and blocks CloudConnectors" {
+  let dispatch = test_dispatch()
+  let account = cloud_skills_test_account("ts_cn")
+  let domestic_web = {
+    ..hostless_test_model(),
+    domestic_site: true,
+    account: Some(account),
+  }
+  let global_web = {
+    ..hostless_test_model(),
+    domestic_site: false,
+    account: Some(account),
+  }
+  assert_false(
+    available_settings_sections(
+      false,
+      false,
+      true,
+      connectors=!domestic_web.is_domestic_web(),
+    ).contains(Connectors),
+  )
+  assert_true(
+    available_settings_sections(
+      false,
+      false,
+      true,
+      connectors=!global_web.is_domestic_web(),
+    ).contains(Connectors),
+  )
+  let (_, opened_cn) = update(
+    dispatch,
+    OpenSettingsAt(Connectors),
+    domestic_web,
+  )
+  assert_true(opened_cn.settings_section is General)
+  assert_false(opened_cn.settings_connectors_visible())
+  let (_, first) = update(
+    dispatch,
+    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    domestic_web,
+  )
+  let (_, second) = update(
+    dispatch,
+    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    domestic_web,
+  )
+  assert_true(first.cloud_connectors == domestic_web.cloud_connectors)
+  assert_true(first == second)
+  let (_, direct_connectors) = update_msg(
+    dispatch,
+    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    domestic_web,
+  )
+  assert_true(direct_connectors == domestic_web)
+}
+
+///|
+test "domestic web hides GitHub import and GitHub right panel" {
+  let dispatch = test_dispatch()
+  let account = cloud_skills_test_account("ts_cn")
+  let domestic_web = {
+    ..hostless_test_model(),
+    domestic_site: true,
+    account: Some(account),
+    select_menu: Some(
+      TrayProjectMenu(
+        query="",
+        github_open=false,
+        owner_open=false,
+        hover_seq=0,
+      ),
+    ),
+  }
+  let global_web = { ..domestic_web, domestic_site: false, }
+
+  // Project tray cannot open the GitHub import subpane on domestic web.
+  let (_, tray_cn) = update(
+    dispatch,
+    SessionTray(SetProjectGithubOpen(true)),
+    domestic_web,
+  )
+  let (_, tray_cn_again) = update(
+    dispatch,
+    SessionTray(SetProjectGithubOpen(true)),
+    domestic_web,
+  )
+  assert_true(
+    tray_cn.select_menu
+    is Some(TrayProjectMenu(query="", github_open=false, ..)),
+  )
+  assert_true(tray_cn.github_import is None)
+  assert_true(tray_cn == tray_cn_again)
+
+  // Direct GithubImport(Show) is blocked on domestic web.
+  let (_, import_cn) = update(dispatch, GithubImport(Show), domestic_web)
+  let (_, import_cn_again) = update(dispatch, GithubImport(Show), domestic_web)
+  assert_true(import_cn.github_import is None)
+  assert_true(import_cn == import_cn_again)
+  let (_, direct_import) = update_msg(
+    dispatch,
+    GithubImport(Show),
+    domestic_web,
+  )
+  assert_true(direct_import == domestic_web)
+
+  // Right panel hides GitHub tab and GithubRequested is blocked on domestic web.
+  assert_true(
+    domestic_web.right_panel_input() != global_web.right_panel_input(),
+  )
+  let (_, gh_cn) = update(dispatch, GithubRequested, domestic_web)
+  let (_, gh_cn_again) = update(dispatch, GithubRequested, domestic_web)
+  assert_false(gh_cn.dock_state().active is Some(Github))
+  assert_true(gh_cn == gh_cn_again)
+  let (_, direct_gh) = update_msg(dispatch, GithubRequested, domestic_web)
+  assert_true(direct_gh == domestic_web)
+
+  // Domestic web skips GitHub scope reconciliation so inline PR review stays off.
+  let with_host_cn = {
+    ..test_model(),
+    is_desktop: false,
+    domestic_site: true,
+    right_panel_open: true,
+  }
+  let (_, reconciled_cn) = update(dispatch, ToggleRightPanel, with_host_cn)
+  assert_true(reconciled_cn.github.scope is None)
+}

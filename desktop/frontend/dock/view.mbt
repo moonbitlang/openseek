@@ -167,6 +167,8 @@ pub fn launcher_pane(
 /// closes it without activating (the close click must not bubble into the
 /// tab's own handler).
 pub fn tabs_bar(
+  tab_menu~ : @menu.Menu[String],
+  menu_target~ : String?,
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
   state : DockState,
@@ -194,14 +196,21 @@ pub fn tabs_bar(
     }
     let tab = chip.tab
     let target = tab_menu_target(owner, tab)
+    let element_id = target + ":context-trigger"
     tabs[target] = @html.div(
+      id=element_id,
       class=classes,
       title=chip.title,
-      attrs=@action_menu.context_attrs(target)
-        .tabindex(0)
+      attrs=tab_menu
+        .context_attrs(
+          target~,
+          element_id~,
+          open=menu_target == Some(target),
+          tabindex=0,
+        )
         .on_keydown(event => {
           if event.target().to_element() is Some(element) &&
-            element.get_attribute("data-action-menu-context") == Some(target) &&
+            element.get_attribute("id") == Some(element_id) &&
             (event.key() == "Enter" || event.key() == " ") {
             event.prevent_default()
             dispatch(TabActivated(tab))

@@ -1,33 +1,4 @@
 ///|
-async fn write_imported_artifacts(
-  session_dir : @pathx.Absolute,
-  artifacts : Map[String, String],
-) -> Unit {
-  guard !artifacts.is_empty() else { return }
-  let artifact_root = session_dir.join("scratch").join("artifact")
-  for rel, content in artifacts {
-    let mut target = artifact_root
-    let mut parent = artifact_root
-    let parts = rel.split("/").collect()
-    guard !parts.is_empty() else {
-      raise EngineError("invalid imported artifact path")
-    }
-    for i, part in parts {
-      let segment = part.to_owned()
-      guard !segment.is_empty() && segment != "." && segment != ".." else {
-        raise EngineError("invalid imported artifact path")
-      }
-      if i + 1 < parts.length() {
-        parent = parent.join(segment)
-      }
-      target = target.join(segment)
-    }
-    @fsx.ensure_dir(parent.to_path())
-    @fs.write_text(target.to_string(), content, create_mode=CreateNew)
-  }
-}
-
-///|
 pub async fn import_session(
   manager : EngineManager,
   payload : @protocol.SessionImportPayload,
@@ -71,10 +42,7 @@ pub async fn import_session(
     worktree_of=payload.worktree_of.unwrap_or(""),
     _ => {
       for record in records.rev_iter() {
-        let session_dir = root
-          .join("sessions")
-          .join(record.session.id().value())
-        write_imported_artifacts(session_dir, record.artifacts)
+        write_imported_artifacts(store, record.session.id(), record.artifacts)
         store.create(record.session)
         ignore(store.set_title(record.session.id(), record.title)) catch {
           error =>
@@ -94,4 +62,57 @@ pub async fn import_session(
   )
   on_created(session_id)
   session_id
+}
+
+///|
+async fn write_imported_artifacts(
+  store : @store.SessionStore,
+  id : @agent_session.SessionId,
+  artifacts : Array[@session_import.ImportedArtifact],
+) -> Unit {
+  guard !artifacts.is_empty() else { return }
+  let artifacts_root = store.artifacts_dir(id)
+  let legacy_root = store.artifact_dir(id)
+  for item in artifacts {
+    let target = match item.location {
+      SessionArtifact(name) => {
+        guard !name.is_empty() &&
+          name != "." &&
+          name != ".." &&
+          !name.contains("/") &&
+          !name.contains("\\") else {
+          raise EngineError("invalid imported artifact path")
+        }
+        @fs.mkdir(
+          artifacts_root,
+          recursive=true,
+          allow_existing=true,
+          permission=0o700,
+        )
+        "\{artifacts_root}/\{name}"
+      }
+      LegacyScratchArtifact(relative) => {
+        let parts = relative.split("/").collect()
+        guard !parts.is_empty() else {
+          raise EngineError("invalid imported artifact path")
+        }
+        for part in parts {
+          let segment = part.to_owned()
+          guard !segment.is_empty() && segment != "." && segment != ".." else {
+            raise EngineError("invalid imported artifact path")
+          }
+        }
+        let dest = "\{legacy_root}/\{relative}"
+        let parent = @pathx.Path(dest).dirname().to_string()
+        @fs.mkdir(parent, recursive=true, allow_existing=true, permission=0o700)
+        dest
+      }
+    }
+    @fs.write_text(
+      target,
+      item.content,
+      create_mode=CreateNew,
+      permission=0o600,
+    )
+  }
 }

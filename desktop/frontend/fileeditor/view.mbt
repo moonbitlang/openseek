@@ -299,11 +299,24 @@ pub fn body_view(
     },
   )
   let presentation = office_document is Some({ kind: Some(PowerPoint), .. })
+  let slide_rail_open = presentation && state.office_pages_open
+  let slide_count = if presentation && ctx.active_file is Some(path) {
+    match state.docs.get(path) {
+      Some({ state: TabOffice(document~, ..), .. }) => Some(document.item_count)
+      _ => None
+    }
+  } else {
+    None
+  }
   let invert_pdf = office_document is Some({ kind: Some(Pdf), .. }) &&
     state.pdf_invert_dark
   let office_surface = @html.div(
     class=if presentation {
-      "office-surface-layout office-presentation-layout"
+      if slide_rail_open {
+        "office-surface-layout office-presentation-layout"
+      } else {
+        "office-surface-layout office-presentation-layout is-slide-rail-hidden"
+      }
     } else if invert_pdf {
       "office-surface-layout office-pdf-invert"
     } else {
@@ -312,9 +325,30 @@ pub fn body_view(
     [
       @html.nav(
         class="office-slide-rail",
-        hidden=!presentation,
+        hidden=!slide_rail_open,
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficePages)),
-        [@office_viewer.render_page_thumbnails(OfficeSlideListId)],
+        [
+          @html.div(class="office-slide-rail-heading", [
+            @html.span(
+              class="office-page-count",
+              ui(locale, OfficePageCount).replace(
+                old="{count}",
+                new=slide_count.map(value => value.to_string()).unwrap_or("…"),
+              ),
+            ),
+            @ui.icon_button(
+              ui(locale, OfficeClosePages),
+              @icons.icon(@icons.icon_layout_sidebar_left),
+              class="office-viewer-control",
+              on_click=dispatch(OfficePagesToggled),
+            ),
+          ]),
+          @office_viewer.render_page_thumbnails(
+            OfficeSlideListId,
+            page_label=ui(locale, OfficePageLabel),
+            unavailable_label=ui(locale, OfficePageUnavailable),
+          ),
+        ],
       ),
       office_surface,
       office_notes_drawer_view(locale~, dispatch, state, ctx),
@@ -2043,7 +2077,7 @@ fn office_viewer_toolbar(
       .role("group")
       .aria_label(ui(locale, OfficeControls)),
     [
-      if config.kind == Some(Word) || pdf {
+      if config.kind == Some(Word) || config.kind == Some(PowerPoint) || pdf {
         @ui.icon_button(
           ui(locale, OfficePages),
           @icons.icon(@icons.icon_layout_sidebar_left),
@@ -2325,7 +2359,10 @@ pub fn breadcrumb_view(
         @resource.relative_to(file, artifact_root) is Some(path) &&
         !path.is_root() {
         crumbs.push(
-          @html.span(class="crumb crumb-file", "scratch/artifact/\{path.0}"),
+          @html.span(
+            class="crumb crumb-file",
+            @workspace_file_ref.artifact_display_path(path.0),
+          ),
         )
       } else {
         crumbs.push(@html.span(class="crumb crumb-file", file.path))

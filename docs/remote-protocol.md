@@ -67,7 +67,7 @@ The host control tunnel and the private local Dev console retain `/v1`:
 | `GET /d/<device>/…` | Retired: `302` to `/console/?device=<device>` with the original query appended, so old deep links keep their device target |
 | `GET /healthz` | Relay liveness probe, `200 ok` |
 | `/v2/auth/account/*`, `/v2/auth/session`, `/v2/auth/login` | Account sign-in and browser session recovery (see Authentication) |
-| `/v2/auth/me`, `/v2/auth/logout`, `/v2/devices…` | Account and device APIs, including `POST /v2/devices` registration |
+| `/v2/auth/me`, `/v2/auth/logout`, `DELETE /v2/auth/account`, `/v2/devices…` | Account and device APIs, including account deletion and `POST /v2/devices` registration |
 
 Everything else — commands, queries, and host-pushed events — travels over
 `GET /v2/devices/<device>/ws`, upgraded from the same origin the bundle was
@@ -822,6 +822,7 @@ Cloud history, drafts, and browser host connections before loading replacements.
 | `auth.connect` | `{}` | account sign-in through the fixed issuer; returns status without registering a device or enabling a tunnel. An existing account is reused |
 | `auth.disconnect` | `{}` | retires this desktop client's account and ordinary remote registration; the environment-managed debug connector is unaffected |
 | `auth.cancel` | `{}` | aborts this window's pending account sign-in; no-op otherwise |
+| `auth.delete_account` | `{expected_user_id}` | local-window-only; sends `DELETE /v2/auth/account` for the confirmed user, clearing local credentials and Cloud cache on `202` or `401` and preserving the session on `reauthentication_required`, `busy`, `unavailable`, or errors |
 | `openai_auth.status` | `{}` | public ChatGPT Plus/Pro OAuth status, active authorize URL, and cached live models (tokens never cross this boundary) |
 | `openai_auth.login_start` | `{}` | starts an OpenAI OAuth PKCE sign-in flow (`localhost:1455/auth/callback` + manual paste fallback), broadcasts `openai_auth.changed` |
 | `openai_auth.login_submit_callback` | `{input}` | completes an in-flight OpenAI OAuth login from a pasted redirect URL or authorization code, broadcasts `openai_auth.changed` and `settings.changed`, and schedules live model sync |
@@ -847,8 +848,9 @@ Bearer and `{idempotency_key}`. Cloud captures visible history and returns a
 link; the frontend does not fetch files to upload. Downloads retain the
 existing snapshot and native-save operations above.
 
-Publication retains public-content confirmation, seven-day expiry, the 20 MiB
-multipart limit, and immutable files/key for its internal HTTP retry. Public
+Conversation publication allows a 100 MiB multipart body including the title,
+HTML, JSON and framing. Public-content confirmation, seven-day expiry and the
+immutable files and key used for internal HTTP retries are unchanged. Public
 pages, previews and downloads keep `/v1/shares/<id>…` URLs. Signing in never
 automatically publishes. A disconnected outer operation is not resubmitted;
 an explicit new Share click captures anew with a new key. Channel/generation

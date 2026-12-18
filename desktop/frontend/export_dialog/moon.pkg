@@ -1,5 +1,6 @@
 import {
   "openseek_desktop/frontend/mobile_shell",
+  "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "moonbit-community/rui",
   "openseek_desktop/frontend/cloud",
   "moonbitlang/editor/base/browser" @base_browser,
@@ -18,6 +19,7 @@ import {
   "openseek_desktop/frontend/ui",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
+  "moonbitlang/openseek/workspace_file_ref",
 }
 
 supported_targets = "js"

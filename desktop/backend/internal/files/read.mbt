@@ -275,6 +275,28 @@ pub async fn read_directory(
 }
 
 ///|
+/// Read at most `limit` bytes from an open file without trusting `size()` alone.
+/// Returns `None` if the stream yields more than `limit` bytes.
+async fn read_bounded(source : @fs.File, limit : Int32) -> Bytes? {
+  let cap = limit.to_int64()
+  let buffer = @buffer.Buffer()
+  let chunk = FixedArray::make(65536, b'\x00')
+  let mut total = 0L
+  for ;; {
+    let remaining = cap - total
+    let chunk_limit = Int64::min(chunk.length().to_int64(), remaining + 1L).to_int()
+    let read = source.read_into(chunk.mut_view(end=chunk_limit))
+    guard read > 0 else { break }
+    if read.to_int64() > remaining {
+      return None
+    }
+    total += read.to_int64()
+    buffer.write_bytesview(Bytes::from_array(chunk[:read]))
+  }
+  Some(buffer.to_bytes())
+}
+
+///|
 pub async fn read_file(
   payload : @protocol.ReadFilePayload,
 ) -> @protocol.ReadFileReply {
@@ -283,8 +305,14 @@ pub async fn read_file(
   } else {
     @pathx.Absolute::parse_resource_path(payload.path)
   }
+  guard @fs.kind(file.to_string()) is Regular else {
+    raise InvalidRequest("Only regular files can be read.")
+  }
   let source = @fs.open(file.to_string(), mode=ReadOnly)
   defer source.close()
+  guard source.kind() is Regular else {
+    raise InvalidRequest("Only regular files can be read.")
+  }
   let office_media_type = match office_media_type(file.to_string()) {
     Some(media_type) => Some(media_type)
     None => {
@@ -308,13 +336,17 @@ pub async fn read_file(
     None => MaxEditorFileBytes
   }
   let size_limit = payload.max_bytes.unwrap_or(default_limit)
-  guard size_limit > 0 else {
-    raise InvalidRequest("max_bytes must be positive")
+  guard size_limit > 0 && size_limit <= MaxOfficeFileBytes else {
+    raise InvalidRequest(
+      "max_bytes must be between 1 and \{MaxOfficeFileBytes}",
+    )
   }
   if source.size() > size_limit.to_int64() {
     return Oversized
   }
-  let bytes = source.read_all()
+  guard read_bounded(source, size_limit) is Some(bytes) else {
+    return Oversized
+  }
   // The change-detection baseline, from the same open handle as the content
   // so the two cannot disagree about which version of the file was read.
   let sig = file_stamp(source.mtime(), source.ctime(), source.size())
@@ -532,7 +564,7 @@ fn file_stamp(
 }
 
 ///|
-/// Capture source bytes without the editor's format conversion or preview limits.
+/// Capture source bytes within the workspace boundary and share size limit.
 pub async fn capture(payload : @protocol.ReadFilePayload) -> (String, Bytes) {
   guard payload.root is Some(root) else {
     raise InvalidRequest("Sharing requires a workspace root.")
@@ -542,12 +574,26 @@ pub async fn capture(payload : @protocol.ReadFilePayload) -> (String, Bytes) {
   guard root.contains(file) else {
     raise InvalidRequest("The file is outside the workspace.")
   }
-  let source = @fs.open(file.to_string(), mode=ReadOnly)
+  let real_root = @pathx.Path(@fs.realpath(root.to_string())).resolve()
+  let real_file = @pathx.Path(@fs.realpath(file.to_string())).resolve()
+  guard real_file.relative_to(root=real_root) is Some(_) else {
+    raise InvalidRequest("The file is outside the workspace.")
+  }
+  guard @fs.kind(real_file.to_string()) is Regular else {
+    raise InvalidRequest("Only files can be shared.")
+  }
+  let source = @fs.open(real_file.to_string(), mode=ReadOnly)
   defer source.close()
   guard source.kind() is Regular else {
     raise InvalidRequest("Only files can be shared.")
   }
-  (file.to_path().basename().to_owned(), source.read_all())
+  guard source.size() <= MaxShareFileBytes.to_int64() else {
+    raise InvalidRequest("The file exceeds the share size limit.")
+  }
+  guard read_bounded(source, MaxShareFileBytes) is Some(bytes) else {
+    raise InvalidRequest("The file exceeds the share size limit.")
+  }
+  (file.to_path().basename().to_owned(), bytes)
 }
 
 ///|

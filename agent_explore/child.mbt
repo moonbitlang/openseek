@@ -15,14 +15,8 @@ pub let default_explore_max_steps : Int32 = 300
 /// (see `@agent_kind.execute_kind`): a scout can be redirected mid-search.
 pub async fn run_child(
   input : Json,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  client~ : @client.Client,
   max_steps~ : Int32,
-  thinking~ : @deepseek.ThinkingMode = Max,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   workspace_root~ : String = ".",
   session_id~ : String = "explore",
   append_item? : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
@@ -49,13 +43,7 @@ pub async fn run_child(
       ])
     },
     max_steps~,
-    api_key~,
-    auth?,
-    model~,
-    thinking~,
-    api_url?,
-    retry_attempts?,
-    retry_backoff_ms?,
+    client~,
     workspace_root~,
   )
 }

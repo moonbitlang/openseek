@@ -22,6 +22,30 @@ pub(all) struct RemoteAccessPayload {
 }
 
 ///|
+/// Identifies the exact signed-in account to delete, preventing a race across
+/// an account switch.
+#derive(Debug, Eq)
+pub(all) struct AccountDeletePayload {
+  expected_user_id : String
+}
+
+///|
+/// RPC reply for `auth.delete_account` and HTTP outcome of
+/// `DELETE /v2/auth/account`. Only `Deleting` and `Unauthorized` clear local
+/// credentials; any local cleanup failure rides separately so terminal
+/// outcomes are never downgraded to retryable failures.
+#derive(Debug, Eq)
+pub(all) enum AccountDeleteReply {
+  Deleting(cleanup_error~ : String?)
+  ReauthenticationRequired
+  Busy(retry_after_seconds~ : Int32?)
+  Unavailable
+  Unauthorized(cleanup_error~ : String?)
+  TimedOut
+  Failed(String)
+}
+
+///|
 pub impl FromJson for AccountUser with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "account user")
   let user_id = object.required_string("user_id")
@@ -110,6 +134,87 @@ pub extend AccountSessionReply with ToJson::{to_json}
 
 ///|
 pub extend RemoteAccessPayload with ToJson::{to_json}
+
+///|
+pub impl FromJson for AccountDeletePayload with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "account delete payload")
+  let expected_user_id = object.required_string("expected_user_id")
+  guard !expected_user_id.is_blank() else {
+    raise JsonDecodeError(
+      (path.add_key("expected_user_id"), "expected non-blank user_id"),
+    )
+  }
+  { expected_user_id, }
+}
+
+///|
+pub impl ToJson for AccountDeletePayload with fn to_json(self) {
+  { "expected_user_id": self.expected_user_id }
+}
+
+///|
+pub impl FromJson for AccountDeleteReply with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "account delete reply")
+  fn optional_cleanup_error() -> String? raise @json.JsonDecodeError {
+    match object.optional_json("cleanup_error") {
+      Some(value) =>
+        Some(@json.from_json(value, path=path.add_key("cleanup_error")))
+      None => None
+    }
+  }
+  match object.required_string("status") {
+    "deleting" => Deleting(cleanup_error=optional_cleanup_error())
+    "reauthentication_required" => ReauthenticationRequired
+    "busy" => {
+      let retry_after_seconds : Int32? = match
+        object.optional_json("retry_after_seconds") {
+        Some(value) =>
+          Some(@json.from_json(value, path=path.add_key("retry_after_seconds")))
+        None => None
+      }
+      Busy(retry_after_seconds~)
+    }
+    "unavailable" => Unavailable
+    "unauthorized" => Unauthorized(cleanup_error=optional_cleanup_error())
+    "timed_out" => TimedOut
+    "failed" => Failed(object.required_string("error"))
+    _ =>
+      raise JsonDecodeError(
+        (path.add_key("status"), "unknown account delete status"),
+      )
+  }
+}
+
+///|
+pub impl ToJson for AccountDeleteReply with fn to_json(self) {
+  match self {
+    Deleting(cleanup_error~) => {
+      let fields : Map[String, Json] = { "status": "deleting" }
+      if cleanup_error is Some(message) {
+        fields["cleanup_error"] = Json(message)
+      }
+      Json::object(fields)
+    }
+    ReauthenticationRequired => { "status": "reauthentication_required" }
+    Busy(retry_after_seconds~) => {
+      let fields : Map[String, Json] = { "status": "busy" }
+      if retry_after_seconds is Some(seconds) {
+        fields["retry_after_seconds"] = Json(seconds)
+      }
+      Json::object(fields)
+    }
+    Unavailable => { "status": "unavailable" }
+    Unauthorized(cleanup_error~) => {
+      let fields : Map[String, Json] = { "status": "unauthorized" }
+      if cleanup_error is Some(message) {
+        fields["cleanup_error"] = Json(message)
+      }
+      Json::object(fields)
+    }
+    TimedOut => { "status": "timed_out" }
+    Failed(message) => { "status": "failed", "error": message }
+  }
+}
 
 ///|
 /// Immutable standalone files captured together before sharing or downloading.

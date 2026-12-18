@@ -5,7 +5,7 @@ import {
   "moonbitlang/openseek/skill_library",
   "openseek_desktop/backend/internal/browser_signin",
   "openseek_desktop/uri",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/backend/entropy",
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",

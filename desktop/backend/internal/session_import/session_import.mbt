@@ -13,12 +13,18 @@ pub impl Show for SessionImportError with fn output(self, logger) {
 pub const MaxImportBytes : Int32 = 16 * 1024 * 1024
 
 ///|
+pub struct ImportedArtifact {
+  location : @workspace_file_ref.ArtifactLocation
+  content : String
+}
+
+///|
 pub struct Record {
   title : String
   session : @agent_session.Session
-  /// Session-scoped `scratch/artifact/<rel>` files keyed by validated relative
-  /// path `<rel>` beneath `scratch/artifact/`.
-  artifacts : Map[String, String]
+  /// Session-scoped artifacts (`artifact/<name>` and legacy
+  /// `scratch/artifact/<rel>`) to restore into the imported local session.
+  artifacts : Array[ImportedArtifact]
 }
 
 ///|

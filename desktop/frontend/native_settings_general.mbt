@@ -66,13 +66,48 @@ fn NativeGeneral::form(
   }
   form.section(text(AccountTitle))
   form.text(self.login, detail=text(SignedIn))
-  form.button(
-    "signOut",
-    text(SignOut),
-    RemoteDisconnectClicked,
-    enabled=!self.controls.connecting && !self.busy,
-    danger=true,
-  )
+  match self.controls.deletion {
+    Idle => {
+      let enabled = !self.controls.connecting && !self.busy
+      form.button(
+        "signOut",
+        text(SignOut),
+        RemoteDisconnectClicked,
+        enabled~,
+        danger=true,
+      )
+      form.button(
+        "deleteAccount",
+        text(DeleteAccount),
+        AccountDeletion(Open),
+        enabled~,
+        danger=true,
+      )
+    }
+    Confirming(error~, ..) => {
+      form.text(text(DeleteAccount), detail=text(DeleteAccountWarning))
+      if error is Some(failure) {
+        form.text(failure.text(locale), error=true)
+      }
+      form.button(
+        "confirmDeleteAccount",
+        text(DeleteAccount),
+        AccountDeletion(Confirm),
+        danger=true,
+      )
+      form.button("cancelDeleteAccount", text(Cancel), AccountDeletion(Cancel))
+    }
+    Deleting(..) => {
+      form.text(text(DeleteAccount), detail=text(DeleteAccountWarning))
+      form.button(
+        "confirmDeleteAccount",
+        text(DeletingAccount),
+        AccountDeletion(Confirm),
+        enabled=false,
+        danger=true,
+      )
+    }
+  }
   if self.controls.error is Some(error) {
     form.text(error.text(locale), error=true)
   }

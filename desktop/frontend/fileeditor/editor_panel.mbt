@@ -1830,6 +1830,23 @@ fn forget_cloud_view_states(root : @common.Uri) -> @cmd.Cmd {
 }
 
 ///|
+fn forget_unmatched_cloud_view_states(
+  surviving_roots : Array[String],
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let keep = (key : String) => {
+      (
+        !key.has_prefix("openseek-cloud://") &&
+        !key.has_prefix("openseek-cloud-artifact://")
+      ) ||
+      surviving_roots.any(prefix => key.has_prefix(prefix))
+    }
+    viewer_state.view_states.retain((key, _) => keep(key))
+    viewer_state.markdown_view_states.retain((key, _) => keep(key))
+  })
+}
+
+///|
 /// Refresh read-only permission without replacing the current text model.
 pub fn sync_feedback_permission(ctx : Ctx) -> @cmd.Cmd {
   after_render_effect(() => {

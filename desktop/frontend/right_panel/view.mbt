@@ -7,7 +7,9 @@ fn panel_view(
   input : Input,
   actions : Actions,
   semantic_review~ : @html.Html = @html.nothing,
-  tab_menu~ : @html.Html = @html.nothing,
+  tab_menu~ : @html.Html,
+  menu~ : @menu.Menu[String],
+  target~ : String?,
   resize_handles~ : @fileeditor.ResizeHandles = @fileeditor.ResizeHandles::empty(),
 ) -> @html.Html {
   let chips : Array[@dock.TabChip] = input.dock.tabs.map(tab => {
@@ -22,7 +24,7 @@ fn panel_view(
           if rel.is_empty() {
             path.path
           } else {
-            "scratch/artifact/\{rel}"
+            @workspace_file_ref.artifact_display_path(rel)
           }
         } else {
           path.path
@@ -90,7 +92,8 @@ fn panel_view(
     } else {
       None
     },
-    github: if host_tools || input.file_ctx.cloud_files is Some(_) {
+    github: if input.allow_github &&
+      (host_tools || input.file_ctx.cloud_files is Some(_)) {
       Some(@cmd.batch([actions.github, actions.close_menu]))
     } else {
       None
@@ -143,6 +146,8 @@ fn panel_view(
     [
       resize_handles.editor,
       @dock.tabs_bar(
+        tab_menu=menu,
+        menu_target=target,
         owner=input.file_ctx.owner,
         locale~,
         actions.dock,
@@ -225,12 +230,16 @@ fn panel_view(
         open_child: child => (actions.open_child)(input.file_ctx.owner, child),
       }),
       @dock.launcher_pane(locale~, launcher),
-      @github.panel(
-        locale~,
-        input.github,
-        actions.github_events,
-        actions.open_link,
-      ),
+      if input.allow_github {
+        @github.panel(
+          locale~,
+          input.github,
+          actions.github_events,
+          actions.open_link,
+        )
+      } else {
+        @html.nothing
+      },
       tab_menu,
     ],
   )

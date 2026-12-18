@@ -7,6 +7,7 @@ pub(all) enum Message {
   NoMatchingConversations
   Chats
   CloudSignInHint
+  CloudSidebarSignInHint
   Projects
   CurrentWorkspace
   NewConversation
@@ -24,9 +25,7 @@ pub(all) enum Message {
   DetachDescription
   HideSidebar
   ShowSidebar
-  ModeGroup
-  ModeChat
-  ModeWork
+  NoProjectChats
   WorkspaceActions
   ConversationActions
   Skills
@@ -81,6 +80,14 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, CloudSignInHint) => "登录后查看对话"
     (TraditionalChinese, CloudSignInHint) => "登入後查看對話"
     (Japanese, CloudSignInHint) => "ログインして会話を表示"
+    (English, CloudSidebarSignInHint) => "Sign in to view Cloud conversations"
+    (Spanish, CloudSidebarSignInHint) =>
+      "Inicia sesión para ver tus conversaciones en la nube"
+    (SimplifiedChinese, CloudSidebarSignInHint) => "登录后查看云端对话"
+    (TraditionalChinese, CloudSidebarSignInHint) =>
+      "登入後查看雲端對話"
+    (Japanese, CloudSidebarSignInHint) =>
+      "ログインしてクラウド会話を表示"
     (English, Projects) => "Projects"
     (Spanish, Projects) => "Proyectos"
     (SimplifiedChinese, Projects) => "项目"
@@ -168,21 +175,11 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, ShowSidebar) => "显示侧边栏"
     (TraditionalChinese, ShowSidebar) => "顯示側邊欄"
     (Japanese, ShowSidebar) => "サイドバーを表示"
-    (English, ModeGroup) => "Sidebar list"
-    (Spanish, ModeGroup) => "Lista de la barra lateral"
-    (SimplifiedChinese, ModeGroup) => "侧边栏列表"
-    (TraditionalChinese, ModeGroup) => "側邊欄列表"
-    (Japanese, ModeGroup) => "サイドバーの一覧"
-    (English, ModeChat) => "Cloud"
-    (Spanish, ModeChat) => "Nube"
-    (SimplifiedChinese, ModeChat) => "云端"
-    (TraditionalChinese, ModeChat) => "雲端"
-    (Japanese, ModeChat) => "クラウド"
-    (English, ModeWork) => "Desktop"
-    (Spanish, ModeWork) => "Escritorio"
-    (SimplifiedChinese, ModeWork) => "桌面"
-    (TraditionalChinese, ModeWork) => "桌面"
-    (Japanese, ModeWork) => "デスクトップ"
+    (English, NoProjectChats) => "Conversations"
+    (Spanish, NoProjectChats) => "Conversaciones"
+    (SimplifiedChinese, NoProjectChats) => "对话"
+    (TraditionalChinese, NoProjectChats) => "對話"
+    (Japanese, NoProjectChats) => "会話"
     (English, WorkspaceActions) => "Workspace actions"
     (Spanish, WorkspaceActions) => "Acciones del espacio de trabajo"
     (SimplifiedChinese, WorkspaceActions) => "工作区操作"

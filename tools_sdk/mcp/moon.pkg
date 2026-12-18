@@ -1,6 +1,8 @@
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/http",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/openseek_tools/internal/catalog",
@@ -15,6 +17,15 @@ options(
     "moonbitlang/core/async/socket",
   ],
 )
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+} for "test"
 
 import {
   "moonbitlang/core/async/socket",

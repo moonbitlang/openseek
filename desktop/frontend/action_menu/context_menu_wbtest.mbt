@@ -41,10 +41,11 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
     })
   }
 
-  // 1. Transcript artifact cards (including normalized ./ and \) hide Preview and call open_file.
+  // 1. Transcript artifact cards (canonical `artifact/<name>` and legacy `scratch/artifact/`) hide Preview and call open_file.
   for
     artifact_path in [
-      "scratch/artifact/demo.html", "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
+      "artifact/demo.html", "./artifact/./demo.html", "artifact\\demo.html", "scratch/artifact/demo.html",
+      "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
     ] {
     let menu = context_definition(
       cloud_input,
@@ -58,7 +59,7 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
     assert_true(items.contains(ui(English, DownloadToLocal)))
     assert_eq(menu.text, artifact_path)
   }
-  assert_eq(opened_files.length(), 3)
+  assert_eq(opened_files.length(), 6)
   assert_eq(opened_workspace.length(), 0)
   assert_eq(previewed.length(), 0)
 
@@ -79,14 +80,18 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
   assert_eq(opened_workspace, [workspace_uri])
   assert_eq(previewed, [workspace_uri])
 
-  // 3. Ordinary workspace HTML cards keep Preview and use open_file.
-  let ws_card = context_definition(
-    cloud_input,
-    FileLink("reports/demo.html", workspace_file=Some("reports/demo.html")),
-    actions,
-  ).unwrap()
-  let ws_items = labels(ws_card)
-  assert_true(ws_items.contains(ui(English, PreviewFile)))
-  assert_eq(opened_files.length(), 4)
-  assert_eq(previewed, [workspace_uri, "reports/demo.html"])
+  // 3. Ordinary workspace HTML cards (including nested `artifact/sub/demo.html`) keep Preview and use open_file.
+  for ws_path in ["reports/demo.html", "artifact/sub/demo.html"] {
+    let ws_card = context_definition(
+      cloud_input,
+      FileLink(ws_path, workspace_file=Some(ws_path)),
+      actions,
+    ).unwrap()
+    let ws_items = labels(ws_card)
+    assert_true(ws_items.contains(ui(English, PreviewFile)))
+  }
+  assert_eq(opened_files.length(), 8)
+  assert_eq(previewed, [
+    workspace_uri, "reports/demo.html", "artifact/sub/demo.html",
+  ])
 }

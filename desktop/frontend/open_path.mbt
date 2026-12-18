@@ -49,7 +49,7 @@ fn open_cloud_file(
 
 ///|
 /// Open a Cloud workspace file strictly under the workspace root without
-/// rerouting `scratch/artifact/` paths to the session artifact store.
+/// rerouting session artifact paths to the session artifact store.
 /// Used by workspace-indexed surfaces (search matches, `@`-mentions, and
 /// editor annotations) whose paths always name workspace entries.
 fn open_cloud_workspace_file(

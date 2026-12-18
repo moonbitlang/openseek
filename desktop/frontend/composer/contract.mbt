@@ -183,7 +183,7 @@ pub(all) enum ContextComponent {
   PendingSteerPanel(items~ : Array[PendingSteerInput])
   // `!` commands submitted from this composer that are still running on the
   // host, oldest first. Each settles when its result reaches the engine.
-  ShellCommandsRunning(commands~ : Array[String])
+  ShellCommandsRunning(commands~ : Array[String], show_terminal~ : Bool)
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   // The last turn stopped at the model's context ceiling instead of

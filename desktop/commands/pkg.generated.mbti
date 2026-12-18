@@ -52,6 +52,8 @@ pub let auth_cancel : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayloa
 
 pub let auth_connect : Command[@protocol.EmptyPayload, @protocol.AuthConnectReply]
 
+pub let auth_delete_account : Command[@protocol.AccountDeletePayload, @protocol.AccountDeleteReply]
+
 pub let auth_disconnect : Command[@protocol.EmptyPayload, @protocol.AuthActionReply]
 
 pub let auth_status : Command[@protocol.EmptyPayload, @protocol.AuthStatusPayload]
@@ -134,9 +136,9 @@ pub let fs_stat_files : Command[@protocol.StatFilesPayload, @protocol.StatFilesR
 
 pub let fs_unwatch : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
-pub let fs_watch : Command[@moonbitlang/moon_workspace/types.WatchWorkspacePayload, @protocol.EmptyReply]
+pub let fs_watch : Command[@moonbitlang/moonbit365_workspace/moon/types.WatchWorkspacePayload, @protocol.EmptyReply]
 
-pub let git_branch : Command[@protocol.GitBranchPayload, @moonbitlang/github_workspace/types.GitBranchReply]
+pub let git_branch : Command[@protocol.GitBranchPayload, @moonbitlang/moonbit365_workspace/github/types.GitBranchReply]
 
 pub let git_changes : Command[@protocol.GitChangesPayload, @protocol.GitChangesReply]
 
@@ -146,29 +148,29 @@ pub let git_history : Command[@protocol.GitHistoryPayload, @protocol.GitHistoryR
 
 pub let git_original_file : Command[@protocol.GitOriginalFilePayload, @protocol.GitOriginalFileReply]
 
-pub let git_pull_request : Command[@protocol.GitPullRequestPayload, @moonbitlang/github_workspace/types.GitPullRequestReply]
+pub let git_pull_request : Command[@protocol.GitPullRequestPayload, @moonbitlang/moonbit365_workspace/github/types.GitPullRequestReply]
 
-pub let github_checkout : Command[@moonbitlang/github_workspace/types.GithubCheckoutPayload, @moonbitlang/github_workspace/types.GithubCheckoutReply]
+pub let github_checkout : Command[@moonbitlang/moonbit365_workspace/github/types.GithubCheckoutPayload, @moonbitlang/moonbit365_workspace/github/types.GithubCheckoutReply]
 
-pub let github_checkout_status : Command[@protocol.GithubWorkspacePayload, @moonbitlang/github_workspace/types.GithubCheckoutStatus]
+pub let github_checkout_status : Command[@protocol.GithubWorkspacePayload, @moonbitlang/moonbit365_workspace/github/types.GithubCheckoutStatus]
 
 pub let github_drafts_get : Command[@protocol.GithubDraftsKey, @protocol.GithubDrafts]
 
 pub let github_drafts_set : Command[@protocol.GithubDrafts, @protocol.EmptyReply]
 
-pub let github_list : Command[@moonbitlang/github_workspace/types.GithubListPayload, @moonbitlang/github_workspace/types.GithubListReply]
+pub let github_list : Command[@moonbitlang/moonbit365_workspace/github/types.GithubListPayload, @moonbitlang/moonbit365_workspace/github/types.GithubListReply]
 
-pub let github_pull_request : Command[@moonbitlang/github_workspace/types.GithubPullRequestPayload, @moonbitlang/github_workspace/types.GithubPullRequestDetail]
+pub let github_pull_request : Command[@moonbitlang/moonbit365_workspace/github/types.GithubPullRequestPayload, @moonbitlang/moonbit365_workspace/github/types.GithubPullRequestDetail]
 
 pub let github_pull_request_summaries : Command[@protocol.GithubPullRequestSummariesPayload, @protocol.GithubPullRequestSummariesReply]
 
 pub let github_pull_request_summary : Command[@protocol.GithubPullRequestSummaryPayload, @protocol.GithubPullRequestSummaryReply]
 
-pub let github_review : Command[@protocol.GithubWorkspacePayload, @moonbitlang/github_workspace/types.GithubReviewReply]
+pub let github_review : Command[@protocol.GithubWorkspacePayload, @moonbitlang/moonbit365_workspace/github/types.GithubReviewReply]
 
-pub let github_review_file : Command[@moonbitlang/github_workspace/types.GithubReviewFilePayload, @moonbitlang/github_workspace/types.GithubReviewFileReply]
+pub let github_review_file : Command[@moonbitlang/moonbit365_workspace/github/types.GithubReviewFilePayload, @moonbitlang/moonbit365_workspace/github/types.GithubReviewFileReply]
 
-pub let github_review_mutate : Command[@moonbitlang/github_workspace/types.GithubReviewMutationPayload, @moonbitlang/github_workspace/types.GithubReviewMutationReply]
+pub let github_review_mutate : Command[@moonbitlang/moonbit365_workspace/github/types.GithubReviewMutationPayload, @moonbitlang/moonbit365_workspace/github/types.GithubReviewMutationReply]
 
 pub let host_connect : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
@@ -186,19 +188,19 @@ pub let jobs_read : Command[@protocol.JobReadPayload, @protocol.JobReadReply]
 
 pub let jobs_stop : Command[@protocol.JobTarget, @protocol.JobStopReply]
 
-pub let lsp_hover : Command[@moonbitlang/moon_workspace/types.LspHoverPayload, @moonbitlang/moon_workspace/types.LspHoverReply]
+pub let lsp_hover : Command[@moonbitlang/moonbit365_workspace/moon/types.LspHoverPayload, @moonbitlang/moonbit365_workspace/moon/types.LspHoverReply]
 
-pub let lsp_open : Command[@moonbitlang/moon_workspace/types.LspOpenPayload, @moonbitlang/moon_workspace/types.LspDiagnosticsReply]
+pub let lsp_open : Command[@moonbitlang/moonbit365_workspace/moon/types.LspOpenPayload, @moonbitlang/moonbit365_workspace/moon/types.LspDiagnosticsReply]
 
-pub let lsp_workspace_symbols : Command[@moonbitlang/moon_workspace/types.WorkspaceSymbolsPayload, @moonbitlang/moon_workspace/types.WorkspaceSymbolsReply]
+pub let lsp_workspace_symbols : Command[@moonbitlang/moonbit365_workspace/moon/types.WorkspaceSymbolsPayload, @moonbitlang/moonbit365_workspace/moon/types.WorkspaceSymbolsReply]
 
-pub let moon_package_graph : Command[@moonbitlang/moon_workspace/types.MoonPackageGraphPayload, @moonbitlang/moon_workspace/types.MoonPackageGraphReply]
+pub let moon_package_graph : Command[@moonbitlang/moonbit365_workspace/moon/types.MoonPackageGraphPayload, @moonbitlang/moonbit365_workspace/moon/types.MoonPackageGraphReply]
 
-pub let moonide_codelens : Command[@moonbitlang/moon_workspace/types.MoonIdeCodeLensPayload, @moonbitlang/moon_workspace/types.MoonIdeCodeLensReply]
+pub let moonide_codelens : Command[@moonbitlang/moonbit365_workspace/moon/types.MoonIdeCodeLensPayload, @moonbitlang/moonbit365_workspace/moon/types.MoonIdeCodeLensReply]
 
-pub let moonide_definition : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
+pub let moonide_definition : Command[@moonbitlang/moonbit365_workspace/moon/types.MoonIdeNavigationPayload, @moonbitlang/moonbit365_workspace/moon/types.MoonIdeNavigationReply]
 
-pub let moonide_references : Command[@moonbitlang/moon_workspace/types.MoonIdeNavigationPayload, @moonbitlang/moon_workspace/types.MoonIdeNavigationReply]
+pub let moonide_references : Command[@moonbitlang/moonbit365_workspace/moon/types.MoonIdeNavigationPayload, @moonbitlang/moonbit365_workspace/moon/types.MoonIdeNavigationReply]
 
 pub let openai_auth_login_cancel : Command[@protocol.EmptyPayload, @protocol.OpenAIOAuthStatusPayload]
 

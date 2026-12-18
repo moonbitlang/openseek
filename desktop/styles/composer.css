@@ -78,6 +78,33 @@ main>.cloud-icp-filing {
   pointer-events: none;
 }
 
+/* Retract the fade once the transcript reaches the bottom (or does not scroll),
+   so `.transcript` does not need a tall bottom pad just to clear the overlay. */
+@supports (scroll-timeline: --x block) and (timeline-scope: --x) {
+  main {
+    timeline-scope: --transcript-scroll;
+  }
+  main > .transcript-stage > .transcript {
+    scroll-timeline: --transcript-scroll block;
+    padding-bottom: var(--space-4);
+  }
+  .composer::before {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    animation: composer-edge-fade 1ms linear both reverse;
+    animation-timeline: --transcript-scroll;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+@keyframes composer-edge-fade {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 .archived-read-only-bar {
   display: flex;
   align-items: center;
@@ -144,7 +171,6 @@ main>.cloud-icp-filing {
 
 .session-tray-bar {
   position: relative;
-  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -220,78 +246,60 @@ main>.cloud-icp-filing {
   bottom: calc(100% + 6px);
   left: 0;
   z-index: calc(var(--z-menu) + 2);
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  width: max-content;
-  max-width: min(620px, calc(100vw - 24px));
 }
 
 .session-tray-pane {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   flex: none;
   gap: 2px;
   width: 260px;
   min-width: 220px;
-  max-width: min(296px, calc(100vw - 24px));
-  max-height: min(24rem, 58dvh);
+  max-width: calc(100vw - 24px);
+  max-height: min(27rem, calc(100dvh - 10.5rem));
   overflow: hidden;
   border-color: var(--color-composer-border);
 }
 
+/* Second-level submenus keep their full width and float in an upper layer.
+   When right-side viewport space is tight, `position_session_tray_surfaces`
+   shifts `left` inward so the subpane overlaps directly on top of the primary
+   pane (Antigravity / Radix Floating UI `shift()` behavior) without moving or
+   shrinking either surface. */
 .session-tray-subpane {
+  position: absolute;
+  left: calc(100% + 4px);
+  bottom: 0;
+  z-index: 3;
   width: 276px;
   min-width: 232px;
-  max-width: min(308px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.session-tray-subpane[data-overlapping] {
+  box-shadow:
+    var(--shadow-surface),
+    0 14px 36px -6px rgba(0, 0, 0, 0.36),
+    0 0 0 1px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+}
+
+/* Invisible hover bridge across the 4px gap when placed side-by-side so
+   diagonal pointer movement never drops hover. Disabled while overlapping so
+   uncovered primary items remain directly interactive. */
+.session-tray-subpane:not([data-overlapping])::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -6px;
+  width: 6px;
 }
 
 .session-tray-github-pane {
-  width: 308px;
-  max-width: min(336px, calc(100vw - 24px));
-}
-
-@container (max-width: 720px) {
-  .session-tray-menu-slot:has(.session-tray-subpane) {
-    position: static;
-  }
-
-  .session-tray-menu-slot:nth-child(3) > .session-tray-popover {
-    left: auto;
-    right: 0;
-  }
-
-  .session-tray-popover {
-    max-width: 100%;
-  }
-}
-
-@container (max-width: 560px) {
-  .session-tray-menu-slot {
-    position: static;
-  }
-
-  .session-tray-menu-slot:nth-child(3) > .session-tray-popover {
-    left: 0;
-    right: 0;
-  }
-
-  .session-tray-popover {
-    right: 0;
-    flex-direction: column;
-    align-items: stretch;
-    width: auto;
-    max-width: 100%;
-  }
-
-  .session-tray-pane,
-  .session-tray-subpane,
-  .session-tray-github-pane {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    max-height: min(17rem, 42dvh);
-  }
+  width: 312px;
+  max-width: calc(100vw - 24px);
+  overflow: visible;
 }
 
 .session-tray-section-title,
@@ -308,8 +316,42 @@ main>.cloud-icp-filing {
   line-height: 1.25;
 }
 
-.session-tray-subpane-header > .session-tray-section-title {
+.session-tray-subpane-header > .session-tray-section-title,
+.session-tray-subpane-title-group > .session-tray-section-title {
   padding: 0;
+}
+
+.session-tray-subpane-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.session-tray-subpane-back {
+  --icon-size: var(--icon-sm);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.session-tray-subpane-back:hover {
+  background-image: var(--hover-layer);
+  color: var(--color-text-primary);
+}
+
+.session-tray-subpane[data-overlapping] .session-tray-subpane-back {
+  display: inline-flex;
 }
 
 .session-tray-divider {
@@ -378,56 +420,75 @@ main>.cloud-icp-filing {
   margin: 0;
 }
 
-.session-tray-owner-picker {
+.session-tray-owner-dropdown {
   position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  max-width: 48%;
+}
+
+.session-tray-owner-picker {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  flex: 0 0 auto;
-  width: 108px;
-  max-width: 44%;
+  gap: 5px;
+  width: 100%;
+  min-width: 96px;
   height: 1.875rem;
-  padding: 0 7px 0 9px;
+  padding: 0 8px 0 10px;
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-control);
   background-color: var(--color-bg-select);
   color: var(--color-text-primary);
+  font: inherit;
   font-size: var(--font-size-xs);
   line-height: 1.25;
+  cursor: pointer;
   transition: border-color 120ms ease;
 }
 
-.session-tray-owner-picker:hover:not(:has(select:disabled)) {
+.session-tray-owner-picker:hover:not(:disabled),
+.session-tray-owner-picker.open {
   background-image: var(--hover-layer);
 }
 
-.session-tray-owner-picker:has(select:focus-visible) {
-  border-color: var(--color-focus-ring);
+.session-tray-owner-picker.open .session-tray-pill-caret {
+  transform: rotate(180deg);
 }
 
-.session-tray-owner-picker:has(select:disabled) {
+.session-tray-owner-picker:focus-visible {
+  border-color: var(--color-focus-ring);
+  outline: none;
+}
+
+.session-tray-owner-picker:disabled {
   opacity: 0.5;
+  cursor: default;
 }
 
 .session-tray-owner-label {
   flex: 1 1 auto;
   min-width: 0;
+  text-align: left;
 }
 
-.session-tray-owner-select {
+.session-tray-owner-menu {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: calc(var(--z-menu) + 4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: max(100%, 168px);
+  max-width: 240px;
+  max-height: 13rem;
+  overflow-y: auto;
+  border-color: var(--color-composer-border);
 }
 
 @media (max-width: 760px) {
-  .session-tray-search-input,
-  .session-tray-owner-select {
+  .session-tray-search-input {
     font-size: max(16px, var(--font-size-sm));
   }
 }
@@ -435,10 +496,20 @@ main>.cloud-icp-filing {
 .session-tray-scroll-list {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 2px;
   min-height: 0;
+  padding-block: 2px;
+  scroll-padding-block: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 160ms ease;
+}
+
+.session-tray-scroll-list:hover {
+  scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 .session-tray-option {
@@ -466,6 +537,10 @@ main>.cloud-icp-filing {
 
 .session-tray-option:has(.session-tray-option-desc) {
   align-items: flex-start;
+}
+
+.session-tray-option.selected {
+  background-color: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
 }
 
 .session-tray-option.active-sub,

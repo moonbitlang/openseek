@@ -13,6 +13,10 @@ priv enum NoticeMessage {
   ReviewSelectionUnavailable
   ReviewSelectionMismatch
   ReviewLoadFailed(String)
+  AccountDeletionStarted
+  AccountDeletionCleanupWarning(String)
+  AccountSignOutCleanupWarning(String)
+  AccountDeletionFailed(AccountDeleteError)
 }
 
 ///|
@@ -141,5 +145,36 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (TraditionalChinese, ListSessions(p0)) => "無法獲取會話列表：\{p0}"
     (Japanese, ListSessions(p0)) =>
       "セッション一覧を取得できません：\{p0}"
+    (English, AccountDeletionStarted) =>
+      "Account deletion started. You have been signed out."
+    (Spanish, AccountDeletionStarted) =>
+      "Se inició la eliminación de la cuenta. Se cerró tu sesión."
+    (SimplifiedChinese, AccountDeletionStarted) =>
+      "已开始删除账号，您已退出登录。"
+    (TraditionalChinese, AccountDeletionStarted) =>
+      "已開始刪除帳號，您已退出登入。"
+    (Japanese, AccountDeletionStarted) =>
+      "アカウントの削除を開始しました。サインアウトされました。"
+    (English, AccountDeletionCleanupWarning(detail)) =>
+      "Account deletion started, but local cleanup had an error: \{detail}"
+    (Spanish, AccountDeletionCleanupWarning(detail)) =>
+      "Se inició la eliminación de la cuenta, pero la limpieza local falló: \{detail}"
+    (SimplifiedChinese, AccountDeletionCleanupWarning(detail)) =>
+      "已开始删除账号，但本地清理出现错误：\{detail}"
+    (TraditionalChinese, AccountDeletionCleanupWarning(detail)) =>
+      "已開始刪除帳號，但本機清理發生錯誤：\{detail}"
+    (Japanese, AccountDeletionCleanupWarning(detail)) =>
+      "アカウントの削除を開始しましたが、ローカルのクリーンアップでエラーが発生しました：\{detail}"
+    (English, AccountSignOutCleanupWarning(detail)) =>
+      "Your session expired, but local cleanup had an error: \{detail}"
+    (Spanish, AccountSignOutCleanupWarning(detail)) =>
+      "Tu sesión expiró, pero la limpieza local falló: \{detail}"
+    (SimplifiedChinese, AccountSignOutCleanupWarning(detail)) =>
+      "登录会话已失效，但本地清理出现错误：\{detail}"
+    (TraditionalChinese, AccountSignOutCleanupWarning(detail)) =>
+      "登入工作階段已失效，但本機清理發生錯誤：\{detail}"
+    (Japanese, AccountSignOutCleanupWarning(detail)) =>
+      "セッションの有効期限が切れましたが、ローカルのクリーンアップでエラーが発生しました：\{detail}"
+    (_, AccountDeletionFailed(error)) => error.text(locale)
   }
 }

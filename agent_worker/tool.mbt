@@ -153,14 +153,8 @@ fn worker_task(input : WorkerInput) -> String {
 /// submission.
 pub async fn run_child(
   input : Json,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  client~ : @client.Client,
   max_steps~ : Int32,
-  thinking~ : @deepseek.ThinkingMode = Max,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   session_id~ : String = "worker",
   append_item? : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
 ) -> Result[WorkerReport?, String] {
@@ -203,13 +197,7 @@ pub async fn run_child(
       ])
     },
     max_steps~,
-    api_key~,
-    auth?,
-    model~,
-    thinking~,
-    api_url?,
-    retry_attempts?,
-    retry_backoff_ms?,
+    client~,
     workspace_root=input.worker_root,
   )
   Ok(

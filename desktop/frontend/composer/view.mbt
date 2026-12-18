@@ -661,7 +661,7 @@ fn ContextComponent::render(
       }
       Some(@html.div(class="queued-inputs", rows))
     }
-    ShellCommandsRunning(commands~) =>
+    ShellCommandsRunning(commands~, show_terminal~) =>
       Some(
         @html.div(
           class="shell-commands-running",
@@ -682,17 +682,19 @@ fn ContextComponent::render(
                     ui(locale, ShellRunning),
                   ),
                 ]),
-                // The command runs in a terminal tab that stays out of the way
-                // until asked for: this is where it is watched and interrupted.
-                @html.button(
-                  class="composer-notice-btn",
-                  type_="button",
-                  title=ui(locale, ShellShowTerminalHint),
-                  on_click=action_emit(
-                    ShellTerminalRequested(identity~, index~),
-                  ),
-                  ui(locale, ShellShowTerminal),
-                ),
+                if show_terminal {
+                  @html.button(
+                    class="composer-notice-btn",
+                    type_="button",
+                    title=ui(locale, ShellShowTerminalHint),
+                    on_click=action_emit(
+                      ShellTerminalRequested(identity~, index~),
+                    ),
+                    ui(locale, ShellShowTerminal),
+                  )
+                } else {
+                  @html.nothing
+                },
               ],
             )
           }),

@@ -13,6 +13,45 @@ fn[A] sample_action(
 }
 
 ///|
+test "export save results distinguish an unnamed save from cancellation and failure" {
+  let cases : Array[(Json, ExportSaveOutcome)] = [
+    (
+      { "requestId": "r", "status": "saved", "displayName": "chat.html" },
+      Saved(display_name=Some("chat.html")),
+    ),
+    (
+      { "requestId": "r", "status": "saved", "displayName": null },
+      Saved(display_name=None),
+    ),
+    ({ "requestId": "r", "status": "saved" }, Saved(display_name=None)),
+    ({ "requestId": "r", "status": "cancelled" }, Cancelled),
+    (
+      { "requestId": "r", "status": "failed", "reason": "disk full" },
+      Failed(reason="disk full"),
+    ),
+  ]
+  for (data, outcome) in cases {
+    assert_eq(
+      (export_save.decode)("saveResult", data),
+      Some({ request_id: "r", outcome, }),
+    )
+  }
+  assert_true((export_save.decode)("save", cases[0].0) is None)
+  let invalid : Array[Json] = [
+    { "status": "saved" },
+    { "requestId": "  ", "status": "saved" },
+    { "requestId": "r", "status": "unknown" },
+    { "requestId": "r", "status": "saved", "displayName": " " },
+    { "requestId": "r", "status": "saved", "displayName": 1 },
+    { "requestId": "r", "status": "failed" },
+    { "requestId": "r", "status": "failed", "reason": " " },
+  ]
+  for data in invalid {
+    assert_true((export_save.decode)("saveResult", data) is None)
+  }
+}
+
+///|
 test "workspace actions carry only the identity needed by the operation" {
   let fixtures = shell_fixtures()
   let open = sample_action(fixtures, "openWorkspace", workspaces)
@@ -103,7 +142,33 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
   assert_true(
     (skills_content.decode)("query", { "token": "t", "value": 12 }) is None,
   )
-  assert_true(shortcut is { account: "account-a", scope: "7", id: "settings", })
+  assert_true(
+    shortcut
+    is { account: "account-a", scope: "7", id: "settings", repository: None, },
+  )
+  assert_true(
+    (sidebar.decode)("newCloud", {
+      "account": "account-a",
+      "scope": "7",
+      "repository": "moonbitlang/core",
+    })
+    is Some(
+      {
+        account: "account-a",
+        scope: "7",
+        id: "newCloud",
+        repository: Some("moonbitlang/core"),
+      },
+    ),
+  )
+  assert_true(
+    (sidebar.decode)("settings", {
+      "account": "account-a",
+      "scope": "7",
+      "repository": "moonbitlang/core",
+    })
+    is None,
+  )
   for
     (key, endpoint, token, id) in [
       ("selectTab", skills, "skills-1", "installed"),
@@ -136,6 +201,51 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
     })
     is None,
   )
+}
+
+///|
+test "banner, overview and workspace controls require their published token" {
+  for
+    (endpoint, id) in [
+      (chat_banner, "restore"),
+      (overview, "file:a/b"),
+      (workspace_panel, "close:1"),
+    ] {
+    assert_true(
+      (endpoint.decode)(id, { "token": "a" })
+      is Some({ token: "a", id: action, value: None, }) &&
+      action == id,
+    )
+    assert_true((endpoint.decode)(id, { "token": " " }) is None)
+    assert_true((endpoint.decode)(id, {}) is None)
+  }
+  for id in ["query", "editContent"] {
+    assert_true(
+      (workspace_panel.decode)(id, { "token": "t", "value": "" })
+      is Some({ value: Some(""), .. }),
+    )
+    assert_true(
+      (workspace_panel.decode)(id, { "token": "t", "value": false }) is None,
+    )
+  }
+}
+
+///|
+test "inline quote is tokenless but never falls through to opaque edits" {
+  let decode = inline_surfaces.decode
+  assert_true(decode("quote", { "text": " a " }) is Some(Quote(" a ")))
+  assert_true(decode("quote", { "text": " ", "token": "t" }) is None)
+  assert_true(decode("quote", { "token": "t" }) is None)
+  assert_true(
+    decode("select:p", { "token": "t" })
+    is Some(Control({ token: "t", id: "select:p", value: None, })),
+  )
+  assert_true(
+    decode("query", { "token": "t", "value": "" })
+    is Some(Control({ value: Some(""), .. })),
+  )
+  assert_true(decode("query", { "token": "t", "value": null }) is None)
+  assert_true(decode("close", { "token": " " }) is None)
 }
 
 ///|

@@ -744,16 +744,43 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
     assert_false(opened.file_panel.docs.contains(expected_artifact))
   }
 
-  // Markdown OpenFile routes canonicalized scratch/artifact references to session artifacts.
+  // Markdown OpenFile routes canonical `artifact/<name>` and legacy `scratch/artifact/` references to session artifacts.
   for
     markdown_path in [
-      "scratch/artifact/demo.html", "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
+      "artifact/demo.html", "./artifact/./demo.html", "artifact\\demo.html", "scratch/artifact/demo.html",
+      "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
     ] {
     let (_, opened) = update(test_dispatch(), OpenFile(markdown_path), model)
     assert_eq(@dock.active_file(opened.dock_state()), Some(expected_artifact))
     assert_true(opened.file_panel.docs.contains(expected_artifact))
     assert_false(opened.file_panel.docs.contains(expected_workspace))
   }
+
+  // Non-HTML canonical session deliverables (`artifact/<name>`) also route to the artifact store,
+  // while nested `artifact/sub/demo.html` stays in the workspace.
+  let expected_deck = @resource.join_relative(
+    artifact_root,
+    Relative("deck-v1.pptx"),
+  )
+  let (_, opened_deck) = update(
+    test_dispatch(),
+    OpenFile("artifact/deck-v1.pptx"),
+    model,
+  )
+  assert_eq(@dock.active_file(opened_deck.dock_state()), Some(expected_deck))
+  let expected_nested_ws = @resource.join_relative(
+    workspace_root,
+    Relative("artifact/sub/demo.html"),
+  )
+  let (_, opened_nested) = update(
+    test_dispatch(),
+    OpenFile("artifact/sub/demo.html"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(opened_nested.dock_state()),
+    Some(expected_nested_ws),
+  )
 
   // OpenFile still rejects explicit URIs, and OpenWorkspaceFile rejects foreign or artifact URIs.
   let foreign_root = @resource.cloud_root(

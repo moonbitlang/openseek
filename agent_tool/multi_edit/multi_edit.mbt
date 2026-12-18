@@ -11,6 +11,7 @@
 pub fn definition(
   workspace_root~ : String = ".",
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     program_callable=true,
@@ -136,7 +137,12 @@ pub fn definition(
       },
     }),
     execute=Async(arguments => {
-      execute_with_workspace(workspace_root, arguments, write_scope?)
+      execute_with_workspace(
+        workspace_root,
+        arguments,
+        write_scope?,
+        denied_writes?,
+      )
     }),
   )
 }
@@ -146,6 +152,7 @@ async fn execute_with_workspace(
   workspace_root : String,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   let args = @decode.decode_args(arguments) catch {
     error =>
@@ -177,6 +184,7 @@ async fn execute_with_workspace(
     revert_on_parse_errors=args.revert_on_parse_errors,
     revert_if_warning_delta_greater_or_equal=args.revert_if_warning_delta_greater_or_equal,
     write_scope?,
+    denied_writes?,
   )
 }
 
@@ -266,6 +274,7 @@ async fn multi_edit_files(
   revert_on_parse_errors~ : Bool,
   revert_if_warning_delta_greater_or_equal~ : Int32?,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   let brief = "multi_edit"
   // Resolve every edit's path up front and key contiguity and grouping on the
@@ -344,13 +353,11 @@ async fn multi_edit_files(
       @manifest_error.write_error(prepared_file.path, new_content) {
       Some(message) => Some(message)
       None =>
-        if write_scope is Some(scope) {
-          scope
-          .deny_reason(prepared_file.path)
-          .map(reason => "write blocked: \{reason}")
-        } else {
-          None
-        }
+        @write_scope.deny_write(
+          write_scope?,
+          denied_writes?,
+          prepared_file.path,
+        ).map(reason => "write blocked: \{reason}")
     }
     match guard_message {
       Some(message) =>
@@ -427,7 +434,7 @@ async fn multi_edit_files(
   async fn restore_on_unwind() -> Unit nocancel {
     if baseline is Some(_) {
       @async.protect_from_cancel(() => {
-        restore_files(writes, write_scope?) |> ignore
+        restore_files(writes, write_scope?, denied_writes?) |> ignore
       })
     }
   }
@@ -438,7 +445,7 @@ async fn multi_edit_files(
   async fn write_failed(problem : String) -> @agent_tool.ToolAction {
     if baseline is Some(_) {
       let restore_failures = @async.protect_from_cancel(() => {
-        restore_files(written, write_scope?)
+        restore_files(written, write_scope?, denied_writes?)
       })
       return @agent_tool.respond(
         "error multi_editing \{problem}; the \{written.length()} file(s) touched so far were restored (diagnostic guard)\{restore_note(restore_failures)}",
@@ -464,8 +471,8 @@ async fn multi_edit_files(
   for write in writes {
     // Containment re-check at the moment of writing: the batch gate above
     // decided on filesystem state that awaits ago may have changed.
-    if write_scope is Some(scope) &&
-      scope.deny_reason(write.path) is Some(reason) {
+    if @write_scope.deny_write(write_scope?, denied_writes?, write.path)
+      is Some(reason) {
       return write_failed("\{write.path}: write blocked: \{reason}")
     }
     // Counted as touched before the attempt: the write truncates before it
@@ -494,6 +501,7 @@ async fn multi_edit_files(
       baseline,
       warnings_guard=revert_if_warning_delta_greater_or_equal,
       write_scope?,
+      denied_writes?,
     )
   }
 }
@@ -644,18 +652,26 @@ async fn revert_guarded_response(
   baseline : Baseline?,
   warnings_guard~ : Int32?,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   guard baseline is Some(before) else {
-    return reverted_unverified(writes, "no pre-write baseline", write_scope?)
+    return reverted_unverified(
+      writes,
+      "no pre-write baseline",
+      write_scope?,
+      denied_writes?,
+    )
   }
   let measured = match measure_baseline(check_paths) {
     Measured(value) => value
-    Refused(reason) => return reverted_unverified(writes, reason, write_scope?)
+    Refused(reason) =>
+      return reverted_unverified(writes, reason, write_scope?, denied_writes?)
     Nothing =>
       return reverted_unverified(
         writes,
         "the checked project is no longer available",
         write_scope?,
+        denied_writes?,
       )
   }
   if measured.plan_failure is Some(reason) {
@@ -663,6 +679,7 @@ async fn revert_guarded_response(
       writes,
       "the build plan fails after the batch (\{reason}); repair the build plan first, before any other edit",
       write_scope?,
+      denied_writes?,
     )
   }
   // No plan before the batch and one now: an improvement whatever the counts
@@ -696,7 +713,7 @@ async fn revert_guarded_response(
     } else {
       collected
     }
-    let restore_failures = restore_files(writes, write_scope?)
+    let restore_failures = restore_files(writes, write_scope?, denied_writes?)
     return reverted_by_errors(
       writes,
       after,
@@ -709,7 +726,7 @@ async fn revert_guarded_response(
   }
   if warnings_guard is Some(limit) &&
     after.warning_count - before.all.warning_count >= limit {
-    let restore_failures = restore_files(writes, write_scope?)
+    let restore_failures = restore_files(writes, write_scope?, denied_writes?)
     return reverted_by_warnings(
       writes,
       before,
@@ -879,8 +896,9 @@ async fn reverted_unverified(
   writes : Array[PreparedWrite],
   reason : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
-  let restore_failures = restore_files(writes, write_scope?)
+  let restore_failures = restore_files(writes, write_scope?, denied_writes?)
   @agent_tool.respond(
     "reverted: \{reason} (diagnostic guard), so all \{writes.length()} file(s) were rolled back to their pre-batch contents.\{restore_note(restore_failures)}",
     is_error=true,
@@ -1087,10 +1105,12 @@ fn baseline_json(before : @auto_check.CheckErrors) -> Json {
 async fn restore_files(
   writes : Array[PreparedWrite],
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> Array[String] {
   let failures : Array[String] = []
   for write in writes {
-    if write_scope is Some(scope) && scope.deny_reason(write.path) is Some(_) {
+    if @write_scope.deny_write(write_scope?, denied_writes?, write.path)
+      is Some(_) {
       failures.push(write.path)
       continue
     }

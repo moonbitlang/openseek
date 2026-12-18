@@ -12,6 +12,8 @@ pub const ArtifactFrameMaxHeight : Int32 = 16000
 
 pub const FenceLanguage : String = "openseek-file"
 
+pub fn artifact_display_path(String) -> String
+
 pub fn artifact_srcdoc(String, bridge_script~ : String, height_token? : String) -> String
 
 pub fn file_icon_path(FileKind) -> String
@@ -25,6 +27,12 @@ pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ArtifactLocation {
+  SessionArtifact(String)
+  LegacyScratchArtifact(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub enum FileKind {
   Spreadsheet
@@ -52,6 +60,7 @@ pub struct WorkspaceFileRef {
   kind : FileKind
   artifact : Bool
 }
+pub fn WorkspaceFileRef::artifact_location(Self) -> ArtifactLocation?
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
 pub fn WorkspaceFileRef::normalized_path(Self) -> String
 

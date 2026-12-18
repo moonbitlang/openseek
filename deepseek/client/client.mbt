@@ -220,6 +220,39 @@ pub fn Client::Client(
 }
 
 ///|
+/// Return a copy of this client with selected options overridden, preserving
+/// authentication, model, endpoint, and all unspecified settings.
+/// `telemetry_headers`, when given, merges into the existing headers (matching
+/// keys are replaced) without mutating the original client.
+pub fn Client::with_options(
+  self : Client,
+  thinking? : @deepseek.ThinkingMode,
+  retry_attempts? : Int32,
+  retry_backoff_ms? : Int32,
+  idle_timeout_ms? : Int32,
+  telemetry_headers? : Map[@http.CaseInsensitiveString, String],
+) -> Client {
+  let merged_headers = match telemetry_headers {
+    None => self.telemetry_headers
+    Some(extra) => {
+      let merged = self.telemetry_headers.copy()
+      for name, value in extra {
+        merged[name] = value
+      }
+      merged
+    }
+  }
+  {
+    ..self,
+    thinking: thinking.unwrap_or(self.thinking),
+    retry_attempts: retry_attempts.unwrap_or(self.retry_attempts),
+    retry_backoff_ms: retry_backoff_ms.unwrap_or(self.retry_backoff_ms),
+    idle_timeout_ms: idle_timeout_ms.unwrap_or(self.idle_timeout_ms),
+    telemetry_headers: merged_headers,
+  }
+}
+
+///|
 /// Context window in tokens for the model used by this client.
 pub fn Client::context_window(self : Client) -> Int32 {
   self.model.context_window()

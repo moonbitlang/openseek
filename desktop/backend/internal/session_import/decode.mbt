@@ -1,5 +1,11 @@
 ///|
-const ArtifactPrefix = "scratch/artifact/"
+const CanonicalArtifactPrefix = "artifact/"
+
+///|
+const LegacyArtifactPrefix = "scratch/artifact/"
+
+///|
+const MaxFlatArtifactNameBytes : Int32 = 128
 
 ///|
 pub const MaxArtifactBytes : Int32 = 8_388_608
@@ -179,17 +185,40 @@ fn normalize_export_artifact_path(raw : String) -> String? {
 }
 
 ///|
-/// Validate an exported artifact key. Returns `Some(rel)` (relative to
-/// `scratch/artifact/`) for session-scoped entries to restore into the
-/// imported local session, `None` for safe workspace-relative entries bundled
-/// only for standalone offline viewing, or raises `SessionImportError` for
-/// unsafe paths.
-fn classify_export_artifact_path(raw : String) -> String? raise {
+/// Validate an exported artifact key. Returns:
+/// - `Some(SessionArtifact(name))` for canonical flat `artifact/<name>` entries
+/// - `Some(LegacyScratchArtifact(rel))` for legacy `scratch/artifact/<rel>` entries
+/// - `None` for safe workspace-relative entries (including nested `artifact/a/b.html`)
+///   bundled only for standalone offline viewing
+/// or raises `SessionImportError` for unsafe paths.
+fn classify_export_artifact_path(
+  raw : String,
+) -> @workspace_file_ref.ArtifactLocation? raise {
   let invalid = "The export contains an invalid artifact path."
   guard normalize_export_artifact_path(raw) is Some(canonical) else {
     raise SessionImportError(invalid)
   }
-  guard canonical.strip_prefix(ArtifactPrefix) is Some(rest) else {
+  if canonical.strip_prefix(CanonicalArtifactPrefix) is Some(rest) {
+    let name = rest.to_owned()
+    if name.contains("/") {
+      // Nested paths under `artifact/` belong to the workspace, not the flat
+      // session artifact store.
+      return None
+    }
+    if name.has_prefix(".") {
+      // Hidden entries under `artifact/` are not session artifacts.
+      if has_unsafe_segment_chars(name) || is_windows_reserved_device_name(name) {
+        raise SessionImportError(invalid)
+      }
+      return None
+    }
+    guard !skipped_entry_name(name) &&
+      @utf8.encode(name).length() <= MaxFlatArtifactNameBytes else {
+      raise SessionImportError(invalid)
+    }
+    return Some(SessionArtifact(name))
+  }
+  guard canonical.strip_prefix(LegacyArtifactPrefix) is Some(rest) else {
     return None
   }
   let rel = rest.to_owned()
@@ -204,14 +233,17 @@ fn classify_export_artifact_path(raw : String) -> String? raise {
       raise SessionImportError(invalid)
     }
   }
-  Some(rel)
+  Some(LegacyScratchArtifact(rel))
 }
 
 ///|
-/// Return the validated relative path under `scratch/artifact/` when `raw` is a
-/// portable, import-safe session artifact path, or `None` otherwise. Shared
-/// with local export so exported datasets stay within import validation rules.
-pub fn valid_session_artifact_rel(raw : String) -> String? {
+/// Return the validated session artifact location when `raw` is a portable,
+/// import-safe session artifact path (`artifact/<name>` or legacy
+/// `scratch/artifact/<rel>`), or `None` otherwise. Shared with local export so
+/// exported datasets stay within import validation rules.
+pub fn valid_session_artifact_location(
+  raw : String,
+) -> @workspace_file_ref.ArtifactLocation? {
   classify_export_artifact_path(raw) catch {
     _ => None
   }
@@ -226,8 +258,8 @@ pub fn ascii_lower_path(value : String) -> String {
 fn decode_artifacts(
   dataset : Map[String, Json],
   source_ids : Map[String, Bool],
-) -> Map[String, Map[String, String]] raise {
-  let by_source : Map[String, Map[String, String]] = Map([])
+) -> Map[String, Array[ImportedArtifact]] raise {
+  let by_source : Map[String, Array[ImportedArtifact]] = Map([])
   let mut restored_files = 0
   let mut restored_bytes = 0
   let mut non_restored_files = 0
@@ -249,7 +281,8 @@ fn decode_artifacts(
         "The export contains an invalid artifact record.",
       )
     }
-    let restored : Map[String, String] = Map([])
+    let restored : Array[ImportedArtifact] = []
+    let restored_by_ns : Map[String, String] = Map([])
     let file_keys : Map[String, String] = Map([])
     let dir_prefixes : Map[String, Unit] = Map([])
     let seen_non_restored : Map[String, String] = Map([])
@@ -261,9 +294,18 @@ fn decode_artifacts(
       }
       let byte_len = @utf8.encode(content).length()
       match classify_export_artifact_path(raw_path) {
-        Some(rel) => {
-          let folded = ascii_lower(rel)
-          match restored.get(rel) {
+        Some(location) => {
+          let (ns_key, folded, legacy_rel) = match location {
+            SessionArtifact(name) =>
+              ("artifacts/" + name, "artifacts/" + ascii_lower(name), None)
+            LegacyScratchArtifact(rel) =>
+              (
+                "scratch/artifact/" + rel,
+                "scratch/artifact/" + ascii_lower(rel),
+                Some(rel),
+              )
+          }
+          match restored_by_ns.get(ns_key) {
             Some(existing) => {
               guard existing == content else {
                 raise SessionImportError(
@@ -274,7 +316,7 @@ fn decode_artifacts(
             }
             None => ()
           }
-          if file_keys.get(folded) is Some(other) && other != rel {
+          if file_keys.get(folded) is Some(other) && other != ns_key {
             raise SessionImportError(
               "The export contains conflicting duplicate artifact paths.",
             )
@@ -284,21 +326,19 @@ fn decode_artifacts(
               "The export contains conflicting artifact file and directory paths.",
             )
           }
-          let parts = rel.split("/").collect()
-          let mut prefix = ""
-          for i in 0..<(parts.length() - 1) {
-            let segment = ascii_lower(parts[i].to_owned())
-            prefix = if prefix.is_empty() {
-              segment
-            } else {
-              "\{prefix}/\{segment}"
+          if legacy_rel is Some(rel) {
+            let parts = rel.split("/").collect()
+            let mut prefix = "scratch/artifact"
+            for i in 0..<(parts.length() - 1) {
+              let segment = ascii_lower(parts[i].to_owned())
+              prefix = "\{prefix}/\{segment}"
+              guard !file_keys.contains(prefix) else {
+                raise SessionImportError(
+                  "The export contains conflicting artifact file and directory paths.",
+                )
+              }
+              dir_prefixes[prefix] = ()
             }
-            guard !file_keys.contains(prefix) else {
-              raise SessionImportError(
-                "The export contains conflicting artifact file and directory paths.",
-              )
-            }
-            dir_prefixes[prefix] = ()
           }
           guard restored_files < MaxArtifactFiles &&
             byte_len <= MaxArtifactBytes &&
@@ -309,8 +349,9 @@ fn decode_artifacts(
           }
           restored_files += 1
           restored_bytes += byte_len
-          file_keys[folded] = rel
-          restored[rel] = content
+          file_keys[folded] = ns_key
+          restored_by_ns[ns_key] = content
+          restored.push({ location, content, })
         }
         None => {
           let canonical = normalize_export_artifact_path(raw_path).unwrap()
@@ -426,7 +467,7 @@ fn decode(text : String, imported : String) -> Array[Record] raise {
     sessions.push({
       title,
       session,
-      artifacts: artifacts_by_source.get(source_id).unwrap_or(Map([])),
+      artifacts: artifacts_by_source.get(source_id).unwrap_or([]),
     })
   }
   sessions

@@ -3,14 +3,13 @@ name = "openseek_desktop/frontend"
 version = "0.1.5"
 
 import {
-  "moonbitlang/moon_workspace@0.1.0",
-  "moonbitlang/github_workspace@0.1.3",
+  "moonbitlang/moonbit365_workspace@0.1.0",
   "moonbitlang/openseek_protocol@0.7.0",
   "moonbit-community/cmark@0.4.20",
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/rabbita@0.18.0",
   "moonbit-community/rui@0.5.4",
-  "moonbit-community/office-viewer@0.3.3",
+  "moonbit-community/office-viewer@0.3.4",
   "moonbitlang/editor@0.4.6",
   "moonbitlang/x@0.5.10",
   "moonbitlang/openseek@0.9.3",

@@ -93,14 +93,7 @@ pub fn Model::view(
           @rui.button(on_click=emit(SignIn), ui(locale, RetrySignIn)),
         ])
       Failed(failure) => @html.div(class="export-error", failure.text(locale))
-      Saved(path~, opened~) =>
-        @html.div(
-          if opened {
-            dynamic_text(locale, DSaved(path))
-          } else {
-            dynamic_text(locale, DSavedNotOpened(path))
-          },
-        )
+      Saved(path~, opened~) => @html.div(saved_label(locale, path, opened))
     }
     let publication = if content.publication is Some({ url, copy, }) {
       [
@@ -234,6 +227,22 @@ pub fn Model::view(
 }
 
 ///|
+fn saved_label(locale : @i18n.Locale, path : String?, opened : Bool) -> String {
+  match path {
+    None => ui(locale, SavedLabel)
+    Some(path) =>
+      dynamic_text(
+        locale,
+        if opened {
+          DSaved(path)
+        } else {
+          DSavedNotOpened(path)
+        },
+      )
+  }
+}
+
+///|
 fn share_progress_view(
   locale : @i18n.Locale,
   progress : @protocol.ShareProgress,
@@ -275,7 +284,8 @@ fn share_progress_label(
 fn file_source_display_path(source : FileSource) -> String {
   match source {
     HostFile(_, { path, .. }) | CloudFile(path~, scope=Workspace, ..) => path
-    CloudFile(path~, scope=Artifact, ..) => "scratch/artifact/\{path}"
+    CloudFile(path~, scope=Artifact, ..) =>
+      @workspace_file_ref.artifact_display_path(path)
   }
 }
 
@@ -335,17 +345,7 @@ pub fn Model::native_form(
       form.button("login", ui(locale, RetrySignIn), SignIn)
     }
     Failed(failure) => form.text(failure.text(locale), error=true)
-    Saved(path~, opened~) =>
-      form.text(
-        dynamic_text(
-          locale,
-          if opened {
-            DSaved(path)
-          } else {
-            DSavedNotOpened(path)
-          },
-        ),
-      )
+    Saved(path~, opened~) => form.text(saved_label(locale, path, opened))
   }
   if content.publication is Some(publication) {
     form.items.push({

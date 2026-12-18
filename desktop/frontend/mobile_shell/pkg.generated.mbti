@@ -3,6 +3,7 @@ package "openseek_desktop/frontend/mobile_shell"
 
 import {
   "moonbit-community/rabbita/cmd",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -10,6 +11,8 @@ import {
 pub fn allows(Domain) -> Bool
 
 pub let api_setup : Endpoint[Control]
+
+pub let chat_banner : Endpoint[Control]
 
 pub let chat_header : Endpoint[Control]
 
@@ -25,15 +28,23 @@ pub let context_menu : Endpoint[Control]
 
 pub fn conversation_exposed() -> Bool
 
+pub fn current_document_id() -> String?
+
 pub let device_dialogs : Endpoint[Control]
 
 pub fn event(Domain, @json.Json) -> EventDelivery
+
+pub let export_save : Endpoint[ExportSaveCommand]
+
+pub let inline_surfaces : Endpoint[InlineSurfaceCommand]
 
 pub let notifications : Endpoint[Control]
 
 pub fn notify_signed_out() -> Unit
 
 pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
+
+pub let overview : Endpoint[Control]
 
 pub fn owns(Domain) -> Bool
 
@@ -82,6 +93,8 @@ pub fn state(Domain, @json.Json) -> Unit
 pub let transcript : Endpoint[String]
 
 pub let transfers : Endpoint[Control]
+
+pub let workspace_panel : Endpoint[Control]
 
 pub let workspaces : Endpoint[WorkspaceCommand]
 
@@ -152,6 +165,12 @@ pub(all) enum Domain {
   Notifications
   ContextMenu
   HostedSurfaces
+  ExportSave
+  ChatBanner
+  Overview
+  WorkspacePanel
+  InlineSurfaces
+  TranscriptOnly
 }
 
 pub(all) enum DraftAction {
@@ -178,6 +197,19 @@ pub(all) enum EventDelivery {
   Failed
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct ExportSaveCommand {
+  request_id : String
+  outcome : ExportSaveOutcome
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExportSaveOutcome {
+  Saved(display_name~ : String?)
+  Cancelled
+  Failed(reason~ : String)
+}
+
 pub struct Form[A] {
   items : Array[@json.Json]
   // private fields
@@ -195,6 +227,11 @@ pub fn[A] Form::section(Self[A], String) -> Unit
 pub fn[A] Form::text(Self[A], String, detail? : String, error? : Bool) -> Unit
 pub fn[A] Form::toggle(Self[A], String, String, Bool, A, enabled? : Bool, detail? : String) -> Unit
 
+pub(all) enum InlineSurfaceCommand {
+  Quote(String)
+  Control(Control)
+}
+
 pub(all) enum Outcome {
   Completed
   Rejected
@@ -211,6 +248,7 @@ pub struct SidebarCommand {
   account : String
   scope : String
   id : String
+  repository : String?
 }
 
 pub(all) enum WorkspaceAction {

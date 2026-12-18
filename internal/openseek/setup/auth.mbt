@@ -6,8 +6,7 @@ pub struct ResolvedChatRuntime {
   thinking : @deepseek.ThinkingMode
   reasoning_effort : String?
   api_url : String?
-  api_key : String
-  auth : @client.AuthSource?
+  auth : @client.AuthSource
 }
 
 ///|
@@ -45,11 +44,41 @@ pub fn ResolvedChatRuntime::session_model(
   {
     model: self.model,
     thinking: self.thinking,
-    provider: if self.auth is Some(OpenAIOAuth(..)) {
+    provider: if self.auth is OpenAIOAuth(..) {
       Some("openai_oauth")
     } else {
       None
     },
+  }
+}
+
+///|
+/// Build an API client configured from this resolved runtime and optional
+/// retry overrides.
+pub fn ResolvedChatRuntime::client(
+  self : ResolvedChatRuntime,
+  retry_attempts? : Int32,
+  retry_backoff_ms? : Int32,
+) -> @client.Client {
+  Client(
+    auth=self.auth,
+    model=self.model,
+    api_url?=self.api_url,
+    thinking=self.thinking,
+    reasoning_effort?=self.reasoning_effort,
+    retry_attempts?,
+    retry_backoff_ms?,
+  )
+}
+
+///|
+/// Static API key when authenticated with a static key; `None` for OAuth.
+pub fn ResolvedChatRuntime::static_api_key(
+  self : ResolvedChatRuntime,
+) -> String? {
+  match self.auth {
+    StaticApiKey(key) => Some(key)
+    OpenAIOAuth(..) => None
   }
 }
 
@@ -108,7 +137,13 @@ pub async fn resolve_chat_runtime(
       guard @cli.resolve_api_key(model, matches) is Some(api_key) else {
         fail("an API key is required for \{model}: pass --api-key")
       }
-      { model, thinking, reasoning_effort: None, api_url, api_key, auth: None, }
+      {
+        model,
+        thinking,
+        reasoning_effort: None,
+        api_url,
+        auth: StaticApiKey(api_key),
+      }
     }
     OpenAIOAuth => {
       if matches.sources.get("api-url") is Some(Argv) {
@@ -246,13 +281,10 @@ pub async fn resolve_chat_runtime(
         thinking,
         reasoning_effort,
         api_url: None,
-        api_key: "",
-        auth: Some(
-          OpenAIOAuth(
-            store_path~,
-            config=@openai_oauth.Config::default(),
-            supports_images~,
-          ),
+        auth: OpenAIOAuth(
+          store_path~,
+          config=@openai_oauth.Config::default(),
+          supports_images~,
         ),
       }
     }

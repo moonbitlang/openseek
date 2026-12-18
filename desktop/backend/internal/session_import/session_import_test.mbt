@@ -197,8 +197,22 @@ fn dataset_with_artifacts(
 
 ///|
 async test "JSON import decodes session-scoped artifacts, skips workspace previews, and rejects unsafe or conflicting entries" {
+  let find_artifact = (
+    items : Array[@session_import.ImportedArtifact],
+    target : @workspace_file_ref.ArtifactLocation,
+  ) => {
+    for item in items {
+      if item.location == target {
+        return Some(item.content)
+      }
+    }
+    None
+  }
   let valid = dataset_with_artifacts(
     parent_artifacts=Map([
+      ("artifact/dashboard-v1.html", "<main>dash</main>"),
+      ("./artifact/dashboard-v1.html", "<main>dash</main>"),
+      ("artifact/sub/workspace-only.html", "<p>workspace nested</p>"),
       ("scratch/artifact/demo.html", "<h1>demo</h1>"),
       ("./scratch/artifact/demo.html", "<h1>demo</h1>"),
       ("scratch\\artifact\\sub\\chart.svg", "<svg/>"),
@@ -208,14 +222,45 @@ async test "JSON import decodes session-scoped artifacts, skips workspace previe
   )
   let records = @session_import.prepare(JsonFile(text=valid))
   assert_eq(records.length(), 2)
-  assert_eq(records[0].artifacts.length(), 2)
-  assert_eq(records[0].artifacts.get("demo.html"), Some("<h1>demo</h1>"))
-  assert_eq(records[0].artifacts.get("sub/chart.svg"), Some("<svg/>"))
+  assert_eq(records[0].artifacts.length(), 3)
+  assert_eq(
+    find_artifact(records[0].artifacts, SessionArtifact("dashboard-v1.html")),
+    Some("<main>dash</main>"),
+  )
+  assert_eq(
+    find_artifact(records[0].artifacts, LegacyScratchArtifact("demo.html")),
+    Some("<h1>demo</h1>"),
+  )
+  assert_eq(
+    find_artifact(records[0].artifacts, LegacyScratchArtifact("sub/chart.svg")),
+    Some("<svg/>"),
+  )
   assert_eq(records[1].artifacts.length(), 1)
-  assert_eq(records[1].artifacts.get("child.html"), Some("<div>child</div>"))
+  assert_eq(
+    find_artifact(records[1].artifacts, LegacyScratchArtifact("child.html")),
+    Some("<div>child</div>"),
+  )
 
   // Reject unsafe paths, unknown artifact owners, NUL content, and collisions.
   let bad_payloads : Array[String] = [
+    dataset_with_artifacts(
+      parent_artifacts=Map([
+        ("artifact/Dash.html", "one"),
+        ("artifact/dash.html", "one"),
+      ]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([
+        ("artifact/dash.html", "one"),
+        ("./artifact/dash.html", "two"),
+      ]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("artifact/NUL.html", "device")]),
+    ),
+    dataset_with_artifacts(
+      parent_artifacts=Map([("artifact/a?b.html", "illegal")]),
+    ),
     dataset_with_artifacts(
       parent_artifacts=Map([("scratch/artifact/../escape.html", "bad")]),
     ),

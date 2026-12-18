@@ -2,7 +2,7 @@
 package "openseek_desktop/backend/internal/files"
 
 import {
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/protocol",
 }
@@ -11,6 +11,8 @@ import {
 pub const MaxEditorFileBytes : Int32 = 1048576
 
 pub const MaxOfficeFileBytes : Int32 = 20971520
+
+pub const MaxShareFileBytes : Int32 = 104857600
 
 pub async fn browse(@protocol.BrowseDirectoryPayload) -> @protocol.BrowseDirectoryReply
 
@@ -22,7 +24,7 @@ pub async fn import_attachment(@protocol.PrepareAttachmentPayload, workspaces? :
 
 pub async fn materialize_semantic_selection(@protocol.MaterializeSemanticSelectionPayload) -> @protocol.MaterializeSemanticSelectionReply
 
-pub async fn prepare_attachment(@protocol.PrepareAttachmentPayload) -> @protocol.PrepareAttachmentReply
+pub async fn prepare_attachment(@protocol.PrepareAttachmentPayload, workspaces? : @workspaces.Registry) -> @protocol.PrepareAttachmentReply
 
 pub async fn read_directory(@protocol.ReadDirPayload) -> @protocol.ReadDirReply
 

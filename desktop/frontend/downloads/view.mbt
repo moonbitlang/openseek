@@ -123,6 +123,7 @@ pub fn Model::dialog(
 pub fn Model::add_device_dialog(
   self : Model,
   locale : @i18n.Locale,
+  include_downloads~ : Bool,
 ) -> @html.Html {
   @rui.dialog(
     id=AddDeviceDialogId,
@@ -142,7 +143,11 @@ pub fn Model::add_device_dialog(
         [
           @html.li([
             @html.p(text(locale, InstallStep)),
-            self.targets_list(locale, target => target.os.hosts_device()),
+            if include_downloads {
+              self.targets_list(locale, target => target.os.hosts_device())
+            } else {
+              @html.nothing
+            },
           ]),
           @html.li(@html.p(text(locale, SignInStep))),
           @html.li(@html.p(text(locale, RemoteControlStep))),

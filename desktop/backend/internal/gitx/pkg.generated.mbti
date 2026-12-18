@@ -3,7 +3,7 @@ package "openseek_desktop/backend/internal/gitx"
 
 import {
   "moonbitlang/core/debug",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 // Values

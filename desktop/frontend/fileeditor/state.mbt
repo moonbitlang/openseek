@@ -481,7 +481,8 @@ pub(all) struct State {
   // survives conversation switches.
   tree_open : Bool
   // Keep the PDF zoom fallback and each Office file's fit/manual zoom choice
-  // across conversation switches. Search and font preferences remain shared.
+  // across conversation switches. Font preferences remain shared while search
+  // queries reset at owner/checkout boundaries.
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
   office_slides : Map[@common.Uri, Int32]
@@ -825,6 +826,16 @@ pub fn State::prepare_owner(
 ) -> State {
   guard self.owner != Some(owner) else { return self }
   let (docs, cloud_documents) = self.switch_documents(owner, open_files)
+  let office_slide_notes = retain_settled_document_uris(
+    self.office_slide_notes,
+    docs,
+    cloud_documents,
+  )
+  let office_outlines = retain_settled_document_uris(
+    self.office_outlines,
+    docs,
+    cloud_documents,
+  )
   {
     ..State::empty(),
     owner: Some(owner),
@@ -833,13 +844,12 @@ pub fn State::prepare_owner(
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
     office_zoom_preferences: self.office_zoom_preferences,
-    office_slide_notes: self.office_slide_notes,
+    office_slide_notes,
     office_notes_open: self.office_notes_open,
-    office_outlines: self.office_outlines,
+    office_outlines,
     office_pages_open: self.office_pages_open,
     office_pages_tab: self.office_pages_tab,
     pdf_invert_dark: self.pdf_invert_dark,
-    office_query: self.office_query,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
     explorer_mode: self.explorer_mode,

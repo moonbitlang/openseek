@@ -1,4 +1,13 @@
 ///|
+const BrowserAccountKey = "seekmoon.account.v1"
+
+///|
+priv struct StoredBrowserAccount {
+  session : @protocol.AccountSession
+  is_guest : Bool
+}
+
+///|
 /// The native window reads its account through the bridge; browsers own
 /// their independent account in this origin's storage.
 fn fetch_account(
@@ -6,9 +15,11 @@ fn fetch_account(
   desktop : Bool,
   epoch : Int32,
   local_console~ : Bool = false,
+  allow_guest~ : Bool = false,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
+      let mut saved_guest : @protocol.AccountSession? = None
       let result : Result[@protocol.AccountSession?, @account_failure.Failure] = try {
         if desktop {
           Ok(
@@ -21,9 +32,12 @@ fn fetch_account(
         } else {
           match load_browser_account() {
             Err(failure) => Err(failure)
-            Ok(Some(account)) => Ok(Some(account))
-            Ok(None) if local_console => Ok(None)
-            Ok(None) => {
+            Ok(Some({ session, is_guest: false, })) => Ok(Some(session))
+            Ok(_) if local_console => Ok(None)
+            Ok(cached) => {
+              if allow_guest && cached is Some({ session, is_guest: true, }) {
+                saved_guest = Some(session)
+              }
               let base = match
                 @browser_chrome.resolve_browser_url("/v2/auth/me") {
                 Ok((url, _)) => url
@@ -70,7 +84,12 @@ fn fetch_account(
             },
           )
       }
-      scheduler.add(dispatch(AccountLoaded(epoch, result)))
+      let message = match (saved_guest, result) {
+        (Some(_), Ok(Some(account))) => GuestReplaced(epoch, account)
+        (Some(session), Ok(None)) => GuestLoaded(epoch, Some(session), None)
+        _ => AccountLoaded(epoch, result)
+      }
+      scheduler.add(dispatch(message))
     })
     |> ignore
   })
@@ -90,10 +109,15 @@ fn begin_account_login(
     @cmd.custom_cmd(_ => {
       if rejected_token is Some(token) &&
         load_browser_account() is Ok(Some(cached)) &&
-        cached.token == token {
+        cached.session.token == token {
         clear_browser_account()
       }
-      @dom.window().load_url(model.console.login_url())
+      let console = if model.is_guest && model.account is Some(_) {
+        { ..model.console, login_return_to: "/cloud", }
+      } else {
+        model.console
+      }
+      @dom.window().load_url(console.login_url())
     })
   }
   (
@@ -228,6 +252,8 @@ fn account_loaded(
   model : Model,
   epoch : Int32,
   result : Result[@protocol.AccountSession?, @account_failure.Failure],
+  guest? : Bool,
+  replaced_guest~ : Bool = false,
 ) -> (@cmd.Cmd, Model) {
   guard epoch == model.account_epoch else { return (@cmd.none, model) }
   if model.account_controls.login is Some(Cancelling(cancel_pending~, ..)) {
@@ -282,7 +308,9 @@ fn account_loaded(
       )
     }
   }
-  let changed = model.account.map(account => account.token) !=
+  let is_guest = model.supports_guest() && guest.unwrap_or(account is None)
+  let changed = model.is_guest != is_guest ||
+    model.account.map(account => account.token) !=
     account.map(account => account.token)
   let feedback_command = if changed ||
     (model.account_controls.login is Some(Waiting) && account is Some(_)) {
@@ -307,6 +335,7 @@ fn account_loaded(
   let next = {
     ..model,
     account,
+    is_guest,
     export_dialog,
     file_share_dialog,
     account_controls: {
@@ -345,19 +374,36 @@ fn account_loaded(
     @cmd.none
   } else {
     @cmd.custom_cmd(_ => {
-      if account is Some(account) {
-        @base_browser.local_storage_set(
-          "seekmoon.account.v1",
-          account.to_json().stringify(),
-        )
-        |> ignore
+      if account is Some(session) {
+        // A guest claim in this tab must not overwrite a signed-in account saved by another tab.
+        if is_guest &&
+          load_browser_account() is Ok(Some({ is_guest: false, .. })) {
+          return
+        }
+        store_browser_account(session, is_guest~)
       } else {
-        clear_browser_account()
+        // A late expiry or declined claim must not clear a newer credential saved by another tab.
+        if load_browser_account() is Ok(Some(cached)) &&
+          (
+            cached.is_guest != model.is_guest ||
+            model.account != Some(cached.session)
+          ) {
+          return
+        }
+        if model.is_guest {
+          if model.account is Some(_) {
+            @base_browser.local_storage_remove(BrowserAccountKey) |> ignore
+          }
+        } else {
+          clear_browser_account()
+        }
       }
     })
   }
+  // Device discovery and push registration need a signed-in relay account.
+  let relay_account = next.relay_account()
   let (console_command, next) = if model.is_relay_console() {
-    match account {
+    match relay_account {
       Some(account) =>
         update_console_msg(
           dispatch,
@@ -394,7 +440,7 @@ fn account_loaded(
   // sign-in probes again, and the probe re-registers an existing
   // subscription for it.
   let push_changed = changed && !model.is_desktop
-  let push_command = if push_changed && account is Some(_) {
+  let push_command = if push_changed && relay_account is Some(_) {
     @web_push.probe(dispatch.map(msg => WebPush(msg)))
   } else {
     @cmd.none
@@ -410,9 +456,28 @@ fn account_loaded(
   } else {
     next
   }
+  let (home, next) = if model.supports_guest() &&
+    (
+      replaced_guest ||
+      (
+        (model.is_guest || is_guest) &&
+        model.account is Some(_) &&
+        account is None
+      )
+    ) &&
+    model.cloud_selected() {
+    // Never open a previous identity's conversation after signing in.
+    navigation_visit(
+      { ..next, console: { ..next.console, login_return_to: "/cloud", }, },
+      { device: None, target: Cloud, },
+      replace=true,
+    )
+  } else {
+    (@cmd.none, next)
+  }
   let command = @cmd.batch([
-    feedback_command, export_command, file_command, retire_command, command, persistence,
-    console_command, remote_status, skills_command, push_command,
+    home, feedback_command, export_command, file_command, retire_command, command,
+    persistence, console_command, remote_status, skills_command, push_command,
   ])
   (command, next)
 }
@@ -442,15 +507,9 @@ fn sign_out_account(
       },
     )
   }
-  let epoch = model.account_epoch + 1
-  let (reset, next) = account_loaded(
-    dispatch,
-    { ..model, account_epoch: epoch, },
-    epoch,
-    Ok(None),
-  )
+  let (reset, next) = reset_account(dispatch, model)
   (
-    @cmd.batch([reset, disconnect_remote(dispatch, epoch)]),
+    @cmd.batch([reset, disconnect_remote(dispatch, next.account_epoch)]),
     {
       ..next,
       account_controls: { ..next.account_controls, connecting: true, },
@@ -462,27 +521,69 @@ fn sign_out_account(
 fn clear_browser_account() -> Unit {
   // The account snapshot can also be null while checking a saved session.
   // Only a completed removal should retire a host's durable copy.
-  if @base_browser.local_storage_remove("seekmoon.account.v1") is Ok(_) {
+  if @base_browser.local_storage_remove(BrowserAccountKey) is Ok(_) {
     @mobile_shell.notify_signed_out()
   }
 }
 
 ///|
+fn store_browser_account(
+  session : @protocol.AccountSession,
+  is_guest~ : Bool,
+) -> Unit {
+  let payload : Json = if is_guest {
+    match session.to_json() {
+      Object(fields) => {
+        let copy = fields.copy()
+        copy["is_guest"] = Json(true)
+        Json::object(copy)
+      }
+      other => other
+    }
+  } else {
+    session.to_json()
+  }
+  @base_browser.local_storage_set(BrowserAccountKey, payload.stringify())
+  |> ignore
+}
+
+///|
 fn load_browser_account() -> Result[
-  @protocol.AccountSession?,
+  StoredBrowserAccount?,
   @account_failure.Failure,
 ] {
-  match @base_browser.local_storage_get("seekmoon.account.v1") {
+  match @base_browser.local_storage_get(BrowserAccountKey) {
     Err(Unavailable) => Err(StorageUnavailable)
     Err(AccessFailed(detail)) => Err(StorageReadFailed(detail))
     Ok(None) => Ok(None)
     Ok(Some(text)) =>
       Ok(
-        Some((@json.from_json(@json.parse(text)) : @protocol.AccountSession)) catch {
+        try {
+          let json = @json.parse(text)
+          let session : @protocol.AccountSession = @json.from_json(json)
+          let is_guest = json is { "is_guest": True, .. }
+          Some({ session, is_guest, })
+        } catch {
           _ => None
         },
       )
   }
+}
+
+///|
+fn reset_account(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  guest? : Bool,
+) -> (@cmd.Cmd, Model) {
+  let epoch = model.account_epoch + 1
+  account_loaded(
+    dispatch,
+    { ..model, account_epoch: epoch, },
+    epoch,
+    Ok(None),
+    guest?,
+  )
 }
 
 ///|
@@ -495,13 +596,7 @@ fn expire_account(
   if model.is_desktop {
     sign_out_account(dispatch, model)
   } else {
-    let epoch = model.account_epoch + 1
-    account_loaded(
-      dispatch,
-      { ..model, account_epoch: epoch, },
-      epoch,
-      Ok(None),
-    )
+    reset_account(dispatch, model, guest=false)
   }
 }
 

@@ -104,6 +104,10 @@ test "Cloud session artifact URIs target scope=artifact for downloads and stats"
     artifact_root,
     Relative("speedup-v1.html"),
   )
+  let nested_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("sub/chart.svg"),
+  )
   let workspace_file = ctx.resource(Relative("speedup-v1.html")).unwrap()
   assert_eq(
     ctx.cloud_file_target(artifact),
@@ -113,9 +117,10 @@ test "Cloud session artifact URIs target scope=artifact for downloads and stats"
     ctx.cloud_file_target(workspace_file),
     Some((@protocol.CloudFileScope::Workspace, Relative("speedup-v1.html"))),
   )
+  assert_eq(reference_file(ctx.owner, artifact), "artifact/speedup-v1.html")
   assert_eq(
-    reference_file(ctx.owner, artifact),
-    "scratch/artifact/speedup-v1.html",
+    reference_file(ctx.owner, nested_artifact),
+    "scratch/artifact/sub/chart.svg",
   )
   assert_eq(reference_file(ctx.owner, workspace_file), "speedup-v1.html")
   let ctx = { ..ctx, active_file: Some(artifact), open_files: [artifact], }

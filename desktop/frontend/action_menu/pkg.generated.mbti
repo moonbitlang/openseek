@@ -6,14 +6,11 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/ui/menu",
 }
 
 // Values
-pub fn button_attrs(String, align_right? : Bool, open_upward? : Bool) -> @html.Attrs
-
-pub fn[Input : Eq] component(@rabbita.Val[Input], (Input, String) -> Definition?, on_open_change? : @cmd.Emit[Bool]) -> @rabbita.Val[@html.Html]
-
-pub fn context_attrs(String) -> @html.Attrs
+pub fn[T : Eq] content(@menu.Menu[T], @rabbita.Val[Definition?]) -> @rabbita.Val[@html.Html]
 
 pub fn context_component(@rabbita.Val[@i18n.Locale], @rabbita.Val[ContextInput], ContextActions) -> @rabbita.Val[@html.Html]
 
@@ -21,7 +18,9 @@ pub fn dropdown(String, Definition, class~ : String, @html.Html) -> @rabbita.Val
 
 pub fn file_context_attrs(String) -> @html.Attrs
 
-pub fn row_context(@rabbita.Val[RowContext]) -> @rabbita.Val[@html.Html]
+pub fn row_button(@menu.Menu[String], String, String, open~ : Bool, class~ : String, @html.Html) -> @html.Html
+
+pub fn row_context(@menu.Menu[String], String, open~ : Bool, @html.Html) -> @html.Html
 
 pub fn[T : Eq] selection_component(@rabbita.Val[@i18n.Locale], @rabbita.Val[T?], (QuoteReply[T]) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
@@ -65,6 +64,7 @@ pub(all) struct Definition {
   label : String
   entries : Array[Entry]
 }
+pub impl Eq for Definition
 
 pub(all) enum Entry {
   Action(Item)
@@ -88,14 +88,6 @@ pub(all) struct QuoteReply[T] {
   accepted : @cmd.Cmd
   declined : @cmd.Cmd
 }
-
-pub(all) struct RowContext {
-  target : String
-  revision : String
-  content : @html.Html
-  definition : Definition?
-}
-pub impl Eq for RowContext
 
 // Type aliases
 

@@ -96,10 +96,13 @@ async test "run_child answers a well-formed input with a cited report" {
     guard explore_test_server(group, handle) is Some(url) else { return }
     let report = @agent_explore.run_child(
       { "query": "Where is the Event enum defined?", "hints": "protocol/" },
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=8,
-      api_url=url,
     )
     guard report is Some(report) else { fail("expected a report") }
     assert_true(report.answer.contains("Event enum lives"))
@@ -116,10 +119,13 @@ async test "run_child returns None when the scout never submits" {
     guard explore_test_server(group, handle) is Some(url) else { return }
     let report = @agent_explore.run_child(
       { "query": "unanswerable" },
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=2,
-      api_url=url,
     )
     assert_true(report is None)
   }
@@ -129,10 +135,13 @@ async test "run_child returns None when the scout never submits" {
 async test "run_child rejects malformed input without a model call" {
   let report = @agent_explore.run_child(
     { "not_query": 1 },
-    api_key="unused",
-    model=Deepseek(V4Flash),
+    client=Client(
+      api_key="unused",
+      model=Deepseek(V4Flash),
+      thinking=Max,
+      api_url="http://127.0.0.1:1/unused",
+    ),
     max_steps=2,
-    api_url="http://127.0.0.1:1/unused",
   )
   assert_true(report is None)
 }

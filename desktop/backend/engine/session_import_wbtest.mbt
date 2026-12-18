@@ -206,3 +206,58 @@ async test "import restores session-scoped scratch artifacts and preserves them 
     assert_true(reexported.json.contains("Sibling2"))
   })
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "export and import roundtrip restores canonical artifact/<name> and legacy scratch/artifact/<rel>" {
+  let dir = @fs.tmpdir(prefix="openseek-import-artifacts-")
+  defer @fs.remove(dir, recursive=true)
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let source : @agent_session.SessionId = SessionId("art-src")
+  let answer =
+    #|Here are both views:
+    #|
+    #|```openseek-file artifact
+    #|artifact/dashboard-v1.html
+    #|```
+    #|
+    #|```openseek-file artifact
+    #|scratch/artifact/legacy/old.svg
+    #|```
+  store.create(
+    @agent_session.Session(source, system_prompt="system")
+    .append(User(UserMessage(Content([Text("build views")]))))
+    .append(Terminal(Finished(answer))),
+  )
+  let canonical_dir = store.artifacts_dir(source)
+  @fsx.ensure_dir(Path(canonical_dir))
+  @fs.write_text("\{canonical_dir}/dashboard-v1.html", "<h1>canonical</h1>")
+  let legacy_dir = store.artifact_dir(source) + "/legacy"
+  @fsx.ensure_dir(Path(legacy_dir))
+  @fs.write_text("\{legacy_dir}/old.svg", "<svg>legacy</svg>")
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let exported = ConversationExport::capture(
+    manager,
+    { session: "art-src", workspace, title: "Artifacts", archived: false, },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  let imported_id = import_session(
+    manager,
+    { source: JsonFile(text=exported.json), workspace, worktree_of: None, },
+    on_created=_ => (),
+    on_worktree_changed=(_, _) => (),
+  )
+  let imported = @agent_session.SessionId(imported_id)
+  assert_eq(
+    @fs.read_text("\{store.artifacts_dir(imported)}/dashboard-v1.html"),
+    "<h1>canonical</h1>",
+  )
+  assert_eq(
+    @fs.read_text("\{store.artifact_dir(imported)}/legacy/old.svg"),
+    "<svg>legacy</svg>",
+  )
+}
