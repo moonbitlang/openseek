@@ -53,6 +53,93 @@ test "windows path normalization handles case, trailing dots/spaces, and drive-r
   )
   assert_eq(parent_step("//srv/share", windows=true), "//srv/share")
   assert_eq(parent_step("//srv/share/a", windows=true), "//srv/share")
+  // Win32 extended-length (`\\?\`), device (`\\.\`), and UNC extended paths unwrap
+  // to standard drive/UNC roots so they match protected roots; raw device namespaces
+  // and NTFS Alternate Data Streams (`::`) fail closed (`None`).
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\?\\C:\\work\\.openseek\\sessions\\s1\\artifacts\\pwn.html",
+      windows=true,
+    ),
+    Some(
+      ("C:/", ["work", ".openseek", "sessions", "s1", "artifacts", "pwn.html"]),
+    ),
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\.\\C:\\work\\.openseek\\sessions\\s1\\artifacts\\pwn.html",
+      windows=true,
+    ),
+    Some(
+      ("C:/", ["work", ".openseek", "sessions", "s1", "artifacts", "pwn.html"]),
+    ),
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\?\\UNC\\srv\\share\\artifacts\\pwn.html",
+      windows=true,
+    ),
+    Some(("//srv/share", ["artifacts", "pwn.html"])),
+  )
+  assert_true(
+    path_is_under_root(
+      win_root,
+      "\\\\?\\C:\\work\\.openseek\\sessions\\s1\\artifacts\\pwn.html",
+      windows=true,
+      case_insensitive=true,
+    ),
+  )
+  assert_true(
+    path_is_under_root(
+      win_root,
+      "\\\\.\\C:\\work\\.openseek\\sessions\\s1\\artifacts\\pwn.html",
+      windows=true,
+      case_insensitive=true,
+    ),
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\work\\artifacts\\pwn.html",
+      windows=true,
+    ),
+    None,
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\work\\artifacts\\pwn.html",
+      windows=true,
+    ),
+    None,
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "\\\\?\\C:artifacts\\pwn.html",
+      windows=true,
+    ),
+    None,
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "C:\\work\\.openseek\\sessions\\s1\\artifacts::$INDEX_ALLOCATION\\pwn.html",
+      windows=true,
+    ),
+    None,
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "C:\\work\\.openseek\\sessions\\s1\\artifacts:stream",
+      windows=true,
+    ),
+    None,
+  )
 }
 
 ///|

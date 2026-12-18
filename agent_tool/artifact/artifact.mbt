@@ -247,35 +247,85 @@ fn validate_scratch_dest(dest : String) -> String raise {
 }
 
 ///|
+fn trim_trailing_path_separators(path : String, windows~ : Bool) -> String {
+  let mut end = path.length()
+  while end > 1 {
+    let ch = path[end - 1]
+    if ch == '/' || (windows && ch == '\\') {
+      if windows &&
+        end == 3 &&
+        (
+          (path[0] >= 'a' && path[0] <= 'z') ||
+          (path[0] >= 'A' && path[0] <= 'Z')
+        ) &&
+        path[1] == ':' {
+        break
+      }
+      end -= 1
+    } else {
+      break
+    }
+  }
+  path.exact_view(end~).to_owned()
+}
+
+///|
+fn push_scrub_variants(
+  candidates : Array[String],
+  raw : String,
+  windows~ : Bool,
+) -> Unit {
+  if raw.is_empty() {
+    return
+  }
+  let trimmed = trim_trailing_path_separators(raw, windows~)
+  for base in [raw, trimmed] {
+    if base.is_empty() || base == "/" {
+      continue
+    }
+    if !candidates.contains(base) {
+      candidates.push(base)
+    }
+    if windows {
+      let fwd = base.replace_all(old="\\", new="/")
+      if !fwd.is_empty() && !candidates.contains(fwd) {
+        candidates.push(fwd)
+      }
+      let bwd = base.replace_all(old="/", new="\\")
+      if !bwd.is_empty() && !candidates.contains(bwd) {
+        candidates.push(bwd)
+      }
+    }
+  }
+}
+
+///|
 async fn scrub_artifacts_dir(
   message : String,
   artifacts_dir~ : String,
 ) -> String noraise {
-  let mut out = message
-  if !artifacts_dir.is_empty() {
-    out = out.replace_all(old=artifacts_dir, new="<artifacts>")
-  }
+  let windows = @async.platform is Windows
+  let candidates : Array[String] = []
+  push_scrub_variants(candidates, artifacts_dir, windows~)
+  let trimmed = trim_trailing_path_separators(artifacts_dir, windows~)
   let real = @fs.realpath(artifacts_dir) catch { _ => "" }
-  if !real.is_empty() && real != artifacts_dir {
-    out = out.replace_all(old=real, new="<artifacts>")
+  push_scrub_variants(candidates, real, windows~)
+  if @workspace_path.parent_dir(trimmed) is Some(parent) {
+    let parent_real = try {
+      let resolved_parent = @fs.realpath(parent)
+      @workspace_path.join_child(
+        resolved_parent,
+        @workspace_path.path_basename(trimmed),
+      )
+    } catch {
+      _ => ""
+    }
+    push_scrub_variants(candidates, parent_real, windows~)
   }
-  let parent_real = match @workspace_path.parent_dir(artifacts_dir) {
-    Some(parent) =>
-      try {
-        let resolved_parent = @fs.realpath(parent)
-        @workspace_path.join_child(
-          resolved_parent,
-          @workspace_path.path_basename(artifacts_dir),
-        )
-      } catch {
-        _ => ""
-      }
-    None => ""
-  }
-  if !parent_real.is_empty() &&
-    parent_real != artifacts_dir &&
-    parent_real != real {
-    out = out.replace_all(old=parent_real, new="<artifacts>")
+  candidates.sort_by((a, b) => b.length().compare(a.length()))
+  let mut out = message
+  for needle in candidates {
+    out = out.replace_all(old=needle, new="<artifacts>")
   }
   out
 }
@@ -385,24 +435,43 @@ async fn entry_exists_no_follow(path : String) -> Bool {
 
 ///|
 async fn ensure_artifacts_dir(artifacts_dir : String) -> String {
-  if !entry_exists_no_follow(artifacts_dir) {
-    @fs.mkdir(artifacts_dir, recursive=true, permission=0o700)
+  let exists = entry_exists_no_follow(artifacts_dir) catch {
+    _ => fail("cannot access artifacts directory")
   }
-  guard @fs.kind(artifacts_dir, follow_symlink=false) is Directory else {
+  if !exists {
+    @fs.mkdir(artifacts_dir, recursive=true, permission=0o700) catch {
+      _ => fail("cannot create artifacts directory")
+    }
+  }
+  let kind = @fs.kind(artifacts_dir, follow_symlink=false) catch {
+    _ => fail("cannot inspect artifacts directory")
+  }
+  guard kind is Directory else {
     fail("artifacts directory is not a regular directory")
   }
-  @fs.realpath(artifacts_dir)
+  @fs.realpath(artifacts_dir) catch {
+    _ => fail("cannot resolve artifacts directory")
+  }
 }
 
 ///|
 async fn existing_artifacts_dir(artifacts_dir : String) -> String? {
-  if !entry_exists_no_follow(artifacts_dir) {
+  let exists = entry_exists_no_follow(artifacts_dir) catch {
+    _ => fail("cannot access artifacts directory")
+  }
+  if !exists {
     return None
   }
-  guard @fs.kind(artifacts_dir, follow_symlink=false) is Directory else {
+  let kind = @fs.kind(artifacts_dir, follow_symlink=false) catch {
+    _ => fail("cannot inspect artifacts directory")
+  }
+  guard kind is Directory else {
     fail("artifacts directory is not a regular directory")
   }
-  Some(@fs.realpath(artifacts_dir))
+  let real = @fs.realpath(artifacts_dir) catch {
+    _ => fail("cannot resolve artifacts directory")
+  }
+  Some(real)
 }
 
 ///|
