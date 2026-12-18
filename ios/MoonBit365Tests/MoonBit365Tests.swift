@@ -27,8 +27,8 @@ private let pageFixtureHTML = """
         return UserDefaults(suiteName: name)!
     }()
 
-    private func testConsole(_ store: WKWebsiteDataStore = .nonPersistent()) -> ConsoleController {
-        ConsoleController(websiteDataStore: store, pageDefaults: pageDefaults)
+    private func testConsole(_ store: WKWebsiteDataStore? = nil) -> ConsoleController {
+        ConsoleController(websiteDataStore: store ?? .nonPersistent(), pageDefaults: pageDefaults)
     }
 
     @discardableResult
@@ -46,7 +46,7 @@ private let pageFixtureHTML = """
             hasWelcomeScreen() && chat.accessibilityElementsHidden && cover.isHidden && account.url != nil && !account.isLoading
         }, object: nil)
         // A fresh WebKit process can take longer to launch than a normal UI interaction.
-        let result = await XCTWaiter.fulfillment(of: [ready], timeout: 30)
+        let result = await XCTWaiter.fulfillment(of: [ready], timeout: WebKitTimeout.launch)
         return try XCTUnwrap(result == .completed ? account.url : nil,
             "Timed out waiting for the welcome screen (attached: \(hasWelcomeScreen()), account URL present: \(account.url != nil), " +
             "account loading: \(account.isLoading), conversation hidden: \(chat.accessibilityElementsHidden), cover hidden: \(cover.isHidden))",
@@ -55,14 +55,12 @@ private let pageFixtureHTML = """
 
     private func performDrawerAction(_ action: ConsoleCatalog.Action, in controller: ConsoleController) async throws {
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden }, object: nil)
-        await fulfillment(of: [visible], timeout: 8)
+        try await waitUntil { !button.isHidden }
         button.sendActions(for: .primaryActionTriggered)
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
         host.rootView.perform(action)
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawer.parent == nil }, object: nil)
-        await fulfillment(of: [settled], timeout: 8)
+        try await waitUntil { drawer.parent == nil }
     }
 
     func testTypedCommandsMatchSharedWireExamples() throws {
@@ -147,7 +145,7 @@ private let pageFixtureHTML = """
         let document = try XCTUnwrap(hello["documentId"] as? String)
         let web = WKWebView()
         web.loadHTMLString("<script>window.consoleMobileShellV2 = {documentId: '\(document)'}</script>", baseURL: Console.home)
-        try await waitForPageCondition("window.consoleMobileShellV2", in: web)
+        try await waitForPageCondition("window.consoleMobileShellV2", in: web, timeout: WebKitTimeout.launch)
 
         for (name, invalid) in try XCTUnwrap(messages["invalidHelloCapabilities"]) {
             let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory", "sidebar"])
@@ -156,7 +154,7 @@ private let pageFixtureHTML = """
             malformed["capabilities"] = invalid
             shell.receive(malformed, in: web, didNegotiate: { XCTFail(name); ready.fulfill() }, deliver: { _, _, _ in })
             shell.receive(hello, in: web, didNegotiate: { ready.fulfill() }, deliver: { _, _, _ in })
-            await fulfillment(of: [ready], timeout: 5)
+            try await requireFulfillment(ready, timeout: 5)
             XCTAssertEqual(shell.capabilities, ["page", "account", "cloudHistory"], name)
         }
     }
@@ -175,7 +173,7 @@ private let pageFixtureHTML = """
             }};
             </script>
             """, baseURL: Console.home)
-        try await waitForPageCondition("window.consoleMobileShellV2", in: web)
+        try await waitForPageCondition("window.consoleMobileShellV2", in: web, timeout: WebKitTimeout.launch)
         let shell = ConsoleMobileShell(offering: ["page", "account", "cloudHistory"])
         let ready = expectation(description: "negotiated document")
         func receive(_ message: ConsoleMobileShell.Message) {
@@ -183,7 +181,7 @@ private let pageFixtureHTML = """
                           deliver: { _, _, _ in XCTFail("Unexpected state or event") })
         }
         receive(hello)
-        await fulfillment(of: [ready], timeout: 5)
+        try await requireFulfillment(ready, timeout: 5)
         // The partial hello does not grant the drawer, even in the live document.
         receive(try XCTUnwrap(messages["sidebar"]))
         receive(try XCTUnwrap(messages["openSidebar"]))
@@ -218,10 +216,10 @@ private let pageFixtureHTML = """
         let silent = ConsoleMobileShell(offering: shell.offered, resultTimeout: .zero)
         let connected = expectation(description: "reconnected")
         silent.receive(hello, in: web, didNegotiate: { connected.fulfill() }, deliver: { _, _, _ in })
-        await fulfillment(of: [connected], timeout: 5)
+        try await requireFulfillment(connected, timeout: 5)
         let expired = expectation(description: "lost result")
         silent.send(.open(chat), web: web) { outcomes.append($0); expired.fulfill() }
-        await fulfillment(of: [expired], timeout: 5)
+        try await requireFulfillment(expired, timeout: 5)
         try await waitForPageCondition("commands.length === 3", in: web)
         var late = try XCTUnwrap(messages["completed"])
         late["requestId"] = try await web.evaluateJavaScript("commands[2].requestId")
@@ -269,19 +267,13 @@ private let pageFixtureHTML = """
             </script>
             """
         controller.loadLocalHTML(html, at: Console.home)
-        func until(_ check: @escaping () -> Bool, line: UInt = #line) async throws {
-            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in check() }, object: nil)
-            let outcome = await XCTWaiter.fulfillment(of: [expectation], timeout: 10)
-            XCTAssertEqual(outcome, .completed, line: line)
-            if outcome != .completed { throw CocoaError(.coderValueNotFound) }
-        }
         func openDrawer() throws -> (SidebarDrawer, NavigationModel) {
             menu.sendActions(for: .primaryActionTriggered)
             let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
             let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
             return (drawer, host.rootView.model)
         }
-        try await until { !menu.isHidden && cover.isHidden }
+        try await waitUntil(timeout: WebKitTimeout.launch) { !menu.isHidden && cover.isHidden }
         var ids: [String] = []
         for index in [1, 0] {
             let (drawer, model) = try openDrawer()
@@ -289,7 +281,7 @@ private let pageFixtureHTML = """
             let id = try XCTUnwrap(model.cloudChats.indices.contains(index) ? model.cloudChats[index].id : nil)
             ids.append(id.session)
             model.openCloudChat(id)
-            try await until { drawer.parent == nil }
+            try await waitUntil(timeout: 10) { drawer.parent == nil }
         }
         let opened = try await web.evaluateJavaScript("opened")
         XCTAssertEqual(opened as? [String], ids)
@@ -302,13 +294,13 @@ private let pageFixtureHTML = """
             post(f.history);
             true;
             """)
-        try await until { drawerA.parent == nil }
+        try await waitUntil(timeout: 10) { drawerA.parent == nil }
         let (drawerB, modelB) = try openDrawer()
         XCTAssertEqual(modelB.catalog.account, "account-b")
         XCTAssertTrue(modelB.cloudChats.isEmpty)
         modelA.openCloudChat(oldChat.id)
         _ = try await web.evaluateJavaScript("post(f.crashed); post(f.account); post(f.history); catalog('account-a'); true")
-        try await until { drawerB.parent == nil && menu.isHidden }
+        try await waitUntil(timeout: 10) { drawerB.parent == nil && menu.isHidden }
         let afterCrash = try await web.evaluateJavaScript("opened")
         XCTAssertEqual(afterCrash as? [String], ids)
 
@@ -325,7 +317,7 @@ private let pageFixtureHTML = """
             });
             </script>
             """, at: Console.home)
-        try await until { !web.isLoading && cover.isHidden }
+        try await waitUntil(timeout: 10) { !web.isLoading && cover.isHidden }
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         XCTAssertTrue(menu.isHidden)
     }
@@ -363,10 +355,9 @@ private let pageFixtureHTML = """
 
         controller.loadLocalHTML("<html style='background:#191919'><body>\(pageFixtureHTML)<div id='app'></div></body></html>", at: url)
         XCTAssertNotNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
-        let waiting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil(timeout: WebKitTimeout.launch) {
             !web.isLoading && !controller.conversationView.accessibilityElementsHidden && !cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [waiting], timeout: 10)
+        }
         XCTAssertTrue(rabbit.isHidden, "A later page load must not replay the launch mark")
         let stored = try await web.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')")
         XCTAssertEqual(stored as? String, "fixture")
@@ -376,15 +367,12 @@ private let pageFixtureHTML = """
             """)
         XCTAssertFalse(cover.isHidden, "The presence of transcript markup must not release the native cover")
         _ = try await web.evaluateJavaScript("reportPage('chat')")
-        let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
-        await fulfillment(of: [rendered], timeout: 10)
+        try await waitUntil(timeout: 10) { cover.isHidden }
         XCTAssertNil(cover.subviews.first { $0.accessibilityIdentifier == "console.previousScreen" })
         _ = try await web.evaluateJavaScript("reportPage('loading', {inline: false})")
-        let switching = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !cover.isHidden }, object: nil)
-        await fulfillment(of: [switching], timeout: 5)
+        try await waitUntil(timeout: 5) { !cover.isHidden }
         _ = try await web.evaluateJavaScript("reportPage('ready')")
-        let recoverable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cover.isHidden }, object: nil)
-        await fulfillment(of: [recoverable], timeout: 5)
+        try await waitUntil(timeout: 5) { cover.isHidden }
     }
 
     func testPackagedChatReleasesCoverAfterTwoFailedStatePosts() async throws {
@@ -411,9 +399,9 @@ private let pageFixtureHTML = """
         defer { window.isHidden = true }
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         try await waitForFrontend(web, at: Console.home)
-        await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil {
             cover.isHidden
-        }, object: nil)], timeout: 8)
+        }
         let lost = try await web.evaluateJavaScript("lostPageStates") as? Int
         XCTAssertEqual(lost, 2)
     }
@@ -429,9 +417,9 @@ private let pageFixtureHTML = """
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         func openChat() async throws {
             try await performDrawerAction(.newCloud, in: controller)
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil {
                 !controller.composer.isHidden && cover.isHidden
-            }, object: nil)], timeout: 8)
+            }
         }
         try await waitForFrontend(web, at: Console.home)
         try await openChat()
@@ -441,10 +429,9 @@ private let pageFixtureHTML = """
             """)
         let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
         let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
-        let recovered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil {
             controller.composer.isHidden && !cover.isHidden && !recovery.isHidden
-        }, object: nil)
-        await fulfillment(of: [recovered], timeout: 8)
+        }
         let retry = try XCTUnwrap(recovery.arrangedSubviews.compactMap { $0 as? UIButton }.first {
             $0.title(for: .normal) == String(localized: "Retry")
         })
@@ -481,9 +468,9 @@ private let pageFixtureHTML = """
             defer { window.isHidden = true }
             let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
             try await waitForFrontend(web, at: Console.home)
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil(timeout: 16) {
                 cover.isHidden
-            }, object: nil)], timeout: 16)
+            }
             let ids = try await web.evaluateJavaScript("hellos") as? [String]
             XCTAssertEqual(ids?.count, 2)
             XCTAssertEqual(ids?.first, ids?.last)
@@ -521,21 +508,16 @@ private let pageFixtureHTML = """
         XCTAssertEqual(capabilities?.contains("hostedSurfaces"), !partial)
         let cover = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "console.loading" })
         let composer = controller.composer
-        func waitUntil(_ condition: @escaping () -> Bool, line: UInt = #line) async {
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
-            let outcome = await XCTWaiter.fulfillment(of: [ready], timeout: 8)
-            XCTAssertEqual(outcome, .completed, line: line)
-        }
-        await waitUntil { cover.isHidden }
+        try await waitUntil { cover.isHidden }
         try await performDrawerAction(.newCloud, in: controller)
-        await waitUntil { !composer.isHidden && composer.editor.isEditable }
+        try await waitUntil { !composer.isHidden && composer.editor.isEditable }
         let draft = "你好 🌙"
         XCTAssertTrue(composer.editor.becomeFirstResponder())
         composer.editor.insertText(draft)
-        await waitUntil { composer.state?.text == draft }
+        try await waitUntil { composer.state?.text == draft }
         composer.editor.resignFirstResponder()
         try await performDrawerAction(.importCloud, in: controller)
-        await waitUntil { composer.isHidden }
+        try await waitUntil { composer.isHidden }
         if partial {
             try await waitForPageCondition("document.querySelector('#session-import-dialog:modal')", in: web)
             _ = try await web.evaluateJavaScript("""
@@ -547,19 +529,19 @@ private let pageFixtureHTML = """
             try await waitForPageCondition("document.activeElement === link && link.value.endsWith('/share/test')", in: web)
             _ = try await web.evaluateJavaScript("document.querySelector('dialog:modal button[aria-label=Close]').click()")
         } else {
-            await waitUntil { self.toolForm(in: controller) != nil }
+            try await waitUntil { self.toolForm(in: controller) != nil }
             let form = try XCTUnwrap(toolForm(in: controller))
             let field = try XCTUnwrap(form.page.items.first { $0.kind == .field }?.id)
             form.edit(field, "https://moonbit365.com/share/test")
-            await waitUntil {
+            try await waitUntil {
                 self.toolForm(in: controller)?.page.items.contains { $0.id == "import" && $0.enabled == true } == true
             }
             try XCTUnwrap(toolForm(in: controller)).perform("close")
         }
-        await waitUntil { !composer.isHidden && composer.editor.text == draft }
+        try await waitUntil { !composer.isHidden && composer.editor.text == draft }
         XCTAssertTrue(composer.editor.becomeFirstResponder())
         composer.editor.insertText("!")
-        await waitUntil { composer.state?.text == draft + "!" }
+        try await waitUntil { composer.state?.text == draft + "!" }
     }
 
     func testPasteAndDocumentAcceptTheByteLimitAndRejectOneByteOver() async throws {
@@ -629,31 +611,28 @@ private let pageFixtureHTML = """
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let composer = controller.composer
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
         try await waitForFrontend(web, at: Console.home)
         try await performDrawerAction(.newCloud, in: controller)
-        await waitUntil { !composer.isHidden && composer.buttons["attach"]?.isHidden == false }
+        try await waitUntil { !composer.isHidden && composer.buttons["attach"]?.isHidden == false }
         let attach = try XCTUnwrap(composer.buttons["attach"])
         func select(_ title: String) throws {
             let actions = attach.menu?.children.compactMap { $0 as? UIAction }
             attach.sendAction(try XCTUnwrap(actions?.first { $0.title == title }))
         }
-        func openMenu() async {
+        func openMenu() async throws {
             attach.performPrimaryAction()
-            await waitUntil { attach.isHeld }
+            try await waitUntil { attach.isHeld }
             attach.contextMenuInteraction?.dismissMenu()
-            await waitUntil { !attach.isHeld }
+            try await waitUntil { !attach.isHeld }
         }
-        await openMenu()
+        try await openMenu()
         try select(String(localized: "Photo Library"))
-        await waitUntil { controller.presentedViewController is PHPickerViewController }
+        try await waitUntil { controller.presentedViewController is PHPickerViewController }
         let photos = try XCTUnwrap(controller.presentedViewController as? PHPickerViewController)
         photos.delegate?.picker(photos, didFinishPicking: [])
-        await waitUntil { controller.presentedViewController == nil }
+        try await waitUntil { controller.presentedViewController == nil }
         try select(String(localized: "Choose Files"))
-        await waitUntil { controller.presentedViewController is UIDocumentPickerViewController }
+        try await waitUntil { controller.presentedViewController is UIDocumentPickerViewController }
         let picker = try XCTUnwrap(controller.presentedViewController as? UIDocumentPickerViewController)
         XCTAssertTrue(picker.allowsMultipleSelection)
         let png = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { _ in }
@@ -672,7 +651,7 @@ private let pageFixtureHTML = """
         picker.delegate?.documentPicker?(picker, didPickDocumentsAt: urls)
         let selected = try await attachments(2)
         XCTAssertEqual(selected.map(\.title), urls.map(\.lastPathComponent))
-        await waitUntil { controller.presentedViewController == nil }
+        try await waitUntil { controller.presentedViewController == nil }
 
         // Send stays disabled until every file is confirmed. Each confirmation replaces the panel token.
         for file in selected {
@@ -680,7 +659,7 @@ private let pageFixtureHTML = """
             let item = try XCTUnwrap(panel.items.first { $0.id == file.id })
             let confirm = try XCTUnwrap(item.actions?.first { $0.id == file.id + ":upload" && $0.enabled })
             composer.activateControl(confirm.id, snapshot: panel.token)
-            await waitUntil { composer.controls?.items.contains { $0.id == file.id && $0.kind == .chip } == true }
+            try await waitUntil { composer.controls?.items.contains { $0.id == file.id && $0.kind == .chip } == true }
         }
 
         let editor = composer.editor
@@ -706,27 +685,27 @@ private let pageFixtureHTML = """
         }
         XCTAssertTrue(editor.becomeFirstResponder())
         editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
-        await waitUntil { editor.markedTextRange != nil && composer.buttons["send"]?.isHidden == false }
+        try await waitUntil { editor.markedTextRange != nil && composer.buttons["send"]?.isHidden == false }
         XCTAssertTrue(editor.isFirstResponder)
         editor.insertText("你")
         editor.unmarkText()
         editor.insertText("好 🌙\n这是第二行。")
-        await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
+        try await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
         let draft = "你好 🌙\n这是第二行。"
         XCTAssertEqual(editor.text, draft)
         guard await dismissKeyboard() else { return XCTFail("Keyboard dismissal left the editor focused after text input") }
         let original = UIInterfaceOrientationMask(rawValue: 1 << scene.interfaceOrientation.rawValue)
         defer { scene.requestGeometryUpdate(.iOS(interfaceOrientations: original)) }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
-        await waitUntil { window.bounds.width > window.bounds.height }
+        try await waitUntil { window.bounds.width > window.bounds.height }
         XCTAssertTrue(editor.becomeFirstResponder())
-        await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
-        await waitUntil { composer.state?.text == draft }
+        try await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
+        try await waitUntil { composer.state?.text == draft }
         XCTAssertEqual(editor.text, draft)
-        await openMenu()
+        try await openMenu()
         composer.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
         editor.insertText(String(repeating: "\n长草稿", count: 20))
-        await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
+        try await waitUntil { canTapAboveKeyboard(dismiss) && canTapAboveKeyboard(send) }
 
         let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { _ in }
         let other = NSMutableData()
@@ -774,17 +753,15 @@ private let pageFixtureHTML = """
         }
         let home = try XCTUnwrap(screen())
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "appearance" }).id)
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !choices().isEmpty }, object: nil)
-        await fulfillment(of: [ready], timeout: 8)
+        try await waitUntil { !choices().isEmpty }
         XCTAssertFalse(try XCTUnwrap(screen()).showsWebContent)
         for (label, style) in [("Dark", UIKeyboardAppearance.dark), ("Light", .light), ("System", .default)] {
             let option = try XCTUnwrap(choices().first { $0.label == label })
             try XCTUnwrap(screen()).performControl(option.id)
-            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil(timeout: 5) {
                 controller.composer.editor.keyboardAppearance == style &&
                     choices().first(where: \.selected)?.id == option.id
-            }, object: nil)
-            await fulfillment(of: [updated], timeout: 5)
+            }
         }
     }
 
@@ -800,45 +777,42 @@ private let pageFixtureHTML = """
         func screen() -> ConsoleSettingsScreen? {
             controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first
         }
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
         try await waitForFrontend(web, at: Console.home)
         try await performDrawerAction(.tool("settings"), in: controller)
-        await waitUntil { screen() != nil }
+        try await waitUntil { screen() != nil }
         // A hosted form can unmount directly, without dispatching a dialog close event.
         _ = try await web.evaluateJavaScript("""
             const overlay = document.createElement('dialog');
             document.body.append(overlay); overlay.showModal();
             """)
-        await waitUntil { screen() == nil }
+        try await waitUntil { screen() == nil }
         _ = try await web.evaluateJavaScript("overlay.remove()")
-        await waitUntil { screen()?.navigation.page == "overview" }
+        try await waitUntil { screen()?.navigation.page == "overview" }
         let home = try XCTUnwrap(screen())
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "remote" }).id)
-        await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
+        try await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
         let first = try XCTUnwrap(screen())
         let form = try XCTUnwrap(first.devices)
         first.performControl(try XCTUnwrap(form.add).id)
         first.navigate("back")
         first.performControl(try XCTUnwrap(form.rows.first?.controls.first).id)
-        await waitUntil { screen() == nil }
-        await waitUntil { self.toolForm(in: controller)?.page.items.first?.close != nil }
+        try await waitUntil { screen() == nil }
+        try await waitUntil { self.toolForm(in: controller)?.page.items.first?.close != nil }
         let adding = try XCTUnwrap(toolForm(in: controller))
         XCTAssertFalse(adding.page.items.contains { $0.danger == true })
         adding.perform("close")
-        await waitUntil { screen()?.devices.map { $0.token != form.token } == true }
+        try await waitUntil { screen()?.devices.map { $0.token != form.token } == true }
         let devices = try XCTUnwrap(screen())
         let row = try XCTUnwrap(devices.devices?.rows.first)
         let remove = try XCTUnwrap(row.controls.first)
         XCTAssertTrue(remove.danger)
         devices.performControl(remove.id)
-        await waitUntil { screen() == nil }
-        await waitUntil { self.toolForm(in: controller)?.page.items.contains { $0.title == "Office Mac" } == true }
+        try await waitUntil { screen() == nil }
+        try await waitUntil { self.toolForm(in: controller)?.page.items.contains { $0.title == "Office Mac" } == true }
         let removing = try XCTUnwrap(toolForm(in: controller))
         XCTAssertTrue(removing.page.items.contains { $0.id == "remove" && $0.danger == true })
         removing.perform("close")
-        await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
+        try await waitUntil { screen()?.devices?.rows.first?.title == "Office Mac" }
     }
 
     func testNativeMCPAndArchivedChatsUseThePackagedConsole() async throws {
@@ -853,41 +827,38 @@ private let pageFixtureHTML = """
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let chat = controller.conversationView
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
         func settings() -> ConsoleSettingsScreen? {
             controller.children.compactMap { ($0 as? UIHostingController<ConsoleSettingsScreen>)?.rootView }.first
         }
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        await waitUntil { !menu.isHidden }
+        try await waitUntil { !menu.isHidden }
         menu.sendActions(for: .primaryActionTriggered)
         let sidebar = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first?.children
             .compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
         sidebar.rootView.perform(.tool("settings"))
-        await waitUntil { settings()?.navigation.page == "overview" }
+        try await waitUntil { settings()?.navigation.page == "overview" }
         let home = try XCTUnwrap(settings())
         XCTAssertEqual(home.identity?.login, "Lin")
         home.navigate(try XCTUnwrap(home.navigation.sections.first { $0.id == "connectors" }).id)
-        await waitUntil { settings()?.mcp?.form.rows.first?.title == "项目笔记" }
+        try await waitUntil { settings()?.mcp?.form.rows.first?.title == "项目笔记" }
         let mcp = try XCTUnwrap(settings())
         XCTAssertFalse(mcp.showsWebContent)
         mcp.performControl(try XCTUnwrap(mcp.mcp?.form.rows.first?.controls.first).id)
-        await waitUntil { settings()?.mcp?.form.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
+        try await waitUntil { settings()?.mcp?.form.rows.contains { $0.statuses.contains { $0.kind == .code } } == true }
         let active = try XCTUnwrap(settings())
         let waiting = try XCTUnwrap(active.mcp?.form.rows.first { $0.statuses.first?.kind == .code })
         XCTAssertEqual(waiting.statuses.first?.text, "SAMPLE-42")
         XCTAssertEqual(waiting.controls.map(\.kind), [.link, .button])
         XCTAssertTrue(chat.accessibilityElementsHidden)
         active.performControl(try XCTUnwrap(waiting.controls.first).id)
-        await waitUntil { !opened.isEmpty }
+        try await waitUntil { !opened.isEmpty }
         XCTAssertEqual(opened.map(\.absoluteString), ["https://provider.invalid/activate"])
         active.performControl(try XCTUnwrap(waiting.controls.last).id)
-        await waitUntil { settings()?.mcp?.form.refresh.enabled == true }
+        try await waitUntil { settings()?.mcp?.form.refresh.enabled == true }
 
         try XCTUnwrap(settings()).navigate("back")
-        await waitUntil { settings()?.navigation.page == "overview" }
+        try await waitUntil { settings()?.navigation.page == "overview" }
         let overview = try XCTUnwrap(settings())
         overview.navigate(try XCTUnwrap(overview.navigation.sections.first { $0.id == "data" }).id)
         func dataForm() -> ConsoleToolForm? {
@@ -897,38 +868,38 @@ private let pageFixtureHTML = """
         func archive() -> ConsoleSettings.Archive? { dataForm()?.page.items.last?.archive }
         func rows() -> [ConsoleSettings.Archive.Group.Chat] { archive()?.groups.flatMap(\.rows) ?? [] }
         func sharing() -> ConsoleToolPage.Item? { dataForm()?.page.items.first { $0.id == "sharing" } }
-        await waitUntil { archive() != nil && chat.accessibilityElementsHidden && sharing()?.on == false }
+        try await waitUntil { archive() != nil && chat.accessibilityElementsHidden && sharing()?.on == false }
         try XCTUnwrap(dataForm()).perform("sharing")
-        await waitUntil { sharing()?.on == true && sharing()?.enabled == true }
+        try await waitUntil { sharing()?.on == true && sharing()?.enabled == true }
         let savedPreference = try await web.callAsyncJavaScript("""
             const response = await fetch('/v1/me/preferences');
             return (await response.json()).allow_content_improvement;
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(savedPreference as? Bool, true)
 
-        await waitUntil { rows().map(\.title).sorted() == ["SwiftUI 设置页", "周会记录", "周会记录"] }
+        try await waitUntil { rows().map(\.title).sorted() == ["SwiftUI 设置页", "周会记录", "周会记录"] }
         let filter = try XCTUnwrap(archive()?.filter?.id)
         let search = try XCTUnwrap(dataForm())
         search.edit(filter, "周")
         search.edit(filter, "周会记录")
         search.edit(filter, "周会")
-        await waitUntil { archive()?.filter?.value == "周会" && rows().map(\.title) == ["周会记录", "周会记录"] }
+        try await waitUntil { archive()?.filter?.value == "周会" && rows().map(\.title) == ["周会记录", "周会记录"] }
         func act(_ title: String) throws {
             try XCTUnwrap(dataForm()).perform(XCTUnwrap(rows().first?.actions.first { $0.label == title }).id)
         }
         try act("Restore")
-        await waitUntil { rows().count == 1 && rows().first?.title == "周会记录" }
+        try await waitUntil { rows().count == 1 && rows().first?.title == "周会记录" }
         try act("Delete")
-        await waitUntil { archive()?.confirmation?.message.contains("周会记录") == true }
+        try await waitUntil { archive()?.confirmation?.message.contains("周会记录") == true }
         let stale = try XCTUnwrap(dataForm())
         let confirm = try XCTUnwrap(archive()?.confirmation?.confirm.id)
         stale.perform(try XCTUnwrap(archive()?.confirmation?.cancel.id))
-        await waitUntil { archive()?.confirmation == nil && rows().count == 1 }
+        try await waitUntil { archive()?.confirmation == nil && rows().count == 1 }
         stale.perform(confirm)
         try act("Delete")
-        await waitUntil { archive()?.confirmation?.confirm.enabled == true }
+        try await waitUntil { archive()?.confirmation?.confirm.enabled == true }
         try XCTUnwrap(dataForm()).perform(confirm)
-        await waitUntil { archive()?.confirmation == nil && archive()?.empty != nil && rows().isEmpty }
+        try await waitUntil { archive()?.confirmation == nil && archive()?.empty != nil && rows().isEmpty }
         let remainingMeetings = try await web.callAsyncJavaScript("""
             const response = await fetch('/v1/sessions');
             const {sessions} = await response.json();
@@ -936,9 +907,9 @@ private let pageFixtureHTML = """
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(remainingMeetings as? [Bool], [false], "One meeting was restored and the other was deleted")
         try XCTUnwrap(dataForm()).edit(filter, "")
-        await waitUntil { rows().map(\.title) == ["SwiftUI 设置页"] }
+        try await waitUntil { rows().map(\.title) == ["SwiftUI 设置页"] }
         try XCTUnwrap(dataForm()).perform(XCTUnwrap(rows().first?.open?.id))
-        await waitUntil { settings() == nil && !chat.accessibilityElementsHidden }
+        try await waitUntil { settings() == nil && !chat.accessibilityElementsHidden }
         XCTAssertEqual(web.url?.lastPathComponent, "00000000-0000-4000-8000-000000000000")
     }
 
@@ -966,12 +937,9 @@ private let pageFixtureHTML = """
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKey() }
         let chat = controller.conversationView
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(chat.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        await waitUntil { !menu.isHidden }
+        try await waitUntil { !menu.isHidden }
         menu.sendActions(for: .primaryActionTriggered)
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         let sidebar = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
@@ -979,25 +947,25 @@ private let pageFixtureHTML = """
         func toolbar() -> UIHostingController<ConsoleSkillsBar>? {
             controller.children.compactMap { $0 as? UIHostingController<ConsoleSkillsBar> }.first
         }
-        await waitUntil { toolbar()?.rootView.page.title == "Skills" && drawer.parent == nil }
+        try await waitUntil { toolbar()?.rootView.page.title == "Skills" && drawer.parent == nil }
         let bar = try XCTUnwrap(toolbar())
         bar.rootView.perform("installed")
-        await waitUntil { bar.rootView.page.list?.tabs.contains { $0.id == "installed" && $0.selected && $0.count == 1 } == true }
+        try await waitUntil { bar.rootView.page.list?.tabs.contains { $0.id == "installed" && $0.selected && $0.count == 1 } == true }
         func installed() -> ConsoleToolPage.Item? {
             toolbar()?.rootView.content?.page.items.first { $0.kind == .button && $0.title == "typst" }
         }
-        await waitUntil { installed() != nil && chat.accessibilityElementsHidden }
+        try await waitUntil { installed() != nil && chat.accessibilityElementsHidden }
         let list = try XCTUnwrap(toolbar()?.rootView.content)
         list.edit("query", "nothing-in-library")
-        await waitUntil { installed() == nil }
+        try await waitUntil { installed() == nil }
         try XCTUnwrap(toolbar()?.rootView.content).edit("query", "typ")
-        await waitUntil { installed() != nil }
+        try await waitUntil { installed() != nil }
         try XCTUnwrap(toolbar()?.rootView.content).perform(XCTUnwrap(installed()?.id))
-        await waitUntil { toolbar() != nil && toolbar()?.rootView.page.list == nil }
+        try await waitUntil { toolbar() != nil && toolbar()?.rootView.page.list == nil }
         try XCTUnwrap(toolbar()).rootView.perform("back")
-        await waitUntil { toolbar()?.rootView.page.list != nil }
+        try await waitUntil { toolbar()?.rootView.page.list != nil }
         try XCTUnwrap(toolbar()).rootView.perform("close")
-        await waitUntil { toolbar() == nil && !menu.isHidden && !chat.accessibilityElementsHidden }
+        try await waitUntil { toolbar() == nil && !menu.isHidden && !chat.accessibilityElementsHidden }
     }
 
     func testPackagedSignInSurvivesHandoffAndSignOutSurvivesRelaunch() async throws {
@@ -1072,10 +1040,9 @@ private let pageFixtureHTML = """
             guard case .tool(.settingsGeneral, let form) = screen?.nativeForm else { return nil }
             return form
         }
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil {
             general()?.page.items.contains { $0.id == "signOut" && $0.enabled == true } == true
-        }, object: nil)
-        await fulfillment(of: [ready], timeout: 8)
+        }
         XCTAssertFalse(controller.children.contains { $0 is UIHostingController<WelcomeScreen> })
         try XCTUnwrap(general()).perform("signOut")
         try await waitForPageCondition("typeof confirmLogout === 'function'", in: web)
@@ -1154,8 +1121,7 @@ private let pageFixtureHTML = """
         _ = try await web.evaluateJavaScript("window.reconnect = true")
         retry.perform("retry")
         try await performDrawerAction(.newCloud, in: controller)
-        let chat = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !controller.composer.isHidden }, object: nil)
-        await fulfillment(of: [chat], timeout: 8)
+        try await waitUntil { !controller.composer.isHidden }
     }
 
     func testPackagedConsoleRestoresAndReloadsDeviceRoutes() async throws {
@@ -1211,7 +1177,7 @@ private let pageFixtureHTML = """
         let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             web.url == Console.home && !web.isLoading
         }, object: nil)
-        guard await XCTWaiter.fulfillment(of: [finished], timeout: 10) == .completed else {
+        guard await XCTWaiter.fulfillment(of: [finished], timeout: WebKitTimeout.launch) == .completed else {
             return XCTFail("The second local document did not finish navigating")
         }
         let text = try await web.evaluateJavaScript("document.querySelector('#app > main')?.textContent")
@@ -1238,10 +1204,9 @@ private let pageFixtureHTML = """
             """
         }
         controller.loadLocalHTML(notice(unavailable: false), at: dead)
-        let transient = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil(timeout: WebKitTimeout.launch) {
             web.url == dead && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [transient], timeout: 10)
+        }
         XCTAssertEqual(pageDefaults.url(forKey: "console.lastPage"), dead)
         _ = try await web.evaluateJavaScript("reportPage('unavailable', {reason: 'Unavailable'})")
         try await waitForFrontend(web, at: Console.home)
@@ -1297,19 +1262,17 @@ private let pageFixtureHTML = """
             <section id="transcript">Ready</section>
             <script>addEventListener('load', () => reportPage('chat'))</script>
             """, at: Console.home)
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil(timeout: WebKitTimeout.launch) {
             web.url == Console.home && !web.isLoading && !controller.conversationView.accessibilityElementsHidden && cover.isHidden
-        }, object: nil)
-        await fulfillment(of: [ready], timeout: 10)
+        }
 
         let destination = try XCTUnwrap(URL(string: "/cloud/session/a%2Fb", relativeTo: Console.origin)?.absoluteURL)
         try await begin(controller, web, destination)
         let status = try XCTUnwrap(cover.subviews.compactMap { $0 as? UIStackView }.first)
         let recovery = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? UIStackView }.first)
-        let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil(timeout: 20) {
             !cover.isHidden && !recovery.isHidden
-        }, object: nil)
-        await fulfillment(of: [offered], timeout: 20)
+        }
         let buttons = recovery.arrangedSubviews.compactMap { $0 as? UIButton }
         let retry = try XCTUnwrap(buttons.first { $0.title(for: .normal) == String(localized: "Retry") })
         retry.sendActions(for: .touchUpInside)
@@ -1374,7 +1337,7 @@ private let pageFixtureHTML = """
         let entry = DocumentLoaded()
         web.navigationDelegate = entry
         web.load(data, mimeType: "application/x-webarchive", characterEncodingName: "utf-8", baseURL: url)
-        await fulfillment(of: [entry.loaded], timeout: 30)
+        try await requireFulfillment(entry.loaded, timeout: WebKitTimeout.launch)
         try await ConsoleController.startFrontend(in: web, account: nil)
         try await waitForFrontend(web, at: url)
         let assetsLoaded = try await web.callAsyncJavaScript("""
@@ -1383,30 +1346,6 @@ private let pageFixtureHTML = """
             return (await viewer.text()).includes('OpenSeek session viewer') && typeof mermaid.default.render === 'function';
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(assetsLoaded as? Bool, true)
-    }
-
-    private func waitForFrontend(
-        _ web: WKWebView, at url: URL, file: StaticString = #filePath, line: UInt = #line
-    ) async throws {
-        // A cold WebContent process can take over 40 seconds to start on a CI simulator.
-        let firstLoad = web.url == nil || web.url?.absoluteString == "about:blank"
-        let rendered = XCTestExpectation(description: "Render \(url)")
-        let probe = Task {
-            while !Task.isCancelled {
-                if !web.isLoading, web.url == url,
-                   (try? await web.evaluateJavaScript("!window.beforeReload && document.querySelector('#app')?.childElementCount > 0 && document.styleSheets.length > 0")) as? Bool == true {
-                    rendered.fulfill()
-                    return
-                }
-                try await Task.sleep(for: .milliseconds(100))
-            }
-        }
-        defer { probe.cancel() }
-        // Bound the wait even if WebKit stops answering JavaScript calls.
-        let result = await XCTWaiter.fulfillment(of: [rendered], timeout: firstLoad ? 60 : 25)
-        _ = try XCTUnwrap(result == .completed ? web.url : nil,
-            "Packaged frontend did not render at \(url) (current: \(web.url?.absoluteString ?? "nil"), loading: \(web.isLoading))",
-            file: file, line: line)
     }
 
     func testAttachmentCameraPurposeIsInAppBundle() throws {
@@ -1443,7 +1382,7 @@ private let pageFixtureHTML = """
         let loaded = DocumentLoaded()
         web.navigationDelegate = loaded
         web.loadHTMLString("<title>Console</title>", baseURL: Console.home)
-        await fulfillment(of: [loaded.loaded], timeout: 10)
+        try await requireFulfillment(loaded.loaded, timeout: WebKitTimeout.launch)
 
         let controller = ConsoleController()
         web.navigationDelegate = controller
@@ -1474,10 +1413,9 @@ private let pageFixtureHTML = """
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 1000);
                 """, arguments: ["filename": filename, "type": type, "bytes": Array(bytes)], in: nil, contentWorld: .page)
-            let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil {
                 FileManager.default.fileExists(atPath: destination.path)
-            }, object: nil)
-            await fulfillment(of: [saved], timeout: 8)
+            }
             XCTAssertEqual(try Data(contentsOf: destination), bytes)
         }
         XCTAssertEqual(try Data(contentsOf: html), original)
@@ -1583,16 +1521,13 @@ private let pageFixtureHTML = """
         defer { window.isHidden = true; previous?.makeKey() }
         try await waitForFrontend(web, at: Console.home)
         let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
-        await waitUntil { !menu.isHidden }
+        try await waitUntil { !menu.isHidden }
         menu.sendActions(for: .primaryActionTriggered)
         let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
         drawer.showWorkspaces()
         let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<RemoteWorkspaces> }.first)
         let model = host.rootView.model
-        await waitUntil { model.workspaces.account == "123" && !model.workspaces.loading }
+        try await waitUntil { model.workspaces.account == "123" && !model.workspaces.loading }
         XCTAssertTrue(model.workspaces.devices.isEmpty)
         XCTAssertNil(model.workspaces.error)
         _ = try await web.evaluateJavaScript("""
@@ -1602,17 +1537,16 @@ private let pageFixtureHTML = """
             if let scroll = view as? UIScrollView, scroll.refreshControl != nil { return scroll }
             return view.subviews.lazy.compactMap { refreshableScroll(in: $0) }.first
         }
-        let mounted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        try await waitUntil(timeout: 5) {
             refreshableScroll(in: host.view) != nil
-        }, object: nil)
-        await fulfillment(of: [mounted], timeout: 5)
+        }
         let scroll = try XCTUnwrap(refreshableScroll(in: host.view))
         XCTAssertTrue(scroll.alwaysBounceVertical)
         XCTAssertLessThan(scroll.contentSize.height, scroll.bounds.height)
         let control = try XCTUnwrap(scroll.refreshControl)
         control.beginRefreshing()
         control.sendActions(for: .valueChanged)
-        await waitUntil { model.workspaces.devices.first?.hostname == "east.local" && !model.workspaces.loading }
+        try await waitUntil { model.workspaces.devices.first?.hostname == "east.local" && !model.workspaces.loading }
         XCTAssertEqual(model.workspaces.devices.first?.id, "remote.lab")
     }
 
@@ -1628,17 +1562,15 @@ private let pageFixtureHTML = """
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         for (action, control) in [("importGithub", "refresh"), ("importCloud", "file")] {
-            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !button.isHidden && edge.isEnabled }, object: nil)
-            await fulfillment(of: [available], timeout: 8)
+            try await waitUntil { !button.isHidden && edge.isEnabled }
             button.sendActions(for: .primaryActionTriggered)
             let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
             let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
             let item = try XCTUnwrap(host.rootView.model.catalog.action(action))
             host.rootView.perform(.init(id: item.id))
-            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            try await waitUntil(timeout: 5) {
                 drawer.parent == nil && button.isHidden && !edge.isEnabled && self.toolForm(in: controller) != nil
-            }, object: nil)
-            await fulfillment(of: [closed], timeout: 5)
+            }
             let form = try XCTUnwrap(toolForm(in: controller))
             XCTAssertTrue(form.page.items.contains { $0.id == control })
             form.perform(try XCTUnwrap(form.page.items.first?.close?.id))
@@ -1695,20 +1627,17 @@ private let pageFixtureHTML = """
             let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: window)
             return window.hitTest(point, with: nil) === button
         }
-        func until(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
-        await until { reachable(menu) && reachable(jump) }
+        try await waitUntil(timeout: WebKitTimeout.launch) { reachable(menu) && reachable(jump) }
         web.scrollView.setZoomScale(2, animated: false)
         XCTAssertGreaterThan(web.scrollView.zoomScale, 1)
         XCTAssertTrue(reachable(menu))
         let export = try XCTUnwrap(menu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" })
         menu.sendAction(export)
         try await waitForPageCondition("exportDialog.open", in: web)
-        await until { !reachable(jump) && !reachable(menu) }
+        try await waitUntil { !reachable(jump) && !reachable(menu) }
         jump.sendActions(for: .primaryActionTriggered)
         _ = try await web.evaluateJavaScript("exportDialog.close(); showConversation('restored-conversation'); true")
-        await until { reachable(jump) && reachable(menu) }
+        try await waitUntil { reachable(jump) && reachable(menu) }
         jump.sendActions(for: .primaryActionTriggered)
         try await waitForPageCondition("jumps === 1 && messages.scrollTop >= messages.scrollHeight - messages.clientHeight - 1", in: web)
     }
@@ -1718,7 +1647,7 @@ private let pageFixtureHTML = """
         let loaded = DocumentLoaded()
         web.navigationDelegate = loaded
         web.loadHTMLString("<textarea id='task'></textarea>", baseURL: Console.home)
-        await fulfillment(of: [loaded.loaded], timeout: 10)
+        try await requireFulfillment(loaded.loaded, timeout: WebKitTimeout.launch)
         _ = try await web.evaluateJavaScript("document.querySelector('#task').value = 'Unsent draft'")
 
         let remote = ConsoleWorkspaces(account: "123", devices: [], projects: [], loading: false, inWorkspace: false, error: nil, actions: [])
@@ -1755,7 +1684,7 @@ private let pageFixtureHTML = """
         XCTAssertFalse(surface.isHidden)
         XCTAssertFalse(closeButton.isHidden)
         drawer.settle(open: false, animated: false)
-        await fulfillment(of: [closed], timeout: 2)
+        try await requireFulfillment(closed, timeout: 2)
         XCTAssertEqual(web.transform, .identity)
         let draft = try await web.evaluateJavaScript("document.querySelector('#task').value")
         XCTAssertEqual(draft as? String, "Unsent draft")
@@ -1781,15 +1710,6 @@ private let pageFixtureHTML = """
         XCTAssertFalse(controller.conversationView.accessibilityElementsHidden)
         refreshed.perform("cloud")
         try await waitForFrontend(web, at: Console.home)
-    }
-
-    private func waitForPageCondition(_ expression: String, in web: WKWebView, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < deadline {
-            if (try? await web.evaluateJavaScript("Boolean(\(expression))")) as? Bool == true { return }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTFail("Timed out waiting for \(expression)", line: line)
     }
 
     func testSlowCloudSendShowsOneBubbleAndRestoresDraftOnRejection() async throws {
@@ -1818,15 +1738,12 @@ private let pageFixtureHTML = """
         try await performDrawerAction(.newCloud, in: controller)
         let composer = controller.composer
         let send = try XCTUnwrap(composer.buttons["send"])
-        func waitUntil(_ condition: @escaping () -> Bool) async {
-            await fulfillment(of: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)], timeout: 8)
-        }
-        await waitUntil { !composer.isHidden && composer.editor.isEditable }
+        try await waitUntil { !composer.isHidden && composer.editor.isEditable }
         XCTAssertTrue(composer.editor.becomeFirstResponder())
         let editor = composer.editor
         editor.insertText("你好，")
         editor.setMarkedText("shijie", selectedRange: NSRange(location: 6, length: 0))
-        await waitUntil { composer.state?.text == "你好，shijie" && !send.isHidden && send.isEnabled }
+        try await waitUntil { composer.state?.text == "你好，shijie" && !send.isHidden && send.isEnabled }
         // Deliver the tap before UITextView's final change notification.
         editor.delegate = nil
         editor.insertText("世界")
@@ -1834,7 +1751,7 @@ private let pageFixtureHTML = """
         editor.delegate = composer
         send.sendActions(for: .primaryActionTriggered)
         send.sendActions(for: .primaryActionTriggered)
-        await waitUntil { !send.isEnabled && !composer.editor.isFirstResponder }
+        try await waitUntil { !send.isEnabled && !composer.editor.isFirstResponder }
         func bubbleCount() async throws -> Int {
             try await web.evaluateJavaScript("Array.from(document.querySelectorAll('#transcript .msg.user')).filter(row => row.textContent.includes('你好，世界')).length") as? Int ?? -1
         }
@@ -1843,7 +1760,7 @@ private let pageFixtureHTML = """
         let attempts = try await web.evaluateJavaScript("window.creations")
         XCTAssertEqual(attempts as? Int, 1)
         _ = try await web.evaluateJavaScript("window.rejectCreation()")
-        await waitUntil { !send.isHidden && send.isEnabled && composer.editor.text == "你好，世界" }
+        try await waitUntil { !send.isHidden && send.isEnabled && composer.editor.text == "你好，世界" }
         let rejected = try await bubbleCount()
         XCTAssertEqual(rejected, 0)
     }
@@ -1862,7 +1779,7 @@ private let pageFixtureHTML = """
             <section class="cloud-home-downloads">Download apps</section>
             <a download="chat.html" href="blob:fixture">Export chat</a>
             """, baseURL: Console.home)
-        await fulfillment(of: [document.loaded], timeout: 10)
+        try await requireFulfillment(document.loaded, timeout: WebKitTimeout.launch)
         let visible = try await web.evaluateJavaScript("""
             ['#sidebar-menu-download', '.cloud-home-downloads', 'a[download]'].map(s =>
                 getComputedStyle(document.querySelector(s)).display !== 'none')
@@ -1879,7 +1796,7 @@ private let pageFixtureHTML = """
         for (url, allowed) in [(Console.home, true), (Console.origin.appending(path: "other"), false), (URL(string: "https://example.invalid/cloud")!, false)] {
             let document = DocumentLoaded(); web.navigationDelegate = document
             _ = web.loadHTMLString("<title>Fixture</title>", baseURL: url)
-            await fulfillment(of: [document.loaded], timeout: 10)
+            try await requireFulfillment(document.loaded, timeout: WebKitTimeout.launch)
             _ = try await web.evaluateJavaScript("localStorage.clear()")
             if allowed {
                 try await ConsoleController.installAccount(account, in: web)
