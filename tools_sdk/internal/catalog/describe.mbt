@@ -18,14 +18,14 @@ const MaxDescribeInstructionsBytes : Int32 = 4_000
 const MaxDescribeDescriptionBytes : Int32 = 6_000
 
 ///|
-/// Maximum characters shown for one escaped property or definition key in a
-/// schema outline.
-const MaxOutlineKeyChars : Int32 = 80
+/// Maximum UTF-8 bytes kept for a single string leaf inside a pruned schema
+/// preview before appending `...`.
+const MaxSchemaLeafStringBytes : Int32 = 120
 
 ///|
-/// Maximum characters shown for one property's first-line description in a
-/// schema outline.
-const MaxOutlineDescChars : Int32 = 120
+/// Containers whose full compact JSON fits within this many UTF-8 bytes are
+/// kept inline as atomic leaves instead of collapsing to a placeholder.
+const MaxInlineSchemaNodeBytes : Int32 = 48
 
 ///|
 /// UTF-8 byte length of `text` without allocating an encoded buffer.
@@ -79,28 +79,12 @@ fn cap_utf8(text : String, max_bytes : Int32) -> String {
 }
 
 ///|
-/// Escape a JSON Schema identifier (`properties` key, `required` entry, or
-/// `$defs` name) so leading/trailing whitespace and control characters remain
-/// exact and single-line safe, marking length truncation explicitly.
-fn format_schema_key(key : String) -> String {
-  let escaped = key.escape()
-  if escaped.char_length() <= MaxOutlineKeyChars {
-    escaped
-  } else {
-    let cut = escaped
-      .offset_of_nth_char(MaxOutlineKeyChars)
-      .unwrap_or(escaped.length())
-    "\{escaped[:cut]}… (truncated)"
-  }
-}
-
-///|
 /// Render one tool's detailed description and arguments schema for the model
 /// within `MaxDescribeTextBytes` UTF-8 bytes (leaving 1 byte for `println`'s
 /// trailing newline). Displayed identifiers are bounded while the caller
 /// retains exact `server`, `name`, and `input_schema`. When the full
-/// serialized `input_schema` exceeds the remaining byte budget, an
-/// incrementally budgeted structural outline is rendered instead.
+/// serialized `input_schema` exceeds the remaining byte budget, a
+/// breadth-first byte-budgeted JSON preview is rendered instead.
 pub fn render_describe(
   server~ : String,
   name~ : String,
@@ -189,15 +173,38 @@ pub fn render_describe(
 }
 
 ///|
-/// Incrementally byte-budgeted structural outline for an oversized JSON Schema.
-/// Guarantees its UTF-8 byte length stays within `budget` (when `budget` can
-/// hold the mandatory omission notice).
+priv struct PrunedChild {
+  key_json : String?
+  node : PrunedNode
+}
+
+///|
+priv enum PrunedKind {
+  Leaf
+  Container(
+    is_object~ : Bool,
+    source~ : Json,
+    total~ : Int32,
+    children~ : Array[PrunedChild],
+  )
+}
+
+///|
+priv struct PrunedNode {
+  kind : PrunedKind
+  initial_json : String
+  initial_bytes : Int32
+}
+
+///|
+/// Incrementally byte-budgeted breadth-first preview for an oversized JSON
+/// Schema. Guarantees its UTF-8 byte length stays within `budget`.
 fn render_schema_outline(
   schema : Json,
   raw_schema_bytes~ : Int32,
   budget~ : Int32,
 ) -> String {
-  let heading = "\n\nArguments schema (outline):"
+  let heading = "\n\nArguments schema (outline):\n"
   let closing_note = "\n[full input_schema is \{raw_schema_bytes} UTF-8 bytes; inspect or filter `info.input_schema` directly in your script]"
   let heading_bytes = utf8_bytes(heading)
   let note_bytes = utf8_bytes(closing_note)
@@ -207,253 +214,238 @@ fn render_schema_outline(
   if budget < heading_bytes + note_bytes {
     return closing_note
   }
-  let body = StringBuilder()
-  let mut left = budget - heading_bytes - note_bytes
-  fn try_append(line : String) -> Bool {
-    let size = utf8_bytes(line)
-    if size <= left {
-      body <+ "\{line}"
-      left -= size
-      true
-    } else {
-      false
-    }
-  }
-
-  match schema {
-    True => ignore(try_append("\n- allows any value (true)"))
-    False => ignore(try_append("\n- rejects all values (false)"))
-    Object(fields) => {
-      if fields.get("$ref") is Some(String(target)) {
-        ignore(try_append("\n- $ref: \{format_schema_key(target)}"))
-      }
-      if schema_type_label(schema) is Some(top_type) {
-        ignore(try_append("\n- type: \{top_type}"))
-      }
-      // Required fields (incrementally budgeted, preserving exact keys).
-      if fields.get("required") is Some(Array(req)) && !req.is_empty() {
-        let req_names : Array[String] = []
-        for item in req {
-          if item is String(name) {
-            req_names.push(format_schema_key(name))
-          }
-        }
-        if !req_names.is_empty() {
-          append_bounded_list(
-            prefix="\n- required: ",
-            items=req_names,
-            out=body,
-            set_left=left_ref => left = left_ref,
-            initial_left=left,
-          )
-        }
-      }
-      // Top-level properties (incrementally budgeted with omission count).
-      if fields.get("properties") is Some(Object(props)) && !props.is_empty() {
-        let total = props.length()
-        if try_append("\n- properties (\{total}):") {
-          let max_omission_bytes = utf8_bytes(
-            "\n  ... (+\{total} more properties omitted)",
-          )
-          let mut shown = 0
-          let mut idx = 0
-          for key, prop_schema in props {
-            let omission_reserve = if idx + 1 < total {
-              max_omission_bytes
-            } else {
-              0
-            }
-            let line = format_property_line(key, prop_schema)
-            let line_bytes = utf8_bytes(line)
-            if line_bytes + omission_reserve <= left {
-              body <+ "\{line}"
-              left -= line_bytes
-              shown += 1
-              idx += 1
-            } else {
-              let omitted = total - shown
-              ignore(
-                try_append("\n  ... (+\{omitted} more properties omitted)"),
-              )
-              break
-            }
-          }
-        }
-      }
-      // Combinators (`oneOf`, `anyOf`, `allOf`).
-      for keyword in ["oneOf", "anyOf", "allOf"] {
-        if fields.get(keyword) is Some(Array(branches)) && !branches.is_empty() {
-          let summaries : Array[String] = []
-          for branch in branches {
-            summaries.push(branch_summary(branch))
-          }
-          append_bounded_list(
-            prefix="\n- \{keyword} (\{branches.length()}): ",
-            items=summaries,
-            out=body,
-            set_left=left_ref => left = left_ref,
-            initial_left=left,
-          )
-        }
-      }
-      // Array item schema (`items`, `prefixItems`).
-      match fields.get("items") {
-        Some(Array(tuple_items)) if !tuple_items.is_empty() =>
-          ignore(try_append("\n- items (tuple of \{tuple_items.length()})"))
-        Some(item_schema) =>
-          ignore(try_append("\n- items: \{branch_summary(item_schema)}"))
-        None => ()
-      }
-      if fields.get("prefixItems") is Some(Array(prefix_items)) &&
-        !prefix_items.is_empty() {
-        ignore(try_append("\n- prefixItems: \{prefix_items.length()} item(s)"))
-      }
-      // `$defs` / `definitions` keys (incrementally budgeted, exact keys).
-      for def_key in ["$defs", "definitions"] {
-        if fields.get(def_key) is Some(Object(defs)) && !defs.is_empty() {
-          let names : Array[String] = []
-          for name, _ in defs {
-            names.push(format_schema_key(name))
-          }
-          append_bounded_list(
-            prefix="\n- \{def_key} (\{names.length()}): ",
-            items=names,
-            out=body,
-            set_left=left_ref => left = left_ref,
-            initial_left=left,
-          )
-        }
-      }
-    }
-    _ => ()
-  }
-  heading + body.to_string() + closing_note
+  let preview = prune_json_bfs(
+    schema,
+    budget=budget - heading_bytes - note_bytes,
+  )
+  "\{heading}\{preview}\{closing_note}"
 }
 
 ///|
-/// Format one property entry line for the schema outline.
-fn format_property_line(key : String, prop_schema : Json) -> String {
-  let shown_key = format_schema_key(key)
-  let kind = branch_summary(prop_schema)
-  let size = utf8_bytes(prop_schema.stringify())
-  let desc = match prop_schema {
-    { "description": String(d), .. } => one_line(d, MaxOutlineDescChars)
-    _ => ""
+/// Return the compact UTF-8 byte length of `value` if it fits within `limit`,
+/// aborting immediately once the limit is exceeded so huge subtrees stay O(1).
+fn inline_json_bytes(value : Json, limit : Int32) -> Int32? {
+  if limit <= 0 {
+    return None
   }
-  if desc.is_empty() {
-    "\n  - \{shown_key} (\{kind}, \{size}B)"
+  match value {
+    Object(fields) => {
+      if fields.length() > limit / 4 {
+        return None
+      }
+      let mut used = 2
+      let mut first = true
+      for key, item in fields {
+        let overhead = (if first { 0 } else { 1 }) +
+          utf8_bytes(Json::string(key).stringify()) +
+          1
+        guard inline_json_bytes(item, limit - used - overhead) is Some(item_b) else {
+          return None
+        }
+        used += overhead + item_b
+        first = false
+      }
+      if used <= limit {
+        Some(used)
+      } else {
+        None
+      }
+    }
+    Array(items) => {
+      if items.length() > limit / 2 {
+        return None
+      }
+      let mut used = 2
+      for index, item in items {
+        let overhead = if index == 0 { 0 } else { 1 }
+        guard inline_json_bytes(item, limit - used - overhead) is Some(item_b) else {
+          return None
+        }
+        used += overhead + item_b
+      }
+      if used <= limit {
+        Some(used)
+      } else {
+        None
+      }
+    }
+    _ => {
+      let bytes = utf8_bytes(value.stringify())
+      if bytes <= limit {
+        Some(bytes)
+      } else {
+        None
+      }
+    }
+  }
+}
+
+///|
+fn PrunedNode::from_json(value : Json) -> PrunedNode {
+  if inline_json_bytes(value, MaxInlineSchemaNodeBytes) is Some(bytes) {
+    return {
+      kind: Leaf,
+      initial_json: value.stringify(),
+      initial_bytes: bytes,
+    }
+  }
+  match value {
+    Object(fields) => {
+      let placeholder = Json::string("...(\{fields.length()} keys)").stringify()
+      {
+        kind: Container(is_object=true, source=value, total=fields.length(), children=[]),
+        initial_json: placeholder,
+        initial_bytes: utf8_bytes(placeholder),
+      }
+    }
+    Array(items) => {
+      let placeholder = Json::string("...(\{items.length()} items)").stringify()
+      {
+        kind: Container(is_object=false, source=value, total=items.length(), children=[]),
+        initial_json: placeholder,
+        initial_bytes: utf8_bytes(placeholder),
+      }
+    }
+    String(text) => {
+      let capped = if utf8_bytes(text) > MaxSchemaLeafStringBytes {
+        "\{cap_utf8(text, MaxSchemaLeafStringBytes)}..."
+      } else {
+        text
+      }
+      let encoded = Json::string(capped).stringify()
+      { kind: Leaf, initial_json: encoded, initial_bytes: utf8_bytes(encoded), }
+    }
+    _ => {
+      let encoded = value.stringify()
+      { kind: Leaf, initial_json: encoded, initial_bytes: utf8_bytes(encoded), }
+    }
+  }
+}
+
+///|
+fn omitted_tail(is_object~ : Bool, omitted : Int32) -> String {
+  if omitted <= 0 {
+    ""
+  } else if is_object {
+    ",\"...\":\"+\{omitted} more\""
   } else {
-    "\n  - \{shown_key} (\{kind}, \{size}B): \{desc}"
+    ",\"...+\{omitted} more\""
   }
 }
 
 ///|
-/// Short label for a schema or combinator branch.
-fn branch_summary(schema : Json) -> String {
-  match schema {
-    True => "any"
-    False => "never"
-    { "$ref": String(target), .. } => "$ref \{format_schema_key(target)}"
-    Object(fields) => {
-      let label = match schema_type_label(schema) {
-        Some(kind) => kind
-        None if fields.contains("oneOf") => "oneOf"
-        None if fields.contains("anyOf") => "anyOf"
-        None if fields.contains("allOf") => "allOf"
-        None if fields.contains("enum") => "enum"
-        None if fields.contains("const") => "const"
-        None if fields.contains("properties") => "object"
-        None => "schema"
-      }
-      match fields.get("title") {
-        Some(String(title)) if !title.is_blank() =>
-          "\{label} (\{one_line(title, 40)})"
-        _ => label
-      }
-    }
-    _ => "schema"
+fn PrunedNode::is_collapsed(self : PrunedNode) -> Bool {
+  match self.kind {
+    Leaf => false
+    Container(children~, ..) => children.is_empty()
   }
 }
 
 ///|
-/// The JSON Schema `type` value as a concise string, or `None` when absent.
-fn schema_type_label(schema : Json) -> String? {
-  match schema {
-    { "type": String(t), .. } => {
-      let label = one_line(t, 32)
-      if label.is_empty() {
-        None
-      } else {
-        Some(label)
-      }
-    }
-    { "type": Array(types), .. } => {
-      let names : Array[String] = []
-      for item in types {
-        if item is String(t) {
-          let label = one_line(t, 24)
-          if !label.is_empty() {
-            names.push(label)
-          }
-        }
-      }
-      if names.is_empty() {
-        None
-      } else {
-        Some(names.join("|"))
-      }
-    }
-    _ => None
-  }
-}
-
-///|
-/// Append a comma-separated list under `prefix` within `initial_left` UTF-8
-/// bytes, noting how many trailing entries were omitted if the budget ran out.
-fn append_bounded_list(
-  prefix~ : String,
-  items~ : Array[String],
-  out~ : StringBuilder,
-  set_left~ : (Int32) -> Unit,
-  initial_left~ : Int32,
-) -> Unit {
-  let prefix_bytes = utf8_bytes(prefix)
-  let total = items.length()
-  let max_tail = utf8_bytes(", ... (+\{total} more)")
-  if initial_left < prefix_bytes + max_tail {
+/// Collapse back any expanded array whose shown elements are all still
+/// collapsed placeholders, avoiding low-information placeholder-only lists.
+fn PrunedNode::prune_empty_array_shells(self : PrunedNode) -> Unit {
+  guard self.kind is Container(is_object~, children~, ..) &&
+    !children.is_empty() else {
     return
   }
-  out <+ "\{prefix}"
-  let mut left = initial_left - prefix_bytes
-  let mut shown = 0
-  for index, item in items {
-    let sep = if shown == 0 { "" } else { ", " }
-    let remaining_after = total - index - 1
-    let reserve = if remaining_after > 0 {
-      utf8_bytes(", ... (+\{remaining_after} more)")
-    } else {
-      0
-    }
-    let piece = sep + item
-    let piece_bytes = utf8_bytes(piece)
-    if piece_bytes + reserve <= left {
-      out <+ "\{piece}"
-      left -= piece_bytes
-      shown += 1
-    } else {
-      let omitted = total - shown
-      let tail = if shown == 0 {
-        "... (+\{omitted} omitted)"
-      } else {
-        ", ... (+\{omitted} more)"
-      }
-      let tail_bytes = utf8_bytes(tail)
-      if tail_bytes <= left {
-        out <+ "\{tail}"
-        left -= tail_bytes
-      }
-      break
+  let mut all_collapsed = true
+  for child in children {
+    child.node.prune_empty_array_shells()
+    if !child.node.is_collapsed() {
+      all_collapsed = false
     }
   }
-  set_left(left)
+  if !is_object && all_collapsed {
+    children.clear()
+  }
+}
+
+///|
+fn PrunedNode::write_to(self : PrunedNode, out : StringBuilder) -> Unit {
+  guard self.kind is Container(is_object~, total~, children~, ..) &&
+    !children.is_empty() else {
+    out <+ "\{self.initial_json}"
+    return
+  }
+  let open = if is_object { "{" } else { "[" }
+  out <+ "\{open}"
+  for index, child in children {
+    if index > 0 {
+      out <+ ","
+    }
+    if child.key_json is Some(key_json) {
+      out <+ "\{key_json}:"
+    }
+    child.node.write_to(out)
+  }
+  let tail = omitted_tail(is_object~, total - children.length())
+  let close = if is_object { "}" } else { "]" }
+  out <+ "\{tail}\{close}"
+}
+
+///|
+/// Expand `value` top-down in FIFO breadth-first order until adding the next
+/// child would exceed `budget` UTF-8 bytes.
+fn prune_json_bfs(value : Json, budget~ : Int32) -> String {
+  let root = PrunedNode::from_json(value)
+  if root.initial_bytes > budget {
+    return cap_utf8(root.initial_json, budget)
+  }
+  let mut used = root.initial_bytes
+  let queue : Array[PrunedNode] = [root]
+  let mut head = 0
+  while head < queue.length() {
+    let node = queue[head]
+    head += 1
+    guard node.kind is Container(is_object~, source~, total~, children~) else {
+      continue
+    }
+    fn try_push(key_json : String?, item : Json) -> Bool {
+      let child = PrunedNode::from_json(item)
+      let shown = children.length()
+      let key_bytes = match key_json {
+        Some(k) => utf8_bytes(k) + 1
+        None => 0
+      }
+      let entry_bytes = key_bytes + child.initial_bytes
+      let new_tail = utf8_bytes(omitted_tail(is_object~, total - shown - 1))
+      let delta = if shown == 0 {
+        2 + entry_bytes + new_tail - node.initial_bytes
+      } else {
+        let old_tail = utf8_bytes(omitted_tail(is_object~, total - shown))
+        1 + entry_bytes + new_tail - old_tail
+      }
+      if used + delta <= budget {
+        used += delta
+        children.push({ key_json, node: child, })
+        if child.kind is Container(..) {
+          queue.push(child)
+        }
+        true
+      } else {
+        false
+      }
+    }
+
+    match source {
+      Object(fields) =>
+        for key, item in fields {
+          if !try_push(Some(Json::string(key).stringify()), item) {
+            break
+          }
+        }
+      Array(items) =>
+        for item in items {
+          if !try_push(None, item) {
+            break
+          }
+        }
+      _ => ()
+    }
+  }
+  root.prune_empty_array_shells()
+  let out = StringBuilder()
+  root.write_to(out)
+  out.to_string()
 }
