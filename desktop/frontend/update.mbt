@@ -1732,7 +1732,6 @@ fn update_msg(
         pending_project_adoption: None,
         project_picker: None,
         cloud_new_session_pending: false,
-        pending_draft_move_from: None,
         select_menu: None,
       })
       (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
@@ -3034,58 +3033,67 @@ fn update_msg(
         return switch_draft_to_host_channel(dispatch, model, model.focused)
       }
       let model = { ..model, cloud_new_session_pending: false, }
-      if model.at_blank_new_page() {
-        return (@cmd.none, model)
-      }
-      if model.focused_device() is Some(dev) && dev.active_project is None {
-        match dev.target_project() {
-          Some(ws) =>
-            return update(dispatch, NewChatIn(dev.channel, Some(ws)), model)
-          None => {
-            let model = model.request_new_navigation()
-            return (
-              @cmd.none,
-              {
-                ..model,
-                active_session: "",
-                selected_conversation: None,
-                loading_conversation: None,
-              },
-            )
-          }
+      match model.focused_device().bind(dev => dev.registered_draft_project()) {
+        Some(project) =>
+          update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
+        None => {
+          let model = model.request_new_navigation()
+          (
+            @cmd.none,
+            {
+              ..model,
+              active_session: "",
+              selected_conversation: None,
+              loading_conversation: None,
+            },
+          )
         }
       }
-      let model = model.request_new_navigation()
-      // A fresh conversation can start at any time: the current one keeps
-      // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses.
-      let model = { ..model, selected_conversation: None, }
-      (
-        rotate_session(dispatch, model.focused, model.navigation.revision),
-        { ..model, loading_conversation: None, },
-      )
     }
     NewChatIn(channel, workspace) => {
       let model = { ..model, cloud_new_session_pending: false, }
-      let blank = model.at_blank_new_page()
-      let current_project = model
-        .active_conversation()
-        .map(conv => conv.project())
-      if blank && model.focused == channel && current_project == workspace {
+      // A workspace owns at most one draft. Re-entering its compose action
+      // reuses that workspace's existing draft until a turn begins; only when
+      // none exists does it rotate a fresh session id.
+      guard model.device_state(channel) is Some(dev) else {
         return (@cmd.none, model)
+      }
+      let target = match workspace {
+        Some(project) => Some(project)
+        None => dev.registered_draft_project()
+      }
+      guard target is Some(project) else { return (@cmd.none, model) }
+      if model.workspace_draft(channel, project) is Some(draft) {
+        let already_active = model.screen is Chat &&
+          !model.cloud_selected() &&
+          model.focused == channel &&
+          model.active_session == draft.session_id &&
+          model.loading_conversation is None &&
+          model.conversation_load_failure is None &&
+          model.conversation_selection().map(selection => selection.session) ==
+          Some(draft.session_id) &&
+          model.navigation.phase is Active
+        if already_active {
+          return (@cmd.none, model)
+        }
+        let (focus_cmd, model) = focus_channel(dispatch, model, channel)
+        let activated = model
+          .activate(channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          focus_cmd,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+          },
+        )
       }
       let model = model.request_new_navigation()
-      // A workspace section's own "new chat": the fresh conversation lands in
-      // that project, and the workspace stays active for the next one. The
-      // sidebar components reveal the active row themselves, so no disclosure
-      // state needs unfolding here. The explicit channel lets this handler
-      // move device selection before creating the chat.
-      guard model.device_state(channel) is Some(_) else {
-        return (@cmd.none, model)
-      }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(workspace),
+        ..model.with_active_project(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }
@@ -3223,6 +3231,26 @@ fn update_msg(
         dev.target_project() is Some(project) else {
         return (@cmd.none, model)
       }
+      // Each workspace holds at most one draft: if a startup or racing rotation
+      // arrives while this workspace already has a non-empty draft, activate
+      // that draft instead of creating a second one alongside it.
+      if model.workspace_draft(owner.channel, project) is Some(draft) &&
+        draft.session_id != owner.session &&
+        !draft.draft_empty() {
+        let activated = model
+          .activate(owner.channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          @cmd.none,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+            cloud_new_session_pending: false,
+          },
+        )
+      }
       let existing = model.find_conversation(owner.channel, owner.session)
       let activated = model
         .activate(owner.channel, owner.session, project)
@@ -3248,17 +3276,16 @@ fn update_msg(
           conv
         }
       })
-      let activated = {
-        ..activated,
-        conversations,
-        screen: Chat,
-        loading_conversation: None,
-        cloud_new_session_pending: false,
-      }.with_composer_draft_moved(
-        model.pending_draft_move_from,
-        @interop.Host(owner),
+      (
+        @cmd.none,
+        {
+          ..activated,
+          conversations,
+          screen: Chat,
+          loading_conversation: None,
+          cloud_new_session_pending: false,
+        },
       )
-      (@cmd.none, { ..activated, pending_draft_move_from: None, })
     }
     Ssh(msg) => update_ssh(dispatch, msg, model)
     PickProject(channel) => {
@@ -3750,7 +3777,6 @@ fn update_msg(
           selected_conversation: Some(HostSelection(target)),
           conversation_load_failure: None,
           cloud_new_session_pending: false,
-          pending_draft_move_from: None,
           screen: Chat,
         }
         let (cmd, model) = open_session_on(dispatch, channel, model, session_id)
@@ -3804,7 +3830,6 @@ fn update_msg(
         ),
         conversation_load_failure: None,
         cloud_new_session_pending: false,
-        pending_draft_move_from: None,
         screen: Chat,
       }
       let (cmd, model) = model.open_archived_session_on(

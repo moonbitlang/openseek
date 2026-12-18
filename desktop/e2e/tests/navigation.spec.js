@@ -113,8 +113,38 @@ test('chat blank routes remain stable until content exists', async ({ page }) =>
   expect(await page.evaluate(() => history.length)).toBe(entries);
   await page.locator('#task').fill('Local draft'); await expect(page).toHaveURL(/\/chat\/draft\//);
   const draft = page.url(); await page.locator('#task').fill(''); await expect(page).toHaveURL(draft);
-  await app.openSession(); await page.goBack(); await expect(page).toHaveURL(draft);
+  await app.openSession(); await page.goBack(); await expect(page).toHaveURL(new RegExp(path('chat/new') + '$'));
   await expect(page.locator('#task')).toHaveValue('');
+});
+
+test('per-workspace drafts avoid sidebar rows and are preserved across workspace switches', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.workspaces = ['/project-a', '/project-b'];
+  app.liveSessions = [];
+  app.sessionGroups = () => ({ groups: app.workspaces.map(workspace => ({ workspace, name: workspace, session_root: workspace + '/.openseek', sessions: [], error: '' })) });
+  await app.install();
+  await app.goto();
+  const projectAHeader = page.locator('.workspace-row').filter({ hasText: 'project-a' }).first();
+  const projectBHeader = page.locator('.workspace-row').filter({ hasText: 'project-b' }).first();
+  const newChatIn = header => header.getByRole('button', { name: 'New conversation in this project', exact: true });
+  await page.locator('#task').fill('Draft in project A');
+  await expect(page.locator('.conversation-row')).toHaveCount(0);
+  await expect(page.locator('aside')).not.toContainText('MoonBit 365');
+  await projectBHeader.hover();
+  await newChatIn(projectBHeader).click();
+  await expect(page.locator('#task')).toHaveValue('');
+  await page.locator('#task').fill('Draft in project B');
+  await expect(page.locator('.conversation-row')).toHaveCount(0);
+  await projectAHeader.hover();
+  await newChatIn(projectAHeader).click();
+  await expect(page.locator('#task')).toHaveValue('Draft in project A');
+  // Switching via the Session Tray project menu keeps each workspace's draft independent.
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /project-b/ }).click();
+  await expect(page.locator('#task')).toHaveValue('Draft in project B');
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('.session-tray-popover').getByRole('button', { name: /project-a/ }).click();
+  await expect(page.locator('#task')).toHaveValue('Draft in project A');
 });
 
 test('history restores the project before creating the next conversation', async ({ page }) => {

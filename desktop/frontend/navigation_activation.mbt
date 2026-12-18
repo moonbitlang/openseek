@@ -155,27 +155,38 @@ fn activate_navigation(
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
     Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
-      if model.active_conversation() is Some(conv) &&
-        !conv.has_begun() &&
-        !conv.draft_addressed &&
-        conv.draft_empty() &&
-        model.loading_conversation is None {
-        (
-          @cmd.none,
-          model
-          .activate(model.focused, conv.session_id, conv.project())
-          .with_active_project(Some(conv.project())),
-          Active,
-        )
-      } else if dev.target_project() is None {
-        (@cmd.none, model, Active)
-      } else {
-        let next = model.request_new_navigation()
-        (
-          rotate_session(dispatch, next.focused, next.navigation.revision),
-          next,
-          PreparingNew,
-        )
+      match dev.registered_draft_project() {
+        Some(project) =>
+          match model.workspace_draft(model.focused, project) {
+            Some(draft) if !draft.draft_empty() =>
+              return replace_with_new_navigation(
+                dispatch,
+                model,
+                ChatDraft(draft.session_id),
+              )
+            Some(draft) =>
+              (
+                @cmd.none,
+                {
+                  ..model.activate(model.focused, draft.session_id, project),
+                  screen: Chat,
+                  loading_conversation: None,
+                  conversation_load_failure: None,
+                }.with_active_project(Some(project)),
+                Active,
+              )
+            None => {
+              let next = model
+                .with_active_project(Some(project))
+                .request_new_navigation()
+              (
+                rotate_session(dispatch, next.focused, next.navigation.revision),
+                next,
+                PreparingNew,
+              )
+            }
+          }
+        None => (@cmd.none, model, Active)
       }
     ChatDraft(id) =>
       if model.find_conversation(model.focused, id) is Some(conv) {
