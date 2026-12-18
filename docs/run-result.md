@@ -160,7 +160,7 @@ ignores them elsewhere.
 | --- | --- | --- |
 | `completed` | `finished` | The model finished. The only success. |
 | `no_report` | `finished` | A preset finished its turn without submitting its report. Not a failure of the engine, but no result either. A general run never ends this way. |
-| `context_yield` | `context_yield` | The turn filled the model's context window and was checkpointed. The work is not necessarily done; continue it with `--session`. |
+| `context_yield` | `context_yield` | The turn reached the context ceiling. The reason indicates whether the checkpoint succeeded. Retry compaction if it failed, then continue with `--session`. |
 | `max_steps_exhausted` | `max_steps_exhausted` | `--max-steps` ran out before the model finished. |
 | `aborted` | `aborted` | The agent stopped on purpose, e.g. a tool asked it to abort. |
 | `interrupted` | `interrupted` | The run was cancelled: its parent closed stdin in managed mode, or a failure elsewhere in its task group cancelled the turn. |

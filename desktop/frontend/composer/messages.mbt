@@ -62,6 +62,8 @@ priv enum UiMessage {
   CompactionQueued
   CompactingContext
   ContextYieldHint
+  CompactionFailedLabel
+  RetryCompactionLabel
   ContextYieldContinueHint
   ContinueLabel
   WaitingPlacement
@@ -440,6 +442,17 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, CompactingContext) => "正在压缩上下文…"
     (TraditionalChinese, CompactingContext) => "正在壓縮上下文…"
     (Japanese, CompactingContext) => "コンテキストを圧縮中…"
+    (English, CompactionFailedLabel) => "Context compaction failed"
+    (Spanish, CompactionFailedLabel) => "No se pudo compactar el contexto"
+    (SimplifiedChinese, CompactionFailedLabel) => "上下文压缩失败"
+    (TraditionalChinese, CompactionFailedLabel) => "上下文壓縮失敗"
+    (Japanese, CompactionFailedLabel) =>
+      "コンテキストの圧縮に失敗しました"
+    (English, RetryCompactionLabel) => "Retry compaction"
+    (Spanish, RetryCompactionLabel) => "Reintentar compactación"
+    (SimplifiedChinese, RetryCompactionLabel) => "重试压缩"
+    (TraditionalChinese, RetryCompactionLabel) => "重試壓縮"
+    (Japanese, RetryCompactionLabel) => "圧縮を再試行"
     (English, ContextYieldHint) =>
       "Context full — next turn resumes from summary"
     (Spanish, ContextYieldHint) =>

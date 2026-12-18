@@ -311,6 +311,10 @@ pub fn session_from_reply(
 }
 
 ///|
+/// Label shared by the diagnostic card and the command-state reducer.
+pub const CompactionFailureLabel : String = "compaction failed"
+
+///|
 /// Project one durable session item — a `session.event` commit's
 /// `{kind, payload}` — onto the transcript. Every event appends at most one
 /// item, kept in the event's own shape; a tool result instead fills its call
@@ -451,7 +455,19 @@ pub fn apply_session_item(
         break
       }
     @desktop_protocol.RuntimeNotice(payload) =>
-      if !payload.content.is_blank() {
+      if payload.content.strip_prefix(@agent_session.CompactionFailedPrefix)
+        is Some(reason) {
+        items.push({
+          kind: Notice(
+            label=CompactionFailureLabel,
+            brief=Some(reason.to_owned()),
+            is_error=true,
+            body=None,
+          ),
+          ts,
+          sequence,
+        })
+      } else if !payload.content.is_blank() {
         match goal_marker(payload.content) {
           // The set/clear/block/unblock markers are the durable goal
           // confirmations this view shows (the TUI renders the same news off

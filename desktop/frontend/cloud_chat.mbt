@@ -720,15 +720,21 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
             ),
           )
         }
-        if self.cloud_display_status() is Some(Finished(ContextYield)) &&
+        if !conversation.generating &&
           !conversation.controls.is_compacting() &&
           !conversation.controls.is_compact_queued() {
-          context.push(
-            @composer.ContextYieldNotice(
-              continue_available=self.cloud.can_send(owner.session()) &&
-                conversation.queue_edit is None,
-            ),
-          )
+          let ready = self.cloud.can_send(owner.session())
+          if conversation.controls.compaction_error is Some(reason) {
+            context.push(
+              @composer.CompactionFailure(reason~, retry_available=ready),
+            )
+          } else if self.cloud_display_status() is Some(Finished(ContextYield)) {
+            context.push(
+              @composer.ContextYieldNotice(
+                continue_available=ready && conversation.queue_edit is None,
+              ),
+            )
+          }
         }
         if conversation.watch_status == Reconnecting {
           context.push(@composer.ConnectionBanner(device_name=Some("Cloud")))

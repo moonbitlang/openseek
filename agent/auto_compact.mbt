@@ -124,7 +124,9 @@ async fn AgentLoop::checkpoint_at_ceiling(
     covered,
   ) catch {
     error => {
-      @emit.emit(AutoCompactionFailed(error="\{error}"))
+      let (reason, diagnostic) = @compact.failure_diagnostic(error)
+      let session = self.append(session, diagnostic)
+      @emit.emit(AutoCompactionFailed(error=reason))
       return (session, false)
     }
   }
@@ -211,8 +213,8 @@ async fn AgentLoop::finish_context_yield(
   } else {
     @agent_session.ContextYieldAnswerPrefix +
     " This turn reached the model's context window; the checkpoint " +
-    "attempt failed, so the turn ended uncompacted. Continue in a new " +
-    "turn — its pressure retries the checkpoint."
+    "attempt failed, so the turn ended uncompacted. " +
+    "Retry compaction before continuing."
   }
   let session = self.append(session, Terminal(ContextYield(answer)))
   // No push_finished_message: the yield status is not an assistant message

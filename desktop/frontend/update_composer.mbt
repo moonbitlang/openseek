@@ -250,10 +250,26 @@ fn update_cloud_composer_action(
   let selected = model.cloud_identity() == Some(action.identity().owner) ||
     model.cloud_draft_identity() == Some(action.identity().owner)
   match action {
+    @composer.CompactionRetryRequested(identity~) => {
+      guard selected &&
+        model.cloud.can_send(identity.owner.session()) &&
+        model.cloud_conversation() is Some(conv) &&
+        conv.controls.compaction_error is Some(_) else {
+        return (@cmd.none, model)
+      }
+      update_cloud(
+        dispatch,
+        @cloud.ControlAction(identity.owner, action),
+        model,
+      )
+    }
     @composer.ContextContinueRequested(identity~) => {
       guard selected &&
         model.cloud_display_status() is Some(Finished(ContextYield)) &&
-        model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
+        model.cloud_conversation()
+        is Some(
+          { queue_edit: None, controls: { compaction_error: None, .. }, .. },
+        ) else {
         return (@cmd.none, model)
       }
       update_cloud(
@@ -430,9 +446,22 @@ fn update_host_composer_action(
     conv.device == model.focused &&
     conv.session_id == model.active_session
   match action {
+    @composer.CompactionRetryRequested(..) if is_active &&
+      conv.run is NoRun(..) &&
+      conv.controls.compaction_error is Some(_) &&
+      !conv.composer_disabled() &&
+      !conv.is_archived_read_only() &&
+      !model.scheduled_session_read_only(conv) =>
+      apply_engine_action(
+        dispatch,
+        model,
+        conv,
+        @engine_session.Send(@wire.Compact),
+      )
     // Continuing after a context yield is an ordinary submission of a prompt
     // the composer wrote, taking the same path as the Send button.
-    @composer.ContextContinueRequested(identity~) if is_active =>
+    @composer.ContextContinueRequested(identity~) if is_active &&
+      conv.controls.compaction_error is None =>
       update_host_composer_action(
         dispatch,
         @composer.DraftSubmitted(identity~, draft={

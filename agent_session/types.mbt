@@ -341,11 +341,8 @@ pub fn ToolResult::is_error(self : ToolResult) -> Bool {
 }
 
 ///|
-/// Out-of-band runtime notice surfaced to the model.
-///
-/// Runtime notices are projected as user-role messages. They are intended for
-/// loop-injected context such as plan reminders or other text that did not
-/// originate from the user's prompt.
+/// Runtime notices normally project as user-role messages, for example
+/// plan reminders. Compaction diagnostics are for the session reader only.
 #derive(Eq, Debug, ToJson, FromJson)
 struct RuntimeNotice {
   content : String
@@ -362,6 +359,11 @@ pub const PlanReminderPrefix : String = "[plan reminder]"
 /// First line of the runtime notice the agent loop injects when automatically
 /// continuing an active turn from a context-ceiling checkpoint summary.
 pub const ContextContinuePrefix : String = "[context checkpoint]"
+
+///|
+/// A diagnostic runtime notice in the session log. Only the sanitized
+/// reason follows this marker. It never becomes input to a model.
+pub const CompactionFailedPrefix : String = "[compaction failed]\n"
 
 ///|
 /// Wrap one runtime notice exactly as it should be replayed.
@@ -417,7 +419,7 @@ pub(all) enum TurnTerminal {
   /// The agent completed normally and produced a final assistant answer.
   /// Non-blank text projects as an assistant message for later turns.
   Finished(String)
-  /// The turn reached the model's context window and was checkpointed; the
+  /// The turn reached the context ceiling and attempted a checkpoint. The
   /// work is not necessarily complete, and a new turn continues it. Carries
   /// the yield notice, which never projects to the model.
   ContextYield(String)
@@ -439,7 +441,7 @@ pub(all) enum TurnTerminal {
 ///|
 /// Payload vocabulary for one `SessionEvent`.
 ///
-/// `User` and `Runtime` project as user-role model messages. `Assistant`
+/// User input and runtime context project as user-role model messages. `Assistant`
 /// projects as an assistant message and may open pending tool calls. `Tool`
 /// answers a pending assistant tool call. `Summary` is append-only compaction
 /// metadata that can replace older events during projection. `Terminal`

@@ -65,6 +65,18 @@ fn RequestProgress::streamed(self : Self) -> Bool {
 }
 
 ///|
+/// Safe to persist in a session. Never include provider response bodies,
+/// request details or arbitrary exception text.
+pub fn chat_failure_summary(error : Error) -> String {
+  match error {
+    ChatFinishError::_ as finish => Show::to_string(finish)
+    HttpError(status~, ..) => "The model request failed (HTTP \{status})."
+    IdleTimeout(_, _) => "The model request timed out."
+    _ => "The model request failed."
+  }
+}
+
+///|
 /// One line naming what went wrong, for both the final failure message and
 /// the retry notice. Preserves the original payload, including errors not
 /// classified here.
