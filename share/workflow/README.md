@@ -143,8 +143,7 @@ Swarm mode prints the merged report in the same JSON shape, one line per
 lens, the refuted findings, and
 `findings=N blockers=M tokens=T lenses=R/L verified=V refuted=X unverified=U`.
 It fails on a remaining blocker, and when any lens was refused or did not
-report: an incomplete swarm is never a clean result. The design is in
-[docs/plans/review-swarm.md](../../docs/plans/review-swarm.md).
+report: an incomplete swarm is never a clean result.
 
 The other two start read-only `explore` children together, wait for all of
 them, and read each report. Change review runs three scouts, allowing 16 steps each.
@@ -191,8 +190,7 @@ timeouts and reported failures, skipped checks, and retry outcomes even when
 a change was accepted. The last line gives
 `packages=N chosen=K prs=P accepted=A rejected=R skipped=S tokens=T`. It fails
 when a child or publication failure remains unresolved at the end. Two consecutive
-launch refusals stop new launches. The workflow collects results from running children. The design is in
-[docs/plans/simplify-swarm.md](../../docs/plans/simplify-swarm.md).
+launch refusals stop new launches. The workflow collects results from running children.
 
 `shrink.mbtx` requires a repository-root checkout with clean tracked files.
 For publication HEAD must be an ancestor of `origin/HEAD` (with `--stack-on
@@ -219,8 +217,7 @@ the rounds end. The run ends at the fixed point, at `--rounds N`, or when the
 branch to check out and a JSON array to pass as the next mbtx call's `args`.
 It checks out each round's commit in the session's checkout and
 checks out the starting branch again at the end, so run it in a checkout of
-its own. The design is in
-[docs/plans/shrink-fixed-point.md](../../docs/plans/shrink-fixed-point.md).
+its own.
 
 For MoonBit, scouts start with the selected package’s `moon.pkg` and
 `pkg.generated.mbti`, then use its dependencies and public API to choose
