@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor/viewer/diagrams/module"
+
+import {
+  "moonbit-community/rabbita/js",
+}
+
+// Values
+pub fn render_diago(String) -> @js.Nullable[String]
+
+pub fn render_mbti(String) -> @js.Nullable[String]
+
+pub fn render_package_deps(String) -> @js.Nullable[String]
+
+pub fn render_uml(String) -> @js.Nullable[String]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
