@@ -12,7 +12,7 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
   await app.openSession();
   await app.openReview();
   const changes = page.locator('#review-changes-body');
-  const input = page.getByRole('textbox', { name: 'Filter changed files by path' });
+  const input = page.locator('#review-path-filter-input');
   const rows = changes.locator('.change-row');
   const trigger = page.getByRole('button', { name: 'Filter by file extension' });
   const menu = page.getByRole('dialog', { name: 'File types', exact: true });

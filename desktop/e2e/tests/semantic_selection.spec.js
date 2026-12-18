@@ -81,14 +81,14 @@ test('large semantic selection retries and sends its original draft while later 
 
   const composer = page.locator('#task');
   await composer.fill('Inspect the original selection');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
   await expect(composer).toBeEnabled();
   await expect(composer).toHaveValue('Inspect the original selection');
   expect(app.requests.filter(request => request.method === 'agent.start')).toHaveLength(0);
 
   app.rpcErrors.delete(method);
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
   await expect.poll(() => app.requests.filter(request => request.method === method).length).toBe(2);
   const attempts = app.requests.filter(request => request.method === method);
@@ -119,8 +119,8 @@ test('closing the follow-up menu does not steal focus back from the composer', a
   await app.openSession();
   const composer = page.locator('#task');
   await composer.fill('Start a turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  const choice = page.getByRole('button', { name: 'Follow-up action', exact: true });
+  await page.locator('#send').click();
+  const choice = page.locator('#composer-followup-select');
   await expect(choice).toContainText('Steer now');
   await composer.fill('Queued draft to preserve');
   await choice.click();
@@ -150,8 +150,8 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
   await app.openSession();
   const composer = page.locator('#task');
   await composer.fill('Start a turn');
-  await page.getByTitle('Send', { exact: true }).click();
-  const choice = page.getByRole('button', { name: 'Follow-up action', exact: true });
+  await page.locator('#send').click();
+  const choice = page.locator('#composer-followup-select');
   await expect(choice).toContainText('Steer now');
   await composer.fill('Queued draft to preserve');
   await choice.click();
@@ -162,7 +162,7 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
 
   await selectWholePattern(page);
   await composer.fill('Inspect the original selection');
-  await page.getByTitle('Steer the running task', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
   // Edit is inert while the frozen draft waits for its file.
   await queued.getByTitle('Edit', { exact: true }).click();
@@ -180,7 +180,7 @@ test('queued message Edit waits for semantic preparation so the send keeps its d
   await queued.getByTitle('Edit', { exact: true }).click();
   await expect(composer).toHaveValue('Queued draft to preserve');
   await composer.fill('Edited after preparation');
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(queued).toContainText('Edited after preparation');
 });
 
@@ -196,14 +196,14 @@ test('failed preparation restores the latest selection', async ({ page }) => {
   const composer = page.locator('#task');
   const chips = page.locator('.mention-chip');
   await composer.fill('Inspect selected matches');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect(composer).toBeDisabled();
   await page.getByRole('button', { name: 'Deselect match', exact: true }).first().click();
   await expect(page.getByText('Could not prepare semantic-search selection: disk full', { exact: true })).toBeVisible();
   await expect(composer).toHaveValue('Inspect selected matches');
   await expect(chips).toHaveCount(1);
   await expect(chips).toContainText('100 matches');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')).toBeTruthy();
   const sent = app.requests.find(request => request.method === 'agent.start').params.task;
   expect(sent.match(/<match file=/g) || []).toHaveLength(100);

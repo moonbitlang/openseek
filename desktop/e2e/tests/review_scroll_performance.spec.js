@@ -15,8 +15,8 @@ test('Token review scrolling retains hunk controls', async ({ page }) => {
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  const modeButton = page.getByRole('button', { name: 'Token diff', exact: true });
+  await page.locator('#review-file-tree').locator('[data-path="src/main.mbt"]').click();
+  const modeButton = page.locator('[data-diff-mode="token"]');
   if (await modeButton.getAttribute('aria-pressed') !== 'true') await modeButton.click();
   await expect(page.locator('#review-navigation-controls')).toHaveAttribute('aria-busy', 'false');
   const host = page.locator('#semantic-review-host');

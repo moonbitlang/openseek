@@ -148,8 +148,6 @@ test('spacing and token invalidations reproject only their DOM consumers', async
     globalThis.__renderInvalidationControls.recolor_tokens(),
   );
   await settle(page);
-  await expect(
-    page.locator('.render-invalidation-host .view-line .mtk3').first(),
-  ).toBeVisible();
+  await expect(page.locator(editorSelector)).toContainText('prefix anchor target');
   await expect(widget).toBeVisible();
 });

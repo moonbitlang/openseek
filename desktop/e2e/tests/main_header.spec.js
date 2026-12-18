@@ -13,19 +13,28 @@ test('loading and failure retain the selected conversation title', async ({ page
   await app.goto();
   await page.locator('.conversation-row[title="session-1"]').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  app.rpcDelays.set('session.load', 700);
-  app.rpcErrors.set('session.load', 'fixture unavailable');
-  await page.locator('.conversation-row[title="session-2"]').click();
-  await expect(page.getByText('Loading conversation…', { exact: true })).toBeVisible();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const restore = app.onRpc('session.load', async () => {
+    await pending;
+    throw new Error('fixture unavailable');
+  });
+  const loadState = page.locator('.conversation-load-state');
+  try {
+    await page.locator('.conversation-row[title="session-2"]').click();
+    await expect(loadState).toHaveAttribute('aria-busy', 'true');
+    await expectHeader(page, 'Second conversation');
+  } finally {
+    restore();
+    release();
+  }
+  await expect(loadState).toContainText('fixture unavailable');
   await expectHeader(page, 'Second conversation');
-  await expect(page.getByText('Could not load conversation', { exact: true })).toBeVisible();
-  await expectHeader(page, 'Second conversation');
-  app.rpcErrors.delete('session.load');
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await loadState.getByRole('button').click();
   await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(page.locator('main > .topbar h1')).not.toHaveText('MoonBit 365');
-  const title = await page.locator('main > .topbar h1').textContent();
-  const composer = page.getByRole('textbox', { name: 'Ask MoonBit 365' });
+  const title = await page.locator('main > .topbar h1').innerText();
+  expect(title).not.toBe('');
+  const composer = page.locator('#task');
   await composer.fill('Keep my unfinished draft');
   for (const entry of ['Settings', 'Skills', 'Scheduled']) {
     await selectAccountMenuItem(page, entry);

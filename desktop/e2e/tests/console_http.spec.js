@@ -16,7 +16,7 @@ test('auth/me network and HTTP 500 failures remain retryable', async ({ page }) 
   await page.goto('/index.html?device=device-a');
   const gate = page.getByRole('main');
   await expect(gate.getByText(/the relay is unreachable:/)).toBeVisible();
-  const retry = gate.getByRole('button', { name: 'Try again', exact: true });
+  const retry = gate.locator('section[aria-busy]').getByRole('button');
   await expect(retry).toBeVisible();
   mode = '500';
   await retry.click();
@@ -64,7 +64,7 @@ test('same-origin cookies, logout failure decoding, and empty logout POST surviv
   await expect(signOut).toBeEnabled();
   failLogout = false;
   await signOut.click();
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
   expect(logout.method).toBe('POST');
   expect(logout.body?.length ?? 0).toBe(0);
   expect(logout.headers.cookie).toContain('session=fixture');

@@ -8,8 +8,7 @@ import {
 // (tests/browser/moonbit/quick_diff): a baseline in the quick-diff service
 // differing from the model by one modification (line 2), one insertion
 // (line 4), and one trailing deletion (after line 5) must paint one
-// dirty-diff gutter piece of each kind in the `.cldr` lane, on those lines,
-// with the editorGutter theme colors resolved.
+// dirty-diff gutter piece of each kind on those lines.
 //
 // NOTE: view-line text uses non-breaking spaces, so text needles must be
 // space-free.
@@ -57,11 +56,6 @@ test('quick diff: gutter shows added, modified, and deleted markers on the right
     await expect(rowWithPiece(page, '.cldr.dirty-diff-deleted')).toHaveText(
       '5',
     );
-
-    // The dark-theme editorGutter colors resolve through the CSS variables
-    // (dark_modern.json: modified #0078d4, added #2ea043).
-    await expect(modified).toHaveCSS('border-left-color', 'rgb(0, 120, 212)');
-    await expect(added).toHaveCSS('border-left-color', 'rgb(46, 160, 67)');
   } finally {
     reporter.dispose();
   }

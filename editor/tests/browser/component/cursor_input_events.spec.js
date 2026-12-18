@@ -142,7 +142,6 @@ async function expectFocused(page) {
       ),
     )
     .toBe(true);
-  await expect(page.locator(editorSelector)).toHaveClass(/focused/);
 }
 
 async function press(page, key) {

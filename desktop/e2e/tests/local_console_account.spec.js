@@ -9,7 +9,7 @@ async function openLocalWork(page, local) {
 }
 
 async function switchToCloudHome(page) {
-  await page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('[id="section:openseek.projects:group:primary"]').click();
   await page.locator('#session-tray-env-trigger').click();
   await page.locator('.session-tray-popover').getByRole('button', { name: /^Cloud/ }).click();
 }
@@ -20,11 +20,12 @@ test('local Console signs in independently, keeps its account across reload, and
   const local = new LocalConsoleHarness(page, baseURL);
   await local.install();
   await local.goto();
-  await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  const login = page.locator('main [data-console-action="sign-in"]');
+  await expect(login).toBeVisible();
+  const signedOutName = await accountMenuTrigger(page).innerText();
   await openLocalWork(page, local);
   await switchToCloudHome(page);
-  await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await selectAccountMenuItem(page, 'Sign in');
+  await login.click();
   await expect(local.row(sessionA)).toBeVisible();
   expect(local.localRequests.some(request => request.path === '/v2/auth/login')).toBe(true);
   expect(await storedAccount(page)).toEqual(browserAccount);
@@ -36,7 +37,7 @@ test('local Console signs in independently, keeps its account across reload, and
   } }));
   await local.open();
   await page.locator('#task').fill('Cloud with my independent browser account');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => local.postCount).toBe(1);
   const requests = local.requests.filter(request => request.side === 'cloud');
   expect(requests.every(request => request.headers.authorization === `Bearer ${browserAccount.token}`)).toBe(true);
@@ -53,12 +54,12 @@ test('local Console signs in independently, keeps its account across reload, and
   await selectAccountMenuItem(page, 'Account');
   local.logoutStatus = 503;
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('the relay answered HTTP 503', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('503');
   expect(await storedAccount(page)).toEqual(browserAccount);
   local.logoutStatus = 204;
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.keyboard.press('Escape');
-  await expect(accountMenuTrigger(page)).toHaveAccessibleName('Account');
+  await expect(accountMenuTrigger(page)).toHaveAccessibleName(signedOutName);
   expect(await storedAccount(page)).toBeNull();
   await expect(page.locator('#task')).toHaveValue('Keep this local draft');
   expect(local.localSockets).toHaveLength(sockets);
@@ -66,6 +67,6 @@ test('local Console signs in independently, keeps its account across reload, and
     request.headers.authorization === `Bearer ${browserAccount.token}`)).toBe(true);
   await switchToCloudHome(page);
   await expect(local.row(sessionA)).toHaveCount(0);
-  await expect(accountMenuTrigger(page)).toHaveAccessibleName('Account');
-  await expect(page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(accountMenuTrigger(page)).toHaveAccessibleName(signedOutName);
+  await expect(login).toBeVisible();
 });

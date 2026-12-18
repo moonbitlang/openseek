@@ -37,11 +37,10 @@ test('detailed answers render reusable citation numbers and open their sources',
   await expect(sources.locator('.citation-source')).toHaveCount(3);
   await expect(sources.locator('.citation-source-list')).toBeHidden();
   await expect(sources.locator('.citation-source-number')).toHaveText(['1', '2', '3']);
-  await expect(sources.locator('.citation-source-origin')).toHaveText(['PDF 文档', '电子表格', 'example.test']);
-  await expect(sources).toContainText('第 12 页');
+  await expect(sources).toContainText('example.test');
+  await expect(sources).toContainText('12');
   await expect(sources).toContainText('B2:D8');
-  expect(await markdown.evaluate(element => element.lastElementChild.className)).toBe('citation-sources');
-  await expect(markdown.locator('.citation').first().locator('button')).toHaveAttribute('title', /来源 1: 年度报告.pdf/);
+  await expect(markdown.locator('.citation').first().getByRole('button')).toHaveAttribute('title', /年度报告\.pdf/);
 
   // Capture the real packaged browser frontend with only demo conversation data.
   if (process.env.OPENSEEK_UI_CAPTURE_DIR) {

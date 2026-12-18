@@ -57,10 +57,10 @@ async function openComments(page, { holdReview = false, missingRevision = false,
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-  await page.locator('#review-changes-body').getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
-  await page.getByRole('switch', { name: 'GitHub comments' }).click();
+  await page.locator('.panel-expand').click();
+  await page.locator('#review-changes-body').locator('[data-path="src/main.mbt"]').click();
+  await page.locator('[data-diff-mode="line"]').click();
+  await page.locator('.github-review-controls').getByRole('switch').click();
   if (!holdReview && !missingRevision) await expect(page.locator('.github-review-inline-block [data-thread-id="right"]')).toBeVisible();
   return { app, fixture };
 }
@@ -193,7 +193,7 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
     const pane = changedLine.locator('xpath=ancestor::*[contains(@class,"moonbit-diff-editor-modified")]');
     const feedbackGlyph = pane.locator('.agent-feedback-glyph.line-hover');
     await expect(feedbackGlyph).toBeHidden();
-    const toggle = page.getByRole('switch', { name: 'GitHub comments' });
+    const toggle = page.locator('.github-review-controls').getByRole('switch');
     await toggle.click();
     await expect(right).toHaveCount(0);
     await changedLine.hover();
@@ -276,9 +276,9 @@ test('comment actions follow GitHub patch lines and local line drafts survive re
   await page.reload();
   await app.openSession();
   await app.openReview();
-  await page.locator('#review-changes-body').getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
-  await page.getByRole('switch', { name: 'GitHub comments' }).click();
+  await page.locator('#review-changes-body').locator('[data-path="src/main.mbt"]').click();
+  await page.locator('[data-diff-mode="line"]').click();
+  await page.locator('.github-review-controls').getByRole('switch').click();
   input = page.getByRole('textbox', { name: 'Write a comment' });
   await expect(input).toHaveValue('Please test the delay too.');
   fixture.failure = undefined;
@@ -297,7 +297,7 @@ test('GitHub comments disable feedback during loading; file switches and refresh
   await line.hover();
   const glyph = modified.locator('.agent-feedback-glyph.line-hover');
   await expect(glyph).toBeHidden();
-  const toggle = page.getByRole('switch', { name: 'GitHub comments' });
+  const toggle = page.locator('.github-review-controls').getByRole('switch');
   await toggle.click();
   await line.hover();
   await expect(glyph).toBeVisible();
@@ -325,9 +325,9 @@ test('GitHub comments disable feedback during loading; file switches and refresh
   const reads = app.requests.filter(r => r.method === 'github.review').length;
   const files = app.requests.filter(r => r.method === 'github.review_file').length;
   const changes = page.locator('#review-changes-body');
-  await changes.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ }).click();
+  await changes.locator('[data-path="src/lib.mbt"]').click();
   await expect.poll(() => app.requests.filter(r => r.method === 'github.review_file').length).toBe(files + 1);
-  await changes.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
+  await changes.locator('[data-path="src/main.mbt"]').click();
   await expect(input).toHaveValue('Draft without waiting for refreshed discussions.');
   expect(app.requests.filter(r => r.method === 'github.review_file')).toHaveLength(files + 1);
   expect(app.requests.filter(r => r.method === 'github.review')).toHaveLength(reads);

@@ -14,7 +14,7 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   const originalTab = await main.elementHandle();
 
   await app.openReview();
-  await page.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
+  await page.locator('#review-file-tree').locator('[data-path="src/main.mbt"]').click();
   const view = page.getByRole('toolbar', { name: 'Review mode' });
   await expect(view.getByRole('button')).toHaveText(['File', 'Line', 'Token', 'Tree']);
   await expect(tabs).toHaveCount(1);
@@ -31,7 +31,7 @@ test('one file tab retains its identity across File, diff modes, and repeated op
   expect(app.requests.filter(request => request.method === 'git.original_file')).toHaveLength(baselineReads);
 
   // Opening another review must not replace the first file's chosen surface.
-  await page.getByRole('treeitem', { name: /View diff: src\/lib\.mbt/ }).click();
+  await page.locator('#review-file-tree').locator('[data-path="src/lib.mbt"]').click();
   await expect(tabs).toHaveCount(2);
   await expect(view.getByRole('button', { name: 'Token diff' })).toHaveAttribute('aria-pressed', 'true');
   await main.click();

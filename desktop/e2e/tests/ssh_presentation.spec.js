@@ -25,7 +25,7 @@ test('the simplified project picker omits SSH hosts and the environment menu con
   await expect(page.locator('.composer > .session-tray-bar')).toBeVisible();
   await page.locator('#session-tray-project-trigger').click();
   await page.locator('.session-tray-popover').getByRole('button', { name: 'New Project…', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Add a project', exact: true });
+  const picker = page.getByRole('dialog');
   await expect(picker.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
   await expect(picker.getByRole('combobox', { name: 'Project location' })).toHaveCount(0);
   await expect(picker.locator('#ssh-add-host')).toHaveCount(0);
@@ -64,22 +64,26 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await retry.click();
   await expect.poll(() => app.attempt).toBe(2);
   await app.sshEvent({ disconnected: warning });
-  await expect(page.locator('.onboarding-card')).toContainText('Connection failed');
-  const error = page.locator('.onboarding-card .ssh-error');
+  const error = page.locator('.onboarding-card').getByRole('alert');
   await expect.poll(() => error.innerText()).toBe(warning);
 
-  await expect(page.getByRole('status', { name: 'Connection failed', exact: true })).toBeVisible();
+  const status = page.locator('.ssh-status[role="status"]');
+  await expect(status).toHaveAccessibleName(/\S/);
+  const failed = await status.getAttribute('aria-label');
   await retry.click();
   await expect.poll(() => app.attempt).toBe(3);
-  await expect(page.locator('.onboarding-card')).toContainText('Connecting…');
-  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
-  await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
+  await expect(status).not.toHaveAccessibleName(failed);
+  const cancel = page.getByRole('button', { name: 'Cancel connection', exact: true });
+  await cancel.click();
+  await expect(cancel).toBeHidden();
+  await expect(retry).toBeEnabled();
+  await expect(error).toBeHidden();
 });
 
 test('opening local API settings from an SSH host binds Provider select dismissal', async ({ page }) => {
   const app = await start(page);
   await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
-  await expect(page.getByRole('status', { name: 'Connected', exact: true })).toBeVisible();
+  await expect(page.locator('#task')).toBeEnabled();
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });

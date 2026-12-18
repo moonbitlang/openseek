@@ -14,8 +14,6 @@ async function openWorkbook(page) {
   app.searchFiles = ['docs/large-workbook.xlsx'];
   await app.install(); await app.goto(); await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('large-workbook.xlsx');
   await page.getByRole('option', { name: /large-workbook\.xlsx/ }).click();
@@ -29,7 +27,7 @@ async function openWorkbook(page) {
 test('Excel search and typed feedback retain source addresses beyond the old preview window and across virtual scrolls', async ({ page }) => {
   const app = await openWorkbook(page);
   const search = page.locator('.office-viewer-find input');
-  const feedback = page.locator('.office-selection-preview');
+  const feedback = page.locator('#office-feedback-input');
   await search.fill('BEYOND_1000');
   await expect(page.locator('td.office-search-hit')).toHaveText('BEYOND_1000');
   await expect(page.locator('td[data-cell="B1200"]')).toHaveAttribute('data-formula', '21*2');

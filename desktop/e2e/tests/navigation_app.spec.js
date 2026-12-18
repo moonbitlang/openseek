@@ -6,12 +6,11 @@ test('switching Settings tabs preserves the unfinished engine API key', async ({
   await app.install();
   await app.goto();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const engine = dialog.getByRole('tab', { name: 'Engine', exact: true });
+  const engine = page.locator('#settings-tab-engine');
   await engine.click();
-  const key = dialog.getByRole('tabpanel', { name: 'Engine', exact: true }).getByLabel('API key', { exact: true });
+  const key = page.locator('#settings-panel-engine input[type="password"]');
   await key.fill('unfinished-settings-key');
-  await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+  await page.locator('#settings-tab-general').click();
   await engine.click();
   await expect(key).toHaveValue('unfinished-settings-key');
 });

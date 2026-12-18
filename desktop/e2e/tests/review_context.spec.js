@@ -6,7 +6,7 @@ async function openReview(page, app) {
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.locator('#review-changes-body').getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
+  await page.locator('#review-changes-body').locator('[data-path="src/main.mbt"]').click();
 }
 
 const contextButtons = page => page.locator('.review-hunk-context-button:visible');
@@ -54,14 +54,14 @@ test('review hunk context stays independent and sends only selected snapshots', 
   await expect(first).toHaveText('In context');
   await expect(first).toBeFocused();
   await assertNoMenuState('In context');
-  await expect(page.getByRole('button', { name: 'Mark hunk viewed', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Mark hunk viewed', exact: true }).click();
+  await expect(page.locator('[data-hunk-action="viewed"]:visible')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-hunk-action="viewed"]:visible').click();
   await expect(first).toHaveText('In context');
   const chip = page.locator('.composer-changes .changes-chip .mention-jump');
   await expect(chip).toContainText('Changes · 1 file');
   await composer.fill('Extract the selected change');
   await chip.click();
-  const popup = page.getByRole('dialog', { name: 'Selected changes' });
+  const popup = page.locator('.changes-context [role="dialog"]');
   await expect(popup).toBeVisible();
   await expect(popup.locator('.changes-preview')).toContainText('100');
   await expect(popup.locator('.changes-preview')).not.toContainText('200');
@@ -108,7 +108,7 @@ test('review hunk context stays independent and sends only selected snapshots', 
   await expect(composer).toHaveValue('Extract the selected change');
   await clickHunkContext(page, first);
   await expect(chip).toContainText('Changes · 1 file');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request => request.method === 'agent.start')?.params.task).toContain('<review_changes workspace=');
   const prompt = app.requests.find(request => request.method === 'agent.start').params.task;
   expect(prompt).toContain('Extract the selected change');
@@ -168,16 +168,16 @@ test('review context survives regrouping and a partial group changes only on exp
   app.gitFilesByRevision[app.gitBaseline]['src/main.mbt'] = old;
   app.workingFiles['src/main.mbt'] = old.replace('{ 1 }', '{ 10 }').replace('{ 2 }', '{ 20 }');
   await openReview(page, app);
-  await page.getByRole('button', { name: 'Token diff', exact: true }).click();
+  await page.locator('[data-diff-mode="token"]').click();
   await expect(contextButtons(page)).toHaveCount(2);
   await clickHunkContext(page);
   await expect(contextButtons(page).first()).toHaveText('In context');
   await expect(contextButtons(page).last()).toHaveText('Add to context');
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
+  await page.locator('[data-diff-mode="line"]').click();
   await expect(contextButtons(page)).toHaveCount(1);
   await expect(contextButtons(page)).toHaveText('Partly in context');
   await page.locator('.composer-changes .changes-chip .mention-jump').click();
-  const popup = page.getByRole('dialog', { name: 'Selected changes' });
+  const popup = page.locator('.changes-context [role="dialog"]');
   await expect(popup).toContainText('10');
   await expect(popup.locator('.changes-preview')).not.toContainText('20');
   await page.keyboard.press('Escape');
@@ -197,11 +197,11 @@ test('review context survives regrouping and a partial group changes only on exp
   await page.keyboard.press('Enter');
   await expect(contextButtons(page)).toHaveText('In context');
   await expect(contextButtons(page)).toBeFocused();
-  await page.getByRole('button', { name: 'Tree diff', exact: true }).click();
+  await page.locator('[data-diff-mode="tree"]').click();
   await expect(contextButtons(page)).toHaveCount(2);
   for (const button of await contextButtons(page).all()) await expect(button).toHaveText('In context');
   await clickHunkContext(page, contextButtons(page).last());
-  await page.getByRole('button', { name: 'Line diff', exact: true }).click();
+  await page.locator('[data-diff-mode="line"]').click();
   await expect(contextButtons(page)).toHaveCount(1);
   await expect(contextButtons(page)).toHaveText('Partly in context');
   await clickHunkContext(page, contextButtons(page));
@@ -264,7 +264,7 @@ last added
   const chips = page.locator('.user-bubble .changes-chip .mention-jump');
   await expect(chips).toHaveText(['Changes · 2 files', 'Changes · 1 file', 'Changes · 1 file']);
   await chips.first().click();
-  const popup = page.getByRole('dialog', { name: 'Selected changes' });
+  const popup = page.locator('.changes-context [role="dialog"]');
   await expect(popup).toContainText('let saved_value = 2');
   await expect(popup).not.toContainText('current workspace');
   await expect(popup.locator('.changes-range').first()).toHaveText('Old L8 → New L9');
@@ -290,7 +290,7 @@ last added
   });
   await expect(popup).toBeVisible();
   await chips.nth(1).click();
-  await expect(page.getByRole('dialog', { name: 'Selected changes' })).toHaveCount(1);
+  await expect(page.locator('.changes-context [role="dialog"]')).toHaveCount(1);
   await expect(popup.locator('.changes-preview')).toContainText('let another_value = 20');
   await chips.first().click();
   await expect(popup.locator('.changes-file').first().locator('.changes-preview')).toHaveCount(0);
@@ -337,7 +337,7 @@ test('queued save consumes only the submitted part of a merged review selection'
     }
     return next();
   });
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => heldRequest?.id).toBeDefined();
   await expect(composer).toBeDisabled();
   await clickHunkContext(page, contextButtons(page).nth(1));
@@ -350,7 +350,7 @@ test('queued save consumes only the submitted part of a merged review selection'
   await expect(contextButtons(page).first()).toHaveText('Add to context');
   await expect(contextButtons(page).nth(1)).toHaveText('In context');
   await page.locator('.composer-changes .changes-chip .mention-jump').click();
-  const preview = page.getByRole('dialog', { name: 'Selected changes' }).locator('.changes-preview');
+  const preview = page.locator('.changes-context [role="dialog"]').locator('.changes-preview');
   await expect(preview).toContainText('200');
   await expect(preview).not.toContainText('100');
   await page.keyboard.press('Escape');

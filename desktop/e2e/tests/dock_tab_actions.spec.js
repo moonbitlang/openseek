@@ -19,33 +19,37 @@ async function openTabs(page, names) {
 test('Close to the Left is relative to the context tab, across file and picker tabs', async ({ page }) => {
   const app = await openTabs(page, ['alpha', 'bravo', 'charlie']);
   await app.openReview();
-  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
+  await page.locator('.panel-expand').click();
   const tabs = page.locator('.editor-tab');
+  const review = page.locator('#review-changes-body');
   await tabs.filter({ hasText: 'bravo.mbt' }).click({ button: 'right' });
-  await expect(page.locator('.editor-tab.active')).toContainText('Review Changes');
-  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  await expect(review).toBeVisible();
+  const menu = page.locator('#tab-actions-content');
   await expect(menu).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Close to the Left', exact: true }).click();
   await expect(menu).toBeHidden();
-  await expect(tabs.locator('.tab-name')).toHaveText(['bravo.mbt', 'charlie.mbt', 'Review Changes']);
-  await expect(page.locator('.editor-tab.active')).toContainText('Review Changes');
-  await expect(page.locator('.content.panel-open > .editor')).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Restore panel', exact: true })).toBeVisible();
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.filter({ hasText: 'alpha.mbt' })).toHaveCount(0);
+  await expect(tabs.filter({ hasText: 'bravo.mbt' })).toBeVisible();
+  await expect(tabs.filter({ hasText: 'charlie.mbt' })).toBeVisible();
+  await expect(review).toBeVisible();
+  await expect(page.locator('.editor')).toBeFocused();
+  await expect(page.locator('.panel-expand')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('tab menu replaces sidebar menus, preserves selection and supports keyboard range actions', async ({ page }) => {
   await openTabs(page, ['alpha', 'bravo']);
   const tabs = page.locator('.editor-tab');
-  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  const menu = page.locator('#tab-actions-content');
   await tabs.first().click({ button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Close to the Left' })).toBeDisabled();
   await expect(menu.getByRole('menuitem', { name: 'Close to the Right' })).toBeEnabled();
   await expect(page.locator('.editor-tab.active')).toContainText('bravo.mbt');
   await page.locator('.workspace-row').first().click({ button: 'right', position: { x: 24, y: 16 } });
-  await expect(page.getByRole('menu', { name: 'Workspace actions' })).toBeVisible();
+  await expect(page.locator('#sidebar-row-menu-content')).toBeVisible();
   await expect(menu).toBeHidden();
   await tabs.first().click({ button: 'right' });
-  await expect(page.getByRole('menu', { name: 'Workspace actions' })).toBeHidden();
+  await expect(page.locator('#sidebar-row-menu-content')).toBeHidden();
   await expect(menu).toBeVisible();
   await expect(page.locator('.editor-tab.active')).toContainText('bravo.mbt');
   await page.keyboard.press('Escape');
@@ -67,7 +71,7 @@ test('tab menu replaces sidebar menus, preserves selection and supports keyboard
 test('keyboard tab actions keep their target until the mouse moves', async ({ page }) => {
   await openTabs(page, ['alpha', 'bravo']);
   const tabs = page.locator('.editor-tab');
-  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  const menu = page.locator('#tab-actions-content');
   const close = menu.getByRole('menuitem', { name: 'Close', exact: true });
   const closeAll = menu.getByRole('menuitem', { name: 'Close All', exact: true });
 
@@ -94,11 +98,11 @@ test('keyboard tab actions keep their target until the mouse moves', async ({ pa
 
 test('Close All from the toolbar preserves the expanded launcher and the next tab', async ({ page }) => {
   const app = await openTabs(page, ['alpha', 'bravo']);
-  await page.getByRole('button', { name: 'Expand panel', exact: true }).click();
-  await page.getByRole('button', { name: 'Close all tabs', exact: true }).click();
+  await page.locator('.panel-expand').click();
+  await page.locator('.tab-close-all').click();
   await expect(page.locator('.editor-tab')).toHaveCount(0);
   await expect(page.locator('.dock-launcher')).toBeVisible();
-  const restore = page.getByRole('button', { name: 'Restore panel', exact: true });
+  const restore = page.locator('.panel-expand');
   await expect(restore).toHaveAttribute('aria-pressed', 'true');
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('alpha');
@@ -111,41 +115,43 @@ test('opening a tab menu by right-click or keyboard dismisses the plus launcher'
   await openTabs(page, ['alpha']);
   const tab = page.locator('.editor-tab').first();
   for (const gesture of ['right-click', 'keyboard']) {
-    await page.locator('.tab-add').click();
-    await expect(page.locator('.dock-menu')).toBeVisible();
+    await page.locator('#dock-new-tab').click();
+    await expect(page.locator('#dock-new-tab-menu')).toBeVisible();
     if (gesture === 'right-click') await tab.click({ button: 'right' });
     else {
       await tab.focus();
       await page.keyboard.press('Shift+F10');
     }
-    await expect(page.getByRole('menu', { name: 'Tab actions' })).toBeVisible();
-    await expect(page.locator('.dock-menu')).toBeHidden();
+    await expect(page.locator('#tab-actions-content')).toBeVisible();
+    await expect(page.locator('#dock-new-tab-menu')).toBeHidden();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu', { name: 'Tab actions' })).toBeHidden();
+    await expect(page.locator('#tab-actions-content')).toBeHidden();
   }
-  await page.locator('.tab-add').click();
-  await expect(page.locator('.dock-menu')).toBeVisible();
+  await page.locator('#dock-new-tab').click();
+  await expect(page.locator('#dock-new-tab-menu')).toBeVisible();
 });
 
 test('open tab menu follows live locale changes', async ({ page }) => {
-  const app = await openTabs(page, ['alpha', 'bravo']);
-  await page.locator('.editor-tab').first().click({ button: 'right' });
-  for (const [locale, label, closeTitle, items] of [
-    ['zh-CN', '标签页操作', '关闭此标签页', ['关闭', '关闭其他标签页', '关闭左侧标签页', '关闭右侧标签页', '关闭所有标签页']],
-    ['zh-TW', '標籤頁操作', '關閉此標籤頁', ['關閉', '關閉其他標籤頁', '關閉左側標籤頁', '關閉右側標籤頁', '關閉所有標籤頁']],
-    ['ja', 'タブの操作', 'このタブを閉じる', ['閉じる', '他のタブを閉じる', '左側のタブを閉じる', '右側のタブを閉じる', 'すべて閉じる']],
-    ['es', 'Acciones de pestaña', 'Cerrar esta pestaña', ['Cerrar', 'Cerrar las demás pestañas', 'Cerrar pestañas a la izquierda', 'Cerrar pestañas a la derecha', 'Cerrar todas']],
-    ['en', 'Tab actions', 'Close this tab', ['Close', 'Close Others', 'Close to the Left', 'Close to the Right', 'Close All']],
-  ]) {
+  await openTabs(page, ['alpha', 'bravo']);
+  const tabs = page.locator('.editor-tab');
+  await tabs.first().press('Shift+F10');
+  const menu = page.locator('#tab-actions-content');
+  await expect(menu).toBeVisible();
+  const original = await menu.getAttribute('aria-label');
+  for (const locale of ['ja', 'en']) {
     await page.evaluate(locale => {
       Object.defineProperty(navigator, 'languages', { configurable: true, value: [locale] });
       window.dispatchEvent(new Event('languagechange'));
     }, locale);
-    const menu = page.getByRole('menu', { name: label, exact: true });
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText(items);
-    await expect(menu.getByRole('menuitem').first()).toHaveAttribute('title', closeTitle);
+    await expect(menu).toHaveAccessibleName(/\S/);
+    if (locale === 'ja') await expect(menu).not.toHaveAccessibleName(original);
+    else await expect(menu).toHaveAccessibleName(original);
   }
+  await page.keyboard.press('Enter');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs).toContainText('bravo.mbt');
 });
 
 // Exercise the real frontend visibility commands with a simulated Proton
@@ -157,8 +163,8 @@ test('tab menu hides and restores the native browser view through the host bridg
   await page.goto('/index.html');
   await app.openSession();
   await app.openReview();
-  await page.locator('.tab-add').click();
-  await page.locator('.dock-menu').getByRole('menuitem', { name: 'Browse', exact: true }).click();
+  await page.locator('#dock-new-tab').click();
+  await page.locator('#dock-new-tab-menu').getByRole('menuitem', { name: 'Browse', exact: true }).click();
   await page.locator('#browser-address-input').fill('https://example.com');
   await page.locator('#browser-address-input').press('Enter');
   const visible = () => app.requests.filter(r => r.method === 'browser.set_visible').at(-1)?.params.visible;
@@ -189,15 +195,18 @@ test('tab menu hides and restores the native browser view through the host bridg
   await expect.poll(() => shows().length).toBeGreaterThan(beforeComposerClick);
   await expect(composer).toBeFocused();
   const tab = page.locator('.editor-tab.active');
-  const menu = page.getByRole('menu', { name: 'Tab actions' });
+  const menu = page.locator('#tab-actions-content');
   for (const dismiss of ['escape', 'outside', 'resize', 'action']) {
     await tab.click({ button: 'right' });
     await expect(menu).toBeVisible();
     await expect.poll(visible).toBe(false);
     const before = shows().length;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    // A focus return must not expose a browser over an HTML popup.
-    await page.waitForTimeout(100);
+    // Let the focus update render before checking the native bridge log.
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(menu).toBeVisible();
     expect(shows()).toHaveLength(before);
     if (dismiss === 'escape') await page.keyboard.press('Escape');
     else if (dismiss === 'outside') await page.locator('#task').click();

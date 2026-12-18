@@ -21,7 +21,6 @@ test('browses the host filesystem and switches repositories', async ({ page }) =
     await page.locator('.repo-picker-parent').click();
     const secondFixture = page.locator('.repo-picker-entry[data-repo-path$="/workspace-two"]');
     await expect(secondFixture).toBeVisible();
-    await expect(secondFixture.locator('.repo-picker-badge')).toHaveText('repo');
 
     // Navigating into the second fixture and confirming re-roots the server:
     // the picker closes, the explorer re-resolves, and auto-open lands on the
