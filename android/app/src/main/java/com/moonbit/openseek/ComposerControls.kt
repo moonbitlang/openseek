@@ -5,9 +5,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +28,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.moonbit.openseek.ComposerPanel.ToolbarControl
+import java.net.URI
+import java.net.URISyntaxException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +65,7 @@ internal class ComposerControls {
             }
             val rows = mutableListOf<ComposerPanel.Row>()
             val chips = mutableListOf<ComposerPanel.Chip>()
+            val toolbar = mutableListOf<ToolbarControl>()
             val items = data.getJSONArray("items")
             for (index in 0 until items.length()) {
                 val item = items.getJSONObject(index)
@@ -79,14 +89,20 @@ internal class ComposerControls {
                             ComposerPanel.Approval(it.bool("message"), it.text("summary"), it.bool("sending"))
                         },
                     )
-                    "picker" -> if (item.id() == "followup") rows += ComposerPanel.Row(
-                        item.id(), title, item.text("detail"), emptyList(), item.options(),
-                        pickerEnabled = item.bool("enabled"),
+                    "picker" -> toolbar += ToolbarControl.Picker(
+                        item.id(), title, item.text("detail"), item.bool("enabled"), item.options(),
+                    )
+                    "button" -> toolbar += ToolbarControl.ToggleButton(
+                        item.id(), title, item.text("detail"), item.bool("enabled"), item.bool("danger"),
+                    )
+                    "git" -> toolbar += ToolbarControl.Git(
+                        item.id(), title, item.text("detail"),
+                        item.objects("links") { ComposerPanel.GitLink(it.text("label"), it.text("url")) },
                     )
                 }
             }
             val (pending, context) = rows.partition { it.id == "reading" || it.id.startsWith("attachment:") }
-            ComposerPanel(data.id("token"), editor, images, context, pending, chips)
+            ComposerPanel(data.id("token"), editor, images, context, pending, chips, toolbar)
         }.getOrNull()
     }
 
@@ -98,7 +114,9 @@ internal class ComposerControls {
         ComposerPanel.Option(
             control(it.getJSONObject("action")),
             it.bool("selected"),
-            it.opt("detail") as? String ?: it.opt("group") as? String,
+            // Completion options have no group field.
+            group = if (it.has("group")) it.nullableText("group")?.takeIf(String::isNotEmpty) else null,
+            detail = it.nullableText("detail")?.takeIf(String::isNotEmpty),
         )
     }
 }
@@ -110,8 +128,40 @@ internal class ComposerPanel(
     val rows: List<Row>,
     val pending: List<Row>,
     val chips: List<Chip>,
+    val toolbar: List<ToolbarControl>,
 ) {
     val hasAttachments: Boolean get() = chips.isNotEmpty() || pending.isNotEmpty()
+
+    sealed interface ToolbarControl {
+        val id: String
+        val title: String
+        val detail: String
+
+        data class Picker(
+            override val id: String,
+            override val title: String,
+            override val detail: String,
+            val enabled: Boolean,
+            val options: List<Option>,
+        ) : ToolbarControl
+
+        data class ToggleButton(
+            override val id: String,
+            override val title: String,
+            override val detail: String,
+            val enabled: Boolean,
+            val danger: Boolean,
+        ) : ToolbarControl
+
+        data class Git(
+            override val id: String,
+            override val title: String,
+            override val detail: String,
+            val links: List<GitLink>,
+        ) : ToolbarControl
+    }
+
+    data class GitLink(val label: String, val url: String)
 
     class Row(
         val id: String,
@@ -120,10 +170,9 @@ internal class ComposerPanel(
         val actions: List<SettingsControl>,
         val options: List<Option>? = null,
         val approval: Approval? = null,
-        val pickerEnabled: Boolean? = null,
     )
     class Approval(val message: Boolean, val summary: String, val sending: Boolean)
-    class Option(val action: SettingsControl, val selected: Boolean, val detail: String?)
+    class Option(val action: SettingsControl, val selected: Boolean, val group: String?, val detail: String?)
     class Change(val open: SettingsControl, val remove: SettingsControl, val detail: String)
     class Chip(
         val title: String,
@@ -135,31 +184,50 @@ internal class ComposerPanel(
 }
 
 @Composable
-internal fun ComposerContext(panel: ComposerPanel?, onAction: (String, String) -> Unit) {
-    if (panel == null || panel.rows.isEmpty()) return
+internal fun ComposerContext(
+    panel: ComposerPanel?,
+    onAction: (String, String) -> Unit,
+    onOpenUrl: (String) -> Unit = {},
+) {
+    if (panel == null) return
     val send: (String) -> Unit = { onAction(panel.token, it) }
-    val (pickers, cards) = panel.rows.partition { it.pickerEnabled != null }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 260.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (row in cards) key(row.id) {
-            ConsoleFloatingSurface(shape = MaterialTheme.shapes.large) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (row.options != null) Suggestions(row, row.options, send)
-                    else Notice(row, send)
+    if (panel.rows.isNotEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (row in panel.rows) key(row.id) {
+                ConsoleFloatingSurface(shape = MaterialTheme.shapes.large) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (row.options != null) Suggestions(row, row.options, send)
+                        else Notice(row, send)
+                    }
                 }
             }
         }
-        for (picker in pickers) key(picker.id) {
-            FollowupMenu(picker, send)
+    }
+    if (panel.toolbar.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (control in panel.toolbar) key(control.id) {
+                when (control) {
+                    is ToolbarControl.Picker -> PickerMenu(control, send)
+                    is ToolbarControl.ToggleButton -> ToolbarPill(
+                        control, enabled = control.enabled, danger = control.danger,
+                        onClick = { send(control.id) },
+                    )
+                    is ToolbarControl.Git -> GitMenu(control, onOpenUrl)
+                }
+            }
         }
     }
 }
@@ -436,59 +504,167 @@ private fun OptionLabel(option: ComposerPanel.Option, titleColor: Color = LocalC
 }
 
 @Composable
-private fun FollowupMenu(row: ComposerPanel.Row, send: (String) -> Unit) {
-    val options = row.options.orEmpty()
-    val enabled = row.pickerEnabled == true && options.isNotEmpty()
-    var expanded by remember(enabled) { mutableStateOf(false) }
-    Box {
-        ConsoleFloatingSurface(shape = CircleShape) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button) { expanded = true }
-                    .height(36.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                Text(
-                    text = options.firstOrNull { it.selected }?.action?.label ?: row.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_unfold_more),
-                    contentDescription = row.title,
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp),
-                )
+private fun ToolbarPill(
+    control: ToolbarControl,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    menu: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val selection = (control as? ToolbarControl.Picker)?.options?.firstOrNull { it.selected }?.action?.label
+    val followup = control.id == "followup"
+    val title = if (followup && selection != null) selection else control.title
+    val subtitle = when {
+        control !is ToolbarControl.Picker -> control.detail
+        followup -> ""
+        else -> selection.orEmpty()
+    }
+    val description = listOfNotNull(control.title, selection, control.detail)
+        .filter(String::isNotEmpty).distinct().joinToString(", ")
+    val colors = MaterialTheme.colorScheme
+    val tint = if (danger) colors.error else colors.onSurface
+    val click = if (onClick == null) Modifier else Modifier.clickable(
+        enabled = enabled, role = Role.Button, onClick = onClick,
+    )
+    ConsoleFloatingSurface(
+        shape = CircleShape,
+        contentColor = if (enabled) tint else tint.copy(alpha = 0.38f),
+    ) {
+        Row(
+            modifier = Modifier.then(click).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(Modifier.widthIn(max = 220.dp).clearAndSetSemantics { contentDescription = description }) {
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        subtitle.replace("\n", " · "), style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (menu) {
+                Icon(painterResource(R.drawable.ic_unfold_more), contentDescription = null, modifier = Modifier.size(16.dp))
             }
         }
-        ConsoleDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            options.forEach { option ->
+    }
+}
+
+@Composable
+private fun PickerMenu(picker: ToolbarControl.Picker, send: (String) -> Unit) {
+    val options = picker.options
+    val enabled = picker.enabled && options.isNotEmpty()
+    var expanded by remember(enabled) { mutableStateOf(false) }
+    val select: (String) -> Unit = { expanded = false; send(it) }
+    Box {
+        ToolbarPill(picker, enabled = enabled, menu = true, onClick = { expanded = true })
+        if (options.size > 8) {
+            if (expanded) PickerSheet(picker, onDismiss = { expanded = false }, select = select)
+        } else {
+            ConsoleDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEachIndexed { index, option ->
+                    PickerOption(option, options.getOrNull(index - 1)?.group, select)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerSheet(picker: ToolbarControl.Picker, onDismiss: () -> Unit, select: (String) -> Unit) {
+    ReviewSheet(onDismiss) { close ->
+        var query by remember { mutableStateOf("") }
+        val matches = remember(query, picker.options) {
+            val term = query.trim()
+            picker.options.filter {
+                it.action.label.contains(term, ignoreCase = true) ||
+                    it.group?.contains(term, ignoreCase = true) == true ||
+                    it.detail?.contains(term, ignoreCase = true) == true
+            }
+        }
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(picker.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = close) {
+                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), Modifier.size(20.dp))
+                }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(stringResource(R.string.search)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                itemsIndexed(matches) { index, option ->
+                    PickerOption(option, matches.getOrNull(index - 1)?.group, select)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerOption(option: ComposerPanel.Option, previousGroup: String?, select: (String) -> Unit) {
+    if (option.group != null && option.group != previousGroup) {
+        Text(
+            option.group, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+        )
+    }
+    DropdownMenuItem(
+        text = { Column { OptionLabel(option) } },
+        trailingIcon = {
+            if (option.selected) {
+                Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        },
+        modifier = Modifier.semantics { selected = option.selected },
+        enabled = !option.action.disabled,
+        onClick = { select(option.action.id) },
+    )
+}
+
+@Composable
+private fun GitMenu(git: ToolbarControl.Git, onOpenUrl: (String) -> Unit) {
+    if (git.links.isEmpty()) {
+        ToolbarPill(git)
+        return
+    }
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ToolbarPill(git, menu = true, onClick = { expanded = true })
+        ConsoleDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (git.detail.isNotEmpty()) {
+                Text(
+                    git.detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            for (link in git.links) {
                 DropdownMenuItem(
-                    text = { Column { OptionLabel(option) } },
-                    trailingIcon = {
-                        if (option.selected) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    },
-                    enabled = !option.action.disabled,
-                    onClick = { expanded = false; send(option.action.id) },
+                    text = { Text(link.label) },
+                    enabled = link.isWebLink(),
+                    onClick = { expanded = false; onOpenUrl(link.url) },
                 )
             }
         }
     }
+}
+
+internal fun ComposerPanel.GitLink.isWebLink(): Boolean = try {
+    val uri = URI(url)
+    uri.host != null && (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true))
+} catch (_: URISyntaxException) {
+    false
 }
 
 @Composable

@@ -28,6 +28,21 @@ const bundled = (url) =>
 const route = (id) => origin + '/cloud/session/' + id;
 
 const { nativeControls, tap } = androidControls(page, adb);
+const back = () => adb('shell', 'input', 'keyevent', '4');
+
+async function visible(label) {
+  for (let i = 0; i < 8; i++) {
+    if ((await nativeControls(label)).length) return;
+  }
+  throw Error('Missing native control ' + label);
+}
+
+async function typeDraft(text) {
+  await tap('Ask MoonBit 365');
+  adb('shell', 'input', 'text', text.replaceAll(' ', '%s'));
+  await visible(text);
+  back(); // Hide the IME.
+}
 
 async function returnFromBrowser() {
   let resumed;
@@ -68,26 +83,36 @@ async function panels(cloud) {
     });
   });
   const draft = 'Return to this unsent draft';
-  const editor = page.locator('#task');
-  await editor.fill(draft);
+  await typeDraft(draft);
   assert.equal(cloud.postCount, 0);
   await tap('Navigation');
   await tap('Settings');
+  await visible('Remote');
   adb('shell', 'input', 'keyevent', '66');
-  assert.equal((await nativeControls('Remote')).length, 1, 'native Settings is visible');
-  assert.equal(cloud.postCount, 0);
-  await page.keyboard.press('Enter');
+  await visible('Appearance');
   await tap('Close');
-  assert.equal(await editor.inputValue(), draft);
+  await visible(draft);
   assert.equal(cloud.postCount, 0, 'Enter over Settings must leave the underlying draft unsent');
   console.log('PASS: Enter over native Settings preserves the draft without a submission');
-  await editor.fill('');
+  await tap('Send');
+  await visible('Stop');
+  assert.equal(cloud.postCount, 1);
+  const [cancel] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith(`/sessions/${sessionA}/commands`) &&
+      response.request().method() === 'POST' && response.request().postDataJSON().command.command === 'cancel'),
+    tap('Stop'),
+  ]);
+  assert.equal(cancel.status(), 202);
+  assert.equal(cloud.controlState(sessionA).data.status, 'stopping');
+  await cloud.finishTask(sessionA, 'failed');
+  await visible('Ask MoonBit 365');
+  console.log('PASS: native Cloud composer sends the restored draft and stops the turn');
   await tap('Navigation');
   await tap('Settings');
   await tap('Appearance');
-  const theme = page.getByRole('group', { name: 'Theme', exact: true });
   for (const mode of ['Dark', 'Light', 'System']) {
-    await theme.getByRole('button', { name: mode, exact: true }).click();
+    await tap('Theme');
+    await tap(mode);
     if (mode === 'System') break;
     // Native insets are controlled by Compose, independent of the WebView's palette.
     let applied = false;
@@ -102,15 +127,14 @@ async function panels(cloud) {
     }
     assert.ok(applied, 'system bar appearance follows ' + mode);
   }
-  console.log('PASS: Android system bars follow the hosted appearance setting');
+  console.log('PASS: Android system bars follow the native appearance setting');
   await tap('Back');
   await tap('Remote');
   await tap('Add a device');
-  const dialog = page.getByRole('dialog', { name: 'Add a device', exact: true });
-  await dialog.waitFor();
+  await visible('Install MoonBit 365 on the computer you want to use.');
   assert.equal((await nativeControls('Navigation')).length, 0);
-  adb('shell', 'input', 'keyevent', '4');
-  await dialog.waitFor({ state: 'hidden' });
+  back();
+  await visible('Add a device');
   await tap('Back');
   await tap('MCP');
   await tap('Connect');
@@ -127,11 +151,14 @@ async function panels(cloud) {
   await tap('Navigation');
   await tap('Skills');
   await tap('Installed (1)');
-  const skill = page.getByRole('button', { name: cloud.cloudSkills[0].name, exact: true });
-  await skill.click();
-  adb('shell', 'input', 'keyevent', '4');
-  await skill.waitFor();
-  adb('shell', 'input', 'keyevent', '4');
+  const skill = cloud.cloudSkills[0].name;
+  await tap(skill);
+  await visible('SKILL.md');
+  back();
+  await visible('Installed (1)');
+  await visible(skill);
+  back();
+  await visible('Navigation');
   console.log('PASS: native devices form and Back, MCP authorization round trip, Skills details and Back');
 }
 
@@ -145,6 +172,7 @@ async function run() {
   // Drop network destinations the in-memory services do not handle.
   await page.route('**/*', (r) => (bundled(new URL(r.request().url())) ? r.continue() : r.abort()));
   const cloud = new CloudHarness(page, { cached: false });
+  cloud.manualTasks = true;
   cloud.device.liveSessions = Array.from({ length: 9 }, (_, index) => ({
     id: 'session-' + (index + 1),
     title: 'Workspace chat ' + (index + 1),
@@ -172,7 +200,7 @@ async function run() {
   await page.goto(origin + '/cloud');
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/v2/auth/me') && response.status() === 401),
-    page.getByRole('button', {name: 'Try again', exact: true}).click(),
+    tap('Try again'),
   ]);
   assert.ok(await page.evaluate(() =>
     window.consoleMobileShellV2?.capabilities.includes('page')
@@ -180,24 +208,15 @@ async function run() {
   await tap('Continue with GitHub');
   await returnFromBrowser();
   assert.equal((await nativeControls('Continue with GitHub')).length, 1);
-  console.log('PASS: the Web account retry opens native Welcome and its sign-in button launches the browser');
+  console.log('PASS: native account retry opens native Welcome and its sign-in button launches the browser');
 
   cloud.accountSignedIn = true;
-  // Only this document leaves page rendering to the WebView.
-  await page.addInitScript(url => {
-    if (location.href !== url) return;
-    document.addEventListener('readystatechange', () => {
-      const host = window.seekMoonMobileShellHost;
-      host.capabilities = host.capabilities.filter(name => name !== 'page');
-    }, {once: true});
-  }, route(sessionB));
   await page.goto(route(sessionB));
-  await page.locator('#task').waitFor();
-  const partial = await page.evaluate(() => window.consoleMobileShellV2.capabilities);
-  assert.ok(partial.includes('sidebar') && !partial.includes('page'));
+  await visible('Ask MoonBit 365');
   await tap('Navigation');
   await tap('Close sidebar');
-  console.log('PASS: the native drawer is reachable after Welcome without the Page capability');
+  await visible('Navigation');
+  console.log('PASS: the native drawer is reachable after Welcome');
 
   const unavailable = origin + '/device/device-a/not-a-page';
   await page.goto(unavailable);
@@ -213,7 +232,7 @@ async function run() {
   console.log('PASS: native recovery retries the same device link and opens Cloud');
 
   await page.goto(route(sessionA));
-  await page.locator('#task').waitFor();
+  await visible('Ask MoonBit 365');
   const expectedDigest = process.env.SHELL_WEB_SHA256;
   if (expectedDigest) {
     const digest = await page.evaluate(async () => {
@@ -226,8 +245,16 @@ async function run() {
     console.log('Verified served frontend.js ' + digest);
   }
   const capabilities = await page.evaluate(() => window.consoleMobileShellV2?.capabilities ?? []);
-  assert.ok(!capabilities.includes('composer'), 'Android keeps the Web editor');
-  for (const domain of ['appearance', 'sidebar', 'workspaces', 'account', 'cloudHistory', 'presentation', 'skills', 'settingsNavigation', 'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript']) {
+  assert.ok(!capabilities.includes('composerCloudOnly'));
+  assert.ok(!capabilities.includes('hostedSurfaces'));
+  for (const domain of [
+    'appearance', 'page', 'account', 'cloudHistory', 'sidebar', 'workspaces', 'presentation',
+    'skills', 'skillsContent', 'schedules', 'transfers', 'apiSetup', 'deviceDialogs', 'projectPicker',
+    'settingsNavigation', 'settingsGeneral', 'settingsData', 'settingsEngine', 'settingsAppearance',
+    'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript', 'composer', 'composerControls',
+    'questions', 'notifications', 'contextMenu', 'recovery', 'chatBanner', 'overview',
+    'workspacePanel', 'inlineSurfaces', 'transcriptOnly',
+  ]) {
     assert.ok(capabilities.includes(domain), domain);
   }
   // Open both same-labelled rows through the system accessibility tree.
@@ -262,10 +289,9 @@ async function run() {
   });
   await tap('Conversation actions');
   await tap('Show panel');
-  const hidePanel = page.getByRole('button', {name: 'Hide panel', exact: true});
-  await hidePanel.waitFor();
+  await visible('Files');
   assert.equal((await nativeControls('Jump to latest')).length, 0, 'the file panel covers the transcript');
-  await hidePanel.click();
+  back();
   await tap('Jump to latest');
   await page.waitForFunction(() => {
     const el = document.querySelector('#transcript');
@@ -273,11 +299,12 @@ async function run() {
   });
   await tap('Conversation actions');
   await tap('Export');
-  const exportDialog = page.getByRole('dialog', {name: 'Export conversation', exact: true});
-  await exportDialog.waitFor();
+  await visible('Export conversation');
+  await visible('Download');
+  await visible('Close export dialog');
   assert.equal((await nativeControls('Navigation')).length, 0, 'a modal covers the drawer button');
-  adb('shell', 'input', 'keyevent', '4');
-  await exportDialog.waitFor({state: 'hidden'});
+  back();
+  await visible('Navigation');
   console.log('PASS: file panel dismissal restores native transcript jump, chat menu and modal Back');
   await panels(cloud);
 
@@ -286,16 +313,18 @@ async function run() {
       json: {repos: [], has_more: false, connected: true, login: 'fixture', authorize_url: 'https://github.invalid/fixture'},
     }),
   );
-  for (const title of ['Import from GitHub repository', 'Import conversation']) {
+  for (const [title, content] of [
+    ['Import from GitHub repository', 'No repositories found'],
+    ['Import conversation', 'Import JSON file'],
+  ]) {
     await tap('Navigation');
     await tap(title);
-    const dialog = page.getByRole('dialog', { name: title, exact: true });
-    await dialog.waitFor();
-    adb('shell', 'input', 'keyevent', '4');
-    await dialog.waitFor({ state: 'hidden' });
+    await visible(content);
+    back();
+    await visible('Navigation');
     assert.equal(page.url(), route(sessionA), 'Back dismisses only the import form');
   }
-  console.log('PASS: distinct GitHub and conversation import dialogs close with system Back');
+  console.log('PASS: GitHub picker and conversation import sheet close with system Back');
   await tap('Navigation');
   await tap('Workspaces');
   await tap('Show more');
@@ -313,11 +342,22 @@ async function run() {
   );
   await tap('Workspace chat 9');
   await page.waitForURL(/\/device\/device-a\/chat\/session\/session-9/);
+  const prompt = 'Device composer fixture';
+  await typeDraft(prompt);
+  await tap('Send');
+  await tap('Stop');
+  await visible('Navigation');
+  const starts = cloud.device.requests.filter(request => request.method === 'agent.start');
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].params.session, 'session-9');
+  assert.equal(starts[0].params.task, prompt);
+  assert.ok(cloud.device.requests.some(request => request.method === 'agent.cancel' && request.params.run_id === 'run-e2e'));
+  console.log('PASS: native device composer sends and stops in the selected workspace chat');
   await tap('Navigation');
   await tap('New chat in workspace');
   await page.waitForURL((url) => url.pathname === '/device/device-a/chat/new');
   await page.goto(route(sessionA));
-  await page.locator('#task').waitFor();
+  await visible('Ask MoonBit 365');
   let requests = 0;
   await page.route('**/v2/devices', (route) => {
     requests++;
@@ -332,7 +372,8 @@ async function run() {
     ]);
     assert.equal(requests, expectedRequests, 'one device request per refresh, including an empty roster');
   }
-  adb('shell', 'input', 'keyevent', '4');
+  back();
+  await visible('Navigation');
   console.log('PASS: workspace disclosure, session selection, new conversation and empty roster refresh');
 }
 

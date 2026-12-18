@@ -438,6 +438,9 @@ pub fn[T : Eq] selection_component(
   target : @rabbita.Val[T?],
   deliver : (QuoteReply[T]) -> @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
+  if @mobile_shell.owns(InlineSurfaces) {
+    return @rabbita.Val::constant(@html.nothing)
+  }
   let (state, emit) = @rabbita.create_state_with_input(
     input=target,
     init=(_, _) => (SelectionState::{ open: None, batched: false, }, @cmd.none),

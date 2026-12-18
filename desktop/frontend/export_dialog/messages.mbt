@@ -12,6 +12,7 @@ priv enum UiMessage {
   ExportDescription
   ExportDownloadDescription
   SavingLabel
+  SavedLabel
   DownloadLabel
   SharingLabel
   ShareLabel
@@ -119,6 +120,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, ExportDownloadDescription) => "下載儲存 HTML。"
     (Japanese, ExportDownloadDescription) =>
       "ダウンロードは HTML を保存します。"
+    (English, SavedLabel) => "Saved."
+    (Spanish, SavedLabel) => "Guardado."
+    (SimplifiedChinese, SavedLabel) => "已保存。"
+    (TraditionalChinese, SavedLabel) => "已儲存。"
+    (Japanese, SavedLabel) => "保存しました。"
     (English, SavingLabel) => "Saving…"
     (Spanish, SavingLabel) => "Guardando…"
     (SimplifiedChinese, SavingLabel) => "正在保存…"

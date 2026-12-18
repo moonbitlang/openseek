@@ -183,6 +183,7 @@ pub(all) struct Actions {
   open : @cmd.Emit[String]
   jump : @cmd.Emit[@mention_context.Target]
   open_review_changes : @cmd.Emit[@mention_context.ReviewChanges]
+  show_review_changes : @cmd.Emit[Array[@mention_context.ReviewChanges]]
   artifact_context : @cmd.Emit[ArtifactInteraction]
   /// Open another session's transcript. Used by a sub-run tool card to reach
   /// the child transcript it names.

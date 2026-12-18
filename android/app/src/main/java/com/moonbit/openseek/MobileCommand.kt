@@ -9,8 +9,13 @@ internal sealed interface WorkspaceAction {
 }
 
 internal enum class ControlDomain(val wire: String) {
-    CHAT_HEADER("chatHeader"), SKILLS("skills"), SETTINGS_NAVIGATION("settingsNavigation"),
-    SETTINGS_DEVICES("settingsDevices"), SETTINGS_MCP("settingsMCP")
+    CHAT_HEADER("chatHeader"), SKILLS("skills"), SKILLS_CONTENT("skillsContent"),
+    SETTINGS_NAVIGATION("settingsNavigation"), SETTINGS_GENERAL("settingsGeneral"),
+    SETTINGS_APPEARANCE("settingsAppearance"), SETTINGS_ENGINE("settingsEngine"), SETTINGS_DATA("settingsData"),
+    SETTINGS_DEVICES("settingsDevices"), SETTINGS_MCP("settingsMCP"), TRANSFERS("transfers"),
+    SCHEDULES("schedules"), API_SETUP("apiSetup"), DEVICE_DIALOGS("deviceDialogs"), PROJECT_PICKER("projectPicker"),
+    QUESTIONS("questions"), NOTIFICATIONS("notifications"), CONTEXT_MENU("contextMenu"), RECOVERY("recovery"),
+    CHAT_BANNER("chatBanner"), OVERVIEW("overview"), WORKSPACE_PANEL("workspacePanel"), INLINE_SURFACES("inlineSurfaces"),
 }
 
 internal class MobileCommand private constructor(
@@ -51,8 +56,25 @@ internal class MobileCommand private constructor(
 
         fun composer(action: String, data: JSONObject) = MobileCommand("composer", action, data)
 
-        fun control(domain: ControlDomain, token: String, id: String) =
-            MobileCommand(domain.wire, id, JSONObject().put("token", token))
+        fun control(domain: ControlDomain, token: String, id: String, value: String? = null) =
+            MobileCommand(domain.wire, id, JSONObject().put("token", token).apply {
+                if (value != null) put("value", value)
+            })
+
+        fun exportSaveResult(requestId: String, outcome: ExportSaveOutcome): MobileCommand {
+            val data = JSONObject().put("requestId", requestId)
+            when (outcome) {
+                is ExportSaveOutcome.Saved -> {
+                    data.put("status", "saved")
+                    if (!outcome.displayName.isNullOrBlank()) data.put("displayName", outcome.displayName)
+                }
+                ExportSaveOutcome.Cancelled -> data.put("status", "cancelled")
+                is ExportSaveOutcome.Failed -> data.put("status", "failed").put("reason", outcome.reason)
+            }
+            return MobileCommand("exportSave", "saveResult", data)
+        }
+
+        fun inlineQuote(text: String) = MobileCommand("inlineSurfaces", "quote", JSONObject().put("text", text))
 
         fun jumpToLatest(token: String) = MobileCommand("transcript", "jumpToLatest", JSONObject().put("token", token))
     }

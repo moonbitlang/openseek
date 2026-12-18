@@ -1325,6 +1325,14 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     Some(conv) => (conv.engine_model, model.conversation_reasoning(conv))
     None => (model.default_model, model.reasoning_for(model.default_model))
   }
+  // The native overview consumes the same changes inventory as the dock.
+  // A host inventory needs the root watch or every reply looks stale.
+  let device_overview = @mobile_shell.owns(Overview) &&
+    model.overview_open &&
+    model.screen is Chat &&
+    active.placement is Some(p) &&
+    p.is_ready() &&
+    !model.right_panel_open
   let file_body_visible = match model.dock_state().active {
     Some(File(_)) | Some(GitDiff(_)) | Some(FilePicker) => true
     None | Some(Browser(_)) | Some(Workflows) | Some(Jobs) | Some(Github) =>
@@ -1336,9 +1344,12 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
-    cloud_overview_open: model.overview_open &&
-    model.screen is Chat &&
-    model.cloud_identity() is Some(_),
+    cloud_overview_open: device_overview ||
+    (
+      model.overview_open &&
+      model.screen is Chat &&
+      model.cloud_identity() is Some(_)
+    ),
     feedback_enabled: model.editor_feedback_enabled(),
     cloud_files: if model.cloud_selected() &&
       model.cloud_identity() is Some(@interop.Cloud(account~, ..)) &&
@@ -1370,7 +1381,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: model.right_panel_open && file_body_visible,
+    panel_open: device_overview || (model.right_panel_open && file_body_visible),
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),
@@ -1558,6 +1569,16 @@ fn update(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if msg
+    is (Terminal(@terminal.ToggleTerminal)
+    | ComposerAction(@composer.ShellTerminalRequested(..))) &&
+    !model.supports_terminal() {
+    return (@cmd.none, model)
+  }
+  if msg is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
+    @mobile_shell.owns(TranscriptOnly) {
+    return (@cmd.none, model)
+  }
   // The authorized business action owns navigation and its browser history entry.
   if msg is MobileAction(_, _, _) {
     return update_msg(dispatch, msg, model)
@@ -1732,7 +1753,6 @@ fn update_msg(
         pending_project_adoption: None,
         project_picker: None,
         cloud_new_session_pending: false,
-        pending_draft_move_from: None,
         select_menu: None,
       })
       (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
@@ -1935,6 +1955,10 @@ fn update_msg(
       fail_semantic_materialization(
         dispatch, model, owner, submission_id, message,
       )
+    FileEditor(ChangedFileSelected(_) as msg) if @mobile_shell.owns(Overview) &&
+      model.overview_open &&
+      !model.right_panel_open =>
+      update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
@@ -3036,58 +3060,67 @@ fn update_msg(
         return switch_draft_to_host_channel(dispatch, model, model.focused)
       }
       let model = { ..model, cloud_new_session_pending: false, }
-      if model.at_blank_new_page() {
-        return (@cmd.none, model)
-      }
-      if model.focused_device() is Some(dev) && dev.active_project is None {
-        match dev.target_project() {
-          Some(ws) =>
-            return update(dispatch, NewChatIn(dev.channel, Some(ws)), model)
-          None => {
-            let model = model.request_new_navigation()
-            return (
-              @cmd.none,
-              {
-                ..model,
-                active_session: "",
-                selected_conversation: None,
-                loading_conversation: None,
-              },
-            )
-          }
+      match model.focused_device().bind(dev => dev.registered_draft_project()) {
+        Some(project) =>
+          update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
+        None => {
+          let model = model.request_new_navigation()
+          (
+            @cmd.none,
+            {
+              ..model,
+              active_session: "",
+              selected_conversation: None,
+              loading_conversation: None,
+            },
+          )
         }
       }
-      let model = model.request_new_navigation()
-      // A fresh conversation can start at any time: the current one keeps
-      // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses.
-      let model = { ..model, selected_conversation: None, }
-      (
-        rotate_session(dispatch, model.focused, model.navigation.revision),
-        { ..model, loading_conversation: None, },
-      )
     }
     NewChatIn(channel, workspace) => {
       let model = { ..model, cloud_new_session_pending: false, }
-      let blank = model.at_blank_new_page()
-      let current_project = model
-        .active_conversation()
-        .map(conv => conv.project())
-      if blank && model.focused == channel && current_project == workspace {
+      // A workspace owns at most one draft. Re-entering its compose action
+      // reuses that workspace's existing draft until a turn begins; only when
+      // none exists does it rotate a fresh session id.
+      guard model.device_state(channel) is Some(dev) else {
         return (@cmd.none, model)
+      }
+      let target = match workspace {
+        Some(project) => Some(project)
+        None => dev.registered_draft_project()
+      }
+      guard target is Some(project) else { return (@cmd.none, model) }
+      if model.workspace_draft(channel, project) is Some(draft) {
+        let already_active = model.screen is Chat &&
+          !model.cloud_selected() &&
+          model.focused == channel &&
+          model.active_session == draft.session_id &&
+          model.loading_conversation is None &&
+          model.conversation_load_failure is None &&
+          model.conversation_selection().map(selection => selection.session) ==
+          Some(draft.session_id) &&
+          model.navigation.phase is Active
+        if already_active {
+          return (@cmd.none, model)
+        }
+        let (focus_cmd, model) = focus_channel(dispatch, model, channel)
+        let activated = model
+          .activate(channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          focus_cmd,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+          },
+        )
       }
       let model = model.request_new_navigation()
-      // A workspace section's own "new chat": the fresh conversation lands in
-      // that project, and the workspace stays active for the next one. The
-      // sidebar components reveal the active row themselves, so no disclosure
-      // state needs unfolding here. The explicit channel lets this handler
-      // move device selection before creating the chat.
-      guard model.device_state(channel) is Some(_) else {
-        return (@cmd.none, model)
-      }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(workspace),
+        ..model.with_active_project(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }
@@ -3225,6 +3258,26 @@ fn update_msg(
         dev.target_project() is Some(project) else {
         return (@cmd.none, model)
       }
+      // Each workspace holds at most one draft: if a startup or racing rotation
+      // arrives while this workspace already has a non-empty draft, activate
+      // that draft instead of creating a second one alongside it.
+      if model.workspace_draft(owner.channel, project) is Some(draft) &&
+        draft.session_id != owner.session &&
+        !draft.draft_empty() {
+        let activated = model
+          .activate(owner.channel, draft.session_id, project)
+          .with_active_project(Some(project))
+        return (
+          @cmd.none,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+            cloud_new_session_pending: false,
+          },
+        )
+      }
       let existing = model.find_conversation(owner.channel, owner.session)
       let activated = model
         .activate(owner.channel, owner.session, project)
@@ -3250,17 +3303,16 @@ fn update_msg(
           conv
         }
       })
-      let activated = {
-        ..activated,
-        conversations,
-        screen: Chat,
-        loading_conversation: None,
-        cloud_new_session_pending: false,
-      }.with_composer_draft_moved(
-        model.pending_draft_move_from,
-        @interop.Host(owner),
+      (
+        @cmd.none,
+        {
+          ..activated,
+          conversations,
+          screen: Chat,
+          loading_conversation: None,
+          cloud_new_session_pending: false,
+        },
       )
-      (@cmd.none, { ..activated, pending_draft_move_from: None, })
     }
     Ssh(msg) => update_ssh(dispatch, msg, model)
     PickProject(channel) => {
@@ -3752,7 +3804,6 @@ fn update_msg(
           selected_conversation: Some(HostSelection(target)),
           conversation_load_failure: None,
           cloud_new_session_pending: false,
-          pending_draft_move_from: None,
           screen: Chat,
         }
         let (cmd, model) = open_session_on(dispatch, channel, model, session_id)
@@ -3806,7 +3857,6 @@ fn update_msg(
         ),
         conversation_load_failure: None,
         cloud_new_session_pending: false,
-        pending_draft_move_from: None,
         screen: Chat,
       }
       let (cmd, model) = model.open_archived_session_on(
@@ -3997,6 +4047,10 @@ fn update_msg(
           transcript_scroll: model.transcript_scroll.insert(slot, scroll),
         },
       )
+    ToggleRightPanel if @mobile_shell.owns(WorkspacePanel) &&
+      !model.right_panel_open &&
+      model.dock_state().active is None =>
+      open_explorer(dispatch, model, ExplorerFiles)
     ToggleRightPanel => {
       let opening = !model.right_panel_open
       // A direct visibility toggle has no later semantic action to fence old
@@ -4390,6 +4444,11 @@ fn update_msg(
         } else {
           github
         },
+      }
+      if @mobile_shell.owns(WorkspacePanel) &&
+        github.checkout is Some({ phase: Confirming, .. }) &&
+        !model.right_panel_open {
+        return (cmd, { ..model, right_panel_open: true, })
       }
       guard completed else { return (cmd, model) }
       let (git_cmd, model) = if model.active_conversation() is Some(conv) {

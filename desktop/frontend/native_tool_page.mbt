@@ -14,6 +14,7 @@ priv struct NativeToolPage {
 priv enum NativeToolContent {
   Sheet(NativeSheet)
   Recovery(NativeRecovery)
+  Incompatible(settings~ : Bool)
   General(NativeGeneral)
   Data(NativeData)
   Engine(NativeEngine)
@@ -34,8 +35,11 @@ fn Model::native_preferences_page(self : Model) -> Bool {
 ///|
 fn Model::native_schedules(self : Model) -> Bool {
   self.schedules_dialog_open &&
-  @mobile_shell.owns(Schedules) &&
-  (self.schedules.owner is Some(Cloud(_, _)) || !self.host_incompatible())
+  (if self.schedules_host_incompatible() {
+    @mobile_shell.owns(Recovery)
+  } else {
+    @mobile_shell.owns(Schedules)
+  })
 }
 
 ///|
@@ -44,6 +48,8 @@ fn Model::native_tool_page(self : Model) -> NativeToolPage? {
     Sheet(sheet)
   } else if !self.native_toolbar_uncovered() {
     return None
+  } else if self.native_incompatible_tool() {
+    Incompatible(settings=self.settings_open)
   } else if self.native_schedules() {
     Schedules(
       self.schedules,
@@ -93,7 +99,8 @@ fn NativeToolPage::endpoint(
   match self.content {
     General(_) => ("native-settings-general", @mobile_shell.settings_general)
     Sheet(sheet) => sheet.endpoint()
-    Recovery(_) => ("native-recovery", @mobile_shell.recovery)
+    Recovery(_) | Incompatible(..) =>
+      ("native-recovery", @mobile_shell.recovery)
     Data(_) => ("native-settings-data", @mobile_shell.settings_data)
     Engine(_) => ("native-settings-engine", @mobile_shell.settings_engine)
     Skills(_, _) => ("native-skills-content", @mobile_shell.skills_content)
@@ -107,6 +114,23 @@ fn NativeToolPage::form(self : NativeToolPage) -> @mobile_shell.Form[Msg] {
     General(page) => page.form(self.locale)
     Sheet(sheet) => sheet.form(self.locale)
     Recovery(page) => page.form(self.locale)
+    Incompatible(settings~) => {
+      let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+      form.text(
+        shell_text(self.locale, DeviceUnavailable),
+        detail=shell_text(self.locale, HostIncompatibleNotice),
+      )
+      form.button(
+        "close",
+        native_close(self.locale),
+        if settings {
+          CloseSettings
+        } else {
+          CloseSchedules
+        },
+      )
+      form
+    }
     Data(page) => page.form(self.locale)
     Engine(page) => page.form(self.locale)
     Skills(state, input) =>

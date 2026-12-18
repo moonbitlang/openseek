@@ -97,6 +97,42 @@ pub fn checkout_notification(
 }
 
 ///|
+pub fn Checkout::native_confirmation(
+  self : Checkout,
+  locale : @i18n.Locale,
+  control : (String, String, Msg, Bool) -> Json,
+) -> Json {
+  let number = self.number
+  {
+    "title": ui(locale, UncommittedChanges),
+    "message": ui(
+      locale,
+      if self.updating {
+        BeforeUpdate(number)
+      } else {
+        BeforeCheckout(number)
+      },
+    ),
+    "actions": [
+      control("stash", ui(locale, StashChanges), ConfirmCheckout(Stash), false),
+      control(
+        "discard",
+        ui(locale, DiscardChanges),
+        ConfirmCheckout(Discard),
+        true,
+      ),
+      control(
+        "carry",
+        ui(locale, if self.updating { UpdateAnyway } else { CheckoutAnyway }),
+        ConfirmCheckout(Carry),
+        false,
+      ),
+      control("cancel", ui(locale, CancelLabel), CheckoutDialogClosed, false),
+    ],
+  }
+}
+
+///|
 pub fn checkout_dialog(
   locale~ : @i18n.Locale,
   state : State,

@@ -549,6 +549,37 @@ pub fn State::handle(self : State, msg : Msg, input : Input) -> State {
 }
 
 ///|
+pub struct TextResults {
+  query : String
+  hits : Array[@protocol.TextSearchMatch]
+  more : Bool
+  error : String?
+}
+
+///|
+/// Native search consumes the same generation-checked results and page size
+/// as the Explorer, not the raw replies arriving at the root.
+pub fn State::text_results(self : State, locale : @i18n.Locale) -> TextResults {
+  let page = self.page
+  let text = page.text
+  let ready = page.mode is Text && page.phase is Ready
+  let hits = if ready {
+    text.matches[:page.visible_lines].to_owned()
+  } else {
+    []
+  }
+  {
+    query: text.query,
+    hits,
+    more: ready && hits.length() < text.matches.length(),
+    error: match page.phase {
+      Failed(message~, ..) => Some(message.text(locale))
+      _ => None
+    },
+  }
+}
+
+///|
 /// Project the retained Host results for `path` into the editor's one-based
 /// UTF-16 coordinate space. OpenSeek's source viewer is read-only, so these
 /// ranges stay authoritative for the search snapshot without duplicating
@@ -1001,6 +1032,12 @@ test "active result helpers share file grouping and highlight projection" {
   )
   assert_eq(loaded.page.active_result_count(), 2)
   assert_eq(loaded.page.active_file_count(), 1)
+  let results = loaded.text_results(English)
+  assert_eq(results.query, "moon")
+  assert_true(results.hits == [first, second])
+  let pending = loaded.handle(QueryChanged("new"), input).text_results(English)
+  assert_eq(pending.query, "new")
+  assert_true(pending.hits.is_empty())
   guard loaded.editor_highlights("src/main.mbt") is Some(highlights) else {
     fail("expected text highlights")
   }

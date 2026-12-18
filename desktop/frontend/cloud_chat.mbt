@@ -711,6 +711,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
           context.push(
             @composer.ShellCommandsRunning(
               commands=conversation.shell_commands.map(p => p.command),
+              show_terminal=self.supports_terminal(),
             ),
           )
         }

@@ -45,6 +45,11 @@ fn Session::new(
 }
 
 ///|
+pub fn current_document_id() -> String? {
+  session.val.bind(s => if s.retired { None } else { Some(s.id) })
+}
+
+///|
 pub fn composer_cloud_only() -> Bool {
   session.val is Some({ composer_cloud_only: true, .. })
 }

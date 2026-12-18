@@ -14,12 +14,17 @@ fn covering_overlay(model : Model) -> Bool {
 
 ///|
 /// Overlays that also take precedence over a sidebar tool's native controls.
-fn Model::covering_tool_overlay(model : Model) -> Bool {
+fn Model::covering_tool_overlay(
+  model : Model,
+  web_only~ : Bool = false,
+) -> Bool {
   model.project_picker is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
-  model.cloud_subagents is Some(_) ||
-  model.artifact_followup is Some(_) ||
+  (
+    (model.cloud_subagents is Some(_) || model.artifact_followup is Some(_)) &&
+    (!web_only || !@mobile_shell.owns(InlineSurfaces))
+  ) ||
   model.export_dialog.is_open() ||
   model.file_share_dialog.is_open() ||
   model.session_import_dialog.is_open() ||
@@ -36,9 +41,12 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
 
 ///|
 fn Model::native_toolbar_uncovered(self : Model) -> Bool {
-  !self.covering_tool_overlay() &&
+  !self.covering_tool_overlay(web_only=true) &&
   !(self.console.device_removal is Confirming(_)) &&
-  !(self.github.checkout is Some({ phase: Confirming, .. }))
+  (
+    @mobile_shell.owns(WorkspacePanel) ||
+    !(self.github.checkout is Some({ phase: Confirming, .. }))
+  )
 }
 
 ///|
@@ -190,13 +198,14 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     (
       CloudSubagentsDialog,
-      previous.cloud_subagents is Some(_),
-      model.cloud_subagents is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && previous.cloud_subagents is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && model.cloud_subagents is Some(_),
     ),
     (
       "artifact-followup-dialog",
+      !@mobile_shell.owns(InlineSurfaces) &&
       previous.artifact_followup is Some(_),
-      model.artifact_followup is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && model.artifact_followup is Some(_),
     ),
     (
       "chat-worktree-archive-dialog",
@@ -229,6 +238,9 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
 /// Synchronize every root-owned native `<dialog>` element from the before/after
 /// model diff so no handler can forget a `@dialog.show` or `@dialog.close`.
 fn sync_native_dialogs(previous : Model, model : Model) -> @cmd.Cmd {
+  if @mobile_shell.owns(TranscriptOnly) {
+    return @cmd.none
+  }
   let commands = native_dialog_ops(previous, model).map(op => {
     match op {
       Show(id) => @dialog.show(id)
