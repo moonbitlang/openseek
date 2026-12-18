@@ -1,26 +1,33 @@
 ///|
-test "missing malformed and incompatible capabilities fail before I/O" {
-  for
-    raw in [
-      None,
-      Some("not JSON"),
-      Some("{}"),
-      Some("{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"),
-    ] {
-    let rejected = try {
-      ignore(decode_handoff(raw))
-      false
-    } catch {
-      TransportError(_) => true
+async test "missing malformed and incompatible capabilities fail before I/O" {
+  let previous = @env.get_env_var("OPENSEEK_PTC")
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPENSEEK_PTC", value)
+    None => @env.unset_env_var("OPENSEEK_PTC")
+  })
+  async fn handoff_error(raw : String?) -> Error {
+    match raw {
+      Some(value) => @env.set_env_var("OPENSEEK_PTC", value)
+      None => @env.unset_env_var("OPENSEEK_PTC")
     }
-    assert_true(rejected)
+    try call("web_search", {}) catch {
+      error => error
+    } noraise {
+      _ => fail("expected a handoff error")
+    }
   }
-  try decode_handoff(Some("{\"version\":1,\"available\":false}")) catch {
-    TransportError(message) =>
-      assert_eq(message, "No PTC host. Run with mbtx(ptc=true).")
-  } noraise {
-    _ => fail("expected an unavailable PTC host")
-  }
+
+  assert_true(handoff_error(None) is @transport.NoHost(Ptc))
+  assert_true(handoff_error(Some("not JSON")) is @json.ParseError::_)
+  assert_true(handoff_error(Some("{}")) is @json.JsonDecodeError(_))
+  let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
+  assert_true(handoff_error(Some(incompatible)) is @json.JsonDecodeError(_))
+  let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
+  assert_true(unavailable is @transport.NoHost(Ptc))
+  assert_eq(
+    "\{unavailable}",
+    "TransportError: No PTC host. Run with mbtx(ptc=true).",
+  )
 }
 
 ///|
@@ -50,20 +57,18 @@ test "tool errors remain values and absent data stays absent" {
 }
 
 ///|
-test "invalid response envelopes are transport errors" {
+test "invalid response envelopes raise JSON decoding errors" {
   for
     json in [
       ({ "version": 2, "content": "ok", "is_error": false } : Json),
       { "version": 1, "content": "ok", "is_error": "false" },
       { "version": 1, "is_error": false },
     ] {
-    let rejected = try {
-      ignore(decode_result(json))
-      false
-    } catch {
-      TransportError(_) => true
+    try decode_result(json) catch {
+      @json.JsonDecodeError(_) => ()
+    } noraise {
+      _ => fail("expected an invalid response for \{json.stringify()}")
     }
-    assert_true(rejected)
   }
 }
 
@@ -86,24 +91,19 @@ async test "HTTP failures are not retried" {
       worker.cancel()
       @async.protect_from_cancel(() => worker.wait() catch { _ => () })
     }
-    let rejected = try {
-      ignore(
-        request(
-          "http://127.0.0.1:\{server.local_addr().port}/call",
-          "test-capability",
-          "edit",
-          {},
-        ),
+    try
+      request(
+        "edit",
+        {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="test-capability",
       )
-      false
-    } catch {
-      TransportError(message) => {
-        assert_true(message.contains("HTTP 503"), msg=message)
-        true
-      }
+    catch {
+      @transport.HttpStatus(503) => ()
       error => raise error
+    } noraise {
+      _ => fail("expected HTTP 503")
     }
-    assert_true(rejected)
     assert_eq(seen.val, 1)
   })
 }
@@ -130,10 +130,10 @@ async test "caller cancellation is not converted to a transport failure" {
       ignore(
         @async.with_timeout(50, () => {
           request(
-            "http://127.0.0.1:\{server.local_addr().port}/call",
-            "test-capability",
             "web_search",
             {},
+            url="http://127.0.0.1:\{server.local_addr().port}/call",
+            token="test-capability",
           )
         }),
       )
@@ -168,10 +168,10 @@ async test "approval calls wait beyond the ordinary client deadline" {
         @async.protect_from_cancel(() => worker.wait() catch { _ => () })
       }
       let result = request(
-        "http://127.0.0.1:\{server.local_addr().port}/call",
-        "token",
         "remove",
         {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="token",
         wait_for_approval=true,
         timeout_ms=1,
       )
@@ -182,14 +182,21 @@ async test "approval calls wait beyond the ordinary client deadline" {
 
 ///|
 test "old capabilities remain bounded and approval metadata names exact tools" {
-  let (_, _, old) = decode_handoff(
-    Some("{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\"}"),
-  )
-  assert_true(old.is_empty())
-  let (_, _, names) = decode_handoff(
-    Some(
-      "{\"version\":1,\"url\":\"http://localhost/call\",\"token\":\"t\",\"approval_tools\":[\"write\",\"remove\"]}",
-    ),
-  )
-  assert_eq(names, ["write", "remove"])
+  let old = @transport.Handoff::try_from_json({
+    "version": 1,
+    "url": "http://localhost/call",
+    "token": "t",
+  })
+  guard old is Some(old) else { fail("expected a legacy handoff") }
+  assert_true(old.approval_tools.is_empty())
+  let handoff = @transport.Handoff::try_from_json({
+    "version": 1,
+    "url": "http://localhost/call",
+    "token": "t",
+    "approval_tools": ["write", "remove"],
+  })
+  guard handoff is Some(handoff) else {
+    fail("expected a handoff with approval tools")
+  }
+  assert_eq(handoff.approval_tools, ["write", "remove"])
 }

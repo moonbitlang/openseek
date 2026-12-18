@@ -5,9 +5,3 @@ pub struct CallResult {
   is_error : Bool
   data : Json?
 }
-
-///|
-/// The host connection failed; a mutation may already have executed.
-pub suberror TransportError {
-  TransportError(String)
-}

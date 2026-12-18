@@ -1,6 +1,5 @@
 ///|
-/// An MCP tool's result. A tool failure is a value with `is_error`; a
-/// transport failure raises `TransportError`.
+/// An MCP tool's result. Tool failures set `is_error`. Transport failures raise.
 pub struct CallResult {
   /// The tool's text, which names each saved image's file.
   content : String
@@ -62,18 +61,4 @@ pub suberror SearchError {
 pub impl Show for SearchError with fn output(self, logger) {
   let SearchError(message) = self
   logger.write_string("SearchError: \{message}")
-}
-
-///|
-/// The MCP host connection failed, or this run has no MCP host; a call may
-/// already have executed.
-pub suberror TransportError {
-  TransportError(String)
-}
-
-///|
-/// The reason, so a script that lets the error escape prints why.
-pub impl Show for TransportError with fn output(self, logger) {
-  let TransportError(message) = self
-  logger.write_string("TransportError: \{message}")
 }

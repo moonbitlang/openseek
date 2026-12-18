@@ -1,30 +1,40 @@
 ///|
-test "missing malformed and incompatible capabilities fail before I/O" {
-  for
-    raw in [
-      None,
-      Some("not JSON"),
-      Some("{}"),
-      Some("{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"),
-    ] {
-    let rejected = try {
-      ignore(decode_handoff(raw))
-      false
-    } catch {
-      TransportError(_) => true
+async test "missing malformed and incompatible capabilities fail before I/O" {
+  environment.acquire()
+  defer environment.release()
+  let previous = @env.get_env_var("OPENSEEK_MCP")
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPENSEEK_MCP", value)
+    None => @env.unset_env_var("OPENSEEK_MCP")
+  })
+  async fn handoff_error(raw : String?) -> Error {
+    match raw {
+      Some(value) => @env.set_env_var("OPENSEEK_MCP", value)
+      None => @env.unset_env_var("OPENSEEK_MCP")
     }
-    assert_true(rejected)
+    try call("github", "search_issues", {}) catch {
+      error => error
+    } noraise {
+      _ => fail("expected a handoff error")
+    }
   }
-  try decode_handoff(Some("{\"version\":1,\"available\":false}")) catch {
-    TransportError(message) => assert_eq(message, NO_HOST)
-  } noraise {
-    _ => fail("expected an unavailable MCP host")
-  }
+
+  assert_true(handoff_error(None) is @transport.NoHost(Mcp))
+  assert_true(handoff_error(Some("not JSON")) is @json.ParseError::_)
+  assert_true(handoff_error(Some("{}")) is @json.JsonDecodeError(_))
+  let incompatible = "{\"version\":2,\"url\":\"http://localhost\",\"token\":\"secret\"}"
+  assert_true(handoff_error(Some(incompatible)) is @json.JsonDecodeError(_))
+  let unavailable = handoff_error(Some("{\"version\":1,\"available\":false}"))
+  assert_true(unavailable is @transport.NoHost(Mcp))
+  assert_eq(
+    "\{unavailable}",
+    "TransportError: No MCP host: this run has no MCP servers configured.",
+  )
 }
 
 ///|
 test "tool errors remain values, absent data stays absent, images decode in order" {
-  let result = decode_reply({
+  let result : Reply = @json.from_json({
     "version": 1,
     "content": "invalid",
     "is_error": true,
@@ -33,7 +43,7 @@ test "tool errors remain values, absent data stays absent, images decode in orde
   assert_eq(result.content, "invalid")
   assert_true(result.data is None)
   assert_eq(result.images, [])
-  let result = decode_reply({
+  let result : Reply = @json.from_json({
     "version": 1,
     "content": "shot",
     "is_error": false,
@@ -46,7 +56,7 @@ test "tool errors remain values, absent data stays absent, images decode in orde
 }
 
 ///|
-test "invalid response envelopes are transport errors" {
+test "invalid response envelopes raise JSON decoding errors" {
   for
     json in [
       ({ "version": 2, "content": "ok", "is_error": false } : Json),
@@ -55,13 +65,15 @@ test "invalid response envelopes are transport errors" {
       { "version": 1, "content": "ok", "is_error": false, "images": "a.png" },
       { "version": 1, "content": "ok", "is_error": false, "images": [1] },
     ] {
-    let rejected = try {
-      ignore(decode_reply(json))
-      false
-    } catch {
-      TransportError(_) => true
+    try (@json.from_json(json) : Reply) catch {
+      @json.JsonDecodeError((path, _)) =>
+        assert_eq(
+          path.to_string().has_prefix("/images"),
+          json is { "images": _, .. },
+        )
+    } noraise {
+      _ => fail("expected an invalid response for \{json.stringify()}")
     }
-    assert_true(rejected, msg=json.stringify())
   }
 }
 
@@ -84,22 +96,18 @@ async test "HTTP failures are not retried" {
       worker.cancel()
       @async.protect_from_cancel(() => worker.wait() catch { _ => () })
     }
-    let rejected = try {
-      ignore(
-        post(
-          "http://127.0.0.1:\{server.local_addr().port}/call",
-          "test-capability",
-          {},
-        ),
+    try
+      post(
+        {},
+        url="http://127.0.0.1:\{server.local_addr().port}/call",
+        token="test-capability",
       )
-      false
-    } catch {
-      TransportError(message) => {
-        assert_true(message.contains("HTTP 503"), msg=message)
-        true
-      }
+    catch {
+      @transport.HttpStatus(503) => ()
+      error => raise error
+    } noraise {
+      _ => fail("expected HTTP 503")
     }
-    assert_true(rejected)
     assert_eq(seen.val, 1)
   })
 }
@@ -126,9 +134,9 @@ async test "caller cancellation is not converted to a transport failure" {
       ignore(
         @async.with_timeout(50, () => {
           post(
-            "http://127.0.0.1:\{server.local_addr().port}/call",
-            "test-capability",
             {},
+            url="http://127.0.0.1:\{server.local_addr().port}/call",
+            token="test-capability",
           )
         }),
       )

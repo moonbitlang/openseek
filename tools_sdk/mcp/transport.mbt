@@ -22,37 +22,16 @@ priv struct Reply {
 }
 
 ///|
-/// The run-scoped capability decoded from `OPENSEEK_MCP`.
-priv struct Capability {
-  url : String
-  token : String
-}
-
-///|
-const NO_HOST = "No MCP host: this run has no MCP servers configured."
-
-///|
 /// Reads the run-scoped `OPENSEEK_MCP` capability and sends one request.
 /// Never retries. A missing or invalid capability fails before sending;
 /// cancellation propagates to the caller.
-async fn send(request : Request) -> Reply raise TransportError {
-  let capability = decode_handoff(@env.get_env_var("OPENSEEK_MCP"))
-  post(capability.url, capability.token, encode(request))
-}
-
-///|
-fn decode_handoff(raw : String?) -> Capability raise TransportError {
-  guard raw is Some(raw) else { raise TransportError(NO_HOST) }
-  let json = @json.parse(raw) catch {
-    _ => raise TransportError("Invalid MCP host handoff")
-  }
-  if json is { "version": 1, "available": false, .. } {
-    raise TransportError(NO_HOST)
-  }
-  guard json is { "version": 1, "url": String(url), "token": String(token), .. } else {
-    raise TransportError("Invalid MCP host handoff")
-  }
-  { url, token, }
+async fn send(request : Request) -> Reply {
+  let raw = @env.get_env_var("OPENSEEK_MCP")
+  let handoff = raw.bind(text => {
+    @transport.Handoff::try_from_json(@json.parse(text))
+  })
+  guard handoff is Some(handoff) else { raise @transport.NoHost(Mcp) }
+  post(encode(request), url=handoff.url, token=handoff.token)
 }
 
 ///|
@@ -83,73 +62,27 @@ fn encode(request : Request) -> Json {
 /// MCP calls never wait for approval, so every request has the deadline that
 /// covers the host's 120-second tool deadline.
 async fn post(
-  url : String,
-  token : String,
   request : Json,
-  timeout_ms~ : Int32 = 125000,
-) -> Reply raise TransportError {
-  // No retries: a lost response does not prove a call failed to execute.
-  async fn send() -> Json {
-    let client = @http.post_stream(url, headers={
-      "Authorization": "Bearer \{token}",
-      "Content-Type": "application/json",
-    })
-    defer client.close()
-    client.text.write_json(request)
-    let response = client.end_request()
-    guard response.code == 200 else {
-      raise TransportError(
-        "MCP host transport failed (HTTP \{response.code}); execution outcome may be unknown",
-      )
-    }
-    @json.parse(client.text.read_all())
-  }
-  // Caller cancellation always propagates.
-  let result = @async.with_timeout(timeout_ms, send) catch {
-    TransportError(_) as error => raise error
-    _ =>
-      raise TransportError(
-        "MCP host connection failed, timed out, or returned invalid JSON; execution outcome may be unknown",
-      )
-  }
-  decode_reply(result)
+  url~ : String,
+  token~ : String,
+  timeout_ms~ : Int32 = @transport.DefaultTimeoutMs,
+) -> Reply {
+  let result = @transport.post(request, url~, token~, timeout_ms~)
+  @json.from_json(result)
 }
 
 ///|
-fn decode_reply(result : Json) -> Reply raise TransportError {
-  guard result
-    is {
-      "version": 1,
-      "content": String(content),
-      "is_error": is_error_json,
-      ..
-    } else {
-    raise TransportError(
-      "Invalid MCP host response; execution outcome may be unknown",
-    )
-  }
-  let is_error = match is_error_json {
-    True => true
-    False => false
-    _ => raise TransportError("Invalid MCP host error flag")
-  }
-  let data = match result {
-    { "data": data, .. } => Some(data)
-    _ => None
-  }
-  let images = match result {
-    { "images": Array(paths), .. } => {
-      let images = []
-      for path in paths {
-        guard path is String(path) else {
-          raise TransportError("Invalid MCP host image list")
-        }
-        images.push(path)
-      }
-      images
-    }
-    { "images": _, .. } => raise TransportError("Invalid MCP host image list")
+impl FromJson for Reply with fn from_json(result, path) {
+  let envelope : @transport.Envelope = @json.from_json(result, path~)
+  let images : Array[String] = match result {
+    { "images": paths, .. } =>
+      @json.from_json(paths, path=path.add_key("images"))
     _ => []
   }
-  { content, is_error, data, images, }
+  {
+    content: envelope.content,
+    is_error: envelope.is_error,
+    data: envelope.data,
+    images,
+  }
 }

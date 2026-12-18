@@ -2,9 +2,9 @@
 /// Calls `tool` on the MCP server `server` through the current OpenSeek
 /// host's MCP host. `server` and `tool` are the server's own names, as
 /// `search` lists them; `arguments` is forwarded unchanged. A tool failure is
-/// a result with `is_error`; a connection/protocol failure, and a run with no
-/// MCP host, raise `TransportError`. Never retries. MCP calls never wait for
-/// approval, so every call keeps the ordinary 125-second deadline.
+/// a result with `is_error`. A missing host, non-200 status or SDK timeout
+/// raises an error. JSON and I/O errors propagate directly. Never retries.
+/// MCP calls never wait for approval and keep the 125-second deadline.
 pub async fn call(
   server : String,
   tool : String,
@@ -105,7 +105,9 @@ async fn download(server : String?) -> Array[Json] raise SearchError {
         server=if snapshot is None { server } else { None },
       ),
     ) catch {
-      TransportError(message) => raise SearchError(message)
+      @transport.TransportError::_ as error =>
+        raise SearchError(error.message())
+      error => raise SearchError("\{error}")
     }
     // A cursor the host refuses arrives as an error result with the reason.
     guard !reply.is_error else { raise SearchError(reply.content) }

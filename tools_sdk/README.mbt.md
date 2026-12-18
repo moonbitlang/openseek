@@ -26,7 +26,7 @@ fn main {
 Run the script with `mbtx(ptc=true)`. The host provides a run-scoped connection
 capability in `OPENSEEK_PTC`; importing this package does not grant permission or
 start a server. Script source is not rewritten. Outside a compatible host,
-calling the SDK raises `TransportError`.
+`call` raises an error before sending a request.
 
 ## API
 
@@ -44,14 +44,14 @@ let batch = @tools.call("multi_edit", { "edits": edits })
 let search = @tools.call("web_search", { "query": "MoonBit async" })
 ```
 
-The SDK exposes only `call(name, arguments)`, `CallResult`, and `TransportError`.
+SDK 0.4.2 exposes `call(name, arguments)`, `CallResult`, and `TransportError`.
 Version 0.2.0 removes the tool-specific wrappers from 0.1.0. Replace
 `@tools.edit(args)` with `@tools.call("edit", args)` (likewise for `multi_edit`
 and `web_search`). The wire protocol and JSON arguments are unchanged.
 
 `CallResult` contains `content : String`, `is_error : Bool`, and `data : Json?`.
-A host tool error is a result. Connection/protocol failures raise
-`TransportError`; a mutation may already have executed, so the SDK never retries.
+A host tool error is a result. Connection and protocol failures raise errors.
+A mutation may already have executed, so the SDK never retries.
 Caller cancellation propagates. The complete request and response body have a
 125-second deadline for ordinary calls, covering the host's 120-second tool
 deadline. Approval-capable calls use the wait behavior described below.
@@ -146,12 +146,11 @@ catalog that could not be downloaded (no MCP host, a transport failure) raise
 run it again.
 
 `call` returns the `mcp` package's own `CallResult`: `content`, `is_error`,
-`data`, and `images`. A tool failure is a result with `is_error`, and a
-connection/protocol failure raises the `mcp` package's own `TransportError`.
-The SDK never retries it. MCP calls never wait for approval, so each keeps the
-ordinary 125-second deadline. A run without `OPENSEEK_MCP` (an older host, or
-no MCP server configured) raises `TransportError` from `call` and `SearchError`
-from `search`, and sends nothing.
+`data`, and `images`. A tool failure is a result with `is_error`. Connection
+and protocol failures raise errors. The SDK never retries a call. MCP calls
+never wait for approval, so each keeps the ordinary 125-second deadline.
+If `OPENSEEK_MCP` is missing or its v1 handoff sets `available` to `false`,
+`call` raises an error and `search` raises `SearchError`. Neither sends a request.
 
 A reply is JSON, so a tool's images do not travel in it: the host saves each
 in a file, names the file in `content`, and lists the paths in `images`. Pass
@@ -171,6 +170,30 @@ the catalog once the `server` it names (every server when it names none) has
 settled or a bounded wait has ended; every later one names the first reply's `snapshot`,
 so the pages all come from that catalog even when a server connects or loses
 its connection meanwhile.
+
+## Migrating transport errors (unreleased)
+
+The development SDK removes the public `@tools.TransportError` and
+`@mcp.TransportError` types from 0.4.2. Scripts that let errors propagate
+can keep calling `call` unchanged. If you matched `TransportError(message)`
+to display a failure, catch the error around the call and print it directly.
+
+```mbt nocheck
+///|
+fn main {
+  try @tools.call("web_search", { "query": "MoonBit" }) catch {
+    error => println(error)
+  } noraise {
+    result => println(result.content)
+  }
+}
+```
+
+The catch covers all raised errors from that call. Both clients propagate
+JSON and I/O errors directly. A JSON error can occur while reading the
+handoff or while decoding a reply. Once a request has been sent, the host
+may already have executed the tool. Avoid retrying calls automatically.
+Caller cancellation still propagates. `@mcp.search` still raises `SearchError`.
 
 ## Standalone tests
 

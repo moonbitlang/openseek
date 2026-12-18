@@ -9,9 +9,6 @@ import {
 pub async fn call(String, @json.Json) -> CallResult
 
 // Errors
-pub suberror TransportError {
-  TransportError(String)
-}
 
 // Types and methods
 pub struct CallResult {

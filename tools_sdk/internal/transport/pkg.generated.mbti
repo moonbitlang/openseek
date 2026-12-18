@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_tools/internal/transport"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DefaultTimeoutMs : Int32 = 125000
+
+pub async fn post(@json.Json, url~ : String, token~ : String, wait_for_approval? : Bool, timeout_ms? : Int32) -> @json.Json
+
+// Errors
+pub(all) suberror TransportError {
+  NoHost(Host)
+  HttpStatus(Int32)
+  TimedOut(timeout_ms~ : Int32)
+}
+pub fn TransportError::message(Self) -> String
+pub impl Show for TransportError
+
+// Types and methods
+pub struct Envelope {
+  content : String
+  is_error : Bool
+  data : @json.Json?
+}
+pub impl @json.FromJson for Envelope
+
+pub struct Handoff {
+  url : String
+  token : String
+  approval_tools : Array[String]
+}
+pub fn Handoff::try_from_json(@json.Json) -> Self? raise @json.JsonDecodeError
+
+pub(all) enum Host {
+  Ptc
+  Mcp
+}
+
+// Type aliases
+
+// Traits
