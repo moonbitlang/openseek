@@ -235,8 +235,9 @@ test('Another tab signing in during the first send leaves this tab on the guest 
   expect(cloud.requests.some(r => r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(false);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(signedIn.account());
 
+  // The old page can still finish a guest list request until navigation commits.
+  await page.reload({ waitUntil: 'commit' });
   const cut = cloud.requests.length;
-  await page.reload();
   await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
     .toBe('Bearer ' + signedIn.account().token);
   expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
@@ -262,8 +263,9 @@ test('An open guest tab uses its own credential until reload reads the newly sav
   await expect(page.locator('#transcript')).toContainText('calculation complete');
   expect(cloud.requests.find(r => r.path.endsWith('/commands')).headers.authorization).toBe('Bearer ' + guest.token);
   expect(claims).toHaveLength(0);
+  // The old page can still finish a guest list request until navigation commits.
+  await page.reload({ waitUntil: 'commit' });
   const cut = cloud.requests.length;
-  await page.reload();
   await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
     .toBe('Bearer ' + signedIn.account().token);
   expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
