@@ -187,7 +187,7 @@ test('old setup failures without logs, skip reasons, and declined actions stay r
   await expect(page.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled();
 });
 
-test('Cloud schedules require consent, keep local paths private and open the cloud run', async ({ page }) => {
+test('Cloud schedules save directly, keep local paths private and open the cloud run', async ({ page }) => {
   const cloud = new CloudHarness(page);
   cloud.sessionIds = [sessionA];
   await cloud.install();
@@ -222,10 +222,7 @@ test('Cloud schedules require consent, keep local paths private and open the clo
   await page.getByLabel('Task', { exact: true }).fill('Inspect');
   const save = page.getByRole('button', { name: 'Save schedule', exact: true });
   await save.click();
-  await expect(page.getByText('Background model access is unavailable.', { exact: true }).first()).toBeVisible();
-  rejection = 403;
-  await save.click();
-  await expect(page.getByText(/Enable background model access/).first()).toBeVisible();
+  await expect(page.getByText('Cloud scheduling is temporarily unavailable.', { exact: true }).first()).toBeVisible();
   rejection = null;
   await save.click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

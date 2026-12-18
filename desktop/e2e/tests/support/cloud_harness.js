@@ -403,7 +403,6 @@ export class CloudHarness {
       await this.publishControl(session, { queue, steers });
       return json({ accepted: true, task_id: body.task_id, action: body.action, id: body.id });
     }
-    if (path === '/v1/me/background-grant') return json({ enabled: false });
     if (path === '/v1/me/preferences') return json({ allow_content_improvement: false });
     if (path === '/v1/skills/catalog') return json({ skills: this.skillCatalog });
     const preview = path.match(/^\/v1\/skills\/catalog\/([^/]+)\/([^/]+)$/);

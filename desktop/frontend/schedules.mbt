@@ -164,7 +164,6 @@ priv enum ScheduleRequest {
 async fn cloud_schedules(
   token : String,
   locale : @i18n.Locale,
-  access : AccountPreferences,
   request : ScheduleRequest,
 ) -> ScheduleOutcome {
   try {
@@ -189,19 +188,8 @@ async fn cloud_schedules(
       _ => ScheduleOutcome::of_change(@json.from_json(reply))
     }
   } catch {
-    @cloud_client.RequestError(Http(503)) if !(request is List) =>
-      BridgeFailed(ui(locale, BackgroundAccessUnavailable))
-    @cloud_client.RequestError(Http(403)) if !(request is List) =>
-      BridgeFailed(
-        ui(
-          locale,
-          if access.unavailable() {
-            BackgroundAccessUnavailable
-          } else {
-            BackgroundAccessRequired
-          },
-        ),
-      )
+    @cloud_client.RequestError(Http(403 | 503)) if !(request is List) =>
+      BridgeFailed(ui(locale, CloudSchedulesUnavailable))
     @cloud_client.RequestError(error) => BridgeFailed(error.text(locale))
     _ => BridgeFailed(@cloud_client.Failure::Malformed.text(locale))
   }
@@ -230,14 +218,9 @@ fn request_schedules(
     @js.Promise::from_async(() => {
       let result : ScheduleOutcome = match owner {
         Cloud(account, _) =>
-          match model.account {
+          match model.relay_account() {
             Some(auth) if account == Some(auth.user.user_id) =>
-              cloud_schedules(
-                auth.token,
-                model.locale,
-                model.account_controls.background_access,
-                request,
-              )
+              cloud_schedules(auth.token, model.locale, request)
             _ =>
               BridgeFailed(
                 @cloud_client.Failure::Unauthorized.text(model.locale),

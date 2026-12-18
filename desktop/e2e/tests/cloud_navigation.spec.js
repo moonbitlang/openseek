@@ -1,7 +1,7 @@
 import { historyCacheRows } from './support/cloud_history_cache.js';
 import { openAccountSettings } from './support/settings.js';
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu, selectAccountMenuItem } from './support/account_menu.js';
 import { CloudHarness, authOrigin, domesticGuest, guest, sessionA, sessionC } from './support/cloud_harness.js';
 
 const sessionURL = id => `${authOrigin}/cloud/session/${id}`;
@@ -132,7 +132,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(creations(cloud)).toHaveLength(1);
 });
 
-test('A restored guest uses the normal Cloud picker, skills and connectors without device or push registration', async ({ page }) => {
+test('A restored domestic guest can use Cloud skills without account schedules or device registration', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
   const relayRequests = [];
   page.on('request', request => {
@@ -146,15 +146,18 @@ test('A restored guest uses the normal Cloud picker, skills and connectors witho
   await page.goto(cloud.authOrigin + '/cloud');
   await expect(page.locator('#task')).toBeEditable();
   await page.locator('#session-tray-project-trigger').click();
-  await page.getByText(/^(从 GitHub 仓库导入|From GitHub)$/).hover();
-  for (const path of ['/v1/me/skills', '/v1/me/github/repos', '/v1/me/connectors/list']) {
-    await expect.poll(() => cloud.requests.find(r => r.path === path)?.headers.authorization).toBe('Bearer ' + guest.token);
-  }
+  await expect(page.getByText(/^(从 GitHub 仓库导入|From GitHub)$/)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => cloud.requests.find(r => r.path === '/v1/me/skills')?.headers.authorization).toBe('Bearer ' + guest.token);
+  const menu = await openAccountMenu(page);
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Scheduled', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   const accountSettings = await openAccountSettings(page);
   await expect(accountSettings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(accountSettings.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
   await expect(accountSettings.getByRole('button', { name: 'Delete account', exact: true })).toHaveCount(0);
-  expect(cloud.requests.filter(r => r.path === '/v1/me/preferences' || r.path === '/v1/me/background-access')).toEqual([]);
+  expect(cloud.requests.filter(r => ['/v1/me/preferences', '/v1/me/github/repos', '/v1/me/connectors/list', '/v1/schedules'].includes(r.path))).toEqual([]);
   expect(relayRequests).toEqual([]);
   expect(claims).toHaveLength(0);
 });

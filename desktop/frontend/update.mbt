@@ -2341,10 +2341,10 @@ fn update_msg(
       )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
-    AccountPreferencesChanged(setting, enabled) =>
-      change_account_preferences(setting, dispatch, model, enabled)
-    AccountPreferencesLoaded(setting, request, result) =>
-      account_preferences_loaded(setting, dispatch, model, request, result)
+    AccountPreferencesChanged(enabled) =>
+      change_account_preferences(dispatch, model, enabled)
+    AccountPreferencesLoaded(request, result) =>
+      account_preferences_loaded(dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
     CloudSkillsExpired(access) =>
