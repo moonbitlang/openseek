@@ -1169,3 +1169,45 @@ test "theme rerender keeps the last SVG until the newest epoch succeeds" {
   assert_eq(markdown_test_mermaid_render_count(), 4)
   assert_eq(markdown_test_count(target, "svg"), 1)
 }
+
+///|
+test "Diago and UML fences render through the installed renderer and link policy" {
+  install_markdown_test_dom()
+  let requests : Array[(String, String)] = []
+  @diagrams.register(
+    Diago,
+    Renderer(source => {
+      requests.push(("diago", source))
+      Some(
+        "<svg><a href=\"javascript:alert(1)\"><text>diagram</text></a></svg>",
+      )
+    }),
+  )
+  @diagrams.register(
+    Uml,
+    Renderer(source => {
+      requests.push(("uml", source))
+      None
+    }),
+  )
+  defer @diagrams.unregister(Diago)
+  defer @diagrams.unregister(Uml)
+  let target = markdown_test_target()
+  ignore(
+    render_markdown(
+      "```d2\na -> b\n```\n\n```uml\n@startuml\n@@@\n@enduml\n```",
+      target~,
+    ),
+  )
+  debug_inspect(
+    requests,
+    content=(
+      #|[("diago", "a -> b\n"), ("uml", "@startuml\n@@@\n@enduml\n")]
+    ),
+  )
+  assert_eq(markdown_test_count(target, "svg"), 1)
+  let link = markdown_test_at(target, "a", 0)
+  assert_eq(markdown_test_attribute(link, "href"), "")
+  // A declined compile falls back to an ordinary code block.
+  assert_eq(markdown_test_count(target, "code"), 1)
+}

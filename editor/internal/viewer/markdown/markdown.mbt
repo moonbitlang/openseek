@@ -68,8 +68,9 @@ pub fn render_markdown(
   code_block_renderer_owns_source_root~ : Bool = false,
   code_block_renderer? : (MarkdownCodeBlock, String?) -> String,
   render_math? : (String, Bool) -> String,
-  render_diago_svg~ : (String) -> String? = render_builtin_diago_svg,
+  render_diago_svg? : (String) -> String?,
   render_uml_svg? : (String) -> String?,
+  defer_diagrams~ : Bool = false,
 ) -> MarkdownRenderFact {
   let saw_code_block = Ref(false)
   let parser_input = markdown_cmark_input(markdown)
@@ -112,7 +113,10 @@ pub fn render_markdown(
             return false
           }
           if render_diagram_code_block(
-              code_block, render_diago_svg, render_uml_svg,
+              code_block,
+              render_diago_svg,
+              render_uml_svg,
+              defer_diagrams~,
             )
             is Some(html) {
             ctx.string(html)

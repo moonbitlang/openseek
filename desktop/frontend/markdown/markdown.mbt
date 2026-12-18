@@ -251,28 +251,23 @@ fn code_block_body(
     (!render_diagrams || block.layout is Fenced({ closing_fence: None, .. })) {
     return @html.pre(@html.code(class="language-\{language}", source))
   }
-  if language == "mermaid" || language == "d2" || language == "diago" {
+  if diagram {
     // Rabbita owns only this container and its source attribute. The transcript
     // subscription owns its children, including the escaped loading fallback,
     // so asynchronous SVG replacement cannot invalidate Rabbita child nodes.
+    let container_class = match language {
+      "mermaid" => "chat-mermaid"
+      "uml" | "plantuml" => "chat-uml"
+      _ => "chat-diago"
+    }
     return @html.div(
-      class=if language == "mermaid" { "chat-mermaid" } else { "chat-diago" },
+      class=container_class,
       attrs=@html.Attrs::build()
         .data_set("transcript-diagram", language)
         .data_set("transcript-diagram-source", source)
         .inner_html(
           "<pre><code class=\"language-\{language}\">\{@common.escape_html(source)}</code></pre>",
         ),
-      ([] : Array[@html.Html]),
-    )
-  }
-  if (language == "uml" || language == "plantuml") &&
-    @editor_viewer.render_uml_diagram_svg(source) is Some(svg) {
-    return @html.div(
-      class="chat-markdown-diagram moonbit-viewer-markdown-diagram",
-      attrs=@html.Attrs::build()
-        .data_set("diagram-language", "uml")
-        .inner_html(svg),
       ([] : Array[@html.Html]),
     )
   }

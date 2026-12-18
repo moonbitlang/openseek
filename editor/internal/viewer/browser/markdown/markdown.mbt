@@ -108,6 +108,16 @@ fn render_markdown_with_mermaid_loader(
   options~ : MarkdownRenderOptions = MarkdownRenderOptions(),
   target? : @rdom.Element,
 ) -> RenderedMarkdown {
+  let render_diago_svg = @diagrams.try_get(Diago).map(renderer => {
+    source => renderer.render(source)
+  })
+  let render_uml_svg = @diagrams.try_get(Uml).map(renderer => {
+    source => renderer.render(source)
+  })
+  let defer_diagrams = (
+      render_diago_svg is None && @diagrams.is_configured(Diago)
+    ) ||
+    (render_uml_svg is None && @diagrams.is_configured(Uml))
   let converted = @markdown_core.render_markdown(
     markdown,
     code_block_renderer_owns_source_root=options.code_block_renderer_owns_source_root,
@@ -115,8 +125,9 @@ fn render_markdown_with_mermaid_loader(
     language_id?=options.language_id,
     code_block_renderer?=options.code_block_renderer,
     render_math=(tex, display) => @math.render(tex, display~),
-    render_diago_svg=render_diago_diagram_svg,
-    render_uml_svg=render_uml_diagram_svg,
+    render_diago_svg?,
+    render_uml_svg?,
+    defer_diagrams~,
   )
   let element = match target {
     Some(target) => target

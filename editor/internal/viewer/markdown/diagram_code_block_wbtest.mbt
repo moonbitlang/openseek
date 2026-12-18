@@ -7,6 +7,7 @@ test "exact diago fence renders wrapped SVG before the caller override" {
       #|a -> b
       #|```
     ),
+    render_diago_svg=_ => Some("<svg/>"),
     code_block_renderer=fn(_, _) {
       override_called.val = true
       "<pre data-fallback=\"caller\">fallback</pre>"
@@ -18,7 +19,7 @@ test "exact diago fence renders wrapped SVG before the caller override" {
       "class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"diago\"",
     ),
   )
-  assert_true(rendered.html.contains("<svg"))
+  assert_true(rendered.html.contains("<svg/>"))
   assert_false(rendered.html.contains("data-fallback=\"caller\""))
   assert_true(rendered.has_code_block)
 }
@@ -31,13 +32,14 @@ test "exact d2 alias renders through the same Diago adapter" {
       #|source -> viewer
       #|```
     ),
+    render_diago_svg=_ => Some("<svg/>"),
   )
   assert_true(
     rendered.html.contains(
       "class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"diago\"",
     ),
   )
-  assert_true(rendered.html.contains("<svg"))
+  assert_true(rendered.html.contains("<svg/>"))
   assert_true(rendered.has_code_block)
 }
 
@@ -90,6 +92,7 @@ test "invalid diago falls through to the supplied tokenized renderer" {
       #|a ->
       #|```
     ),
+    render_diago_svg=_ => None,
     code_block_renderer=render_tokenized_code_block,
   )
   assert_true(rendered.html.contains("monaco-tokenized-source"))
@@ -106,11 +109,50 @@ test "invalid diago without an override falls through to cmark code HTML" {
       #|a ->
       #|```
     ),
+    render_diago_svg=_ => None,
   )
   assert_true(rendered.html.contains("<pre><code class=\"language-diago\">"))
   assert_true(rendered.html.contains("a -&gt;"))
   assert_false(rendered.html.contains("moonbit-viewer-markdown-diagram"))
   assert_true(rendered.has_code_block)
+}
+
+///|
+test "deferred diagrams wrap escaped source fallbacks before caller override" {
+  let override_called = Ref(false)
+  let rendered = render_markdown(
+    (
+      #|```d2
+      #|a -> <b/>
+      #|```
+      #|
+      #|```plantuml
+      #|Alice -> Bob
+      #|```
+    ),
+    defer_diagrams=true,
+    code_block_renderer=fn(_, _) {
+      override_called.val = true
+      "<pre data-fallback=\"caller\">fallback</pre>"
+    },
+  )
+  assert_false(override_called.val)
+  assert_true(
+    rendered.html.contains(
+      "class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"diago\" data-diagram-state=\"fallback\"",
+    ),
+  )
+  assert_true(
+    rendered.html.contains(
+      "<pre><code class=\"language-d2\">a -&gt; &lt;b/&gt;",
+    ),
+  )
+  assert_true(
+    rendered.html.contains(
+      "class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"uml\" data-diagram-state=\"fallback\"",
+    ),
+  )
+  assert_true(rendered.html.contains("<code class=\"language-plantuml\">"))
 }
 
 ///|
