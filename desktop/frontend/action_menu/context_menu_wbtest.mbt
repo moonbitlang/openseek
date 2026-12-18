@@ -49,7 +49,11 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
     ] {
     let menu = context_definition(
       cloud_input,
-      FileLink(artifact_path, workspace_file=Some(artifact_path)),
+      FileLink(
+        artifact_path,
+        workspace_file=Some(artifact_path),
+        workspace_dir=None,
+      ),
       actions,
     ).unwrap()
     let items = labels(menu)
@@ -68,7 +72,11 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
   let workspace_uri = "openseek-cloud://hash/scratch/artifact/demo.html"
   let tree_menu = context_definition(
     cloud_input,
-    FileLink("scratch/artifact/demo.html", workspace_file=Some(workspace_uri)),
+    FileLink(
+      "scratch/artifact/demo.html",
+      workspace_file=Some(workspace_uri),
+      workspace_dir=None,
+    ),
     actions,
   ).unwrap()
   let tree_items = labels(tree_menu)
@@ -84,7 +92,7 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
   for ws_path in ["reports/demo.html", "artifact/sub/demo.html"] {
     let ws_card = context_definition(
       cloud_input,
-      FileLink(ws_path, workspace_file=Some(ws_path)),
+      FileLink(ws_path, workspace_file=Some(ws_path), workspace_dir=None),
       actions,
     ).unwrap()
     let ws_items = labels(ws_card)
@@ -94,6 +102,27 @@ test "Cloud context menu hides Preview on artifact cards and routes workspace tr
   assert_eq(previewed, [
     workspace_uri, "reports/demo.html", "artifact/sub/demo.html",
   ])
+
+  // 4. Cloud file-tree directory rows under `artifact/<dir>` carry `workspace_dir`
+  //    (and no `workspace_file`): omit Open (no misrouting to session artifacts) and
+  //    render Copy Path cleanly without a leading Separator.
+  let cloud_dir_uri = "openseek-cloud://hash/artifact/sub"
+  let cloud_dir_menu = context_definition(
+    cloud_input,
+    FileLink(
+      "artifact/sub",
+      workspace_file=None,
+      workspace_dir=Some(cloud_dir_uri),
+    ),
+    actions,
+  ).unwrap()
+  assert_eq(labels(cloud_dir_menu), [])
+  assert_eq(cloud_dir_menu.text, "artifact/sub")
+  let web_def = cloud_dir_menu.web(English)
+  assert_eq(web_def.entries.length(), 1)
+  assert_true(web_def.entries[0] is Action(_))
+  assert_eq(opened_files.length(), 8)
+  assert_eq(opened_workspace, [workspace_uri])
 }
 
 ///|
@@ -133,21 +162,41 @@ test "Local context menu routes openseek:// file-tree rows via open_workspace_fi
   let tree_uri = "openseek://local/work/artifact/demo.html"
   let tree_menu = context_definition(
     local_input,
-    FileLink("artifact/demo.html", workspace_file=Some(tree_uri)),
+    FileLink(
+      "artifact/demo.html",
+      workspace_file=Some(tree_uri),
+      workspace_dir=None,
+    ),
     actions,
   ).unwrap()
   assert_eq(tree_menu.text, "artifact/demo.html")
   assert_eq(opened_workspace, [tree_uri])
   assert_eq(opened_files, [])
   assert_eq(revealed, [tree_uri])
+  // File-tree directory row `artifact/sub` carries openseek:// workspace_dir (no file-only actions)
+  // and routes both Open and Reveal through its workspace URI rather than session artifacts.
+  let dir_uri = "openseek://local/work/artifact/sub"
+  let dir_menu = context_definition(
+    local_input,
+    FileLink("artifact/sub", workspace_file=None, workspace_dir=Some(dir_uri)),
+    actions,
+  ).unwrap()
+  assert_eq(dir_menu.text, "artifact/sub")
+  assert_eq(opened_workspace, [tree_uri, dir_uri])
+  assert_eq(opened_files, [])
+  assert_eq(revealed, [tree_uri, dir_uri])
   // Transcript card carries relative path (no openseek:// scheme) -> open_file + relative reveal.
   let card_menu = context_definition(
     local_input,
-    FileLink("artifact/demo.html", workspace_file=Some("artifact/demo.html")),
+    FileLink(
+      "artifact/demo.html",
+      workspace_file=Some("artifact/demo.html"),
+      workspace_dir=None,
+    ),
     actions,
   ).unwrap()
   assert_eq(card_menu.text, "artifact/demo.html")
   assert_eq(opened_files, ["artifact/demo.html"])
-  assert_eq(opened_workspace, [tree_uri])
-  assert_eq(revealed, [tree_uri, "artifact/demo.html"])
+  assert_eq(opened_workspace, [tree_uri, dir_uri])
+  assert_eq(revealed, [tree_uri, dir_uri, "artifact/demo.html"])
 }

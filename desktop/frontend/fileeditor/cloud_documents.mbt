@@ -200,6 +200,11 @@ pub fn forget_cloud_files(
   } else {
     prune_cloud_uri_map(state.package_graphs, prune_scope)
   }
+  let background_review_requests = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.background_review_requests, prune_scope)
+  }
   let clear_search = active || session is None
   (
     {
@@ -217,6 +222,7 @@ pub fn forget_cloud_files(
       mbti_view_modes,
       moon_mod_view_modes,
       package_graphs,
+      background_review_requests,
       history_docs: if active {
         Map([])
       } else {

@@ -3699,7 +3699,15 @@ fn tree_row(
     attrs
   }
   let attrs = if entry.is_dir {
-    attrs.aria_expanded(expanded.to_string())
+    let attrs = attrs.aria_expanded(expanded.to_string())
+    match ctx.root() {
+      Some(root) =>
+        attrs.data_set(
+          "context-workspace-dir",
+          @resource.join_relative(root, entry.path).to_string(),
+        )
+      None => attrs
+    }
   } else if ctx.root() is Some(root) {
     attrs.data_set(
       "context-workspace-file",

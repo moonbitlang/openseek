@@ -3989,33 +3989,10 @@ fn update_msg(
       request_open_workspace_path(dispatch, model, relative.0, None)
     }
     RevealFile(path) => {
-      guard model.is_desktop &&
-        model.active_checkout() is Some(active) &&
-        active.owner.channel is Local else {
+      guard model.active_checkout() is Some(active) &&
+        model.reveal_file_target(path) is Some((cwd, relative)) else {
         return (@cmd.none, model)
       }
-      let target = if path.has_prefix("openseek://") {
-        let parsed = @common.Uri::parse(path) catch {
-          _ => return (@cmd.none, model)
-        }
-        active.placement
-        .bind(placement => placement.checkout_root())
-        .bind(root => {
-          match @resource.relative_to(parsed, root) {
-            Some(relative) if !relative.is_root() => Some((root, relative.0))
-            _ => None
-          }
-        })
-      } else {
-        match model.session_file_target(path) {
-          Some(target) => Some(target)
-          None =>
-            active.placement
-            .bind(placement => placement.checkout_root())
-            .map(root => (root, path))
-        }
-      }
-      guard target is Some((cwd, relative)) else { return (@cmd.none, model) }
       (
         reveal_file(
           dispatch,

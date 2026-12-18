@@ -1030,3 +1030,113 @@ test "Mobile native_viewer formats Cloud artifact display paths and hides previe
     msg=ws_viewer.stringify(),
   )
 }
+
+///|
+test "Cloud OpenFile strips :line[:col] and #Lline suffixes for both session artifacts and workspace files" {
+  let model = integrated_cloud_model()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let ws_root = file_ctx(model).root().unwrap()
+  let (_, after_flat) = update(
+    test_dispatch(),
+    OpenFile("artifact/foo.html:10:2"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_flat.dock_state()),
+    Some(@resource.join_relative(artifact_root, Relative("foo.html"))),
+  )
+  let (_, after_legacy) = update(
+    test_dispatch(),
+    OpenFile("scratch/artifact/bar.html#L5"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_legacy.dock_state()),
+    Some(@resource.join_relative(artifact_root, Relative("bar.html"))),
+  )
+  let (_, after_ws) = update(
+    test_dispatch(),
+    OpenFile("artifact/sub/ws.html:10"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_ws.dock_state()),
+    Some(@resource.join_relative(ws_root, Relative("artifact/sub/ws.html"))),
+  )
+  assert_eq(
+    parse_editor_position_suffix("artifact/foo.html:10:2"),
+    ("artifact/foo.html", ":10:2", Some(@common.Range(10, 2, 10, 2))),
+  )
+  assert_eq(
+    parse_editor_position_suffix("scratch/artifact/bar.html#L5"),
+    ("scratch/artifact/bar.html", "#L5", Some(@common.Range(5, 1, 5, 1))),
+  )
+}
+
+///|
+test "Local reveal_file_target strips editor and office suffixes and isolates openseek:// worktree dirs" {
+  let project_uri = @interop.ChannelId::Local.test_resource("/work/project")
+  let worktree_uri = @interop.ChannelId::Local.test_resource(
+    "/work/project/.worktrees/wt-rev",
+  )
+  let conv = test_conversation()
+  let model = {
+    ..test_model()
+    .replace_conversation({
+      ..conv,
+      checkout_location: Worktree(project=project_uri, name="wt-rev"),
+    })
+    .with_dev(dev => {
+      dev
+      .with_workspaces([project_uri])
+      .with_worktrees(
+        project_uri,
+        [
+          {
+            name: "wt-rev",
+            sessions: [conv.session_id],
+            path: Some(worktree_uri),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
+    }),
+    is_desktop: true,
+  }
+  assert_eq(
+    model.reveal_file_target("artifact/demo.html:10:2"),
+    Some(
+      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/demo.html"),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("scratch/artifact/bar.html#L5"),
+    Some(
+      (
+        project_uri,
+        ".openseek/sessions/\{conv.session_id}/scratch/artifact/bar.html",
+      ),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("artifact/deck.pptx#slide=3"),
+    Some(
+      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/deck.pptx"),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("docs/report.pdf#page=2"),
+    Some((worktree_uri, "docs/report.pdf")),
+  )
+  let ws_dir_uri = @resource.join_relative(
+    worktree_uri,
+    Relative("artifact/sub"),
+  )
+  assert_eq(
+    model.reveal_file_target(ws_dir_uri.to_string()),
+    Some((worktree_uri, "artifact/sub")),
+  )
+}

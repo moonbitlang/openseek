@@ -45,7 +45,7 @@ priv enum ContextTarget {
   NoTarget
   WebLink(String)
   EmailLink(url~ : String, address~ : String)
-  FileLink(String, workspace_file~ : String?)
+  FileLink(String, workspace_file~ : String?, workspace_dir~ : String?)
 }
 
 ///|
@@ -80,6 +80,9 @@ fn element_context(
       path,
       workspace_file=file
         .get_attribute("data-context-workspace-file")
+        .filter(path => !path.is_empty()),
+      workspace_dir=file
+        .get_attribute("data-context-workspace-dir")
         .filter(path => !path.is_empty()),
     )
   }
@@ -157,10 +160,12 @@ fn ContentMenu::web(self : ContentMenu, locale : @i18n.Locale) -> Definition {
     @icons.icon_copy(),
     @clipboard.copy(Text(self.text)),
   )
-  {
-    label: ui(locale, ContextMenu),
-    entries: [..self.entries, Separator, copy],
+  let entries : Array[Entry] = if self.entries.is_empty() {
+    [copy]
+  } else {
+    [..self.entries, Separator, copy]
   }
+  { label: ui(locale, ContextMenu), entries, }
 }
 
 ///|
@@ -237,20 +242,29 @@ fn context_definition(
       )
       (ui(locale, CopyEmail), ui(locale, CopyEmailHint), address)
     }
-    FileLink(path, workspace_file~) => {
-      let open_command = match workspace_file {
-        Some(uri) if uri.has_prefix("openseek-cloud://") ||
-          uri.has_prefix("openseek://") => (actions.open_workspace_file)(uri)
-        _ => (actions.open_file)(path)
+    FileLink(path, workspace_file~, workspace_dir~) => {
+      let is_cloud_dir = workspace_file is None &&
+        workspace_dir.map_or(false, uri => uri.has_prefix("openseek-cloud://"))
+      if !is_cloud_dir {
+        let open_command = match workspace_file {
+          Some(uri) if uri.has_prefix("openseek-cloud://") ||
+            uri.has_prefix("openseek://") => (actions.open_workspace_file)(uri)
+          _ =>
+            match workspace_dir {
+              Some(uri) if uri.has_prefix("openseek://") =>
+                (actions.open_workspace_file)(uri)
+              _ => (actions.open_file)(path)
+            }
+        }
+        navigation.push(
+          context_item(
+            ui(locale, OpenLabel),
+            ui(locale, OpenFile),
+            @icons.icon_file(),
+            open_command,
+          ),
+        )
       }
-      navigation.push(
-        context_item(
-          ui(locale, OpenLabel),
-          ui(locale, OpenFile),
-          @icons.icon_file(),
-          open_command,
-        ),
-      )
       let lower = path.to_lower()
       let cloud_artifact = input.download_files &&
         workspace_file.map_or(false, file => {
@@ -282,7 +296,11 @@ fn context_definition(
         reveal_label(locale~, input.platform) is Some(label) {
         let reveal_target = match workspace_file {
           Some(uri) if uri.has_prefix("openseek://") => uri
-          _ => path
+          _ =>
+            match workspace_dir {
+              Some(uri) if uri.has_prefix("openseek://") => uri
+              _ => path
+            }
         }
         navigation.push(
           context_item(

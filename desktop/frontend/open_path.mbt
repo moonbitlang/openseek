@@ -11,7 +11,19 @@ fn open_cloud_file(
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
   let office = @office_location.parse(path)
-  let target_path = office.map(reference => reference.path).unwrap_or(path)
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (target_path, parsed_range) = if office is Some(_) {
+    (without_office, None)
+  } else {
+    let (base_path, _, parsed_range) = parse_editor_position_suffix(
+      without_office,
+    )
+    (base_path, parsed_range)
+  }
+  let effective_range = match range {
+    Some(_) => range
+    None => parsed_range
+  }
   guard owner is @interop.Cloud(account~, session~) &&
     model.cloud_identity() == Some(owner) &&
     !target_path.contains("://") &&
@@ -41,7 +53,7 @@ fn open_cloud_file(
     model,
     root,
     relative,
-    range,
+    effective_range,
     annotation?,
     office_target?=office.map(reference => reference.target),
   )
@@ -157,34 +169,102 @@ fn Model::session_file_target(
 }
 
 ///|
-/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
-/// suffix so session-artifact resolution inspects only the underlying path
-/// before re-attaching the suffix for the Host opener.
-fn split_editor_position_suffix(path : String) -> (String, String) {
-  fn is_positive_digits(text : StringView) -> Bool {
+/// Parse a conventional trailing `:line[:column]` or `#Lline` editor position
+/// suffix into `(base_path, raw_suffix, range)` (1-based line/column matching
+/// the Host opener) so both Local and Cloud artifact/file lookup inspect only
+/// the underlying path while preserving editor navigation.
+fn parse_editor_position_suffix(
+  path : String,
+) -> (String, String, @common.Range?) {
+  fn parse_positive_digits(text : StringView) -> Int32? {
     guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
-      return false
+      return None
     }
     let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
-    parsed > 0
+    if parsed > 0 {
+      Some(parsed)
+    } else {
+      None
+    }
   }
 
   if path.rev_split_once("#L") is Some((base, line_text)) &&
     !base.is_empty() &&
-    is_positive_digits(line_text) {
-    return (base.to_owned(), "#L" + line_text.to_owned())
+    parse_positive_digits(line_text) is Some(line) {
+    return (
+      base.to_owned(),
+      "#L" + line_text.to_owned(),
+      Some(@common.Range(line, 1, line, 1)),
+    )
   }
   guard path.rev_split_once(":") is Some((before_last, last_text)) &&
     !before_last.is_empty() &&
-    is_positive_digits(last_text) else {
-    return (path, "")
+    parse_positive_digits(last_text) is Some(last) else {
+    return (path, "", None)
   }
   if before_last.rev_split_once(":") is Some((base, line_text)) &&
     !base.is_empty() &&
-    is_positive_digits(line_text) {
-    return (base.to_owned(), ":\{line_text}:\{last_text}")
+    parse_positive_digits(line_text) is Some(line) {
+    return (
+      base.to_owned(),
+      ":\{line_text}:\{last_text}",
+      Some(@common.Range(line, last, line, last)),
+    )
   }
-  (before_last.to_owned(), ":\{last_text}")
+  (
+    before_last.to_owned(),
+    ":\{last_text}",
+    Some(@common.Range(last, 1, last, 1)),
+  )
+}
+
+///|
+/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
+/// suffix so session-artifact resolution inspects only the underlying path
+/// before re-attaching the suffix for the Host opener.
+fn split_editor_position_suffix(path : String) -> (String, String) {
+  let (base, suffix, _) = parse_editor_position_suffix(path)
+  (base, suffix)
+}
+
+///|
+/// Resolve a Local desktop `RevealFile` target (`openseek://` workspace URI,
+/// transcript session-artifact path with optional Office/editor suffix, or
+/// checkout-relative workspace path) to `(cwd, relative)`.
+fn Model::reveal_file_target(
+  self : Model,
+  path : String,
+) -> (@common.Uri, String)? {
+  guard self.is_desktop &&
+    self.active_checkout() is Some(active) &&
+    active.owner.channel is Local else {
+    return None
+  }
+  if path.has_prefix("openseek://") {
+    let parsed = @common.Uri::parse(path) catch { _ => return None }
+    return active.placement
+      .bind(placement => placement.checkout_root())
+      .bind(root => {
+        match @resource.relative_to(parsed, root) {
+          Some(relative) if !relative.is_root() => Some((root, relative.0))
+          _ => None
+        }
+      })
+  }
+  let office = @office_location.parse(path)
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (base_path, _) = if office is Some(_) {
+    (without_office, "")
+  } else {
+    split_editor_position_suffix(without_office)
+  }
+  match self.session_file_target(base_path) {
+    Some(target) => Some(target)
+    None =>
+      active.placement
+      .bind(placement => placement.checkout_root())
+      .map(root => (root, without_office))
+  }
 }
 
 ///|
