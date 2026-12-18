@@ -190,11 +190,11 @@ class Build {
   parse() {
     const options = { help: { type: "boolean", short: "h" } };
     if (this.command === "browser") options["staging-dir"] = { type: "string" };
-    if (this.command !== "dev") options.release = { type: "boolean" };
+    options.release = { type: "boolean" };
     // A release-quality build can still take the development identity: it then
     // installs beside a shipped app instead of competing with it for the same
     // bundle id and single-instance slot.
-    if (this.command !== "dev") options["dev-identity"] = { type: "boolean" };
+    options["dev-identity"] = { type: "boolean" };
     if (this.command === "macos" || this.command === "windows") {
       options.target = { type: "string", multiple: true };
     }
@@ -584,10 +584,6 @@ class Build {
   // the shipped one, because a development build does not take part in single
   // instance at all: nothing is competing for the identity, so nothing has to
   // tell one development build from the next.
-  //
-  // `proton dev` passes this path on to the host as PROTON_PROJECT_CONFIG and
-  // the host reads its identity from there, so an unbundled run and a
-  // development package pick it up the same way.
   async developmentConfig() {
     const config = JSON.parse(await readFile(join(this.desktop, "proton.project.json"), "utf8"));
     config.identifier = `${config.identifier}${DevelopmentSuffix}`;
@@ -699,23 +695,14 @@ class Build {
   }
 
   async run() {
-    if (!["macos", "windows", "linux", "browser", "dev"].includes(this.command)) {
-      throw new Error("expected build command: macos, windows, linux, browser, or dev");
+    if (!["macos", "windows", "linux", "browser"].includes(this.command)) {
+      throw new Error("expected build command: macos, windows, linux, or browser");
     }
     const options = this.parse();
     if (!options) return;
     if (this.command === "browser") {
       await cleanPackageOutput(join(this.desktop, "dist"), { backups: true });
       return await this.web(options.release ? "release" : "debug", true);
-    }
-    if (this.command === "dev") {
-      await cleanPackageOutput(join(this.desktop, "dist"), { backups: true });
-      await this.web("debug");
-      await this.commandRun("moon", ["build", ".", "--target", "native"], { cwd: this.repo });
-      // The same development identity a packaged development build gets, for
-      // the same reason: never the shipped one.
-      const config = await this.developmentConfig();
-      return await this.proton(["-C", ".", "dev", "--config", config, "--no-frontend"]);
     }
     await this.package(options);
   }

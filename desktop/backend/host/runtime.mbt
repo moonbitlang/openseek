@@ -11,19 +11,12 @@
 /// `~/Library/Application Support/SeekMoon` on macOS, `%LOCALAPPDATA%\SeekMoon`
 /// on Windows, and `$XDG_DATA_HOME/SeekMoon` (falling back to
 /// `~/.local/share/SeekMoon`) elsewhere. A bundle whose name marks it as a
-/// development build (`SeekMoon-dev.app`, `SeekMoon Dev.app`) keeps
-/// `SeekMoon-dev` instead, so a locally packaged app can run beside an
-/// installed release without the two sharing one settings file.
-/// `SEEKMOON_STATE_DIR` overrides the whole decision with an absolute
-/// directory. An unbundled Moon host instead keeps state under the detected
-/// checkout's `desktop/target/dev-state`.
-fn app_runtime_dir(
-  executable : String,
-) -> @pathx.Path? raise @pathx.ResolveError {
-  if @development.Layout::detect(executable) is Some(layout) {
-    let state : @pathx.Path = layout.state_dir()
-    return Some(state)
-  }
+/// development build (`MoonBit365Dev.app`, `MoonBit365-dev.app`,
+/// `MoonBit365 Dev.app`) keeps `SeekMoon-dev` instead, so a locally packaged
+/// app can run beside an installed release without the two sharing one settings
+/// file. `SEEKMOON_STATE_DIR` overrides the whole decision with an absolute
+/// directory.
+fn app_runtime_dir(executable : String) -> @pathx.Path? {
   if @env.get("SEEKMOON_STATE_DIR") is Some(dir) {
     guard !dir.is_blank() else { return None }
     let path : @pathx.Path = Path(dir)
@@ -41,16 +34,10 @@ fn app_runtime_dir(
 /// refuse to save.
 fn state_dir_name(executable : String) -> String {
   // The debug package the build makes is `MoonBit365Dev.app`; a release bundle
-  // copied aside for local verification is usually `MoonBit365-dev.app`. Keep
-  // recognizing legacy `SeekMoon*.app` bundles. The Windows installer moves
-  // a colliding program away from this stable data root: stored workspace
-  // paths and Git worktrees can all be absolute.
+  // copied aside for local verification is usually `MoonBit365-dev.app`.
   if executable.contains("MoonBit365Dev.app") ||
     executable.contains("MoonBit365-dev.app") ||
-    executable.contains("MoonBit365 Dev.app") ||
-    executable.contains("SeekMoonDev.app") ||
-    executable.contains("SeekMoon-dev.app") ||
-    executable.contains("SeekMoon Dev.app") {
+    executable.contains("MoonBit365 Dev.app") {
     "SeekMoon-dev"
   } else {
     "SeekMoon"

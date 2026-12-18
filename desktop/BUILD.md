@@ -18,7 +18,6 @@ moonx cli/just desktop-build-scripts-check # Build script and wrapper checks
 ```
 
 Use the packaged app in `desktop/dist/` for development and host validation.
-`moonx cli/just desktop-dev` runs Proton unbundled and does not verify installed lookup.
 
 Debug packages use the `.dev` identity by default. To test an optimized build
 alongside the shipped app, combine `--release` with `--dev-identity`. For

@@ -55,9 +55,8 @@ flowchart LR
 | `ops.mbt` | The operations behind the extension ops: `start_run`, `cancel_run`, `steer_run`, `approve_run`, `compact_run`, `goal_run`, session/workspace queries. |
 | `archive.mbt` | Moving a conversation's record between the live and archived stores, and sweeping condemned records under `archived/deleting`. |
 | `config.mbt` | Turning a `start` payload into the validated `RunConfig` a serve process is spawned with. |
-| `command.mbt` | Locating the engine executable across packaged and development layouts. |
+| `command.mbt` | Locating the packaged engine executable. |
 | `settings.mbt` | Host-owned endpoint settings (`engine-settings.json`): provider, credentials, versioned atomic saves. |
-| `migrate_global_store.mbt` | One-time relocation of legacy global-store conversations into the default workspace's store. |
 
 ## Process model
 

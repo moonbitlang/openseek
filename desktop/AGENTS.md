@@ -48,8 +48,7 @@
   differs only by its identity suffix and the development-only behavior gated
   on it.
 - For behavior that depends on the Desktop host or packaging, reproduce and
-  validate it in the packaged development app. Unpackaged launch paths are
-  historical; their removal belongs to a task that includes that cleanup.
+  validate it in the packaged development app.
 
 ## Desktop UI Icons
 

@@ -33,27 +33,13 @@ fn session_to_json(session : AuthSession) -> Json {
 }
 
 ///|
-/// Account origins before `AccountOrigin`. They still serve the same API
-/// process, so a sign-in saved against either is the same account and device.
-const PreviousAccountOrigin = "https://seekmoon.moonbitlang.com"
-
-///|
-const LegacyAccountOrigin = "https://openseek-api.moonbitlang.cn"
-
-///|
 /// Version one held a device credential, never an account. Require explicit
 /// account sign-in instead of guessing which old Cloud/device identity wins.
-/// A sign-in saved against `PreviousAccountOrigin` or `LegacyAccountOrigin`
-/// loads as `AccountOrigin`'s.
 fn session_from_json(json : Json) -> AuthSession? {
   guard json
     is {
       "version": 2,
-      "server_url": String(
-        AccountOrigin
-        | PreviousAccountOrigin
-        | LegacyAccountOrigin,
-      ),
+      "server_url": String(AccountOrigin),
       "account": account,
       ..
     } else {

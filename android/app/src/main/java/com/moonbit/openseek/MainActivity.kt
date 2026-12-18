@@ -194,7 +194,6 @@ class MainActivity : ComponentActivity() {
             shell.isLaunching = false
         }
         updater.restoreState(savedInstanceState)
-        LegacyFrontendCleanup.start(applicationContext, statePrefs)
     }
 
     private fun documentClient(): WebViewClient {

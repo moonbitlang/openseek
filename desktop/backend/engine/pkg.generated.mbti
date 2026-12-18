@@ -40,7 +40,7 @@ pub async fn detach_workspace(EngineManager, String, (Array[String]) -> Unit) ->
 
 pub async fn edit_session(EngineManager, @protocol.SessionEditPayload, start~ : async (@protocol.StartPayload) -> Unit, on_created~ : (String) -> Unit, on_deleted~ : (String, String) -> Unit, on_worktree_changed~ : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
 
-pub async fn engine_command(@openseek_desktop/backend/resources.Resources) -> String
+pub fn engine_command(@openseek_desktop/backend/resources.Resources) -> String
 
 pub async fn fork_session(EngineManager, @protocol.SessionForkPayload, on_created~ : (String) -> Unit, on_worktree_changed~ : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
 
@@ -55,8 +55,6 @@ pub async fn list_workspaces(EngineManager) -> @protocol.WorkspacesReply
 pub async fn load_archived_session(EngineManager, @protocol.LoadSessionPayload) -> @protocol.LoadSessionReply
 
 pub async fn load_session(EngineManager, @protocol.LoadSessionPayload) -> @protocol.LoadSessionReply
-
-pub async fn migrate_global_store(EngineManager) -> Int32
 
 pub fn new_engine_actor(String, runtime_dir? : @pathx.Path, host_mcp? : @mcp.Server, skills_dir? : @pathx.Path, global_skills_dir? : @pathx.Path, bundled_resources? : @moonbitlang/openseek/resources.Resources, workspaces? : @workspaces.Registry, moonbit? : @moonbit.ToolchainSource, account_session? : () -> ProxyAccount?) -> EngineActor
 
