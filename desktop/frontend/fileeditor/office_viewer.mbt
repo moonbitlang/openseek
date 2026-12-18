@@ -284,7 +284,11 @@ fn office_zoom_preference(
 ) -> OfficeZoomPreference {
   state.office_zoom_preferences
   .get(path)
-  .unwrap_or({ fit_width: kind == Word, fit_page: false, zoom: 100, })
+  .unwrap_or({
+    fit_width: kind == Word || kind == PowerPoint,
+    fit_page: false,
+    zoom: 100,
+  })
 }
 
 ///|
