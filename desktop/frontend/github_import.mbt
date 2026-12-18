@@ -163,7 +163,7 @@ fn update_github_picker(
   model : Model,
   msg : GithubPickerMsg,
 ) -> (@cmd.Cmd, Model) {
-  guard model.cloud_account() is Some(account) else {
+  guard !model.is_domestic_web() && model.cloud_account() is Some(account) else {
     return (@cmd.none, model)
   }
   if msg is Show {
@@ -405,7 +405,7 @@ fn github_failure(
 /// native `Transfers` (e.g. Android's drawer `From GitHub repository` action).
 /// Desktop/Web leaves `native_open` false and uses the New Session tray menu.
 fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  if @mobile_shell.owns(Transfers) {
+  if model.is_domestic_web() || @mobile_shell.owns(Transfers) {
     return @html.nothing
   }
   guard model.github_import is Some(p) && p.native_open else {

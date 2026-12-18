@@ -10,6 +10,7 @@ struct Input {
   file_ctx : @fileeditor.Ctx
   is_desktop : Bool
   share_files : Bool
+  allow_github : Bool
   visible : Bool
   menu_open : Bool
   expanded : Bool
@@ -30,6 +31,7 @@ pub fn Input::Input(
   file_ctx~ : @fileeditor.Ctx,
   is_desktop~ : Bool,
   share_files~ : Bool = true,
+  allow_github~ : Bool = true,
   visible~ : Bool = false,
   menu_open~ : Bool,
   expanded~ : Bool,
@@ -46,6 +48,7 @@ pub fn Input::Input(
     file_ctx,
     is_desktop,
     share_files,
+    allow_github,
     visible,
     menu_open,
     expanded,

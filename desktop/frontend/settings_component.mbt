@@ -3,6 +3,7 @@ fn available_settings_sections(
   desktop : Bool,
   host : Bool,
   account : Bool,
+  connectors~ : Bool = true,
 ) -> Array[SettingsSection] {
   let sections : Array[SettingsSection] = [
     General,
@@ -12,7 +13,9 @@ fn available_settings_sections(
     Remote,
     Data,
   ]
-  sections.filter(section => section.available(desktop~, host~, account~))
+  sections.filter(section => {
+    section.available(desktop~, host~, account~, connectors~)
+  })
 }
 
 ///|
@@ -44,12 +47,17 @@ fn settings_component(
 ) -> @rabbita.Val[@html.Html] {
   let locale = state.map(model => model.locale)
   let available = state
-    .map(m => m.is_desktop)
-    .map3(
-      state.map(Model::has_host),
-      state.map(m => m.relay_account() is Some(_)),
-      available_settings_sections,
-    )
+    .map(m => {
+      (
+        m.is_desktop,
+        m.has_host(),
+        m.relay_account() is Some(_),
+        !m.is_domestic_web(),
+      )
+    })
+    .map(flags => {
+      available_settings_sections(flags.0, flags.1, flags.2, connectors=flags.3)
+    })
   let bridges = state.map(m => m.devices).map(settings_device_bridges)
   if @mobile_shell.owns(SettingsNavigation) {
     return state
@@ -342,7 +350,7 @@ fn settings_section_component(
         state.map(m => m.is_desktop),
         state.map(m => m.connectors),
         state.map(m => {
-          if m.relay_account() is Some(_) {
+          if !m.is_domestic_web() && m.relay_account() is Some(_) {
             Some(m.cloud.epoch)
           } else {
             None

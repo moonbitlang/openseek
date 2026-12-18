@@ -170,6 +170,7 @@ fn DiffStat::composer_changes(self : DiffStat) -> @composer.GitChanges {
 ///|
 fn Conversation::git_presentation(
   self : Conversation,
+  allow_links~ : Bool = true,
 ) -> @composer.GitPresentation? {
   guard self.shows_git_chip() && self.branch is Some(branch) else {
     return None
@@ -185,6 +186,7 @@ fn Conversation::git_presentation(
         })
       }),
       compare_url?=probe.bind(current => current.compare_url),
+      allow_links~,
     ),
   )
 }

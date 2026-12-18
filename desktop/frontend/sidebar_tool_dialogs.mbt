@@ -70,6 +70,7 @@ fn sidebar_tool_host_gate(
 fn Model::settings_connectors_visible(self : Model) -> Bool {
   self.settings_open &&
   self.settings_section is Connectors &&
+  !self.is_domestic_web() &&
   !(self.bridge_state() is HostIncompatible)
 }
 

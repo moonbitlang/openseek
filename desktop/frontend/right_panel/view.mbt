@@ -82,7 +82,8 @@ fn panel_view(
     } else {
       None
     },
-    github: if host_tools || input.file_ctx.cloud_files is Some(_) {
+    github: if input.allow_github &&
+      (host_tools || input.file_ctx.cloud_files is Some(_)) {
       Some(@cmd.batch([actions.github, actions.close_menu]))
     } else {
       None
@@ -219,12 +220,16 @@ fn panel_view(
         open_child: child => (actions.open_child)(input.file_ctx.owner, child),
       }),
       @dock.launcher_pane(locale~, launcher),
-      @github.panel(
-        locale~,
-        input.github,
-        actions.github_events,
-        actions.open_link,
-      ),
+      if input.allow_github {
+        @github.panel(
+          locale~,
+          input.github,
+          actions.github_events,
+          actions.open_link,
+        )
+      } else {
+        @html.nothing
+      },
       tab_menu,
     ],
   )

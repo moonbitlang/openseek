@@ -1868,6 +1868,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
+          allow_links=!model.is_domestic_web(),
           Host(key),
           checkout,
           model.changes,
@@ -2260,6 +2261,7 @@ fn view(
                       workspace.map_or([], w => (w.rows)()) +
                       @session_changes.rows(
                         locale=model.locale,
+                        allow_links=!model.is_domestic_web(),
                         owner,
                         None,
                         model.changes,
