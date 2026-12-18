@@ -149,8 +149,8 @@ fn session_members(fields : Map[String, Json]) -> Array[String] {
 ///|
 /// The registered worktrees of `workspace`, dropping anything malformed: an
 /// entry without a valid name, checkout reference, and base string is dropped
-/// rather than poisoning every later operation. A missing or unreadable
-/// registry reads as "no worktrees".
+/// rather than poisoning every later operation. A missing registry is normal
+/// on first use. A failed read must stop placement lookup and any rewrite.
 async fn Registry::read_worktrees_unlocked(
   registry : Registry,
   workspace : @pathx.Absolute,
@@ -158,7 +158,9 @@ async fn Registry::read_worktrees_unlocked(
   let text = @fsx.read_text_if_exists(
     registry.worktrees_file(workspace).to_path(),
   ) catch {
-    _ => return []
+    @os_error.OsError(_, ..) as error =>
+      raise WorktreeError("could not read the worktree list: \{error}")
+    error => raise error
   }
   guard text is Some(text) else { return [] }
   let json = @json.parse(text) catch { _ => return [] }

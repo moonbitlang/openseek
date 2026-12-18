@@ -179,6 +179,35 @@ async test "detached archive survives GC and later user-created branches" {
 
 ///|
 #cfg(not(platform="windows"))
+async test "an unreadable registry cannot redirect a session or replace its placement" {
+  with_recovery_fixture((repo, host) => {
+    ignore(create(host, repo, WorktreeOwner::openseek("first"), _ => ()))
+    let checkout = run_dir(repo, "first")
+    let file = worktrees_file(repo).to_path()
+    let before = @fsx.read_text(file)
+    // The file is unreadable but its parent still permits atomic replacement.
+    @fs.chmod(file.to_string(), 0)
+    let (run_refused, create_error) = {
+      defer @async.protect_from_cancel(() => @fs.chmod(file.to_string(), 0o644))
+      let run_refused = try {
+        ignore(run_dir(repo, "first"))
+        false
+      } catch {
+        @core.WorktreeError(_) => true
+        error => raise error
+      }
+      (run_refused, create_refusal(host, repo, "second", "another"))
+    }
+    assert_eq(@fsx.read_text(file), before)
+    assert_true(run_refused)
+    assert_true(create_error.contains("could not read the worktree list"))
+    assert_false(@fsx.exists(worktree_dir(repo, "another").to_path()))
+    assert_eq(run_dir(repo, "first"), checkout)
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
 async test "failed registry publication rolls back only its own locked checkout" {
   with_recovery_fixture((repo, host) => {
     // A competing tool's worktree can have the same detached base commit.
@@ -201,11 +230,15 @@ async test "failed registry publication rolls back only its own locked checkout"
         "locked other tool",
       ),
     )
-    // A directory where the registry file belongs reads as an empty registry
-    // and refuses the rename that publishes a new one, so the create fails
-    // at publication, after its checkout exists.
-    @fsx.ensure_dir(worktrees_file(repo).to_path())
-    let refused = create_refusal(host, repo, "failed", "failed")
+    // Leave registry reads and locking available. Only staging the new file
+    // should fail, after Git has provisioned the checkout.
+    lock_worktrees_file(repo).release()
+    let store = @workspaces.store_root(repo).to_string()
+    @fs.chmod(store, 0o555)
+    let refused = {
+      defer @async.protect_from_cancel(() => @fs.chmod(store, 0o755))
+      create_refusal(host, repo, "failed", "failed")
+    }
     assert_true(refused.contains("could not save the worktree list"))
     assert_false(@fsx.exists(worktree_dir(repo, "failed").to_path()))
     assert_eq(
