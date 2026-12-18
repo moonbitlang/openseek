@@ -45,8 +45,7 @@ test('Review loads changed files and preserves its interactive diff workflow', a
   await app.openSession();
   await app.openReview();
 
-  await expect(page.locator('[role="tab"][aria-controls="review-changes-body"]'))
-    .toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel').locator('#review-changes-body')).toBeVisible();
   await expect.poll(() => app.requests.find(request => request.method === 'git.changes'))
     .toMatchObject({
       params: {
@@ -234,7 +233,7 @@ test('Git history expands commits and opens an immutable historical diff', async
     request.params?.path === 'src/main.mbt' &&
     [app.gitMerge, app.gitHead].includes(request.params?.revision)).length)
     .toBe(2);
-  await expect(page.locator('.editor-tab.active')).toContainText('main.mbt');
+  await expect(page.locator('.editor-tab').filter({ hasText: 'main.mbt' })).toBeVisible();
   const breadcrumb = page.locator('.history-breadcrumb');
   await expect(breadcrumb.locator('.history-commit-crumb')).toHaveText('cccccccc');
   await expect(breadcrumb.locator('.crumb-file')).toHaveText('src/main.mbt');
@@ -260,7 +259,7 @@ test('quick open moves its keyboard selection and opens the chosen file', async 
   await expect(readme).toHaveAttribute('aria-selected', 'true');
   await input.press('Enter');
 
-  await expect(page.locator('.editor-tab.active')).toContainText('README.md');
+  await expect(page.locator('.editor-tab').filter({ hasText: 'README.md' })).toBeVisible();
 });
 
 test('transcript overview previews failed turns and jumps among mounted messages', async ({ page }) => {
@@ -544,7 +543,7 @@ test('composer sends a turn and stops the accepted run', async ({ page }) => {
 
   const composer = page.locator('#task');
   await composer.fill('Run the browser E2E turn');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'agent.start'))
     .toMatchObject({
@@ -555,9 +554,8 @@ test('composer sends a turn and stops the accepted run', async ({ page }) => {
     });
 
   await composer.fill('Steer without losing the interrupt control');
-  await expect(page.getByTitle('Stop', { exact: true })).toBeVisible();
-  await expect(page.getByTitle('Steer the running task', { exact: true })).toBeVisible();
-  await page.getByTitle('Stop', { exact: true }).click();
+  await expect(page.locator('#send')).toBeEnabled();
+  await page.locator('#stop').click();
   await expect.poll(() => app.requests.find(request =>
     request.method === 'agent.cancel'))
     .toMatchObject({ params: { run_id: 'run-e2e' } });

@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 // Exercise the browser packager's normal HTML, CSS and frontend bundle.
@@ -78,9 +78,10 @@ test('device management lists connection states, refreshes the roster, and expla
   await openDevices();
   const status = name => row(name).getByRole('status');
   await expect(status('Office computer')).toHaveText(/\S/);
-  const offline = await status('Office computer').innerText();
+  const offline = await status('Office computer').textContent();
+  await expect.poll(() => app.socket !== null).toBe(true);
   await expect(status('Test Mac')).not.toHaveText(offline);
-  const connected = await status('Test Mac').innerText();
+  const connected = await status('Test Mac').textContent();
   await expect(status('Studio')).toHaveText(connected);
   await expect(page).toHaveURL(/\/cloud$/);
   const remove = name => row(name).getByRole('button');
@@ -146,7 +147,8 @@ test('a signed-out visitor lands on Chat and finds app downloads', async ({ page
   await expect(inline.getByRole('link')).toHaveCount(3);
   // The sidebar's dialog shows the list the page already read.
   await page.locator('.sidebar-toggle').click();
-  await selectAccountMenuItem(page, 'Download apps');
+  await openAccountMenu(page);
+  await page.locator('#sidebar-menu-download').click();
   const dialog = page.locator('#download-dialog');
   await expect(dialog).toContainText('0.3.1');
   await expect(dialog.locator('a[href="https://example.com/mac.dmg"]')).toBeVisible();

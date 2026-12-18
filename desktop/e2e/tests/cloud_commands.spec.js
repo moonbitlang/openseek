@@ -12,7 +12,7 @@ test('Cloud continues a checkpoint and expands /simplify in existing sessions', 
   app.manualTasks = true;
   await app.install(); await app.goto(); await app.open();
   const task = page.locator('#task');
-  const resume = page.getByRole('button', { name: 'Continue', exact: true });
+  const resume = page.locator('.composer-notice').getByRole('button');
   await expect(resume).toBeVisible();
   await task.fill('My draft');
   await expect(resume).toHaveCount(0);

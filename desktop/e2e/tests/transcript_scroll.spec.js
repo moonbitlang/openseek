@@ -125,7 +125,7 @@ test('returning to a conversation restores scroll position and sending re-pins a
   await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(0);
 
   await page.locator('#task').fill('Run the browser E2E turn');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.some(request =>
     request.method === 'agent.start')).toBe(true);
   await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);

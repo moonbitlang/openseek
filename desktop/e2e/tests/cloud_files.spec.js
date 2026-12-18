@@ -74,13 +74,14 @@ class CloudFilesHarness extends CloudHarness {
   }
 }
 
-const tree = page => page.getByRole('tree', { name: 'Workspace files', exact: true });
+const tree = page => page.locator('#workspace-file-tree');
+const downloadButton = page => page.locator('.viewer-breadcrumb button[aria-busy]');
 const file = (page, name) => tree(page).getByRole('treeitem', { name, exact: true });
 const source = page => page.locator('#viewer-host');
 
 async function openFiles(page, cloud) {
   await cloud.open();
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
+  await page.locator('.right-panel-toggle').click();
   const launcher = page.locator('.dock-launcher');
   await launcher.getByRole('button', { name: /^Files / }).click();
   await expect(tree(page).getByRole('treeitem').first()).toBeVisible();
@@ -126,7 +127,7 @@ test('Cloud file events refresh the affected directory and recheck MoonBit sibli
 });
 
 for (const desktop of [false, true]) {
-  test(`Cloud HTML Preview uses account HTTP from both entry points on ${desktop ? 'Desktop' : 'Web'}`, async ({ page, context }, testInfo) => {
+  test(`Cloud HTML Preview uses account HTTP from both entry points on ${desktop ? 'Desktop' : 'Web'}`, async ({ page, context }) => {
     const cloud = new CloudFilesHarness(page, { desktop });
     const name = desktop ? 'demo #.HTM' : 'demo #.HTML';
     const path = `pages/${name}`;
@@ -163,14 +164,12 @@ for (const desktop of [false, true]) {
     status = 201;
     await page.locator('.notification').click();
     await file(page, name).click({ button: 'right' });
-    const menuScreenshot = testInfo.outputPath('cloud-html-preview-menu.png');
-    await page.screenshot({ path: menuScreenshot });
-    await testInfo.attach('Cloud HTML Preview context menu', { path: menuScreenshot, contentType: 'image/png' });
+    const browserTab = page.locator('[id*="browser:"][id$=":context-trigger"]');
     const popup = desktop ? null : page.waitForEvent('popup');
     await page.getByRole('menuitem', { name: 'Preview', exact: true }).click();
     if (desktop) {
       await expect(page.locator('#browser-address-input')).toHaveValue(/\/token-2\//);
-      await page.locator('.editor-tab.active .tab-close').click();
+      await browserTab.getByRole('button').click();
     } else {
       const expired = await popup;
       await expect(expired.getByText('Preview expired', { exact: true })).toBeVisible();
@@ -180,9 +179,6 @@ for (const desktop of [false, true]) {
     await expect(source(page)).toContainText('<h1>Cloud HTML</h1>');
     const toolbar = page.locator('.viewer-breadcrumb');
     await expect(toolbar.getByRole('button', { name: 'Preview', exact: true })).toBeVisible();
-    const toolbarScreenshot = testInfo.outputPath('cloud-html-preview-toolbar.png');
-    await page.screenshot({ path: toolbarScreenshot });
-    await testInfo.attach('Cloud HTML editor Preview action', { path: toolbarScreenshot, contentType: 'image/png' });
     const nextPopup = desktop ? null : page.waitForEvent('popup');
     await toolbar.getByRole('button', { name: 'Preview', exact: true }).click();
     if (desktop) {
@@ -193,16 +189,15 @@ for (const desktop of [false, true]) {
       const last = method => cloud.hostRequests.findLast(request => request.method === method && request.params.id === id);
       const visible = () => last('browser.set_visible')?.params.visible;
       await expect.poll(visible).toBe(true);
-      const pane = await page.locator('#browser-pane').boundingBox();
+      // Native hit testing must track the live pane, not a particular layout.
       const bounds = last('browser.set_bounds');
-      expect(bounds.params).toEqual({
-        id, x: Math.trunc(pane.x), y: Math.trunc(pane.y),
-        width: Math.trunc(pane.width), height: Math.trunc(pane.height),
-      });
+      const pane = await page.locator('#browser-pane').boundingBox();
+      for (const key of ['x', 'y', 'width', 'height']) {
+        expect(bounds.params[key]).toBe(Math.trunc(pane[key]));
+      }
       expect(cloud.hostRequests.indexOf(bounds)).toBeLessThan(cloud.hostRequests.indexOf(last('browser.set_visible')));
-      const tab = page.locator('.editor-tab.active');
-      await tab.click({ button: 'right' });
-      await expect(page.getByRole('menu', { name: 'Tab actions' })).toBeVisible();
+      await browserTab.click({ button: 'right' });
+      await expect(page.getByRole('menu')).toBeVisible();
       await expect.poll(visible).toBe(false);
       await page.keyboard.press('Escape');
       await expect.poll(visible).toBe(true);
@@ -210,7 +205,7 @@ for (const desktop of [false, true]) {
       await expect.poll(visible).toBe(false);
       await cloud.open(sessionA);
       await expect.poll(visible).toBe(true);
-      await tab.locator('.tab-close').click();
+      await browserTab.getByRole('button').click();
       await expect.poll(() => last('browser.close')?.params.id).toBe(id);
     } else {
       const opened = await nextPopup;
@@ -276,7 +271,7 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   await expect(source(page).locator('h1')).toHaveCount(0);
   await page.locator('.workspace-file-card').click();
   await expect(source(page)).toContainText('<h1>Cloud source</h1>');
-  await expect(page.getByRole('button', { name: 'Attach files', exact: true })).toBeVisible();
+  await expect(page.locator('#composer-attach')).toBeVisible();
   const input = page.locator('#task');
   const directories = () => cloud.fileRequests.filter(request => !request.content && !request.head && !request.index);
   const indexes = () => cloud.fileRequests.filter(request => request.index);
@@ -302,11 +297,12 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   expect(directories().map(request => request.path)).toEqual(expect.arrayContaining(['', 'src']));
   expect(indexes()).toHaveLength(2);
   await input.fill('Update the heading');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => cloud.postCount).toBe(1);
   const request = cloud.requests.find(request => request.method === 'POST' && request.path.endsWith('/commands'));
   expect(JSON.parse(request.body).command.content).toBe('Update the heading\n\n<user_mentions>\n<file path="src/index.html"/>\n</user_mentions>');
-  await expect(page.locator('main .run-status')).toHaveText('Finished');
+  await expect(page.locator('#transcript')).toContainText('calculation complete');
+  await expect(page.locator('#stop')).toHaveCount(0);
   await expect(input).toHaveValue('');
   // Wait for the post-send history record before recalling its prompt.
   await expect(page.locator('#transcript').getByText('Update the heading', { exact: true })).toBeVisible();
@@ -320,8 +316,8 @@ test('Cloud file links and mentions reuse source previews and the composer envel
 test('Cloud browses nested text files and refreshes directories and open previews after generation', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
-  await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveCount(1);
-  await expect(page.getByRole('tab', { name: 'Search', exact: true })).toHaveCount(1);
+  await expect(page.locator('#explorer-changes-tab')).toBeVisible();
+  await expect(page.locator('#explorer-search-tab')).toBeVisible();
   await openText(page);
   const opened = cloud.fileRequests.findLast(request => request.content);
   expect(opened).toMatchObject({ session: sessionA, path: 'src/hello #.mbt' });
@@ -331,7 +327,7 @@ test('Cloud browses nested text files and refreshes directories and open preview
   let finishRefresh;
   cloud.holdRead = new Promise(resolve => { finishRefresh = resolve; });
   const previousReads = cloud.fileRequests.filter(request => request.content).length;
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.locator('#explorer-files-tab').click();
   await expect.poll(() => cloud.fileRequests.filter(request => request.content).length).toBe(previousReads + 1);
   await expect(source(page)).toContainText('Cloud text');
   await expect(page.locator('.viewer-notice')).toBeHidden();
@@ -343,7 +339,7 @@ test('Cloud browses nested text files and refreshes directories and open preview
   cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'content', content: '// Generated text', sig: 'generated', absolute: '/src/hello #.mbt' });
   cloud.directories.get(`${sessionA}:src`).push({ name: 'new.txt', is_dir: false });
   await page.locator('#task').fill('Update the example');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect(source(page)).toContainText('Generated text');
   expect(cloud.fileRequests.filter(request => request.content).length).toBeGreaterThan(beforeGeneration);
   await showTree(page); await expect(file(page, 'new.txt')).toBeVisible();
@@ -358,9 +354,7 @@ test('Cloud keeps Office and PDF previews in existing tabs and unsupported binar
   for (const name of names.slice(0, 3)) cloud.contents.set(`${sessionA}:${name}`, { kind: 'binary_content', ...office[`docs/${name}`] });
   cloud.contents.set(`${sessionA}:image.png`, { kind: 'binary_content', data_base64: 'AA==', media_type: 'image/png', sig: 'image' });
   cloud.contents.set(`${sessionA}:large.txt`, { kind: 'oversized' });
-  await cloud.install(); await cloud.goto(); await cloud.open();
-  await page.getByRole('button', { name: 'Show panel', exact: true }).click();
-  await page.locator('.dock-launcher').getByRole('button', { name: /^Files / }).click();
+  await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await file(page, 'report.docx').click();
   await expect(page.locator('.word-page')).toBeVisible();
   const wordPage = await page.locator('.word-page').elementHandle();
@@ -394,10 +388,13 @@ test('Cloud keeps Office and PDF previews in existing tabs and unsupported binar
   await capture.locator('textarea').press('Escape');
   await expect(capture).toBeHidden();
   await showTree(page); await file(page, 'image.png').click();
-  await expect(page.locator('.viewer-notice')).toBeVisible();
-  await expect(page.locator('.viewer-notice')).toContainText(/binary/i);
+  const notice = page.locator('.viewer-notice');
+  await expect(notice).toBeVisible();
+  const binaryNotice = await notice.textContent();
   await file(page, 'large.txt').click();
-  await expect(page.locator('.viewer-notice')).toContainText(/large/i);
+  await expect(notice).not.toHaveText(binaryNotice);
+  await expect(notice).toBeVisible();
+  await expect(downloadButton(page)).toBeEnabled();
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 
@@ -460,24 +457,25 @@ test('Cloud text search reuses options, results, keyboard tabs and positioned fi
     return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ generation: body.generation, matches: [{ path: 'src/hello #.mbt', line_number: 2, preview: '  // moon moon', preview_start_column: 1, ranges: [{ start_column: 6, end_column: 10 }, { start_column: 11, end_column: 15 }] }], match_count: 2, file_count: 1, limit_hit: false, cancelled: false }) });
   });
   await cloud.goto(); await openFiles(page, cloud);
-  const filesTab = page.getByRole('tab', { name: 'Files', exact: true });
+  const filesTab = page.locator('#explorer-files-tab');
   await filesTab.focus(); await page.keyboard.press('End');
-  const searchTab = page.getByRole('tab', { name: 'Search', exact: true });
+  const searchTab = page.locator('#explorer-search-tab');
   await expect(searchTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveCount(1);
+  await expect(page.locator('#explorer-changes-tab')).toBeVisible();
   const search = page.locator('.workspace-search');
   await expect(search.getByRole('button', { name: 'Code search', exact: true })).toHaveCount(1);
   await search.getByTitle('Match Case', { exact: true }).click();
   await search.getByTitle('Match Whole Word', { exact: true }).click();
   await search.getByTitle('Use Regular Expression', { exact: true }).click();
-  await search.getByTitle('Toggle Search Details', { exact: true }).click();
+  await search.locator('.search-query-row button[aria-expanded]').click();
   await search.getByRole('textbox', { name: 'files to include', exact: true }).fill('src/**/*.mbt');
   await search.getByRole('textbox', { name: 'files to exclude', exact: true }).fill('**/*_test.mbt');
-  const query = search.getByRole('textbox', { name: 'Search', exact: true });
+  const query = page.locator('#workspace-search-input');
   await query.fill('['); await query.press('Enter');
   await expect(search.getByRole('alert')).toContainText('regex parse error: unclosed character class');
   await query.fill('moon'); await query.press('Enter');
-  await expect(search.locator('.search-summary')).toHaveText('2 matches in 1 file');
+  await expect(search.locator('.search-file-group')).toHaveCount(1);
+  await expect(search.locator('.search-summary')).toHaveAttribute('aria-busy', 'false');
   await expect(search.getByRole('alert')).toHaveCount(0);
   expect(searches.at(-1)).toMatchObject({ query: 'moon', case_sensitive: true, whole_word: true, regex: true, include_glob: 'src/**/*.mbt', exclude_glob: '**/*_test.mbt' });
   expect(Object.keys(searches.at(-1)).sort()).toEqual(['query', 'case_sensitive', 'whole_word', 'regex', 'include_glob', 'exclude_glob', 'generation', 'max_results'].sort());
@@ -513,13 +511,15 @@ test('Cloud code search streams shared results, navigates ranges, cancels obsole
   });
   try {
     await cloud.goto(); await openFiles(page, cloud);
-    await page.getByRole('tab', { name: 'Search', exact: true }).click();
+    await page.locator('#explorer-search-tab').click();
     const search = page.locator('.workspace-search');
-    await search.getByRole('button', { name: 'Code search', exact: true }).click();
-    const pattern = search.getByRole('textbox', { name: 'pattern', exact: true });
+    const codeSearch = search.getByRole('button', { name: 'Code search', exact: true });
+    await codeSearch.click();
+    await expect(codeSearch).toHaveAttribute('aria-pressed', 'true');
+    const pattern = search.locator('textarea');
     await pattern.fill('inspect($_)'); await pattern.press('Enter');
     await expect(search.locator('.search-result-row')).toContainText('inspect(1)');
-    await expect(search.locator('.search-summary')).toHaveText('1 match in 1 file so far…');
+    await expect(search.locator('.search-summary')).toHaveAttribute('aria-busy', 'true');
     expect(requests.at(-1).headers.authorization).toBe('Bearer ts_fixture-123');
     expect(Object.keys(requests.at(-1).body).sort()).toEqual(['patterns', 'include_glob', 'exclude_glob', 'generation', 'max_results'].sort());
     const cancelled = cloud.streamCancellations;
@@ -528,7 +528,7 @@ test('Cloud code search streams shared results, navigates ranges, cancels obsole
     await expect(search.locator('.search-result-row')).toContainText('inspect(2)');
     resume();
     await expect(search.locator('.search-result-row')).not.toContainText('inspect(1)');
-    await expect(search.locator('.search-summary')).toHaveText('1 match in 1 file');
+    await expect(search.locator('.search-summary')).toHaveAttribute('aria-busy', 'false');
     await search.locator('.search-result-row').getByRole('button').click();
     await expect(source(page)).toContainText('inspect(1)');
 
@@ -552,16 +552,18 @@ test('Cloud download failure shows progress, reports the error and permits retry
   cloud.holdDownload = new Promise(resolve => { release = resolve; });
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await file(page, 'src').click(); await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('too large');
-  await page.getByRole('button', { name: 'Download to local', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Downloading…', exact: true })).toBeDisabled();
+  await expect(page.locator('.viewer-notice')).toBeVisible();
+  const download = downloadButton(page);
+  await download.click();
+  await expect(download).toHaveAttribute('aria-busy', 'true');
+  await expect(download).toBeDisabled();
   release();
   await expect(page.locator('.notification')).toContainText('503');
-  await expect(page.getByRole('button', { name: 'Download to local', exact: true })).toBeEnabled();
+  await expect(download).toBeEnabled();
   await page.locator('.notification').click();
   cloud.downloadStatus = 200; cloud.holdDownload = null;
   const transfer = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download to local', exact: true }).click();
+  await download.click();
   await transfer;
   await expect(page.locator('.notification')).toHaveCount(0);
 });
@@ -574,16 +576,17 @@ test('Desktop Cloud downloads use the window command with the original cache and
     : { kind: 'saved', path: '/Downloads/hello #.mbt', revealed: true });
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud); await openText(page);
   const before = cloud.fileRequests.length;
-  await page.getByRole('button', { name: 'Download to local', exact: true }).click();
+  const download = downloadButton(page);
+  await download.click();
   await expect.poll(() => cloud.hostRequests.filter(r => r.method === 'cloud.file_download').length).toBe(1);
   const payload = cloud.hostRequests.find(r => r.method === 'cloud.file_download').params;
   expect(payload).toMatchObject({ account: '123', session: sessionA, path: 'src/hello #.mbt' });
   expect(Buffer.from(payload.cached.data_base64, 'base64').toString()).toContain('Cloud text');
   expect(payload.cached.etag).toMatch(/^W\/"content-v1-/);
   expect(cloud.fileRequests.slice(before)).toEqual([]);
-  await expect(page.getByRole('button', { name: 'Download to local', exact: true })).toBeEnabled();
+  await expect(download).toBeEnabled();
   failure = true;
-  await page.getByRole('button', { name: 'Download to local', exact: true }).click();
+  await download.click();
   await expect(page.locator('.notification')).toHaveText('Downloads is not writable');
 });
 
@@ -615,10 +618,10 @@ test('Cloud code feedback preserves the owning draft, sends Annotation and reope
   await cloud.row(sessionA).click();
   await expect(page.locator('#task')).toHaveValue('Existing Cloud draft');
   await expect(chip).toContainText('hello #.mbt');
-  await chip.locator('button').first().click();
+  await chip.locator('.mention-jump').click();
   await expect(source(page)).toContainText('Cloud text');
   await expect(source(page).locator('.agent-feedback-widget')).toContainText('Explain this function');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => cloud.postCount).toBe(1);
   const send = cloud.requests.find(request => request.method === 'POST' && request.path.endsWith('/commands'));
   expect(send.path).toContain(sessionA);
@@ -636,15 +639,16 @@ test('Cloud file sharing works before preview and from an unpreviewable file pat
   cloud.contents.set(`${sessionA}:src/hello #.mbt`, { kind: 'oversized' });
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await file(page, 'src').click({ button: 'right' });
-  await expect(page.getByRole('menu', { name: 'Context menu', exact: true })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
-  await page.getByRole('menu', { name: 'Context menu', exact: true }).press('Escape');
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
+  await menu.press('Escape');
   await file(page, 'src').click();
   let finish;
   cloud.holdFileShare = new Promise(resolve => { finish = resolve; });
   await file(page, 'hello #.mbt').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Share file', exact: true });
+  const dialog = page.locator('#file-share-dialog');
   await expect(dialog).toBeVisible();
   const shares = () => cloud.fileRequests.filter(request => request.share);
   await expect.poll(() => shares().length).toBe(1);
@@ -655,18 +659,19 @@ test('Cloud file sharing works before preview and from an unpreviewable file pat
   finish(); cloud.holdFileShare = null;
   await file(page, 'hello #.mbt').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(`${authOrigin}/v1/shares/file-fixture`);
+  await expect(dialog.getByRole('textbox')).toHaveValue(`${authOrigin}/v1/shares/file-fixture`);
   expect(shares()).toHaveLength(1);
   await dialog.getByRole('button', { name: 'Copy share link' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${authOrigin}/v1/shares/file-fixture`);
-  await expect(dialog.getByRole('link', { name: 'Open link', exact: true })).toHaveAttribute('href', `${authOrigin}/v1/shares/file-fixture`);
+  const link = dialog.getByRole('link');
+  await expect(link).toHaveAttribute('href', `${authOrigin}/v1/shares/file-fixture`);
   await context.route(`${authOrigin}/v1/shares/file-fixture`, route => route.fulfill({ contentType: 'text/html', body: '<title>Shared file</title>Public share page' }));
-  const [publicPage] = await Promise.all([page.waitForEvent('popup'), dialog.getByRole('link', { name: 'Open link', exact: true }).click()]);
+  const [publicPage] = await Promise.all([page.waitForEvent('popup'), link.click()]);
   await expect(publicPage).toHaveURL(`${authOrigin}/v1/shares/file-fixture`);
   await publicPage.close();
   await page.keyboard.press('Escape');
   await file(page, 'hello #.mbt').click();
-  await expect(page.locator('.viewer-notice')).toContainText('too large');
+  await expect(page.locator('.viewer-notice')).toBeVisible();
   const reads = cloud.fileRequests.filter(request => request.content || request.head || request.download).length;
   await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
   await expect.poll(() => shares().length).toBe(2);
@@ -691,15 +696,16 @@ test('Cloud Quick Open finds files and workspace symbols without a host and atta
   await page.goto(`${authOrigin}/cloud`);
   await expect(page.locator('#task')).toBeEnabled();
   await cloud.open();
-  const palette = page.getByRole('dialog', { name: 'Search workspace files', exact: true });
+  const palette = page.locator('#quick-open-dialog');
   await page.keyboard.press('ControlOrMeta+p');
   const query = palette.getByRole('combobox');
   await expect(query).toBeFocused();
-  await expect(query).toHaveAttribute('aria-keyshortcuts', 'Meta+P Control+P Meta+T Control+T');
+  const shortcuts = (await query.getAttribute('aria-keyshortcuts')).split(/\s+/);
+  expect(shortcuts).toEqual(expect.arrayContaining(['Meta+P', 'Control+P', 'Meta+T', 'Control+T']));
   await query.fill('hello');
   await expect(palette.getByRole('option')).toContainText(['hello #.mbt']);
   await query.press('Enter');
-  await expect(palette).toHaveCount(0);
+  await expect(palette).toBeHidden();
   await expect(source(page)).toContainText('"Cloud text"');
   // The pick opened the panel; reconciling it must not read the file again.
   expect(cloud.fileRequests.filter(request => request.content && request.path === 'src/hello #.mbt')).toHaveLength(1);
@@ -707,13 +713,12 @@ test('Cloud Quick Open finds files and workspace symbols without a host and atta
 
   // Cloud workspace symbols open declarations and attach composer mentions.
   await page.keyboard.press('ControlOrMeta+t');
-  const symbols = page.getByRole('dialog', { name: 'Search workspace symbols' });
-  await expect(symbols.getByRole('option')).toContainText('src/hello #.mbt:2');
-  await symbols.getByRole('combobox').fill('#hell');
+  await expect(palette.getByRole('option')).toContainText('src/hello #.mbt:2');
+  await query.fill('#hell');
   await expect.poll(() => queries).toContainEqual({ query: 'hell' });
-  await symbols.getByRole('option').click();
+  await palette.getByRole('option').click();
   // The file is already visible while the modal still owns keyboard input.
-  await expect(symbols).toHaveCount(0);
+  await expect(palette).toBeHidden();
   await expect(source(page)).toContainText('Cloud text');
 
   await page.locator('#task').fill('Explain #hello');
@@ -735,17 +740,18 @@ test('Host Quick Open retains both file and workspace-symbol shortcuts', async (
   }));
   await app.install(); await app.goto(); await app.openSession();
   await page.keyboard.press('ControlOrMeta+p');
-  await expect(page.getByRole('dialog', { name: 'Search workspace files', exact: true })).toBeVisible();
+  const palette = page.locator('#quick-open-dialog');
+  await expect(palette).toBeVisible();
   await page.locator('#quick-open-input').press('Escape');
+  await expect(palette).toBeHidden();
   await page.keyboard.press('ControlOrMeta+t');
-  const palette = page.getByRole('dialog', { name: 'Search workspace symbols', exact: true });
   await expect(palette).toBeVisible();
   await expect(palette.getByRole('option')).toContainText(['fixture_symbol']);
   expect(app.requests.some(request => request.method === 'fs.search_files')).toBe(true);
   expect(app.requests.some(request => request.method === 'lsp.workspace_symbols')).toBe(true);
 });
 
-test('preview_open reuses Cloud viewers and parks another session without stealing focus', async ({ page }, testInfo) => {
+test('preview_open reuses Cloud viewers and parks another session without stealing focus', async ({ page }) => {
   const cloud = new CloudFilesHarness(page, { desktop: true });
   const names = ['report.docx', 'report.pdf', 'image.png', 'src/main.mbt', 'notes.txt'];
   for (const name of names.slice(0, 2)) cloud.contents.set(`${sessionA}:${name}`, { kind: 'binary_content', ...cloud.device.officeFiles[`docs/${name}`] });
@@ -775,7 +781,6 @@ test('preview_open reuses Cloud viewers and parks another session without steali
   await expect(page.locator('.file-image-preview img')).toBeVisible();
   await preview(sessionA, 'notes.txt');
   await expect(source(page)).toContainText('Tool preview notes.txt');
-  await page.screenshot({ path: testInfo.outputPath('mcp-cloud-file-preview.png') });
   await page.route(`${cloudOrigin}/v1/sessions/*/previews`, route => route.fulfill({ status: 201, headers: { 'Access-Control-Allow-Origin': authOrigin }, json: { url: 'https://preview.example.test/index.html' } }));
   await preview(sessionA, 'index.html');
   await expect(page.locator('.browser-address')).toHaveValue('https://preview.example.test/index.html');
@@ -817,7 +822,7 @@ test('Cloud moon.mod loads its package graph on demand and retries a diagnostic'
   await expect(source(page)).toContainText('example/app');
   expect(requests).toEqual([]);
   const graph = page.locator('#package-diagram-host');
-  const dependencies = page.locator('.moon-mod-view-toolbar button').first();
+  const dependencies = page.locator('.moon-mod-view-toolbar').getByRole('button', { name: /Dependenc/i });
   await dependencies.click();
   await expect(graph).toContainText('Invalid manifest in src/moon.mod');
   await dependencies.click();

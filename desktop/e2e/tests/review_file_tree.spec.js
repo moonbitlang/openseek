@@ -28,11 +28,11 @@ test('Review tree supports keyboard folding and independent tri-state review che
   await expect(main).toHaveAttribute('aria-selected', 'false');
   await expect(main).toBeFocused();
   await main.press('Enter');
-  await expect(page.locator('.editor-tab.active')).toContainText('main.mbt');
-  await expect(page.getByRole('button', { name: 'Mark file unreviewed', exact: true })).toBeVisible();
+  await expect(main).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.review-progress[aria-pressed="true"]')).toBeVisible();
   await lib.getByRole('checkbox').click();
   await expect(srcCheck).toBeChecked();
-  await expect(page.locator('.editor-tab.active')).toContainText('main.mbt');
+  await expect(main).toHaveAttribute('aria-current', 'page');
   await expect(lib).toBeFocused();
   await srcCheck.click();
   await expect(srcCheck).not.toBeChecked();

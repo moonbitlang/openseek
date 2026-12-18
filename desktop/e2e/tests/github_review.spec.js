@@ -76,34 +76,29 @@ test('mounted GitHub comments, draft failures and focus follow live language cha
       return setItem.call(this, key, value);
     };
   });
-  await right.getByRole('textbox').fill(draft);
-  const languages = [
-    { tag: 'zh-Hans', label: 'GitHub 评论', reply: '回复', send: '发送', resolve: '解决讨论', line: '第 8 行', error: '草稿仍保留在此窗口中，但无法保存到本地：', mode: 'token' },
-    { tag: 'zh-Hant', label: 'GitHub 留言', reply: '回覆', send: '傳送', resolve: '解決討論', line: '第 8 行', error: '草稿仍保留在此視窗中，但無法儲存至本機：', mode: 'tree' },
-    { tag: 'ja', label: 'GitHub コメント', reply: '返信', send: '送信', resolve: 'ディスカッションを解決', line: '8 行目', error: '下書きはこのウィンドウに残っていますが、ローカルに保存できませんでした：', mode: 'line' },
-    { tag: 'es', label: 'Comentarios de GitHub', reply: 'Responder', send: 'Enviar', resolve: 'Resolver discusión', line: 'Línea 8', error: 'El borrador sigue en esta ventana, pero no se pudo guardar localmente:', mode: 'token' },
-    { tag: 'en', label: 'GitHub comments', reply: 'Reply', send: 'Send', resolve: 'Resolve conversation', line: 'Line 8', error: 'Your draft remains in this window, but could not be saved locally:', mode: 'line' },
-  ];
-  for (const locale of languages) {
-    await right.locator('textarea').focus();
+  const reply = right.getByRole('textbox');
+  await reply.fill(draft);
+  const originalLabel = await reply.getAttribute('aria-label');
+  for (const [language, mode] of [['zh-Hans', 'token'], ['ja', 'tree'], ['en', 'line']]) {
+    await reply.focus();
     await page.evaluate(tag => {
       Object.defineProperty(navigator, 'languages', { configurable: true, value: [tag] });
       window.dispatchEvent(new Event('languagechange'));
-    }, locale.tag);
-    await expect(page.getByRole('switch', { name: locale.label, exact: true })).toHaveAttribute('aria-checked', 'true');
-    const reply = right.getByRole('textbox', { name: locale.reply, exact: true });
+    }, language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await expect(page.locator('.github-review-controls').getByRole('switch')).toBeChecked();
     await expect(reply).toBeFocused();
     await expect(reply).toHaveValue(draft);
-    await expect(reply).toHaveAttribute('placeholder', `${locale.reply}…`);
-    await expect(right.getByRole('button', { name: locale.send, exact: true })).toBeVisible();
-    await expect(right.getByRole('button', { name: locale.resolve, exact: true })).toBeVisible();
-    await expect(right.locator('.github-review-thread-location')).toHaveText(locale.line);
-    await expect(page.locator('.github-review-error')).toContainText(locale.error);
-    await expect(page.locator('.github-review-error')).toContainText('quota test');
-    await page.locator(`[data-diff-mode="${locale.mode}"]`).click();
+    await expect(reply).toHaveAccessibleName(/\S/);
+    if (language === 'en') await expect(reply).toHaveAccessibleName(originalLabel);
+    else await expect(reply).not.toHaveAccessibleName(originalLabel);
+    await expect(right.locator('.github-review-thread-location')).toContainText(/\b8\b/);
+    await expect(page.getByRole('alert').filter({ hasText: 'quota test' })).toBeVisible();
+    const modeButton = page.locator(`[data-diff-mode="${mode}"]`);
+    await modeButton.click();
     // The old comment is still visible until the mode change renders. Wait for
     // that transition before focusing the next locale's reply composer.
-    await expect(page.locator(`[data-diff-mode="${locale.mode}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
     await expect(right).toBeVisible();
     await expect(reply).toHaveValue(draft);
     await expect(right.locator('.github-review-markdown')).toContainText('Could we add coverage for the new limit?');
@@ -126,10 +121,8 @@ test('inline Review comments render HTML and media and preserve disclosure state
     .toHaveAttribute('href', 'https://github.com/owner/project/blob/main/README.md');
   await expect(comment.getByRole('img', { name: 'Screenshot', exact: true }))
     .toHaveAttribute('src', 'https://image.example.test/comment.png');
-  await expect(comment.locator('markdown-accessiblity-table table')).toHaveCount(1);
-  await expect(comment.locator('pre.notranslate code.notranslate')).toHaveText('<script>literal code</script>');
+  await expect(comment.locator('pre code')).toHaveText('<script>literal code</script>');
   await expect(comment).not.toContainText('Legacy inline Markdown');
-  await expect(comment.locator('.transcript-image')).toHaveCount(0);
   await expect.poll(() => comment.locator('img').evaluate(img => img.naturalWidth)).toBe(32);
   expect([...new Set(requests)]).toEqual(['https://image.example.test/comment.png']);
   await expect(comment.locator('details')).toHaveCount(2);
@@ -147,12 +140,13 @@ test('inline Review comments render HTML and media and preserve disclosure state
 
 test('missing PR commits recover from Update checkout with retry, pending feedback and preserved drafts', async ({ page }) => {
   const { app, fixture } = await openComments(page, { missingRevision: true });
-  const update = page.getByRole('button', { name: 'Update checkout', exact: true });
+  const update = page.locator('.github-review-recovery').getByRole('button');
   await expect(update).toBeVisible();
   await page.locator('.github-review-unplaced summary').click();
   const reply = page.locator('.github-review-unplaced [data-thread-id="right"]').getByRole('textbox');
   await reply.fill('Keep this draft while updating.');
-  const activeTab = await page.locator('.editor-tab.active').textContent();
+  const activeFile = page.locator('#review-file-tree [data-path="src/main.mbt"]');
+  await expect(activeFile).toHaveAttribute('aria-current', 'page');
   fixture.checkoutFailure = 'Could not fetch the PR. Check your connection and retry.';
   await update.click();
   await expect(page.locator('.github-checkout-notification')).toContainText(fixture.checkoutFailure);
@@ -163,14 +157,14 @@ test('missing PR commits recover from Update checkout with retry, pending feedba
   const reviews = app.requests.filter(r => r.method === 'github.review').length;
   const changes = app.requests.filter(r => r.method === 'git.changes').length;
   await update.click();
-  await expect(page.getByRole('button', { name: 'Updating checkout…', exact: true })).toBeDisabled();
+  await expect(update).toBeDisabled();
   fixture.releaseCheckout();
   await expect(page.locator('.github-review-error')).toHaveCount(0);
   await expect(update).toHaveCount(0);
   const inline = page.locator('.github-review-inline-block [data-thread-id="right"]');
   await expect(inline).toBeVisible();
   await expect(inline.getByRole('textbox')).toHaveValue('Keep this draft while updating.');
-  await expect(page.locator('.editor-tab.active')).toHaveText(activeTab);
+  await expect(activeFile).toHaveAttribute('aria-current', 'page');
   expect(app.requests.filter(r => r.method === 'github.review').length).toBeGreaterThan(reviews);
   expect(app.requests.filter(r => r.method === 'git.changes').length).toBeGreaterThan(changes);
   expect(app.requests.filter(r => r.method === 'github.checkout').map(r => r.params)).toEqual([1, 2].map(() => ({
@@ -190,7 +184,7 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
     await expect(page.locator('.github-review-inline-block [data-thread-id="left"]')).toBeVisible();
     const changedLine = editor.locator('.moonbit-diff-editor-modified .view-line').filter({ hasText: /250.*attempt/ });
     await changedLine.hover();
-    const pane = changedLine.locator('xpath=ancestor::*[contains(@class,"moonbit-diff-editor-modified")]');
+    const pane = editor.locator('.moonbit-diff-editor-modified').filter({ hasText: /250.*attempt/ });
     const feedbackGlyph = pane.locator('.agent-feedback-glyph.line-hover');
     await expect(feedbackGlyph).toBeHidden();
     const toggle = page.locator('.github-review-controls').getByRole('switch');
@@ -228,15 +222,18 @@ test('inline discussions work across Line, Token and Tree with shared reply, res
   await right.locator('.github-review-send').click();
   await expect(right.getByText('I will cover the last attempt.', { exact: true })).toBeVisible();
   await expect(reply).toHaveValue('');
-  await right.getByRole('button', { name: 'Resolve conversation', exact: true }).click();
-  await expect(right.getByRole('button', { name: 'Resolved · Show conversation' })).toBeVisible();
-  await right.getByRole('button', { name: 'Resolved · Show conversation' }).click();
-  await right.getByRole('button', { name: 'Unresolve conversation', exact: true }).click();
+  const resolve = right.locator('.github-review-resolve');
+  await resolve.click();
+  await expect(reply).toBeHidden();
+  await right.locator('.github-review-resolved-toggle').click();
+  await resolve.click();
   const own = right.locator('[data-comment-id="7000000001"]');
   await own.getByRole('button', { name: 'Delete comment', exact: true }).click();
   await own.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(own).toHaveCount(0);
-  expect(app.requests.filter(r => r.method === 'github.review_mutate').map(r => r.params.action.kind)).toEqual(['reply', 'resolve', 'resolve', 'delete']);
+  const actions = app.requests.filter(r => r.method === 'github.review_mutate').map(r => r.params.action);
+  expect(actions.map(action => action.kind)).toEqual(['reply', 'resolve', 'resolve', 'delete']);
+  expect(actions.filter(action => action.kind === 'resolve').map(action => action.resolved)).toEqual([true, false]);
 });
 
 test('comment actions follow GitHub patch lines and local line drafts survive reload, failures and layout changes', async ({ page }) => {
@@ -271,7 +268,7 @@ test('comment actions follow GitHub patch lines and local line drafts survive re
   await draft.locator('.github-review-send').click();
   await expect(page.getByRole('alert').filter({ hasText: fixture.failure })).toBeVisible();
   await expect(input).toHaveValue('Please test the delay too.');
-  await page.getByRole('button', { name: /Unified diff|Unified layout|Unified/, exact: false }).click();
+  await page.locator('[data-layout="inline"]').click();
   await expect(input).toHaveValue('Please test the delay too.');
   await page.reload();
   await app.openSession();

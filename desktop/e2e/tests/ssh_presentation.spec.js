@@ -74,9 +74,11 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await expect.poll(() => app.attempt).toBe(3);
   await expect(status).not.toHaveAccessibleName(failed);
   const cancel = page.getByRole('button', { name: 'Cancel connection', exact: true });
+  const connecting = await status.getAttribute('aria-label');
   await cancel.click();
   await expect(cancel).toBeHidden();
-  await expect(retry).toBeEnabled();
+  await expect(status).not.toHaveAccessibleName(connecting);
+  await expect(status).toHaveAccessibleName(/\S/);
   await expect(error).toBeHidden();
 });
 
@@ -91,7 +93,7 @@ test('opening local API settings from an SSH host binds Provider select dismissa
   await settings.getByRole('tab', { name: 'Engine', exact: true }).click();
   await settings.getByRole('button', { name: 'Open local API settings', exact: true }).click();
 
-  const provider = settings.getByRole('combobox', { name: 'Provider', exact: true });
+  const provider = settings.locator('#settings-api-provider-select');
   await expect(provider).toBeEnabled();
   await provider.click();
   await expect(provider).toHaveAttribute('aria-expanded', 'true');

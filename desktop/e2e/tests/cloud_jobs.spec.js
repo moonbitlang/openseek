@@ -89,8 +89,8 @@ test('Cloud Workflows follows the parent job after its child reports', async ({ 
   const parentState = panel.locator('.workflow-run-state');
   const childState = row.locator('.workflow-row-status');
   await expect(childState).toHaveText(/\S/);
-  const runningChild = await childState.innerText();
-  const runningParent = await parentState.innerText();
+  const runningChild = await childState.textContent();
+  const runningParent = await parentState.textContent();
   scout.state = { kind: 'exited', code: 0 };
   scout.subagent.outcome = { kind: 'captured' };
   await expect(childState).not.toHaveText(runningChild, { timeout: 10_000 });

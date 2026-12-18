@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 const path = suffix => `/device/device-a/${suffix}`;
@@ -15,14 +15,15 @@ test('management dialogs preserve the work surface, draft and browser entry', as
   const entries = await page.evaluate(() => history.length);
   const originalComposer = await composer.elementHandle();
   for (const [entry, selector] of [
-    ['Settings', '#settings-dialog'],
-    ['Skills', '#skills-dialog'],
-    ['Scheduled', '#schedules-dialog'],
+    ['settings', '#settings-dialog'],
+    ['skills', '#skills-dialog'],
+    ['scheduled', '#schedules-dialog'],
   ]) {
-    if (entry === 'Settings') {
-      await page.getByRole('button', { name: entry, exact: true }).click();
+    if (entry === 'settings') {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
     } else {
-      await selectAccountMenuItem(page, entry);
+      await openAccountMenu(page);
+      await page.locator(`#sidebar-menu-${entry}`).click();
     }
     await expect(page.locator(selector)).toBeVisible();
     await expect(page).toHaveURL(url);
@@ -123,8 +124,8 @@ test('per-workspace drafts avoid sidebar rows and are preserved across workspace
   app.sessionGroups = () => ({ groups: app.workspaces.map(workspace => ({ workspace, name: workspace, session_root: workspace + '/.openseek', sessions: [], error: '' })) });
   await app.install();
   await app.goto();
-  const projectAHeader = page.locator('.workspace-row').filter({ hasText: 'project-a' }).first();
-  const projectBHeader = page.locator('.workspace-row').filter({ hasText: 'project-b' }).first();
+  const projectAHeader = page.locator('[data-project-root="/project-a"] .workspace-row');
+  const projectBHeader = page.locator('[data-project-root="/project-b"] .workspace-row');
   const newChatIn = header => header.getByRole('button', { name: 'New conversation in this project', exact: true });
   await page.locator('#task').fill('Draft in project A');
   await expect(page.locator('.conversation-row')).toHaveCount(0);
@@ -184,7 +185,8 @@ test("Back closes the management dialog before it reaches the page", async ({ pa
   // when a layer took it.
   const hostBack = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
   expect(await hostBack()).toBe(false);
-  await selectAccountMenuItem(page, 'Skills');
+  await openAccountMenu(page);
+  await page.locator('#sidebar-menu-skills').click();
   await expect(page.locator('#skills-dialog')).toBeVisible();
   expect(await hostBack()).toBe(true);
   await expect(dialog(page)).not.toBeVisible();

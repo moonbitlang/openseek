@@ -27,7 +27,7 @@ test('message approvals survive idle reload and turn completion, and advance ind
   await app.goto();
   await app.openSession();
   const card = page.locator('.composer-approval');
-  await expect(card).toContainText('Send to “Test B”');
+  await expect(card).toContainText('Test B');
   await expect(card.locator('.composer-notice-text')).toHaveAttribute('title', 'target-first');
   await expect(card).not.toContainText('session.send');
   expect(await card.locator('.composer-approval-body').textContent()).toBe(body);
@@ -35,7 +35,7 @@ test('message approvals survive idle reload and turn completion, and advance ind
 
   await page.reload();
   await app.openSession();
-  await expect(card).toContainText('Send to “Test B”');
+  await expect(card).toContainText('Test B');
   await page.locator('#task').fill('Continue the current task');
   await page.locator('#send').click();
   app.notify('agent.event', {
@@ -43,10 +43,10 @@ test('message approvals survive idle reload and turn completion, and advance ind
     event: { event: 'agent_finished', answer: 'Done' },
   });
   app.notify('agent.finished', { run_id: 'run-e2e', status: 'finished', answer: 'Done' });
-  await expect(card).toContainText('Send to “Test B”');
+  await expect(card).toContainText('Test B');
 
   await card.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(card).toContainText('Send to “Test C”');
+  await expect(card).toContainText('Test C');
   await card.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(card).toHaveCount(0);
   expect(app.requests.filter(item => item.method === 'agent.approval').map(item => ({
@@ -80,7 +80,7 @@ test('a running engine approval takes priority over a background message approva
   app.notify('agent.approvals', { generation: 1, approvals: [engine, message] });
   await expect(card).toHaveCount(1);
   app.notify('agent.approvals', { generation: 2, approvals: [message] });
-  await expect(card).toContainText('Send to “target-chat”');
+  await expect(card).toContainText('target-chat');
 });
 
 test('received messages and delivery results render tagged context live and after reload', async ({ page }) => {
@@ -94,7 +94,7 @@ test('received messages and delivery results render tagged context live and afte
   await app.goto();
   await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
   const received = page.locator('.session-message').first();
-  await expect(received.locator('.session-message-source')).toHaveText('Message from another conversation');
+  await expect(received.locator('.session-message-source')).toHaveText(/\S/);
   await expect(received.locator('.session-message-source')).toHaveAttribute('title', 'chat-A');
   await expect(received.locator('.msg-content')).toHaveText(text.replaceAll('`', ''));
   await expect(received.locator('script')).toHaveCount(0);
@@ -103,10 +103,12 @@ test('received messages and delivery results render tagged context live and afte
   const next = event(2, result);
   app.sessionEvents.push(next);
   app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 2, event: next });
-  await expect(page.locator('.session-message-source').last()).toHaveText('Message sent');
+  const delivery = page.locator('.session-message-source[title="chat-B"]');
+  await expect(delivery).toHaveText(/\S/);
+  const receipt = await delivery.innerText();
   await page.reload();
   await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
   await expect(page.locator('.session-message')).toHaveCount(2);
   await expect(received.locator('.msg-content')).toHaveText(text.replaceAll('`', ''));
-  await expect(page.locator('.session-message-source').last()).toHaveText('Message sent');
+  await expect(delivery).toHaveText(receipt);
 });

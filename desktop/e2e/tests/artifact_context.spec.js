@@ -45,17 +45,16 @@ test('chart selection updates the settings sent in a follow-up', async ({ page }
   const element = page.locator('.chat-artifact-frame').first();
   await element.scrollIntoViewIfNeeded();
   const point = await frame.locator('#speedup-chart svg').evaluate(svg => {
-    const line = svg.querySelector('polyline[stroke="#2563eb"]');
-    const [x, y] = line.getAttribute('points').trim().split(/\s+/)[15].split(',').map(Number);
-    const point = svg.createSVGPoint();
-    point.x = x; point.y = y;
+    // The starter plots one point per worker. Select the 16-worker sample.
+    const line = [...svg.querySelectorAll('polyline')].find(series => series.points.length >= 16);
+    const point = line.points.getItem(15);
     const client = point.matrixTransform(svg.getScreenCTM());
     return { x: client.x, y: client.y };
   });
   const box = await element.boundingBox();
   await page.mouse.click(box.x + point.x, box.y + point.y);
   await expect(frame.locator('#workers')).toHaveValue('16');
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
+  await page.locator('[data-transcript-artifact] button.chat-artifact-context').click();
   if (process.env.OPENSEEK_UI_CAPTURE_DIR) {
     mkdirSync(process.env.OPENSEEK_UI_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: `${process.env.OPENSEEK_UI_CAPTURE_DIR}/unified-artifact-chart.png` });
@@ -76,7 +75,7 @@ test('selected component state stays in the draft until the user sends it', asyn
   await expect(frame.locator('#result')).toHaveText('1.78× faster');
   await expect(chips).toHaveCount(0);
   expect(sends(app)).toHaveLength(0);
-  await page.getByRole('button', { name: 'Ask with current settings' }).click();
+  await page.locator('[data-transcript-artifact] button.chat-artifact-context').click();
   await expect(chips).toHaveCount(1);
   await expect(chips).toContainText('50% sequential');
   await expect(page.locator('#task')).toHaveValue('Explain these settings');
@@ -99,7 +98,7 @@ test('selected component state stays in the draft until the user sends it', asyn
 
 test('forged messages, invalid states, and frame revisions reject bad or stale state without sending', async ({ page }) => {
   const { app, frame, chips } = await open(page);
-  const button = page.getByRole('button', { name: 'Ask with current settings' });
+  const button = page.locator('[data-transcript-artifact] button.chat-artifact-context');
 
   // Forged generations and arbitrary follow-up messages cannot attach or send context.
   await page.locator('#task').fill('Keep this draft');

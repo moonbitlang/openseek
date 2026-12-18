@@ -35,24 +35,25 @@ test('Review filters paths and extensions, preserves the open diff, handles Back
 
   // Path filter updates live, supports arrow-key navigation, clears on Escape, and preserves the open diff.
   await changes.locator('[data-path="src/main.mbt"]').click();
-  const activeTab = page.locator('.editor-tab.active');
-  await expect(activeTab).toContainText('main.mbt');
+  const currentFile = page.locator('.viewer-breadcrumb .crumb-file');
+  await expect(currentFile).toContainText('main.mbt');
   await input.fill('SRC/');
   await expect(rows).toHaveCount(2);
-  await expect(changes.getByRole('status')).toContainText(/\b2\D+4\b/);
+  const count = page.locator('.review-filter-controls').getByRole('status');
+  await expect(count).toContainText(/\b2\D+4\b/);
   await expect(input).toBeFocused();
   await changes.locator('[data-path="src/main.mbt"]').press('ArrowDown');
   await expect(changes.locator('[data-path="src/lib.mbt"]')).toBeFocused();
-  await expect(activeTab).toContainText('main.mbt');
+  await expect(currentFile).toContainText('main.mbt');
   await page.keyboard.press('Enter');
-  await expect(activeTab).toContainText('lib.mbt');
+  await expect(currentFile).toContainText('lib.mbt');
   await input.fill('docs/');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('guide.md');
-  await expect(activeTab).toContainText('lib.mbt');
+  await expect(currentFile).toContainText('lib.mbt');
   await input.fill('does-not-exist');
   await expect(rows).toHaveCount(0);
-  await expect(changes.getByRole('status')).toContainText(/\b0\D+4\b/);
+  await expect(count).toContainText(/\b0\D+4\b/);
   await input.press('Escape');
   await expect(rows).toHaveCount(4);
   await expect(input).toBeFocused();

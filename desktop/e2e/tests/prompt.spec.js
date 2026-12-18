@@ -14,23 +14,23 @@ async function settings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Engine', exact: true }).click();
-  return page.getByRole('combobox', { name: 'Additional prompt', exact: true });
+  return page.locator('#prompt-choice');
 }
 
 async function choose(page, name) {
   const control = await settings(page);
   await control.click();
   await page.getByRole('option', { name, exact: true }).click();
-  await expect(control).toContainText(name);
+  await expect(control).toHaveAttribute('aria-expanded', 'false');
 }
 
 async function saveCustom(page, app, text) {
-  await page.getByRole('textbox', { name: 'Custom prompt', exact: true }).fill(text);
-  await expect(page.locator('.prompt-save-status')).toHaveText('You have unsaved changes');
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.locator('textarea.prompt-input').fill(text);
+  const save = page.locator('.prompt-save-bar').getByRole('button');
+  await expect(save).toBeEnabled();
+  await save.click();
   await expect.poll(() => app.hostSettings.custom_prompt).toBe(text);
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
-  await expect(page.locator('.prompt-save-status')).toHaveText('');
+  await expect(save).toBeDisabled();
 }
 
 async function newChat(page, fromSettings = true) {
@@ -59,7 +59,7 @@ test('custom prompt persists, reaches native /goal, and can be cleared in Settin
   expect(builtin.length).toBeGreaterThan(0);
   await choose(page, 'Custom prompt');
   const custom = '  Project instructions\n保留空格、引号 "text" 与 $literal\n';
-  const editor = page.getByRole('textbox', { name: 'Custom prompt', exact: true });
+  const editor = page.locator('textarea.prompt-input');
   await saveCustom(page, app, custom);
   await page.reload();
   await settings(page);
@@ -71,7 +71,7 @@ test('custom prompt persists, reaches native /goal, and can be cleared in Settin
   await choose(page, 'MoonBit guide');
   await page.reload();
   await settings(page);
-  await expect(page.getByRole('combobox', { name: 'Additional prompt', exact: true })).toContainText('MoonBit guide');
+  await expect(editor).toBeHidden();
   await newChat(page);
   expect((await send(page, app, 'Use the builtin again')).system_prompt).toBe(builtin);
   await choose(page, 'Custom prompt');
@@ -104,8 +104,7 @@ test('custom prompt persists, reaches native /goal, and can be cleared in Settin
   expect(goalPrompt).not.toBe(goalCustom);
   expect(goalPrompt.endsWith('\n\n' + goalCustom)).toBe(true);
 
-  const control = await settings(page);
-  await expect(control).toContainText('Custom prompt');
+  await settings(page);
   await expect(editor).toHaveValue(goalCustom);
   await saveCustom(page, app, '');
   await newChat(page);

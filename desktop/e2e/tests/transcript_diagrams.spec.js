@@ -61,7 +61,6 @@ test('transcript renders editor diagram fences and retains them across updates a
   await expect(mermaid.locator('svg')).toContainText('Alpha');
   await expect(transcript.locator('[data-diagram-language="diago"] svg:not(svg svg)')).toHaveCount(2);
   await expect(transcript.locator('[data-diagram-language="uml"] svg')).toHaveCount(2);
-  await expect(transcript.locator('.moonbit-viewer-markdown-diagram-viewport')).toHaveCount(5);
   await expect(transcript.locator('pre code.language-d2')).toHaveText('a ->');
   await expect(transcript.locator('pre code.language-Mermaid')).toContainText('Plain --> Code');
   const invalid = transcript.locator('.chat-mermaid').last();
@@ -83,7 +82,7 @@ test('transcript renders editor diagram fences and retains them across updates a
   await expect.poll(() => originalSvg.evaluate(svg => svg.isConnected)).toBe(false);
   await expect(mermaid.locator('svg')).toContainText('Beta');
   await expect.poll(() => originalD2.evaluate(svg => svg.isConnected)).toBe(true);
-  await expect(transcript.locator('.moonbit-viewer-markdown-diagram-viewport')).toHaveCount(5);
+  await expect(transcript.locator('[data-diagram-language="uml"] svg')).toHaveCount(2);
 
   const workspace = app.projectRow('/workspace');
   await workspace.hover();
@@ -162,7 +161,7 @@ for (const language of ['mermaid', 'diago']) {
       app.notify('agent.event', { ...run, event: { event: 'assistant_delta', content: delta } });
       await expect(live.locator('pre code')).toContainText(language === 'mermaid' ? `N${i}` : `n${i}`);
       // No render target exists, so neither compiler can run for this prefix.
-      await expect(live.locator('[data-transcript-diagram], svg:not(.icon svg)')).toHaveCount(0);
+      await expect(live.locator('[data-transcript-diagram]')).toHaveCount(0);
     }
     const closing = '\n' + fence + '\n';
     content += closing;

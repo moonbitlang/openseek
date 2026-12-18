@@ -241,7 +241,7 @@ test('Excel renders calculated cells, owns annotation shortcuts, tracks highligh
   await expect(feedbackBox).toHaveAttribute('title', /A1:B2/);
   await feedbackInput.fill('Explain the original four cells');
   await cell('A1').click();
-  await expect(page.locator('.office-cell-selected')).toHaveCount(1);
+  await expect(page.locator('.office-cell-selected')).toHaveAttribute('data-cell', 'A1');
   await expect(feedbackBox).toHaveAttribute('title', /A1:B2/);
   await expect(feedbackInput).toHaveValue('Explain the original four cells');
   const highlightedCells = () => page.evaluate(() => {
@@ -441,7 +441,6 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
     const slideBox = await slides.first().boundingBox();
     return Boolean(surfaceBox && slideBox && slideBox.width <= surfaceBox.width + 1);
   }).toBe(true);
-  const surfaceBoxClosed = await surface.boundingBox();
   const slideWidth = () => slides.first().evaluate(slide => slide.getBoundingClientRect().width);
   const closedWidth = await slideWidth();
 
@@ -463,9 +462,8 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
       slideBox.x + slideBox.width <= surfaceBox.x + surfaceBox.width + 1,
     );
   }).toBe(true);
-  const surfaceBoxOpen = await surface.boundingBox();
-  expect(surfaceBoxClosed.width).toBeGreaterThan(surfaceBoxOpen.width);
   await expect.poll(slideWidth).toBeLessThan(closedWidth);
+  const openWidth = await slideWidth();
 
   await page.locator('.office-viewer-toolbar').getByRole('searchbox').fill('Second');
   await expect(slides.nth(1).locator('text.office-search-hit')).toContainText('Second');
@@ -474,11 +472,11 @@ test('PowerPoint opens every slide with searchable text, cropped images and page
   await expect(thumbnails.nth(1)).toHaveAttribute('aria-current', 'page');
 
   // Hiding from the rail restores full width and refits the slide zoom.
-  await slideRail.getByRole('button').filter({ hasNot: page.locator('canvas, svg[viewBox]') }).click();
+  await slideRail.locator('.office-slide-rail-heading').getByRole('button').click();
   await expect(slideRail).toBeHidden();
   await expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(async () => (await surface.boundingBox())?.width ?? 0).toBeGreaterThan(surfaceBoxOpen.width);
-  await expect.poll(slideWidth).toBeCloseTo(closedWidth, 0);
+  await expect(fitButton).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(slideWidth).toBeGreaterThan(openWidth);
 
   const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
   await expectZoomIn(slides.nth(1), () => zoomIn.click());

@@ -66,7 +66,7 @@ test('Tree each navigation click retains its target among short sections without
   // Reading with the wheel must still update the active hunk after a reveal.
   await page.locator('#semantic-review-host').hover();
   await page.mouse.wheel(0, 700);
-  await expect(position).not.toHaveText(/\b1\D+12\b/);
+  await expect(position).toHaveText(/\b(?:[2-9]|1[0-2])\D+12\b/);
 });
 
 for (const mode of ['Line', 'Tree']) {
@@ -115,7 +115,7 @@ for (const mode of ['Line', 'Tree']) {
     if (mode === 'Tree') {
       // Tree review toolbar receives n/p/m keyboard shortcuts when focused.
       const next = navigation.locator('[data-action="next-diff-change"]');
-      const mark = page.locator('.review-navigation-controls .review-progress');
+      const mark = page.locator('#review-navigation-controls .review-progress');
       await expect(page.locator('#review-navigation-controls')).toHaveAttribute('aria-busy', 'false');
       await expect(next).toBeEnabled();
       await next.focus();

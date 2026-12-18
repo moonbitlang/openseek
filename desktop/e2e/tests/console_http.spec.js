@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountSettings } from './support/settings.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 test('auth/me network and HTTP 500 failures remain retryable', async ({ page }) => {
@@ -57,8 +57,8 @@ test('same-origin cookies, logout failure decoding, and empty logout POST surviv
     };
     await route.fulfill({ status: 204 });
   });
-  await selectAccountMenuItem(page, 'Account');
-  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  const account = await openAccountSettings(page);
+  const signOut = account.getByRole('button', { name: 'Sign out', exact: true });
   await signOut.click();
   await expect(page.getByText('Retry \uFFFD', { exact: true })).toBeVisible();
   await expect(signOut).toBeEnabled();

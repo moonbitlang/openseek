@@ -17,7 +17,7 @@ test('Desktop Cloud sends the picked browser element with its draft and discards
   await cloud.install();
   await cloud.goto();
   await cloud.open(sessionA);
-  await page.locator('main .right-panel-toggle').click();
+  await page.locator('.right-panel-toggle').click();
   await page.locator('.dock-launcher').getByRole('button', { name: /^Browse / }).click();
   const address = page.locator('#browser-address-input');
   await address.fill(element.url);

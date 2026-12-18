@@ -54,7 +54,7 @@ test('open a saved Cloud transcript only from its parent tool card', async ({ pa
   await expect(dialog).toContainText('Child answer');
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(dialog).toBeHidden();
   await expect(page.locator('#task')).toHaveValue('Unsent parent draft');
   expect(calls).toEqual([[base + '/' + child, 'GET', 'Bearer ts_fixture-123']]);
   expect(cloud.hostRequests.some(r => r.method === 'session.load' && r.params.session === child)).toBe(false);
@@ -119,7 +119,7 @@ test('Workflows restores a script run and opens its child from a Cloud chat', as
   await page.getByRole('button', { name: /^Workflows / }).click();
   const panel = page.locator('.workflow-panel');
   await expect(panel).toContainText('@builtin/repo-map.mbtx');
-  await expect(panel).toContainText('finished');
+  await expect(panel.locator('.workflow-run-state')).toHaveText(/\S/);
   expect(reads).toBe(chatReads);
   await panel.getByRole('button', { name: /Map architecture/ }).click();
   await expect(page.locator('#cloud-subagent-transcripts')).toContainText('Identify the entry point');
