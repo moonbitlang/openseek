@@ -317,8 +317,6 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await draft.press('Enter');
 
   await expect.poll(() => cloud.commandEnvelopes.filter(e => e.command?.command === 'prompt').length).toBe(1);
-  // Prompt commands advertise inline_artifacts=true capability; steer does not.
-  expect(new URL(cloud.commandUrls[0]).searchParams.get('inline_artifacts')).toBe('true');
   const firstPrompt = commandText(cloud.commandEnvelopes.find(e => e.command?.command === 'prompt'));
   expect(firstPrompt).toContain('Explain these Cloud settings');
   const firstSnapshot = JSON.parse(firstPrompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
@@ -377,8 +375,6 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => cloud.commandEnvelopes.filter(e => e.command?.command === 'steer').length).toBe(1);
-  const steerIndex = cloud.commandEnvelopes.findIndex(e => e.command?.command === 'steer');
-  expect(new URL(cloud.commandUrls[steerIndex]).searchParams.get('inline_artifacts')).toBeNull();
   const steerText = commandText(cloud.commandEnvelopes.find(e => e.command?.command === 'steer'));
   expect(steerText).toContain('80% sequential work');
   expect(steerText).toContain('<interactive_answer>');
@@ -703,8 +699,6 @@ test('Live-to-live Cloud session switching fences slow artifact fetches and Clou
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => cloud.queueRequests.filter(r => r.action === 'add').length).toBe(1);
-  const addQueueIndex = cloud.queueRequests.findIndex(r => r.action === 'add');
-  expect(new URL(cloud.queueUrls[addQueueIndex]).searchParams.get('inline_artifacts')).toBe('true');
   const queuedText = contentText(cloud.queueRequests.find(r => r.action === 'add').content);
   expect(queuedText).toContain('50% sequential work');
   expect(queuedText).toContain('<interactive_answer>');

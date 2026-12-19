@@ -165,19 +165,15 @@ async fn send_command(
 ) -> ControlResult {
   let body : CommandRequest = { command, task_id, }
   // Older Cloud hosts ignore capability/originating-client query parameters and
-  // still accept commands without rejecting unknown JSON fields. Send
-  // `inline_artifacts=true` on cold-start commands (`Prompt` and `Goal`) so a
-  // `/goal` before the first prompt does not lock a fresh session to the legacy
-  // prompt.
-  let query = match command {
-    @wire.Prompt(..) =>
-      match client_id {
-        Some(id) if !id.is_empty() =>
-          "?session_questions=true&inline_artifacts=true&client_id=\{@uri.encode_component(id)}"
-        _ => "?session_questions=true&inline_artifacts=true"
-      }
-    @wire.GoalSet(..) | @wire.GoalClear => "?inline_artifacts=true"
-    _ => ""
+  // still accept the prompt without rejecting unknown JSON fields.
+  let query = if command is @wire.Prompt(..) {
+    match client_id {
+      Some(id) if !id.is_empty() =>
+        "?session_questions=true&client_id=\{@uri.encode_component(id)}"
+      _ => "?session_questions=true"
+    }
+  } else {
+    ""
   }
   let (response, data) = @http.request(
     cloud_origin +

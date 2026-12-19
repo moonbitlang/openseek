@@ -284,7 +284,7 @@ async fn check_control_requests() -> Unit {
       ),
       (
         QueueAdd(id="q", content~),
-        "queue?inline_artifacts=true",
+        "queue",
         200,
         { "accepted": true, "task_id": "task", "action": "add", "id": "q" },
         {
@@ -380,10 +380,10 @@ async fn check_native_command_requests() -> Unit {
     )
     assert_eq(requests.length(), 2)
     for request in requests {
-      let query = match command {
-        @wire.Prompt(..) => "?session_questions=true&inline_artifacts=true"
-        @wire.GoalSet(..) | @wire.GoalClear => "?inline_artifacts=true"
-        _ => ""
+      let query = if command is @wire.Prompt(..) {
+        "?session_questions=true"
+      } else {
+        ""
       }
       assert_eq(
         request.0,
@@ -428,7 +428,7 @@ async fn check_native_command_requests() -> Unit {
   assert_eq(
     scoped[0].0,
     cloud_origin +
-    "/v1/sessions/session%2F%3F/commands?session_questions=true&inline_artifacts=true&client_id=client%2F1",
+    "/v1/sessions/session%2F%3F/commands?session_questions=true&client_id=client%2F1",
   )
   assert_eq(scoped[1].0, cloud_origin + "/v1/sessions/session%2F%3F/commands")
   let queued = []
@@ -454,13 +454,9 @@ async fn check_native_command_requests() -> Unit {
   )
   assert_eq(
     queued[0].0,
-    cloud_origin +
-    "/v1/sessions/session%2F%3F/queue?inline_artifacts=true&client_id=client%2F1",
+    cloud_origin + "/v1/sessions/session%2F%3F/queue?client_id=client%2F1",
   )
-  assert_eq(
-    queued[1].0,
-    cloud_origin + "/v1/sessions/session%2F%3F/queue?inline_artifacts=true",
-  )
+  assert_eq(queued[1].0, cloud_origin + "/v1/sessions/session%2F%3F/queue")
 }
 
 ///|
