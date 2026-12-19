@@ -5,14 +5,9 @@
 // caller reports it rather than reading a broken release as "no update".
 
 ///|
-/// The one manifest the app ever checks, served by the SeekMoon relay
-/// origin from its releases directory. There is no other stream and no
-/// override: the staging channel went with the Settings server selector
-/// (nothing could reach it anymore), and the old
-/// OPENSEEK_UPDATE_MANIFEST_URL environment variable is gone because an
-/// exported variable silently redirecting the check is exactly how a
-/// production install ends up answering from somewhere else.
-const ManifestUrl : String = "https://moonbit365.com/desktop/releases/latest.json"
+/// The update host redirects to the regional release manifest. The account
+/// and Cloud service origins stay independent of the download location.
+const ManifestUrl : String = "https://download.moonbitlang.cn/desktop/releases/latest.json"
 
 ///|
 /// A newer hosted release: the version to announce, an optional self-update
@@ -93,7 +88,7 @@ fn download_platform_key() -> String? {
 /// `ManifestError` when it answered with something unusable — the caller
 /// chooses what each is worth showing.
 pub async fn check_for_update(current~ : String) -> UpdateInfo? {
-  let (response, body) = @httpx.get(ManifestUrl) catch {
+  let (response, body) = @httpx.get(ManifestUrl, redirect=true) catch {
     error => raise Unreachable(reason="\{error}")
   }
   guard response.code == 200 else {
