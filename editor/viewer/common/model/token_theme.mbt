@@ -89,11 +89,21 @@ fn tag_standard_token_type(tag : @syntax.HighlightTag) -> Int32 {
 /// + font style + standard token type + language id, via the `MetadataConsts`
 /// offsets. The background field is set to the default so the word matches
 /// `LineTokens::default_token_metadata` for fields the renderer ignores.
+///
+/// The language field is 8 bits wide. A `language_id` outside
+/// `0..=@services.MAX_LANGUAGE_ID` packs as `0` (the null language, the
+/// codec's own overflow fallback) so it cannot alter the other fields.
 fn tag_to_metadata(
   tag : @syntax.HighlightTag,
   font_style~ : Int32 = @common_tokens.FONT_STYLE_NONE,
   language_id~ : Int32 = 0,
 ) -> UInt32 {
+  let language_id = if language_id >= 0 &&
+    language_id <= @services.MAX_LANGUAGE_ID {
+    language_id
+  } else {
+    0
+  }
   ((language_id << @common_tokens.METADATA_LANGUAGEID_OFFSET) |
   (tag_standard_token_type(tag) << @common_tokens.METADATA_TOKEN_TYPE_OFFSET) |
   (font_style << @common_tokens.METADATA_FONT_STYLE_OFFSET) |
