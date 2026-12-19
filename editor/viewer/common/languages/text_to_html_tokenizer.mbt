@@ -87,7 +87,7 @@ pub fn tokenize_line_to_html(
               // UTF8_BOM, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, NEXT_LINE
               65279 | 8232 | 8233 | 133 => "\u{FFFD}"
               13 => "&#8203" // CarriageReturn (zero-width space)
-              _ => text[char_index:char_index + 1].to_owned()
+              _ => utf16_substring(text, char_index, char_index + 1)
             },
           )
           prev_is_space = false
@@ -153,8 +153,16 @@ pub fn tokenize_line_to_string(
     let type_ = view_line_tokens.get_class_name(j)
     let end_index = view_line_tokens.get_end_offset(j)
     result <+
-      $|<span class="\{type_}">\{@base_common.escape(line[start_offset:end_index].to_owned())}</span>
+      $|<span class="\{type_}">\{@base_common.escape(utf16_substring(line, start_offset, end_index))}</span>
     start_offset = end_index
   }
   result.to_string()
+}
+
+///|
+/// Raw UTF-16 code-unit substring `[start, end)`. Monaco offsets are code-unit
+/// offsets, so a token or a single rendered unit may be one half of a surrogate
+/// pair or a lone surrogate; unlike `StringView` slicing this keeps them intact.
+fn utf16_substring(s : String, start : Int32, end : Int32) -> String {
+  s.unsafe_substring(start~, end~)
 }

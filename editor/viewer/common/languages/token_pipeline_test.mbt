@@ -115,3 +115,68 @@ test "JSON tokens flow from lexer spans to rendered HTML" {
     ),
   )
 }
+
+///|
+/// Renders one JSON line through lexer -> model encoder -> view tokens -> HTML.
+fn json_line_to_html(source : String) -> String {
+  let tokenizer : &@syntax.LineTokenizer = @lang_json.JsonTokenizer()
+  let (lexer_tokens, _) = tokenizer.tokenize_line(
+    source,
+    tokenizer.initial_state(),
+  )
+  let line_tokens = @model.line_tokens_from_lexer_tokens(
+    source, lexer_tokens, @services.language_id_codec,
+  )
+  @languages.tokenize_line_to_html(
+    source,
+    line_tokens.inflate(),
+    @model.default_token_color_map(),
+    0,
+    source.length(),
+    4,
+    true,
+  )
+}
+
+///|
+test "tokenize_line_to_html keeps astral characters from the JSON pipeline" {
+  let source = "{\"x\":\"😀\"}"
+  assert_eq(source.length(), 10)
+  inspect(
+    json_line_to_html(source),
+    content=(
+      #|<div><span style="color: var(--vscode-token-punctuation);">{</span><span style="color: var(--vscode-token-string);">"x"</span><span style="color: var(--vscode-token-punctuation);">:</span><span style="color: var(--vscode-token-string);">"😀"</span><span style="color: var(--vscode-token-punctuation);">}</span></div>
+    ),
+  )
+}
+
+///|
+test "tokenize_line_to_html keeps lone surrogates from the JSON pipeline" {
+  for code in [0xD800, 0xDBFF, 0xDC00, 0xDFFF] {
+    let lone = Int32::unsafe_to_char(code).to_string()
+    let html = json_line_to_html("{\"x\":\"\{lone}\"}")
+    assert_true(html.contains("\"\{lone}\"</span>"))
+    assert_eq(
+      html.length(),
+      json_line_to_html("{\"x\":\"a\"}").length(),
+      msg="code unit \{code} must render as exactly one unit",
+    )
+  }
+}
+
+///|
+test "tokenize_line_to_string keeps a surrogate pair split across tokens" {
+  let pair = "\u{10000}"
+  let metadata = @tokens.LineTokens::default_token_metadata().to_uint()
+  let html = @languages.tokenize_line_to_string(
+    pair,
+    @services.language_id_codec,
+    [0U, metadata, 1U, metadata],
+  )
+  let high = Int32::unsafe_to_char(0xD800).to_string()
+  let low = Int32::unsafe_to_char(0xDC00).to_string()
+  assert_eq(
+    html,
+    "<span class=\"mtk1\">\{high}</span><span class=\"mtk1\">\{low}</span>",
+  )
+}
