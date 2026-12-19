@@ -2,11 +2,11 @@
 package "moonbitlang/editor/viewer/common/languages"
 
 import {
+  "bobzhang/codemirror-lang/syntax",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/language",
   "moonbitlang/editor/platform/log",
-  "moonbitlang/editor/syntax",
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
   "moonbitlang/editor/viewer/common/tokens",
@@ -75,7 +75,7 @@ pub fn Languages::register_hover_provider(Self, @language.LanguageSelector, &@la
 pub fn Languages::register_markdown_comment_provider(Self, @language.LanguageSelector, &@language.MarkdownCommentProvider, foldable? : Bool) -> @common.Disposable
 pub fn Languages::register_references_provider(Self, @language.LanguageSelector, &@language.ReferencesProvider) -> @common.Disposable
 pub fn Languages::set_language_configuration(Self, String, LanguageConfiguration) -> Unit
-pub fn Languages::set_tokens_provider(Self, String, &@syntax.LineTokenizer) -> @common.Disposable
+pub fn Languages::set_tokens_provider(Self, String, () -> @syntax.Tokenizer) -> @common.Disposable
 
 #derive(Eq, @debug.Debug)
 pub struct LineCommentRule {

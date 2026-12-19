@@ -1,4 +1,5 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbit-community/diago",
   "moonbit-community/cmark/cmark_base",
   "moonbit-community/cmark/cmark",
@@ -6,13 +7,14 @@ import {
   "moonbit-community/cmark/cmark_renderer",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/syntax",
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/common/languages",
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
 }
 
+supported_targets = "js+native"
+
 import {
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"
-
-supported_targets = "js+native"

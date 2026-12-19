@@ -178,7 +178,7 @@ pub fn run_diff_markdown_comments_test() -> Unit {
     }),
     folding_rules: None,
   })
-  languages.set_tokens_provider("moonbit", @lang_moonbit.MoonBitTokenizer())
+  languages.set_tokens_provider("moonbit", scenario_moonbit_tokenizers())
   |> ignore
   languages.register_markdown_comment_provider(
     LanguageId("moonbit"),
