@@ -1,6 +1,6 @@
 name = "moonbitlang/editor"
 
-version = "0.4.6"
+version = "0.5.0"
 
 readme = "README.md"
 
