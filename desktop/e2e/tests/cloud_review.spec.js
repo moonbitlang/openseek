@@ -49,7 +49,8 @@ class CloudReviewHarness extends CloudHarness {
       return json(this.device.readWorkingFile({ path }));
     }
     if (file[2] === 'index') return json({ files: Object.keys(this.device.workingFiles) });
-    return json({ entries: path === '' ? [{ name: 'src', is_dir: true }] : [{ name: 'main.mbt', is_dir: false }, { name: 'lib.mbt', is_dir: false }] });
+    const files = [{ name: 'main.mbt', is_dir: false }, { name: 'lib.mbt', is_dir: false }];
+    return json(path === '' ? { entries: [{ name: 'src', is_dir: true }], directories: { src: files } } : { entries: files, directories: {} });
   }
 
   async openReview(session = sessionA) {

@@ -104,6 +104,7 @@ fn State::sync_tree_reveal(
         { ..state, expanded, loading, },
         read_directory(
           dispatch,
+          cached=state.children,
           cloud?=ctx.cloud_files,
           ctx.owner,
           ctx.request_epoch,
@@ -185,10 +186,16 @@ test "directory contents failure still reveals its row after the parent loads" {
   )
   let (_, loaded) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=root, entries=[
-      { name: "a", path: Relative("a"), is_dir: true, },
-      { name: "src", path: target, is_dir: true, },
-    ]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=root,
+      entries=[
+        { name: "a", path: Relative("a"), is_dir: true, },
+        { name: "src", path: target, is_dir: true, },
+      ],
+    ),
     failed,
     ctx,
   )
@@ -226,9 +233,13 @@ test "parallel directory failures clear independently on successful replies" {
   // A root read may recover through sync or a watcher, without DirExpand.
   let (_, root_loaded) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=root, entries=[
-      { name: "src", path: child, is_dir: true, },
-    ]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=root,
+      entries=[{ name: "src", path: child, is_dir: true, }],
+    ),
     state,
     ctx,
   )
@@ -243,7 +254,13 @@ test "parallel directory failures clear independently on successful replies" {
   )
   let (_, recovered) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=child, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=child,
+      entries=[],
+    ),
     root_loaded,
     ctx,
   )
@@ -251,7 +268,13 @@ test "parallel directory failures clear independently on successful replies" {
   // Removing the failed directory removes its entire stale error subtree.
   let (_, removed) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=root, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=root,
+      entries=[],
+    ),
     state,
     ctx,
   )
@@ -261,7 +284,13 @@ test "parallel directory failures clear independently on successful replies" {
   let nested = @pathx.Relative("src/nested")
   let (_, removed_in_flight) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=root, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=root,
+      entries=[],
+    ),
     { ..state, loading: [root, child, nested], },
     ctx,
   )
@@ -280,7 +309,13 @@ test "parallel directory failures clear independently on successful replies" {
   assert_true(!late_failure.loading.contains(nested))
   let (_, late_success) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=child, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=child,
+      entries=[],
+    ),
     late_failure,
     ctx,
   )
@@ -324,7 +359,13 @@ test "parallel directory failures clear independently on successful replies" {
   assert_true(draining.directory_errors.is_empty())
   let (_, reread) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=child, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=child,
+      entries=[],
+    ),
     draining,
     ctx,
   )
@@ -338,7 +379,13 @@ test "parallel directory failures clear independently on successful replies" {
   )
   let (_, breadcrumb_drained) = update(
     emit,
-    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=child, entries=[]),
+    DirLoaded(
+      prefetched={},
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=child,
+      entries=[],
+    ),
     breadcrumb,
     ctx,
   )

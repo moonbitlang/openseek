@@ -147,6 +147,7 @@ test "Cloud file state fences session switches and account lifecycle changes" {
   let (_, ignored) = update(
     emit,
     DirLoaded(
+      prefetched={},
       owner=a.owner,
       epoch=returned.request_epoch,
       path=@pathx.Relative::root(),
@@ -298,4 +299,61 @@ test "Cloud notice refreshes and stale activations show loading without changing
     )
     assert_true(activated.docs.get(path) is Some({ state: TabLoading, .. }))
   }
+}
+
+///|
+test "a prefetched subtree keeps newer directory reads and records empty listings" {
+  let emit = test_emit()
+  let ctx = cloud_ctx("account", "session", 1)
+  let (base, _) = sync(emit, State::empty(), ctx)
+  let root = @pathx.Relative::root()
+  let src : FileEntry = { name: "src", path: Relative("src"), is_dir: true, }
+  let empty : FileEntry = {
+    name: "empty",
+    path: Relative("empty"),
+    is_dir: true,
+  }
+  let file : FileEntry = {
+    name: "new",
+    path: Relative("src/new"),
+    is_dir: false,
+  }
+  let state = { ..base, children: Map([(src.path, [file])]), loading: [root], }
+  let (_, loaded) = update(
+    emit,
+    DirLoaded(
+      owner=ctx.owner,
+      epoch=state.request_epoch,
+      path=root,
+      entries=[empty, src],
+      prefetched=Map([(empty.path, (None, [])), (src.path, (None, []))]),
+    ),
+    state,
+    ctx,
+  )
+  assert_true(loaded.children.get(src.path) is Some([row]) && row == file)
+  assert_true(loaded.children.get(empty.path) is Some([]))
+  let selection = loaded.watch_selection(ctx)
+  let (_, expanded) = update(emit, DirExpand(empty.path), loaded, ctx)
+  assert_true(expanded.loading.is_empty())
+  assert_eq(
+    expanded.watch_selection(ctx).map(s => s.body()),
+    selection.map(s => s.body()),
+  )
+}
+
+///|
+test "a baseline groups cached directories by the three-level request boundary" {
+  assert_eq(
+    cloud_directory_roots([
+      Relative("src/lib/nested"),
+      Relative("src"),
+      Relative(""),
+      Relative("src/lib"),
+      Relative("src/lib/nested/empty"),
+      Relative("src"),
+      Relative("other"),
+    ]),
+    [Relative(""), Relative("src/lib/nested")],
+  )
 }

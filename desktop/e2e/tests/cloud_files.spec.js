@@ -60,7 +60,19 @@ class CloudFilesHarness extends CloudHarness {
     } else if (contentPath) {
       body = this.contents.get(`${session}:${path}`);
     } else {
-      body = { entries: this.directories.get(`${session}:${path}`) || [] };
+      const directories = {};
+      const list = (parent, depth) => {
+        const entries = this.directories.get(`${session}:${parent}`) || [];
+        if (depth > 1) {
+          for (const { name, is_dir } of entries) {
+            if (!is_dir) continue;
+            const child = parent ? `${parent}/${name}` : name;
+            directories[child] = list(child, depth - 1);
+          }
+        }
+        return entries;
+      };
+      body = { entries: list(path, Number(url.searchParams.get('depth'))), directories };
     }
     let status = this.fileStatus;
     if (contentPath && status === 200 && ['content', 'binary_content'].includes(body?.kind)) {
@@ -92,6 +104,24 @@ async function openText(page) {
   await expect(source(page)).toContainText('Cloud text');
 }
 
+test('Cloud tree expands two cached directory listings before fetching the next three levels', async ({ page }) => {
+  const cloud = new CloudFilesHarness(page);
+  cloud.directories.set(`${sessionA}:src`, [{ name: 'lib', is_dir: true }]);
+  cloud.directories.set(`${sessionA}:src/lib`, [{ name: 'nested', is_dir: true }]);
+  cloud.directories.set(`${sessionA}:src/lib/nested`, [{ name: 'leaf.txt', is_dir: false }]);
+  await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
+  await file(page, 'src').click();
+  await file(page, 'lib').click();
+  await expect(file(page, 'nested')).toBeVisible();
+  const listed = () => cloud.fileRequests.filter(r => !r.content && !r.head && !r.index && !r.download).map(r => r.path);
+  expect(listed()).toContain('');
+  expect(listed()).not.toContain('src');
+  expect(listed()).not.toContain('src/lib');
+  await file(page, 'nested').click();
+  await expect(file(page, 'leaf.txt')).toBeVisible();
+  expect(listed()).toContain('src/lib/nested');
+});
+
 test('Cloud file events refresh the affected directory and recheck MoonBit sibling edits', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   let releaseWatch;
@@ -110,7 +140,7 @@ test('Cloud file events refresh the affected directory and recheck MoonBit sibli
   // and diagnostics before exercising incremental events.
   await Promise.all([
     diagnostic(),
-    page.waitForResponse(response => response.url().includes('/files?path=src') && response.request().method() === 'GET'),
+    page.waitForResponse(response => response.url().includes('/files?path=&depth=3') && response.request().method() === 'GET'),
     Promise.resolve().then(releaseWatch),
   ]);
   const send = events => page.evaluate(({ session, events }) => window.cloudInvalidateFiles(session, events), { session: sessionA, events });
@@ -299,7 +329,7 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   await expect(directory).toBeVisible();
   if (await directory.getAttribute('aria-expanded') !== 'true') await directory.click();
   await expect(file(page, 'index.html')).toBeVisible();
-  expect(directories().map(request => request.path)).toEqual(expect.arrayContaining(['', 'src']));
+  expect(new Set(directories().map(request => request.path))).toEqual(new Set(['']));
   expect(indexes()).toHaveLength(2);
   await input.fill('Update the heading');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

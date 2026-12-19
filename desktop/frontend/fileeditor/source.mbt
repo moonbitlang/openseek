@@ -168,17 +168,20 @@ async fn read_directory_source(
   cloud : CloudFiles?,
   root : @common.Uri,
   path : @pathx.Relative,
-) -> @protocol.ReadDirReply {
+) -> @cloud_client.DirectoryListing {
   match owner {
     Host(owner) => {
       guard @resource.belongs_to(root, owner.channel) else {
         raise SourceError(HostDirectoryOwnerChanged)
       }
-      @interop.bridge_request(owner.channel, @commands.fs_read_directory, {
-        path: @resource.join_relative(root, path).path,
-      }) catch {
+      let reply : @protocol.ReadDirReply = @interop.bridge_request(
+        owner.channel,
+        @commands.fs_read_directory,
+        { path: @resource.join_relative(root, path).path, },
+      ) catch {
         error => raise SourceError(Bridge(@interop.bridge_problem(error)))
       }
+      { entries: reply.entries, directories: {}, }
     }
     Cloud(account~, session~) => {
       guard cloud is Some(cloud) &&
@@ -193,6 +196,27 @@ async fn read_directory_source(
       }
     }
   }
+}
+
+///|
+/// Keep one request per three-level subtree. Parents sort before their descendants.
+fn cloud_directory_roots(
+  paths : Array[@pathx.Relative],
+) -> Array[@pathx.Relative] {
+  let sorted = paths.copy()
+  sorted.sort_by((a, b) => a.0.lexical_compare(b.0))
+  let roots : Set[@pathx.Relative] = Set([])
+  let requests = []
+  for path in sorted {
+    let parent = FileChange::parent(path)
+    if !roots.contains(path) &&
+      !roots.contains(parent) &&
+      !roots.contains(FileChange::parent(parent)) {
+      roots.insert(path)
+      requests.push(path)
+    }
+  }
+  requests
 }
 
 ///|
@@ -218,13 +242,16 @@ fn refresh_cloud_files(
     index => index
   }
   let directories = if ctx.panel_open {
-    [@pathx.Relative::root(), ..state.expanded.filter(path => !path.is_root())]
+    [@pathx.Relative::root(), ..state.children.keys(), ..state.expanded]
   } else {
     []
   }
-  let commands = directories.map(path => {
+  let children = if ctx.panel_open { state.children } else { Map([]) }
+  let requests = cloud_directory_roots(directories)
+  let commands = requests.map(path => {
     read_directory(
       dispatch,
+      cached=children,
       ctx.owner,
       epoch,
       path,
@@ -243,7 +270,6 @@ fn refresh_cloud_files(
       ),
     )
   }
-  let children = state.children.filter((path, _) => directories.contains(path))
   let docs = state.docs.map((_, doc) => { ..doc, stale: true, })
   if ctx.panel_open &&
     ctx.active_file is Some(path) &&
@@ -273,7 +299,7 @@ fn refresh_cloud_files(
     index,
     docs,
     children,
-    loading: directories,
+    loading: requests,
     removed_directory_reads: Map([]),
     directory_errors: Map([]),
     error: None,
