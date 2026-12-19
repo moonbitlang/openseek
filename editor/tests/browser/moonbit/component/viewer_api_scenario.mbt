@@ -89,7 +89,7 @@ pub fn run_viewer_api_test() -> Unit {
         markers=MarkerStore(markers.marker_service_handle()),
         log_service=log_handle,
       )
-      languages.set_tokens_provider("moonbit", @lang_moonbit.MoonBitTokenizer())
+      languages.set_tokens_provider("moonbit", scenario_moonbit_tokenizers())
       |> ignore
       let provider = ComponentHoverProvider::ComponentHoverProvider()
       languages.register_hover_provider(LanguageId("moonbit"), provider)

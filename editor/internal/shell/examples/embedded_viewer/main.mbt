@@ -1011,16 +1011,9 @@ fn main {
   |> ignore
   // Highlighting needs no server: the language package is composed in
   // by import and registered through the viewer languages facade.
-  @languages.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    @languages.languages.set_tokens_provider(language_id, create) |> ignore
+  })
   let app = @rabbita.new(() => {
     let tree_view = embed_tree().view()
     let (model, emit) = @rabbita.create_state(

@@ -46,6 +46,7 @@ import {
 
 import {
   "moonbitlang/async",
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/syntax",
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"

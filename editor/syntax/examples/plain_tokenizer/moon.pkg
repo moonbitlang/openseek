@@ -1,7 +1,9 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/base/common" @base_common,
-  "moonbitlang/editor/syntax",
 }
 
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "moonbitlang/editor/syntax",
 } for "test"

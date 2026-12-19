@@ -47,8 +47,7 @@ fn assert_flush_token_range_domains(
 ///|
 test "flush visible token ranges stay valid in old and new projection domains" {
   let registration = @syntax.tokenization_registry.register(
-    "flush-range-domain",
-    @plain_tokenizer.PlainTokenizer(),
+    "flush-range-domain", @plain_tokenizer.plain_tokenizer,
   )
   defer registration.dispose()
   // Growth keeps the old visible upper bound.

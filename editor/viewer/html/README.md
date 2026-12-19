@@ -1,18 +1,19 @@
 # Static source and diff previews
 
-This JS package returns escaped Rabbita HTML using the editor's production
-line tokenizers and token colors. It does not mount `Viewer` or `DiffEditor`,
+This JS package returns escaped Rabbita HTML using the editor's highlighting
+languages (`syntax/languages`, from the shared `bobzhang/codemirror-lang`
+engine) and token colors. It does not mount `Viewer` or `DiffEditor`,
 create text models, register providers, or own DOM lifetimes.
 
 `moonbit_source_lines`, `moonbit_source_code`, and `moonbit_numbered_source`
 render ordinary MoonBit source. `numbered_source` renders the same numbered
-rows for any caller-chosen `syntax.LineTokenizer`, or plain escaped text
-without one. `diff_preview` renders an already recorded patch; it does not
+rows for any caller-chosen engine `Tokenizer`, or plain escaped text without
+one. `diff_preview` renders an already recorded patch; it does not
 compute a diff or read current files.
 
 ## Diff preview
 
-Call `diff_preview(lines, label=..., tokenizer=...)` when a snapshot changes;
+Call `diff_preview(lines, label=..., tokenizer?=...)` when a snapshot changes;
 reuse the returned `Html` during unrelated host renders. Each `DiffLine`
 contains a single physical source line:
 
@@ -27,11 +28,14 @@ Callers preserve row order and bound large snapshots before rendering.
 Insert `Gap` where source is omitted or discontinuous. An excerpt starts with
 initial lexical state because unseen context is unavailable.
 
-The optional tokenizer accepts the editor's `syntax.LineTokenizer` contract,
-including MoonBit (`.mbt`, `.mbtx`, `.mbti`), JavaScript, JSON and Moon config.
-File-extension policy belongs to the caller. Without a tokenizer, source is
-plain escaped text. Original and modified states advance independently;
-context rows display modified-side highlighting. All text, including content
+The optional tokenizer is an engine `Tokenizer`. Lookup returns an option, so
+pass it with `tokenizer?=@syntax_languages.create_tokenizer("moonbit")` for MoonBit (`.mbt`, `.mbtx`,
+`.mbti`), JavaScript, JSON or Moon config. A tokenizer holds its own states,
+so give each render a fresh one. File-extension policy belongs to the caller.
+Without a tokenizer, source is plain escaped text. Original and modified
+states advance independently; context rows display modified-side
+highlighting. A language that reads ahead (Markdown setext headings, for
+example) sees only the following rows of the same side, up to the next `Gap`. All text, including content
 that resembles HTML, goes through Rabbita text nodes.
 
 The required `label` is the accessible name of the focusable scroll region.

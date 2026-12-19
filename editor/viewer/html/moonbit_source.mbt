@@ -6,44 +6,60 @@
 /// is returned, so callers that add gutters or other line chrome do not lose
 /// multiline comments and strings by tokenizing each line independently.
 pub fn moonbit_source_lines(source : String) -> Array[@rhtml.Html] {
-  tokenized_lines(source, Some(@lang_moonbit.MoonBitTokenizer()), _ => true)
+  tokenized_lines(
+    @highlight.lines(source),
+    @syntax_languages.create_tokenizer("moonbit"),
+    _ => true,
+  )
 }
 
 ///|
-/// The tokenization behind `moonbit_source_lines`, materializing fragments
+/// The tokenization behind `moonbit_source_lines`, over source split at LF,
+/// CRLF and CR as the engine splits it, materializing fragments
 /// only for the lines `keep` admits — in order, without placeholders for the
 /// rest. Every line is still lexed so state keeps flowing across a skipped
 /// region; what a dropped line saves is its token inflation and span nodes,
 /// which is what lets the numbered clamp decide before building instead of
-/// building tens of thousands of rows to discard. Without a tokenizer every
+/// building tens of thousands of rows to discard. A line may read the lines
+/// after it, as far as its language looks ahead. Without a tokenizer every
 /// kept line is one plain escaped text node.
 fn tokenized_lines(
-  source : String,
-  tokenizer : &@syntax.LineTokenizer?,
+  source_lines : Array[StringView],
+  tokenizer : @highlight.Tokenizer?,
   keep : (Int32) -> Bool,
 ) -> Array[@rhtml.Html] {
   let lines : Array[@rhtml.Html] = []
   guard tokenizer is Some(tokenizer) else {
-    for index, line in source.split("\n") {
+    for index, line in source_lines {
       if keep(index) {
         lines.push(@rhtml.text(line.to_owned()))
       }
     }
     return lines
   }
-  let mut state = tokenizer.initial_state()
-  let mut index = -1
-  for line_view in source.split("\n") {
-    index += 1
-    let line = line_view.to_owned()
-    let (syntax_tokens, next_state) = tokenizer.tokenize_line(line, state)
-    state = next_state
+  let current = Ref(0)
+  let sink = @highlight.TokenSink::new(Repair, next_line=k => {
+    // Compare before adding: a mode may ask for any distance it declared.
+    if k < 1 || k >= source_lines.length() - current.val {
+      None
+    } else {
+      Some(source_lines[current.val + k])
+    }
+  })
+  let mut state = tokenizer.initial
+  for index, line_view in source_lines {
+    current.val = index
+    sink.clear()
+    state = tokenizer.tokenize_line(line_view, state, sink)
     if !keep(index) {
       continue
     }
+    let line = line_view.to_owned()
     let children : Array[@rhtml.Html] = []
-    let tokens = @model.line_tokens_from_lexer_tokens(
-      line, syntax_tokens, @services.language_id_codec,
+    let tokens = @model.line_tokens_from_engine_tokens(
+      line,
+      sink.tokens(),
+      @services.language_id_codec,
     ).inflate()
     let mut offset = 0
     for token_index in 0..<tokens.get_count() {
@@ -109,21 +125,21 @@ pub fn moonbit_source_code(source : String) -> @rhtml.Html {
 pub fn moonbit_numbered_source(source : String) -> @rhtml.Html {
   numbered_rows(
     source,
-    Some(@lang_moonbit.MoonBitTokenizer()),
+    @syntax_languages.create_tokenizer("moonbit"),
     "language-moonbit moonbit-code",
   )
 }
 
 ///|
 /// Renders any source as the same numbered rows as `moonbit_numbered_source`,
-/// highlighted by the caller's editor tokenizer. File-extension policy belongs
-/// to the caller; without a tokenizer each line is plain escaped text, still
+/// highlighted by the caller's tokenizer (see `@syntax_languages`; each
+/// render needs its own). File-extension policy belongs to the caller; without a tokenizer each line is plain escaped text, still
 /// numbered and clamped the same way. Rows share the `moonbit-line`,
 /// `moonbit-gutter` and `moonbit-code` classes so hosts style every numbered
 /// listing with one rule set.
 pub fn numbered_source(
   source : String,
-  tokenizer? : &@syntax.LineTokenizer,
+  tokenizer? : @highlight.Tokenizer,
 ) -> @rhtml.Html {
   numbered_rows(source, tokenizer, "moonbit-code")
 }
@@ -131,20 +147,21 @@ pub fn numbered_source(
 ///|
 fn numbered_rows(
   source : String,
-  tokenizer : &@syntax.LineTokenizer?,
+  tokenizer : @highlight.Tokenizer?,
   code_class : String,
 ) -> @rhtml.Html {
   // Decide what to keep before anything is built: past the bound, only the
   // head and tail lines ever materialize spans — a degenerate line count must
   // not construct tens of thousands of rows just to discard the middle.
-  let total = source.split("\n").count()
+  let source_lines = @highlight.lines(source)
+  let total = source_lines.length()
   let clamped = total > NUMBERED_HEAD_LINES + NUMBERED_TAIL_LINES + 1
   let keep = (index : Int32) => {
     !clamped ||
     index < NUMBERED_HEAD_LINES ||
     index >= total - NUMBERED_TAIL_LINES
   }
-  let lines = tokenized_lines(source, tokenizer, keep)
+  let lines = tokenized_lines(source_lines, tokenizer, keep)
   let width = total.to_string().length()
   let rows : Array[@rhtml.Html] = []
   for position, line in lines {

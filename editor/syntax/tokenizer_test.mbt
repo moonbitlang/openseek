@@ -1,117 +1,16 @@
 ///|
-/// Toy two-state tokenizer: `/* ... */` block comments carried across
-/// lines, everything else untokenized. Small enough to assert exact
-/// offsets, real enough to prove the state contract.
-priv struct BlockCommentToy {}
-
-///|
-let toy_code : @syntax.TokenizerState = TokenizerState()
-
-///|
-let toy_comment : @syntax.TokenizerState = toy_code.push_mode(b'c')
-
-///|
-impl @syntax.LineTokenizer for BlockCommentToy with fn initial_state(_self) {
-  toy_code
-}
-
-///|
-impl @syntax.LineTokenizer for BlockCommentToy with fn tokenize_line(
-  _self,
-  line_text,
-  state,
-) {
-  let tokens : Array[@syntax.LineToken] = []
-  let in_comment = for at = 0, view = line_text, in_comment = state ==
-                         toy_comment; view.length() > 0; {
-    lexmatch view with longest {
-      (re"^(?:/\*|\*/|[^*/]+|.)" as lexeme, after~) => {
-        let next = line_text.length() - after.length()
-        if in_comment || lexeme is "/*" {
-          @syntax.push_token(tokens, at, next, Comment)
-        }
-        continue next,
-          after,
-          if lexeme is "/*" {
-            true
-          } else if lexeme is "*/" {
-            false
-          } else {
-            in_comment
-          }
-      }
-      _ => break in_comment
-    }
-  } nobreak {
-    in_comment
-  }
-  (tokens, if in_comment { toy_comment } else { toy_code })
-}
-
-///|
-test "block comment state threads across lines" {
-  let toy : &@syntax.LineTokenizer = BlockCommentToy::{ }
-  let (line0, after_open) = toy.tokenize_line("aa /* bb", toy.initial_state())
-  debug_inspect(
-    line0,
-    content=(
-      #|[{ start: 3, end: 8, tag: Comment }]
-    ),
-  )
-  let (line1, after_close) = toy.tokenize_line("cc */ dd", after_open)
-  debug_inspect(
-    line1,
-    content=(
-      #|[{ start: 0, end: 5, tag: Comment }]
-    ),
-  )
-  assert_true(after_close == toy_code)
-
-  let (unicode, after_unicode) = toy.tokenize_line(
-    "\u{10348} /* ok */",
-    toy.initial_state(),
-  )
-  assert_eq(unicode, [{ start: 3, end: 11, tag: Comment, }])
-  assert_true(after_unicode == toy_code)
-}
-
-///|
-test "tokenizer state equality detects convergence" {
-  let toy : &@syntax.LineTokenizer = BlockCommentToy::{ }
-  let (_, after_open) = toy.tokenize_line("aa /* bb", toy.initial_state())
-  assert_true(after_open == toy_comment)
-  let (_, after_close) = toy.tokenize_line("cc */ dd", after_open)
-  assert_true(after_close == toy.initial_state())
-  let (_, untouched) = toy.tokenize_line("plain line", toy.initial_state())
-  assert_true(untouched == toy.initial_state())
-}
-
-///|
-test "tokenizer state stack edits preserve prior snapshots" {
-  let normal = @syntax.TokenizerState()
-  let template = normal.push_mode(b't')
-  let interpolation = template.push_mode(b'i')
-  assert_true(normal.last_mode() is None)
-  assert_true(template.last_mode() == Some(b't'))
-  assert_true(interpolation.last_mode() == Some(b'i'))
-  assert_true(interpolation.pop_mode() == template)
-  assert_true(template.pop_mode() == normal)
-  assert_true(normal.pop_mode() == normal)
-  debug_inspect(
-    interpolation,
-    content=(
-      #|TokenizerState("ti")
-    ),
-  )
+/// A stateless engine tokenizer factory for registry tests.
+fn toy_engine_tokenizer() -> @highlight.Tokenizer {
+  @highlight.Mode::new("toy", initial=(), tokenize_line=(_, state, _) => state).tokenizer()
 }
 
 ///|
 test "registry lookup resolves registered languages only" {
   let registry = @syntax.TokenizationRegistry()
-  assert_true(registry.get("toy") is None)
-  registry.register("toy", BlockCommentToy::{ }) |> ignore
-  assert_true(registry.get("toy") is Some(_))
-  assert_true(registry.get("unknown") is None)
+  assert_true(registry.create_tokenizer("toy") is None)
+  registry.register("toy", toy_engine_tokenizer) |> ignore
+  assert_true(registry.create_tokenizer("toy") is Some(_))
+  assert_true(registry.create_tokenizer("unknown") is None)
 }
 
 ///|
@@ -150,13 +49,14 @@ test "registry replacement makes stale dispose inert and active dispose notifies
     changed_languages.push(event.changed_languages)
     color_flags.push(event.changed_color_map)
     if changed_languages.length() == 1 {
-      support_visible_when_registered = registry.get("toy") is Some(_)
+      support_visible_when_registered = registry.create_tokenizer("toy")
+        is Some(_)
     }
   })
   |> ignore
 
-  let stale = registry.register("toy", BlockCommentToy::{ })
-  let active = registry.register("toy", BlockCommentToy::{ })
+  let stale = registry.register("toy", toy_engine_tokenizer)
+  let active = registry.register("toy", toy_engine_tokenizer)
   assert_true(support_visible_when_registered)
   assert_eq(changed_languages.length(), 2)
   assert_false(color_flags[0])
@@ -164,20 +64,20 @@ test "registry replacement makes stale dispose inert and active dispose notifies
 
   stale.dispose()
   assert_eq(changed_languages.length(), 2)
-  assert_true(registry.get("toy") is Some(_))
+  assert_true(registry.create_tokenizer("toy") is Some(_))
 
   active.dispose()
   assert_eq(changed_languages.length(), 3)
   assert_eq(changed_languages[2].join(","), "toy")
   assert_false(color_flags[2])
-  assert_true(registry.get("toy") is None)
+  assert_true(registry.create_tokenizer("toy") is None)
 }
 
 ///|
 test "registry is_resolved is true without lazy factory state" {
   let registry = @syntax.TokenizationRegistry()
   assert_true(registry.is_resolved("missing"))
-  registry.register("toy", BlockCommentToy::{ }) |> ignore
+  registry.register("toy", toy_engine_tokenizer) |> ignore
   assert_true(registry.is_resolved("toy"))
 }
 
@@ -192,8 +92,8 @@ test "registry color map retains CSS values and emits active languages" {
     color_flags.push(event.changed_color_map)
   })
   |> ignore
-  registry.register("moonbit", BlockCommentToy::{ }) |> ignore
-  registry.register("javascript", BlockCommentToy::{ }) |> ignore
+  registry.register("moonbit", toy_engine_tokenizer) |> ignore
+  registry.register("javascript", toy_engine_tokenizer) |> ignore
   changed_languages.clear()
   color_flags.clear()
 
@@ -226,4 +126,20 @@ test "registry default background requires color index two" {
   assert_true(registry.get_default_background() is None)
   registry.set_color_map(["zero", "one", "two"])
   assert_true(registry.get_default_background() == Some("two"))
+}
+
+///|
+test "registry creates a fresh tokenizer on every lookup" {
+  let registry = @syntax.TokenizationRegistry()
+  let created = Ref(0)
+  registry.register("toy", () => {
+    created.val += 1
+    toy_engine_tokenizer()
+  })
+  |> ignore
+  assert_eq(created.val, 0)
+  assert_true(registry.create_tokenizer("toy") is Some(_))
+  assert_true(registry.create_tokenizer("toy") is Some(_))
+  assert_eq(created.val, 2)
+  assert_true(registry.create_tokenizer("missing") is None)
 }
