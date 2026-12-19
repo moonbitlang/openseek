@@ -123,3 +123,34 @@ test "default color map resolves mtk classes to the workbench token vars" {
     "color: var(--vscode-token-keyword);",
   )
 }
+
+///|
+test "out-of-range language ids pack as the null language without touching other fields" {
+  // Raw shifts would land 256 in the token-type field and 2048 in the
+  // font-style field.
+  for language_id in [256, 1024, 2048, 1 << 15, -1] {
+    let comment = tag_to_metadata(
+      Comment,
+      font_style=TEST_FONT_STYLE_BOLD,
+      language_id~,
+    )
+    assert_eq(metadata_language_id(comment), 0)
+    assert_eq(
+      metadata_token_type(comment),
+      @common_tokens.STANDARD_TOKEN_TYPE_COMMENT,
+    )
+    assert_eq(metadata_font_style(comment), TEST_FONT_STYLE_BOLD)
+    assert_eq(metadata_foreground(comment), 7)
+    let plain = tag_to_metadata(Plain, language_id~)
+    assert_eq(
+      metadata_token_type(plain),
+      @common_tokens.STANDARD_TOKEN_TYPE_OTHER,
+    )
+    assert_eq(metadata_font_style(plain), @common_tokens.FONT_STYLE_NONE)
+    assert_eq(@common_tokens.TokenMetadata(plain).get_class_name(), "mtk1")
+  }
+  // The full 8-bit range is unchanged.
+  let last = tag_to_metadata(Keyword, language_id=@services.MAX_LANGUAGE_ID)
+  assert_eq(metadata_language_id(last), @services.MAX_LANGUAGE_ID)
+  assert_eq(metadata_foreground(last), 3)
+}

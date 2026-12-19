@@ -55,3 +55,21 @@ test "separate codecs allocate independently" {
   let in_first = first.register("elm")
   debug_inspect((in_first, second.encode_language_id("elm")), content="(6, 0)")
 }
+
+///|
+test "allocation stops at MAX_LANGUAGE_ID and further languages get the null id" {
+  let codec = LanguageIdCodec()
+  // Six built-ins occupy 0..=5; fill the rest of 0..=255 and overflow past it.
+  let ids = Array::makei(300, index => codec.register("lang-\{index}"))
+  for index, id in ids {
+    let expected = if index + 6 <= MAX_LANGUAGE_ID { index + 6 } else { 0 }
+    assert_eq(id, expected)
+  }
+  // Ids 0..=255 still round-trip; overflowed names are not recorded.
+  assert_eq(codec.encode_language_id("moonbit"), 2)
+  assert_eq(codec.register("lang-249"), MAX_LANGUAGE_ID)
+  assert_eq(codec.encode_language_id("lang-249"), MAX_LANGUAGE_ID)
+  assert_eq(codec.register("lang-250"), 0)
+  assert_eq(codec.encode_language_id("lang-250"), 0)
+  assert_eq(codec.language_id_to_language.length(), MAX_LANGUAGE_ID + 1)
+}
