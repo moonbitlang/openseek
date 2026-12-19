@@ -32,6 +32,7 @@
 pub fn definition(
   workspace_root~ : String = ".",
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     name="write",
@@ -70,7 +71,12 @@ pub fn definition(
       "required": ["path", "content"],
     }),
     execute=Async(arguments => {
-      execute_with_workspace(workspace_root, arguments, write_scope?)
+      execute_with_workspace(
+        workspace_root,
+        arguments,
+        write_scope?,
+        denied_writes?,
+      )
     }),
   )
 }
@@ -80,6 +86,7 @@ async fn execute_with_workspace(
   workspace_root : String,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
     error => {
@@ -91,7 +98,7 @@ async fn execute_with_workspace(
     }
   }
   let path = @workspace_path.resolve(workspace_root, input.path)
-  write_file(input, path~, write_scope?)
+  write_file(input, path~, write_scope?, denied_writes?)
 }
 
 ///|
@@ -99,6 +106,7 @@ async fn write_file(
   input : @decode.WriteInput,
   path~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   fn err(message : String) -> @agent_tool.ToolAction {
     // Every failure names the file it tried to write, as `edit`/`remove` do.
@@ -116,6 +124,14 @@ async fn write_file(
   // Classify the source and syntax gate by both the requested path and the
   // resolved target. New paths have no realpath yet.
   let target = @fs.realpath(path) catch { _ => path }
+  if @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
+    return err("write blocked: \{reason}")
+  }
+  if target != path &&
+    @write_scope.deny_write(write_scope?, denied_writes?, target)
+    is Some(reason) {
+    return err("write blocked: \{reason}")
+  }
   let initially_exists = @fs.exists(path)
   if initially_exists && (is_mbt_source(path) || is_mbt_source(target)) {
     return err(
@@ -147,14 +163,25 @@ async fn write_file(
     }
   }
   // Containment check at the moment of writing (before parent directories
-  // are created for the target).
-  if write_scope is Some(scope) && scope.deny_reason(path) is Some(reason) {
+  // are created for the target), checking both the requested path and any
+  // resolved symlink target.
+  if @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
     return err("write blocked: \{reason}")
   }
-  if @fs.exists(path) && (@fs.realpath(path) catch { _ => path }) != target {
+  let current_target = @fs.realpath(path) catch { _ => path }
+  if current_target != path &&
+    @write_scope.deny_write(write_scope?, denied_writes?, current_target)
+    is Some(reason) {
+    return err("write blocked: \{reason}")
+  }
+  if @fs.exists(path) && current_target != target {
     return err("file target changed before writing; re-read and retry")
   }
   if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
+    if denied_writes is Some(denied) &&
+      denied.deny_mkdir_reason(dir) is Some(reason) {
+      return err("write blocked: \{reason}")
+    }
     @fs.mkdir(dir, recursive=true, allow_existing=true)
   }
   let existed = initially_exists && @fs.exists(path)

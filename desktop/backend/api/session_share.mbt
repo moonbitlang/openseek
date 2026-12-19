@@ -38,7 +38,10 @@ async fn SessionShare::publish(
 ) -> @protocol.SessionShareReply {
   try {
     on_progress(Preparing)
-    let files = self.state.capture_conversation(self.payload.source)
+    let files = self.state.capture_conversation(
+      self.payload.source,
+      max_multipart_bytes=ShareMultipartArtifactCap,
+    )
     self.upload(files, credential, server_url~, on_progress~)
   } catch {
     @shares.EmptyTitle | @shares.Oversized as refusal =>

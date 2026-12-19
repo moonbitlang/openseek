@@ -306,6 +306,18 @@ async fn run_serve(
       Some(store) => Some(store.scratch_dir(initial_session.id()))
       None => ephemeral_scratch
     }
+    let session_artifacts_dir = if @setup.artifacts_disabled(matches) {
+      None
+    } else {
+      match @setup.artifacts_dir_override(matches, workspace_root~) {
+        Some(dir) => Some(dir)
+        None =>
+          match store {
+            Some(store) => Some(store.artifacts_dir(initial_session.id()))
+            None => None
+          }
+      }
+    }
     let mcp_service = mcp.serve(
       scope,
       ask_user?,
@@ -318,6 +330,7 @@ async fn run_serve(
       subagents?,
       job_log_dir?,
       session_scratch_dir?,
+      session_artifacts_dir?,
       on_background_wake=() => {
         ignore(steps.try_put(BackgroundNotice) catch { _ => false })
       },

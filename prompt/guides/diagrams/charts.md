@@ -23,14 +23,17 @@ period and source. State the takeaway in prose instead of repeating every label.
 ## Interactive charts (preferred for exploration)
 
 When hover inspection, series toggling, selection, or input controls help answer
-the question, build an interactive HTML artifact (see `guide:artifacts`) from
-`<bundled-resources>/artifact/rabbita/` (`init.mbtx`, `write.mbtx`,
-`build.mbtx`). That starter already pins `moonbit-community/moonplot` and
-`moonbit-community/moonplot/rabbita` (`@plot_dom`).
+the question, prefer authoring a **direct self-contained HTML/CSS/JS** chart
+using inline SVG/Canvas plus the host `--host-*` theme tokens and publishing it
+with `artifact(action="publish", name="<name>-v1.html", content=...)` (see
+`guide:artifacts`).
 
-`@plot_dom.view` supports hover/click picking, line x-snapping
-(`hit_mode=XNearest`), interactive legend toggles (`legend` + `ToggleSeries`),
-and custom tooltips (`tooltip=info => ...`):
+If a complex statistical or scientific interactive chart needs MoonPlot's
+plotting engine, you may build it in `<session scratch>` using
+`moonbit-community/moonplot` + `moonbit-community/moonplot/rabbita`
+(`@plot_dom`), then publish only the resulting self-contained `.html` via
+`artifact(action="publish", name="<name>-v1.html", from_path=...)` while keeping
+build sources in `<session scratch>`:
 
 ```moonbit nocheck
 let chart = figure.to_drawing()
@@ -49,13 +52,14 @@ let chart = figure.to_drawing()
 ```
 
 Keep control and chart chrome legible in both light and dark themes using
-`light-dark(...)` and `[data-theme]`, and avoid hardcoding a non-responsive
-width on the rendered SVG.
+`--host-*` variables, `light-dark(...)`, and `[data-theme]`, and avoid
+hardcoding a non-responsive width on the rendered SVG.
 
 ## Static SVG charts
 
 When a static figure is sufficient and no controls or hover tooltips are needed,
-generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`),
-save it under `<session scratch>/artifact/<name>.svg`, and reference it with an
-`openseek-file artifact` fence (or `openseek-file` for a downloadable file
-card; see `guide:artifacts`).
+generate SVG directly with `moonbit-community/moonplot` (`figure.to_svg_checked()`)
+into `<session scratch>/<name>.svg`, publish it with
+`artifact(action="publish", name="<name>-v1.svg", from_path="<session scratch>/<name>.svg")`,
+and embed the returned `artifact/<name>-v1.svg` with an `openseek-file artifact`
+fence (or `openseek-file` for a downloadable file card; see `guide:artifacts`).
