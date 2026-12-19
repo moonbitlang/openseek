@@ -20,6 +20,7 @@ pub impl Show for WriteScopeError
 // Types and methods
 type DeniedWriteRoots
 pub fn DeniedWriteRoots::DeniedWriteRoots(Array[String], reason~ : String) -> Self
+pub async fn DeniedWriteRoots::deny_mkdir_reason(Self, String) -> String? noraise
 pub async fn DeniedWriteRoots::deny_reason(Self, String) -> String? noraise
 
 type WriteScope

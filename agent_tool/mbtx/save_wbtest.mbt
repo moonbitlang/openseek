@@ -42,6 +42,8 @@ async test "save_script blocks writes into denied_writes roots directly and via 
       candidate in [
         ".openseek/sessions/s1/artifacts/pwn.mbtx",
         "\{ws}/scratch-link/../artifacts/pwn.mbtx",
+        "\{ws}/.openseek/sessions/s1/artifacts/poison/../../escape.mbtx",
+        "\{ws}/.openseek/sessions/s1/artifacts/poison\u{0}/../../escape.mbtx",
       ] {
       try
         ignore(
@@ -55,10 +57,7 @@ async test "save_script blocks writes into denied_writes roots directly and via 
           ),
         )
       catch {
-        err => {
-          assert_true("\{err}".contains("save blocked"))
-          assert_true("\{err}".contains("artifact tool"))
-        }
+        err => assert_true("\{err}".contains("save blocked"), msg="\{err}")
       } noraise {
         _ => fail("expected save_script to block \{candidate}")
       }

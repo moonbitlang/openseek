@@ -459,3 +459,64 @@ async test "artifact tool scrubs trailing-slash artifacts_dir and ancestor mkdir
     assert_false(res.content.contains(blocked_ancestor), msg=res.content)
   })
 }
+
+///|
+async test "artifact tool handles trailing-slash artifacts_dir and scratch_dir cleanly and still rejects symlinks" {
+  @vfs.with_tmpdir(dir => {
+    let ws = dir + "/ws"
+    @fs.mkdir(ws)
+    // Positive: trailing slash on both unmaterialized parent (`out/artifacts/`)
+    // and unmaterialized `scratch/` succeeds on first publish, list, read, and copy_to_scratch.
+    let trailing_artifacts = dir + "/out/artifacts/"
+    let trailing_scratch = dir + "/out/scratch/"
+    let tool = @artifact.definition(
+      artifacts_dir=trailing_artifacts,
+      workspace_root=ws,
+      scratch_dir=trailing_scratch,
+    )
+    let pub_res = call_artifact(tool, {
+      "action": "publish",
+      "name": "ok.html",
+      "content": "<p>ok</p>",
+    })
+    assert_false(pub_res.is_error, msg=pub_res.content)
+    let read_res = call_artifact(tool, { "action": "read", "name": "ok.html" })
+    assert_false(read_res.is_error, msg=read_res.content)
+    assert_eq(read_res.content, "<p>ok</p>")
+    let copy_res = call_artifact(tool, {
+      "action": "copy_to_scratch",
+      "name": "ok.html",
+      "dest": "staged/ok.html",
+    })
+    assert_false(copy_res.is_error, msg=copy_res.content)
+    assert_eq(@fs.read_text(dir + "/out/scratch/staged/ok.html"), "<p>ok</p>")
+
+    // Negative: trailing slash on a symlinked artifacts_dir must NOT bypass lstat symlink rejection.
+    let outside = dir + "/outside"
+    @fs.mkdir(outside)
+    @fs.write_text(
+      outside + "/secret.html",
+      "<p>secret</p>",
+      create_mode=CreateOrTruncate,
+    )
+    let linked_artifacts = dir + "/linked-artifacts"
+    @fs.symlink(target=outside, linked_artifacts)
+    let linked_tool = @artifact.definition(
+      artifacts_dir=linked_artifacts + "/",
+      workspace_root=ws,
+    )
+    let list_linked = call_artifact(linked_tool, { "action": "list" })
+    assert_true(list_linked.is_error)
+    assert_true(
+      list_linked.content.contains("not a regular directory"),
+      msg=list_linked.content,
+    )
+    let pub_linked = call_artifact(linked_tool, {
+      "action": "publish",
+      "name": "evil.html",
+      "content": "<p>evil</p>",
+    })
+    assert_true(pub_linked.is_error)
+    assert_false(@fs.exists(outside + "/evil.html"))
+  })
+}
