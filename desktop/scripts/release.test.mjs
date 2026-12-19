@@ -511,6 +511,24 @@ test("public Windows channel authenticates the exact manifest and versioned inst
   await assert.rejects(check(), /Invalid Windows installer signature/);
 });
 
+test("only rollback accepts the previous signed GitHub installer URL", async t => {
+  const { release } = await githubFixture(t);
+  const version = "v0.1.9";
+  const base = `https://github.com/owner/repo/releases/download/${version}`;
+  const file = ReleaseFiles["windows-x64"];
+  const setup = await fs.readFile(join(release.dist, file));
+  await signWindowsUpdate({ version: "0.1.9", path: join(release.dist, file),
+    url: `${base}/${file}`, privateKey, publicKey });
+  await assert.rejects(release.verifyLocalWindowsUpdate(version), /does not describe/);
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.ok(url.startsWith(base + "/"));
+    return new Response(await fs.readFile(join(release.dist, basename(url))));
+  });
+  await release.verifyPublicWindowsUpdate(version, `download/${version}`, {
+    size: setup.length, sha256: createHash("sha256").update(setup).digest("hex"),
+  });
+});
+
 test("signing rejects a mismatched package key or missing private key", async t => {
   const { release } = await githubFixture(t);
   const target = { ...release.windowsTarget("v0.1.9"), path: join(release.dist, ReleaseFiles["windows-x64"]) };
