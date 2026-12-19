@@ -270,6 +270,24 @@ fn trim_trailing_path_separators(path : String, windows~ : Bool) -> String {
 }
 
 ///|
+fn push_scrub_variant(candidates : Array[String], value : String) -> Unit {
+  if value.is_empty() || value == "/" || value == "\\" || value == "\\\\" {
+    return
+  }
+  if !candidates.contains(value) {
+    candidates.push(value)
+  }
+  let escaped = value.escape(quote=false)
+  if !escaped.is_empty() &&
+    escaped != "/" &&
+    escaped != "\\" &&
+    escaped != "\\\\" &&
+    !candidates.contains(escaped) {
+    candidates.push(escaped)
+  }
+}
+
+///|
 fn push_scrub_variants(
   candidates : Array[String],
   raw : String,
@@ -280,21 +298,10 @@ fn push_scrub_variants(
   }
   let trimmed = trim_trailing_path_separators(raw, windows~)
   for base in [raw, trimmed] {
-    if base.is_empty() || base == "/" {
-      continue
-    }
-    if !candidates.contains(base) {
-      candidates.push(base)
-    }
+    push_scrub_variant(candidates, base)
     if windows {
-      let fwd = base.replace_all(old="\\", new="/")
-      if !fwd.is_empty() && !candidates.contains(fwd) {
-        candidates.push(fwd)
-      }
-      let bwd = base.replace_all(old="/", new="\\")
-      if !bwd.is_empty() && !candidates.contains(bwd) {
-        candidates.push(bwd)
-      }
+      push_scrub_variant(candidates, base.replace_all(old="\\", new="/"))
+      push_scrub_variant(candidates, base.replace_all(old="/", new="\\"))
     }
   }
 }
