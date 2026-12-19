@@ -5,24 +5,24 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
   "openseek_desktop/backend/internal/workspaces",
-  "openseek_desktop/protocol",
 }
 
 // Values
-pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit, workspaces~ : @workspaces.Registry) -> Unit
+pub async fn add_session_to_new_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (@moonbitlang/moonbit365_workspace/worktree.ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit, workspaces~ : @workspaces.Registry) -> Unit
 
-pub async fn add_session_to_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> Unit
+pub async fn add_session_to_worktree(@pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit) -> Unit
 
-pub async fn create(WorktreeHost, @pathx.Absolute, WorktreeOwner, (Array[@protocol.WorktreeInfo]) -> Unit, name? : String) -> @protocol.WorktreeCreateReply
+pub async fn create(WorktreeHost, @pathx.Absolute, WorktreeOwner, (Array[@types.WorktreeInfo]) -> Unit, name? : String) -> @types.WorktreeCreateReply
 
-pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@protocol.WorktreeInfo]?
+pub async fn drop_placements(@pathx.Absolute, Array[String]) -> Array[@types.WorktreeInfo]?
 
-pub async fn list(@pathx.Absolute, workspaces~ : @workspaces.Registry) -> @protocol.WorktreesReply
+pub async fn list(@pathx.Absolute, workspaces~ : @workspaces.Registry) -> @types.WorktreesReply
 
 pub async fn owner_dir(@pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
 
-pub async fn remove(WorktreeHost, @pathx.Absolute, String, Bool, (Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.WorktreesReply
+pub async fn remove(WorktreeHost, @pathx.Absolute, String, Bool, (Array[@types.WorktreeInfo]) -> Unit) -> @types.WorktreesReply
 
 pub async fn run_dir(@pathx.Absolute, String) -> @pathx.Absolute
 
@@ -31,18 +31,8 @@ pub async fn tree_base(@pathx.Absolute, String) -> String?
 pub async fn tree_dir(@pathx.Absolute, String) -> @pathx.Absolute?
 
 // Errors
-#derive(@debug.Debug)
-pub suberror WorktreeError {
-  WorktreeError(String)
-}
 
 // Types and methods
-pub enum ForkCheckout {
-  WorkspaceRoot(@pathx.Absolute)
-  NewWorktree(dir~ : @pathx.Absolute, uncommitted~ : Array[String], omitted~ : Int32)
-}
-pub fn ForkCheckout::dir(Self) -> @pathx.Absolute
-
 pub(all) struct WorktreeHost {
   workspaces : @workspaces.Registry
   lifecycle_lock : @async.Mutex
@@ -53,11 +43,14 @@ pub(all) struct WorktreeHost {
 
 #derive(Eq, @debug.Debug)
 type WorktreeOwner
-pub async fn WorktreeOwner::archive_check(Self, WorktreeHost) -> @protocol.ArchiveNeedsForceReply?
-pub async fn WorktreeOwner::archive_checkout(Self, WorktreeHost, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.ArchiveNeedsForceReply?
-pub async fn WorktreeOwner::checkout_removal(Self, WorktreeHost, workspace? : @pathx.Absolute, family? : Array[String]) -> @protocol.CheckoutRemoval?
+pub async fn WorktreeOwner::archive_check(Self, WorktreeHost) -> @types.ArchiveNeedsForceReply?
+pub async fn WorktreeOwner::archive_checkout(Self, WorktreeHost, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @types.ArchiveNeedsForceReply?
+pub async fn WorktreeOwner::checkout_removal(Self, WorktreeHost, workspace? : @pathx.Absolute, family? : Array[String]) -> @types.CheckoutRemoval?
 pub fn WorktreeOwner::openseek(String) -> Self
 
 // Type aliases
+pub using @moonbitlang/moonbit365_workspace/worktree {type ForkCheckout}
+
+pub using @moonbitlang/moonbit365_workspace/worktree {type WorktreeError}
 
 // Traits

@@ -1,3 +1,4 @@
 import {
+  "moonbitlang/moonbit365_workspace/json_object",
   "moonbitlang/core/json",
 }

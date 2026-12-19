@@ -9,6 +9,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -394,7 +395,7 @@ pub(all) enum StatusComponent {
 }
 
 pub(all) struct WorktreeArchiveDialog {
-  refusal : @protocol.ArchiveNeedsForceReply
+  refusal : @types.ArchiveNeedsForceReply
   conversation_noun : String
   cancel : @cmd.Cmd
   confirm : @cmd.Cmd

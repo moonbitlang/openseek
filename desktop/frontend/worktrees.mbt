@@ -157,8 +157,8 @@ fn start_in_new_worktree(
             }
           }
           let reply = match result {
-            @protocol.WorktreeCreatedReply(reply) => reply
-            @protocol.WorktreeCreateError(message) => {
+            WorktreeCreatedReply(reply) => reply
+            WorktreeCreateError(message) => {
               scheduler.add(
                 device_dispatch(
                   WorktreeSetupFailed(
@@ -321,8 +321,8 @@ fn send_command_in_new_worktree(
             }
           }
           let reply = match result {
-            @protocol.WorktreeCreatedReply(reply) => reply
-            @protocol.WorktreeCreateError(message) => {
+            WorktreeCreatedReply(reply) => reply
+            WorktreeCreateError(message) => {
               scheduler.add(
                 device_dispatch(
                   SessionCommandDelivered(
@@ -426,10 +426,10 @@ fn run_shell_in_new_worktree(
               workspace: workspace.path,
               session,
             }) {
-            @protocol.WorktreeCreatedReply(reply) if !reply.name.is_empty() =>
+            WorktreeCreatedReply(reply) if !reply.name.is_empty() =>
               Ok(reply.name)
-            @protocol.WorktreeCreatedReply(_) => Err("incomplete reply")
-            @protocol.WorktreeCreateError(message) => Err(message)
+            WorktreeCreatedReply(_) => Err("incomplete reply")
+            WorktreeCreateError(message) => Err(message)
           }
         },
       ) catch {
@@ -509,7 +509,7 @@ fn repair_worktree_cmd(
           return
         }
       }
-      if result is @protocol.WorktreeCreateError(message) {
+      if result is WorktreeCreateError(message) {
         scheduler.add(
           dispatch(
             WorktreeFailed(

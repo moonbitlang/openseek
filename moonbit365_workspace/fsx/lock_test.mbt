@@ -60,5 +60,5 @@ async test "a lock can be retaken after release" {
     @fsx.write_text(file, "held")
     lock.release()
   }
-  assert_eq(@fsx.read_text(file), "held")
+  assert_eq(@fs.read_text(file.to_string()), "held")
 }
