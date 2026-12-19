@@ -435,40 +435,48 @@ async fn entry_exists_no_follow(path : String) -> Bool {
 
 ///|
 async fn ensure_artifacts_dir(artifacts_dir : String) -> String {
-  let exists = entry_exists_no_follow(artifacts_dir) catch {
+  let dir = trim_trailing_path_separators(
+    artifacts_dir,
+    windows=@async.platform is Windows,
+  )
+  let exists = entry_exists_no_follow(dir) catch {
     _ => fail("cannot access artifacts directory")
   }
   if !exists {
-    @fs.mkdir(artifacts_dir, recursive=true, permission=0o700) catch {
+    @fs.mkdir(dir, recursive=true, permission=0o700) catch {
       _ => fail("cannot create artifacts directory")
     }
   }
-  let kind = @fs.kind(artifacts_dir, follow_symlink=false) catch {
+  let kind = @fs.kind(dir, follow_symlink=false) catch {
     _ => fail("cannot inspect artifacts directory")
   }
   guard kind is Directory else {
     fail("artifacts directory is not a regular directory")
   }
-  @fs.realpath(artifacts_dir) catch {
+  @fs.realpath(dir) catch {
     _ => fail("cannot resolve artifacts directory")
   }
 }
 
 ///|
 async fn existing_artifacts_dir(artifacts_dir : String) -> String? {
-  let exists = entry_exists_no_follow(artifacts_dir) catch {
+  let dir = trim_trailing_path_separators(
+    artifacts_dir,
+    windows=@async.platform is Windows,
+  )
+  let exists = entry_exists_no_follow(dir) catch {
     _ => fail("cannot access artifacts directory")
   }
   if !exists {
     return None
   }
-  let kind = @fs.kind(artifacts_dir, follow_symlink=false) catch {
+  let kind = @fs.kind(dir, follow_symlink=false) catch {
     _ => fail("cannot inspect artifacts directory")
   }
   guard kind is Directory else {
     fail("artifacts directory is not a regular directory")
   }
-  let real = @fs.realpath(artifacts_dir) catch {
+  let real = @fs.realpath(dir) catch {
     _ => fail("cannot resolve artifacts directory")
   }
   Some(real)
@@ -805,11 +813,15 @@ async fn copy_artifact_to_scratch(
   dest~ : String,
   overwrite~ : Bool,
 ) -> @agent_tool.ToolAction {
-  guard scratch_dir is Some(scratch) else {
+  guard scratch_dir is Some(raw_scratch) else {
     fail(
       "copy_to_scratch is unavailable because this session has no scratch directory",
     )
   }
+  let scratch = trim_trailing_path_separators(
+    raw_scratch,
+    windows=@async.platform is Windows,
+  )
   guard existing_artifacts_dir(artifacts_dir) is Some(canon_artifacts) else {
     fail("artifact '\{name}' not found")
   }

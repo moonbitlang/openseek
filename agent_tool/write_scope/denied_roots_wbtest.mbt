@@ -140,6 +140,23 @@ test "windows path normalization handles case, trailing dots/spaces, and drive-r
     ),
     None,
   )
+  // Embedded NUL bytes fail closed on both Windows and POSIX.
+  assert_eq(
+    split_anchor_and_segments(
+      "C:\\work",
+      "C:\\work\\artifacts\\poison\u{0}\\..\\..\\escape.txt",
+      windows=true,
+    ),
+    None,
+  )
+  assert_eq(
+    split_anchor_and_segments(
+      "/work",
+      "/work/artifacts/poison\u{0}/../../escape.txt",
+      windows=false,
+    ),
+    None,
+  )
 }
 
 ///|

@@ -32,6 +32,9 @@ pub async fn DeniedWriteRoots::deny_reason(
   path : String,
 ) -> String? noraise {
   guard !self.roots.is_empty() else { return None }
+  if path.contains_char('\u{0}') {
+    return Some("path must not contain NUL bytes")
+  }
   let windows = @async.platform is Windows
   let case_insensitive = @async.platform is (MacOS | Windows)
   let cwd = @fs.realpath(".") catch { _ => "." }
@@ -64,6 +67,92 @@ pub async fn DeniedWriteRoots::deny_reason(
         windows~,
         case_insensitive~,
       ) {
+      return Some(self.reason)
+    }
+  }
+  None
+}
+
+///|
+/// Return `Some(reason)` when recursively creating `dir` (`mkdir -p`) could
+/// enter or materialize any protected root in `self`, including intermediate
+/// path prefixes before a trailing `..` (e.g. `artifacts/poison/../..`) or
+/// paths containing NUL bytes that OS APIs would truncate.
+pub async fn DeniedWriteRoots::deny_mkdir_reason(
+  self : DeniedWriteRoots,
+  dir : String,
+) -> String? noraise {
+  guard !self.roots.is_empty() else { return None }
+  if self.deny_reason(dir) is Some(reason) {
+    return Some(reason)
+  }
+  let windows = @async.platform is Windows
+  let case_insensitive = @async.platform is (MacOS | Windows)
+  let cwd = @fs.realpath(".") catch { _ => "." }
+  guard split_anchor_and_segments(cwd, dir, windows~)
+    is Some((anchor, segments)) else {
+    return Some(
+      "path does not resolve through a real directory (dangling or unreadable symlink)",
+    )
+  }
+  let root_pairs : Array[(String, String)] = []
+  for root in self.roots {
+    let fallback_root = absolutize_fallback(cwd, root, windows~)
+    let canon_root = resolve_namei(cwd, root, windows~, follow_final=true).unwrap_or(
+      fallback_root,
+    )
+    root_pairs.push((canon_root, fallback_root))
+  }
+  fn matches_any_root(candidate : String) -> Bool {
+    for pair in root_pairs {
+      let (canon_root, fallback_root) = pair
+      if path_is_under_root(canon_root, candidate, windows~, case_insensitive~) ||
+        path_is_under_root(
+          fallback_root,
+          candidate,
+          windows~,
+          case_insensitive~,
+        ) {
+        return true
+      }
+    }
+    false
+  }
+
+  let mut current = anchor
+  let mut lexical = anchor
+  for seg in segments {
+    if seg == ".." {
+      if path_exists_no_follow(current) {
+        let real = @fs.realpath(current) catch {
+          _ =>
+            return Some(
+              "path does not resolve through a real directory (dangling or unreadable symlink)",
+            )
+        }
+        current = strip_root_slash(real, windows~)
+      }
+      current = parent_step(current, windows~)
+      lexical = parent_step(lexical, windows~)
+      if matches_any_root(current) || matches_any_root(lexical) {
+        return Some(self.reason)
+      }
+      continue
+    }
+    let next = join_step(current, seg)
+    lexical = join_step(lexical, seg)
+    if path_exists_no_follow(next) {
+      let real = @fs.realpath(next) catch {
+        _ =>
+          return Some(
+            "path does not resolve through a real directory (dangling or unreadable symlink)",
+          )
+      }
+      current = strip_root_slash(real, windows~)
+    } else {
+      current = next
+    }
+    if matches_any_root(current) || matches_any_root(lexical) {
       return Some(self.reason)
     }
   }
@@ -177,6 +266,9 @@ fn split_anchor_and_segments(
   raw : String,
   windows~ : Bool,
 ) -> (String, Array[String])? {
+  if raw.contains_char('\u{0}') || cwd.contains_char('\u{0}') {
+    return None
+  }
   let clean_cwd = strip_root_slash(cwd, windows~)
   let path = if windows {
     guard normalize_windows_device_prefix(raw.replace_all(old="\\", new="/"))

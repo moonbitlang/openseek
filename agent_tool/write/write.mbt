@@ -178,7 +178,8 @@ async fn write_file(
     return err("file target changed before writing; re-read and retry")
   }
   if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
-    if denied_writes is Some(denied) && denied.deny_reason(dir) is Some(reason) {
+    if denied_writes is Some(denied) &&
+      denied.deny_mkdir_reason(dir) is Some(reason) {
       return err("write blocked: \{reason}")
     }
     @fs.mkdir(dir, recursive=true, allow_existing=true)
