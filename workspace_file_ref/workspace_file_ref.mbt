@@ -369,14 +369,25 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
   let mut pending : Array[String] = []
   let mut index = 0
   while index < lines.length() {
-    if opening_fence(lines[index]) is Some((fence_char, fence_length, info)) &&
-      closing_fence(lines, index + 1, fence_char, fence_length) is Some(close) &&
-      parse(info, lines[index + 1:close].join("\n"), closed=true)
-      is Some(reference) {
-      flush_text(parts, pending)
-      parts.push(File(reference))
-      pending = []
-      index = close + 1
+    if opening_fence(lines[index]) is Some((fence_char, fence_length, info)) {
+      // Consume the whole block, including ordinary Markdown examples, so
+      // file fences inside a code sample never become export references.
+      let end = closing_fence(lines, index + 1, fence_char, fence_length).unwrap_or(
+        lines.length(),
+      )
+      if end < lines.length() &&
+        (info == FenceLanguage || info == ArtifactFenceLanguage) &&
+        parse(info, lines[index + 1:end].join("\n"), closed=true)
+        is Some(reference) {
+        flush_text(parts, pending)
+        pending = []
+        parts.push(File(reference))
+      } else {
+        for line in lines[index:end + 1] {
+          pending.push(line)
+        }
+      }
+      index = end + 1
       continue
     }
     pending.push(lines[index])
@@ -395,11 +406,10 @@ fn flush_text(parts : Array[MarkdownPart], pending : Array[String]) -> Unit {
 }
 
 ///|
-/// Return the opening fence character (` or ~), its count, and the recognized
-/// file fence info.
+/// Return the opening fence character (` or ~), its count, and the info string.
 fn opening_fence(line : String) -> (UInt16, Int32, String)? {
   let candidate = line.trim_start()
-  guard candidate.length() >= FenceLanguage.length() + 3 else { return None }
+  guard candidate.length() >= 3 else { return None }
   let fence_char = candidate[0]
   guard fence_char == '`' || fence_char == '~' else { return None }
   let mut count = 0
@@ -408,9 +418,7 @@ fn opening_fence(line : String) -> (UInt16, Int32, String)? {
   }
   guard count >= 3 else { return None }
   let info = candidate[count:].trim()
-  guard info == FenceLanguage || info == ArtifactFenceLanguage else {
-    return None
-  }
+  guard fence_char != '`' || !info.contains("`") else { return None }
   Some((fence_char, count, info.to_owned()))
 }
 
@@ -421,9 +429,6 @@ fn closing_fence(
   fence_char : UInt16,
   minimum : Int32,
 ) -> Int32? {
-  // Valid file fences contain at most one non-empty line; aborting on a second
-  // non-empty line keeps scanning strictly linear on malformed inputs.
-  let mut saw_content = false
   for index in start..<lines.length() {
     let candidate = lines[index].trim()
     if candidate.length() >= minimum && candidate[0] == fence_char {
@@ -434,12 +439,6 @@ fn closing_fence(
       if count >= minimum && candidate[count:].is_blank() {
         return Some(index)
       }
-    }
-    if !candidate.is_empty() {
-      if saw_content {
-        return None
-      }
-      saw_content = true
     }
   }
   None
@@ -645,6 +644,10 @@ test "markdown parts replace only closed valid file fences" {
   assert_true(parts[0] is Text(text) && text.has_prefix("intro"))
   assert_true(parts[1] is File(reference) && reference.name == "matrix.xlsx")
   assert_true(parts[2] is Text(text) && text.has_suffix("outro"))
+  let example = "~~~~markdown\n```openseek-file artifact\nartifact/private.html\n```\n~~~~"
+  assert_eq(markdown_parts(example), [Text(example)])
+  let nested = "````\n```openseek-file artifact\nartifact/private.html\n```\n````"
+  assert_eq(markdown_parts(nested), [Text(nested)])
   let unfinished = markdown_parts("```openseek-file\nreports/a.txt")
   assert_eq(unfinished.length(), 1)
   assert_true(unfinished[0] is Text(text) && text.contains("openseek-file"))
@@ -710,13 +713,11 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
     assert_true(parse(FenceLanguage, rejected, closed=true) is None)
   }
 
-  // Repeated opening fences followed by one valid block stay linear and parse cleanly.
+  // Repeated opening fences within a malformed block stay literal.
   let repeated = "```openseek-file artifact\n".repeat(2000) +
     "scratch/artifact/real.html\n```"
   let parts = markdown_parts(repeated)
-  assert_true(
-    parts.last() is Some(File({ path: "scratch/artifact/real.html", .. })),
-  )
+  assert_true(parts[:] is [Text(_)])
 
   // Tilde fences match CommonMark; mismatched backtick/tilde fences stay text;
   // repeated unclosed tilde fences remain linear.
@@ -736,9 +737,7 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
       }
     })
     .collect()
-  assert_eq(tilde_files, [
-    "scratch/artifact/tilde.html", "scratch/artifact/final.svg",
-  ])
+  assert_eq(tilde_files, ["scratch/artifact/tilde.html"])
 }
 
 ///|

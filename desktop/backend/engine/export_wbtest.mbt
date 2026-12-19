@@ -388,6 +388,9 @@ async test "ConversationExport::capture blocks intra-session symlink escapes and
   let long_name = "中".repeat(43) + ".html"
   let answer =
     $|```openseek-file artifact
+    $|report.html
+    $|```
+    $|```openseek-file artifact
     $|artifact/good.html
     $|```
     $|```openseek-file artifact
@@ -422,6 +425,7 @@ async test "ConversationExport::capture blocks intra-session symlink escapes and
   @fs.symlink(target="../scratch/secret.txt", "\{artifacts_dir}/leak.html")
   // Workspace files with invalid session artifact names must NEVER be exported via workspace fallback.
   @fsx.ensure_dir(Path("\{dir}/ws/artifact"))
+  @fs.write_text("\{dir}/ws/report.html", "PRIVATE_WORKSPACE_REPORT")
   @fs.write_text("\{dir}/ws/artifact/NUL.html", "POISON_NUL")
   @fs.write_text("\{dir}/ws/artifact/\{long_name}", "POISON_LONG")
   let manager = new_engine_manager("unused", workspaces~)
@@ -436,6 +440,7 @@ async test "ConversationExport::capture blocks intra-session symlink escapes and
   assert_true(exported.json.contains("artifact/target.html"))
   assert_false(exported.json.contains("SECRET_SCRATCH_TOKEN"))
   assert_false(exported.json.contains("HIDDEN_LEGACY_TOKEN"))
+  assert_false(exported.json.contains("PRIVATE_WORKSPACE_REPORT"))
   assert_false(exported.json.contains("POISON_NUL"))
   assert_false(exported.json.contains("POISON_LONG"))
   // The resulting export must cleanly pass session_import validation.
