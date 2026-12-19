@@ -107,7 +107,7 @@ fn update_quick_open(
     )
     return (@cmd.batch([cmd, open]), next)
   }
-  let (open_cmd, model) = request_open_path(
+  let (open_cmd, model) = request_open_workspace_path(
     dispatch,
     { ..model, screen: Chat, },
     target.path,

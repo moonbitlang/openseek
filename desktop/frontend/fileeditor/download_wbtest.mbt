@@ -93,3 +93,43 @@ test "download completions are fenced by account epoch and owner" {
     ),
   )
 }
+
+///|
+test "Cloud session artifact URIs target scope=artifact for downloads and stats" {
+  let ctx = cloud_ctx("account-a", "session", 4)
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "account-a", "session",
+  ).unwrap()
+  let artifact = @resource.join_relative(
+    artifact_root,
+    Relative("speedup-v1.html"),
+  )
+  let nested_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("sub/chart.svg"),
+  )
+  let workspace_file = ctx.resource(Relative("speedup-v1.html")).unwrap()
+  assert_eq(
+    ctx.cloud_file_target(artifact),
+    Some((@protocol.CloudFileScope::Artifact, Relative("speedup-v1.html"))),
+  )
+  assert_eq(
+    ctx.cloud_file_target(workspace_file),
+    Some((@protocol.CloudFileScope::Workspace, Relative("speedup-v1.html"))),
+  )
+  assert_eq(reference_file(ctx.owner, artifact), "artifact/speedup-v1.html")
+  assert_eq(
+    reference_file(ctx.owner, nested_artifact),
+    "scratch/artifact/sub/chart.svg",
+  )
+  assert_eq(reference_file(ctx.owner, workspace_file), "speedup-v1.html")
+  let ctx = { ..ctx, active_file: Some(artifact), open_files: [artifact], }
+  let (state, _) = sync(test_emit(), State::empty(), ctx)
+  let (_, pending) = update(
+    test_emit(),
+    DownloadFile(desktop=false, path=artifact),
+    state,
+    ctx,
+  )
+  assert_eq(pending.download, Some(artifact))
+}

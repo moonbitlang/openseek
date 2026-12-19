@@ -43,6 +43,6 @@ pub fn file_target(
       let store = if archived { ".openseek/archived" } else { ".openseek" }
       Some((root, "\{store}/sessions/\{session}/scratch/artifact/\{relative}"))
     }
-    None => checkout.map(root => (root, file.path))
+    None => checkout.map(root => (root, file.normalized_path()))
   }
 }

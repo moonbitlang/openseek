@@ -51,6 +51,7 @@ priv enum UiMessage {
   ArtifactUnavailable
   ArtifactOversized
   ArtifactPreviewUnavailable
+  ArtifactRetry
 }
 
 ///|
@@ -322,5 +323,10 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, ArtifactPreviewUnavailable) => "無法預覽此檔案"
     (Japanese, ArtifactPreviewUnavailable) =>
       "このファイルをプレビューできません"
+    (English, ArtifactRetry) => "Retry"
+    (Spanish, ArtifactRetry) => "Reintentar"
+    (SimplifiedChinese, ArtifactRetry) => "重试"
+    (TraditionalChinese, ArtifactRetry) => "重試"
+    (Japanese, ArtifactRetry) => "再試行"
   }
 }

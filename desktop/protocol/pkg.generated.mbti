@@ -601,6 +601,7 @@ pub(all) struct CloudFileDownloadPayload {
   account : String
   session : String
   path : String
+  scope : CloudFileScope
   cached : CloudFileCache?
 }
 pub fn CloudFileDownloadPayload::to_json(Self) -> @json.Json
@@ -615,6 +616,15 @@ pub(all) enum CloudFileDownloadReply {
 pub fn CloudFileDownloadReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudFileDownloadReply
 pub impl @json.ToJson for CloudFileDownloadReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CloudFileScope {
+  Workspace
+  Artifact
+}
+pub fn CloudFileScope::to_json(Self) -> @json.Json
+pub impl @json.FromJson for CloudFileScope
+pub impl @json.ToJson for CloudFileScope
 
 pub(all) enum CloudHistoryCacheAction {
   List

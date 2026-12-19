@@ -19,6 +19,7 @@ import {
   "openseek_desktop/frontend/ui",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
+  "moonbitlang/openseek/workspace_file_ref",
 }
 
 supported_targets = "js"

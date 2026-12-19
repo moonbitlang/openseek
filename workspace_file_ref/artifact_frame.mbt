@@ -21,6 +21,7 @@ const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dar
 /// silently.
 let artifact_frame_resize : String =
   #|const MAX_HEIGHT = 16000;
+  #|const postHeight = parent.postMessage.bind(parent);
   #|const measure = () => {
   #|  const root = document.documentElement;
   #|  const body = document.body;
@@ -61,7 +62,12 @@ let artifact_frame_resize : String =
   #|  }
   #|  if (height === lastSent) return;
   #|  lastSent = height;
-  #|  parent.postMessage({ type: "openseek-artifact-height", height }, "*");
+  #|  postHeight(
+  #|    heightToken === null
+  #|      ? { type: "openseek-artifact-height", height }
+  #|      : { type: "openseek-artifact-height", height, token: heightToken },
+  #|    "*",
+  #|  );
   #|};
   #|const schedule = () => {
   #|  if (!pending) pending = requestAnimationFrame(sendNow);
@@ -190,10 +196,18 @@ fn strip_leading_doctype(content : String) -> String {
 /// Wrap self-contained artifact HTML/SVG with strict CSP, host design tokens,
 /// the host-provided `bridge_script`, Standards Mode doctype, auto-resize, and
 /// runtime error reporting.
-pub fn artifact_srcdoc(content : String, bridge_script~ : String) -> String {
+pub fn artifact_srcdoc(
+  content : String,
+  bridge_script~ : String,
+  height_token? : String,
+) -> String {
+  let height_token_binding = match height_token {
+    Some(token) => "const heightToken = \{Json::string(token).stringify()};\n"
+    None => "const heightToken = null;\n"
+  }
   "<!doctype html>" +
   "<meta http-equiv=\"Content-Security-Policy\" content=\"\{ARTIFACT_FRAME_POLICY}\"><meta name=\"referrer\" content=\"no-referrer\">" +
   ARTIFACT_FRAME_THEME_STYLE +
-  "<script>(() => {\nconst parent = window.parent;\n{\n\{artifact_frame_resize}\n}\n{\n\{bridge_script}\n}\n})();</script>" +
+  "<script>(() => {\nconst parent = window.parent;\n{\n\{height_token_binding}\{artifact_frame_resize}\n}\n{\n\{bridge_script}\n}\n})();</script>" +
   strip_leading_doctype(content)
 }

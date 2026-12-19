@@ -53,7 +53,7 @@ fn State::invalidate_cloud_documents(
 
 ///|
 priv enum CloudPruneScope {
-  OneSession(String?)
+  OneSession(Array[String])
   AccountRetirement(Array[String])
 }
 
@@ -66,10 +66,12 @@ fn[V] prune_cloud_uri_map(
   for uri, value in entries {
     let text = uri.to_string()
     let drop = match scope {
-      OneSession(Some(prefix)) => text.has_prefix(prefix)
-      OneSession(None) => false
+      OneSession(prefixes) => prefixes.any(prefix => text.has_prefix(prefix))
       AccountRetirement(surviving_roots) =>
-        text.has_prefix("openseek-cloud://") &&
+        (
+          text.has_prefix("openseek-cloud://") ||
+          text.has_prefix("openseek-cloud-artifact://")
+        ) &&
         !surviving_roots.any(prefix => text.has_prefix(prefix))
     }
     if !drop {
@@ -131,29 +133,43 @@ pub fn forget_cloud_files(
   }
   let prune_scope = match session {
     Some(id) => {
-      let root = @resource.cloud_root(@cloud.cloud_origin, account, id)
-      if root is Some(uri) {
+      let prefixes : Array[String] = []
+      if @resource.cloud_root(@cloud.cloud_origin, account, id) is Some(uri) {
         commands.push(forget_cloud_view_states(uri))
+        prefixes.push(uri.to_string())
       }
-      OneSession(root.map(uri => uri.to_string()))
+      if @resource.cloud_artifact_root(@cloud.cloud_origin, account, id)
+        is Some(uri) {
+        commands.push(forget_cloud_view_states(uri))
+        prefixes.push(uri.to_string())
+      }
+      OneSession(prefixes)
     }
     None => {
       let surviving_roots : Array[String] = []
-      for owner in cloud_documents.keys() {
-        if owner is @interop.Cloud(account=owner_account, session=owner_session) &&
-          @resource.cloud_root(
+      let record_surviving = (owner_account : String, owner_session : String) => {
+        if @resource.cloud_root(
+            @cloud.cloud_origin, owner_account, owner_session,
+          )
+          is Some(root) {
+          surviving_roots.push(root.to_string())
+        }
+        if @resource.cloud_artifact_root(
             @cloud.cloud_origin, owner_account, owner_session,
           )
           is Some(root) {
           surviving_roots.push(root.to_string())
         }
       }
+      for owner in cloud_documents.keys() {
+        if owner is @interop.Cloud(account=owner_account, session=owner_session) {
+          record_surviving(owner_account, owner_session)
+        }
+      }
       if !active &&
         state.owner
-        is Some(@interop.Cloud(account=owner_account, session=owner_session)) &&
-        @resource.cloud_root(@cloud.cloud_origin, owner_account, owner_session)
-        is Some(root) {
-        surviving_roots.push(root.to_string())
+        is Some(@interop.Cloud(account=owner_account, session=owner_session)) {
+        record_surviving(owner_account, owner_session)
       }
       commands.push(forget_unmatched_cloud_view_states(surviving_roots))
       AccountRetirement(surviving_roots)
@@ -169,6 +185,26 @@ pub fn forget_cloud_files(
     state.office_zoom_preferences,
     prune_scope,
   )
+  let mbti_view_modes = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.mbti_view_modes, prune_scope)
+  }
+  let moon_mod_view_modes = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.moon_mod_view_modes, prune_scope)
+  }
+  let package_graphs = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.package_graphs, prune_scope)
+  }
+  let background_review_requests = if active {
+    Map([])
+  } else {
+    prune_cloud_uri_map(state.background_review_requests, prune_scope)
+  }
   let clear_search = active || session is None
   (
     {
@@ -183,6 +219,15 @@ pub fn forget_cloud_files(
       office_slide_notes,
       office_slides,
       office_zoom_preferences,
+      mbti_view_modes,
+      moon_mod_view_modes,
+      package_graphs,
+      background_review_requests,
+      history_docs: if active {
+        Map([])
+      } else {
+        state.history_docs
+      },
       office_query: if clear_search {
         ""
       } else {

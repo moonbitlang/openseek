@@ -1,7 +1,10 @@
 import {
+  "moonbitlang/async",
+  "moonbitlang/async/js_async",
   "openseek_desktop/frontend/mobile_shell",
   "moonbit-community/rui",
   "openseek_desktop/frontend/action_menu",
+  "openseek_desktop/frontend/cloud_client",
   "moonbitlang/openseek/workspace_file_ref",
   "openseek_desktop/frontend/composer",
   "moonbitlang/openseek/deepseek",

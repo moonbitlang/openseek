@@ -58,6 +58,7 @@ pub struct Submission {
   // Earliest turn that could contain this send, captured before the request.
   first_history_offset : Int32
   result_id : String?
+  preserve_draft : Bool
 }
 
 ///|
@@ -286,6 +287,7 @@ pub enum CommandInput {
     content~ : @wire.Content,
     draft~ : @composer.Draft,
     attachments~ : Array[@protocol.AttachmentSource],
+    preserve_draft~ : Bool,
   )
 }
 

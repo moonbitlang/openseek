@@ -2087,6 +2087,7 @@ priv enum Msg {
     Result[Array[@skills.InstalledItem], String],
   )
   CloudSkillsExpired(@cloud_client.Access)
+  CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
   DeviceAccountExpired(@interop.ChannelId, Int32, String)
   RemoteAccessSet(Bool)
@@ -2347,6 +2348,10 @@ priv enum Msg {
   // use the system opener. Each click spends a generation before the
   // asynchronous request, so only the newest click may steer the panel.
   OpenFile(String)
+  // Open an explicit Cloud workspace resource URI from a workspace-scoped UI
+  // surface (such as the file tree context menu) without rerouting
+  // `scratch/artifact/` paths to the session artifact store.
+  OpenWorkspaceFile(String)
   // Show a transcript file reference in this Desktop's file manager. The menu
   // exposes this only for a local checkout; resolution still stays host-side
   // so relative paths and editor-position suffixes match `OpenFile` exactly.

@@ -243,7 +243,9 @@ test "closing, changing account or replacing the export rejects late native save
       })
     },
     model => {
-      model.open_file(CloudFile(account="123", session="other", path="file"))
+      model.open_file(
+        CloudFile(account="123", session="other", path="file", scope=Workspace),
+      )
     },
   ]
   for reset in retire {
@@ -460,7 +462,7 @@ test "file sharing survives dismissal and reopening without starting another ope
 test "file share failures allow explicit retry and account changes fence hidden responses" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let (_, opened) = Model().open_file(
-    CloudFile(account="123", session="cloud", path="data.bin"),
+    CloudFile(account="123", session="cloud", path="data.bin", scope=Workspace),
   )
   let (_, pending) = opened.advance(emit, Share)
   let (_, failed) = pending.advance(

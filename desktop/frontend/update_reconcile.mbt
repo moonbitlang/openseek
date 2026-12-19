@@ -129,14 +129,30 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 
 ///|
 /// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
+/// resolved editor reply opens a document during this transition. Cloud file
+/// opens resolve directly into `show_editor_resource` synchronously and must
+/// not trigger a second untagged read during panel reconciliation.
 fn Msg::opens_file_before_panel_reconciliation(
   self : Msg,
   model : Model,
 ) -> Bool {
   self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (
+    model.cloud_selected() &&
+    self
+    is (OpenFile(_)
+    | OpenWorkspaceFile(_)
+    | CloudSubagentLink(_)
+    | TranscriptLinkOpened(..)
+    | TranscriptLocationOpened(_, ..)
+    | ComposerAction(@composer.MentionOpened(..))
+    | FileEditor(
+      @fileeditor.SearchMatchSelected(..)
+      | @fileeditor.FileSelected(..)
+      | @fileeditor.OpenNavigationLocation(..),
+    )
+    | QuickOpen(@quick_open.Pick(_)))
+  )
 }
 
 ///|
@@ -377,7 +393,14 @@ fn reconcile_transient_overlays(
     model
   }
   let model = if model.artifact_followup is Some(followup) &&
-    model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) {
+    (
+      model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) ||
+      !model.accepts_composer_action(followup.identity) ||
+      (
+        followup.identity.owner is @interop.Cloud(..) &&
+        (account_changed || model.cloud_archived())
+      )
+    ) {
     { ..model, artifact_followup: None, }
   } else {
     model

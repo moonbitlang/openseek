@@ -28,6 +28,7 @@ fn pinned_model(input : Input) -> Model {
     images: ImageCache::empty(),
     artifact_owner: input.artifact_owner(),
     artifact_files: ArtifactFileCache::empty(),
+    next_artifact_request_id: 1,
   }
 }
 

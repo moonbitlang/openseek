@@ -424,6 +424,7 @@ test "desktop Cloud sending waits for client MCP readiness and fences old socket
       draft={ task: "Hello", mentions: [], images: [], },
       attachments=[],
       content=@wire.Content([Text("Hello")]),
+      preserve_draft=false,
     ),
   }
   let conversation = {

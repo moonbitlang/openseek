@@ -35,18 +35,31 @@ fn Model::preview_file(
   guard self.is_desktop && ctx.owner is Host(owner) && owner.channel is Local else {
     return (@cmd.none, self)
   }
-  let file = if path.contains("://") {
-    @common.Uri::parse(path) catch {
-      _ => return (@cmd.none, self)
+  let (file, root) = if self.session_file_target(path)
+    is Some((session_root, relative)) {
+    (
+      @resource.join_relative(session_root, Relative(relative)),
+      Some(session_root.path),
+    )
+  } else if path.contains("://") {
+    let uri = @common.Uri::parse(path) catch { _ => return (@cmd.none, self) }
+    let root = match self.host_session_artifact_root(uri) {
+      Some(project_root) => Some(project_root.path)
+      None => ctx.root().map(root => root.path)
     }
+    (uri, root)
   } else if path.has_prefix("/") || path.clamped_view() =~ re"^[A-Za-z]:[\\/]" {
     guard @resource.of_path(Local, @common.Uri::file(path).path) is Some(file) else {
       return (@cmd.none, self)
     }
-    file
+    let root = match self.host_session_artifact_root(file) {
+      Some(project_root) => Some(project_root.path)
+      None => ctx.root().map(root => root.path)
+    }
+    (file, root)
   } else {
     guard ctx.root() is Some(root) else { return (@cmd.none, self) }
-    @resource.join_relative(root, Relative(path))
+    (@resource.join_relative(root, Relative(path)), Some(root.path))
   }
   guard @resource.belongs_to(file, Local) && @fileeditor.is_html_file(file.path) else {
     return (@cmd.none, self)
@@ -56,7 +69,6 @@ fn Model::preview_file(
     .begin_editor_navigation()
     .add_browser_tab(ctx.owner, resolve_picker=true)
   let dark = self.display.theme.is_dark(self.system_dark)
-  let root = ctx.root().map(root => root.path)
   (
     @browser_chrome.preview_view(
       on_error=dispatch.map(text => {

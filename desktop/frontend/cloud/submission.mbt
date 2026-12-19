@@ -18,6 +18,11 @@ pub fn Conversation::prompt_previews(
 }
 
 ///|
+fn Submission::preserves_draft(self : Submission) -> Bool {
+  self.preserve_draft || self.result_id is Some(_)
+}
+
+///|
 fn Conversation::admit_prompt(
   self : Conversation,
   task : String?,
@@ -43,7 +48,7 @@ fn Conversation::admit_prompt(
       },
     ]
   }
-  let submitted_draft = prompt.result_id is None
+  let submitted_draft = !prompt.preserves_draft()
   (
     {
       ..self,
@@ -325,7 +330,7 @@ fn State::send_pending(
   }
   let conversation = match submission.input {
     Native(_) | Terminal(_) => conversation
-    Prompt(content~, draft~, attachments~) => {
+    Prompt(content~, draft~, attachments~, preserve_draft~) => {
       let tasks = conversation.records
         .filter(record => record.kind == "user")
         .map(record => record.task_id)
@@ -353,6 +358,7 @@ fn State::send_pending(
           known_tasks: tasks,
           first_history_offset: conversation.history_window.first_prompt_offset(),
           result_id: None,
+          preserve_draft,
         }),
       }
     }
