@@ -693,6 +693,7 @@ const ShareMultipartArtifactCap : Int32 = 20 * 1024 * 1024 - 512 * 1024
 async fn ApiState::capture_conversation(
   self : ApiState,
   source : @protocol.SessionExportPayload,
+  include_artifacts~ : Bool = true,
   max_multipart_bytes? : Int32,
 ) -> @engine.ConversationExport {
   let (shell, bundle) = self.host_state().viz_assets().read()
@@ -701,6 +702,7 @@ async fn ApiState::capture_conversation(
     source,
     shell,
     bundle,
+    include_artifacts~,
     max_multipart_bytes?,
   )
 }

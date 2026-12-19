@@ -402,8 +402,13 @@ conversation's engine process on the next prompt.
 
 ## Updates
 
-The installed Windows app checks the signed `windows-update.json` and
-`windows-update.json.sig` assets on the latest GitHub release. Proton verifies
+Desktop checks for updates through `https://download.moonbitlang.cn`.
+The edge redirects checks to the regional Desktop release and serves versioned
+files from OSS in mainland China or GitHub Releases elsewhere. The same builds
+and signatures are used in both regions. See [release setup](BUILD.md#regional-desktop-updates).
+
+The Windows installer embeds `/desktop/releases/latest/windows-update.json`
+on this host. Proton also requests `windows-update.json.sig` and verifies
 the manifest and the installer during the background download. Choosing
 **Restart to install** hands shutdown and relaunch to Proton. The portable
 ZIP directs users to the download page for manual updates.
@@ -414,7 +419,7 @@ the Actions secret `OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY` with the matching
 private key.
 
 On macOS, after the webview connects, the host fetches the hosted release manifest
-(`/desktop/releases/latest.json` on the SeekMoon relay origin, see
+(`/desktop/releases/latest.json` on the update host, see
 `internal/version` for the version it compares against) in the background.
 When the manifest lists a `macos-arm64` package and the running
 bundle is Developer ID signed, the host downloads the zip, checks its

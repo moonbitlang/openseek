@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/viz_export/artifacts"
+
+import {
+  "moonbitlang/openseek/workspace_file_ref",
+}
+
+// Values
+pub fn inline_references(String, limit~ : Int32) -> Array[(String, @workspace_file_ref.ArtifactLocation)]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

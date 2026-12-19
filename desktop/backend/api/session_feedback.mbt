@@ -29,13 +29,10 @@ async fn ApiState::publish_feedback(
       "environment": Json::object(payload.metadata.environment),
       "source": { "mode": "local", "session_id": payload.source.session },
     }
-    let metadata_bytes = @utf8.encode(metadata.stringify()).length()
-    let max_multipart_bytes = if metadata_bytes >= ShareMultipartArtifactCap {
-      0
-    } else {
-      ShareMultipartArtifactCap - metadata_bytes
-    }
-    let files = self.capture_conversation(payload.source, max_multipart_bytes~)
+    let files = self.capture_conversation(
+      payload.source,
+      include_artifacts=false,
+    )
     @shares.submit_feedback(
       title=payload.source.title,
       html=files.html,

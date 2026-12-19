@@ -3,7 +3,7 @@ name = "moonbitlang/inspect"
 version = "0.1.0"
 
 import {
-  "moonbitlang/openseek@0.9.3",
+  "moonbitlang/openseek@0.9.4",
 }
 
 readme = "README.md"
