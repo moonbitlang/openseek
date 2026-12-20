@@ -12,7 +12,7 @@
 /// on the data file would be attached to the inode that rename orphans, and
 /// two writers would each hold "the lock" on a different file.
 fn lock_file(path : @pathx.Path) -> @pathx.Path {
-  path.dirname().join(path.basename().to_owned() + ".lock")
+  path.dirname().join("\{path.basename()}.lock")
 }
 
 ///|

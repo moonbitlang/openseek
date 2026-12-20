@@ -301,10 +301,7 @@ fn split_anchor_and_segments(
       (clean_cwd, path.exact_view(start=2).to_owned())
     } else if path.has_prefix("/") {
       guard is_windows_drive_prefix(clean_cwd) else { return None }
-      (
-        clean_cwd.exact_view(end=2).to_owned() + "/",
-        path.exact_view(start=1).to_owned(),
-      )
+      ("\{clean_cwd.exact_view(end=2)}/", path.exact_view(start=1).to_owned())
     } else {
       (clean_cwd, path)
     }
@@ -361,7 +358,7 @@ fn parent_step(path : String, windows~ : Bool) -> String {
       } else if windows &&
         parent.length() == 2 &&
         is_windows_drive_prefix(parent.to_owned()) {
-        parent.to_owned() + "/"
+        "\{parent}/"
       } else {
         parent.to_owned()
       }

@@ -38,7 +38,7 @@ fn tool_display_label(
         return localized
       }
       if label.strip_prefix(en + ": ") is Some(rest) {
-        return localized + separator + rest.to_owned()
+        return "\{localized}\{separator}\{rest}"
       }
     }
   }

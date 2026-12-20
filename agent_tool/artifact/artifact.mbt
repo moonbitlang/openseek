@@ -169,7 +169,7 @@ pub fn validate_artifact_name(name : String) -> String raise {
     if name.is_empty() {
       fail("artifact name must not be empty")
     }
-    if name.trim().to_owned() != name {
+    if name.trim().length() != name.length() {
       fail(
         "artifact name must not have leading or trailing whitespace: '\{name}'",
       )
