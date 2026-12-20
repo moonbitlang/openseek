@@ -2675,10 +2675,22 @@ test "a thought ends at its last reasoning delta, not at tool calls" {
     last_delta_ms: now_ms - 75_000L,
     answered: false,
   })
+  // A retry before any answer keeps the start: the step is still thinking.
+  append_items(
+    state,
+    {
+      "event": "stream_retry",
+      "attempt": 1,
+      "max_attempts": 3,
+      "reason": "connection reset",
+    },
+    items,
+  )
   append_items(state, { "event": "reasoning_delta", "content": "m" }, items)
-  guard state.thinking_span is Some({ last_delta_ms, .. }) else {
+  guard state.thinking_span is Some({ started_ms, last_delta_ms, .. }) else {
     fail("expected thinking timing")
   }
+  assert_eq(started_ms, now_ms - 75_000L)
   assert_true(last_delta_ms >= now_ms)
   // Pretend the reasoning stopped 15 seconds in, and a tool call's
   // arguments — which the TUI never sees — streamed for a minute after.
@@ -2733,7 +2745,15 @@ test "a thought ends before its answer, across a retry" {
   assert_eq(last_delta_ms, last_reasoning_ms)
   append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
   assert_true(draws_same(items, [expected_thought("thought for 15s")]))
-  // The next step times its own thinking from scratch.
+  append_items(
+    state,
+    { "event": "assistant_message", "content": "answer" },
+    items,
+  )
+  // A step whose reasoning never committed leaves no timing behind: the
+  // next step times its own thinking from scratch.
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  assert_true(state.thinking_span is Some(_))
   append_items(state, { "event": "agent_step", "step": 2 }, items)
   assert_true(state.thinking_span is None)
 }
@@ -2766,9 +2786,23 @@ test "late reasoning cannot replace a live response preview" {
     { "event": "assistant_delta", "content": "answer" },
     items,
   )
+  // Pretend the thinking began and ended 20 seconds ago.
+  let then_ms = @env.now().reinterpret_as_int64() - 20_000L
+  state.thinking_span = Some({
+    started_ms: then_ms,
+    last_delta_ms: then_ms,
+    answered: true,
+  })
   append_items(state, { "event": "reasoning_delta", "content": " late" }, items)
   assert_true(state.streaming_preview is Some(Response("answer")))
   assert_eq(items.length(), 0)
+  // Nor does it stretch the thought.
+  append_items(
+    state,
+    { "event": "reasoning_message", "content": "thinking late" },
+    items,
+  )
+  assert_true(draws_same(items, [expected_thought("thought for 0s")]))
 }
 
 ///|
