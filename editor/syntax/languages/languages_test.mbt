@@ -22,17 +22,18 @@ test "every editor language id resolves to an engine tokenizer" {
       #|  ("toml", Some("toml")),
       #|  ("yaml", Some("yaml")),
       #|]
-
     ),
   )
 }
 
 ///|
 test "fence names and aliases resolve, unknown names do not" {
-  let resolved = ["mbt", "mbtx", "js", "ts", "md", "moon.pkg", "JSON", "yml", "htm", "postgresql", "python"].map(name => {
-      (name, @languages.create_tokenizer(name).map(tokenizer => tokenizer.name))
-    },
-  )
+  let resolved = [
+    "mbt", "mbtx", "js", "ts", "md", "moon.pkg", "JSON", "yml", "htm", "postgresql",
+    "python",
+  ].map(name => {
+    (name, @languages.create_tokenizer(name).map(tokenizer => tokenizer.name))
+  })
   debug_inspect(
     resolved,
     content=(
@@ -49,7 +50,6 @@ test "fence names and aliases resolve, unknown names do not" {
       #|  ("postgresql", Some("postgres")),
       #|  ("python", None),
       #|]
-
     ),
   )
 }
