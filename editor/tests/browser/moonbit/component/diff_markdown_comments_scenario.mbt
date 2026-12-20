@@ -27,6 +27,7 @@ fn diff_markdown_comment_model(
 ///|
 fn diff_markdown_comment_unchanged_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Shared comment
     #|/// The same rendered Markdown block is present in both panes.
@@ -39,6 +40,7 @@ fn diff_markdown_comment_unchanged_source() -> String {
 ///|
 fn diff_markdown_comment_original_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Original comment
     #|/// The old rendered block is intentionally short.
@@ -50,6 +52,7 @@ fn diff_markdown_comment_original_source() -> String {
 ///|
 fn diff_markdown_comment_modified_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Modified comment
     #|/// The replacement is deliberately longer so its rich ViewZone has a
@@ -64,6 +67,7 @@ fn diff_markdown_comment_modified_source() -> String {
 ///|
 fn diff_markdown_comment_partial_original_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// Tiny
     #|/// words
@@ -78,6 +82,7 @@ fn diff_markdown_comment_partial_original_source() -> String {
 ///|
 fn diff_markdown_comment_partial_modified_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// Tiny
     #|/// words

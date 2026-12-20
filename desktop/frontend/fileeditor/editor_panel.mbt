@@ -1174,6 +1174,7 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
         mount_generated_svg_viewport(host, svg),
       )
     None => {
+      // language = htmlmixed
       let message =
         #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
       host.set_inner_html(

@@ -2494,6 +2494,7 @@ fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
 /// Read-only host context bridge for standalone/viewer artifact iframes.
 /// Keeps `srcdoc` invariant across theme switches so toggling the viewer theme
 /// updates the iframe live via `postMessage` without reloading its state.
+// language = javascript
 let artifact_frame_bridge : String =
   #|let hostContext = null;
   #|const applyHostContext = next => {

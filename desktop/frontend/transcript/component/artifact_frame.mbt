@@ -16,6 +16,7 @@ const ARTIFACT_DEFAULT_FONT_SIZE : Int32 = 15
 /// `initialLocale`, and `initialFontSize` bound by `artifact_srcdoc`.
 /// Serializes inside the frame, so the parent only receives a string and
 /// validates it as JSON. State that is not plain JSON data posts no payload.
+// language = javascript
 let artifact_frame_bridge : String =
   #|const DEFAULT_FONT_SIZE = 15;
   #|const normalizeFontSize = value =>
@@ -91,6 +92,7 @@ let artifact_frame_bridge : String =
   #|};
 
 ///|
+// language = javascript
 let artifact_frame_followup : String =
   #|window.openseekArtifact.sendFollowUpMessage = ({ prompt, title = "" }) => {
   #|  parent.postMessage({ type: "openseek-artifact-followup", version: 2, token, prompt, title }, "*");

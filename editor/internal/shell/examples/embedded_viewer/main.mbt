@@ -135,6 +135,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   documents["\{memory_root}/moon.mod"] = "name = \"embedded-example\"\n"
   documents["\{memory_root}/src/main.mbt"] = (
+    // language = moonbit
     #|///|
     #|fn main {
     #|  println(greeting())
@@ -142,6 +143,7 @@ fn memory_workspace() -> MemoryWorkspace {
     #|
   )
   documents["\{memory_root}/src/lib/util.mbt"] = (
+    // language = moonbit
     #|///|
     #|pub fn util_answer() -> Int {
     #|  42
@@ -199,6 +201,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/moon.mod"] = ""
   original_documents["\{memory_root}/src/main.mbt"] = (
+    // language = moonbit
     #|///|
     #|fn main {
     #|  println("hello")
@@ -206,6 +209,7 @@ fn memory_workspace() -> MemoryWorkspace {
     #|
   )
   original_documents["\{memory_root}/src/lib/util.mbt"] = (
+    // language = moonbit
     #|///|
     #|pub fn util_answer() -> Int {
     #|  41

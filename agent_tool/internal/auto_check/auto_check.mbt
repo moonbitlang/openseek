@@ -513,6 +513,7 @@ test "containing dir keeps the root and normalizes separators" {
 test "a plan failure document carries moon's message and no diagnostics" {
   // Verbatim `moon check --json` output for a package importing a package
   // that does not exist: no diagnostic, one moon-level error.
+  // language = json
   let text =
     #|{"version":1,"status":"failure","diagnostics":[],"messages":[{"$message_type":"moon","level":"error","message":"Failed to calculate build plan: Failed to solve package relationship: Cannot find import 'tmp/broken/nonexistent' in tmp/broken/lib@0.0.0"}],"summary":{"tasks_executed":null,"moon_errors":1,"moon_warnings":0,"diagnostic_errors":0,"diagnostic_warnings":0}}
   guard parse_check_document(text) is Some(parsed) else {
@@ -526,6 +527,7 @@ test "a plan failure document carries moon's message and no diagnostics" {
   assert_eq(parsed.tally.errors, [])
   // A failed pre-build step: moon calls the run a failure but says nothing
   // at all, so `failed` is the only signal.
+  // language = json
   let prebuild =
     #|{"version":1,"status":"failure","diagnostics":[],"messages":[],"summary":{"tasks_executed":null,"moon_errors":0,"moon_warnings":0,"diagnostic_errors":0,"diagnostic_warnings":0}}
   guard parse_check_document(prebuild) is Some(prebuild) else {
@@ -535,6 +537,7 @@ test "a plan failure document carries moon's message and no diagnostics" {
   assert_eq(prebuild.moon_errors, [])
   assert_eq(prebuild.tally.error_count, 0)
   // Hidden warnings alone also make the lists a window.
+  // language = json
   let hidden_warnings =
     #|{"version":1,"status":"failure","diagnostics":[],"messages":[],"summary":{"moon_errors":0,"moon_warnings":1,"diagnostic_errors":0,"diagnostic_warnings":12,"hidden_diagnostic_warnings":12}}
   guard parse_check_document(hidden_warnings) is Some(hidden_warnings) else {
@@ -542,6 +545,7 @@ test "a plan failure document carries moon's message and no diagnostics" {
   }
   assert_true(hidden_warnings.tally.truncated)
   // moon's own warning (e.g. "diagnostic output limited") is not an error.
+  // language = json
   let limited =
     #|{"version":1,"status":"failure","diagnostics":[],"messages":[{"$message_type":"moon","level":"warning","message":"diagnostic output limited by --diagnostic-limit: 1 errors and 12 warnings were not displayed."}],"summary":{"moon_errors":0,"moon_warnings":1,"diagnostic_errors":1,"diagnostic_warnings":12,"hidden_diagnostic_errors":1,"hidden_diagnostic_warnings":12}}
   guard parse_check_document(limited) is Some(limited) else {

@@ -282,6 +282,7 @@ fn poll_rendered(
 ///|
 fn component_source_text() -> String {
   (
+    // language = moonbit
     #|///|
     #|pub fn component_answer() -> Int {
     #|  let really_long_component_identifier_name = "component_answer keeps this line long enough to wrap"
