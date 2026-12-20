@@ -2468,19 +2468,25 @@ fn model_failed_call_ids(
 ///|
 /// Renders ordered session content without exposing base64 as transcript text.
 fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
+  let parts = content.iter().collect()
   let out : Array[@html.Html] = []
-  let mut path : String? = None
-  for part in content.iter() {
-    match part {
-      // The `image` tool's `Image: <path>` header becomes the caption of the
-      // image that follows it.
-      Text(text) if image_tool_path(text) is Some(read) => path = Some(read)
-      Text(text) => if !text.is_blank() { out.push(text_block(text)) }
-      Image(image) => {
-        out.push(image_figure(durable_image_facts(image), path))
-        path = None
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // The `image` tool's `Image: <path>` header names the image right after
+      // it, when that image is the one it describes; it then becomes that
+      // image's caption instead of a line of text.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(Image(image)) &&
+        header.describes(image.media_type, image.bytes.length()) => {
+        out.push(image_figure(durable_image_facts(image), Some(header.path)))
+        index += 2
+        continue
       }
+      Text(text) => if !text.is_blank() { out.push(text_block(text)) }
+      Image(image) => out.push(image_figure(durable_image_facts(image), None))
     }
+    index += 1
   }
   out
 }
@@ -3309,11 +3315,20 @@ fn request_content_view(
   render_workspace_files~ : Bool = false,
   session_id~ : String = "",
 ) -> Array[@html.Html] {
+  let parts = content.iter().collect()
   let out : Array[@html.Html] = []
-  let mut path : String? = None
-  for part in content.iter() {
-    match part {
-      Text(text) if image_tool_path(text) is Some(read) => path = Some(read)
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // See `model_content_view`: the image tool's header captions its image.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(ImageUrl(url~)) &&
+        data_url_image_facts(url) is Some(facts) &&
+        header.describes(facts.media_type, facts.byte_count) => {
+        out.push(image_figure(facts, Some(header.path)))
+        index += 2
+        continue
+      }
       Text(text) =>
         if !text.is_blank() {
           if render_workspace_files {
@@ -3323,14 +3338,13 @@ fn request_content_view(
           }
         }
       File(file_id~) => out.push(text_block("Image file: \{file_id}"))
-      ImageUrl(url~) => {
+      ImageUrl(url~) =>
         match data_url_image_facts(url) {
-          Some(facts) => out.push(image_figure(facts, path))
+          Some(facts) => out.push(image_figure(facts, None))
           None => out.push(text_block("[Image]"))
         }
-        path = None
-      }
     }
+    index += 1
   }
   out
 }
