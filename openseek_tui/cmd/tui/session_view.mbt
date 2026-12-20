@@ -16,7 +16,7 @@ fn summary_item(summary : @agent_session.SessionSummary) -> @ui.TranscriptItem {
         "conversation summary · events \{summary.from_sequence()}..\{summary.to_sequence()}",
       ),
       details=detail_texts(
-        compact_lines(summary.content(), ToolOutputLineLimit),
+        @preview.compact_lines(summary.content(), ToolOutputLineLimit),
       ),
     ),
   )

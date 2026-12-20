@@ -2249,10 +2249,10 @@ test "a finished subrun shows its steps, or unknown usage when unaccounted" {
 
 ///|
 test "compact_lines strips CRLF so tool output has no stray carriage returns" {
-  inspect(compact_lines("a\r\nb\r\nc", 6).join("|"), content="a|b|c")
+  inspect(@preview.compact_lines("a\r\nb\r\nc", 6).join("|"), content="a|b|c")
   // Truncation still works and the kept lines carry no `\r`.
   inspect(
-    compact_lines("a\r\nb\r\nc\r\nd\r\ne", 3).join("|"),
+    @preview.compact_lines("a\r\nb\r\nc\r\nd\r\ne", 3).join("|"),
     content="a|... +3 lines|e",
   )
 }

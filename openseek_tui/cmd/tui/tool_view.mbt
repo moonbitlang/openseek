@@ -2,35 +2,6 @@
 const ToolOutputLineLimit : Int32 = 6
 
 ///|
-/// Split `source` into trimmed display lines: drop surrounding blank space, then
-/// split on `\n` and strip the trailing `\r` of a CRLF line ending so it does
-/// not become an extra blank row when the transcript re-splits the detail text.
-fn split_output_lines(source : String) -> Array[String] {
-  let trimmed = source.trim()
-  if trimmed.is_empty() {
-    return []
-  }
-  [
-    for line in trimmed.split("\n") => line.trim_end(chars="\r").to_owned()
-  ]
-}
-
-///|
-fn compact_lines(source : String, limit : Int32) -> Array[String] {
-  let lines = split_output_lines(source)
-  if lines.length() <= limit {
-    return lines
-  }
-  if limit <= 1 {
-    return ["... +\{lines.length()} lines"]
-  }
-  let head = limit / 2
-  let tail = limit - head - 1
-  let omitted = lines.length() - head - tail
-  [..lines[:head], "... +\{omitted} lines", ..lines[lines.length() - tail:]]
-}
-
-///|
 fn detail_texts(lines : Array[String]) -> Array[@doc.Text] {
   [
     for line in lines => @doc.dim_text(line)
@@ -49,7 +20,17 @@ fn tool_item(result : @event.ToolResultEvent) -> @ui.TranscriptItem {
     ToolCall(
       tool_title(result),
       status=if result.is_error { Failed } else { Completed },
-      details=detail_texts(compact_lines(result.content, ToolOutputLineLimit)),
+      details=[
+        for line in @preview.tool_output(result.content, ToolOutputLineLimit) => {
+          Text(
+            [
+              for segment in line => {
+                Span(DisplayText(segment.text), style=segment.style)
+              }
+            ],
+          )
+        }
+      ],
     ),
   )
 }
@@ -64,7 +45,7 @@ fn reasoning_item(text : String) -> @ui.TranscriptItem {
   Thought(
     ToolCall(
       @doc.dim_text("thought"),
-      details=detail_texts(compact_lines(text, ToolOutputLineLimit)),
+      details=detail_texts(@preview.compact_lines(text, ToolOutputLineLimit)),
     ),
   )
 }
@@ -83,7 +64,9 @@ fn compaction_item(summary : String) -> @ui.TranscriptItem {
   Notice(
     ToolCall(
       @doc.Text::plain("context compacted"),
-      details=detail_texts(compact_lines(summary, CompactionPreviewLineLimit)),
+      details=detail_texts(
+        @preview.compact_lines(summary, CompactionPreviewLineLimit),
+      ),
     ),
   )
 }
@@ -104,7 +87,7 @@ fn command_item(
         Some(code) => "$ \{command} (exit \{code})"
         None => "$ \{command} (cancelled)"
       }
-      let lines = split_output_lines(result.text)
+      let lines = @preview.split_output_lines(result.text)
       if result.output_limit_reached {
         lines.push("… output truncated")
       }
@@ -126,7 +109,10 @@ fn command_item(
           @doc.Text::plain("$ \{command} (failed)"),
           status=Failed,
           details=detail_texts(
-            compact_lines("error running shell: \{error}", ToolOutputLineLimit),
+            @preview.compact_lines(
+              "error running shell: \{error}",
+              ToolOutputLineLimit,
+            ),
           ),
         ),
       )
