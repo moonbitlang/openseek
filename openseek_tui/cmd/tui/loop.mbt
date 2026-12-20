@@ -321,19 +321,27 @@ fn handle_agent_event(
     AgentStep => {
       state.step_response = None
       state.streaming_preview = None
+      state.thinking_span = None
     }
     // The retried request streams from scratch: drop what the abandoned
-    // attempt previewed, so its deltas are not joined onto it.
-    StreamRetry => state.streaming_preview = None
+    // attempt previewed, so its deltas are not joined onto it. The thinking
+    // clock keeps running — the wait was real — but an answer the abandoned
+    // attempt began no longer ends it.
+    StreamRetry => {
+      state.streaming_preview = None
+      if state.thinking_span is Some(span) {
+        span.ended_ms = None
+      }
+    }
     ReasoningDelta(text) =>
       if text != "" && !(state.streaming_preview is Some(Response(_))) {
-        let current = match state.streaming_preview {
-          Some(Reasoning(current)) => Some(current)
-          _ => None
+        if state.thinking_span is None {
+          state.thinking_span = Some({
+            started_ms: @env.now().reinterpret_as_int64(),
+            ended_ms: None,
+          })
         }
-        state.streaming_preview = Some(
-          Reasoning(append_streaming_preview(current, text)),
-        )
+        state.streaming_preview = Some(Reasoning)
       }
     AssistantDelta(text) =>
       if text != "" {
@@ -341,18 +349,28 @@ fn handle_agent_event(
           Some(Response(current)) => Some(current)
           _ => None
         }
+        // The answer has begun: the thinking it followed is over.
+        if state.thinking_span is Some(span) && span.ended_ms is None {
+          span.ended_ms = Some(@env.now().reinterpret_as_int64())
+        }
         state.streaming_preview = Some(
           Response(append_streaming_preview(current, text)),
         )
       }
     // The turn's full reasoning, emitted once streaming ends and before the
     // assistant message commits — so the transcript reads thought → answer.
+    // The transcript keeps only how long it took; the text itself stays in
+    // the session log.
     ReasoningMessage(text) => {
-      if state.streaming_preview is Some(Reasoning(_)) {
+      if state.streaming_preview is Some(Reasoning) {
         state.streaming_preview = None
       }
+      let duration_secs = state.thinking_span.map(span => {
+        span.duration_secs(@env.now().reinterpret_as_int64())
+      })
+      state.thinking_span = None
       if !text.is_blank() {
-        cmds.push(AppendItem(reasoning_item(text)))
+        cmds.push(AppendItem(reasoning_item(duration_secs)))
       }
     }
     // Prompt steering took effect at the engine's step boundary: echo the input
@@ -2583,7 +2601,7 @@ test "streamed newlines collapse so the preview stays one line" {
 }
 
 ///|
-test "reasoning streams live, then commits one thought item" {
+test "reasoning shows as thinking, then commits a one-line timed thought" {
   let state = drain_test_state()
   let _ = update(state, UiInput(Steer(Prompt("do it"))))
   let items : Array[@ui.TranscriptItem] = []
@@ -2592,14 +2610,28 @@ test "reasoning streams live, then commits one thought item" {
     { "event": "reasoning_delta", "content": "Let me" },
     items,
   )
+  // The first delta of the step starts the thinking clock; later ones keep it.
+  guard state.thinking_span is Some(first_span) else {
+    fail("expected the first reasoning delta to start the thinking clock")
+  }
   append_items(
     state,
     { "event": "reasoning_delta", "content": " think" },
     items,
   )
-  assert_true(state.streaming_preview is Some(Reasoning("Let me think")))
+  guard state.thinking_span is Some(span) else {
+    fail("expected thinking timing")
+  }
+  assert_true(physical_equal(span, first_span))
+  assert_true(state.streaming_preview is Some(Reasoning))
   assert_eq(items.length(), 0)
-  // The turn's reasoning lands as one `✻` thought item.
+  // Pretend the model has been thinking for 12 seconds.
+  state.thinking_span = Some({
+    started_ms: @env.now().reinterpret_as_int64() - 12_000L,
+    ended_ms: None,
+  })
+  // The step's reasoning lands as one `✻ thought for 12s` line, without its
+  // text.
   append_items(
     state,
     {
@@ -2609,7 +2641,8 @@ test "reasoning streams live, then commits one thought item" {
     items,
   )
   assert_true(state.streaming_preview is None)
-  guard items is [Thought(_)] else { fail("expected a single Thought item") }
+  assert_true(state.thinking_span is None)
+  assert_true(draws_same(items, [expected_thought("thought for 12s")]))
   // Blank reasoning never appends an empty aside.
   append_items(
     state,
@@ -2618,7 +2651,47 @@ test "reasoning streams live, then commits one thought item" {
   )
   append_items(state, { "event": "reasoning_message", "content": "  " }, items)
   assert_true(state.streaming_preview is None)
+  assert_true(state.thinking_span is None)
   assert_eq(items.length(), 1)
+}
+
+///|
+test "thinking ends when the answer starts streaming" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({ started_ms: now_ms - 75_000L, ended_ms: None, })
+  append_items(
+    state,
+    { "event": "assistant_delta", "content": "answer" },
+    items,
+  )
+  guard state.thinking_span is Some({ ended_ms: Some(ended_ms), .. }) else {
+    fail("expected the answer's first delta to end the thinking span")
+  }
+  // The thought is timed to the answer's start, however long the answer
+  // streams before the reasoning commits.
+  state.thinking_span = Some({
+    started_ms: ended_ms - 75_000L,
+    ended_ms: Some(ended_ms),
+  })
+  append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
+  assert_true(draws_same(items, [expected_thought("thought for 1m 15s")]))
+}
+
+///|
+test "reasoning that arrives whole commits an untimed thought" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(
+    state,
+    { "event": "reasoning_message", "content": "all at once" },
+    items,
+  )
+  assert_true(draws_same(items, [expected_thought("thought")]))
 }
 
 ///|

@@ -36,18 +36,17 @@ fn tool_item(result : @event.ToolResultEvent) -> @ui.TranscriptItem {
 }
 
 ///|
-/// Render a turn's completed thinking as a `✻` transcript aside: a dim
-/// "thought" title over the reasoning's first and last lines. The full text
-/// already streamed through the activity line; the transcript keeps a
-/// compact trace the user can scroll back to, so the *why* of an answer
-/// survives the moment it was streamed.
-fn reasoning_item(text : String) -> @ui.TranscriptItem {
-  Thought(
-    ToolCall(
-      @doc.dim_text("thought"),
-      details=detail_texts(@preview.compact_lines(text, ToolOutputLineLimit)),
-    ),
-  )
+/// Render a step's completed thinking as a one-line `✻` transcript aside:
+/// `thought for 12s`, or just `thought` when its timing is unknown (a resumed
+/// session, or reasoning that arrived whole). The reasoning text is left out
+/// — read live it scrolled by too fast to follow, and replayed it would bury
+/// the answers — while the session log keeps it in full.
+fn reasoning_item(duration_secs : Int64?) -> @ui.TranscriptItem {
+  let title = match duration_secs {
+    Some(secs) => "thought for \{format_elapsed_compact(secs)}"
+    None => "thought"
+  }
+  Thought(ToolCall(@doc.dim_text(title)))
 }
 
 ///|
