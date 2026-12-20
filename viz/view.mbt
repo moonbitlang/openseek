@@ -1193,7 +1193,7 @@ fn tool_call_view(
         [
           @html.details(
             class="tool-call-input",
-            open?=if is_short_args(original) { Some(true) } else { None },
+            open?=if is_short_args(call.arguments) { Some(true) } else { None },
           ) <| [@html.summary(class="tool-call-section") <| "Input", ..args],
         ]
     }
@@ -1251,8 +1251,25 @@ fn folded_call_row(
 ///|
 /// Whether a call's arguments are short enough to show in full beside its
 /// output: a command or a path, not a script or a file body.
-fn is_short_args(pretty : String) -> Bool {
-  pretty.length() <= 600 && pretty.split("\n").count() <= 8
+///
+/// Lines are counted as the friendly view shows them: a field per line plus
+/// the line breaks inside its value, which JSON writes as `\n` escapes.
+fn is_short_args(arguments : String) -> Bool {
+  fn lines(json : Json) -> Int32 {
+    match json {
+      String(text) => text.iter().count_if(c => c == '\n')
+      Object(fields) => fields.values().fold(init=0, (n, v) => n + 1 + lines(v))
+      Array(items) => items.iter().fold(init=0, (n, v) => n + lines(v))
+      _ => 0
+    }
+  }
+
+  guard arguments.length() <= 600 else { return false }
+  let json = Some(@json.parse(arguments)) catch { _ => None }
+  match json {
+    Some(json) => lines(json) <= 8
+    None => arguments.split("\n").count() <= 8
+  }
 }
 
 ///|
@@ -2340,15 +2357,26 @@ fn model_tool_call_briefs(
 
 ///|
 /// Index every `ToolResult` event by its `tool_call_id`, so the model view can
-/// recover the error flag and tool name that the projection discards.
+/// recover the error flag and tool name that the projection discards. An id
+/// recorded more than once is left out (see the comment below).
 fn tool_results_by_id(
   session : @agent_session.Session,
 ) -> Map[String, @agent_session.ToolResult] {
   let map : Map[String, @agent_session.ToolResult] = Map([])
+  let repeated : Map[String, Unit] = Map([])
   for event in session.events() {
     if event.item() is Tool(result) {
-      map.set(result.tool_call_id(), result)
+      let id = result.tool_call_id()
+      if map.contains(id) {
+        repeated.set(id, ())
+      }
+      map.set(id, result)
     }
+  }
+  // An id recorded twice cannot say which result a projected message came
+  // from — two empty outputs match either — so neither is vouched for.
+  for id in repeated.keys() {
+    map.remove(id)
   }
   map
 }

@@ -224,7 +224,7 @@ fn scroll_to_card_from_viewport(selector : String, direction : Int32) -> Unit {
 ///|
 fn unfold_nearest_details() -> Unit {
   let candidates = visible_elements(
-    "details.card:not([open]), details.tool-call:not([open]), details.reasoning:not([open]), details.turn:not([open])",
+    "details.card:not([open]), details.tool-call:not([open]), details.tool-call-input:not([open]), details.reasoning:not([open]), details.turn:not([open])",
   )
   let height = @dom.window().inner_height()
   let visible = candidates.filter(element => {

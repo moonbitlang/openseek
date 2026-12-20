@@ -67,7 +67,16 @@ fn raw_folded_results(
     ]
     folded.set(result.tool_call_id(), {
       shown: Some(result),
-      text: content.text(),
+      // Text split by an image reads as separate lines, not one run-on line.
+      text: if content.is_text_only() {
+        content.text()
+      } else {
+        content
+        .iter()
+        .filter_map(part => if part is Text(text) { Some(text) } else { None })
+        .collect()
+        .join("\n")
+      },
       images: content.iter().count_if(part => part is Image(_)),
       chip: child_id.map_or(@html.nothing, subrun_chip),
       body,
@@ -110,7 +119,15 @@ fn model_folded_results(
     ]
     folded.set(id, {
       shown,
-      text: message.content.text(),
+      text: if message.content.is_text_only() {
+        message.content.text()
+      } else {
+        message.content
+        .iter()
+        .filter_map(part => if part is Text(text) { Some(text) } else { None })
+        .collect()
+        .join("\n")
+      },
       images: message.content
       .iter()
       .count_if(part => part is (ImageUrl(_) | File(_))),
@@ -227,10 +244,15 @@ fn result_outline(
     None => false
   }
   let brief = brief.map(text => truncate(text, 140))
+  let status = folded.status()
   if informative && !(folded.shown is Some(result) && result.is_error()) {
     return (brief, false)
   }
-  match result_headline(folded.text) {
+  match result_headline(folded.text, status) {
+    // A generic failure keeps the brief that tells two such calls apart (two
+    // searches timing out the same way), followed by what went wrong.
+    Some(line) if informative && status is Failed =>
+      (brief.map(text => truncate("\{text} — \{line}", 140)), false)
     Some(line) => (Some(line), false)
     None if folded.images > 0 =>
       (Some("\{folded.images} image\{plural(folded.images)}"), true)
@@ -287,30 +309,41 @@ fn has_words(line : StringView) -> Bool {
 ///|
 /// The first line of tool output worth reading in a folded row. Skips the
 /// wrapper mbtx adds (`Script saved at …`, its stage markers,
-/// `<system>…</system>` footers) and names the file a read workflow printed.
-/// When the output holds compiler errors, the first error's message wins over
-/// any warning or progress line before it, with a count of the rest.
-fn result_headline(text : String) -> String? {
-  let lines : Array[StringView] = text.split("\n").collect()
-  let mut errors = 0
-  let mut first_error : Int32? = None
-  for index, raw in lines {
-    if raw.trim().has_prefix("Error: [") {
-      errors += 1
-      if first_error is None {
-        first_error = Some(index)
-      }
+/// `<system>…</system>` footers), compiler warnings a run carries ahead of its
+/// report, and names the file a read workflow printed.
+///
+/// Only a failure that can be a compile error (`BuildFailed`, or a generic
+/// `Failed`) searches the whole output for one, and then the first error's
+/// message wins with a count of the rest. A runtime failure reads its report
+/// from mbtx's header on, so neither the build's warnings nor diagnostic-shaped
+/// program output stand in for what went wrong; any other output is read only
+/// up to its first meaningful line.
+fn result_headline(text : String, status : ResultStatus) -> String? {
+  if status is (BuildFailed | Failed) &&
+    first_error_headline(text) is Some(headline) {
+    return Some(headline)
+  }
+  let from = match status {
+    RunFailed => mbtx_report_header(text).map_or(0, header => header.0)
+    _ => 0
+  }
+  let mut index = 0
+  let mut in_warning = false
+  for raw in text.split("\n") {
+    index += 1
+    if index <= from {
+      continue
     }
-  }
-  if first_error is Some(index) {
-    let line = lines[index].trim()
-    let code = line["Error: ".length():].to_owned()
-    let message = diagnostic_message(lines, index + 1).unwrap_or("")
-    let more = if errors > 1 { " (+\{errors - 1} more)" } else { "" }
-    return Some(truncate("\{code} \{message}".trim().to_owned(), 140) + more)
-  }
-  for raw in lines {
     let line = raw.trim()
+    // A requested warning is an ariadne block: its head, then gutter lines.
+    if line.has_prefix("Warning: [") {
+      in_warning = true
+      continue
+    }
+    if in_warning && (line.is_empty() || is_diagnostic_gutter(line)) {
+      continue
+    }
+    in_warning = false
     if !has_words(line) ||
       line.has_prefix("Script saved at ") ||
       line.has_prefix("[mbtx: ") ||
@@ -324,6 +357,57 @@ fn result_headline(text : String) -> String? {
       return Some(truncate(path.to_owned(), 140))
     }
     return Some(truncate(line.to_owned(), 140))
+  }
+  None
+}
+
+///|
+/// The first compiler error's code and message, with how many more follow:
+/// `[4015] Type mismatch (+2 more)`.
+fn first_error_headline(text : String) -> String? {
+  let lines : Array[StringView] = text.split("\n").collect()
+  let mut errors = 0
+  let mut first_error : Int32? = None
+  for index, raw in lines {
+    if raw.trim().has_prefix("Error: [") {
+      errors += 1
+      if first_error is None {
+        first_error = Some(index)
+      }
+    }
+  }
+  guard first_error is Some(index) else { return None }
+  let line = lines[index].trim()
+  let code = line["Error: ".length():].to_owned()
+  let message = diagnostic_message(lines, index + 1).unwrap_or("")
+  let more = if errors > 1 { " (+\{errors - 1} more)" } else { "" }
+  Some(truncate("\{code} \{message}".trim().to_owned(), 140) + more)
+}
+
+///|
+/// Whether a trimmed line belongs to the body of an ariadne diagnostic: its
+/// frame (`╭─[ … ]`, `│`, `───╯`) or a numbered source line (`8 │ let x`).
+fn is_diagnostic_gutter(line : StringView) -> Bool {
+  match line {
+    ['╭' | '│' | '┆' | '┊' | '─' | '╰' | '├', ..] => true
+    ['0'..<='9', ..] => line.contains("│")
+    _ => false
+  }
+}
+
+///|
+/// The status line mbtx writes ahead of a run's or build's report, with its
+/// line index: the first line it wrote itself (`[mbtx: …` or `mbtx: …`).
+/// Compiler notes may come before it; the program's own output comes after,
+/// so a marker the program printed is never taken for mbtx's.
+fn mbtx_report_header(text : String) -> (Int32, StringView)? {
+  let mut index = 0
+  for raw in text.split("\n") {
+    let line = raw.trim()
+    if line.has_prefix("[mbtx: ") || line.has_prefix("mbtx: ") {
+      return Some((index, line))
+    }
+    index += 1
   }
   None
 }
@@ -352,22 +436,16 @@ fn diagnostic_message(lines : Array[StringView], start : Int32) -> String? {
 }
 
 ///|
-/// The exit status an mbtx failure marker reports — `exit 1` from
+/// The exit status mbtx's report header gives — `exit 1` from
 /// `[mbtx: BUILD failed (exit 1) — …]` or `[mbtx: run failed (exit 2) at …]`.
+/// Only the header is read: a timeout's header has no status, and whatever
+/// the program printed below it is not the outer process's exit.
 fn mbtx_failure_status(text : String) -> String? {
-  for raw in text.split("\n") {
-    let line = raw.trim().to_owned()
-    guard line.has_prefix("[mbtx: ") || line.has_prefix("mbtx: ") else {
-      continue
-    }
-    guard line.find("failed (") is Some(open) else { continue }
-    let from = open + "failed (".length()
-    let rest = line[from:].to_owned()
-    guard rest.find(")") is Some(close) else { continue }
-    let status = rest[:close].to_owned()
-    return if status.is_empty() { None } else { Some(status) }
-  }
-  None
+  guard mbtx_report_header(text) is Some((_, line)) else { return None }
+  guard line.find("failed (") is Some(open) else { return None }
+  let rest = line[open + "failed (".length():]
+  guard rest.find(")") is Some(close) && close > 0 else { return None }
+  Some(rest[:close].to_owned())
 }
 
 ///|
@@ -387,7 +465,7 @@ test "result_headline skips the mbtx wrapper and reads the first error" {
     #|    ╭─[ source:9:13 ]
     #|    │                ╰── Type _/0 has no method contains.
   assert_eq(
-    result_headline(build),
+    result_headline(build, BuildFailed),
     Some("[4015] Type Iter[StringView] has no method enumerate. (+1 more)"),
   )
   assert_eq(mbtx_failure_status(build), Some("exit 1"))
@@ -399,26 +477,33 @@ test "result_headline names a read workflow's file and skips footers" {
     #|=== "/skills/typst/SKILL.md" ===
     #| 1 |---
     #|<system>start_line=1 shown_lines=35 total_lines=35 truncated=false</system>
-  assert_eq(result_headline(read), Some("/skills/typst/SKILL.md"))
+  assert_eq(result_headline(read, Succeeded), Some("/skills/typst/SKILL.md"))
   let run =
     #|[mbtx: run failed (exit 1) at RUNTIME — the build succeeded; this failure is from the run, not the build]
     #|@fs.kind(): "assets": No such file or directory
   assert_eq(
-    result_headline(run),
+    result_headline(run, RunFailed),
     Some("@fs.kind(): \"assets\": No such file or directory"),
   )
   assert_eq(mbtx_failure_status(run), Some("exit 1"))
-  assert_eq(result_headline("\n  \n"), None)
+  assert_eq(result_headline("\n  \n", Succeeded), None)
   // Neither a degenerate heading nor text outside ASCII trips it up.
-  assert_eq(result_headline("=== \" ===\nok"), Some("ok"))
-  assert_eq(result_headline("───╯\n渲染完成"), Some("渲染完成"))
+  assert_eq(result_headline("=== \" ===\nok", Succeeded), Some("ok"))
+  assert_eq(
+    result_headline("───╯\n渲染完成", Succeeded),
+    Some("渲染完成"),
+  )
   assert_eq(
     result_headline(
       "mbtx: the BUILD failed (exit 255) with no output — the program never ran",
+      BuildFailed,
     ),
     None,
   )
-  assert_eq(result_headline("{\n  \"slides\": 10\n}"), Some("\"slides\": 10"))
+  assert_eq(
+    result_headline("{\n  \"slides\": 10\n}", Succeeded),
+    Some("\"slides\": 10"),
+  )
   assert_eq(mbtx_failure_status("plain output"), None)
 }
 
@@ -440,8 +525,43 @@ test "result_headline prefers the first error over earlier warnings" {
     #|    │ │
     #|    │ ╰─────── The value identifier x is unbound.
   assert_eq(
-    result_headline(build),
+    result_headline(build, BuildFailed),
     Some("[4021] The value identifier x is unbound."),
+  )
+}
+
+///|
+test "a runtime failure reads mbtx's report, not the build's warnings" {
+  let timeout =
+    #|Warning: [0001]
+    #|   ╭─[ source:3:7 ]
+    #| 3 │   let unused = 1
+    #|   │          ╰──── Warning: Unused variable 'unused'
+    #|───╯
+    #|mbtx: timed out after 30s and was cancelled — the build had already succeeded
+    #|[partial output before the timeout]
+    #|[mbtx: BUILD failed (exit 1) — the program never ran; the output below is the build's]
+  assert_eq(
+    result_headline(timeout, RunFailed),
+    Some(
+      "mbtx: timed out after 30s and was cancelled — the build had already succeeded",
+    ),
+  )
+  // The marker the program printed is not the outer process's exit.
+  assert_eq(mbtx_failure_status(timeout), None)
+  // A successful run with requested warnings reads past them to its output.
+  let warned =
+    #|Warning: [0001]
+    #|   ╭─[ source:3:7 ]
+    #| 3 │   let unused = 1
+    #|───╯
+    #|42
+  assert_eq(result_headline(warned, Succeeded), Some("42"))
+  // Diagnostic-shaped program output does not override a successful run's
+  // first line.
+  assert_eq(
+    result_headline("checked 3 files\nError: [1234] from a fixture", Succeeded),
+    Some("checked 3 files"),
   )
 }
 

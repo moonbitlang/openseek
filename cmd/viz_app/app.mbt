@@ -675,7 +675,9 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
       } else {
         (
           @cmd.effect(() => {
-            scroll_to_card_from_viewport(".tool-call-escalated", direction)
+            scroll_to_card_from_viewport(
+              ".tool-call-escalated:not(.subrun-transcript *)", direction,
+            )
           }),
           model,
         )

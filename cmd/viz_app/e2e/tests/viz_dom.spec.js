@@ -478,6 +478,55 @@ test('keyboard shortcut unfolds the nearest card', async ({ page }) => {
   expect(viewer.pageErrors).toEqual([]);
 });
 
+test('keyboard shortcut reaches the folded input of a call with a long script', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const viewer = new VizBrowserHarness(page);
+  const source = Array.from({ length: 24 }, (_, i) => `let line${i} = ${i}`).join('\n');
+  viewer.events = viewer.eventLog([
+    {
+      sequence: 1,
+      item: { kind: 'user', payload: { content: 'Run the script' } },
+    },
+    {
+      sequence: 2,
+      item: {
+        kind: 'assistant',
+        payload: {
+          content: '',
+          tool_calls: [{
+            id: 'long-script',
+            name: 'mbtx',
+            arguments: JSON.stringify({ source }),
+          }],
+        },
+      },
+    },
+    {
+      sequence: 3,
+      item: {
+        kind: 'tool_result',
+        payload: {
+          tool_call_id: 'long-script',
+          tool_name: 'mbtx',
+          content: 'script output marker',
+          is_error: false,
+        },
+      },
+    },
+  ]);
+  await viewer.install();
+  await viewer.goto();
+  await viewer.openSession();
+  await page.getByRole('button', { name: 'Raw log' }).click();
+  const call = page.locator('details.tool-call').filter({ hasText: 'script output marker' });
+  await expect(call).toBeInViewport();
+  await expect(call.getByText(/let line23 = 23/).first()).toBeHidden();
+  await page.keyboard.press('u');
+  await page.keyboard.press('u');
+  await expect(call.getByText(/let line23 = 23/).first()).toBeVisible();
+  expect(viewer.pageErrors).toEqual([]);
+});
+
 test('standalone export reads embedded data without session requests', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   await viewer.install({ standalone: true });

@@ -368,20 +368,23 @@
        call row), any failed result card left on its own, AND the assistant card holding the
        failing call (so the call and its result stay as two cells), plus the turns
        containing an error; hide everything else. */
-    .session-view.errors-only .card:not(.error):not(.assistant) { display: none; }
-    /* A sub-run's transcript nests inside its call's output; its own failures
-       do not keep the parent's card or turn on screen. */
-    .session-view.errors-only .card.assistant:not(:has(.tool-call-failed:not(.subrun-transcript *))) { display: none; }
-    .session-view.errors-only .card.assistant .tool-call:not(.tool-call-failed) { display: none; }
-    .session-view.errors-only .turn:not(:has(.card.error:not(.subrun-transcript *))):not(:has(.tool-call-failed:not(.subrun-transcript *))) { display: none; }
+    /* A sub-run's transcript nests inside its call's output: its own failures
+       neither keep the parent's card or turn on screen nor get hidden by the
+       filter, so an expanded transcript stays readable. Only a call that drew
+       its result in its own row counts; a call whose result is ambiguous leaves
+       the failure to that result's card. */
+    .session-view.errors-only .card:not(.error):not(.assistant):not(.subrun-transcript *) { display: none; }
+    .session-view.errors-only .card.assistant:not(:has(.tool-call.has-result.tool-call-failed:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
+    .session-view.errors-only .card.assistant .tool-call:not(.has-result.tool-call-failed):not(.subrun-transcript *) { display: none; }
+    .session-view.errors-only .turn:not(:has(.card.error:not(.subrun-transcript *))):not(:has(.tool-call.has-result.tool-call-failed:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
 
     /* escalated-only: derive the audit view from durable tool-call arguments.
        Keep each top-level escalated:true call and its unambiguously paired result;
        hide unrelated calls inside an otherwise retained assistant card. */
-    .session-view.escalated-only .card:not(.assistant):not(.tool.escalated) { display: none; }
-    .session-view.escalated-only .card.assistant:not(:has(.tool-call-escalated)) { display: none; }
-    .session-view.escalated-only .card.assistant .tool-call:not(.tool-call-escalated) { display: none; }
-    .session-view.escalated-only .turn:not(:has(.tool-call-escalated)):not(:has(.card.tool.escalated)) { display: none; }
+    .session-view.escalated-only .card:not(.assistant):not(.tool.escalated):not(.subrun-transcript *) { display: none; }
+    .session-view.escalated-only .card.assistant:not(:has(.tool-call-escalated:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
+    .session-view.escalated-only .card.assistant .tool-call:not(.tool-call-escalated):not(.subrun-transcript *) { display: none; }
+    .session-view.escalated-only .turn:not(:has(.tool-call-escalated:not(.subrun-transcript *))):not(:has(.card.tool.escalated:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
 
     /* mbtx failure-stage words: a build error is a source problem (amber),
        a runtime error keeps the failure red. */
@@ -395,10 +398,10 @@
     /* build-errors-only: find compile errors. Keep each mbtx call whose result
        brief says the BUILD failed, its paired result card (tagged build-failed),
        and their turns; hide everything else. */
-    .session-view.build-errors-only .card:not(.assistant):not(.tool.build-failed) { display: none; }
-    .session-view.build-errors-only .card.assistant:not(:has(.tool-call-build-failed)) { display: none; }
-    .session-view.build-errors-only .card.assistant .tool-call:not(.tool-call-build-failed) { display: none; }
-    .session-view.build-errors-only .turn:not(:has(.tool-call-build-failed)):not(:has(.card.tool.build-failed)) { display: none; }
+    .session-view.build-errors-only .card:not(.assistant):not(.tool.build-failed):not(.subrun-transcript *) { display: none; }
+    .session-view.build-errors-only .card.assistant:not(:has(.tool-call.has-result.tool-call-build-failed:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
+    .session-view.build-errors-only .card.assistant .tool-call:not(.has-result.tool-call-build-failed):not(.subrun-transcript *) { display: none; }
+    .session-view.build-errors-only .turn:not(:has(.tool-call.has-result.tool-call-build-failed:not(.subrun-transcript *))):not(:has(.card.tool.build-failed:not(.subrun-transcript *))):not(.subrun-transcript *) { display: none; }
 
     /* notices */
     .notices { margin-bottom: 16px; }
