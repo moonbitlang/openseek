@@ -134,7 +134,7 @@ fn CodeEditorWidget::folding_range_provider(
         @syntax.tokenization_registry.create_tokenizer(editor_model.language_id) {
         Some(tokenizer) if tokenizer.folding().length() > 0 =>
           Syntax(
-            @folding_browser.SyntaxRangeProvider(
+            SyntaxRangeProvider(
               editor_model,
               tokenizer,
               folding_ranges_limit,
@@ -143,7 +143,7 @@ fn CodeEditorWidget::folding_range_provider(
           )
         _ =>
           Indent(
-            @folding_browser.IndentRangeProvider(
+            IndentRangeProvider(
               editor_model,
               self.services.languages,
               folding_ranges_limit,
