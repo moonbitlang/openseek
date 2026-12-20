@@ -114,9 +114,12 @@ pub fn MarkdownViewerWidgetOptions::with_show_unused(
 }
 
 ///|
-/// Host-restorable native Markdown viewport state.
+/// Host-restorable native Markdown viewport state: the reader's section
+/// folding and scroll offsets. The folding applies only to the exact source
+/// it was saved from; a changed document keeps its default folding.
 #derive(Eq, Debug)
 struct MarkdownViewerWidgetViewState {
+  folding : MarkdownViewerWidgetSavedFolding
   scroll_top : Double
   scroll_left : Double
 }
@@ -746,7 +749,11 @@ pub fn MarkdownViewerWidget::save_view_state(
   guard self.current is Some(current) && current.view is Some(view) else {
     return None
   }
-  Some({ scroll_top: view.scroll_top(), scroll_left: view.scroll_left(), })
+  Some({
+    folding: current.fold.save(),
+    scroll_top: view.scroll_top(),
+    scroll_left: view.scroll_left(),
+  })
 }
 
 ///|
@@ -759,6 +766,9 @@ pub fn MarkdownViewerWidget::restore_view_state(
     current.view is Some(view) else {
     return
   }
+  // Folding changes the content height, so the offsets are applied to the
+  // restored layout rather than the default one.
+  current.restore_folding(state.folding)
   view.set_scroll_position(
     scroll_top=state.scroll_top,
     scroll_left=state.scroll_left,

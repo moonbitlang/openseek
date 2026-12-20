@@ -107,7 +107,8 @@ fn[V] retain_settled_document_uris(
 
 ///|
 /// Account retirement clears every parked strip; deletion clears one session.
-/// Only document data and saved reading positions live beyond the active view.
+/// Only document data, saved reading positions, and per-document presentation
+/// choices live beyond the active view.
 pub fn forget_cloud_files(
   state : State,
   account : String,
@@ -169,6 +170,10 @@ pub fn forget_cloud_files(
     state.office_zoom_preferences,
     prune_scope,
   )
+  let markdown_view_modes = prune_cloud_uri_map(
+    state.markdown_view_modes,
+    prune_scope,
+  )
   let clear_search = active || session is None
   (
     {
@@ -183,6 +188,7 @@ pub fn forget_cloud_files(
       office_slide_notes,
       office_slides,
       office_zoom_preferences,
+      markdown_view_modes,
       office_query: if clear_search {
         ""
       } else {

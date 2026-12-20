@@ -152,6 +152,49 @@ test('auto-fold seeds the bulky deep section and real clicks fold and reveal', a
 
 
 
+function viewportScrollTop(page) {
+  return page.locator(viewport).evaluate((node) => node.scrollTop);
+}
+
+function reattach(page, changed) {
+  return page.evaluate(
+    (changed) => globalThis.__markdownFoldingControls.reattach(changed),
+    changed,
+  );
+}
+
+test('a reattached document keeps the reader folding and scroll offset', async ({
+  page,
+}, testInfo) => {
+  await openFoldingScenario(page, testInfo);
+  // The reader reverses both kinds of default: expand the auto-folded section
+  // and collapse a section the policy left open.
+  await page.locator(`${toggle}[data-collapsed="true"]`).click();
+  await page.locator(toggle).nth(1).click();
+  const chosen = await foldFacts(page);
+  expect(chosen.collapsed).toEqual([chosen.alpha]);
+  // The bottom of the reader's layout lies beyond the bottom of the default
+  // layout, so the offset survives only when folding is restored first.
+  const bottom = await page.locator(viewport).evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  expect(bottom).toBeGreaterThan(0);
+
+  await reattach(page, false);
+  const restored = await foldFacts(page);
+  expect(restored.collapsed).toEqual([restored.alpha]);
+  await expect.poll(() => visibleByText(page, 'deep three')).toBe(true);
+  await expect.poll(() => visibleByText(page, 'alpha prose')).toBe(false);
+  expect(await viewportScrollTop(page)).toBe(bottom);
+
+  // Edited text makes the saved decisions stale: the defaults apply again.
+  await reattach(page, true);
+  const changed = await foldFacts(page);
+  expect(changed.collapsed).toEqual([changed.deep]);
+  await expect.poll(() => visibleByText(page, 'alpha prose')).toBe(true);
+});
+
 const tocBar = `${root} > .moonbit-viewer-markdown-toc`;
 const tocToggle = `${tocBar} .moonbit-viewer-markdown-toc-toggle`;
 const tocRow = `${tocBar} .moonbit-viewer-markdown-toc-row`;

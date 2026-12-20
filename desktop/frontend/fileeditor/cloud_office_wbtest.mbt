@@ -137,7 +137,7 @@ test "Cloud OfficeWidthFitted uses cloud_surface_epoch across refreshes and owne
 }
 
 ///|
-test "forget_cloud_files purges office outlines, slide notes, slides, and zoom preferences" {
+test "forget_cloud_files purges office outlines, slide notes, slides, zoom preferences, and Markdown view modes" {
   let uri_a1 = cloud_ctx("acct-a", "sess-1", 1)
     .resource(Relative("board.pptx"))
     .unwrap()
@@ -176,6 +176,12 @@ test "forget_cloud_files purges office outlines, slide notes, slides, and zoom p
       (uri_b1, { fit_width: true, fit_page: false, zoom: 100, }),
       (host_uri, { fit_width: true, fit_page: false, zoom: 100, }),
     ]),
+    markdown_view_modes: Map([
+      (uri_a1, MarkdownSource),
+      (uri_a2, MarkdownSource),
+      (uri_b1, MarkdownSource),
+      (host_uri, MarkdownSource),
+    ]),
   }
   // Deleting one session removes only that session's entries.
   let (after_session, _) = forget_cloud_files(
@@ -187,6 +193,8 @@ test "forget_cloud_files purges office outlines, slide notes, slides, and zoom p
   assert_false(after_session.office_slide_notes.contains(uri_a1))
   assert_false(after_session.office_slides.contains(uri_a1))
   assert_false(after_session.office_zoom_preferences.contains(uri_a1))
+  assert_false(after_session.markdown_view_modes.contains(uri_a1))
+  assert_true(after_session.markdown_view_modes.contains(uri_a2))
   assert_true(after_session.office_slide_notes.contains(uri_a2))
   assert_true(after_session.office_slide_notes.contains(uri_b1))
   assert_true(after_session.office_slide_notes.contains(host_uri))
@@ -199,6 +207,9 @@ test "forget_cloud_files purges office outlines, slide notes, slides, and zoom p
   assert_false(after_account.office_slide_notes.contains(uri_a2))
   assert_false(after_account.office_slides.contains(uri_a2))
   assert_false(after_account.office_zoom_preferences.contains(uri_a2))
+  assert_false(after_account.markdown_view_modes.contains(uri_a2))
+  assert_true(after_account.markdown_view_modes.contains(uri_b1))
+  assert_true(after_account.markdown_view_modes.contains(host_uri))
   assert_true(after_account.office_slide_notes.contains(uri_b1))
   assert_true(after_account.office_slides.contains(uri_b1))
   assert_true(after_account.office_slide_notes.contains(host_uri))
