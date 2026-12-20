@@ -744,6 +744,8 @@
       margin-left: 8px; color: var(--muted);
       font-family: ui-monospace, monospace; font-size: 12px;
     }
+    .tool-call-brief + .tool-call-outcome::before,
+    .tool-stage + .tool-call-outcome::before { content: "— "; }
     .tool-call-failed .tool-call-outcome { color: var(--error); }
     .tool-call-build-failed .tool-call-outcome { color: var(--warn); }
     .tool-call-meta { margin-left: 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
@@ -752,8 +754,10 @@
       color: var(--muted); margin: 6px 0 2px;
     }
     details.tool-call-input > summary.tool-call-section { cursor: pointer; }
+    /* Long output scrolls in place; compiler diagnostics keep their box
+       drawing instead of wrapping. */
     .tool-call-output > pre.content, .tool-call-output > div > pre.content {
-      max-height: 32em; overflow: auto;
+      max-height: 32em; overflow: auto; white-space: pre;
     }
     .tool-call-escalated { border-color: var(--accent); }
 

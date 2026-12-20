@@ -17,6 +17,21 @@ either view remains available from the toggle.
 A Light / Dark / System theme toggle sits in the sidebar (default Light;
 System follows the OS via `prefers-color-scheme`).
 
+## Tool calls and their results
+
+A tool result is drawn inside the row of the call that produced it, not as a
+card of its own, whenever the two pair up one to one (one call and one result
+with that id). The folded row reads at a glance: a ✓ or ✗ mark (amber for an
+mbtx build failure, which also names its stage and exit status), the call's
+description, then the outcome — the tool's own brief when it adds something,
+else the first meaningful line of output (for compiler diagnostics, the first
+error's message) — and its size and duration. Expanding the row shows the
+input (short arguments open, scripts folded) and the output. A result that
+pairs with no single call keeps its own `Tool result` card.
+
+The error counters, the errors-only filters and the prev/next jumps all count
+the same things: one failed row (or orphan error card) per failed result.
+
 ## Who said it
 
 Both views give a prompt a person actually typed a Codex-style treatment — a
@@ -118,8 +133,8 @@ card while the rest of the conversation still renders.
 A sub-run (a review child, or a workflow scout) of a durable session persists its own
 transcript as a sibling session named `<parent id>-sr-N`. The parent's tool
 results carry the sub-run id in their display-only `brief`; the viewer turns
-that into a `↳ subagent` chip on the result card (an in-page `#s=<child id>`
+that into a `↳ subagent` chip on the call's row (an in-page `#s=<child id>`
 navigation) and — in the raw view, once the app has loaded the child — nests
-the child's full transcript inside the card. The model view stays chip-only:
+the child's full transcript in the call's output. The model view stays chip-only:
 the child's turn is nothing the parent's model was fed. The sidebar lists
 child sessions indented under their parent.

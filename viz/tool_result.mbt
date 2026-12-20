@@ -247,7 +247,8 @@ fn result_meta(folded : FoldedResult) -> String {
   if folded.images > 0 && !folded.text.is_blank() {
     parts.push("\{folded.images} image\{plural(folded.images)}")
   }
-  if folded.duration_ms is Some(ms) {
+  // A host tool answers in milliseconds; `0.0s` would only be noise.
+  if folded.duration_ms is Some(ms) && ms >= 100 {
     parts.push(format_span_total_seconds(ms))
   }
   parts.join(" · ")
@@ -277,7 +278,9 @@ fn result_headline(text : String) -> String? {
     if line.is_empty() ||
       line.has_prefix("Script saved at ") ||
       line.has_prefix("[mbtx: ") ||
-      (line.has_prefix("<system>") && line.has_suffix("</system>")) {
+      (line.has_prefix("<system>") && line.has_suffix("</system>")) ||
+      // A lone `{` or `───╯` says nothing about the result.
+      !line.iter().any(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')) {
       continue
     }
     if line.has_prefix("Error: [") {
@@ -376,6 +379,7 @@ test "result_headline names a read workflow's file and skips footers" {
   )
   assert_eq(mbtx_failure_status(run), Some("exit 1"))
   assert_eq(result_headline("\n  \n"), None)
+  assert_eq(result_headline("{\n  \"slides\": 10\n}"), Some("\"slides\": 10"))
   assert_eq(mbtx_failure_status("plain output"), None)
 }
 
