@@ -126,9 +126,10 @@ test "default color map resolves mtk classes to the workbench token vars" {
 
 ///|
 test "out-of-range language ids pack as the null language without touching other fields" {
-  // Raw shifts would land 256 in the token-type field and 2048 in the
-  // font-style field.
-  for language_id in [256, 1024, 2048, 1 << 15, -1] {
+  // Raw shifts would land 256 in the token-type field, 1024 in the
+  // balanced-bracket bit and 2048 in the font-style field. 257 guards against
+  // masking with 0xff, which would alias it to plaintext (1).
+  for language_id in [256, 257, 1024, 2048, 1 << 15, -1] {
     let comment = tag_to_metadata(
       Comment,
       font_style=TEST_FONT_STYLE_BOLD,
@@ -141,7 +142,13 @@ test "out-of-range language ids pack as the null language without touching other
     )
     assert_eq(metadata_font_style(comment), TEST_FONT_STYLE_BOLD)
     assert_eq(metadata_foreground(comment), 7)
+    // Every bit matches the null-language word, not just the decoded fields.
+    assert_eq(
+      comment,
+      tag_to_metadata(Comment, font_style=TEST_FONT_STYLE_BOLD, language_id=0),
+    )
     let plain = tag_to_metadata(Plain, language_id~)
+    assert_eq(plain, tag_to_metadata(Plain, language_id=0))
     assert_eq(
       metadata_token_type(plain),
       @common_tokens.STANDARD_TOKEN_TYPE_OTHER,
