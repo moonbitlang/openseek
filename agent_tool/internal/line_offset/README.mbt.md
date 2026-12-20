@@ -6,8 +6,9 @@ both need the same answer to "where does line N start, and where does it end?",
 so the scan lives here rather than once per tool.
 
 Nothing here reads a file. The input is content already in memory, and the
-result is an offset into that same string — safe to hand straight to
-`unsafe_substring`, because both functions clamp to the content's length.
+result is an offset into that same string — safe to slice with directly
+(`content[start:end]`): both functions clamp to the content's length, and a
+line always starts right after a `\n`, so the offset is a character boundary.
 
 ## The contract
 
@@ -29,7 +30,7 @@ test "offsets bracket each line, end offsets landing past the newline" {
   // offset range.
   inspect(@line_offset.line_start_offset(content, 2), content="6")
   inspect(@line_offset.line_end_offset(content, 2), content="11")
-  inspect(content.unsafe_substring(start=6, end=11), content="beta\n")
+  inspect(content[6:11].to_owned(), content="beta\n")
 }
 
 ///|
@@ -73,6 +74,6 @@ A `\r\n` line ending is *not* special-cased: the scan splits on `\n`, so the
 test "CRLF keeps its carriage return inside the line" {
   let content = "alpha\r\nbeta\r\n"
   inspect(@line_offset.line_end_offset(content, 1), content="7")
-  inspect(content.unsafe_substring(start=0, end=7), content="alpha\r\n")
+  inspect(content[0:7].to_owned(), content="alpha\r\n")
 }
 ```
