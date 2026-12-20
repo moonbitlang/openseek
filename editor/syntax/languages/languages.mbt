@@ -2,17 +2,26 @@
 /// engine (`bobzhang/codemirror-lang`).
 
 ///|
-/// MoonBit, JavaScript with its TypeScript and JSON dialects, Markdown, and
-/// the Moon configuration files, with every alias the engine gives them
-/// (`mbt`, `mbtx`, `js`, `ts`, `md`, `moon.pkg`, ...). Markdown is here so
-/// fenced code blocks and MoonBit's `#|` blocks can embed it; whether a
-/// Markdown file is itself highlighted is the host's choice.
+/// MoonBit, JavaScript with its TypeScript and JSON dialects, Markdown, the
+/// Moon configuration files, CSS with SCSS and Less, HTML (with embedded
+/// scripts and styles), SQL and its dialects, TOML and YAML, with every alias
+/// the engine gives them (`mbt`, `mbtx`, `js`, `ts`, `md`, `moon.pkg`, `yml`,
+/// `postgresql`, ...). Markdown is here so fenced code blocks and MoonBit's
+/// `#|` blocks can embed it; whether a Markdown file is itself highlighted is
+/// the host's choice.
+///
+/// Every language here is linked into each bundle that imports this package.
 pub let registry : @highlight.Registry = @highlight.Registry::new(
   [
     ..@highlight_moonbit.languages(),
     ..@highlight_javascript.languages(),
     ..@highlight_markdown.languages(),
     ..@highlight_moon_config.languages(),
+    ..@highlight_css.languages(),
+    ..@highlight_htmlmixed.languages(),
+    ..@highlight_sql.languages(),
+    ..@highlight_toml.languages(),
+    ..@highlight_yaml.languages(),
   ],
 ) catch {
   clash => abort("editor highlighting languages clash: \{clash}")
@@ -22,6 +31,10 @@ pub let registry : @highlight.Registry = @highlight.Registry::new(
 /// Editor language ids whose names differ from the engine's.
 let engine_names : ReadOnlyArray[(String, String)] = [
   ("moonbit-config", "moon_config"),
+  // The engine's `html` is markup only; `htmlmixed` also highlights the
+  // `<script>` and `<style>` bodies with the JavaScript and CSS languages.
+  ("html", "htmlmixed"),
+  ("htm", "htmlmixed"),
 ]
 
 ///|
@@ -29,7 +42,8 @@ let engine_names : ReadOnlyArray[(String, String)] = [
 /// `registry` knows directly or through `engine_names`. Markdown is left out:
 /// hosts render Markdown files through their own presentations.
 pub let editor_language_ids : ReadOnlyArray[String] = [
-  "moonbit", "javascript", "typescript", "json", "moonbit-config",
+  "moonbit", "javascript", "typescript", "json", "moonbit-config", "css", "scss",
+  "less", "html", "sql", "toml", "yaml",
 ]
 
 ///|

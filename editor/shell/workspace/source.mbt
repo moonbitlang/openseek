@@ -18,8 +18,18 @@ pub fn infer_language_id(path_or_name : String) -> String {
     "markdown"
   } else if path_or_name.has_suffix(".css") {
     "css"
-  } else if path_or_name.has_suffix(".html") {
+  } else if path_or_name.has_suffix(".scss") {
+    "scss"
+  } else if path_or_name.has_suffix(".less") {
+    "less"
+  } else if path_or_name.has_suffix(".html") || path_or_name.has_suffix(".htm") {
     "html"
+  } else if path_or_name.has_suffix(".sql") {
+    "sql"
+  } else if path_or_name.has_suffix(".toml") {
+    "toml"
+  } else if path_or_name.has_suffix(".yaml") || path_or_name.has_suffix(".yml") {
+    "yaml"
   } else if path_or_name.has_suffix(".txt") {
     "plaintext"
   } else {

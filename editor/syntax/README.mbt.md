@@ -16,7 +16,9 @@ standalone rendering, builds its own tokenizer from a registered factory.
 
 The editor's languages are selected in
 [`syntax/languages`](./languages/languages.mbt): MoonBit, JavaScript with its
-TypeScript and JSON dialects, Markdown, and the Moon configuration files.
+TypeScript and JSON dialects, Markdown, the Moon configuration files, CSS with
+SCSS and Less, HTML with its scripts and styles, SQL, TOML and YAML. Every
+bundle that imports `syntax/languages` links all of them.
 Hosts register the editor's model languages (`editor_language_ids`, which
 leave Markdown out) with `@syntax_languages.register_editor_languages`, or
 register their own factories. Markdown is reached by name through
