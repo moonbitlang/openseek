@@ -3,6 +3,7 @@ import {
   "moonbitlang/editor/base/browser" @base_browser,
   "moonbitlang/editor/base/common" @base_common,
   "moonbitlang/editor/language",
+  "moonbitlang/editor/syntax",
   "moonbitlang/editor/platform/log",
   "moonbitlang/editor/viewer/browser" @editor_browser,
   "moonbitlang/editor/viewer/browser/diagram_viewport",
@@ -47,8 +48,8 @@ import {
 import {
   "moonbitlang/async",
   "bobzhang/codemirror-lang/syntax" @highlight,
-  "moonbitlang/editor/syntax",
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
 } for "wbtest"
 
 supported_targets = "js"

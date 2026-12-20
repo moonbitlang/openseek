@@ -18,6 +18,17 @@ fn attached_folding_model(
 }
 
 ///|
+/// Registers the editor's MoonBit tokenizer, which declares MoonBit's fold
+/// rules, so a `"moonbit"` model folds through the syntax provider as it does
+/// in a host. Dispose the result when the test ends.
+fn register_moonbit_tokenizer() -> @base_common.Disposable {
+  guard @syntax_languages.tokenizer_factory("moonbit") is Some(create) else {
+    abort("the editor has no MoonBit tokenizer")
+  }
+  @syntax.tokenization_registry.register("moonbit", create)
+}
+
+///|
 test "folding: contribution computes indent regions on model attach" {
   with_test_viewer(
     (
@@ -78,6 +89,8 @@ test "folding: public fold_top_level collapses every outer region only" {
 
 ///|
 test "folding: MoonBit outline keeps the complete signature and opening brace" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|fn f(
     #|  display_param : X,
@@ -141,299 +154,9 @@ test "folding: MoonBit outline keeps the complete signature and opening brace" {
 }
 
 ///|
-test "folding: MoonBit outline scan ignores bodyless functions and literal braces" {
-  let text =
-    #|extern "js" fn foreign() -> Int = "() => ({ value: 1 })"
-    #|let callback : (Int) -> Int =
-    #|  fn(value) {
-    #|    value + 1
-    #|  }
-    #|declare pub fn declared() -> Int
-    #|fn[T] real(value : T) -> T {
-    #|  let quoted = "\{"}"}"
-    #|  let block = /* { */ value /* } */
-    #|  let raw =
-    #|    #| }
-    #|  let interpolated =
-    #|    $| }
-    #|  block
-    #|}
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  let folds = source_folds.bodies
-  assert_eq(folds.length(), 1)
-  assert_eq(folds[0].protected_start_line_number, 7)
-  assert_eq(folds[0].fold_start_line_number, 7)
-  assert_eq(folds[0].fold_end_line_number, 15)
-  assert_eq(source_folds.comment_runs.length(), 0)
-}
-
-///|
-test "folding: MoonBit comment-run scan finds only top-level plain runs" {
-  let text =
-    #|// header a
-    #|// header b
-    #|///|
-    #|/// doc line one
-    #|/// doc line two
-    #|fn f() -> Int {
-    #|  // inner a
-    #|  // inner b
-    #|  1
-    #|}
-    #|/* block
-    #|// inside block comment
-    #|// inside block comment
-    #|*/
-    #|// solo
-    #|
-    #|// tail a
-    #|// tail b
-  let model = test_model(text, language_id="moonbit")
-  let runs = moonbit_source_folds(model.snapshot).comment_runs
-  assert_eq(runs.length(), 2)
-  assert_eq(runs[0].start_line_number, 1)
-  assert_eq(runs[0].end_line_number, 2)
-  assert_eq(runs[1].start_line_number, 17)
-  assert_eq(runs[1].end_line_number, 18)
-}
-
-///|
-test "folding: comments inside an in-progress declaration never form a run" {
-  let text =
-    #|fn f(
-    #|  // keep a
-    #|  // keep b
-    #|) -> Int {
-    #|  1
-    #|}
-    #|pub
-    #|// prefix a
-    #|// prefix b
-    #|  fn g() -> Int {
-    #|    2
-    #|  }
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.comment_runs.length(), 0)
-  let folds = source_folds.bodies
-  assert_eq(folds.length(), 2)
-  assert_eq(folds[0].protected_start_line_number, 1)
-  assert_eq(folds[0].fold_start_line_number, 4)
-  assert_eq(folds[0].fold_end_line_number, 6)
-  assert_eq(folds[1].protected_start_line_number, 7)
-  assert_eq(folds[1].fold_start_line_number, 10)
-  assert_eq(folds[1].fold_end_line_number, 12)
-}
-
-///|
-test "folding: comments inside binding continuations never form a run" {
-  let text =
-    #|let xs : Array[Int] = [
-    #|  // element a
-    #|  // element b
-    #|  1, 2,
-    #|]
-    #|let ys : Int = make(
-    #|  // argument a
-    #|  // argument b
-    #|  3,
-    #|)
-    #|pub let header : String =
-    #|  // continuation a
-    #|  // continuation b
-    #|  "line one\n" +
-    #|  "line two\n"
-    #|// trailing a
-    #|// trailing b
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 16)
-  assert_eq(runs[0].end_line_number, 17)
-}
-
-///|
-test "folding: bodyless declarations and raw literals release comment runs" {
-  let text =
-    #|declare
-    #|// pending a
-    #|// pending b
-    #|pub fn declared() -> Int
-    #|let raw : String =
-    #|  #| body one
-    #|  #| body two
-    #|// after raw a
-    #|// after raw b
-    #|declare fn lookup() -> Item?
-    #|// optional a
-    #|// optional b
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 2)
-  assert_eq(runs[0].start_line_number, 8)
-  assert_eq(runs[0].end_line_number, 9)
-  assert_eq(runs[1].start_line_number, 11)
-  assert_eq(runs[1].end_line_number, 12)
-}
-
-///|
-test "folding: split bindings and declare signatures keep their comments" {
-  let text =
-    #|let x
-    #|// binding a
-    #|// binding b
-    #|= 1
-    #|declare pub fn
-    #|// name a
-    #|// name b
-    #|lookup() -> Int
-    #|// tail a
-    #|// tail b
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 9)
-  assert_eq(runs[0].end_line_number, 10)
-}
-
-///|
-test "folding: aliases release runs while split constructs keep theirs" {
-  let text =
-    #|pub typealias Int as Id
-    #|// alias a
-    #|// alias b
-    #|let value = /* explanation
-    #|*/
-    #|// note a
-    #|// note b
-    #|1 + 1
-    #|declare fn lookup()
-    #|// ret a
-    #|// ret b
-    #|-> Int
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 2)
-  assert_eq(runs[0].end_line_number, 3)
-}
-
-///|
-test "folding: keyword-led continuations swallow their comment runs" {
-  let text =
-    #|let v : Int = if c { 1 }
-    #|// branch a
-    #|// branch b
-    #|else { 2 }
-    #|let w : Unit = f
-    #|// call a
-    #|// call b
-    #|(1)
-    #|// tail a
-    #|// tail b
-  let model = test_model(text, language_id="moonbit")
-  let runs = moonbit_source_folds(model.snapshot).comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 9)
-  assert_eq(runs[0].end_line_number, 10)
-}
-
-///|
-test "folding: trivia gaps defer run decisions until the continuation" {
-  let text =
-    #|let v : Int = if c { 1 }
-    #|// gap a
-    #|// gap b
-    #|
-    #|else { 2 }
-    #|// first a
-    #|// first b
-    #|
-    #|noraise { 3 }
-    #|// second a
-    #|// second b
-    #|/* spacer */
-    #|is Some(_)
-    #|// third a
-    #|// third b
-    #|
-    #|// fourth a
-    #|// fourth b
-  let model = test_model(text, language_id="moonbit")
-  let runs = moonbit_source_folds(model.snapshot).comment_runs
-  assert_eq(runs.length(), 2)
-  assert_eq(runs[0].start_line_number, 14)
-  assert_eq(runs[0].end_line_number, 15)
-  assert_eq(runs[1].start_line_number, 17)
-  assert_eq(runs[1].end_line_number, 18)
-}
-
-///|
-test "folding: queued gap runs and keyword tails stay with their construct" {
-  let text =
-    #|let v : Int = if c { 1 }
-    #|// gap one a
-    #|// gap one b
-    #|
-    #|// gap two a
-    #|// gap two b
-    #|else { 2 }
-    #|let b : Bool = value is
-    #|// tail a
-    #|// tail b
-    #|Some(_)
-    #|// final a
-    #|// final b
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 12)
-  assert_eq(runs[0].end_line_number, 13)
-}
-
-///|
-test "folding: prefixed continuations and split declarations keep comments" {
-  let text =
-    #|let v : Int = if c { 1 }
-    #|// gap a
-    #|// gap b
-    #|/* rationale */ else { 2 }
-    #|declare pub fn[T]
-    #|// generic a
-    #|// generic b
-    #|lookup(value : T) -> T
-    #|extern "js"
-    #|// abi a
-    #|// abi b
-    #|fn foreign() -> Int = "() => 1"
-    #|let d : Bool = !
-    #|// not a
-    #|// not b
-    #|false
-    #|// tail a
-    #|// tail b
-  let model = test_model(text, language_id="moonbit")
-  let source_folds = moonbit_source_folds(model.snapshot)
-  assert_eq(source_folds.bodies.length(), 0)
-  let runs = source_folds.comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 17)
-  assert_eq(runs[0].end_line_number, 18)
-}
-
-///|
 test "folding: same-start provider ranges yield to the comment run" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|// zero
     #|  // one
@@ -448,17 +171,24 @@ test "folding: same-start provider ranges yield to the comment run" {
   assert_eq(regions.length(), 1)
   assert_eq(fold_regions[0].start_line_number(), 1)
   assert_eq(fold_regions[0].end_line_number(), 2)
-  assert_eq(regions.get_type(0), Some(COMMENT_RUN_FOLDING_RANGE_TYPE))
+  assert_eq(
+    regions.get_type(0),
+    Some(@folding_browser.COMMENT_RUN_FOLDING_RANGE_TYPE),
+  )
   assert_true(fold_regions[0].is_collapsed())
   viewer.dispose()
 }
 
 ///|
-test "folding: provider ranges containing a comment run are retained" {
+test "folding: a bracket holding a comment run keeps both folds" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
-    #|zero
+    #|let xs = [
     #|  // indent a
     #|  // indent b
+    #|  1,
+    #|]
     #|tail
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(Some(test_model(text, language_id="moonbit")))
@@ -468,34 +198,28 @@ test "folding: provider ranges containing a comment run are retained" {
   let fold_regions = folding_model.get_regions_inside(None)
   assert_eq(regions.length(), 2)
   assert_eq(fold_regions[0].start_line_number(), 1)
-  assert_eq(fold_regions[0].end_line_number(), 3)
+  assert_eq(fold_regions[0].end_line_number(), 4)
   assert_eq(regions.get_type(0), None)
   assert_true(fold_regions[0].is_collapsed())
   assert_eq(fold_regions[1].start_line_number(), 2)
   assert_eq(fold_regions[1].end_line_number(), 3)
-  assert_eq(regions.get_type(1), Some(COMMENT_RUN_FOLDING_RANGE_TYPE))
+  assert_eq(
+    regions.get_type(1),
+    Some(@folding_browser.COMMENT_RUN_FOLDING_RANGE_TYPE),
+  )
   assert_false(fold_regions[1].is_collapsed())
   let view_model = viewer.test_view_model()
-  assert_eq(view_model.line_count(), 2)
-  assert_eq(view_model.lines().get_view_line_content(1), "zero")
-  assert_eq(view_model.lines().get_view_line_content(2), "tail")
+  assert_eq(view_model.line_count(), 3)
+  assert_eq(view_model.lines().get_view_line_content(1), "let xs = [")
+  assert_eq(view_model.lines().get_view_line_content(2), "]")
+  assert_eq(view_model.lines().get_view_line_content(3), "tail")
   viewer.dispose()
 }
 
 ///|
-test "folding: a BOM-prefixed header folds from its first line" {
-  let model = test_model(
-    "\u{FEFF}// bom a\n// bom b\n// bom c",
-    language_id="moonbit",
-  )
-  let runs = moonbit_source_folds(model.snapshot).comment_runs
-  assert_eq(runs.length(), 1)
-  assert_eq(runs[0].start_line_number, 1)
-  assert_eq(runs[0].end_line_number, 3)
-}
-
-///|
 test "folding: MoonBit outline collapses a copyright header to its first line" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|// Copyright 2026 Example Authors.
     #|// Licensed under Apache-2.0.
@@ -521,7 +245,10 @@ test "folding: MoonBit outline collapses a copyright header to its first line" {
   assert_eq(regions.length(), 2)
   assert_eq(fold_regions[0].start_line_number(), 1)
   assert_eq(fold_regions[0].end_line_number(), 3)
-  assert_eq(regions.get_type(0), Some(COMMENT_RUN_FOLDING_RANGE_TYPE))
+  assert_eq(
+    regions.get_type(0),
+    Some(@folding_browser.COMMENT_RUN_FOLDING_RANGE_TYPE),
+  )
   assert_true(fold_regions[0].is_collapsed())
   // Unlike outline bodies, the collapsed comment run keeps the ordinary
   // trailing ellipsis after its visible first line.
@@ -545,6 +272,8 @@ test "folding: MoonBit outline collapses a copyright header to its first line" {
 
 ///|
 test "folding: comment-only MoonBit file folds and survives option updates" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(
     Some(
@@ -572,7 +301,10 @@ test "folding: comment-only MoonBit file folds and survives option updates" {
   assert_eq(regions.length(), 1)
   assert_eq(fold_regions[0].start_line_number(), 1)
   assert_eq(fold_regions[0].end_line_number(), 3)
-  assert_eq(regions.get_type(0), Some(COMMENT_RUN_FOLDING_RANGE_TYPE))
+  assert_eq(
+    regions.get_type(0),
+    Some(@folding_browser.COMMENT_RUN_FOLDING_RANGE_TYPE),
+  )
   assert_true(fold_regions[0].is_collapsed())
   assert_eq(viewer.test_view_model().line_count(), 1)
   viewer.dispose()
@@ -580,6 +312,8 @@ test "folding: comment-only MoonBit file folds and survives option updates" {
 
 ///|
 test "folding: formatted modifiers and impl headers remain visible" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|pub
     #|  fn first() -> Int {
@@ -611,6 +345,8 @@ test "folding: formatted modifiers and impl headers remain visible" {
 
 ///|
 test "folding: repeated MoonBit outline fold is idempotent" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(
     Some(
@@ -636,6 +372,8 @@ test "folding: repeated MoonBit outline fold is idempotent" {
 
 ///|
 test "folding: MoonBit outline survives folding decoration option updates" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget()
   viewer.set_model(
     Some(
@@ -684,6 +422,8 @@ test "folding: MoonBit outline survives folding decoration option updates" {
 
 ///|
 test "folding: MoonBit outline respects the configured folding limit" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget(
     options=CodeEditorOptions(folding_maximum_regions=1),
   )
@@ -718,6 +458,8 @@ test "folding: MoonBit outline respects the configured folding limit" {
 
 ///|
 test "folding: MoonBit outline preserves signatures with same-line bodies" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|fn f(
     #|  display_param : X,
@@ -954,46 +696,9 @@ test "folding: contribution disposal clears folds before silencing listeners" {
 }
 
 ///|
-test "folding: MoonBit outline folds brace-bodied types like function bodies" {
-  let text =
-    #|priv struct Content {
-    #|  size : Int
-    #|}
-    #|#derive(Eq)
-    #|pub(all) enum Color {
-    #|  Red
-    #|}
-    #|struct Pair(Int, Int)
-    #|pub(open) trait Render {
-    #|  render(Self) -> String
-    #|}
-    #|suberror Oops
-    #|fn after() -> Int {
-    #|  1
-    #|}
-    #|suberror ParseError {
-    #|  UnexpectedEnd
-    #|}
-  let model = test_model(text, language_id="moonbit")
-  let folds = moonbit_source_folds(model.snapshot).bodies
-  let spans = folds.map(fold => {
-    (
-      fold.protected_start_line_number,
-      fold.fold_start_line_number,
-      fold.fold_end_line_number,
-    )
-  })
-  assert_eq(spans, [
-    (1, 1, 3),
-    (5, 5, 7),
-    (9, 9, 11),
-    (13, 13, 15),
-    (16, 16, 18),
-  ])
-}
-
-///|
 test "folding: folded MoonBit types render on one line like functions" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|priv struct Content {
     #|  size : Int
@@ -1024,6 +729,8 @@ test "folding: folded MoonBit types render on one line like functions" {
 
 ///|
 test "folding: keep supertraits and declarations sharing a closing line visible" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|pub trait Named:
     #|  Eq +
@@ -1053,32 +760,9 @@ test "folding: keep supertraits and declarations sharing a closing line visible"
 }
 
 ///|
-test "folding: extenum declarations and extensions, including a file BOM" {
-  let text =
-    #|enum State {
-    #|  Start
-    #|}
-    #|pub extenum Event
-    #|extenum Event +=
-    #|{
-    #|  Tick
-    #|}
-  let model = test_model("\uFEFF" + text, language_id="moonbit")
-  let folds = moonbit_source_folds(model.snapshot).bodies
-  assert_eq(
-    folds.map(f => {
-      (
-        f.protected_start_line_number,
-        f.fold_start_line_number,
-        f.fold_end_line_number,
-      )
-    }),
-    [(1, 1, 3), (5, 6, 8)],
-  )
-}
-
-///|
 test "folding: a semicolon starts a fresh declaration on a shared line" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let shared_line = "}\u00A0;\u2003struct\u2003X {"
   let text =
     $|fn one() -> Int {
@@ -1111,6 +795,8 @@ test "folding: a semicolon starts a fresh declaration on a shared line" {
 
 ///|
 test "folding: shared closing lines preserve signatures and leading operators" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
   let text =
     #|fn one(
     #|  x : Int,

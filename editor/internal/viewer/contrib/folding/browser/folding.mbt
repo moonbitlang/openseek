@@ -81,7 +81,7 @@ pub(all) struct FoldingController {
   mut folding_model : FoldingModel?
   mut hidden_range_model : HiddenRangeModel?
   mut folding_decoration_provider : FoldingDecorationProvider?
-  mut range_provider : IndentRangeProvider?
+  mut range_provider : RangeProvider?
   mut mouse_down_info : FoldingMouseDownInfo?
   mut restoring_view_state : Bool
   /// The model-scoped subscriptions of `localToDispose`.
