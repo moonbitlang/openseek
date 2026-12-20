@@ -34,9 +34,10 @@ fn CodeEditorWidget::folding_controller(
 /// This is the host-facing mechanism for applying an initial fold policy. It
 /// intentionally supplies no blocked lines, unlike Monaco's
 /// `editor.foldLevel1` action, so the region containing the current selection
-/// is folded as well. MoonBit function bodies use their opening-brace line as
-/// the folded header, keeping every source-formatted signature line and the
-/// delimiter visible. Top-level runs of plain `//` comment lines — typically
+/// is folded as well. In a language with fold rules the regions are the
+/// syntax provider's: MoonBit declaration bodies fold from their opening-brace
+/// line, keeping every source-formatted signature line and the delimiter
+/// visible, and top-level runs of plain `//` comment lines — typically
 /// copyright headers — collapse to their first line. The call does nothing
 /// when folding is disabled or no folding model is attached.
 pub fn CodeEditorWidget::fold_top_level(self : CodeEditorWidget) -> Unit {
@@ -44,17 +45,6 @@ pub fn CodeEditorWidget::fold_top_level(self : CodeEditorWidget) -> Unit {
   guard self.get_options().folding else { return }
   guard self.folding_controller() is Some(controller) else { return }
   guard controller.folding_model is Some(folding_model) else { return }
-  if folding_model.text_model().get_language_id() == "moonbit" {
-    let current_regions = folding_model.regions()
-    let outline_regions = moonbit_outline_folding_regions(
-      folding_model.text_model().snapshot,
-      current_regions,
-      self.get_options().folding_maximum_regions,
-    )
-    if !physical_equal(current_regions, outline_regions) {
-      folding_model.update_post(outline_regions)
-    }
-  }
   @folding_browser.set_collapse_state_at_level(folding_model, 1, true, [])
 }
 
@@ -124,26 +114,45 @@ fn CodeEditorWidget::folding_on_configuration_changed(
 }
 
 ///|
-/// `getRangeProvider` (`folding.ts:280`), indent strategy only.
+/// `getRangeProvider` (`folding.ts:280`): the syntax provider when the
+/// model's language has a tokenizer that declares fold rules, the indentation
+/// provider otherwise. The choice is made once per model attachment.
 fn CodeEditorWidget::folding_range_provider(
   self : CodeEditorWidget,
   controller : @folding_browser.FoldingController,
   editor_model : @model.TextModel,
-) -> @folding_browser.IndentRangeProvider {
+) -> @folding_browser.RangeProvider {
   match controller.range_provider {
     Some(provider) => provider
     None => {
-      let indent_range_provider = @folding_browser.IndentRangeProvider(
-        editor_model,
-        self.services.languages,
-        {
-          limit: () => self.get_options().folding_maximum_regions,
-          update: (_computed, _limited) => (),
-        },
-        tab_size=self.get_options().tab_size,
-      )
-      controller.range_provider = Some(indent_range_provider)
-      indent_range_provider
+      let folding_ranges_limit : @folding_browser.FoldingLimitReporter = {
+        limit: () => self.get_options().folding_maximum_regions,
+        update: (_computed, _limited) => (),
+      }
+      let tab_size = self.get_options().tab_size
+      let provider : @folding_browser.RangeProvider = match
+        @syntax.tokenization_registry.create_tokenizer(editor_model.language_id) {
+        Some(tokenizer) if tokenizer.folding().length() > 0 =>
+          Syntax(
+            @folding_browser.SyntaxRangeProvider(
+              editor_model,
+              tokenizer,
+              folding_ranges_limit,
+              tab_size~,
+            ),
+          )
+        _ =>
+          Indent(
+            @folding_browser.IndentRangeProvider(
+              editor_model,
+              self.services.languages,
+              folding_ranges_limit,
+              tab_size~,
+            ),
+          )
+      }
+      controller.range_provider = Some(provider)
+      provider
     }
   }
 }
@@ -160,18 +169,7 @@ fn CodeEditorWidget::trigger_folding_model_changed(
     controller,
     folding_model.text_model(),
   )
-  let provider_ranges = provider.compute()
-  let folding_ranges = if folding_model.text_model().get_language_id() ==
-    "moonbit" &&
-    has_moonbit_outline_folding_ranges(folding_model.regions()) {
-    moonbit_outline_folding_regions(
-      folding_model.text_model().snapshot,
-      provider_ranges,
-      self.get_options().folding_maximum_regions,
-    )
-  } else {
-    provider_ranges
-  }
+  let folding_ranges = provider.compute()
   // some cursors might have moved into hidden regions, make sure they are
   // in expanded regions
   let selections = self.get_selections().unwrap_or([])

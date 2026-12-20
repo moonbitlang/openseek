@@ -10,7 +10,7 @@ import {
   "moonbit-community/tty@0.8.0",
   "moonbitlang/async@0.22.11",
   "bobzhang/open_in_browser@0.1.3",
-  "bobzhang/codemirror-lang@0.2.1",
+  "bobzhang/codemirror-lang@0.3.0",
 }
 
 readme = "README.md"
