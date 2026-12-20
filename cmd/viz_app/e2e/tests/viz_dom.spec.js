@@ -125,25 +125,25 @@ test('session filters and argument modes change what the reader can see', async 
   // text, and this test is about the card the filters show and hide.
   const userMessage = page.locator('.session-view .card')
     .getByText('Inspect the session viewer', { exact: true });
+  // Each failed result is folded into the row of the call that produced it.
   const shellCall = page.locator('details.tool-call').filter({ hasText: 'moon test' });
-  const shellFailure = page.locator('details.card').filter({ hasText: 'fixture failure' });
-  const buildFailure = page.locator('details.card').filter({ hasText: 'type mismatch' });
+  const buildCall = page.locator('details.tool-call')
+    .filter({ hasText: 'Check <compiler> diagnostics' });
 
   await page.getByRole('button', { name: 'Errors only', exact: true }).click();
   await expect(userMessage).toBeHidden();
-  await expect(shellFailure).toBeVisible();
+  await expect(shellCall).toBeVisible();
   await page.getByRole('button', { name: 'Errors only: on' }).click();
   await expect(userMessage).toBeVisible();
 
   await page.getByRole('button', { name: 'Escalated only', exact: true }).click();
   await expect(shellCall).toBeVisible();
-  await expect(shellFailure).toBeVisible();
-  await expect(buildFailure).toBeHidden();
+  await expect(buildCall).toBeHidden();
   await page.getByRole('button', { name: 'Escalated only: on' }).click();
 
   // The two modes are useful only if they expose different user-visible
   // representations of the same arguments.
-  await shellCall.locator('summary').click();
+  await shellCall.locator(':scope > summary').click();
   await expect(shellCall.getByText('moon test', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Original' }).click();
   await expect(shellCall.getByText(/"cmd":\s*"moon test"/)).toBeVisible();
@@ -168,35 +168,35 @@ for (const mode of ['Raw log', 'Model view']) {
     await viewer.openSession();
     await page.getByRole('button', { name: mode, exact: true }).click();
 
-    const buildFailure = page.locator('details.card').filter({ hasText: 'type mismatch' });
-    await expect(buildFailure).toHaveClass(/\berror\b/);
-    await expect(buildFailure.locator(':scope > summary')).toContainText('Tool error · mbtx');
-    await buildFailure.locator(':scope > summary').click();
-    await expect(buildFailure.getByText(
+    // Every failure shows on its call's row without expanding anything.
+    const buildCall = page.locator('details.tool-call')
+      .filter({ hasText: 'Check <compiler> diagnostics' });
+    const runtimeCall = page.locator('details.tool-call').filter({ hasText: 'runtime trap' });
+    const shellCall = page.locator('details.tool-call').filter({ hasText: 'moon test' });
+    const buildRow = buildCall.locator(':scope > summary');
+    await expect(buildRow.getByRole('img', { name: 'build failed' })).toBeVisible();
+    await expect(buildRow).toContainText('type mismatch');
+    await expect(runtimeCall.locator(':scope > summary')
+      .getByRole('img', { name: 'runtime error' })).toBeVisible();
+    await expect(shellCall.locator(':scope > summary')
+      .getByRole('img', { name: 'failed' })).toBeVisible();
+
+    // The call's own output, images included, is one click away on its row.
+    await buildRow.click();
+    await expect(buildCall.getByText(
       mode === 'Raw log' ? '[Image: image/png, 70 bytes]' : '[Image]',
       { exact: true },
     )).toBeVisible();
-    const buildCall = page.locator('summary.tool-call-name').filter({ hasText: 'Check <compiler> diagnostics' });
-    const runtimeCall = page.locator('summary.tool-call-name').filter({ hasText: 'mbtx run' });
-    await expect(buildCall).toBeVisible();
-    await expect(buildCall).toContainText('mbtx build 🚩');
-    await expect(page.locator('.tool-call-build-failed')).toContainText('Check <compiler> diagnostics');
-    await expect(page.locator('.tool-call-run-failed')).toContainText('runtime error');
-    const runtimeFailure = page.locator('details.card').filter({ hasText: 'runtime trap' });
-    const shellFailure = page.locator('details.card').filter({ hasText: 'fixture failure' });
+
     await page.getByRole('button', { name: 'Build errors only', exact: true }).click();
-    await expect(buildFailure).toBeVisible();
     await expect(buildCall).toBeVisible();
     await expect(runtimeCall).toBeHidden();
-    await expect(runtimeFailure).toBeHidden();
-    await expect(shellFailure).toBeHidden();
+    await expect(shellCall).toBeHidden();
 
     await page.getByRole('button', { name: 'Errors only', exact: true }).click();
-    await expect(buildFailure).toBeVisible();
     await expect(buildCall).toBeVisible();
     await expect(runtimeCall).toBeVisible();
-    await expect(runtimeFailure).toBeVisible();
-    await expect(shellFailure).toBeVisible();
+    await expect(shellCall).toBeVisible();
     expect(viewer.pageErrors).toEqual([]);
   });
 }
@@ -290,7 +290,9 @@ test('a subrun link opens the child session', async ({ page }) => {
   // Wait for the child prefetch to finish so its parent re-render cannot race
   // the user click that this test exercises.
   await page.locator('.subrun-transcript').waitFor({ state: 'attached' });
-  await page.getByRole('link', { name: '↳ subagent' }).click();
+  // The link rides on the review call's row, visible while it is folded.
+  await page.locator('details.tool-call').filter({ hasText: 'review' })
+    .getByRole('link', { name: '↳ subagent' }).click();
   await expect(page.locator('.header-id')).toHaveText(childId);
   await expect(page.getByText('The child session is open.', { exact: true }))
     .toBeVisible();
@@ -327,15 +329,15 @@ test('keyboard shortcuts navigate between failures', async ({ page }) => {
   await page.getByRole('button', { name: 'Raw log' }).click();
 
   await page.keyboard.press('n');
-  await expect(page.locator('details.card').filter({ hasText: 'type mismatch' }))
+  await expect(page.locator('details.tool-call').filter({ hasText: 'type mismatch' }))
     .toBeInViewport();
   await page.keyboard.press('p');
-  await expect(page.locator('details.card').filter({ hasText: 'fixture failure' }))
+  await expect(page.locator('details.tool-call').filter({ hasText: 'fixture failure' }))
     .toBeInViewport();
   expect(viewer.pageErrors).toEqual([]);
 });
 
-test('a tool pairing link brings its distant result into view', async ({ page }) => {
+test('a distant result is read from its call, and an orphan keeps its card', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   viewer.events = viewer.eventLog([
     {
@@ -371,18 +373,36 @@ test('a tool pairing link brings its distant result into view', async ({ page })
         },
       },
     },
+    {
+      sequence: 39,
+      item: {
+        kind: 'tool_result',
+        payload: {
+          tool_call_id: 'no-such-call',
+          tool_name: 'shell',
+          content: 'orphan output',
+          is_error: false,
+        },
+      },
+    },
   ]);
   await viewer.install();
   await viewer.goto();
   await viewer.openSession();
   await page.getByRole('button', { name: 'Raw log' }).click();
 
-  const pairingLinks = page.getByRole('link', { name: 'call 1' });
-  await expect(pairingLinks).toHaveCount(2);
-  await expect(pairingLinks.first()).toBeInViewport();
-  await expect(pairingLinks.last()).not.toBeInViewport();
-  await pairingLinks.first().click();
-  await expect(pairingLinks.last()).toBeInViewport({ ratio: 1 });
+  // The result 36 events later is drawn on the call's own row.
+  const call = page.locator('details.tool-call').filter({ hasText: 'moon test' });
+  await expect(call.locator(':scope > summary').getByRole('img', { name: 'succeeded' }))
+    .toBeInViewport();
+  await call.locator(':scope > summary').click();
+  await expect(call.getByRole('region', { name: 'Output' }).getByText('done', { exact: true }))
+    .toBeInViewport();
+  // A result that pairs with no call is still shown, as a card of its own.
+  const orphan = page.locator('details.card').filter({ hasText: 'Tool result · shell' });
+  await expect(orphan).toHaveCount(1);
+  await orphan.locator(':scope > summary').click();
+  await expect(orphan.getByText('orphan output', { exact: true })).toBeVisible();
   expect(viewer.pageErrors).toEqual([]);
 });
 

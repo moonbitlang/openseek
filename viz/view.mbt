@@ -77,6 +77,7 @@ fn render_raw(
   let escalated = raw_escalated_result_ids(session, tags)
   let plans = raw_plan_baselines(session, failed)
   let step_labels = agent_step_labels(session)
+  let folded = raw_folded_results(session, tags, subrun)
   let turns = group_turns(session.events())
   if turns.is_empty() {
     return empty_state("This session has no events yet.")
@@ -95,6 +96,7 @@ fn render_raw(
           plans,
           step_labels,
           subrun,
+          folded,
         )
       }
     ],
@@ -190,6 +192,7 @@ fn turn_block(
   plans : Map[String, Array[@steps.PlanStep]],
   step_labels : Map[Int32, String],
   subrun : SubrunView,
+  folded : Map[String, FoldedResult],
 ) -> @html.Html {
   // Offsets are relative to the turn's first stamped event: for reading a
   // log, "how far into the turn" answers latency questions directly, where
@@ -207,6 +210,7 @@ fn turn_block(
         plans,
         step_label=step_labels.get(event.sequence()).unwrap_or(""),
         subrun,
+        folded,
       )
     }
   ]
@@ -219,7 +223,7 @@ fn turn_block(
   // Same reason for steering: a mid-turn interjection can redirect the whole
   // turn, and it is the one thing in the turn the user wrote themselves.
   let steers = if subrun.delegated { 0 } else { count_turn_steers(turn) }
-  let errors = count_turn_tool_errors(turn)
+  let errors = count_turn_tool_errors(turn, folded)
   let summary : Array[@html.Html] = [
     @html.text(label),
     ..if steers > 0 {
@@ -240,9 +244,31 @@ fn turn_block(
 }
 
 ///|
-/// Number of failed tool results in a turn, for the turn header's error badge.
-fn count_turn_tool_errors(turn : Array[@agent_session.SessionEvent]) -> Int32 {
-  turn.count_if(event => event.item() is Tool(result) && result.is_error())
+/// Number of failed tool results drawn in a turn, for the turn header's error
+/// badge: a folded result counts where its call is drawn, any other result
+/// where its own card is.
+fn count_turn_tool_errors(
+  turn : Array[@agent_session.SessionEvent],
+  folded : Map[String, FoldedResult],
+) -> Int32 {
+  let mut count = 0
+  for event in turn {
+    match event.item() {
+      Assistant(message) =>
+        count += message
+          .tool_calls()
+          .count_if(call => {
+            folded.get(call.id) is Some({ shown: Some(result), .. }) &&
+            result.is_error()
+          })
+      Tool(result) =>
+        if result.is_error() && !folded.contains(result.tool_call_id()) {
+          count += 1
+        }
+      _ => ()
+    }
+  }
+  count
 }
 
 ///|
@@ -468,6 +494,7 @@ fn event_card(
   plans : Map[String, Array[@steps.PlanStep]],
   step_label~ : String,
   subrun : SubrunView,
+  folded : Map[String, FoldedResult],
 ) -> @html.Html {
   let seq = event.sequence()
   match event.item() {
@@ -487,10 +514,13 @@ fn event_card(
         failed,
         tags,
         plans,
+        folded,
         step_label~,
         session_id=subrun.parent,
       )
     QuestionRequested(_) | QuestionResolved(_) => @html.text("")
+    // A paired result is drawn inside its call's row.
+    Tool(result) if folded.contains(result.tool_call_id()) => @html.nothing
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
     Summary(summary) => summary_card(seq, time, summary)
@@ -1007,6 +1037,7 @@ fn assistant_card(
   failed : Map[String, Unit],
   tags : Map[String, Int32],
   plans : Map[String, Array[@steps.PlanStep]],
+  folded : Map[String, FoldedResult],
   step_label~ : String,
   session_id~ : String,
 ) -> @html.Html {
@@ -1026,7 +1057,9 @@ fn assistant_card(
     ..if !calls.is_empty() {
       [
         @html.div(class="tool-calls") <| [
-          for call in calls => tool_call_view(call, briefs, failed, tags, plans)
+          for call in calls => {
+            tool_call_view(call, briefs, failed, tags, plans, folded)
+          }
         ],
       ]
     },
@@ -1059,12 +1092,14 @@ fn tool_call_view(
   failed : Map[String, Unit],
   tags : Map[String, Int32],
   plans : Map[String, Array[@steps.PlanStep]],
+  folded : Map[String, FoldedResult],
 ) -> @html.Html {
   let plan_steps = plan_call_steps(call)
-  // When this call forms an unambiguous pair with a result, tag it `call N` and
-  // link forward to that result's card; the same number labels the result.
+  // When this call forms an unambiguous pair with a result, tag it `call N`;
+  // the result is then drawn inside this row (see `FoldedResult`).
   let pair = tags.get(call.id)
   let anchor = pair.map(n => tool_call_anchor(n))
+  let result = folded.get(call.id)
   let cls = match (failed.contains(call.id), tool_call_is_escalated(call)) {
     (false, false) => "tool-call"
     (true, false) => "tool-call tool-call-failed"
@@ -1083,54 +1118,129 @@ fn tool_call_view(
   } else {
     cls
   }
-  let name_row : Array[@html.Html] = [
-    @html.text("→ "),
-    @html.strong(call.name),
-    ..if call_brief_display(briefs.get(call.id), failed.contains(call.id))
-      is Some(brief) &&
-      !brief.is_blank() &&
-      // mbtx briefs a successful call with its description, shown next.
-      !(mbtx_description(call) is Some(description) &&
-      description.trim() == brief) {
-      [@html.span(class="tool-call-brief") <| " · \{brief}"]
-    },
-    ..if mbtx_description(call) is Some(description) {
-      [@html.span(class="tool-call-brief", " · \{description}")]
-    },
-    ..if plan_steps is Some(steps) {
-      [plan_ribbon(steps)]
-    },
-    ..if pair is Some(n) {
+  let cls = if result is Some(_) { "\{cls} has-result" } else { cls }
+  let name_row : Array[@html.Html] = match result {
+    Some(result) => folded_call_row(call, result, briefs.get(call.id))
+    None =>
       [
-        pair_link(
-          n,
-          href="#\{tool_result_anchor(n)}",
-          title="Jump to this call's result (call \{n})",
-        ),
+        @html.text("→ "),
+        @html.strong(call.name),
+        ..if call_brief_display(briefs.get(call.id), failed.contains(call.id))
+          is Some(brief) &&
+          !brief.is_blank() &&
+          // mbtx briefs a successful call with its description, shown next.
+          !(mbtx_description(call) is Some(description) &&
+          description.trim() == brief) {
+          [@html.span(class="tool-call-brief") <| " · \{brief}"]
+        },
+        ..if mbtx_description(call) is Some(description) {
+          [@html.span(class="tool-call-brief", " · \{description}")]
+        },
+        ..if pair is Some(n) {
+          [
+            pair_link(
+              n,
+              href="#\{tool_result_anchor(n)}",
+              title="Jump to this call's result (call \{n})",
+            ),
+          ]
+        },
+        ..if run_failed {
+          [@html.span(class="tool-stage tool-stage-run") <| " runtime error"]
+        },
       ]
-    },
-    ..if run_failed {
-      [@html.span(class="tool-stage tool-stage-run") <| " runtime error"]
-    },
-  ]
+  }
+  let name_row = if plan_steps is Some(steps) {
+    [..name_row, plan_ribbon(steps)]
+  } else {
+    name_row
+  }
   let original = pretty_json(call.arguments)
-  if is_blank_args(original) {
+  let blank_args = is_blank_args(original)
+  if blank_args && result is None {
     return @html.div(id?=anchor, class=cls) <| [
       @html.div(class="tool-call-name") <| name_row,
     ]
   }
-  let rendered = match plan_steps {
-    Some(steps) => plan_args_view(steps, plans.get(call.id))
-    None => render_args_friendly(call.name, call.arguments)
+  let input : Array[@html.Html] = if blank_args {
+    []
+  } else {
+    let rendered = match plan_steps {
+      Some(steps) => plan_args_view(steps, plans.get(call.id))
+      None => render_args_friendly(call.name, call.arguments)
+    }
+    let args = [
+      rendered,
+      @html.pre(class="tool-call-args tool-call-args-original") <| original,
+    ]
+    match (result, plan_steps) {
+      // A plan's checklist is the point of the call; keep it in view.
+      (None, _) | (_, Some(_)) => args
+      // With the output below, the input folds to one line of its own.
+      (Some(_), None) =>
+        [
+          @html.details(
+            class="tool-call-input",
+            open?=if is_short_args(original) { Some(true) } else { None },
+          ) <| [@html.summary(class="tool-call-section") <| "Input", ..args],
+        ]
+    }
+  }
+  let output : Array[@html.Html] = match result {
+    Some(result) =>
+      [
+        @html.div(
+          id?=pair.map(n => tool_result_anchor(n)),
+          class="tool-call-output",
+          attrs=@html.Attrs::build().role("region").aria_label("Output"),
+        ) <| [@html.div(class="tool-call-section") <| "Output", ..result.body],
+      ]
+    None => []
   }
   // A plan is the task's live state, not noisy arguments: its card starts
   // unfolded (still collapsible), where every other call folds by default.
   let open_by_default = plan_steps.map(_ => true)
   @html.details(open?=open_by_default, id?=anchor, class=cls) <| [
     @html.summary(class="tool-call-name") <| name_row,
-    rendered,
-    @html.pre(class="tool-call-args tool-call-args-original") <| original,
+    ..input,
+    ..output,
   ]
+}
+
+///|
+/// The summary row of a call whose result is folded into it: status mark,
+/// tool, what the call was for, and what came back.
+fn folded_call_row(
+  call : @deepseek.ToolCall,
+  result : FoldedResult,
+  brief : String?,
+) -> Array[@html.Html] {
+  let status = result.status()
+  let outline = result_outline(call, result, brief)
+  let meta = result_meta(result)
+  [
+    result_status_mark(status),
+    @html.text(" → "),
+    @html.strong(call.name),
+    ..if mbtx_description(call) is Some(description) {
+      [@html.span(class="tool-call-brief", " · \{description}")]
+    },
+    result_stage_chip(status, result.text),
+    ..if outline is Some(line) {
+      [@html.span(class="tool-call-outcome") <| line]
+    },
+    ..if !meta.is_empty() {
+      [@html.span(class="tool-call-meta") <| meta]
+    },
+    result.chip,
+  ]
+}
+
+///|
+/// Whether a call's arguments are short enough to show in full beside its
+/// output: a command or a path, not a script or a file body.
+fn is_short_args(pretty : String) -> Bool {
+  pretty.length() <= 600 && pretty.split("\n").count() <= 8
 }
 
 ///|
@@ -1783,6 +1893,9 @@ fn render_model(
   let tags = model_pair_tags(messages)
   let escalated = model_escalated_result_ids(messages, tags)
   let plans = model_plan_baselines(messages, failed)
+  let folded = model_folded_results(
+    session, messages, tool_results, tags, subrun,
+  )
   let anchor_seqs = model_message_anchor_seqs(session)
   // The projection replays runtime notices and summaries as user-role
   // messages, so a card's caption comes from the durable item behind it.
@@ -1803,6 +1916,7 @@ fn render_model(
         briefs,
         tags,
         plans,
+        folded,
         subrun~,
         time~,
         step_label~,
@@ -2697,6 +2811,7 @@ fn message_card(
   briefs : Map[String, String],
   tags : Map[String, Int32],
   plans : Map[String, Array[@steps.PlanStep]],
+  folded : Map[String, FoldedResult],
   time~ : String,
   step_label~ : String,
   anchor~ : String?,
@@ -2741,6 +2856,7 @@ fn message_card(
         failed,
         tags,
         plans,
+        folded,
         time~,
         step_label~,
         anchor~,
@@ -2756,11 +2872,14 @@ fn message_card(
         failed,
         tags,
         plans,
+        folded,
         time~,
         step_label~,
         anchor~,
         session_id=subrun.parent,
       )
+    // A paired result is drawn inside its call's row.
+    Tool(id) if folded.contains(id) => @html.nothing
     Tool(_) =>
       model_tool_card(
         message,
@@ -2981,6 +3100,7 @@ fn model_card(
   failed : Map[String, Unit],
   tags : Map[String, Int32],
   plans : Map[String, Array[@steps.PlanStep]],
+  folded : Map[String, FoldedResult],
   time~ : String,
   step_label~ : String,
   anchor~ : String?,
@@ -3004,7 +3124,7 @@ fn model_card(
       [
         @html.div(class="tool-calls") <| [
           for call in message.tool_calls => {
-            tool_call_view(call, briefs, failed, tags, plans)
+            tool_call_view(call, briefs, failed, tags, plans, folded)
           }
         ],
       ]

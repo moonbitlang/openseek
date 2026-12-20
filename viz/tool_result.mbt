@@ -1,0 +1,387 @@
+// ---- tool results folded into their calls ----------------------------------
+
+///|
+/// A tool result drawn inside the row of the call that produced it, instead of
+/// as a card of its own. Only a call that forms an unambiguous pair with its
+/// result (it has a `call N` tag) folds; orphan results and results whose id is
+/// duplicated keep their own card.
+///
+/// `shown` is the durable result the view trusts for the call's status (raw
+/// view: always; model view: see `model_shown_result`). `None` means the model
+/// view only knows the projected text, so the row stays unflagged.
+priv struct FoldedResult {
+  shown : @agent_session.ToolResult?
+  text : String
+  images : Int32
+  /// The `↳ subagent` link a sub-run result carries, shown on the call's row.
+  chip : @html.Html
+  body : Array[@html.Html]
+  duration_ms : Int64?
+}
+
+///|
+/// How a folded result reads at a glance.
+priv enum ResultStatus {
+  Succeeded
+  Failed
+  BuildFailed
+  RunFailed
+  Unknown
+}
+
+///|
+fn FoldedResult::status(self : FoldedResult) -> ResultStatus {
+  match self.shown {
+    None => Unknown
+    Some(result) if !result.is_error() => Succeeded
+    Some(result) if result_is_build_failed(result) => BuildFailed
+    Some(result) if result.brief() is Some("mbtx run") => RunFailed
+    Some(_) => Failed
+  }
+}
+
+///|
+/// Raw view: every paired durable result, keyed by call id.
+fn raw_folded_results(
+  session : @agent_session.Session,
+  tags : Map[String, Int32],
+  subrun : SubrunView,
+) -> Map[String, FoldedResult] {
+  let durations = call_durations(session)
+  let folded : Map[String, FoldedResult] = Map([])
+  for event in session.events() {
+    guard event.item() is Tool(result) && tags.contains(result.tool_call_id()) else {
+      continue
+    }
+    let content = result.content()
+    let child_id = subrun_child_id(result, subrun.parent)
+    let body : Array[@html.Html] = [
+      ..if content.is_text_only() {
+        [tool_result_content(Some(result), content.text())]
+      } else {
+        model_content_view(content)
+      },
+      ..if child_id is Some(id) && subrun.children.get(id) is Some(child) {
+        [subrun_transcript(child)]
+      },
+    ]
+    folded.set(result.tool_call_id(), {
+      shown: Some(result),
+      text: content.text(),
+      images: content.iter().count_if(part => part is Image(_)),
+      chip: child_id.map_or(@html.nothing, subrun_chip),
+      body,
+      duration_ms: durations.get(result.tool_call_id()),
+    })
+  }
+  folded
+}
+
+///|
+/// Model view: every paired projected tool message, keyed by call id. The
+/// status comes only from a durable result the projection really showed.
+fn model_folded_results(
+  session : @agent_session.Session,
+  messages : Array[@deepseek.ChatMessage],
+  tool_results : Map[String, @agent_session.ToolResult],
+  tags : Map[String, Int32],
+  subrun : SubrunView,
+) -> Map[String, FoldedResult] {
+  let durations = call_durations(session)
+  let folded : Map[String, FoldedResult] = Map([])
+  for message in messages {
+    guard message.role is Tool(id) && tags.contains(id) else { continue }
+    let shown = model_shown_result(message, tool_results)
+    // Chip only, no nested transcript: the model view shows what the model
+    // was fed, and the child's transcript never was.
+    let chip = match shown {
+      Some(result) =>
+        subrun_child_id(result, subrun.parent).map_or(
+          @html.nothing, subrun_chip,
+        )
+      None => @html.nothing
+    }
+    let body : Array[@html.Html] = [
+      ..if message.content.is_text_only() {
+        [tool_result_content(shown, message.content.text())]
+      } else {
+        request_content_view(message.content)
+      },
+    ]
+    folded.set(id, {
+      shown,
+      text: message.content.text(),
+      images: message.content
+      .iter()
+      .count_if(part => part is (ImageUrl(_) | File(_))),
+      chip,
+      body,
+      duration_ms: if shown is Some(_) {
+        durations.get(id)
+      } else {
+        None
+      },
+    })
+  }
+  folded
+}
+
+///|
+/// Wall time from the assistant event that issued each call to the event that
+/// recorded its result, for ids that occur once on each side.
+fn call_durations(session : @agent_session.Session) -> Map[String, Int64] {
+  let issued : Map[String, Int64] = Map([])
+  let seen_calls = occurrence_counts(
+    session
+    .events()
+    .iter()
+    .flat_map(event => {
+      match event.item() {
+        Assistant(message) => message.tool_calls().iter().map(call => call.id)
+        _ => Iter::empty()
+      }
+    })
+    .collect(),
+  )
+  let durations : Map[String, Int64] = Map([])
+  let seen_results : Map[String, Unit] = Map([])
+  for event in session.events() {
+    match event.item() {
+      Assistant(message) =>
+        for call in message.tool_calls() {
+          issued.set(call.id, event.unix_ms())
+        }
+      Tool(result) => {
+        let id = result.tool_call_id()
+        if seen_results.contains(id) {
+          durations.remove(id)
+          continue
+        }
+        seen_results.set(id, ())
+        if seen_calls.get(id) is Some(1) &&
+          issued.get(id) is Some(start) &&
+          start > 0 &&
+          event.unix_ms() >= start {
+          durations.set(id, event.unix_ms() - start)
+        }
+      }
+      _ => ()
+    }
+  }
+  durations
+}
+
+///|
+/// The folded row's status mark. A screen reader hears the word; the glyph and
+/// colour are for the eye.
+fn result_status_mark(status : ResultStatus) -> @html.Html {
+  let (cls, glyph, word) = match status {
+    Succeeded => ("result-status result-ok", "✓", "succeeded")
+    Failed => ("result-status result-failed", "✗", "failed")
+    BuildFailed => ("result-status result-build-failed", "✗", "build failed")
+    RunFailed => ("result-status result-failed", "✗", "runtime error")
+    Unknown => return @html.nothing
+  }
+  @html.span(
+    class=cls,
+    title=word,
+    attrs=@html.Attrs::build().role("img").aria_label(word),
+    glyph,
+  )
+}
+
+///|
+/// The stage word an mbtx failure shows on its row, with the exit status the
+/// result reported (`build error · exit 1`).
+fn result_stage_chip(status : ResultStatus, text : String) -> @html.Html {
+  let (cls, word) = match status {
+    BuildFailed => ("tool-stage tool-stage-build", "build error")
+    RunFailed => ("tool-stage tool-stage-run", "runtime error")
+    _ => return @html.nothing
+  }
+  let label = match mbtx_failure_status(text) {
+    Some(exit) => "\{word} · \{exit}"
+    None => word
+  }
+  @html.span(class=cls) <| " \{label}"
+}
+
+///|
+/// The one-line outcome a folded row shows after the call's description: the
+/// tool's own brief when it says something the row does not already, else the
+/// first meaningful line of the output.
+fn result_outline(
+  call : @deepseek.ToolCall,
+  folded : FoldedResult,
+  brief : String?,
+) -> String? {
+  let informative = match brief {
+    Some(text) =>
+      !text.is_blank() &&
+      text != call.name &&
+      text != "mbtx build" &&
+      text != "mbtx run" &&
+      !(mbtx_description(call) is Some(description) &&
+      description.trim() == text.trim())
+    None => false
+  }
+  if informative && !(folded.shown is Some(result) && result.is_error()) {
+    return brief
+  }
+  match result_headline(folded.text) {
+    Some(line) => Some(line)
+    None if folded.images > 0 =>
+      Some("\{folded.images} image\{plural(folded.images)}")
+    None => if informative { brief } else { None }
+  }
+}
+
+///|
+/// Size and timing for the right of a folded row: `35 lines · 2.1s`.
+fn result_meta(folded : FoldedResult) -> String {
+  let parts : Array[String] = []
+  let lines = output_line_count(folded.text)
+  if lines > 1 {
+    parts.push("\{lines} lines")
+  }
+  if folded.images > 0 && !folded.text.is_blank() {
+    parts.push("\{folded.images} image\{plural(folded.images)}")
+  }
+  if folded.duration_ms is Some(ms) {
+    parts.push(format_span_total_seconds(ms))
+  }
+  parts.join(" · ")
+}
+
+///|
+/// Lines of output the reader would scroll through, ignoring trailing blanks.
+fn output_line_count(text : String) -> Int32 {
+  let trimmed = text.trim_end(chars=" \t\r\n")
+  if trimmed.is_empty() {
+    0
+  } else {
+    trimmed.split("\n").count()
+  }
+}
+
+///|
+/// The first line of tool output worth reading in a folded row. Skips the
+/// wrapper mbtx adds (`Script saved at …`, `[mbtx: …]` stage markers,
+/// `<system>…</system>` footers), names the file a read workflow printed, and
+/// for compiler diagnostics returns the first error's message rather than its
+/// `Error: [4015]` code line, with a count of the rest.
+fn result_headline(text : String) -> String? {
+  let lines = text.split("\n").map(line => line.to_owned()).collect()
+  for index, raw in lines {
+    let line = raw.trim().to_owned()
+    if line.is_empty() ||
+      line.has_prefix("Script saved at ") ||
+      line.has_prefix("[mbtx: ") ||
+      (line.has_prefix("<system>") && line.has_suffix("</system>")) {
+      continue
+    }
+    if line.has_prefix("Error: [") {
+      let errors = lines.count_if(l => l.has_prefix("Error: ["))
+      let more = if errors > 1 { " (+\{errors - 1} more)" } else { "" }
+      let message = diagnostic_message(lines, index + 1)
+      let code = line["Error: ".length():].to_owned()
+      return Some(
+        truncate("\{code} \{message.unwrap_or("")}".trim().to_owned(), 140) +
+        more,
+      )
+    }
+    if line.has_prefix("=== \"") && line.has_suffix("\" ===") {
+      let path = line[5:line.length() - 5].to_owned()
+      return Some(path)
+    }
+    return Some(truncate(line, 140))
+  }
+  None
+}
+
+///|
+/// The message an ariadne-style diagnostic block draws under its caret line
+/// (`╰─── Type Mismatch`), searched from `start` up to the next diagnostic.
+fn diagnostic_message(lines : Array[String], start : Int32) -> String? {
+  for index in start..<lines.length() {
+    let line = lines[index]
+    if line.has_prefix("Error: [") || line.has_prefix("Warning: [") {
+      return None
+    }
+    guard line.find("╰") is Some(at) else { continue }
+    let tail = line[at:].to_owned()
+    let message = tail.trim_start(chars="╰─ ").trim().to_owned()
+    if !message.is_empty() {
+      return Some(message)
+    }
+  }
+  None
+}
+
+///|
+/// The exit status an mbtx failure marker reports — `exit 1` from
+/// `[mbtx: BUILD failed (exit 1) — …]` or `[mbtx: run failed (exit 2) at …]`.
+fn mbtx_failure_status(text : String) -> String? {
+  for raw in text.split("\n") {
+    let line = raw.trim().to_owned()
+    guard line.has_prefix("[mbtx: ") || line.has_prefix("mbtx: ") else {
+      continue
+    }
+    guard line.find("failed (") is Some(open) else { continue }
+    let from = open + "failed (".length()
+    let rest = line[from:].to_owned()
+    guard rest.find(")") is Some(close) else { continue }
+    let status = rest[:close].to_owned()
+    return if status.is_empty() { None } else { Some(status) }
+  }
+  None
+}
+
+///|
+test "result_headline skips the mbtx wrapper and reads the first error" {
+  let build =
+    #|Script saved at scratch/fetch.mbtx. For subsequent runs, call mbtx with {} and omit source.
+    #|
+    #|[mbtx: BUILD failed (exit 1) — the program never ran; the output below is the build's]
+    #|Error: [4015]
+    #|    ╭─[ source:8:37 ]
+    #|    │
+    #|  8 │   for (i, line) in text.split("\n").enumerate() {
+    #|    │                                     ────┬────
+    #|    │                                         ╰────── Type Iter[StringView] has no method enumerate.
+    #|────╯
+    #|Error: [4015]
+    #|    ╭─[ source:9:13 ]
+    #|    │                ╰── Type _/0 has no method contains.
+  assert_eq(
+    result_headline(build),
+    Some("[4015] Type Iter[StringView] has no method enumerate. (+1 more)"),
+  )
+  assert_eq(mbtx_failure_status(build), Some("exit 1"))
+}
+
+///|
+test "result_headline names a read workflow's file and skips footers" {
+  let read =
+    #|=== "/skills/typst/SKILL.md" ===
+    #| 1 |---
+    #|<system>start_line=1 shown_lines=35 total_lines=35 truncated=false</system>
+  assert_eq(result_headline(read), Some("/skills/typst/SKILL.md"))
+  let run =
+    #|[mbtx: run failed (exit 1) at RUNTIME — the build succeeded; this failure is from the run, not the build]
+    #|@fs.kind(): "assets": No such file or directory
+  assert_eq(
+    result_headline(run),
+    Some("@fs.kind(): \"assets\": No such file or directory"),
+  )
+  assert_eq(mbtx_failure_status(run), Some("exit 1"))
+  assert_eq(result_headline("\n  \n"), None)
+  assert_eq(mbtx_failure_status("plain output"), None)
+}
+
+///|
+test "output_line_count ignores trailing blank lines" {
+  assert_eq(output_line_count(""), 0)
+  assert_eq(output_line_count("one\n"), 1)
+  assert_eq(output_line_count("one\ntwo\n\n"), 2)
+}

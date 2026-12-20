@@ -652,7 +652,11 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
       } else {
         (
           @cmd.effect(() => {
-            scroll_to_card_from_viewport(".card.tool.error", direction)
+            // A failed result is either folded into its call's row or, when
+            // it pairs with no single call, a card of its own.
+            scroll_to_card_from_viewport(
+              ".card.tool.error, .tool-call.has-result.tool-call-failed", direction,
+            )
           }),
           model,
         )
@@ -698,10 +702,13 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
       } else {
         (
           @cmd.effect(() => {
-            // Result cards, not call rows: every build failure has exactly
-            // one tagged result card — orphans included — so the jump set
-            // matches the count.
-            scroll_to_card_from_viewport(".card.build-failed", direction)
+            // One target per build failure, so the jump set matches the
+            // count: the call row a paired result is folded into, or the
+            // result's own card (orphans included).
+            scroll_to_card_from_viewport(
+              ".card.build-failed, .tool-call.has-result.tool-call-build-failed",
+              direction,
+            )
           }),
           model,
         )

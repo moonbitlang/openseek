@@ -364,12 +364,14 @@
     .find-empty { color: var(--muted); margin-top: 24px; }
     .turn-error-badge { color: var(--error); }
     .turn-steer-badge { color: var(--user); }
-    /* errors-only: keep failed tool-result cards AND the assistant card holding the
+    /* errors-only: keep failed tool calls (their results are folded into the
+       call row), any failed result card left on its own, AND the assistant card holding the
        failing call (so the call and its result stay as two cells), plus the turns
        containing an error; hide everything else. */
     .session-view.errors-only .card:not(.error):not(.assistant) { display: none; }
     .session-view.errors-only .card.assistant:not(:has(.tool-call-failed)) { display: none; }
-    .session-view.errors-only .turn:not(:has(.card.error)) { display: none; }
+    .session-view.errors-only .card.assistant .tool-call:not(.tool-call-failed) { display: none; }
+    .session-view.errors-only .turn:not(:has(.card.error)):not(:has(.tool-call-failed)) { display: none; }
 
     /* escalated-only: derive the audit view from durable tool-call arguments.
        Keep each top-level escalated:true call and its unambiguously paired result;
@@ -729,6 +731,30 @@
     /* a tool call whose result failed: tint its border so it stands out, and let
        errors-only keep the assistant card that holds it. */
     .tool-call-failed { border-color: var(--error); }
+    /* A call whose result is folded into it: the row says how it went. */
+    .tool-call.has-result.tool-call-failed { border-style: solid; background: var(--notice-error-bg); }
+    .tool-call.has-result.tool-call-build-failed { border-color: var(--warn); background: var(--notice-warn-bg); }
+    .result-status { display: inline-block; width: 1.1em; text-align: center; font-weight: 700; }
+    .result-ok { color: var(--added); }
+    .result-failed { color: var(--error); }
+    .result-build-failed { color: var(--warn); }
+    .tool-call-outcome {
+      display: inline-block; max-width: 100%; vertical-align: bottom;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      margin-left: 8px; color: var(--muted);
+      font-family: ui-monospace, monospace; font-size: 12px;
+    }
+    .tool-call-failed .tool-call-outcome { color: var(--error); }
+    .tool-call-build-failed .tool-call-outcome { color: var(--warn); }
+    .tool-call-meta { margin-left: 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .tool-call-section {
+      font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+      color: var(--muted); margin: 6px 0 2px;
+    }
+    details.tool-call-input > summary.tool-call-section { cursor: pointer; }
+    .tool-call-output > pre.content, .tool-call-output > div > pre.content {
+      max-height: 32em; overflow: auto;
+    }
     .tool-call-escalated { border-color: var(--accent); }
 
     .chip-link {
