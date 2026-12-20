@@ -216,7 +216,7 @@ test "highlight_lines survives deeply nested Markdown fences" {
   // overflowed the stack. Past 16 levels the inner text is now left plain.
   let lines : Array[StringView] = Array::make(20000, "~~~md")
   lines.push("**bold**")
-  guard highlight_lines("markdown", lines) is Some(highlighted) else {
+  guard @highlight.highlight_lines("markdown", lines) is Some(highlighted) else {
     fail("Markdown is highlighted")
   }
   assert_eq(highlighted.length(), 20001)
