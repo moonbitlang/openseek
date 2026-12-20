@@ -133,15 +133,14 @@ pub fn citation_destination(path : String, summary : String) -> String {
     Some((_, after)) => after.trim().to_owned()
     None => return path
   }
-  let chinese = metadata.has_prefix("第")
-  let number = if chinese {
-    metadata[1:].trim_start().to_owned()
-  } else if pdf && metadata.to_lower().has_prefix("page ") {
-    metadata[5:].trim_start().to_owned()
-  } else if pdf && metadata.has_prefix("p.") {
-    metadata[2:].trim_start().to_owned()
-  } else if pptx && metadata.to_lower().has_prefix("slide ") {
-    metadata[6:].trim_start().to_owned()
+  let (chinese, number) = if metadata.strip_prefix("第") is Some(rest) {
+    (true, rest.trim_start())
+  } else if pdf && metadata =~ (re"^(?i:page )", after~) {
+    (false, after.trim_start())
+  } else if pdf && metadata.strip_prefix("p.") is Some(rest) {
+    (false, rest.trim_start())
+  } else if pptx && metadata =~ (re"^(?i:slide )", after~) {
+    (false, after.trim_start())
   } else {
     return path
   }

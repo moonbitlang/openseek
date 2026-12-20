@@ -76,10 +76,13 @@ fn cloud_mcp_connection(
       }
       fn connect() -> Unit {
         guard active.val else { return }
-        let origin = if @cloud.cloud_origin.has_prefix("https://") {
-          "wss://" + @cloud.cloud_origin[8:].to_owned()
+        let origin = if @cloud.cloud_origin.strip_prefix("https://")
+          is Some(host) {
+          "wss://\{host}"
+        } else if @cloud.cloud_origin.strip_prefix("http://") is Some(host) {
+          "ws://\{host}"
         } else {
-          "ws://" + @cloud.cloud_origin[7:].to_owned()
+          @cloud.cloud_origin
         }
         let url = origin + "/v1/sessions/\{@uri.encode_component(session)}/mcp"
         let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
