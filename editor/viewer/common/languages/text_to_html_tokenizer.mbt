@@ -86,18 +86,16 @@ pub fn tokenize_line_to_html(
             prev_is_space = true
           }
         _ => {
-          part.write_string(
-            match char_code {
-              60 => "&lt;" // <
-              62 => "&gt;" // >
-              38 => "&amp;" // &
-              0 => "&#00;" // Null
-              // UTF8_BOM, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, NEXT_LINE
-              65279 | 8232 | 8233 | 133 => "\u{FFFD}"
-              13 => "&#8203" // CarriageReturn (zero-width space)
-              _ => ch.to_string()
-            },
-          )
+          match char_code {
+            60 => part.write_string("&lt;") // <
+            62 => part.write_string("&gt;") // >
+            38 => part.write_string("&amp;") // &
+            0 => part.write_string("&#00;") // Null
+            // UTF8_BOM, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, NEXT_LINE
+            65279 | 8232 | 8233 | 133 => part.write_string("\u{FFFD}")
+            13 => part.write_string("&#8203") // CarriageReturn (zero-width space)
+            _ => part.write_char(ch)
+          }
           prev_is_space = false
         }
       }
