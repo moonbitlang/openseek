@@ -127,6 +127,7 @@ fn tree_key_action(
 }
 
 ///|
+// language = javascript
 extern "js" fn tree_has_dom_focus() -> Bool =
   #| () => typeof document !== "undefined" && !!document.activeElement?.matches('.workspace-file-list [role="treeitem"], #workspace-file-tree')
 

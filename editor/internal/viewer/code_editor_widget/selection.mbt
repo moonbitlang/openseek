@@ -253,6 +253,7 @@ fn get_html_to_copy(
 }
 
 ///|
+// language = javascript
 extern "js" fn write_selection_clipboard_data(
   event : @rdom.ClipboardEvent,
   plain : String,

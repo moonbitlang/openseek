@@ -3,6 +3,7 @@
 priv type DiagramsModule
 
 ///|
+// language = javascript
 extern "js" fn js_import_diagrams(
   url : String,
   required_exports : FixedArray[String],
@@ -33,6 +34,7 @@ fn DiagramKind::export_name(self : DiagramKind) -> String {
 }
 
 ///|
+// language = javascript
 extern "js" fn DiagramsModule::js_call_export(
   self : DiagramsModule,
   export_name : String,

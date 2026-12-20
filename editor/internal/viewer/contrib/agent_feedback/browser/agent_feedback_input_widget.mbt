@@ -403,11 +403,13 @@ extern "js" fn input_set_textarea_value(
 ///|
 /// Resets the textarea height to `auto` and reports the content height —
 /// upstream's two-step `height = 'auto'; height = scrollHeight`.
+// language = javascript
 extern "js" fn input_textarea_grown_height(element : @rdom.Element) -> Double =
   #| (el) => { el.style.height = 'auto'; return el.scrollHeight ?? 0 }
 
 ///|
 /// Whether the event's target is (inside) the given element.
+// language = javascript
 extern "js" fn input_event_targets(
   event : @rdom.Event,
   element : @rdom.Element,

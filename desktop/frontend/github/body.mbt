@@ -25,6 +25,7 @@ pub fn body_view(
 /// Relative anchors must keep their GitHub base for every browser action,
 /// including modified clicks, copying a link and the context menu. This only
 /// resolves hrefs; GitHub owns the markup, sanitization and media URLs.
+// language = javascript
 extern "js" fn body_html_with_absolute_links(
   body_html : String,
   source_url : String,

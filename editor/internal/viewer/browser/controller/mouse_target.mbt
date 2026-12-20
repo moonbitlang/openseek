@@ -1514,14 +1514,17 @@ fn class_name_has_word(class_name : String, word : String) -> Bool {
 priv type NativeCaretHit
 
 ///|
+// language = javascript
 extern "js" fn caret_range_from_point_supported(el : @rdom.Element) -> Bool =
   #| (el) => typeof el.ownerDocument.caretRangeFromPoint === "function"
 
 ///|
+// language = javascript
 extern "js" fn caret_position_from_point_supported(el : @rdom.Element) -> Bool =
   #| (el) => !!el.ownerDocument.caretPositionFromPoint
 
 ///|
+// language = javascript
 extern "js" fn native_caret_range_from_point(
   el : @rdom.Element,
   client_x : Double,
@@ -1536,6 +1539,7 @@ extern "js" fn native_caret_range_from_point(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn native_caret_position_from_point(
   el : @rdom.Element,
   client_x : Double,
@@ -1550,30 +1554,37 @@ extern "js" fn native_caret_position_from_point(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn native_caret_hit_ok(hit : NativeCaretHit) -> Bool =
   #| (h) => h.ok === 1
 
 ///|
+// language = javascript
 extern "js" fn native_caret_hit_node(hit : NativeCaretHit) -> @rdom.Node =
   #| (h) => h.node
 
 ///|
+// language = javascript
 extern "js" fn native_caret_hit_offset(hit : NativeCaretHit) -> Int32 =
   #| (h) => h.offset | 0
 
 ///|
+// language = javascript
 extern "js" fn node_is_text(node : @rdom.Node) -> Bool =
   #| (n) => n.nodeType === 3
 
 ///|
+// language = javascript
 extern "js" fn node_is_element(node : @rdom.Node) -> Bool =
   #| (n) => n.nodeType === 1
 
 ///|
+// language = javascript
 extern "js" fn node_parent_element_raw(node : @rdom.Node) -> @rdom.Element =
   #| (n) => n.parentElement
 
 ///|
+// language = javascript
 extern "js" fn node_has_parent_element(node : @rdom.Node) -> Bool =
   #| (n) => !!n.parentElement
 
@@ -1587,12 +1598,14 @@ fn node_parent_element(node : @rdom.Node) -> @rdom.Element? {
 }
 
 ///|
+// language = javascript
 extern "js" fn controller_parent_element_raw(
   el : @rdom.Element,
 ) -> @rdom.Element =
   #| (el) => el.parentElement
 
 ///|
+// language = javascript
 extern "js" fn controller_has_parent_element(el : @rdom.Element) -> Bool =
   #| (el) => !!el.parentElement
 
@@ -1606,17 +1619,21 @@ fn controller_parent_element(el : @rdom.Element) -> @rdom.Element? {
 }
 
 ///|
+// language = javascript
 extern "js" fn controller_element_class_name(el : @rdom.Element) -> String =
   #| (el) => typeof el.className === "string" ? el.className : ""
 
 ///|
+// language = javascript
 extern "js" fn controller_text_content_length(el : @rdom.Element) -> Int32 =
   #| (el) => (el.textContent || "").length
 
 ///|
+// language = javascript
 extern "js" fn controller_is_document_body(el : @rdom.Element) -> Bool =
   #| (el) => el === el.ownerDocument.body
 
 ///|
+// language = javascript
 extern "js" fn element_has_attribute(el : @rdom.Element, attr : String) -> Bool =
   #| (el, attr) => !!el.hasAttribute && el.hasAttribute(attr)

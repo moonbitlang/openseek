@@ -320,6 +320,7 @@ fn ViewOption::row_contents(
 }
 
 ///|
+// language = javascript
 extern "js" fn in_native_picker_shell() -> Bool =
   #|() => {
   #|  const ua = globalThis.navigator?.userAgent ?? "";
@@ -327,6 +328,7 @@ extern "js" fn in_native_picker_shell() -> Bool =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn restore_selection(id : String, value : String) -> Unit =
   #|(id, value) => { const select = document.getElementById(id); if (select) select.value = value }
 

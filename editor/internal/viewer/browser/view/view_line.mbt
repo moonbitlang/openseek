@@ -542,6 +542,7 @@ fn foreign_element_facts(
 }
 
 ///|
+// language = javascript
 extern "js" fn string_is_whitespace_only(value : String) -> Bool =
   #| (value) => /^\s*$/.test(value)
 
@@ -577,12 +578,14 @@ fn get_column_of_node_offset(
 ///|
 /// FFI gap-fills for `textContent` and sibling traversal, which are not
 /// exposed by the vendored `@rdom` element wrapper.
+// language = javascript
 extern "js" fn element_text_content_length(el : @rdom.Element) -> Int32 =
   #| (el) => (el.textContent || "").length
 
 ///|
 /// The source's `while (spanNode) { spanNode = spanNode.previousSibling;
 /// spanIndex++; }` starting from `spanIndex = -1`.
+// language = javascript
 extern "js" fn count_previous_siblings(el : @rdom.Element) -> Int32 =
   #| (el) => {
   #|   let i = -1;

@@ -64,6 +64,7 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
+// language = javascript
 extern "js" fn position_session_tray_surfaces() -> Unit =
   #|() => {
   #|  if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -181,6 +182,7 @@ fn position_session_tray_cmd() -> @cmd.Cmd {
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_selected_tray_options() -> Unit =
   #|() => {
   #|  if (typeof requestAnimationFrame !== "function") return;

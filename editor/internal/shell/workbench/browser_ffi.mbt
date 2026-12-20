@@ -2,6 +2,7 @@
 
 ///|
 /// WebSocket endpoint for the current page's native remote protocol server.
+// language = javascript
 extern "js" fn protocol_websocket_url() -> String =
   #| () => {
   #|   const location = globalThis.location;
@@ -12,6 +13,7 @@ extern "js" fn protocol_websocket_url() -> String =
 
 ///|
 /// Emits one harness/browser observability event.
+// language = javascript
 extern "js" fn emit_host_event(name : String, payload : String) -> Unit =
   #| (name, payload) => {
   #|   if (typeof globalThis.__readonlyEditorEvent === "function") {

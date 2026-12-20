@@ -125,6 +125,7 @@ pub fn run_markdown_feedback_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_feedback_controls(
   get_feedback : () -> String,
   get_source : () -> String,

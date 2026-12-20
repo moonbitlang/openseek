@@ -35,6 +35,7 @@ priv type HostedLayout
 let hosted_layout : Ref[HostedLayout?] = Ref(None)
 
 ///|
+// language = javascript
 extern "js" fn HostedLayout::open(
   self : HostedLayout,
   dialog : @dom.HTMLDialogElement,
@@ -42,14 +43,17 @@ extern "js" fn HostedLayout::open(
   #|(layout, dialog) => layout.open(dialog)
 
 ///|
+// language = javascript
 extern "js" fn HostedLayout::schedule(self : HostedLayout) -> Unit =
   #|layout => layout.schedule()
 
 ///|
+// language = javascript
 extern "js" fn HostedLayout::stop(self : HostedLayout) -> Unit =
   #|layout => layout.stop()
 
 ///|
+// language = javascript
 extern "js" fn HostedLayout::prepared(
   self : HostedLayout,
   token : String,
@@ -58,6 +62,7 @@ extern "js" fn HostedLayout::prepared(
   #|(layout, token, available) => layout.prepared(token, available)
 
 ///|
+// language = javascript
 extern "js" fn HostedLayout::keyboard(
   self : HostedLayout,
   token : String,
@@ -161,6 +166,7 @@ fn stop_hosted_surfaces() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_hosted_layout(
   publish : (
     String,

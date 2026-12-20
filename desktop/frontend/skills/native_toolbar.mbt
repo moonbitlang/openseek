@@ -67,6 +67,7 @@ pub fn ToolbarPage::action(self : ToolbarPage, id : String) -> ToolbarAction? {
 }
 
 ///|
+// language = javascript
 extern "js" fn new_toolbar_token() -> String =
   #|() => crypto.randomUUID()
 

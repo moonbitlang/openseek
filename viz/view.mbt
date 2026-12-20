@@ -2592,6 +2592,7 @@ fn workspace_file_content(
 }
 
 ///|
+// language = javascript
 extern "js" fn embedded_artifact(
   session : String,
   path : String,
@@ -2604,6 +2605,7 @@ extern "js" fn embedded_artifact(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn standalone_export() -> Bool =
   #|() => typeof globalThis.__OPENSEEK_DATA__ === "object"
 

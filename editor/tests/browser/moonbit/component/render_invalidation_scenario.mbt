@@ -240,6 +240,7 @@ fn poll_render_invalidation_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_render_invalidation_controls(
   set_whitespace : (String) -> Unit,
   set_control : (Bool) -> Unit,

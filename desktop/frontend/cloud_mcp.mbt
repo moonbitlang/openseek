@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn mint_cloud_client_id() -> String =
   #| () => {
   #|   const crypto = globalThis.crypto;

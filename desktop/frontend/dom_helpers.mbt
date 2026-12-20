@@ -40,6 +40,7 @@ fn host_prefers_dark(is_desktop : Bool) -> Bool {
 
 ///|
 /// Read the semantic canvas palette even while the WebView backing is transparent.
+// language = javascript
 extern "js" fn canvas_channels(effective : String) -> FixedArray[Int32] =
   #|effective => {
   #|  const style = getComputedStyle(document.documentElement);

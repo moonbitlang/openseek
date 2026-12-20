@@ -286,6 +286,7 @@ fn wait_for_peek_references_fixture(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_peek_references_controls(
   state_json : () -> String,
   show_code : () -> Unit,

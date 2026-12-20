@@ -464,6 +464,7 @@ pub fn run_markdown_document_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn set_markdown_document_scroll_top(top : Double) -> Unit =
   #| (top) => {
   #|   const viewport = document.querySelector(
@@ -555,6 +556,7 @@ fn poll_markdown_document_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_document_controls(
   get_model_value : () -> String,
   show_diagrams : () -> Unit,

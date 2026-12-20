@@ -132,6 +132,7 @@ pub fn run_markdown_folding_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_folding_controls(
   get_fold_facts : () -> String,
   get_hover_calls : () -> String,

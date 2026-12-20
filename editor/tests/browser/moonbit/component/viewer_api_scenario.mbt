@@ -180,6 +180,7 @@ fn assert_container_contract(ctx : @support.BrowserTestContext) -> Unit {
 ///|
 /// Keep caller-owned marker delivery on the same browser microtask cadence as
 /// ViewerServices' built-in marker store.
+// language = javascript
 extern "js" fn component_queue_microtask(callback : () -> Unit) -> Unit =
   #| (callback) => globalThis.queueMicrotask(callback)
 
