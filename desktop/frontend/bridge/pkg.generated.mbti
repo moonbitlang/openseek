@@ -10,9 +10,9 @@ import {
 }
 
 // Values
-pub fn local_connection(@cmd.Emit[Event]) -> @sub.Sub
+pub fn local_connection(@cmd.Emit[Event], terminal_output~ : (@interop.ChannelId, @protocol.TerminalOutputPayload) -> Unit) -> @sub.Sub
 
-pub fn remote_connection(device_id~ : String, websocket_epoch~ : Int32, reconnect_attempt~ : Int32, dispatch~ : @cmd.Emit[Event], account~ : @protocol.AccountSession?) -> @sub.Sub
+pub fn remote_connection(device_id~ : String, websocket_epoch~ : Int32, reconnect_attempt~ : Int32, dispatch~ : @cmd.Emit[Event], terminal_output~ : (@interop.ChannelId, @protocol.TerminalOutputPayload) -> Unit, account~ : @protocol.AccountSession?) -> @sub.Sub
 
 // Errors
 
@@ -30,5 +30,6 @@ pub enum Event {
 }
 
 // Type aliases
+pub type TerminalOutputSink = (@interop.ChannelId, @protocol.TerminalOutputPayload) -> Unit
 
 // Traits

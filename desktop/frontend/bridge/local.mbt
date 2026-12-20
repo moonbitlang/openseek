@@ -8,6 +8,7 @@
 ///|
 priv struct LocalBridgeSub {
   mut dispatch : @cmd.Emit[Event]
+  mut terminal_output : TerminalOutputSink
   mut active : Bool
   unsubscribers : Array[@js.Value]
 }
@@ -15,8 +16,9 @@ priv struct LocalBridgeSub {
 ///|
 fn LocalBridgeSub::LocalBridgeSub(
   dispatch : @cmd.Emit[Event],
+  terminal_output : TerminalOutputSink,
 ) -> LocalBridgeSub {
-  { dispatch, active: true, unsubscribers: [], }
+  { dispatch, terminal_output, active: true, unsubscribers: [], }
 }
 
 ///|
@@ -131,6 +133,10 @@ fn LocalBridgeSub::wire(
         is Some(notification) else {
         return
       }
+      if notification is TerminalOutput(output) {
+        (self.terminal_output)(@interop.ChannelId::Local, output)
+        return
+      }
       scheduler.add(
         (self.dispatch)(
           Notification(channel=@interop.ChannelId::Local, notification~),
@@ -176,8 +182,10 @@ fn LocalBridgeSub::wire(
 fn LocalBridgeSub::update_dispatch(
   self : LocalBridgeSub,
   dispatch : @cmd.Emit[Event],
+  terminal_output : TerminalOutputSink,
 ) -> Unit {
   self.dispatch = dispatch
+  self.terminal_output = terminal_output
 }
 
 ///|

@@ -49,6 +49,10 @@ priv struct TermHost {
   /// disposed meanwhile keeps its emulator until the report has read it, so
   /// a command's result is reported exactly once however its tab goes away.
   owed : Map[String, () -> Unit]
+  /// Projection of the tabs whose keystrokes bypass the update loop, by tab
+  /// key (`State::input_routes`), and their writers.
+  mut input_routes : Map[String, InputRoute]
+  writers : Map[String, DirectInput]
   mut resize_wired : Bool
 }
 
@@ -59,6 +63,8 @@ let term_host : TermHost = {
   opening_channels: [],
   pending: Map([]),
   owed: Map([]),
+  input_routes: Map([]),
+  writers: Map([]),
   resize_wired: false,
 }
 
@@ -243,11 +249,12 @@ fn mount_tab(
         ])
         let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
         let _ : @js.Value = term.apply_with_string("open", [element])
-        // Text input from xterm goes to the update loop tagged with this tab;
-        // the host encodes this path as UTF-8 for the PTY.
+        // Text input from xterm goes to the tab's direct writer, or to the
+        // update loop while the tab has none; the host encodes this path as
+        // UTF-8 for the PTY.
         let on_data = (data : @js.Value) => {
           let text : String = data.cast()
-          scheduler.add(dispatch(UserInput(key~, data=text)))
+          term_host.input(scheduler, dispatch, key, text, binary=false)
         }
         let _ : @js.Value = term.apply_with_string("onData", [
           @js.Value::cast_from(on_data),
@@ -257,10 +264,12 @@ fn mount_tab(
         // encoded. Base64 gives the JSON bridge a byte-transparent spelling.
         let on_binary = (data : @js.Value) => {
           let binary : String = data.cast()
-          scheduler.add(
-            dispatch(
-              BinaryInput(key~, data=@terminal_input.encode_binary(binary)),
-            ),
+          term_host.input(
+            scheduler,
+            dispatch,
+            key,
+            @terminal_input.encode_binary(binary),
+            binary=true,
           )
         }
         let _ : @js.Value = term.apply_with_string("onBinary", [
@@ -368,11 +377,14 @@ pub fn apply_font_size(font_size : Double) -> @cmd.Cmd {
 }
 
 ///|
-/// Project the root-owned session bindings into the high-frequency output
-/// path. This command runs after terminal reconciliation, so `owners` and
-/// `opening_channels` always describe the same accepted State without making
-/// raw output enter the root update loop.
+/// Project the root-owned session bindings into the high-frequency output and
+/// input paths. This command runs after terminal reconciliation, so `owners`,
+/// `opening_channels` and `input_routes` always describe the same accepted
+/// State without making raw output or keystrokes enter the root update loop.
+/// A direct writer whose route is gone (its tab closed, exited or paused) is
+/// retired with its unsent tail.
 fn State::sync_host_routes(self : State) -> @cmd.Cmd {
+  let input_routes = self.input_routes()
   let owners : Map[(Connection, String), String] = Map([])
   let opening_channels : Array[Connection] = []
   for tab in self.tabs {
@@ -390,6 +402,10 @@ fn State::sync_host_routes(self : State) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     term_host.owners = owners
     term_host.opening_channels = opening_channels
+    term_host.input_routes = input_routes
+    term_host.writers.retain((key, writer) => {
+      input_routes.get(key) == Some(writer.route)
+    })
   })
 }
 
@@ -399,7 +415,6 @@ fn State::sync_host_routes(self : State) -> @cmd.Cmd {
 /// its acknowledgement would stall every later chunk in the host window.
 fn TermHost::write_now(
   self : TermHost,
-  scheduler : &@cmd.Scheduler,
   channel : Connection,
   key : String,
   id : String,
@@ -407,12 +422,10 @@ fn TermHost::write_now(
   data : String,
 ) -> Unit {
   guard self.entries.get(key) is Some(entry) && xterm_module() is Some(module_) else {
-    scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
+    TerminalAck::{ channel, id, sequence, }.send()
     return
   }
-  let done = (_ : @js.Value) => {
-    scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
-  }
+  let done = (_ : @js.Value) => TerminalAck::{ channel, id, sequence, }.send()
   let _ : @js.Value = module_.apply_with_string("writeBase64", [
     entry.term,
     @js.Value::cast_from(data),
@@ -421,44 +434,31 @@ fn TermHost::write_now(
 }
 
 ///|
-fn TermHost::write_to_tab(
-  self : TermHost,
-  channel : Connection,
-  key : String,
-  id : String,
-  sequence : Int32,
-  data : String,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    self.write_now(scheduler, channel, key, id, sequence, data)
-  })
-}
-
-///|
 /// Decode one base64 output chunk into its emulator and acknowledge it after
 /// xterm renders it. Output that races `terminal_open` is buffered while that
 /// channel has an opening tab; an unrelated/stale session is acknowledged and
 /// dropped so it cannot consume the host's flow-control window.
+///
+/// Transports call this directly, never as a scheduled command: a busy
+/// terminal produces chunks at frame rate, and each scheduled command makes
+/// Rabbita re-render and diff the whole application.
 pub fn output(
   channel : Connection,
   id : String,
   sequence : Int32,
   data : String,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    match term_host.owners.get((channel, id)) {
-      Some(key) =>
-        scheduler.add(term_host.write_to_tab(channel, key, id, sequence, data))
-      None =>
-        if term_host.opening_channels.contains(channel) {
-          let chunks = term_host.pending.get((channel, id)).unwrap_or([])
-          chunks.push((sequence, data))
-          term_host.pending[(channel, id)] = chunks
-        } else {
-          scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
-        }
-    }
-  })
+) -> Unit {
+  match term_host.owners.get((channel, id)) {
+    Some(key) => term_host.write_now(channel, key, id, sequence, data)
+    None =>
+      if term_host.opening_channels.contains(channel) {
+        let chunks = term_host.pending.get((channel, id)).unwrap_or([])
+        chunks.push((sequence, data))
+        term_host.pending[(channel, id)] = chunks
+      } else {
+        TerminalAck::{ channel, id, sequence, }.send()
+      }
+  }
 }
 
 ///|
@@ -468,13 +468,13 @@ pub fn output(
 /// time this command returns, so a command tab's report issued right behind
 /// it reads a screen that includes them.
 fn flush_pending(channel : Connection, key : String, id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
+  @cmd.custom_cmd(_ => {
     guard term_host.pending.get((channel, id)) is Some(chunks) else { return }
     term_host.pending.remove((channel, id))
     for chunk in chunks {
       // The accepted Opened transition supplies the key directly; its route
       // projection is scheduled by reconciliation immediately afterward.
-      term_host.write_now(scheduler, channel, key, id, chunk.0, chunk.1)
+      term_host.write_now(channel, key, id, chunk.0, chunk.1)
     }
   })
 }
@@ -483,11 +483,11 @@ fn flush_pending(channel : Connection, key : String, id : String) -> @cmd.Cmd {
 /// Drop any buffer for a session that ended unclaimed, acknowledging the
 /// bytes so the host's window is released before the session's teardown.
 fn drop_pending(channel : Connection, id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
+  @cmd.custom_cmd(_ => {
     guard term_host.pending.get((channel, id)) is Some(chunks) else { return }
     term_host.pending.remove((channel, id))
     for chunk in chunks {
-      scheduler.add(TerminalAck::{ channel, id, sequence: chunk.0, }.send())
+      TerminalAck::{ channel, id, sequence: chunk.0, }.send()
     }
   })
 }

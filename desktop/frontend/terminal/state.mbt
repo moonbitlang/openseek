@@ -351,6 +351,9 @@ pub(all) enum Msg {
     token~ : String,
     result~ : Result[Unit, InputWriteFailure],
   )
+  /// A running tab's direct write (one that bypassed the update loop) failed,
+  /// or its queue filled. The tab's input pauses as for a queued write.
+  DirectInputFailed(key~ : String, id~ : String, failure~ : InputWriteFailure)
   /// The panel has paused input and discarded the unsent tail; the main
   /// frontend displays the reason. Output and explicit close remain available.
   InputFailed(message~ : String)

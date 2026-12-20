@@ -10,6 +10,7 @@ priv struct RemoteBridgeSub {
   account : @protocol.AccountSession?
   mut active : Bool
   mut dispatch : @cmd.Emit[Event]
+  mut terminal_output : TerminalOutputSink
 }
 
 ///|
@@ -18,6 +19,7 @@ fn RemoteBridgeSub::RemoteBridgeSub(
   websocket_epoch : Int32,
   account : @protocol.AccountSession?,
   dispatch : @cmd.Emit[Event],
+  terminal_output : TerminalOutputSink,
 ) -> RemoteBridgeSub {
   {
     device_id,
@@ -26,6 +28,7 @@ fn RemoteBridgeSub::RemoteBridgeSub(
     account,
     active: true,
     dispatch,
+    terminal_output,
   }
 }
 
@@ -84,7 +87,10 @@ fn RemoteBridgeSub::install(
         self.device_id,
         ticket?,
         on_notification=notification => {
-          if self.active {
+          guard self.active else { return }
+          if notification is TerminalOutput(output) {
+            (self.terminal_output)(self.channel, output)
+          } else {
             scheduler.add(
               (self.dispatch)(Notification(channel=self.channel, notification~)),
             )
@@ -117,8 +123,10 @@ fn RemoteBridgeSub::down(
 fn RemoteBridgeSub::update_dispatch(
   self : RemoteBridgeSub,
   dispatch : @cmd.Emit[Event],
+  terminal_output : TerminalOutputSink,
 ) -> Unit {
   self.dispatch = dispatch
+  self.terminal_output = terminal_output
 }
 
 ///|

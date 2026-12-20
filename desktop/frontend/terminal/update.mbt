@@ -453,6 +453,8 @@ fn update(
     }
     InputSettled(key~, id~, token~, result~) =>
       finish_input(dispatch, state, key, id, token, result)
+    DirectInputFailed(key~, id~, failure~) =>
+      direct_input_failed(dispatch, state, key, id, failure)
     LinkActivated(url=_) | InputFailed(message=_) => (@cmd.none, state)
     ViewportResized(key~, cols~, rows~) =>
       if checkout_ready &&

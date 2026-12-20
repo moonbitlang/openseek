@@ -322,7 +322,7 @@ fn DeviceState::bridge_subscription(
     bridge_event(dispatch, event)
   }
   match self.channel {
-    Local => @bridge.local_connection(bridge_dispatch)
+    Local => @bridge.local_connection(bridge_dispatch, terminal_output~)
     Remote(device) => {
       guard account is Some(_) || device == "host" else { return @sub.none }
       // Dropping the subscription closes the socket without a down event.
@@ -332,10 +332,26 @@ fn DeviceState::bridge_subscription(
         websocket_epoch=self.websocket_epoch,
         reconnect_attempt=self.reconnect_attempt,
         dispatch=bridge_dispatch,
+        terminal_output~,
         account=if device == "host" { None } else { account },
       )
     }
   }
+}
+
+///|
+/// Raw terminal output, written straight into its emulator by the transport
+/// listener; it never becomes an application message or command.
+fn terminal_output(
+  channel : @interop.ChannelId,
+  payload : @protocol.TerminalOutputPayload,
+) -> Unit {
+  @terminal.output(
+    @terminal.Host(channel),
+    payload.id,
+    payload.sequence,
+    payload.data,
+  )
 }
 
 ///|
@@ -1580,13 +1596,9 @@ fn bridge_notification(
   notification : @protocol.Notification,
 ) -> @cmd.Cmd {
   match notification {
+    // The bridge hands output to `terminal_output` instead of emitting it.
     TerminalOutput(payload) =>
-      @terminal.output(
-        @terminal.Host(channel),
-        payload.id,
-        payload.sequence,
-        payload.data,
-      )
+      @cmd.custom_cmd(_ => terminal_output(channel, payload))
     TerminalExit(payload) =>
       @terminal.SessionExited(
         channel=@terminal.Host(channel),
