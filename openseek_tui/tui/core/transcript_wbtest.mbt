@@ -30,3 +30,29 @@ test "highlighted_lines falls back to plain text without a tokenizer" {
     }
   }
 }
+
+///|
+test "highlighted_lines leaves a response with a very long line plain" {
+  // A long line could make highlighting slow (an unmatched `[` scans the rest
+  // of its line) or split into a span per token; the whole response is then
+  // shown as plain text instead.
+  let long = "# Title\n" + "[".repeat(MaxHighlightedLineLength + 1)
+  let lines = highlighted_lines(long, language="markdown")
+  assert_eq(texts(lines), texts(@doc.Text::plain(long).split_lines()))
+  assert_true(
+    lines[0]
+    .first_line(width=200)
+    .spans()
+    .iter()
+    .all(span => span.style() == @style.default),
+  )
+  // At the limit, the response is still coloured.
+  let at_limit = "# Title\n" + "x".repeat(MaxHighlightedLineLength)
+  assert_true(
+    highlighted_lines(at_limit, language="markdown")[0]
+    .first_line(width=200)
+    .spans()
+    .iter()
+    .any(span => span.style() != @style.default),
+  )
+}

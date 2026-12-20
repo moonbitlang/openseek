@@ -72,18 +72,27 @@ fn bulleted_lines(
 }
 
 ///|
+/// The longest line, in UTF-16 code units, that `highlighted_lines` colours;
+/// a response with a longer line is shown as plain text.
+const MaxHighlightedLineLength : Int32 = 2000
+
+///|
 /// The lines of `content`, coloured as `language` by the shared highlighting
 /// engine. For a Markdown response, headings, links, inline code and quotes
 /// take their colours, and a fenced code block is coloured in the language its
 /// fence names. Only colours are added: the text is unchanged, Markdown
 /// markers included.
 ///
-/// When the engine has no tokenizer for `language`, the lines fall back to
-/// plain text, so highlighting never keeps a response from showing.
+/// The lines fall back to plain text when the engine has no tokenizer for
+/// `language`, and when a line is longer than `MaxHighlightedLineLength`:
+/// some Markdown scans take time quadratic in a line's length, and a long
+/// line of dense code splits into one span per token. Highlighting then
+/// never keeps a response from showing promptly.
 fn highlighted_lines(content : String, language~ : String) -> Array[@doc.Text] {
   let lines = @displaytext.split_lines(content)
   let views = [ for line in lines => line.view(line.start(), line.end()) ]
-  guard @highlight.highlight_lines(language, views) is Some(highlighted) else {
+  guard views.iter().all(line => line.length() <= MaxHighlightedLineLength) &&
+    @highlight.highlight_lines(language, views) is Some(highlighted) else {
     return @doc.Text::plain(content).split_lines()
   }
   [
