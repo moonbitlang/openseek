@@ -1,32 +1,4 @@
 ///|
-/// Renders the tag's variant name for protocol/debug presentation.
-pub impl Show for HighlightTag with fn output(self, logger) {
-  logger.write_string(
-    match self {
-      Keyword => "Keyword"
-      Identifier => "Identifier"
-      String => "String"
-      Number => "Number"
-      Comment => "Comment"
-      Punctuation => "Punctuation"
-      Plain => "Plain"
-      Operator => "Operator"
-      Delimiter => "Delimiter"
-      Type => "Type"
-      Function => "Function"
-      Variable => "Variable"
-      Constant => "Constant"
-      StringEscape => "StringEscape"
-      CommentDoc => "CommentDoc"
-      Regexp => "Regexp"
-      Tag => "Tag"
-      Attribute => "Attribute"
-      Invalid => "Invalid"
-    },
-  )
-}
-
-///|
 /// Creates an isolated registry for hosts which do not use the process-wide
 /// singleton.
 pub fn TokenizationRegistry::TokenizationRegistry() -> TokenizationRegistry {
@@ -70,6 +42,3 @@ pub fn TokenizationRegistry::get_default_background(
 ) -> String? {
   self.get_default_background_impl()
 }
-
-///|
-pub extend HighlightTag with Show::{output, to_string}

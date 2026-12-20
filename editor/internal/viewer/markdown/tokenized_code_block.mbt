@@ -1,20 +1,29 @@
 ///|
 /// Shared synchronous fenced-code override for editor-owned Markdown
 /// consumers. Language selection follows the fenced info token first and the
-/// caller's active model language second; output uses the existing editor
-/// token classes and falls back to default-metadata spans when no tokenizer is
-/// registered.
+/// caller's active model language second, resolved through the host's
+/// registered tokenizers and then the editor's highlighting languages; output uses the existing editor token classes and
+/// falls back to default-metadata spans when the language is not highlighted.
 pub fn render_tokenized_code_block(
   code_block : MarkdownCodeBlock,
   active_language_id : String?,
 ) -> String {
   let language_id = markdown_code_language(code_block, active_language_id)
   let codec = @services.language_id_codec
-  @languages.tokenize_to_string(
-    code_block.code,
-    codec,
-    markdown_code_tokenizer(language_id, codec),
-  )
+  let lines = @common.split_lines(code_block.code)
+  let tokens = markdown_code_line_tokens(language_id, lines, codec)
+  let result = StringBuilder()
+  result.write_string("<div class=\"monaco-tokenized-source\">")
+  for line_index, line in lines {
+    if line_index > 0 {
+      result.write_string("<br/>")
+    }
+    result.write_string(
+      @languages.tokenize_line_to_string(line, codec, tokens[line_index]),
+    )
+  }
+  result.write_string("</div>")
+  result.to_string()
 }
 
 ///|
@@ -28,7 +37,8 @@ pub fn render_tokenized_code_lines(
 ) -> String {
   let language_id = markdown_code_language(code_block, active_language_id)
   let codec = @services.language_id_codec
-  let tokenize = markdown_code_tokenizer(language_id, codec)
+  let lines = code_block.code_lines.map(line => line.displayed_text)
+  let tokens = markdown_code_line_tokens(language_id, lines, codec)
   let result = StringBuilder()
   result.write_string("<div class=\"monaco-tokenized-source\">")
   for line_index, line in code_block.code_lines {
@@ -38,7 +48,7 @@ pub fn render_tokenized_code_lines(
     let html = @languages.tokenize_line_to_string(
       line.displayed_text,
       codec,
-      tokenize(line.displayed_text),
+      tokens[line_index],
     )
     result.write_string(render_line(line_index, line, html))
   }
@@ -47,25 +57,41 @@ pub fn render_tokenized_code_lines(
 }
 
 ///|
-fn markdown_code_tokenizer(
+/// Raw start-offset token words for each line of one code block, with state
+/// threaded from line to line and read-ahead limited to the block's own
+/// lines. The tokenizer a host registered for the language wins, so fences
+/// match the models it highlights; otherwise the editor's highlighting
+/// languages resolve the name, aliases included. A language neither knows
+/// yields one default token per line.
+fn markdown_code_line_tokens(
   language_id : String,
+  lines : Array[String],
   codec : @services.LanguageIdCodec,
-) -> (String) -> Array[UInt32] {
+) -> Array[Array[UInt32]] {
   let encoded_language_id = codec.register(language_id)
-  let tokenizer = @syntax.tokenization_registry.get(language_id)
-  let mut state = tokenizer.map(tokenizer => tokenizer.initial_state())
-  line => {
-    let lexer_tokens = match (tokenizer, state) {
-      (Some(tokenizer), Some(current)) => {
-        let (tokens, next) = tokenizer.tokenize_line(line, current)
-        state = Some(next)
-        tokens
-      }
-      _ => []
+  let tokenizer = match
+    @syntax.tokenization_registry.create_tokenizer(language_id) {
+    Some(tokenizer) => Some(tokenizer)
+    None => @syntax_languages.create_tokenizer(language_id)
+  }
+  let current = Ref(0)
+  let sink = @highlight.TokenSink::new(Repair, next_line=k => {
+    if k < 1 || k >= lines.length() - current.val {
+      None
+    } else {
+      Some(lines[current.val + k])
     }
-    let line_tokens = @model.line_tokens_from_lexer_tokens(
+  })
+  let mut state = tokenizer.map(tokenizer => tokenizer.initial)
+  lines.mapi((line_index, line) => {
+    current.val = line_index
+    sink.clear()
+    if tokenizer is Some(tokenizer) && state is Some(start) {
+      state = Some(tokenizer.tokenize_line(line, start, sink))
+    }
+    let line_tokens = @model.line_tokens_from_engine_tokens(
       line,
-      lexer_tokens,
+      sink.tokens(),
       codec,
       language_id=encoded_language_id,
     )
@@ -75,7 +101,7 @@ fn markdown_code_tokenizer(
       pairs.push(line_tokens.get_metadata(index).to_uint())
     }
     pairs
-  }
+  })
 }
 
 ///|

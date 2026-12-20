@@ -2,53 +2,15 @@
 package "moonbitlang/editor/syntax"
 
 import {
-  "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
 }
 
 // Values
-pub fn is_capitalized(StringView) -> Bool
-
-pub fn push_token(Array[LineToken], Int32, Int32, HighlightTag) -> Unit
-
 pub let tokenization_registry : TokenizationRegistry
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub(all) enum HighlightTag {
-  Keyword
-  Identifier
-  String
-  Number
-  Comment
-  Punctuation
-  Plain
-  Operator
-  Delimiter
-  Type
-  Function
-  Variable
-  Constant
-  StringEscape
-  CommentDoc
-  Regexp
-  Tag
-  Attribute
-  Invalid
-}
-pub fn HighlightTag::output(Self, &Logger) -> Unit
-pub fn HighlightTag::to_string(Self) -> String
-pub impl Show for HighlightTag
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LineToken {
-  start : Int32
-  end : Int32
-  tag : HighlightTag
-}
-
 pub struct TokenizationChangedEvent {
   changed_languages : Array[String]
   changed_color_map : Bool
@@ -56,27 +18,15 @@ pub struct TokenizationChangedEvent {
 
 type TokenizationRegistry
 pub fn TokenizationRegistry::TokenizationRegistry() -> Self
-pub fn TokenizationRegistry::get(Self, String) -> &LineTokenizer?
+pub fn TokenizationRegistry::create_tokenizer(Self, String) -> @bobzhang/codemirror-lang/syntax.Tokenizer?
 pub fn TokenizationRegistry::get_color_map(Self) -> Array[String]?
 pub fn TokenizationRegistry::get_default_background(Self) -> String?
 pub fn TokenizationRegistry::handle_change(Self, Array[String]) -> Unit
 pub fn TokenizationRegistry::is_resolved(Self, String) -> Bool
 pub fn TokenizationRegistry::on_did_change(Self, (TokenizationChangedEvent) -> Unit) -> @common.Disposable
-pub fn TokenizationRegistry::register(Self, String, &LineTokenizer) -> @common.Disposable
+pub fn TokenizationRegistry::register(Self, String, () -> @bobzhang/codemirror-lang/syntax.Tokenizer) -> @common.Disposable
 pub fn TokenizationRegistry::set_color_map(Self, Array[String]) -> Unit
-
-#derive(Eq)
-type TokenizerState
-pub fn TokenizerState::TokenizerState() -> Self
-pub fn TokenizerState::last_mode(Self) -> Byte?
-pub fn TokenizerState::pop_mode(Self) -> Self
-pub fn TokenizerState::push_mode(Self, Byte) -> Self
-pub impl @debug.Debug for TokenizerState
 
 // Type aliases
 
 // Traits
-pub(open) trait LineTokenizer {
-  fn initial_state(Self) -> TokenizerState
-  fn tokenize_line(Self, StringView, TokenizerState) -> (Array[LineToken], TokenizerState)
-}

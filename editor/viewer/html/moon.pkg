@@ -1,9 +1,15 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbit-community/rabbita/html" @rhtml,
-  "moonbitlang/editor/syntax",
-  "moonbitlang/editor/syntax/lang_moonbit",
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
 }
+
+import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
+  "moonbitlang/editor/viewer/html" @syntax_html,
+} for "test"
 
 supported_targets = "js"

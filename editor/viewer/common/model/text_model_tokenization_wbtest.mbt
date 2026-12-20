@@ -1,25 +1,14 @@
 ///| TextModel-owned tokenization state, size policy, and scheduler epochs.
 
 ///|
-priv struct ModelTokenizationCountingTokenizer {
-  calls : Ref[Int32]
-}
-
-///|
-impl @syntax.LineTokenizer for ModelTokenizationCountingTokenizer with fn initial_state(
-  _self,
-) {
-  TokenizerState()
-}
-
-///|
-impl @syntax.LineTokenizer for ModelTokenizationCountingTokenizer with fn tokenize_line(
-  self,
-  _line_text,
-  state,
-) {
-  self.calls.val += 1
-  ([], state)
+/// A stateless tokenizer factory that counts tokenized lines in `calls`.
+fn counting_tokenizer(calls : Ref[Int32]) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("counting", initial=(), tokenize_line=(_, state, _) => {
+      calls.val += 1
+      state
+    }).tokenizer()
+  }
 }
 
 ///|
@@ -66,9 +55,10 @@ fn tokenization_model_with_resolver(
 test "set_value updates shared token state and token_count stays passive" {
   let calls = Ref(0)
   let language_id = "text-model-live-token-state"
-  let registration = @syntax.tokenization_registry.register(language_id, ModelTokenizationCountingTokenizer::{
-    calls,
-  })
+  let registration = @syntax.tokenization_registry.register(
+    language_id,
+    counting_tokenizer(calls),
+  )
   let model = tokenization_model("old\nvalue", language_id)
   assert_eq(model.tokenization_state.snapshot.val.get_value(), "old\nvalue")
   assert_eq(model.tokenization.token_count(), 2)
@@ -190,14 +180,11 @@ test "TextModel reports a failing tokenizer and remains live for later reset" {
             if attempts == 1 {
               raise ModelProductionTokenizationError::InitialStateFailure
             }
-            TokenizerState()
+            test_initial_state()
           },
-          tokenize_encoded=(_text, _has_eol, _state) => {
+          tokenize_encoded=(_text, _has_eol, _state, _next_line) => {
             tokenizer_calls += 1
-            {
-              tokens: [0, tag_to_metadata(Plain)],
-              end_state: @syntax.TokenizerState().push_mode(b'l'),
-            }
+            { tokens: [0, gap_metadata(0)], end_state: test_state("l"), }
           },
         ),
       )
@@ -220,4 +207,35 @@ test "TextModel reports a failing tokenizer and remains live for later reset" {
   assert_eq(model.get_value(), "still\nlive")
   model.on_before_detached(view)
   model.dispose()
+}
+
+///|
+test "set_value re-highlights a line whose following line changed" {
+  // A setext-style heading: a line is a heading when the next line is `===`.
+  let registration = @syntax.tokenization_registry.register(
+    "text-model-setext",
+    () => {
+      @highlight.Mode::new("setext", initial=(), lookahead=1, tokenize_line=(
+        line,
+        state,
+        sink,
+      ) => {
+        if sink.next_line(1) is Some(next) && next.has_prefix("===") {
+          sink.push(0, line.length(), @highlight.Tag::new(Heading))
+        }
+        state
+      }).tokenizer()
+    },
+  )
+  defer registration.dispose()
+  let model = tokenization_model("Title\n===", "text-model-setext")
+  let view = model.on_before_attached()
+  view.set_visible_lines([{ start_line_number: 1, end_line_number: 2, }], true)
+  let class_of_title = () => {
+    model.tokenization.get_line_tokens(1).inflate().get_class_name(0)
+  }
+  assert_eq(class_of_title(), "mtk3")
+  model.set_value("Title\nplain")
+  assert_eq(class_of_title(), "mtk1")
+  model.on_before_detached(view)
 }

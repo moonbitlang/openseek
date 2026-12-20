@@ -7,25 +7,20 @@
 //   sha256 22edb04795705b7fc8675ba40d89c448a62141201f1a16b1f20d8b26e82771e2
 
 ///|
-priv struct RestoreStateCountingTokenizer {
-  calls : Ref[Int32]
-}
-
-///|
-impl @syntax.LineTokenizer for RestoreStateCountingTokenizer with fn initial_state(
-  _self,
-) {
-  TokenizerState()
-}
-
-///|
-impl @syntax.LineTokenizer for RestoreStateCountingTokenizer with fn tokenize_line(
-  self,
-  _line_text,
-  state,
-) {
-  self.calls.val += 1
-  ([], state)
+/// A stateless tokenizer factory that counts tokenized lines in `calls`.
+fn restore_counting_tokenizer(calls : Ref[Int32]) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("restore_counting_tokenizer", initial=(), tokenize_line=(
+      line_text,
+      state,
+      sink,
+    ) => {
+      calls.val += 1
+      ignore(line_text)
+      ignore(sink)
+      state
+    }).tokenizer()
+  }
 }
 
 ///|
@@ -38,7 +33,7 @@ test "restore view state commits scroll before stabilized visible lines" {
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "restore-view-state-test",
-    RestoreStateCountingTokenizer::{ calls, },
+    restore_counting_tokenizer(calls),
   )
   defer registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget(
@@ -85,7 +80,7 @@ test "None restore and repeated render do not publish stabilized visible lines" 
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "restore-view-state-none-test",
-    RestoreStateCountingTokenizer::{ calls, },
+    restore_counting_tokenizer(calls),
   )
   defer registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget(
@@ -118,7 +113,7 @@ test "restore view state is a no-op without a model" {
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "restore-view-state-detached-test",
-    RestoreStateCountingTokenizer::{ calls, },
+    restore_counting_tokenizer(calls),
   )
   defer registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget(

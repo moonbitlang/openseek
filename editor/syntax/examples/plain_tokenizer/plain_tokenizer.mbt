@@ -1,31 +1,19 @@
 ///|
-/// A small stateless `LineTokenizer` implementation for examples and tests.
-/// It is not installed automatically when a language has no registered
-/// tokenizer.
-struct PlainTokenizer {
-  _unit : Unit
+/// A small stateless engine tokenizer for examples and tests, with simple
+/// MoonBit-ish lexical classes. It is not installed automatically when a
+/// language has no registered tokenizer. Each call returns a fresh tokenizer,
+/// so it can be registered directly as a tokenizer factory.
+pub fn plain_tokenizer() -> @highlight.Tokenizer {
+  @highlight.Mode::new("plain", initial=(), tokenize_line=tokenize_plain_line).tokenizer()
 }
 
 ///|
-/// Creates the example tokenizer.
-pub fn PlainTokenizer::PlainTokenizer() -> PlainTokenizer {
-  { _unit: (), }
-}
-
-///|
-/// Entry state for the stateless example tokenizer.
-pub impl @syntax.LineTokenizer for PlainTokenizer with fn initial_state(_self) {
-  TokenizerState()
-}
-
-///|
-/// Tokenizes one line with simple MoonBit-ish lexical classes.
-pub impl @syntax.LineTokenizer for PlainTokenizer with fn tokenize_line(
-  _self,
-  line_text,
-  state,
-) {
-  let tokens : Array[@syntax.LineToken] = []
+/// Tokenizes one line; the state is unit because nothing spans lines.
+fn tokenize_plain_line(
+  line_text : StringView,
+  state : Unit,
+  sink : @highlight.TokenSink,
+) -> Unit {
   for offset = 0; offset < line_text.length(); {
     let unit = line_text[offset].to_int()
     if is_space(unit) {
@@ -33,30 +21,32 @@ pub impl @syntax.LineTokenizer for PlainTokenizer with fn tokenize_line(
     } else if unit == '/' &&
       offset + 1 < line_text.length() &&
       line_text[offset + 1].to_int() == '/' {
-      tokens.push({ start: offset, end: line_text.length(), tag: Comment, })
+      sink.push(offset, line_text.length(), @highlight.Tag::new(Comment))
       continue line_text.length()
     } else if unit == '"' {
       let start = offset
       let end = consume_string(line_text, offset)
-      tokens.push({ start, end, tag: String, })
+      sink.push(start, end, @highlight.Tag::new(String))
       continue end
     } else if is_digit(unit) {
       let start = offset
       let end = consume_while(line_text, offset, is_digit)
-      tokens.push({ start, end, tag: Number, })
+      sink.push(start, end, @highlight.Tag::new(Number))
       continue end
     } else if is_ident_start(unit) {
       let start = offset
       let end = consume_while(line_text, offset, is_ident_continue)
-      tokens.push({
+      sink.push(
         start,
         end,
-        tag: if is_keyword(line_text[start:end]) {
-          Keyword
-        } else {
-          Identifier
-        },
-      })
+        @highlight.Tag::new(
+          if is_keyword(line_text[start:end]) {
+            Keyword
+          } else {
+            Variable
+          },
+        ),
+      )
       continue end
     } else {
       // A surrogate pair is one punctuation token: token boundaries must
@@ -69,11 +59,11 @@ pub impl @syntax.LineTokenizer for PlainTokenizer with fn tokenize_line(
       } else {
         offset + 1
       }
-      tokens.push({ start, end, tag: Punctuation, })
+      sink.push(start, end, @highlight.Tag::new(Punctuation))
       continue end
     }
   }
-  (tokens, state)
+  state
 }
 
 ///|
@@ -142,10 +132,4 @@ fn is_keyword(text : StringView) -> Bool {
   | "return"
   | "test"
   | "import")
-}
-
-///|
-pub extend PlainTokenizer with @syntax.LineTokenizer::{
-  initial_state,
-  tokenize_line,
 }
