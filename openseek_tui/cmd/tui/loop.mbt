@@ -325,14 +325,9 @@ fn handle_agent_event(
     }
     // The retried request streams from scratch: drop what the abandoned
     // attempt previewed, so its deltas are not joined onto it. The thinking
-    // clock keeps running — the wait was real — but an answer the abandoned
-    // attempt began no longer ends it.
-    StreamRetry => {
-      state.streaming_preview = None
-      if state.thinking_span is Some(span) {
-        span.ended_ms = None
-      }
-    }
+    // span is left alone: it runs from the step's first reasoning delta to its
+    // first answer delta, whichever attempt they came in.
+    StreamRetry => state.streaming_preview = None
     ReasoningDelta(text) =>
       if text != "" && !(state.streaming_preview is Some(Response(_))) {
         if state.thinking_span is None {
@@ -2668,17 +2663,45 @@ test "thinking ends when the answer starts streaming" {
     { "event": "assistant_delta", "content": "answer" },
     items,
   )
-  guard state.thinking_span is Some({ ended_ms: Some(ended_ms), .. }) else {
+  guard state.thinking_span is Some({ ended_ms: Some(_), .. }) else {
     fail("expected the answer's first delta to end the thinking span")
   }
-  // The thought is timed to the answer's start, however long the answer
-  // streams before the reasoning commits.
+  // Pretend the answer began 15 seconds into the thinking and has streamed
+  // for a minute since.
+  let answer_started_ms = now_ms - 60_000L
   state.thinking_span = Some({
-    started_ms: ended_ms - 75_000L,
-    ended_ms: Some(ended_ms),
+    started_ms: now_ms - 75_000L,
+    ended_ms: Some(answer_started_ms),
   })
+  // Later answer deltas, and a retry that streams the answer again, leave
+  // the span ending where the answer first began.
+  append_items(state, { "event": "assistant_delta", "content": " more" }, items)
+  append_items(
+    state,
+    {
+      "event": "stream_retry",
+      "attempt": 1,
+      "max_attempts": 3,
+      "reason": "connection reset",
+    },
+    items,
+  )
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  append_items(
+    state,
+    { "event": "assistant_delta", "content": "answer" },
+    items,
+  )
+  guard state.thinking_span is Some({ ended_ms: Some(ended_ms), .. }) else {
+    fail("expected the thinking span to stay ended")
+  }
+  assert_eq(ended_ms, answer_started_ms)
+  // Committed a minute later, the thought still reports 15 seconds.
   append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
-  assert_true(draws_same(items, [expected_thought("thought for 1m 15s")]))
+  assert_true(draws_same(items, [expected_thought("thought for 15s")]))
+  // The next step times its own thinking from scratch.
+  append_items(state, { "event": "agent_step", "step": 2 }, items)
+  assert_true(state.thinking_span is None)
 }
 
 ///|

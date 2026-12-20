@@ -134,8 +134,12 @@ const SteerSegmentMaxColumns : Int32 = 44
 /// boundary: ` · steering: <tail of the latest text>` (with a count when
 /// several are in flight). This is the only feedback between pressing Enter
 /// and the transcript echo — which during a long tool call can be many
-/// seconds — so without it a steer reads as an eaten keystroke.
-fn pending_steer_segment(steers : Array[String]) -> Array[@doc.Span] {
+/// seconds — so without it a steer reads as an eaten keystroke. It takes at
+/// most `max_columns`, keeping the newest characters of the steer.
+fn pending_steer_segment(
+  steers : Array[String],
+  max_columns~ : Int32 = SteerSegmentMaxColumns,
+) -> Array[@doc.Span] {
   guard steers is [.., latest_steer] else { return [] }
   let label = if steers.length() > 1 {
     " · steering ×\{steers.length()}: "
@@ -143,7 +147,8 @@ fn pending_steer_segment(steers : Array[String]) -> Array[@doc.Span] {
     " · steering: "
   }
   let latest = collapse_preview_whitespace(latest_steer)
-  let budget = SteerSegmentMaxColumns - @displaytext.DisplayText(label).width()
+  let budget = max_columns.min(SteerSegmentMaxColumns) -
+    @displaytext.DisplayText(label).width()
   [
     Span(DisplayText(label), style=@style.dim),
     Span(DisplayText(tail_columns(latest, budget.max(8))), style=@style.dim),
@@ -187,6 +192,15 @@ fn thinking_activity_spans(elapsed_secs : Int64) -> Array[@doc.Span] {
 }
 
 ///|
+/// Columns `thinking_activity_spans` takes: the marker and its blank take
+/// the same width, so only the timer varies.
+fn thinking_activity_width(elapsed_secs : Int64) -> Int32 {
+  @displaytext.DisplayText(
+    "✻ Thinking (\{format_elapsed_compact(elapsed_secs)})",
+  ).width()
+}
+
+///|
 fn format_activity_text(state : State, cols~ : Int32) -> @doc.Text? {
   let started_ms = match state.run {
     // No turn has the row. A `!` command that is running takes it, so the
@@ -221,8 +235,16 @@ fn format_activity_text(state : State, cols~ : Int32) -> @doc.Text? {
         Some(span) => span.started_ms
         None => started_ms
       }
-      let spans = thinking_activity_spans(
-        elapsed_seconds(thinking_started_ms, now_ms),
+      let thinking_secs = elapsed_seconds(thinking_started_ms, now_ms)
+      let spans = thinking_activity_spans(thinking_secs)
+      // The row is short, so the acknowledgment needs no reservation — only
+      // to fit what the timer leaves on a narrow terminal, where the
+      // renderer would otherwise cut the steer's newest characters.
+      let steer_segment = pending_steer_segment(
+        state.pending_steers,
+        max_columns=cols -
+          ActivityChromeColumns -
+          thinking_activity_width(thinking_secs),
       )
       return Some(Text(spans + steer_segment))
     }
@@ -362,6 +384,36 @@ test "thinking shows a blinking timer and none of the reasoning" {
       steered,
       @doc.Text(
         thinking_activity_spans(12L) + pending_steer_segment(["use tabs"]),
+      ),
+    ),
+  )
+}
+
+///|
+test "on a narrow terminal the steer acknowledgment fits beside the timer" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({ started_ms: now_ms - 12_000L, ended_ms: None, })
+  let _ = update(state, UiInput(Steer(Prompt("use the tabs please"))))
+  // 40 columns: 3 of chrome and 16 of `✻ Thinking (12s)` leave 21, of which
+  // the label takes 13 and the steer's newest characters the last 8.
+  guard format_activity_text(state, cols=40) is Some(row) else {
+    fail("expected a thinking activity row")
+  }
+  let tail = tail_columns("use the tabs please", 8)
+  assert_true(tail.has_suffix("please"))
+  assert_true(
+    draws_same(
+      row,
+      @doc.Text(
+        thinking_activity_spans(12L) +
+        [
+          Span(DisplayText(" · steering: "), style=@style.dim),
+          Span(DisplayText(tail), style=@style.dim),
+        ],
       ),
     ),
   )
