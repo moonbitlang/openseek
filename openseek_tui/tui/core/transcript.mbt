@@ -77,6 +77,11 @@ fn bulleted_lines(
 const MaxHighlightedLineLength : Int32 = 2000
 
 ///|
+/// The longest response, in UTF-16 code units, that `highlighted_lines`
+/// colours; a longer response is shown as plain text.
+const MaxHighlightedLength : Int32 = 65536
+
+///|
 /// The lines of `content`, coloured as `language` by the shared highlighting
 /// engine. For a Markdown response, headings, links, inline code and quotes
 /// take their colours, and a fenced code block is coloured in the language its
@@ -84,16 +89,27 @@ const MaxHighlightedLineLength : Int32 = 2000
 /// markers included.
 ///
 /// The lines fall back to plain text when the engine has no tokenizer for
-/// `language`, and when a line is longer than `MaxHighlightedLineLength`:
-/// some Markdown scans take time quadratic in a line's length, and a long
-/// line of dense code splits into one span per token. Highlighting then
-/// never keeps a response from showing promptly.
+/// `language`, when a line is longer than `MaxHighlightedLineLength`, or when
+/// the response is longer than `MaxHighlightedLength`. Some Markdown scans
+/// take time quadratic in a line's length, and dense code splits into a span
+/// per token that the transcript keeps and lays out again on every resize;
+/// the limits keep highlighting from delaying a response or weighing on a
+/// long conversation.
 fn highlighted_lines(content : String, language~ : String) -> Array[@doc.Text] {
+  if content.length() > MaxHighlightedLength {
+    return @doc.Text::plain(content).split_lines()
+  }
   let lines = @displaytext.split_lines(content)
   let views = [ for line in lines => line.view(line.start(), line.end()) ]
   guard views.iter().all(line => line.length() <= MaxHighlightedLineLength) &&
     @highlight.highlight_lines(language, views) is Some(highlighted) else {
-    return @doc.Text::plain(content).split_lines()
+    // The same blocks as `Text::plain(content).split_lines()`, from the lines
+    // already split.
+    return [
+      for line in lines => {
+        Text(if line.start() == line.end() { [] } else { [Span(line)] })
+      }
+    ]
   }
   [
     for segments in highlighted => {

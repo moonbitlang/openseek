@@ -52,5 +52,7 @@ failed).
 A `Response` is coloured as Markdown by [`highlight`](../highlight/): headings,
 links, inline code and quotes take their colours, and a fenced code block is
 coloured in the language its fence names. Only colours change; the text,
-Markdown markers included, is shown as written. If the highlighter has no
-tokenizer for Markdown, the response is shown as plain text.
+Markdown markers included, is shown as written. A response is shown as plain
+text when it is longer than 65,536 UTF-16 code units or has a line longer than
+2,000, which keeps highlighting cheap for huge or dense replies, and when the
+highlighter has no tokenizer for Markdown.
