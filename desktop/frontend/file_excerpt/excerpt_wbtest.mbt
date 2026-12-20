@@ -58,7 +58,7 @@ test "Option B focus matches exact phrases, spans across whitespace, preserves r
   )
   assert_true(elided_match)
   assert_true(was_clipped)
-  let joined = flatten_runs_text(elided)
+  let joined = flatten_runs(elided)
   assert_true(joined.has_prefix("… "))
   assert_true(joined.has_suffix(" …"))
   assert_true(joined.contains("必须在 30 天内完成验收"))
@@ -145,45 +145,16 @@ test "DOCX extractor parses only word/document.xml AST with headings, context, O
 }
 
 ///|
-test "XLSX extractor reads only target sheet, preserves row 1 header, and highlights range" {
-  let workbook_xml =
-    #|<?xml version="1.0" encoding="UTF-8"?>
-    #|<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-    #|  <sheets>
-    #|    <sheet name="季度汇总" sheetId="1" r:id="rId1"/>
-    #|    <sheet name="明细" sheetId="2" r:id="rId2"/>
-    #|  </sheets>
-    #|</workbook>
-  let rels_xml =
-    #|<?xml version="1.0" encoding="UTF-8"?>
-    #|<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-    #|  <Relationship Id="rId1" Target="worksheets/sheet1.xml"/>
-    #|  <Relationship Id="rId2" Target="worksheets/sheet2.xml"/>
-    #|</Relationships>
-  let shared_xml =
-    #|<?xml version="1.0" encoding="UTF-8"?>
-    #|<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-    #|  <si><t>区域</t></si>
-    #|  <si><t>营收</t></si>
-    #|  <si><t>华东</t></si>
-    #|  <si><t>华南</t></si>
-    #|</sst>
-  let sheet1_xml =
-    #|<?xml version="1.0" encoding="UTF-8"?>
-    #|<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-    #|  <sheetData>
-    #|    <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
-    #|    <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>100</v></c></row>
-    #|    <row r="5"><c r="A5" t="s"><v>3</v></c><c r="B5"><v>250</v></c></row>
-    #|  </sheetData>
-    #|</worksheet>
-  // Intentionally omit sheet2.xml to prove we never touch other sheets!
-  let bytes = make_zip([
-    ("xl/workbook.xml", workbook_xml),
-    ("xl/_rels/workbook.xml.rels", rels_xml),
-    ("xl/sharedStrings.xml", shared_xml),
-    ("xl/worksheets/sheet1.xml", sheet1_xml),
-  ])
+test "XLSX extractor reads target sheet via mbtexcel, preserves row 1 header, and highlights range" {
+  let wb = @mbtexcel.new_workbook()
+  ignore(wb.add_sheet("季度汇总") catch { _ => abort("add_sheet") })
+  ignore(wb.set_cell("季度汇总", "A1", "区域") catch { _ => abort("A1") })
+  ignore(wb.set_cell("季度汇总", "B1", "营收") catch { _ => abort("B1") })
+  ignore(wb.set_cell("季度汇总", "A2", "华东") catch { _ => abort("A2") })
+  ignore(wb.set_cell_int("季度汇总", "B2", 100) catch { _ => abort("B2") })
+  ignore(wb.set_cell("季度汇总", "A5", "华南") catch { _ => abort("A5") })
+  ignore(wb.set_cell_int("季度汇总", "B5", 250) catch { _ => abort("B5") })
+  let bytes = @mbtexcel.write(wb) catch { _ => abort("write xlsx") }
   let excerpt = parse_view_fixture(
     "path: docs/sales.xlsx\nstart: 季度汇总!B5\nfocus: 250\ncontext: 1",
   )
@@ -191,7 +162,6 @@ test "XLSX extractor reads only target sheet, preserves row 1 header, and highli
     is Ok(Sheet(sheet_name=Some("季度汇总"), rows~, focus_matched=true, ..)) else {
     fail("expected excel excerpt")
   }
-  // Header row 1 preserved with ellipsis before row 4..5 window!
   assert_eq(rows[0].row_number, 1)
   assert_true(rows[0].is_header)
   let row5 = rows.iter().find_first(r => r.row_number == 5).unwrap()

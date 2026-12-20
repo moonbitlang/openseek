@@ -2,7 +2,7 @@
 package "openseek_desktop/frontend/file_excerpt"
 
 import {
-  "moonbit-community/rabbita/dom",
+  "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/openseek/workspace_file_ref",
 }
@@ -34,7 +34,7 @@ pub fn extract_xlsx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[Excerpt
 
 pub fn match_focus_span(String, @workspace_file_ref.FocusSpec) -> (Int32, Int32)?
 
-pub fn render_excerpt_to_dom(@dom.Element, ExcerptContent) -> Unit
+pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
 // Errors
 
@@ -64,6 +64,7 @@ pub(all) enum ExcerptContent {
   Sheet(sheet_name~ : String?, col_headers~ : Array[String], rows~ : Array[SheetRow], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
   Image(data_url~ : String, alt~ : String)
 }
+pub fn ExcerptContent::resolved_location(Self) -> String?
 
 #derive(Eq)
 pub(all) enum ExcerptPayload {
@@ -79,8 +80,8 @@ pub(all) struct InlineRun {
   underline : Bool
   strike : Bool
   code : Bool
-  highlight : Bool
   syntax_class : String?
+  highlight : Bool
 }
 pub fn InlineRun::plain(String, highlight? : Bool) -> Self
 

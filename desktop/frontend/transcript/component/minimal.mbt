@@ -643,6 +643,15 @@ fn minimal_activity_views(
 }
 
 ///|
+fn MinimalContent::has_file_excerpts(self : MinimalContent) -> Bool {
+  match self {
+    Prose(text~, ..) => text.contains(@workspace_file_ref.ViewFenceLanguage)
+    Messages(parts) => parts.any(part => part.content.has_file_excerpts())
+    _ => false
+  }
+}
+
+///|
 fn MinimalContent::render(
   locale~ : @i18n.Locale = English,
   self : MinimalContent,

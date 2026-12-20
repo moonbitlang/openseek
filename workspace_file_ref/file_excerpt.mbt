@@ -1,39 +1,46 @@
 ///|
-/// Render a bounded, AST-addressed inline partial excerpt of a session artifact
-/// or workspace file directly in assistant prose. Distinct from ordinary
-/// citations (`[^n]`) and full interactive HTML/SVG embeds (`openseek-file artifact`).
+/// Fence language that turns a closed fenced block into an inline AST-addressed
+/// partial file excerpt (`openseek-file view`).
 pub const ViewFenceLanguage : String = "openseek-file view"
 
 ///|
-/// Maximum character length accepted for an excerpt anchor field (`start`/`end`).
-const MaxExcerptAnchorChars : Int32 = 240
-
-///|
-/// Maximum character length accepted for a `focus` phrase or span expression.
-const MaxExcerptFocusChars : Int32 = 320
-
-///|
-/// Maximum character length accepted for an optional excerpt `caption`.
-const MaxExcerptCaptionChars : Int32 = 160
-
-///|
-/// Maximum surrounding context blocks/lines requested in an inline excerpt.
+/// Maximum surrounding context window (blocks, lines, or rows) on each side.
 pub const MaxExcerptContext : Int32 = 4
 
 ///|
-/// Coarse sub-block highlight target inside an inline file excerpt.
-/// When the focus phrase or span does not match inside the targeted AST node(s),
-/// renderers fall back cleanly to highlighting the whole target node(s).
+/// Option B coarse in-block highlight specification: either an exact phrase
+/// (`focus: phrase`) or a start/end phrase span (`focus: start .. end`).
 #derive(Eq, Debug)
 pub(all) enum FocusSpec {
-  /// Highlight the first occurrence of a single phrase.
   Exact(String)
-  /// Highlight from `start` through `end` (inclusive), parsed from `start .. end`.
   Span(start~ : String, end~ : String)
 }
 
 ///|
-/// Structured specification parsed from an `openseek-file view` fenced block.
+/// Single parsed structural anchor shared by deep-link generation (`open_target`),
+/// header breadcrumbs (`location_label`), and the excerpt extractors.
+#derive(Eq, Debug)
+pub(all) enum ExcerptAnchor {
+  DocxParagraph(start~ : Int32, end~ : Int32)
+  DocxTable(table~ : Int32, row~ : Int32?, col~ : Int32?)
+  Heading(String)
+  SheetRange(
+    sheet~ : String?,
+    r1~ : Int32,
+    c1~ : Int32,
+    r2~ : Int32,
+    c2~ : Int32,
+    range_ref~ : String,
+  )
+  Slide(slide~ : Int32, shape_start~ : Int32?, shape_end~ : Int32?)
+  PdfPage(page~ : Int32, block_start~ : Int32?, block_end~ : Int32?)
+  Lines(start~ : Int32, end~ : Int32)
+  BlockRange(start~ : Int32, end~ : Int32)
+}
+
+///|
+/// Parsed `openseek-file view` fence referencing a bounded partial slice of a
+/// workspace file or session artifact (`artifact/<name>`).
 #derive(Eq, Debug)
 pub struct FileExcerptRef {
   file : WorkspaceFileRef
@@ -45,10 +52,10 @@ pub struct FileExcerptRef {
 }
 
 ///|
-fn has_excerpt_control_chars(value : String) -> Bool {
+fn has_control_chars(value : String) -> Bool {
   for ch in value {
     let code = ch.to_int()
-    if code < 0x20 || code == 0x7f {
+    if code < 0x20 || code == 0x7F {
       return true
     }
   }
@@ -56,23 +63,84 @@ fn has_excerpt_control_chars(value : String) -> Bool {
 }
 
 ///|
-/// Parse a coarse `focus` expression: `start .. end` becomes `Span`, otherwise
-/// a single non-empty phrase becomes `Exact`.
-pub fn parse_focus_spec(raw : String) -> FocusSpec? {
-  let trimmed = raw.trim().to_owned()
-  guard !trimmed.is_empty() &&
-    trimmed.length() <= MaxExcerptFocusChars &&
-    !has_excerpt_control_chars(trimmed) else {
+fn parse_pos_int(raw : StringView) -> Int32? {
+  let trimmed = raw.trim()
+  guard !trimmed.is_empty() else { return None }
+  for ch in trimmed {
+    if ch < '0' || ch > '9' {
+      return None
+    }
+  }
+  let n = @string.parse_int(trimmed) catch { _ => return None }
+  if n > 0 {
+    Some(n)
+  } else {
+    None
+  }
+}
+
+///|
+fn parse_indexed(raw : StringView, prefix : String) -> Int32? {
+  let lower = raw.trim().to_owned().to_lower()
+  guard lower.strip_prefix("\{prefix}[") is Some(rest) &&
+    rest.strip_suffix("]") is Some(inner) else {
     return None
   }
+  parse_pos_int(inner)
+}
+
+///|
+fn parse_line_num(raw : StringView) -> Int32? {
+  let trimmed = raw.trim()
+  let digits = match trimmed.strip_prefix("L") {
+    Some(r) => r
+    None =>
+      match trimmed.strip_prefix("l") {
+        Some(r) => r
+        None => trimmed
+      }
+  }
+  parse_pos_int(digits)
+}
+
+///|
+fn parse_excel_cell(raw : StringView) -> (Int32, Int32, String)? {
+  let upper = raw.trim().to_owned().to_upper()
+  guard !upper.is_empty() else { return None }
+  let mut col = 0
+  let mut letters = 0
+  let mut idx = 0
+  for ch in upper {
+    if ch >= 'A' && ch <= 'Z' {
+      col = col * 26 + (ch.to_int() - 'A'.to_int() + 1)
+      letters += 1
+      idx += 1
+    } else {
+      break
+    }
+  }
+  guard letters >= 1 && letters <= 3 && col <= 16384 && idx < upper.length() else {
+    return None
+  }
+  guard parse_pos_int(upper[idx:]) is Some(row) && row <= 1048576 else {
+    return None
+  }
+  Some((row, col, upper))
+}
+
+///|
+/// Parse an Option B focus expression (`phrase` or `start_phrase .. end_phrase`).
+pub fn parse_focus_spec(raw : String) -> FocusSpec? {
+  let trimmed = raw.trim().to_owned()
+  guard !trimmed.is_empty() && !has_control_chars(trimmed) else { return None }
   match trimmed.split_once(" .. ") {
     Some((left, right)) => {
-      let start = left.trim().to_owned()
-      let end = right.trim().to_owned()
-      if !start.is_empty() && !end.is_empty() {
-        Some(Span(start~, end~))
+      let s = left.trim().to_owned()
+      let e = right.trim().to_owned()
+      if s.is_empty() || e.is_empty() {
+        None
       } else {
-        Some(Exact(trimmed))
+        Some(Span(start=s, end=e))
       }
     }
     None => Some(Exact(trimmed))
@@ -89,542 +157,417 @@ pub fn FocusSpec::to_text(self : FocusSpec) -> String {
 }
 
 ///|
-fn parse_non_negative_context(raw : String) -> Int32? {
-  let trimmed = raw.trim()
-  guard !trimmed.is_empty() && trimmed.length() <= 3 else { return None }
-  for ch in trimmed {
-    if ch < '0' || ch > '9' {
-      return None
-    }
-  }
-  let parsed = @string.parse_int(trimmed, radix=10) catch { _ => return None }
-  if parsed < 0 {
-    None
-  } else if parsed > MaxExcerptContext {
-    Some(MaxExcerptContext)
-  } else {
-    Some(parsed)
-  }
-}
-
-///|
-/// Decode one already-parsed `openseek-file view` fenced code block.
-///
-/// The block uses flat `key: value` lines with a required relative `path`
-/// (validated by the same portable-path rules as `openseek-file`) plus optional
-/// `start`, `end`, `focus`, `context`, and `caption` (or `title`) fields.
-/// Malformed, incomplete, duplicate-key, or unknown-key blocks return `None`.
+/// Parse a closed `openseek-file view` fenced block with flat `key: value` lines.
 pub fn parse_view(
-  language : String,
-  source : String,
+  info_string : String,
+  body : String,
   closed~ : Bool,
 ) -> FileExcerptRef? {
-  guard closed && language.trim() == ViewFenceLanguage else { return None }
-  let mut raw_path : String? = None
+  guard closed && info_string.trim().to_owned() == ViewFenceLanguage else {
+    return None
+  }
+  let mut path : String? = None
   let mut start : String? = None
   let mut end : String? = None
   let mut focus : FocusSpec? = None
   let mut context : Int32? = None
   let mut caption : String? = None
-  for raw_line in source.split("\n") {
-    let line = raw_line.trim_end(chars="\r").trim().to_owned()
+  for raw_line in body.split("\n") {
+    let line = raw_line.trim().to_owned()
     if line.is_empty() {
       continue
     }
     guard line.split_once(":") is Some((raw_key, raw_value)) else {
       return None
     }
-    let key = raw_key.trim().to_lower().to_owned()
+    let key = raw_key.trim().to_owned().to_lower()
     let value = raw_value.trim().to_owned()
-    guard !value.is_empty() && !has_excerpt_control_chars(value) else {
-      return None
-    }
+    guard !value.is_empty() && !has_control_chars(value) else { return None }
     match key {
       "path" => {
-        guard raw_path is None else { return None }
-        raw_path = Some(value)
+        guard path is None else { return None }
+        path = Some(value)
       }
       "start" => {
-        guard start is None && value.length() <= MaxExcerptAnchorChars else {
-          return None
-        }
+        guard start is None else { return None }
         start = Some(value)
       }
       "end" => {
-        guard end is None && value.length() <= MaxExcerptAnchorChars else {
-          return None
-        }
+        guard end is None else { return None }
         end = Some(value)
       }
       "focus" => {
-        guard focus is None && parse_focus_spec(value) is Some(parsed) else {
+        guard focus is None && parse_focus_spec(value) is Some(spec) else {
           return None
         }
-        focus = Some(parsed)
+        focus = Some(spec)
       }
       "context" => {
-        guard context is None && parse_non_negative_context(value) is Some(n) else {
-          return None
+        guard context is None else { return None }
+        for ch in value {
+          if ch < '0' || ch > '9' {
+            return None
+          }
         }
-        context = Some(n)
+        let n = @string.parse_int(value) catch { _ => return None }
+        guard n >= 0 else { return None }
+        context = Some(
+          if n > MaxExcerptContext {
+            MaxExcerptContext
+          } else {
+            n
+          },
+        )
       }
-      "caption" | "title" => {
-        guard caption is None && value.length() <= MaxExcerptCaptionChars else {
-          return None
-        }
+      "caption" => {
+        guard caption is None else { return None }
         caption = Some(value)
       }
       _ => return None
     }
   }
-  guard raw_path is Some(path_value) else { return None }
-  if end is Some(_) && start is None {
-    return None
-  }
-  guard parse(FenceLanguage, path_value, closed=true) is Some(file) else {
+  guard path is Some(raw_path) &&
+    parse(FenceLanguage, raw_path, closed=true) is Some(file) else {
     return None
   }
   Some({ file, start, end, focus, context, caption, })
 }
 
 ///|
-/// Serialize this excerpt specification to JSON for transport across DOM
-/// attributes and transcript state without re-parsing custom fence text.
-pub fn FileExcerptRef::to_json(self : FileExcerptRef) -> Json {
-  let fields : Map[String, Json] = Map([("path", Json::string(self.file.path))])
-  if self.start is Some(value) {
-    fields["start"] = Json::string(value)
-  }
-  if self.end is Some(value) {
-    fields["end"] = Json::string(value)
-  }
-  if self.focus is Some(spec) {
-    fields["focus"] = match spec {
-      Exact(phrase) => Json::object(Map([("exact", Json::string(phrase))]))
-      Span(start~, end~) =>
-        Json::object(
-          Map([("start", Json::string(start)), ("end", Json::string(end))]),
-        )
-    }
-  }
-  if self.context is Some(value) {
-    fields["context"] = Json::number(value.to_double())
-  }
-  if self.caption is Some(value) {
-    fields["caption"] = Json::string(value)
-  }
-  Json::object(fields)
+/// Deterministic structural key identifying this excerpt card for caching and
+/// viewport observation without serializing JSON into DOM attributes.
+pub fn FileExcerptRef::cache_key(self : FileExcerptRef) -> String {
+  let f = self.focus.map(FocusSpec::to_text).unwrap_or("")
+  let c = self.context.map(n => n.to_string()).unwrap_or("")
+  "\{self.file.path}\u{0}\{self.start.unwrap_or("")}\u{0}\{self.end.unwrap_or("")}\u{0}\{f}\u{0}\{c}\u{0}\{self.caption.unwrap_or("")}"
 }
 
 ///|
-/// Deserialize a `FileExcerptRef` previously encoded by `FileExcerptRef::to_json`.
-pub fn FileExcerptRef::from_json(json : Json) -> FileExcerptRef? {
-  guard json is Object(fields) else { return None }
-  guard fields.get("path") is Some(String(path_value)) &&
-    parse(FenceLanguage, path_value, closed=true) is Some(file) else {
+fn parse_docx_anchor(start : String, end : String?) -> ExcerptAnchor? {
+  let clean = (s : String) => {
+    s.trim().strip_prefix("/docx/body/").unwrap_or(s.trim()).to_owned()
+  }
+  let s = clean(start)
+  if s.strip_prefix("heading:") is Some(title) && !title.trim().is_empty() {
+    return Some(Heading(title.trim().to_owned()))
+  }
+  if parse_indexed(s, "p") is Some(p1) {
+    let p2 = match end.bind(e => parse_indexed(clean(e), "p")) {
+      Some(n) if n >= p1 => n
+      _ => p1
+    }
+    return Some(DocxParagraph(start=p1, end=p2))
+  }
+  if parse_indexed(s, "b") is Some(b1) {
+    let b2 = match end.bind(e => parse_indexed(clean(e), "b")) {
+      Some(n) if n >= b1 => n
+      _ => b1
+    }
+    return Some(BlockRange(start=b1, end=b2))
+  }
+  let segs = s.split("/").map(v => v.trim().to_owned()).collect()
+  guard !segs.is_empty() && parse_indexed(segs[0], "t") is Some(table) else {
     return None
   }
-  let start = match fields.get("start") {
-    None => None
-    Some(String(value)) if !value.is_empty() &&
-      value.length() <= MaxExcerptAnchorChars &&
-      !has_excerpt_control_chars(value) => Some(value)
-    _ => return None
+  let row = if segs.length() >= 2 { parse_indexed(segs[1], "r") } else { None }
+  let col = if segs.length() >= 3 { parse_indexed(segs[2], "c") } else { None }
+  Some(DocxTable(table~, row~, col~))
+}
+
+///|
+fn parse_sheet_anchor(start : String, end : String?) -> ExcerptAnchor? {
+  let (sheet, ref_part) = match start.rev_split_once("!") {
+    Some((raw_sheet, r)) => {
+      let t = raw_sheet.trim()
+      let unquoted = if t.length() >= 2 &&
+        t.has_prefix("'") &&
+        t.has_suffix("'") {
+        t[1:t.length() - 1].to_owned().replace(old="''", new="'")
+      } else {
+        t.to_owned()
+      }
+      if unquoted.is_empty() {
+        (None, r.trim().to_owned())
+      } else {
+        (Some(unquoted), r.trim().to_owned())
+      }
+    }
+    None => (None, start.trim().to_owned())
   }
-  let end = match fields.get("end") {
-    None => None
-    Some(String(value)) if start is Some(_) &&
-      !value.is_empty() &&
-      value.length() <= MaxExcerptAnchorChars &&
-      !has_excerpt_control_chars(value) => Some(value)
-    _ => return None
+  let (left, right) = match ref_part.split_once(":") {
+    Some((a, b)) => (a.trim(), b.trim())
+    None =>
+      match end {
+        Some(e) => {
+          let e_part = match e.rev_split_once("!") {
+            Some((_, r)) => r.trim()
+            None => e.trim()
+          }
+          (ref_part.clamped_view(), e_part)
+        }
+        None => (ref_part.clamped_view(), ref_part.clamped_view())
+      }
   }
-  let focus = match fields.get("focus") {
-    None => None
-    Some(Object(obj)) =>
-      match (obj.get("exact"), obj.get("start"), obj.get("end")) {
-        (Some(String(phrase)), None, None) if !phrase.is_empty() &&
-          phrase.length() <= MaxExcerptFocusChars &&
-          !has_excerpt_control_chars(phrase) => Some(Exact(phrase))
-        (None, Some(String(s)), Some(String(e))) if !s.is_empty() &&
-          !e.is_empty() &&
-          s.length() + e.length() <= MaxExcerptFocusChars &&
-          !has_excerpt_control_chars(s) &&
-          !has_excerpt_control_chars(e) => Some(Span(start=s, end=e))
+  guard parse_excel_cell(left) is Some((r1, c1, s1)) &&
+    parse_excel_cell(right) is Some((r2, c2, s2)) &&
+    r1 <= r2 &&
+    c1 <= c2 else {
+    return None
+  }
+  let range_ref = if s1 == s2 { s1 } else { "\{s1}:\{s2}" }
+  Some(SheetRange(sheet~, r1~, c1~, r2~, c2~, range_ref~))
+}
+
+///|
+fn parse_slide_anchor(start : String, end : String?) -> ExcerptAnchor? {
+  let (slide_part, shape_part) = match start.split_once("/") {
+    Some((a, b)) => (a.trim(), Some(b.trim()))
+    None => (start.trim(), None)
+  }
+  let slide = if parse_indexed(slide_part, "slide") is Some(n) {
+    n
+  } else if slide_part.strip_prefix("slide:") is Some(r) &&
+    parse_pos_int(r) is Some(n) {
+    n
+  } else if slide_part.strip_prefix("slide=") is Some(r) &&
+    parse_pos_int(r) is Some(n) {
+    n
+  } else {
+    return None
+  }
+  let parse_shape = (text : StringView) => {
+    let tail = match text.split_once("/") {
+      Some((_, b)) => b.trim()
+      None => text.trim()
+    }
+    match parse_indexed(tail, "shape") {
+      Some(n) => Some(n)
+      None => parse_indexed(tail, "s")
+    }
+  }
+  let shape_start = shape_part.bind(parse_shape)
+  let shape_end = end.bind(e => parse_shape(e.clamped_view()))
+  Some(Slide(slide~, shape_start~, shape_end~))
+}
+
+///|
+fn parse_pdf_anchor(start : String, end : String?) -> ExcerptAnchor? {
+  let (page_part, block_part) = match start.split_once("/") {
+    Some((a, b)) => (a.trim(), Some(b.trim()))
+    None => (start.trim(), None)
+  }
+  let page = if parse_indexed(page_part, "page") is Some(n) {
+    n
+  } else if page_part.strip_prefix("page:") is Some(r) &&
+    parse_pos_int(r) is Some(n) {
+    n
+  } else if page_part.strip_prefix("page=") is Some(r) &&
+    parse_pos_int(r) is Some(n) {
+    n
+  } else if page_part.strip_prefix("p") is Some(r) &&
+    !r.has_prefix("[") &&
+    parse_pos_int(r) is Some(n) {
+    n
+  } else {
+    return None
+  }
+  let parse_block = (text : StringView) => {
+    let tail = match text.split_once("/") {
+      Some((_, b)) => b.trim()
+      None => text.trim()
+    }
+    match parse_indexed(tail, "b") {
+      Some(n) => Some(n)
+      None =>
+        match parse_indexed(tail, "block") {
+          Some(n) => Some(n)
+          None => parse_indexed(tail, "p")
+        }
+    }
+  }
+  Some(
+    PdfPage(
+      page~,
+      block_start=block_part.bind(parse_block),
+      block_end=end.bind(e => parse_block(e.clamped_view())),
+    ),
+  )
+}
+
+///|
+fn parse_line_anchor(start : String, end : String?) -> ExcerptAnchor? {
+  let s = start.trim()
+  let (l1, l2) = match s.split_once("-") {
+    Some((a, b)) =>
+      match (parse_line_num(a), parse_line_num(b)) {
+        (Some(n1), Some(n2)) if n2 >= n1 => (n1, n2)
         _ => return None
       }
-    _ => return None
-  }
-  let context = match fields.get("context") {
-    None => None
-    Some(Number(n, ..)) if !n.is_nan() &&
-      !n.is_inf() &&
-      n >= 0.0 &&
-      n <= MaxExcerptContext.to_double() &&
-      n == n.to_int().to_double() => Some(n.to_int())
-    _ => return None
-  }
-  let caption = match fields.get("caption") {
-    None => None
-    Some(String(value)) if !value.is_empty() &&
-      value.length() <= MaxExcerptCaptionChars &&
-      !has_excerpt_control_chars(value) => Some(value)
-    _ => return None
-  }
-  Some({ file, start, end, focus, context, caption, })
-}
-
-///|
-/// Parse a serialized `FileExcerptRef` JSON string.
-pub fn parse_view_json(raw : String) -> FileExcerptRef? {
-  let json = @json.parse(raw) catch { _ => return None }
-  FileExcerptRef::from_json(json)
-}
-
-///|
-fn parse_positive_int(raw : StringView) -> Int32? {
-  guard !raw.is_empty() && raw.length() <= 9 else { return None }
-  for ch in raw {
-    if ch < '0' || ch > '9' {
-      return None
-    }
-  }
-  let value = @string.parse_int(raw, radix=10) catch { _ => return None }
-  if value > 0 {
-    Some(value)
-  } else {
-    None
-  }
-}
-
-///|
-fn strip_docx_body_prefix(anchor : String) -> String {
-  match anchor.strip_prefix("/docx/body/") {
-    Some(rest) => rest.to_owned()
-    None => anchor
-  }
-}
-
-///|
-fn parse_bracket_index(raw : StringView, prefix : String) -> Int32? {
-  guard raw.strip_prefix(prefix) is Some(rest) &&
-    rest.strip_prefix("[") is Some(after_open) &&
-    after_open.strip_suffix("]") is Some(digits) else {
-    return None
-  }
-  parse_positive_int(digits)
-}
-
-///|
-fn parse_line_number_prefix(anchor : String) -> Int32? {
-  let trimmed = anchor.trim()
-  let first = match trimmed.split_once("-") {
-    Some((left, _)) => left.trim()
     None =>
-      match trimmed.split_once("..") {
-        Some((left, _)) => left.trim()
-        None => trimmed
+      match parse_line_num(s) {
+        Some(n1) =>
+          match end.bind(e => parse_line_num(e.clamped_view())) {
+            Some(n2) if n2 >= n1 => (n1, n2)
+            _ => (n1, n1)
+          }
+        None => return None
       }
   }
-  let digits = match first.strip_prefix("L") {
-    Some(rest) => rest
-    None =>
-      match first.strip_prefix("l") {
-        Some(rest) => rest
-        None => first
+  Some(Lines(start=l1, end=l2))
+}
+
+///|
+/// Parse the structural anchor once according to `self.file` kind/extension.
+pub fn FileExcerptRef::anchor(self : FileExcerptRef) -> ExcerptAnchor? {
+  guard self.start is Some(raw) else { return None }
+  let ext = self.file.extension.unwrap_or("")
+  if ext == "docx" {
+    parse_docx_anchor(raw, self.end)
+  } else if ext == "xlsx" {
+    parse_sheet_anchor(raw, self.end)
+  } else if ext == "csv" || ext == "tsv" {
+    match parse_line_anchor(raw, self.end) {
+      Some(lines) => Some(lines)
+      None => parse_sheet_anchor(raw, self.end)
+    }
+  } else if ext == "pptx" {
+    parse_slide_anchor(raw, self.end)
+  } else if ext == "pdf" {
+    parse_pdf_anchor(raw, self.end)
+  } else if ext is ("md" | "markdown" | "mdx") {
+    let trimmed = raw.trim()
+    if trimmed.strip_prefix("heading:") is Some(h) && !h.trim().is_empty() {
+      Some(Heading(h.trim().to_owned()))
+    } else {
+      let start_block = match parse_indexed(trimmed, "p") {
+        Some(n) => Some(n)
+        None => parse_indexed(trimmed, "b")
       }
-  }
-  parse_positive_int(digits)
-}
-
-///|
-fn parse_slide_number(anchor : String) -> Int32? {
-  let trimmed = anchor.trim()
-  let head = match trimmed.split_once("/") {
-    Some((left, _)) => left.trim()
-    None => trimmed
-  }
-  if parse_bracket_index(head, "slide") is Some(n) {
-    return Some(n)
-  }
-  if parse_bracket_index(head, "s") is Some(n) {
-    return Some(n)
-  }
-  if head.strip_prefix("slide:") is Some(rest) {
-    return parse_positive_int(rest.trim())
-  }
-  if head.strip_prefix("slide=") is Some(rest) {
-    return parse_positive_int(rest.trim())
-  }
-  None
-}
-
-///|
-fn parse_pdf_page_number(anchor : String) -> Int32? {
-  let trimmed = anchor.trim()
-  let head = match trimmed.split_once("/") {
-    Some((left, _)) => left.trim()
-    None => trimmed
-  }
-  if parse_bracket_index(head, "page") is Some(n) {
-    return Some(n)
-  }
-  if head.strip_prefix("page:") is Some(rest) {
-    return parse_positive_int(rest.trim())
-  }
-  if head.strip_prefix("page=") is Some(rest) {
-    return parse_positive_int(rest.trim())
-  }
-  if head.strip_prefix("p") is Some(rest) && !rest.has_prefix("[") {
-    return parse_positive_int(rest)
-  }
-  None
-}
-
-///|
-fn is_excel_cell_ref(raw : StringView) -> Bool {
-  let mut letters = 0
-  let mut idx = 0
-  let chars = raw.to_array()
-  while idx < chars.length() && chars[idx] >= 'A' && chars[idx] <= 'Z' {
-    letters += 1
-    idx += 1
-  }
-  guard letters >= 1 && letters <= 3 && idx < chars.length() else {
-    return false
-  }
-  if chars[idx] == '0' {
-    return false
-  }
-  let mut digits = 0
-  while idx < chars.length() && chars[idx] >= '0' && chars[idx] <= '9' {
-    digits += 1
-    idx += 1
-  }
-  digits >= 1 && digits <= 7 && idx == chars.length()
-}
-
-///|
-fn is_excel_range_ref(raw : StringView) -> Bool {
-  match raw.split_once(":") {
-    Some((left, right)) => is_excel_cell_ref(left) && is_excel_cell_ref(right)
-    None => is_excel_cell_ref(raw)
-  }
-}
-
-///|
-fn unquote_excel_sheet(raw : StringView) -> String {
-  let trimmed = raw.trim()
-  if trimmed.strip_prefix("'") is Some(rest) &&
-    rest.strip_suffix("'") is Some(inner) {
-    inner.to_owned().replace_all(old="''", new="'")
+      match start_block {
+        Some(b1) => {
+          let b2 = match
+            self.end.bind(e => {
+              match parse_indexed(e, "p") {
+                Some(n) => Some(n)
+                None => parse_indexed(e, "b")
+              }
+            }) {
+            Some(n) if n >= b1 => n
+            _ => b1
+          }
+          Some(BlockRange(start=b1, end=b2))
+        }
+        None => parse_line_anchor(raw, self.end)
+      }
+    }
   } else {
-    trimmed.to_owned()
+    parse_line_anchor(raw, self.end)
   }
 }
 
 ///|
-fn parse_excel_sheet_range(start : String, end : String?) -> (String, String)? {
-  let trimmed = start.trim().to_owned()
-  if trimmed.has_prefix("sheet=") && trimmed.contains("&range=") {
-    if trimmed.strip_prefix("sheet=") is Some(rest) &&
-      rest.split_once("&range=") is Some((sheet, range)) {
-      let s = sheet.trim().to_owned()
-      let r = range.trim().to_upper().to_owned()
-      if !s.is_empty() && is_excel_range_ref(r) {
-        return Some((s, r))
-      }
-    }
-    return None
-  }
-  guard trimmed.rev_split_once("!") is Some((raw_sheet, raw_range)) else {
-    return None
-  }
-  let sheet = unquote_excel_sheet(raw_sheet)
-  guard !sheet.is_empty() else { return None }
-  let start_range = raw_range.trim().to_upper().to_owned()
-  guard is_excel_range_ref(start_range) else { return None }
-  let combined = match end {
-    Some(raw_end) if !start_range.contains(":") => {
-      let end_cell = match raw_end.rev_split_once("!") {
-        Some((_, c)) => c.trim().to_upper().to_owned()
-        None => raw_end.trim().to_upper().to_owned()
-      }
-      if is_excel_cell_ref(end_cell) {
-        "\{start_range}:\{end_cell}"
-      } else {
-        start_range
-      }
-    }
-    _ => start_range
-  }
-  Some((sheet, combined))
-}
-
-///|
-fn percent_encode_component(value : String) -> String {
+fn percent_encode(value : String) -> String {
   let hex = "0123456789ABCDEF"
   let out = StringBuilder()
+  let push_byte = (b : Int32) => {
+    out.write_char('%')
+    out.write_char(hex[(b >> 4) & 0xF].to_int().unsafe_to_char())
+    out.write_char(hex[b & 0xF].to_int().unsafe_to_char())
+  }
   for ch in value {
-    let code = ch.to_int()
-    if (ch >= 'a' && ch <= 'z') ||
-      (ch >= 'A' && ch <= 'Z') ||
-      (ch >= '0' && ch <= '9') ||
+    let c = ch.to_int()
+    if (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+      (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+      (c >= '0'.to_int() && c <= '9'.to_int()) ||
       ch is ('-' | '_' | '.' | '~') {
       out.write_char(ch)
-    } else if code < 0x80 {
-      out.write_char('%')
-      out.write_char(
-        hex.code_unit_at((code >> 4) & 0xF).to_int().unsafe_to_char(),
-      )
-      out.write_char(hex.code_unit_at(code & 0xF).to_int().unsafe_to_char())
-    } else if code < 0x800 {
-      let b0 = 0xC0 | (code >> 6)
-      let b1 = 0x80 | (code & 0x3F)
-      for b in [b0, b1] {
-        out.write_char('%')
-        out.write_char(
-          hex.code_unit_at((b >> 4) & 0xF).to_int().unsafe_to_char(),
-        )
-        out.write_char(hex.code_unit_at(b & 0xF).to_int().unsafe_to_char())
-      }
-    } else if code < 0x10000 {
-      let b0 = 0xE0 | (code >> 12)
-      let b1 = 0x80 | ((code >> 6) & 0x3F)
-      let b2 = 0x80 | (code & 0x3F)
-      for b in [b0, b1, b2] {
-        out.write_char('%')
-        out.write_char(
-          hex.code_unit_at((b >> 4) & 0xF).to_int().unsafe_to_char(),
-        )
-        out.write_char(hex.code_unit_at(b & 0xF).to_int().unsafe_to_char())
-      }
+    } else if c < 0x80 {
+      push_byte(c)
+    } else if c < 0x800 {
+      push_byte(0xC0 | (c >> 6))
+      push_byte(0x80 | (c & 0x3F))
+    } else if c < 0x10000 {
+      push_byte(0xE0 | (c >> 12))
+      push_byte(0x80 | ((c >> 6) & 0x3F))
+      push_byte(0x80 | (c & 0x3F))
     } else {
-      let b0 = 0xF0 | (code >> 18)
-      let b1 = 0x80 | ((code >> 12) & 0x3F)
-      let b2 = 0x80 | ((code >> 6) & 0x3F)
-      let b3 = 0x80 | (code & 0x3F)
-      for b in [b0, b1, b2, b3] {
-        out.write_char('%')
-        out.write_char(
-          hex.code_unit_at((b >> 4) & 0xF).to_int().unsafe_to_char(),
-        )
-        out.write_char(hex.code_unit_at(b & 0xF).to_int().unsafe_to_char())
-      }
+      push_byte(0xF0 | (c >> 18))
+      push_byte(0x80 | ((c >> 12) & 0x3F))
+      push_byte(0x80 | ((c >> 6) & 0x3F))
+      push_byte(0x80 | (c & 0x3F))
     }
   }
   out.to_string()
 }
 
 ///|
-/// Construct the host/frontend open target string (including line suffix or
-/// Office navigation fragment when resolvable) so clicking the excerpt header
-/// jumps directly to the excerpted location in the full viewer or editor.
+/// Build the clickable destination understood by `open_file` / `office_location`.
 pub fn FileExcerptRef::open_target(self : FileExcerptRef) -> String {
-  let base = self.file.path
-  guard self.start is Some(start) else { return base }
-  let ext = self.file.extension.unwrap_or("")
-  match ext {
-    "docx" => {
-      let stripped = strip_docx_body_prefix(start)
-      if parse_bracket_index(stripped, "p") is Some(n) {
-        let encoded = percent_encode_component("/docx/body/p[\{n}]")
-        "\{base}#paragraph=\{encoded}"
-      } else if start.strip_prefix("heading:") is Some(heading) {
-        let h = heading.trim().to_owned()
-        if h.is_empty() {
-          base
-        } else {
-          "\{base}#heading=\{percent_encode_component(h)}"
-        }
-      } else {
-        base
+  let path = self.file.path
+  match self.anchor() {
+    Some(DocxParagraph(start~, ..)) =>
+      "\{path}#paragraph=\{percent_encode("/docx/body/p[\{start}]")}"
+    Some(DocxTable(table~, row~, col~)) => {
+      let sel = match (row, col) {
+        (Some(r), Some(c)) => "/docx/body/t[\{table}]/r[\{r}]/c[\{c}]"
+        (Some(r), None) => "/docx/body/t[\{table}]/r[\{r}]"
+        _ => "/docx/body/t[\{table}]"
       }
+      "\{path}#paragraph=\{percent_encode(sel)}"
     }
-    "xlsx" =>
-      match parse_excel_sheet_range(start, self.end) {
-        Some((sheet, range)) =>
-          "\{base}#sheet=\{percent_encode_component(sheet)}&range=\{range}"
-        None => base
+    Some(Heading(title)) if self.file.extension == Some("docx") =>
+      "\{path}#heading=\{percent_encode(title)}"
+    Some(SheetRange(sheet=Some(sheet), range_ref~, ..)) if self.file.extension ==
+      Some("xlsx") =>
+      "\{path}#sheet=\{percent_encode(sheet)}&range=\{percent_encode(range_ref)}"
+    Some(Slide(slide~, ..)) => "\{path}#slide=\{slide}"
+    Some(PdfPage(page~, ..)) => "\{path}#page=\{page}"
+    Some(Lines(start~, end~)) =>
+      if end > start {
+        "\{path}#L\{start}-L\{end}"
+      } else {
+        "\{path}#L\{start}"
       }
-    "pptx" =>
-      match parse_slide_number(start) {
-        Some(slide) => "\{base}#slide=\{slide}"
-        None => base
-      }
-    "pdf" =>
-      match parse_pdf_page_number(start) {
-        Some(page) => "\{base}#page=\{page}"
-        None => base
-      }
-    _ =>
-      match parse_line_number_prefix(start) {
-        Some(line) => "\{base}#L\{line}"
-        None => base
-      }
+    _ => path
   }
 }
 
 ///|
-/// Format a compact human-readable location label for the excerpt card header.
+/// Compact human-readable location label for the excerpt header breadcrumb.
 pub fn FileExcerptRef::location_label(self : FileExcerptRef) -> String? {
-  guard self.start is Some(raw_start) else { return None }
-  let ext = self.file.extension.unwrap_or("")
-  let clean_part = (value : String) => {
-    let stripped = strip_docx_body_prefix(value)
-    if stripped.strip_prefix("heading:") is Some(h) {
-      h.trim().to_owned()
-    } else if stripped.strip_prefix("h:") is Some(h) {
-      h.trim().to_owned()
-    } else {
-      stripped
-    }
-  }
-  if ext == "xlsx" &&
-    parse_excel_sheet_range(raw_start, self.end) is Some((sheet, range)) {
-    return Some("\{sheet}!\{range}")
-  }
-  if ext == "pptx" && parse_slide_number(raw_start) is Some(slide) {
-    let shape_part = match raw_start.split_once("/") {
-      Some((_, tail)) => Some(tail.trim().to_owned())
-      None => None
-    }
-    let end_part = match self.end {
-      Some(raw_end) =>
-        match raw_end.split_once("/") {
-          Some((_, tail)) => Some(tail.trim().to_owned())
-          None => Some(raw_end.trim().to_owned())
-        }
-      None => None
-    }
-    return match (shape_part, end_part) {
-      (Some(s), Some(e)) => Some("Slide \{slide} · \{s}–\{e}")
-      (Some(s), None) => Some("Slide \{slide} · \{s}")
-      (None, _) => Some("Slide \{slide}")
-    }
-  }
-  if ext == "pdf" && parse_pdf_page_number(raw_start) is Some(page) {
-    let block_part = match raw_start.split_once("/") {
-      Some((_, tail)) => Some(tail.trim().to_owned())
-      None => None
-    }
-    let end_part = match self.end {
-      Some(raw_end) =>
-        match raw_end.split_once("/") {
-          Some((_, tail)) => Some(tail.trim().to_owned())
-          None => Some(raw_end.trim().to_owned())
-        }
-      None => None
-    }
-    return match (block_part, end_part) {
-      (Some(b), Some(e)) => Some("p. \{page} · \{b}–\{e}")
-      (Some(b), None) => Some("p. \{page} · \{b}")
-      (None, _) => Some("p. \{page}")
-    }
-  }
-  let start_label = clean_part(raw_start)
-  match self.end {
-    Some(raw_end) => Some("\{start_label}–\{clean_part(raw_end)}")
-    None => Some(start_label)
+  match self.anchor() {
+    Some(DocxParagraph(start~, end~)) =>
+      Some(if end > start { "p[\{start}]–p[\{end}]" } else { "p[\{start}]" })
+    Some(DocxTable(table~, row~, col~)) =>
+      Some(
+        match (row, col) {
+          (Some(r), Some(c)) => "t[\{table}]/r[\{r}]/c[\{c}]"
+          (Some(r), None) => "t[\{table}]/r[\{r}]"
+          _ => "t[\{table}]"
+        },
+      )
+    Some(Heading(title)) => Some(title)
+    Some(SheetRange(sheet=Some(sheet), range_ref~, ..)) =>
+      Some("\{sheet}!\{range_ref}")
+    Some(SheetRange(sheet=None, range_ref~, ..)) => Some(range_ref)
+    Some(Slide(slide~, shape_start~, ..)) =>
+      Some(
+        match shape_start {
+          Some(sh) => "Slide \{slide} · shape[\{sh}]"
+          None => "Slide \{slide}"
+        },
+      )
+    Some(PdfPage(page~, block_start~, ..)) =>
+      Some(
+        match block_start {
+          Some(b) => "p. \{page} · b[\{b}]"
+          None => "p. \{page}"
+        },
+      )
+    Some(Lines(start~, end~)) =>
+      Some(if end > start { "L\{start}–L\{end}" } else { "L\{start}" })
+    Some(BlockRange(start~, end~)) =>
+      Some(if end > start { "b[\{start}]–b[\{end}]" } else { "b[\{start}]" })
+    None => self.start
   }
 }

@@ -353,6 +353,140 @@ fn discover_artifact_files(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
 }
 
 ///|
+
+///|
+/// Shared Host/Cloud file-read command builder reused by both interactive
+/// artifacts (`ArtifactFileCache`) and inline file excerpts (`ExcerptStore`).
+fn start_transcript_file_read(
+  owner : ArtifactOwner,
+  cloud_access : @cloud_client.Access?,
+  reference : String,
+  max_bytes~ : Int32,
+  max_wire_bytes~ : Int32,
+  request_id~ : Int32,
+  emit~ : @cmd.Emit[Msg],
+  fetches? : ArtifactFetchScope,
+  on_resolved~ : (ArtifactOwner, Int32, String, ArtifactReadResult) -> Msg,
+) -> Result[@cmd.Cmd, ArtifactFailure] {
+  match owner.origin {
+    HostOrigin(channel~, workspace~, checkout~) => {
+      guard @transcript.file_target(
+          workspace,
+          checkout,
+          owner.session,
+          owner.archived,
+          reference,
+        )
+        is Some((root, path)) &&
+        @resource.path_for(root, channel) is Some(root) else {
+        return Err(Unavailable)
+      }
+      Ok(
+        @cmd.custom_cmd(scheduler => {
+          @js.Promise::from_async(() => {
+            let result = ArtifactReply(
+              @interop.bridge_request(channel, @commands.fs_read_file, {
+                path,
+                root: Some(root),
+                max_bytes: Some(max_bytes),
+              }),
+            ) catch {
+              error => ArtifactHostError(error.to_string())
+            }
+            scheduler.add(
+              emit(on_resolved(owner, request_id, reference, result)),
+            )
+          })
+          |> ignore
+        }),
+      )
+    }
+    CloudOrigin(epoch~, ..) => {
+      guard cloud_access is Some(access) &&
+        access.epoch == epoch &&
+        valid_cloud_session_id(owner.session) &&
+        @workspace_file_ref.parse(
+          @workspace_file_ref.FenceLanguage,
+          reference,
+          closed=true,
+        )
+        is Some(file) else {
+        return Err(Unavailable)
+      }
+      let (path, scope) = match file.artifact_path() {
+        Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
+        None => (file.normalized_path(), @protocol.CloudFileScope::Workspace)
+      }
+      Ok(
+        @cmd.custom_cmd(scheduler => {
+          let controller = fetches.map(scope => scope.start(reference))
+          let promise = @js_async.Promise::from_async(
+            () => {
+              defer (match (fetches, controller) {
+                (Some(scope), Some(controller)) =>
+                  scope.finish(reference, controller)
+                _ => ()
+              })
+              let result = ArtifactReply(
+                @cloud_client.read_file(
+                  access.token,
+                  owner.session,
+                  path,
+                  allow_large=true,
+                  max_wire_bytes~,
+                  scope~,
+                ),
+              ) catch {
+                err =>
+                  if @async.is_being_cancelled() {
+                    return
+                  } else {
+                    match err {
+                      @cloud_client.RequestError(failure) =>
+                        ArtifactCloudError(failure, access)
+                      _ => ArtifactCloudError(Unreachable, access)
+                    }
+                  }
+              }
+              if @async.is_being_cancelled() {
+                return
+              }
+              scheduler.add(
+                emit(on_resolved(owner, request_id, reference, result)),
+              )
+            },
+            abort_signal?=controller.map(controller => controller.signal()),
+          )
+          ignore_promise(promise)
+        }),
+      )
+    }
+    NoOrigin => Err(Unavailable)
+  }
+}
+
+///|
+fn classify_file_read_failure(
+  result : ArtifactReadResult,
+) -> (ArtifactFailure, @cloud_client.Access?) {
+  match result {
+    ArtifactReply(@protocol.Oversized) => (Oversized, None)
+    ArtifactReply(_) => (PreviewUnavailable, None)
+    ArtifactHostError(error) => (ReadError(error), None)
+    ArtifactCloudError(Unauthorized, access) =>
+      (CloudError(Unauthorized), Some(access))
+    ArtifactCloudError(Http(413), _) => (Oversized, None)
+    ArtifactCloudError(Http(404), _) => (Unavailable, None)
+    ArtifactCloudError(Busy, _) => (CloudError(Http(409)), None)
+    ArtifactCloudError(Http(code), _) => {
+      let failure = CloudError(Http(code))
+      (if failure.is_retryable() { failure } else { Unavailable }, None)
+    }
+    ArtifactCloudError(failure, _) => (CloudError(failure), None)
+  }
+}
+
+///|
 fn ArtifactFileCache::begin_read(
   self : ArtifactFileCache,
   owner : ArtifactOwner,
@@ -366,103 +500,24 @@ fn ArtifactFileCache::begin_read(
     return (self, @cmd.none, false)
   }
   let files = self.0.copy()
-  match owner.origin {
-    HostOrigin(channel~, workspace~, checkout~) => {
-      guard @transcript.file_target(
-          workspace,
-          checkout,
-          owner.session,
-          owner.archived,
-          reference,
-        )
-        is Some((root, path)) &&
-        @resource.path_for(root, channel) is Some(root) else {
-        files[reference] = FailedArtifact(Unavailable)
-        return (ArtifactFileCache(files), @cmd.none, false)
-      }
+  match
+    start_transcript_file_read(
+      owner,
+      cloud_access,
+      reference,
+      max_bytes=ArtifactMaxBytes,
+      max_wire_bytes=ArtifactMaxWireBytes,
+      request_id~,
+      emit~,
+      fetches?,
+      on_resolved=(o, id, r, res) => ArtifactResolved(o, id, r, res),
+    ) {
+    Ok(command) => {
       files[reference] = LoadingArtifact(request_id)
-      let command = @cmd.custom_cmd(scheduler => {
-        @js.Promise::from_async(() => {
-          let result = ArtifactReply(
-            @interop.bridge_request(channel, @commands.fs_read_file, {
-              path,
-              root: Some(root),
-              max_bytes: Some(ArtifactMaxBytes),
-            }),
-          ) catch {
-            error => ArtifactHostError(error.to_string())
-          }
-          scheduler.add(
-            emit(ArtifactResolved(owner, request_id, reference, result)),
-          )
-        })
-        |> ignore
-      })
       (ArtifactFileCache(files), command, true)
     }
-    CloudOrigin(epoch~, ..) => {
-      guard cloud_access is Some(access) &&
-        access.epoch == epoch &&
-        valid_cloud_session_id(owner.session) &&
-        @workspace_file_ref.parse(
-          @workspace_file_ref.FenceLanguage,
-          reference,
-          closed=true,
-        )
-        is Some(file) else {
-        files[reference] = FailedArtifact(Unavailable)
-        return (ArtifactFileCache(files), @cmd.none, false)
-      }
-      let (path, scope) = match file.artifact_path() {
-        Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
-        None => (file.normalized_path(), @protocol.CloudFileScope::Workspace)
-      }
-      files[reference] = LoadingArtifact(request_id)
-      let command = @cmd.custom_cmd(scheduler => {
-        let controller = fetches.map(scope => scope.start(reference))
-        let promise = @js_async.Promise::from_async(
-          () => {
-            defer (match (fetches, controller) {
-              (Some(scope), Some(controller)) =>
-                scope.finish(reference, controller)
-              _ => ()
-            })
-            let result = ArtifactReply(
-              @cloud_client.read_file(
-                access.token,
-                owner.session,
-                path,
-                allow_large=true,
-                max_wire_bytes=ArtifactMaxWireBytes,
-                scope~,
-              ),
-            ) catch {
-              err =>
-                if @async.is_being_cancelled() {
-                  return
-                } else {
-                  match err {
-                    @cloud_client.RequestError(failure) =>
-                      ArtifactCloudError(failure, access)
-                    _ => ArtifactCloudError(Unreachable, access)
-                  }
-                }
-            }
-            if @async.is_being_cancelled() {
-              return
-            }
-            scheduler.add(
-              emit(ArtifactResolved(owner, request_id, reference, result)),
-            )
-          },
-          abort_signal?=controller.map(controller => controller.signal()),
-        )
-        ignore_promise(promise)
-      })
-      (ArtifactFileCache(files), command, true)
-    }
-    NoOrigin => {
-      files[reference] = FailedArtifact(Unavailable)
+    Err(failure) => {
+      files[reference] = FailedArtifact(failure)
       (ArtifactFileCache(files), @cmd.none, false)
     }
   }
@@ -514,25 +569,11 @@ fn ArtifactFileCache::settle(
       } else {
         ReadyArtifact(content)
       }
-    ArtifactReply(@protocol.Oversized) => FailedArtifact(Oversized)
-    ArtifactReply(_) => FailedArtifact(PreviewUnavailable)
-    ArtifactHostError(error) => FailedArtifact(ReadError(error))
-    ArtifactCloudError(Unauthorized, access) => {
-      unauthorized = Some(access)
-      FailedArtifact(CloudError(Unauthorized))
+    other => {
+      let (failure, expired) = classify_file_read_failure(other)
+      unauthorized = expired
+      FailedArtifact(failure)
     }
-    ArtifactCloudError(Http(413), _) => FailedArtifact(Oversized)
-    ArtifactCloudError(Http(404), _) => FailedArtifact(Unavailable)
-    ArtifactCloudError(Busy, _) => FailedArtifact(CloudError(Http(409)))
-    ArtifactCloudError(Http(code), _) => {
-      let failure = CloudError(Http(code))
-      if failure.is_retryable() {
-        FailedArtifact(failure)
-      } else {
-        FailedArtifact(Unavailable)
-      }
-    }
-    ArtifactCloudError(failure, _) => FailedArtifact(CloudError(failure))
   }
   (ArtifactFileCache(files), unauthorized)
 }

@@ -1,20 +1,27 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "moonbit-community/cmark/cmark",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/async/js_async",
   "moonbitlang/core/archive/zip",
-  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "moonbit-community/cmark/cmark",
-  "moonbit-community/rabbita/dom",
-  "moonbitlang/async/js_async",
-  "bobzhang/codemirror-lang/syntax" @highlight,
+  "moonbitlang/docx2html",
+  "moonbitlang/docx2html/document" @docx_doc,
+  "moonbitlang/docx2html/inspect" @docx_inspect,
+  "moonbitlang/docx2html/xml" @docx_xml,
   "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
+  "moonbitlang/mbtexcel",
+  "moonbitlang/mbtexcel/xlsx",
   "moonbitlang/openseek/workspace_file_ref",
 }
 
 supported_targets = "js"
+
+warnings = "-alert_experimental"
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],

@@ -3,7 +3,6 @@ package "moonbitlang/openseek/workspace_file_ref"
 
 import {
   "moonbitlang/core/debug",
-  "moonbitlang/core/json",
 }
 
 // Values
@@ -45,8 +44,6 @@ pub fn parse_focus_spec(String) -> FocusSpec?
 
 pub fn parse_view(String, String, closed~ : Bool) -> FileExcerptRef?
 
-pub fn parse_view_json(String) -> FileExcerptRef?
-
 // Errors
 
 // Types and methods
@@ -54,6 +51,18 @@ pub fn parse_view_json(String) -> FileExcerptRef?
 pub(all) enum ArtifactLocation {
   SessionArtifact(String)
   LegacyScratchArtifact(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptAnchor {
+  DocxParagraph(start~ : Int32, end~ : Int32)
+  DocxTable(table~ : Int32, row~ : Int32?, col~ : Int32?)
+  Heading(String)
+  SheetRange(sheet~ : String?, r1~ : Int32, c1~ : Int32, r2~ : Int32, c2~ : Int32, range_ref~ : String)
+  Slide(slide~ : Int32, shape_start~ : Int32?, shape_end~ : Int32?)
+  PdfPage(page~ : Int32, block_start~ : Int32?, block_end~ : Int32?)
+  Lines(start~ : Int32, end~ : Int32)
+  BlockRange(start~ : Int32, end~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -72,10 +81,10 @@ pub struct FileExcerptRef {
   context : Int32?
   caption : String?
 }
-pub fn FileExcerptRef::from_json(@json.Json) -> Self?
+pub fn FileExcerptRef::anchor(Self) -> ExcerptAnchor?
+pub fn FileExcerptRef::cache_key(Self) -> String
 pub fn FileExcerptRef::location_label(Self) -> String?
 pub fn FileExcerptRef::open_target(Self) -> String
-pub fn FileExcerptRef::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub enum FileKind {

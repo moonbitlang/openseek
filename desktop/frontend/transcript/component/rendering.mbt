@@ -521,6 +521,20 @@ fn Block::has_live_minimal_process(self : Block) -> Bool {
 }
 
 ///|
+fn Block::has_file_excerpts(self : Block) -> Bool {
+  match self.content {
+    Minimal(content) => content.has_file_excerpts()
+    Item(item~, ..) =>
+      match item.kind {
+        Assistant(prose=Some(text), ..) | Answer(text) =>
+          text.contains(@workspace_file_ref.ViewFenceLanguage)
+        _ => false
+      }
+    _ => false
+  }
+}
+
+///|
 /// The block's Html. The parent's actions are captured by the component and
 /// passed through here; a block never stores them.
 fn Block::render(

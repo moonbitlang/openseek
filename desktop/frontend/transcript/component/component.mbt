@@ -224,7 +224,7 @@ priv struct Model {
   artifact_owner : ArtifactOwner
   artifact_files : ArtifactFileCache
   next_artifact_request_id : Int32
-  excerpt_files : ExcerptFileCache
+  excerpt_store : ExcerptStore
   next_excerpt_request_id : Int32
 }
 
@@ -239,9 +239,14 @@ priv enum Msg {
   ArtifactRequested(String)
   ArtifactRetryRequested(String)
   ArtifactResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
-  ExcerptRequested(String)
+  ExcerptVisible(String)
   ExcerptRetryRequested(String)
   ExcerptResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
+  ExcerptExtracted(
+    ArtifactOwner,
+    String,
+    Result[@file_excerpt.ExcerptContent, String],
+  )
   Overview(@transcript_overview.Msg)
 }
 
@@ -277,6 +282,7 @@ fn Model::update(
   }),
   artifact_fetches? : ArtifactFetchScope,
   excerpt_fetches? : ArtifactFetchScope,
+  excerpt_specs? : Map[String, @workspace_file_ref.FileExcerptRef],
   artifact_context? : Ref[ArtifactHostContext?],
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
@@ -306,7 +312,7 @@ fn Model::update(
       ..self,
       artifact_owner,
       artifact_files: ArtifactFileCache::empty(),
-      excerpt_files: ExcerptFileCache::empty(),
+      excerpt_store: ExcerptStore::empty(),
     }
   }
   let self = if self.image_owner == image_owner {
@@ -361,12 +367,6 @@ fn Model::update(
       commands.push(discover_artifact_files(emit))
       commands.push(
         self.artifact_files.apply_after_render(
-          artifact_owner,
-          context=current_artifact_context,
-        ),
-      )
-      commands.push(
-        self.excerpt_files.apply_after_render(
           artifact_owner,
           context=current_artifact_context,
         ),
@@ -456,12 +456,16 @@ fn Model::update(
       }
       ({ ..self, artifact_files, }, @cmd.batch(commands))
     }
-    ExcerptRequested(reference) => {
+    ExcerptVisible(spec_key) => {
+      guard excerpt_specs.bind(specs => specs.get(spec_key)) is Some(excerpt) else {
+        return (self, @cmd.none)
+      }
       let request_id = self.next_excerpt_request_id
-      let (excerpt_files, command, started) = self.excerpt_files.begin_read(
+      let (excerpt_store, command, started) = self.excerpt_store.observe(
         artifact_owner,
         input.cloud_access,
-        reference,
+        spec_key,
+        excerpt,
         request_id,
         emit,
         fetches?=excerpt_fetches,
@@ -469,25 +473,19 @@ fn Model::update(
       (
         {
           ..self,
-          excerpt_files,
+          excerpt_store,
           next_excerpt_request_id: if started {
             request_id + 1
           } else {
             request_id
           },
         },
-        @cmd.batch([
-          command,
-          excerpt_files.apply_after_render(
-            artifact_owner,
-            context=current_artifact_context,
-          ),
-        ]),
+        command,
       )
     }
     ExcerptRetryRequested(reference) => {
       let request_id = self.next_excerpt_request_id
-      let (excerpt_files, command, started) = self.excerpt_files.retry_read(
+      let (excerpt_store, command, started) = self.excerpt_store.retry_read(
         artifact_owner,
         input.cloud_access,
         reference,
@@ -498,37 +496,36 @@ fn Model::update(
       (
         {
           ..self,
-          excerpt_files,
+          excerpt_store,
           next_excerpt_request_id: if started {
             request_id + 1
           } else {
             request_id
           },
         },
-        @cmd.batch([
-          command,
-          excerpt_files.apply_after_render(
-            artifact_owner,
-            context=current_artifact_context,
-          ),
-        ]),
+        command,
       )
     }
     ExcerptResolved(owner, request_id, reference, result) => {
       guard owner == artifact_owner else { return (self, @cmd.none) }
-      let (excerpt_files, unauthorized) = self.excerpt_files.settle(
-        reference, request_id, result,
+      let (excerpt_store, extract_cmd, unauthorized) = self.excerpt_store.settle(
+        artifact_owner, reference, request_id, result, emit,
       )
-      let commands : Array[@cmd.Cmd] = [
-        excerpt_files.apply_after_render(
-          artifact_owner,
-          context=current_artifact_context,
-        ),
-      ]
+      let commands : Array[@cmd.Cmd] = [extract_cmd]
       if unauthorized is Some(access) {
         commands.push(cloud_unauthorized(access))
       }
-      ({ ..self, excerpt_files, }, @cmd.batch(commands))
+      ({ ..self, excerpt_store, }, @cmd.batch(commands))
+    }
+    ExcerptExtracted(owner, spec_key, result) => {
+      guard owner == artifact_owner else { return (self, @cmd.none) }
+      (
+        {
+          ..self,
+          excerpt_store: self.excerpt_store.settle_extracted(spec_key, result),
+        },
+        @cmd.none,
+      )
     }
     Overview(msg) => {
       let previous_active = self.overview.active
@@ -574,6 +571,7 @@ pub fn component(
   let localization = @localization.Localization()
   let artifact_fetches = ArtifactFetchScope::new()
   let excerpt_fetches = ArtifactFetchScope::new()
+  let excerpt_specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([])
   let synced_artifact_context : Ref[ArtifactHostContext?] = Ref(None)
   let jump = native_jump.map(publish => {
     (
@@ -593,7 +591,7 @@ pub fn component(
           artifact_owner: input.artifact_owner(),
           artifact_files: ArtifactFileCache::empty(),
           next_artifact_request_id: 1,
-          excerpt_files: ExcerptFileCache::empty(),
+          excerpt_store: ExcerptStore::empty(),
           next_excerpt_request_id: 1,
         },
         @cmd.batch([
@@ -614,6 +612,7 @@ pub fn component(
         cloud_unauthorized=actions.cloud_unauthorized,
         artifact_fetches~,
         excerpt_fetches~,
+        excerpt_specs~,
         artifact_context=synced_artifact_context,
       )
     },
@@ -664,6 +663,8 @@ pub fn component(
     rows.map(row => (row.0, row.1, row.2, owner))
   })
   let clock = run_clock(input)
+  let excerpt_state = state.map(s => s.excerpt_store)
+  let retry_excerpt = emit.map(path => ExcerptRetryRequested(path))
   let rendered = rows.assoc_by(
     (key, row) => {
       let renders = Ref(0)
@@ -686,12 +687,25 @@ pub fn component(
             @rabbita.Val::constant(0.0)
           }
         })
-      let content = changes.map3(row, markdown, (changes, row, previewing) => {
-        renders.val += 1
-        (renders.val, changes, row, previewing)
-      })
+      let block_excerpts = row
+        .map(row => row.1.has_file_excerpts())
+        .switch_by(by=has => if has { "excerpts" } else { "none" }, has => {
+          if has {
+            excerpt_state
+          } else {
+            @rabbita.Val::constant(ExcerptStore::empty())
+          }
+        })
+      let content = changes
+        .map3(row, markdown, (changes, row, previewing) => {
+          (changes, row, previewing)
+        })
+        .map2(block_excerpts, (base, excerpts) => {
+          renders.val += 1
+          (renders.val, base.0, base.1, base.2, excerpts)
+        })
       content.map2(block_clock, (content, clock_ms) => {
-        let (content_version, changes, row, previewing) = content
+        let (content_version, changes, row, previewing, excerpts) = content
         let (locale, block, editor, owner) = row
         renders.val += 1
         let live_version = renders.val
@@ -708,7 +722,15 @@ pub fn component(
                 artifact_file_view(reference, locale, actions.open, owner)
               },
               excerpt_view=excerpt => {
-                excerpt_file_view(excerpt, locale, actions.open, owner)
+                excerpt_file_view(
+                  excerpt,
+                  excerpts,
+                  excerpt_specs,
+                  locale,
+                  actions.open,
+                  retry_excerpt,
+                  owner,
+                )
               },
               changes?=changes.control(block, changes_emit),
               editor?=editor.view(block, locale~, editor_emit),
@@ -748,11 +770,6 @@ pub fn component(
       )
       sync_artifact_frame_errors(
         state.artifact_files,
-        input.artifact_owner().key(),
-        input.locale,
-      )
-      sync_excerpt_errors(
-        state.excerpt_files,
         input.artifact_owner().key(),
         input.locale,
       )
@@ -1183,7 +1200,7 @@ fn transcript_sub_loader(
         () => scheduler.add(emit(ContentRendered)),
         on_size_changed,
         path => scheduler.add(emit(ImageRequested(path))),
-        path => scheduler.add(emit(ExcerptRequested(path))),
+        key => scheduler.add(emit(ExcerptVisible(key))),
         // Establish the baseline before the mounted scroller's first event,
         // including when a conversation restores a nonzero reading position.
         element => last_top = element.get_scroll_top(),
@@ -1227,17 +1244,11 @@ fn transcript_sub_loader(
           }
         },
       )
-      let remove_excerpt_listener = excerpt_retry_listener((owner, reference) => {
-        if owner == artifact_owner {
-          scheduler.add(emit(ExcerptRetryRequested(reference)))
-        }
-      })
       Some({
         unload: scheduler => {
           artifact_fetches.abort_all()
           excerpt_fetches.abort_all()
           remove_artifact_listener()
-          remove_excerpt_listener()
           target.remove_event_listener_with_options(
             "scroll",
             listener,

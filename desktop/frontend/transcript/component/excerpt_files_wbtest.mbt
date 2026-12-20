@@ -1,5 +1,5 @@
 ///|
-test "excerpt cache supports both text and binary payloads, deduplicates reads, and fences owners and ABA" {
+test "excerpt store deduplicates reads across cards, handles retry/401, and fences owners" {
   let access : @cloud_client.Access = { token: "ts_excerpt_secret", epoch: 1, }
   let live = {
     ..base_input(),
@@ -11,99 +11,109 @@ test "excerpt cache supports both text and binary payloads, deduplicates reads, 
   }
   let owner = live.artifact_owner()
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let docx_ref = "artifact/proposal-v1.docx"
-  let md_ref = "docs/spec.md"
+  let spec1 = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: docs/spec.md\nstart: L1-L2",
+    closed=true,
+  ).unwrap()
+  let spec2 = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: docs/spec.md\nstart: L3",
+    closed=true,
+  ).unwrap()
+  let retry_spec = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: artifact/sales-v1.xlsx\nstart: A1:B2",
+    closed=true,
+  ).unwrap()
+  let specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([
+    (spec1.cache_key(), spec1),
+    (spec2.cache_key(), spec2),
+    (retry_spec.cache_key(), retry_spec),
+  ])
 
-  // BinaryContent settles to ReadyExcerpt(BinaryPayload) instead of PreviewUnavailable!
-  let (loading_m, _) = pinned_model(live).update(
+  // Two visible excerpts pointing at the SAME file trigger only ONE read.
+  let (m1, _) = pinned_model(live).update(
     live,
-    ExcerptRequested(docx_ref),
+    ExcerptVisible(spec1.cache_key()),
     emit,
+    excerpt_specs=specs,
   )
+  let (m2, _) = m1.update(
+    live,
+    ExcerptVisible(spec2.cache_key()),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_eq(m2.next_excerpt_request_id, 2)
   assert_true(
-    loading_m.excerpt_files.0.get(docx_ref) is Some(LoadingExcerpt(1)),
+    m2.excerpt_store.files.get("docs/spec.md") is Some(LoadingExcerpt(1)),
   )
-  // Duplicate request for same file while loading is deduplicated.
-  let (dup_m, _) = loading_m.update(live, ExcerptRequested(docx_ref), emit)
-  assert_eq(dup_m.next_excerpt_request_id, 2)
 
-  let (ready_bin, _) = dup_m.update(
+  // Resolving the single file extracts BOTH visible cards into `views`.
+  let (ready, _) = m2.update(
     live,
     ExcerptResolved(
       owner,
       1,
-      docx_ref,
-      ArtifactReply(
-        @protocol.BinaryContent(
-          data_base64="UEsDBAo=",
-          media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          sig="etag-docx",
-        ),
-      ),
-    ),
-    emit,
-  )
-  assert_true(
-    ready_bin.excerpt_files.0.get(docx_ref)
-    is Some(
-      ReadyExcerpt(
-        @file_excerpt.BinaryPayload(
-          data_base64="UEsDBAo=",
-          media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ),
-      ),
-    ),
-  )
-
-  // Text payload settles to ReadyExcerpt(TextPayload).
-  let (loading_md, _) = ready_bin.update(live, ExcerptRequested(md_ref), emit)
-  let (ready_md, _) = loading_md.update(
-    live,
-    ExcerptResolved(
-      owner,
-      2,
-      md_ref,
+      "docs/spec.md",
       ArtifactReply(
         @protocol.Content(
-          content="# Spec\n\nBody text.",
+          content="# Spec\n\nBody line 1.\n\nBody line 2.",
           absolute="/workspace/docs/spec.md",
           sig="etag-md",
         ),
       ),
     ),
     emit,
+    excerpt_specs=specs,
   )
   assert_true(
-    ready_md.excerpt_files.0.get(md_ref)
-    is Some(ReadyExcerpt(@file_excerpt.TextPayload("# Spec\n\nBody text."))),
+    ready.excerpt_store.views.get(spec1.cache_key()) is Some(ExcerptReady(_)),
+  )
+  assert_true(
+    ready.excerpt_store.views.get(spec2.cache_key()) is Some(ExcerptReady(_)),
   )
 
   // Retryable HTTP 503 recovers via ExcerptRetryRequested; 401 notifies cloud_unauthorized.
-  let retry_ref = "artifact/sales-v1.xlsx"
-  let (m1, _) = pinned_model(live).update(
+  let (r1, _) = pinned_model(live).update(
     live,
-    ExcerptRequested(retry_ref),
+    ExcerptVisible(retry_spec.cache_key()),
     emit,
+    excerpt_specs=specs,
   )
-  let (m503, _) = m1.update(
+  let (r503, _) = r1.update(
     live,
-    ExcerptResolved(owner, 1, retry_ref, ArtifactCloudError(Http(503), access)),
+    ExcerptResolved(
+      owner,
+      1,
+      "artifact/sales-v1.xlsx",
+      ArtifactCloudError(Http(503), access),
+    ),
     emit,
+    excerpt_specs=specs,
   )
   assert_true(
-    m503.excerpt_files.0.get(retry_ref)
+    r503.excerpt_store.files.get("artifact/sales-v1.xlsx")
     is Some(FailedExcerpt(CloudError(Http(503)))),
   )
-  let (m_retry, _) = m503.update(live, ExcerptRetryRequested(retry_ref), emit)
-  assert_true(m_retry.excerpt_files.0.get(retry_ref) is Some(LoadingExcerpt(2)))
-
+  let (r_retry, _) = r503.update(
+    live,
+    ExcerptRetryRequested("artifact/sales-v1.xlsx"),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    r_retry.excerpt_store.files.get("artifact/sales-v1.xlsx")
+    is Some(LoadingExcerpt(2)),
+  )
   let expired : Array[@cloud_client.Access] = []
-  let (m401, _) = m_retry.update(
+  let (r401, _) = r_retry.update(
     live,
     ExcerptResolved(
       owner,
       2,
-      retry_ref,
+      "artifact/sales-v1.xlsx",
       ArtifactCloudError(Unauthorized, access),
     ),
     emit,
@@ -111,24 +121,27 @@ test "excerpt cache supports both text and binary payloads, deduplicates reads, 
       expired.push(a)
       @cmd.none
     }),
+    excerpt_specs=specs,
   )
   assert_true(expired == [access])
   assert_true(
-    m401.excerpt_files.0.get(retry_ref)
+    r401.excerpt_store.files.get("artifact/sales-v1.xlsx")
     is Some(FailedExcerpt(CloudError(Unauthorized))),
   )
 
-  // Owner transition (archive) clears excerpt cache and rejects stale replies.
+  // Owner transition (archive) clears excerpt store and ignores stale replies.
   let archived = { ..live, archived: true, }
-  let (after_archive, _) = m1.update(
+  let (after_archive, _) = r1.update(
     archived,
     ExcerptResolved(
       owner,
       1,
-      retry_ref,
+      "artifact/sales-v1.xlsx",
       ArtifactReply(@protocol.Content(content="stale", absolute="/a", sig="s")),
     ),
     emit,
+    excerpt_specs=specs,
   )
-  assert_true(after_archive.excerpt_files.0.is_empty())
+  assert_true(after_archive.excerpt_store.files.is_empty())
+  assert_true(after_archive.excerpt_store.views.is_empty())
 }
