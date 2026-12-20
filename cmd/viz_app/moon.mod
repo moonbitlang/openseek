@@ -3,7 +3,7 @@ name = "moonbitlang/openseek-viz-app"
 version = "0.1.0"
 
 import {
-  "moonbitlang/openseek@0.9.4",
+  "moonbitlang/openseek@0.9.5",
   "moonbit-community/rabbita@0.18.0",
 }
 
