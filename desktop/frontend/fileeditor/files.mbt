@@ -322,6 +322,7 @@ fn is_office_media_type(media_type : String) -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn log_office_preview_failure(
   name : String,
   detail : String,
@@ -603,10 +604,21 @@ test "language_id maps known extensions and falls back to plain text" {
   assert_eq(language_id("run.mbtx"), "moonbit")
   assert_eq(language_id("bundle.js"), "javascript")
   assert_eq(language_id("config.mjs"), "javascript")
+  assert_eq(language_id("main.ts"), "typescript")
+  assert_eq(language_id("vite.config.MTS"), "typescript")
   assert_eq(language_id("moon.mod.json"), "json")
   assert_eq(language_id("events.jsonl"), "json")
   assert_eq(language_id("EVENTS.JSONL"), "json")
   assert_eq(language_id("events.jsonl.bak"), "plaintext")
+  assert_eq(language_id("site.css"), "css")
+  assert_eq(language_id("theme.SCSS"), "scss")
+  assert_eq(language_id("vars.less"), "less")
+  assert_eq(language_id("index.html"), "html")
+  assert_eq(language_id("legacy.htm"), "html")
+  assert_eq(language_id("schema.sql"), "sql")
+  assert_eq(language_id("Cargo.toml"), "toml")
+  assert_eq(language_id("ci.yml"), "yaml")
+  assert_eq(language_id("compose.yaml"), "yaml")
   assert_eq(language_id("notmoon.pkg"), "plaintext")
   assert_eq(language_id("notes.txt"), "plaintext")
   assert_eq(language_id("LICENSE"), "plaintext")

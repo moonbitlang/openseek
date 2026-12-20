@@ -11,7 +11,11 @@ fn read_hash_params() -> HashParams? {
     return None
   }
   let hash : String = location.get_with_string("hash")
-  let query = if hash.has_prefix("#") { hash[1:].to_owned() } else { hash }
+  let query = if hash.strip_prefix("#") is Some(rest) {
+    rest.to_owned()
+  } else {
+    hash
+  }
   let params : @js.Value = @js.globalThis.new_with_string("URLSearchParams", [
     query,
   ])
@@ -93,6 +97,7 @@ extern "js" fn set_document_theme(theme : String) -> Unit = "(t) => document.doc
 ///|
 /// Sync the resolved host theme (`light`/`dark`) and locale to every rendered
 /// interactive artifact iframe without reloading its `srcdoc`.
+// language = javascript
 extern "js" fn sync_artifact_frames_context() -> Unit =
   #|() => {
   #|  if (typeof document === "undefined" || typeof window === "undefined") return;
@@ -114,6 +119,7 @@ extern "js" fn sync_artifact_frames_context() -> Unit =
 ///|
 /// Listen for interactive artifact frame ready/resize messages and OS theme
 /// changes so embedded artifacts stay sized and themed in lockstep with the viewer.
+// language = javascript
 extern "js" fn install_artifact_frame_host() -> Unit =
   #|() => {
   #|  if (typeof document === "undefined" || typeof window === "undefined") return;
@@ -193,6 +199,7 @@ extern "js" fn data_transfer_file(
 ) -> @dom.Blob = "(t, i) => t.files[i]"
 
 ///|
+// language = javascript
 extern "js" fn format_unix_ms_utc(milliseconds : Double) -> String =
   #|(milliseconds) => {
   #|  const date = new Date(milliseconds);

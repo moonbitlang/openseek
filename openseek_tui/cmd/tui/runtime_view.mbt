@@ -6,7 +6,7 @@ fn runtime_notice_item(content : String) -> @ui.TranscriptItem {
   Notice(
     ToolCall(
       @doc.Text::plain("runtime notice"),
-      details=detail_texts(compact_lines(content, ToolOutputLineLimit)),
+      details=detail_texts(@preview.compact_lines(content, ToolOutputLineLimit)),
     ),
   )
 }

@@ -30,6 +30,7 @@ fn presentation_data(domain : Domain, data : Json) -> Json {
 ///|
 /// A hosted tool's own popovers share its toolbar. A dialog, even inside
 /// that tool, covers the toolbar and must retire its native commands.
+// language = javascript
 extern "js" fn has_web_overlay() -> Bool =
   #|() => document.querySelector('dialog[open], [popover]:popover-open:not(.mobile-hosted-tool *)') !== null
 
@@ -39,6 +40,7 @@ pub fn observe_web_overlay(changed : (Bool) -> Unit) -> () -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn observe_overlay(
   is_covered : () -> Bool,
   changed : (Bool) -> Unit,

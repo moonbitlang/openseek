@@ -42,6 +42,7 @@ pub fn Input::quote_target(self : Input) -> Identity? {
 
 ///|
 /// Move to the message input and show the end of its text.
+// language = javascript
 extern "js" fn reveal_message_end(id : String) -> Unit =
   #| id => {
   #|   const input = document.getElementById(id)

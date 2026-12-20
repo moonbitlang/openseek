@@ -2,6 +2,7 @@
 let document_lifetime : @js_async.AbortController = @js_async.AbortController::new()
 
 ///|
+// language = javascript
 extern "js" fn aborted(controller : @js_async.AbortController) -> Bool =
   #|controller => controller.signal.aborted
 
@@ -12,6 +13,7 @@ pub fn is_showing() -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn on_crash(
   controller : @js_async.AbortController,
   unload : () -> Unit,

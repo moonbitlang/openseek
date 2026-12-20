@@ -228,6 +228,7 @@ fn covering_script(point : @cdp.Point) -> String {
 /// Answers with why it cannot when the element is no text field, or when
 /// the keyboard's focus did not go to it — keys sent then would reach
 /// whatever had the focus before.
+// language = javascript
 let focus_script : String =
   #|function () {
   #|  // Only these hold text that selecting and typing over replaces; a date

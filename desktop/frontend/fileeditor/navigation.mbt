@@ -167,7 +167,7 @@ impl @language.DefinitionProvider for MoonIdeNavigationProvider with fn provide_
   position,
   token,
 ) {
-  if token.is_cancellation_requested() || model.language_id != "moonbit" {
+  if token.is_cancellation_requested() || !uses_moon_ide(model) {
     return []
   }
   guard moon_ide_model_projection(model) is Some(projection) else { return [] }
@@ -206,7 +206,7 @@ impl @language.ReferencesProvider for MoonIdeNavigationProvider with fn provide_
   position,
   token,
 ) {
-  if token.is_cancellation_requested() || model.language_id != "moonbit" {
+  if token.is_cancellation_requested() || !uses_moon_ide(model) {
     return []
   }
   guard moon_ide_model_projection(model) is Some(projection) else { return [] }

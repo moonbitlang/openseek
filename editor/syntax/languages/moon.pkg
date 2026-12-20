@@ -1,0 +1,16 @@
+import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "bobzhang/codemirror-lang/syntax/css" @highlight_css,
+  "bobzhang/codemirror-lang/syntax/htmlmixed" @highlight_htmlmixed,
+  "bobzhang/codemirror-lang/syntax/javascript" @highlight_javascript,
+  "bobzhang/codemirror-lang/syntax/markdown" @highlight_markdown,
+  "bobzhang/codemirror-lang/syntax/moon_config" @highlight_moon_config,
+  "bobzhang/codemirror-lang/syntax/moonbit" @highlight_moonbit,
+  "bobzhang/codemirror-lang/syntax/sql" @highlight_sql,
+  "bobzhang/codemirror-lang/syntax/toml" @highlight_toml,
+  "bobzhang/codemirror-lang/syntax/yaml" @highlight_yaml,
+}
+
+import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+} for "test"

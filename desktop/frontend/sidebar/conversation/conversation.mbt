@@ -257,7 +257,7 @@ fn highlighted_excerpt(
 
 ///|
 fn highlighted(value : String, query : String) -> @html.Html {
-  let query = query.trim().to_owned().to_lower()
+  let query = query.trim().to_lower()
   let children : Array[@html.Html] = []
   let mut rest = value
   while !query.is_empty() {

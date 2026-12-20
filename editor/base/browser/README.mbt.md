@@ -107,7 +107,7 @@ TEA framework packages. The complete API is `pkg.generated.mbti`.
 
 ```sh
 moon test --target js base/browser
-just test-browser-smoke
+moonx cli/just test-browser-smoke
 ```
 
 ## Browser storage and URLs

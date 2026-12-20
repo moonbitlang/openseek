@@ -3,6 +3,7 @@
 /// after the command completes. Kept word for word with Desktop's copy in
 /// `desktop/frontend/composer_input.mbt`, so both front ends ask the agent for
 /// the same review.
+// language = markdown
 const UltrareviewPrompt : String =
   #|Review the changes on this branch with the bundled review swarm.
   #|
@@ -16,6 +17,7 @@ const UltrareviewPrompt : String =
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes. Kept word for word with Desktop's copy in
 /// `desktop/frontend/composer_input.mbt`.
+// language = markdown
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
@@ -29,6 +31,7 @@ const SimplifyPrompt : String =
 
 ///|
 /// Matches Desktop's `/shrink [focus]` in `desktop/frontend/composer_input.mbt`.
+// language = markdown
 const ShrinkPrompt : String =
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
@@ -40,6 +43,7 @@ const ShrinkPrompt : String =
 
 ///|
 /// Matches Desktop's `/dream [focus]` in `desktop/frontend/composer_input.mbt`.
+// language = markdown
 const DreamPrompt : String =
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|

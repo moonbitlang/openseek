@@ -46,5 +46,6 @@ fn report_runner_failure(message : String) -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn scenario_parameter() -> @js.Nullable[String] =
   #| () => new URLSearchParams(location.search).get("scenario")

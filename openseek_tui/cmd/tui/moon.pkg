@@ -8,6 +8,7 @@ import {
   "moonbitlang/openseek/skill_library",
   "moonbitlang/openseek_tui/cmd/tui/internal/command_context",
   "moonbitlang/openseek_tui/cmd/tui/internal/event",
+  "moonbitlang/openseek_tui/cmd/tui/internal/preview",
   "moonbitlang/openseek_tui/cmd/tui/internal/process_tree",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/cli",

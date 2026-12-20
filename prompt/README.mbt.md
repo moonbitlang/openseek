@@ -11,10 +11,10 @@ executable is required, and changes to the installed resources do not require
 regenerating the prompt. Files passed through `--system-prompt-file` are read
 literally, without template expansion or comment stripping.
 
-`just prompt` refreshes the generated sources; the documentation updater also
-invokes the generator. `just check-prompt` checks freshness without writing and
-runs in CI before other build commands. Direct `moon` commands run the dev-build
-rule when its Markdown input changes.
+`moonx cli/just prompt` refreshes the generated sources; the documentation
+updater also invokes the generator. `moonx cli/just check-prompt` checks
+freshness without writing and runs in CI before other build commands. Direct
+`moon` commands run the dev-build rule when its Markdown input changes.
 
 ## Prompt Sources
 
@@ -29,10 +29,10 @@ rule when its Markdown input changes.
   these scripts and runs the deterministic examples.
 
 Each prompt source has its own dev-build rule and generated MoonBit string
-function. The built-in prompt includes the core first and, by default,
-the language guide second. The language guide can be omitted for a new session while
-retaining the core. `just prompt`, `just check-prompt`, CI, and the
-documentation updater generate or check both outputs.
+function. The built-in prompt includes the core first and, by default, the
+language guide second. The language guide can be omitted for a new session while
+retaining the core. `moonx cli/just prompt`, `moonx cli/just check-prompt`, CI,
+and the documentation updater generate or check both outputs.
 
 ## On-demand guides
 

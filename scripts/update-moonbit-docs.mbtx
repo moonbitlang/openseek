@@ -17,7 +17,7 @@ fn main {
     [_, revision] => revision
     _ =>
       fail(
-        "Usage: just update-docs [latest|40-character markdown-build commit]",
+        "Usage: moonx cli/just update-docs [latest|40-character markdown-build commit]",
       )
   }
   let commit = if requested == "latest" {

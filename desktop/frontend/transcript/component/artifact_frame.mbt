@@ -25,6 +25,7 @@ const ARTIFACT_FOLLOWUP_MAX_TITLE_CHARS : Int32 = 160
 /// `initialFontSize` bound by `artifact_srcdoc`.
 /// Serializes inside the frame, so the parent only receives a string and
 /// validates it as JSON. State that is not plain JSON data posts no payload.
+// language = javascript
 let artifact_frame_bridge : String =
   #|document.currentScript?.remove();
   #|const postToParent = parent.postMessage.bind(parent);
@@ -102,6 +103,7 @@ let artifact_frame_bridge : String =
   #|};
 
 ///|
+// language = javascript
 let artifact_frame_followup : String =
   #|const getNow = performance.now.bind(performance);
   #|const invoke = Function.prototype.call.bind(Function.prototype.call);
@@ -740,6 +742,7 @@ fn artifact_frame_listener(
 ///|
 /// `MessageEvent.source` and `HTMLIFrameElement.contentWindow` have no
 /// Rabbita bindings.
+// language = javascript
 extern "js" fn message_from_frame(
   event : @dom.Event,
   frame : @dom.Element,
@@ -747,6 +750,7 @@ extern "js" fn message_from_frame(
   #|(event, frame) => event.source === frame.contentWindow
 
 ///|
+// language = javascript
 extern "js" fn event_is_trusted(event : @dom.Event) -> Bool =
   #|(event) => event.isTrusted
 
@@ -757,10 +761,12 @@ extern "js" fn event_is_trusted(event : @dom.Event) -> Bool =
 /// with the closure-private `followupToken` gated on trusted input inside the
 /// frame itself, checking parent `userActivation` preserves the anti-spoofing
 /// invariant while supporting mobile WebViews.
+// language = javascript
 extern "js" fn frame_has_user_activation(frame : @dom.Element) -> Bool =
   #|frame => document.activeElement === frame ? (navigator.userActivation?.isActive ?? true) : navigator.userActivation?.isActive === true
 
 ///|
+// language = javascript
 extern "js" fn post_context_to_frame(
   frame : @dom.Element,
   token : String,
@@ -776,6 +782,7 @@ extern "js" fn post_context_to_frame(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn set_text_content(element : @dom.Element, text : String) -> Unit =
   #|(element, text) => {
   #|  if (element.textContent !== text) element.textContent = text;
@@ -785,6 +792,7 @@ extern "js" fn set_text_content(element : @dom.Element, text : String) -> Unit =
 /// If an artifact replaces its own document or never posts a height, reveal
 /// the frame at the default height two animation frames after `load` so it
 /// never remains stuck invisible at `1px; opacity: 0`.
+// language = javascript
 extern "js" fn schedule_frame_reveal_failsafe(
   frame : @dom.Element,
   token : String,

@@ -7,6 +7,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "agent-guide.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/env" }
           #|---
@@ -817,6 +818,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "change-review.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
@@ -1005,6 +1007,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "ci-watch.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/core/async",
@@ -1296,6 +1299,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "dream.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
@@ -2963,6 +2967,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "fix-deprecations.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|// Fix deprecation warnings mechanically, one guarded edit per site.
           #|//
@@ -3396,6 +3401,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "read.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/core/async",
@@ -3652,6 +3658,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "repo-map.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
@@ -4043,6 +4050,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "review.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2" @tools,
@@ -4942,6 +4950,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "shrink.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.2.0" @tools,
@@ -7083,6 +7092,7 @@ fn bundled_workflow(name : StringView) -> String? {
     "simplify.mbtx" =>
       Some(
         (
+          // language = mbtx
           #|---
           #|import {
           #|  "moonbitlang/openseek_tools@0.4.2",
@@ -8400,8 +8410,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|    $|Look for a reason to reject first; settle language questions with an experiment in your scratch lab. The first line of your answer must be exactly one of
           #|    $|VERDICT: ACCEPT
           #|    $|VERDICT: REJECT
-          #|    $|followed by your reasoning. Cite each problem with its file, line and a short note.
-          #|    $|End your answer with the validation summary described below. Include limitations even when accepting the change.
+          #|    $|Then one short paragraph for the pull request: the decision, each problem with its file and line, and a limitation only when it bears on the decision. Do not retell the diff or the checks.
+          #|    $|End your answer with the validation summary described below.
           #|    $|\{ValidationSummaryInstructions}
           #|  { "query": query, "hints": Guidance + "\n\n" + VerifyChange }
           #|}

@@ -51,6 +51,7 @@ fn is_laid_out(element : @dom.Element) -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_pin_threshold(transcript : @dom.Element) -> Double =
   #|(transcript) => {
   #|  if (typeof document === 'undefined' || document.documentElement?.dataset?.seekmoonMobilePlatform !== 'android') return 4.0;

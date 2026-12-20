@@ -188,8 +188,8 @@ test "failing initial state reports and disables support for the reset" {
   let harness = backend_harness(["one"])
   let failing = InternalTokenizationSupportAdapter(
     initial_state=() => raise BackendInitialStateError::InitialStateFailure,
-    tokenize_encoded=(_text, _has_eol, state) => {
-      tokens: [0, tag_to_metadata(Plain)],
+    tokenize_encoded=(_text, _has_eol, state, _next_line) => {
+      tokens: [0, gap_metadata(0)],
       end_state: state,
     },
   )

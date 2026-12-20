@@ -146,8 +146,7 @@ test "model-token callback converts wrapped and hidden ranges before outgoing de
     outgoing_events.push(outgoing.event)
   })
   let registration = @syntax.tokenization_registry.register(
-    "view-model-impl-reference",
-    @plain_tokenizer.PlainTokenizer(),
+    "view-model-impl-reference", @plain_tokenizer.plain_tokenizer,
   )
   assert_true(delivery_order == ["view", "outgoing"])
   assert_eq(converted.length(), 1)
@@ -175,8 +174,7 @@ test "headless token callback defaults to no-op and disposal removes delivery" {
   // No browser callback was supplied: the private default sink completes as a
   // no-op, then the typed outgoing listener still observes the source event.
   let registration = @syntax.tokenization_registry.register(
-    "view-model-impl-reference",
-    @plain_tokenizer.PlainTokenizer(),
+    "view-model-impl-reference", @plain_tokenizer.plain_tokenizer,
   )
   assert_eq(delivered, 1)
   view_model.dispose()

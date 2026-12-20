@@ -39,6 +39,7 @@ pub fn definition(
     name="artifact",
     program_callable=true,
     description=(
+      // language = markdown
       #|Publish, list, read, or stage durable session artifacts (interactive HTML/SVG
       #|answers, charts, presentations, PDFs, documents, images, and other deliverables
       #|that belong to this conversation rather than the workspace Git tree).
@@ -169,7 +170,7 @@ pub fn validate_artifact_name(name : String) -> String raise {
     if name.is_empty() {
       fail("artifact name must not be empty")
     }
-    if name.trim().to_owned() != name {
+    if name.trim().length() != name.length() {
       fail(
         "artifact name must not have leading or trailing whitespace: '\{name}'",
       )

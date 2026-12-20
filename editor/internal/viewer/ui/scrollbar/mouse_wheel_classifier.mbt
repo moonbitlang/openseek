@@ -162,10 +162,12 @@ pub fn global_mouse_wheel_classifier() -> MouseWheelClassifier {
 }
 
 ///|
+// language = javascript
 extern "js" fn double_remainder(left : Double, right : Double) -> Double =
   #| (left, right) => left % right
 
 ///|
+// language = javascript
 extern "js" fn classifier_is_chrome() -> Bool =
   #| () => !!globalThis.navigator?.userAgentData?.brands?.some(
   #|   brand => brand.brand === 'Google Chrome'
@@ -174,5 +176,6 @@ extern "js" fn classifier_is_chrome() -> Bool =
 ///|
 // The viewer has no configured browser zoom level, so VS Code's
 // `getZoomFactor(window)` resolves to its source default of 1.
+// language = javascript
 extern "js" fn classifier_page_zoom_factor() -> Double =
   #| () => 1

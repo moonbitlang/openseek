@@ -13,6 +13,7 @@ fn is_loopback_host(host : String) -> Bool {
 }
 
 ///|
+// language = htmlmixed
 const LoginPageStyle : String =
   #|<style>
   #|  :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }

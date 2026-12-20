@@ -1,15 +1,16 @@
 name = "moonbitlang/openseek_tui"
 
-version = "0.9.4"
+version = "0.9.5"
 
 import {
   "moonbitlang/jsonl@0.2.1",
-  "moonbitlang/openseek@0.9.4",
+  "moonbitlang/openseek@0.9.5",
   "moonbitlang/openseek_protocol@0.7.0",
   "moonbit-community/displaytext@0.1.7",
   "moonbit-community/tty@0.8.0",
   "moonbitlang/async@0.22.11",
   "bobzhang/open_in_browser@0.1.3",
+  "bobzhang/codemirror-lang@0.2.1",
 }
 
 readme = "README.md"

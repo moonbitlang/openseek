@@ -72,10 +72,12 @@ pub fn PartFingerprint::collect(
 ///|
 /// FFI gap-fills (no `ownerDocument.body` / null-distinguishing
 /// `getAttribute` / `parentElement` bindings in the vendored `@rdom`).
+// language = javascript
 extern "js" fn is_document_body(el : @rdom.Element) -> Bool =
   #| (el) => el === el.ownerDocument.body
 
 ///|
+// language = javascript
 extern "js" fn read_data_mprt(el : @rdom.Element) -> Int32 =
   #| (el) => {
   #|   const r = el.getAttribute("data-mprt");

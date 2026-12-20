@@ -1,0 +1,165 @@
+///|
+test "tag_style draws tags in basic terminal colours" {
+  fn style(tag : @syntax.Tag) {
+    @highlight.tag_style(tag)
+  }
+
+  fn tag(token_type : @syntax.TokenType) {
+    @syntax.Tag::new(token_type)
+  }
+
+  assert_eq(style(tag(Keyword)), Style(foreground=Basic(Magenta)))
+  assert_eq(style(tag(String)), Style(foreground=Basic(Green)))
+  assert_eq(style(tag(Number)), Style(foreground=Basic(Yellow)))
+  assert_eq(
+    style(tag(Variable).add(Builtin).add(Readonly)),
+    Style(foreground=Basic(Yellow)),
+  )
+  assert_eq(style(tag(Comment)), @style.dim)
+  assert_eq(style(tag(Type)), Style(foreground=Basic(Cyan)))
+  assert_eq(style(tag(Function)), Style(foreground=Basic(Blue)))
+  assert_eq(style(tag(Invalid)), Style(foreground=Basic(Red)))
+  // The bulk of a line stays in the terminal's own colour.
+  let plain : Array[@syntax.TokenType] = [
+    Variable,
+    Property,
+    Operator,
+    Punctuation,
+  ]
+  for token_type in plain {
+    assert_eq(style(tag(token_type)), @style.default)
+  }
+}
+
+///|
+test "tag_style uses neither black nor white nor RGB" {
+  for token_type in @syntax.token_types {
+    let tag = @syntax.Tag::new(token_type)
+    for
+      tag in [
+        tag,
+        ..@syntax.modifiers.iter().map(modifier => tag.add(modifier)).collect(),
+      ] {
+      let style = @highlight.tag_style(tag)
+      assert_true(style.background is Default)
+      assert_true(
+        style.foreground
+        is (Default
+        | Basic(Red | Green | Yellow | Blue | Magenta | Cyan | BrightBlack)),
+      )
+    }
+  }
+}
+
+///|
+/// Highlight `lines` of one file in `language`.
+fn highlight(
+  language : String,
+  lines : Array[String],
+) -> Array[Array[@highlight.Segment]] {
+  let views = [ for line in lines => line[:] ]
+  match @highlight.highlight_lines(language, views) {
+    Some(highlighted) => highlighted
+    None => abort("no highlighting for \{language}")
+  }
+}
+
+///|
+/// The text of `segments`, joined.
+fn text(segments : Array[@highlight.Segment]) -> String {
+  segments.map(segment => segment.text).join("")
+}
+
+///|
+test "language_for_path picks the language from the file name" {
+  for
+    case in [
+      ("src/main.mbt", Some("moonbit")),
+      ("pkg.generated.mbti", Some("moonbit")),
+      ("tool.MBTX", Some("moonbit")),
+      ("cmd/tui/moon.pkg", Some("moon_config")),
+      ("C:\\work\\moon.mod", Some("moon_config")),
+      ("moon.mod.json", Some("json")),
+      ("app.ts", Some("typescript")),
+      ("index.mjs", Some("javascript")),
+      ("README.mbt.md", Some("markdown")),
+      ("site/index.htm", Some("htmlmixed")),
+      ("ci.yml", Some("yaml")),
+      ("Cargo.toml", Some("toml")),
+      ("Makefile", None),
+      ("archive.tar.gz", None),
+      ("dir.mbt/README", None),
+    ] {
+    assert_eq(@highlight.language_for_path(case.0), case.1)
+    // Every language it names is one the TUI can highlight.
+    if case.1 is Some(language) {
+      assert_true(@highlight.highlight_lines(language, []) is Some(_))
+    }
+  }
+  assert_true(@highlight.highlight_lines("cobol", []) is None)
+}
+
+///|
+test "highlight_lines covers each line in styled segments" {
+  let line = "  let x : Int = 42 // answer"
+  let highlighted = highlight("moonbit", [line, ""])
+  let segments = highlighted[0]
+  assert_eq(text(segments), line)
+  assert_true(
+    segments.contains({ text: "let", style: Style(foreground=Basic(Magenta)), }),
+  )
+  assert_true(
+    segments.contains({ text: "Int", style: Style(foreground=Basic(Cyan)), }),
+  )
+  assert_true(
+    segments.contains({ text: "42", style: Style(foreground=Basic(Yellow)), }),
+  )
+  assert_true(segments.contains({ text: "// answer", style: @style.dim, }))
+  // Untagged text between tokens is one default-styled segment.
+  assert_true(segments.contains({ text: " x : ", style: @style.default, }))
+  assert_eq(highlighted[1], [])
+}
+
+///|
+test "highlight_lines carries state from line to line" {
+  let highlighted = highlight("javascript", ["/* a comment", "that ends */ x"])
+  assert_eq(highlighted[1][0], { text: "that ends */", style: @style.dim, })
+  // Read on its own, the same line starts outside the comment.
+  assert_eq(highlight("javascript", ["that ends */"])[0], [
+    { text: "that ends */", style: @style.default, },
+  ])
+}
+
+///|
+test "highlight_lines looks ahead to the lines that follow" {
+  // A Markdown setext heading is told by the underline on the next line.
+  let highlighted = highlight("markdown", ["Title", "====="])
+  assert_eq(highlighted[0], [
+    { text: "Title", style: Style(foreground=Basic(Magenta)), },
+  ])
+}
+
+///|
+test "highlight_lines keeps characters outside the BMP whole" {
+  let lines = [
+    "let s = \"😀 ok\" // 🚀 done", "SELECT 'a\\😀b';", "k = \"\\😀\"", "k: \"\\😀\"",
+  ]
+  let highlighted = [
+    ..highlight("moonbit", [lines[0]]),
+    ..highlight("sql", [lines[1]]),
+    ..highlight("toml", [lines[2]]),
+    ..highlight("yaml", [lines[3]]),
+  ]
+  for index, line in lines {
+    assert_eq(text(highlighted[index]), line)
+  }
+  assert_true(
+    highlighted[0].contains({
+      text: "\"😀 ok\"",
+      style: Style(foreground=Basic(Green)),
+    }),
+  )
+  assert_true(
+    highlighted[0].contains({ text: "// 🚀 done", style: @style.dim, }),
+  )
+}

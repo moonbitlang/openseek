@@ -17,6 +17,7 @@ pub fn definition(
     program_callable=true,
     name="multi_edit",
     description=(
+      // language = markdown
       #|Apply many exact line-anchored replacements across one or more files in a single
       #|validated batch — the efficient path for compiler-feedback repair: when `moon
       #|check` (or another analyzer) reports several known locations, fix them all in one
@@ -83,6 +84,7 @@ pub fn definition(
         "revert_if_error_delta_greater_or_equal": {
           "type": "integer",
           "description": (
+            // language = markdown
             #|Auto-revert safety net, default 10 (edit defaults off). Revert
             #|the entire batch when the reported error count change (after - before)
             #|is >= this non-negative threshold. 0 requires a decrease; 1 permits an
@@ -104,6 +106,7 @@ pub fn definition(
         "revert_on_parse_errors": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Syntax gate, on by default. Before the batch is written, each edited
             #|syntax-checkable file's (.mbt, .mbt.md, .mbtx, moon.mod, moon.pkg) rendered result
             #|is parsed standalone (moonc syncheck); if any file would gain new lex/parse
@@ -120,6 +123,7 @@ pub fn definition(
         "revert_if_warning_delta_greater_or_equal": {
           "type": "integer",
           "description": (
+            // language = markdown
             #|Post-write warning guard, off unless given. moon check runs before the batch
             #|is written (the baseline) and after it; revert when the reported warning
             #|count change (after - before) is >= this non-negative threshold.
@@ -1448,7 +1452,9 @@ fn apply_plans(content : String, plans : Array[PlannedEdit]) -> String {
   let ordered = plans.copy()
   ordered.sort_by(compare_plan_descending)
   ordered.fold(init=content, (output, plan) => {
-    "\{output.unsafe_substring(start=0, end=plan.start)}\{plan.new_string}\{output.unsafe_substring(start=plan.end, end=output.length())}"
+    let (before, _) = output.split_at(plan.start)
+    let (_, after) = output.split_at(plan.end)
+    "\{before}\{plan.new_string}\{after}"
   })
 }
 
@@ -1514,7 +1520,7 @@ fn select_edit_region(
   }
   let start = start.clamp(min=0, max=content.length())
   let end = end.clamp(min=start, max=content.length())
-  { body: content.unsafe_substring(start~, end~), start_offset: start, }
+  { body: content[start:end].to_owned(), start_offset: start, }
 }
 
 ///|

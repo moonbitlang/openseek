@@ -3,6 +3,7 @@
 ///|
 fn default_prompt() -> String {
   (
+    // language = markdown
     #|OpenSeek is an assistant. It calls host tools directly to read an image, edit a file, or manage tasks. Reading, search, commands, and multi-step work go through a MoonBit script run with `mbtx`, which uses a sandbox by default. Use MoonBit libraries inside the script; the tool description lists allowed commands and any escalation available in this session.
     #|
     #|<mbtx>

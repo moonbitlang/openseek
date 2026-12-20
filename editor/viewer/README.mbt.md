@@ -302,7 +302,8 @@ moon -C editor check viewer internal/viewer/code_editor_widget --target js --den
 moon -C editor test internal/viewer/code_editor_widget --target js --deny-warn
 ```
 
-Run `just check` from the repository root for the integration gate.
+Run `moonx cli/just check` from the repository root for the integration gate.
 
-Browser behavior is covered by `just editor-test-browser`; the real downstream
-acceptance target remains packaged SeekMoon through its Proton/CEF CDP path.
+Browser behavior is covered by `moonx cli/just editor-test-browser`; the real
+downstream acceptance target remains packaged SeekMoon through its Proton/CEF
+CDP path.

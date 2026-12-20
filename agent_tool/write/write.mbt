@@ -54,6 +54,7 @@ pub fn definition(
         "revert_on_parse_errors": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Syntax gate, on by default. Before a new syntax-checkable file (.mbt,
             #|.mbt.md, .mbtx, moon.mod, moon.pkg) is written, its content is parsed standalone
             #|(moonc syncheck); content with lex/parse errors is REJECTED — nothing is
@@ -277,6 +278,7 @@ fn is_mbt_source(path : String) -> Bool {
 
 ///|
 test "write_reject_report excerpts the rejected content and asks for a re-issue" {
+  // language = moonbit
   let content =
     #|///|
     #|pub fn f() -> Int {

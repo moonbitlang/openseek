@@ -1688,10 +1688,12 @@ fn ssh_visible_host(ui : SshUi) -> String? {
 ///|
 /// Secret input lives only in the DOM and the single local command. It never
 /// enters the model, message history, profile store, or renderer snapshots.
+// language = javascript
 extern "js" fn ssh_take_secret() -> String =
   #|() => { const input = document.getElementById('ssh-auth-input'); if (!input) return ''; const value = input.value; input.value = ''; return value; }
 
 ///|
+// language = javascript
 extern "js" fn ssh_reset_secret() -> Unit =
   #|() => { const input = document.getElementById('ssh-auth-input'); if (input) { input.value = ''; input.type = 'password'; input.focus(); } else { document.getElementById('ssh-auth-continue')?.focus(); } }
 

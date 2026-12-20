@@ -19,6 +19,7 @@ const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dar
 /// natural flow height (growing and shrinking with dynamic content), and
 /// surface uncaught boot-time and runtime script errors instead of failing
 /// silently.
+// language = javascript
 let artifact_frame_resize : String =
   #|const MAX_HEIGHT = 16000;
   #|const postHeight = parent.postMessage.bind(parent);
@@ -135,7 +136,7 @@ let artifact_frame_resize : String =
 ///|
 fn has_ascii_prefix_ignore_case(text : StringView, prefix : String) -> Bool {
   text.length() >= prefix.length() &&
-  text.unsafe_view(start=0, end=prefix.length()).equal_ignore_ascii_case(prefix)
+  text[:prefix.length()].equal_ignore_ascii_case(prefix)
 }
 
 ///|

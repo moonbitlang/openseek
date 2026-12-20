@@ -1,4 +1,5 @@
 ///|
+// language = css
 let crash_style : String =
   #|    /* Follow the app palette when it loaded. Literal fallbacks keep this
   #|       last-resort page readable when the stylesheet itself failed. */
@@ -91,6 +92,7 @@ let crash_style : String =
   #|    }
 
 ///|
+// language = htmlmixed
 let crash_markup : String =
   #|        <main id="frontend-crash" role="alert">
   #|          <section class="frontend-crash-card">

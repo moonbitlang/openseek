@@ -91,6 +91,7 @@ fn tail_command(path : String, follow~ : Bool = true) -> String {
 }
 
 ///|
+// language = javascript
 extern "js" fn timestamp(value : Double, locale : String) -> String =
   #| (value, locale) => new Date(value).toLocaleString(locale)
 

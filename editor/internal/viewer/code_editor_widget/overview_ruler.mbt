@@ -575,6 +575,7 @@ pub fn CodeEditorOverviewRuler::dispose(self : CodeEditorOverviewRuler) -> Unit 
 }
 
 ///|
+// language = javascript
 extern "js" fn prepare_code_editor_overview_ruler_canvas(
   canvas : @rdom.Element,
   css_height : Double,
@@ -595,6 +596,7 @@ extern "js" fn code_editor_overview_ruler_canvas_width(
 ) -> Int32 = "(canvas) => canvas.width | 0"
 
 ///|
+// language = javascript
 extern "js" fn resolve_code_editor_overview_ruler_color(
   canvas : @rdom.Element,
   expression : String,
@@ -607,6 +609,7 @@ extern "js" fn resolve_code_editor_overview_ruler_color(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn fill_code_editor_overview_ruler_canvas_band(
   canvas : @rdom.Element,
   left : Int32,
@@ -623,6 +626,7 @@ extern "js" fn fill_code_editor_overview_ruler_canvas_band(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn clear_code_editor_overview_ruler_canvas(
   canvas : @rdom.Element,
 ) -> Unit =

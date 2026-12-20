@@ -239,7 +239,7 @@ pub fn is_windows_reserved_name(segment : String) -> Bool {
 /// leading `.`, no unsafe filename characters, and not a Windows reserved name).
 pub fn is_valid_flat_artifact_name(name : String) -> Bool {
   guard !name.is_empty() &&
-    name.trim().to_owned() == name &&
+    name.trim().length() == name.length() &&
     !name.has_prefix(".") &&
     !has_unsafe_filename_chars(name) &&
     utf8_byte_length(name) <= MaxFlatArtifactNameBytes &&
@@ -481,7 +481,7 @@ fn is_absolute_or_uri(path : String) -> Bool {
 fn extension_of(name : String) -> String? {
   match name.rev_split_once(".") {
     Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() =>
-      Some(extension.to_owned().to_lower())
+      Some(extension.to_lower().to_owned())
     _ => None
   }
 }

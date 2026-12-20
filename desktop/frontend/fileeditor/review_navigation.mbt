@@ -334,11 +334,11 @@ fn review_diff_navigation_subscription(
 ///|
 /// Only small presentation values are retained, never an old State or callbacks.
 #derive(Eq)
-pub struct ReviewNavigationDisplay {
-  priv file_position : (Int32, Int32)?
-  priv position : ReviewHunkPosition?
-  priv hunk_toggle : (ReviewHunkState, Bool)?
-  priv enabled : Bool
+struct ReviewNavigationDisplay {
+  file_position : (Int32, Int32)?
+  position : ReviewHunkPosition?
+  hunk_toggle : (ReviewHunkState, Bool)?
+  enabled : Bool
 }
 
 ///|

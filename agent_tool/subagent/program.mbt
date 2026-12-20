@@ -30,6 +30,7 @@ pub fn program_binding(
     let tools = @agent_tool.Tools([
       program_tool(
         "subagent",
+        // language = markdown
         (
           #|Start a child agent of `kind` on `input` in the background; returns
           #|data {job_id, session} at once. Up to 16 run at once in a session.
@@ -61,6 +62,7 @@ pub fn program_binding(
       ),
       program_tool(
         "job_wait",
+        // language = markdown
         (
           #|Wait until any of `job_ids` (children this script started) has ended,
           #|or at most 60 s; data.jobs gives each one's state. data.free_slots
@@ -78,6 +80,7 @@ pub fn program_binding(
       ),
       program_tool(
         "job_output",
+        // language = markdown
         (
           #|A child's state, outcome and report: data.subagent, and data.report
           #|{chunk, offset, total, complete} with the report's JSON text from

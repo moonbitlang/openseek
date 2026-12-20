@@ -51,6 +51,7 @@ async test "an expanded example survives comment stripping and a missing final n
         #|///|
         #|fn p() -> String {
         #|  (
+        #|    // language = markdown
         #|    #|a
         #|    #|```mbtx
         #|    #|fn main {

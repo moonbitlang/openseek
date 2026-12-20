@@ -56,18 +56,70 @@ pub(all) enum TranscriptItem {
 }
 
 ///|
-/// Prefix each split line of `text` with a bullet/continuation marker in
-/// `style`, producing one `@doc.Text` block per line.
+/// Prefix each of `lines` with a bullet/continuation marker in `style`,
+/// producing one `@doc.Text` block per line.
 fn bulleted_lines(
-  text : @doc.Text,
+  lines : Array[@doc.Text],
   first~ : @displaytext.DisplayText,
   rest~ : @displaytext.DisplayText,
   style~ : @style.Style,
 ) -> Array[@doc.Text] {
-  let lines = text.split_lines()
   [
     for index, line in lines => {
       line.prepend_span(Span(if index == 0 { first } else { rest }, style~))
+    }
+  ]
+}
+
+///|
+/// The longest line, in UTF-16 code units, that `highlighted_lines` colours;
+/// a response with a longer line is shown as plain text.
+const MaxHighlightedLineLength : Int32 = 2000
+
+///|
+/// The longest response, in UTF-16 code units, that `highlighted_lines`
+/// colours; a longer response is shown as plain text.
+const MaxHighlightedLength : Int32 = 65536
+
+///|
+/// The lines of `content`, coloured as `language` by the shared highlighting
+/// engine. For a Markdown response, headings, links, inline code and quotes
+/// take their colours, and a fenced code block is coloured in the language its
+/// fence names. Only colours are added: the text is unchanged, Markdown
+/// markers included.
+///
+/// The lines fall back to plain text when the engine has no tokenizer for
+/// `language`, when a line is longer than `MaxHighlightedLineLength`, or when
+/// the response is longer than `MaxHighlightedLength`. Some Markdown scans
+/// take time quadratic in a line's length, and dense code splits into a span
+/// per token that the transcript keeps and lays out again on every resize;
+/// the limits keep highlighting from delaying a response or weighing on a
+/// long conversation.
+fn highlighted_lines(content : String, language~ : String) -> Array[@doc.Text] {
+  if content.length() > MaxHighlightedLength {
+    return @doc.Text::plain(content).split_lines()
+  }
+  let lines = @displaytext.split_lines(content)
+  let views = [ for line in lines => line.view(line.start(), line.end()) ]
+  guard views.iter().all(line => line.length() <= MaxHighlightedLineLength) &&
+    @highlight.highlight_lines(language, views) is Some(highlighted) else {
+    // The same blocks as `Text::plain(content).split_lines()`, from the lines
+    // already split.
+    return [
+      for line in lines => {
+        Text(if line.start() == line.end() { [] } else { [Span(line)] })
+      }
+    ]
+  }
+  [
+    for segments in highlighted => {
+      Text(
+        [
+          for segment in segments => {
+            Span(DisplayText(segment.text), style=segment.style)
+          }
+        ],
+      )
     }
   ]
 }
@@ -118,7 +170,8 @@ fn tool_call_doc(
 
 ///|
 /// Project a transcript item into a renderable `@doc.Doc`: inputs use their own
-/// prefixed projection, responses become dim `⏺`-bulleted blocks, tool calls
+/// prefixed projection, responses become `⏺`-bulleted blocks coloured as
+/// Markdown (see `highlighted_lines`), tool calls
 /// render a status-styled `⏺` bullet with `└`-indented detail lines, runtime
 /// notices and thoughts use the same detail layout under dim `↻` and `✻`
 /// markers, and errors become an error-styled `■`-bulleted block.
@@ -128,7 +181,7 @@ pub impl @doc.ToDoc for TranscriptItem with fn to_doc(self) {
     Response(content) =>
       Doc(
         bulleted_lines(
-          @doc.Text::plain(content),
+          highlighted_lines(content, language="markdown"),
           first=bullet,
           rest=continuation,
           style=@style.dim,
@@ -147,7 +200,7 @@ pub impl @doc.ToDoc for TranscriptItem with fn to_doc(self) {
       let error_style = @style.error
       Doc(
         bulleted_lines(
-          Text([Span(DisplayText(message), style=error_style)]),
+          @doc.Text([Span(DisplayText(message), style=error_style)]).split_lines(),
           first=square,
           rest=continuation,
           style=error_style,

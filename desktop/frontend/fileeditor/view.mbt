@@ -249,9 +249,12 @@ pub fn body_view(
     !use_office_surface &&
     (match ctx.active_file {
       Some(path) =>
-        uses_markdown_presentation(
-          state.docs.get(path).map(doc => doc.name).unwrap_or(path.path),
-        )
+        match state.docs.get(path) {
+          Some(doc) =>
+            uses_markdown_presentation(doc.name) &&
+            !markdown_source_selected(state, path, doc)
+          None => uses_markdown_presentation(path.path)
+        }
       None => false
     })
   let use_mbti_surface = !use_diff_surface &&
@@ -2406,6 +2409,9 @@ pub fn breadcrumb_view(
   if mbti_view_available(state, ctx) {
     path_row.push(mbti_view_toolbar(locale~, dispatch, state, ctx))
   }
+  if markdown_view_available(state, ctx) {
+    path_row.push(markdown_view_toolbar(locale~, dispatch, state, ctx))
+  }
   if moon_mod_view_available(state, ctx) {
     path_row.push(moon_mod_view_toolbar(locale~, dispatch, state, ctx))
   }
@@ -2585,6 +2591,86 @@ fn mbti_view_toolbar(
         ui(locale, DiagramLabel),
       ),
       mbti_view_button(dispatch, selected, MbtiSource, ui(locale, SourceLabel)),
+    ],
+  )
+}
+
+///|
+/// Whether `doc` at `path` is shown as Markdown source in the code Viewer
+/// rather than rendered. Only an ordinary tab follows its Rendered/Source
+/// selection; review and deleted-file previews keep the rendered surface.
+/// The view's surface choice and the show command both ask this, so the
+/// visible host always holds the model.
+fn markdown_source_selected(
+  state : State,
+  path : @common.Uri,
+  doc : Doc,
+) -> Bool {
+  doc.review is None &&
+  uses_markdown_presentation(doc.name) &&
+  state.markdown_view_mode(path) == MarkdownSource
+}
+
+///|
+/// Only an ordinary, loaded Markdown file offers Rendered and Source.
+/// Reviews and historical comparisons keep their own surfaces.
+fn markdown_view_available(state : State, ctx : Ctx) -> Bool {
+  guard ctx.active_history_diff is None && ctx.active_file is Some(path) else {
+    return false
+  }
+  state.docs.get(path) is Some({ name, state: TabLoaded(..), review: None, .. }) &&
+  uses_markdown_presentation(name)
+}
+
+///|
+fn markdown_view_button(
+  dispatch : @cmd.Emit[Msg],
+  selected : MarkdownViewMode,
+  mode : MarkdownViewMode,
+  label : String,
+) -> @html.Html {
+  let active = selected == mode
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
+    on_click=if active {
+      @cmd.none
+    } else {
+      dispatch(MarkdownViewModeSelected(mode))
+    },
+    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
+    label,
+  )
+}
+
+///|
+fn markdown_view_toolbar(
+  locale~ : @i18n.Locale = English,
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+) -> @html.Html {
+  guard ctx.active_file is Some(path) else { return @html.nothing }
+  let selected = state.markdown_view_mode(path)
+  @ui.segmented_control(
+    variant=Tinted,
+    class="review-mode-toolbar markdown-view-toolbar",
+    attrs=@html.Attrs::build()
+      .role("group")
+      .aria_label(ui(locale, MarkdownView)),
+    [
+      markdown_view_button(
+        dispatch,
+        selected,
+        MarkdownRendered,
+        ui(locale, RenderedLabel),
+      ),
+      markdown_view_button(
+        dispatch,
+        selected,
+        MarkdownSource,
+        ui(locale, SourceLabel),
+      ),
     ],
   )
 }

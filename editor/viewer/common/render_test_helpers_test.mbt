@@ -4,8 +4,7 @@
 /// common tier). Idempotent; the registration lives for the test binary.
 fn register_plain_moonbit() -> Unit {
   @syntax.tokenization_registry.register(
-    "moonbit",
-    @plain_tokenizer.PlainTokenizer(),
+    "moonbit", @plain_tokenizer.plain_tokenizer,
   )
   |> ignore
 }

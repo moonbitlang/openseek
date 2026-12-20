@@ -98,7 +98,7 @@ fn command_argv(
   // script the line ends with a separator instead.
   let activation = (interpreter : String, separator : String) => {
     @shellenv.path_prepend_command(interpreter, path_entries, windows~)
-    .map(line => line.trim_end(chars="\r").to_owned() + separator)
+    .map(line => "\{line.trim_end(chars="\r")}\{separator}")
     .unwrap_or("")
   }
   if windows {

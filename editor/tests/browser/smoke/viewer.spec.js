@@ -518,7 +518,7 @@ test('highlights MoonBit sources through the registered language tokenizer', asy
   await page.goto('/');
   await openWorkspaceFile(page, 'src/errors.mbt');
 
-  // The type color (mtk9) only comes from the MoonBit lexer (capitalized
+  // The type color (mtk9) only comes from the MoonBit language (capitalized
   // identifier); the plain fallback never emits it.
   await expect(page.locator('.mtk9', { hasText: 'FixtureError' }).first()).toBeVisible();
   await expect(page.locator('.mtk3', { hasText: 'suberror' }).first()).toBeVisible();
@@ -528,7 +528,7 @@ test('highlights MoonBit manifests through the registered config tokenizer', asy
   await page.goto('/');
   await openWorkspaceFile(page, 'moon.mod');
 
-  // Property and string colors come from lang_moon_config; the registry-miss
+  // Property and string colors come from the moon_config language; the registry-miss
   // fallback would render the complete line with default-foreground spans.
   await expect(page.locator('.mtk4', { hasText: 'name' }).first()).toBeVisible();
   await expect(
