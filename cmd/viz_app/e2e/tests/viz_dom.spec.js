@@ -21,7 +21,7 @@ test('standalone exports show embedded images and interactive artifacts', async 
   await viewer.openSession();
   for (const mode of ['Raw log', 'Model view']) {
     await page.getByRole('button', { name: mode, exact: true }).click();
-    await expect(page.locator('img[alt="Image"]').first()).toBeVisible();
+    await expect(page.locator('img[alt^="Image"]').first()).toBeVisible();
     const chart = page.frameLocator('iframe.workspace-artifact').getByRole('button');
     await chart.click();
     await expect(chart).toHaveText('Clicked');
@@ -153,6 +153,54 @@ test('session filters and argument modes change what the reader can see', async 
 });
 
 for (const mode of ['Raw log', 'Model view']) {
+  test(`an image tool result shows the image it read in ${mode}`, async ({ page }) => {
+    const viewer = new VizBrowserHarness(page);
+    viewer.events = viewer.eventLog([
+      {
+        sequence: 1,
+        item: { kind: 'user', payload: { content: 'Look at the logo' } },
+      },
+      {
+        sequence: 2,
+        item: {
+          kind: 'assistant',
+          payload: {
+            content: '',
+            tool_calls: [{ id: 'read-logo', name: 'image', arguments: '{"path":"assets/logo.png"}' }],
+          },
+        },
+      },
+      {
+        sequence: 3,
+        item: {
+          kind: 'tool_result',
+          payload: {
+            tool_call_id: 'read-logo',
+            tool_name: 'image',
+            content: [
+              { type: 'text', text: 'Image: /repo/assets/logo.png\nimage/png, 70 bytes' },
+              { type: 'image', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' },
+            ],
+            is_error: false,
+            brief: 'image logo.png',
+          },
+        },
+      },
+    ]);
+    await viewer.install();
+    await viewer.goto();
+    await viewer.openSession();
+    await page.getByRole('button', { name: mode, exact: true }).click();
+    const result = page.locator('details.card').filter({ has: page.locator('img[alt="Image logo.png"]') });
+    await result.locator(':scope > summary').click();
+    const image = result.getByRole('img', { name: 'Image logo.png' });
+    await expect(image).toBeVisible();
+    // The picture itself loads, not a placeholder in its place.
+    await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(1);
+    await expect(result.locator('figcaption')).toContainText('logo.png');
+    expect(viewer.pageErrors).toEqual([]);
+  });
+
   test(`build-error filter separates build diagnostics from other failures in ${mode}`, async ({ page }) => {
     const viewer = new VizBrowserHarness(page);
     const events = viewer.events.trim().split('\n').map(line => JSON.parse(line));
@@ -172,10 +220,7 @@ for (const mode of ['Raw log', 'Model view']) {
     await expect(buildFailure).toHaveClass(/\berror\b/);
     await expect(buildFailure.locator(':scope > summary')).toContainText('Tool error · mbtx');
     await buildFailure.locator(':scope > summary').click();
-    await expect(buildFailure.getByText(
-      mode === 'Raw log' ? '[Image: image/png, 70 bytes]' : '[Image]',
-      { exact: true },
-    )).toBeVisible();
+    await expect(buildFailure.getByRole('img', { name: 'Image (PNG)' })).toBeVisible();
     const buildCall = page.locator('summary.tool-call-name').filter({ hasText: 'Check <compiler> diagnostics' });
     const runtimeCall = page.locator('summary.tool-call-name').filter({ hasText: 'mbtx run' });
     await expect(buildCall).toBeVisible();

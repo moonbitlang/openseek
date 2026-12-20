@@ -2468,26 +2468,21 @@ fn model_failed_call_ids(
 ///|
 /// Renders ordered session content without exposing base64 as transcript text.
 fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
-  content
-  .iter()
-  .filter_map(part => {
+  let out : Array[@html.Html] = []
+  let mut path : String? = None
+  for part in content.iter() {
     match part {
-      Text(text) => if text.is_blank() { None } else { Some(text_block(text)) }
-      Image(image) =>
-        Some(
-          if standalone_export() {
-            @html.img(src=image.data_url(), alt="Image", style=[
-              "max-width:100%",
-            ])
-          } else {
-            text_block(
-              "[Image: \{image.media_type}, \{image.bytes.length()} bytes]",
-            )
-          },
-        )
+      // The `image` tool's `Image: <path>` header becomes the caption of the
+      // image that follows it.
+      Text(text) if image_tool_path(text) is Some(read) => path = Some(read)
+      Text(text) => if !text.is_blank() { out.push(text_block(text)) }
+      Image(image) => {
+        out.push(image_figure(durable_image_facts(image), path))
+        path = None
+      }
     }
-  })
-  .collect()
+  }
+  out
 }
 
 ///|
@@ -2604,11 +2599,6 @@ extern "js" fn embedded_artifact(
   #|  const files = JSON.parse(entry);
   #|  return typeof files[path] === "string" ? files[path] : null;
   #|}
-
-///|
-// language = javascript
-extern "js" fn standalone_export() -> Bool =
-  #|() => typeof globalThis.__OPENSEEK_DATA__ === "object"
 
 ///|
 /// A standalone export has no desktop host to open a path through. Keep this
@@ -3320,8 +3310,10 @@ fn request_content_view(
   session_id~ : String = "",
 ) -> Array[@html.Html] {
   let out : Array[@html.Html] = []
+  let mut path : String? = None
   for part in content.iter() {
     match part {
+      Text(text) if image_tool_path(text) is Some(read) => path = Some(read)
       Text(text) =>
         if !text.is_blank() {
           if render_workspace_files {
@@ -3332,22 +3324,11 @@ fn request_content_view(
         }
       File(file_id~) => out.push(text_block("Image file: \{file_id}"))
       ImageUrl(url~) => {
-        let image = if standalone_export() {
-          Some(@agent_session.Image::from_data_url(url)) catch {
-            _ => None
-          }
-        } else {
-          None
-        }
-        match image {
-          Some(image) =>
-            out.push(
-              @html.img(src=image.data_url(), alt="Image", style=[
-                "max-width:100%",
-              ]),
-            )
+        match data_url_image_facts(url) {
+          Some(facts) => out.push(image_figure(facts, path))
           None => out.push(text_block("[Image]"))
         }
+        path = None
       }
     }
   }
