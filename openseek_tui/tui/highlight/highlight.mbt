@@ -32,6 +32,8 @@ let keyword : @style.Style = Style(foreground=Basic(Magenta))
 ///|
 /// Headings of markup languages (and TOML table headers): the keyword colour
 /// in bold, so a heading reads as a heading and not as one more coloured word.
+/// A terminal set to draw bold text in bright colours shows it in its bright
+/// magenta instead.
 let heading : @style.Style = Style(foreground=Basic(Magenta), bold=true)
 
 ///|
@@ -67,8 +69,8 @@ let error : @style.Style = Style(foreground=Basic(Red))
 /// terminal's default foreground: they make up most of a line, and leaving
 /// them plain is what lets the coloured tokens stand out.
 ///
-/// Markup emphasis keeps the default foreground too and changes the weight
-/// instead: strong text (`**strong**`) is bold and emphasised text
+/// Markup emphasis keeps the default foreground too and is set apart by bold
+/// and italic instead: strong text (`**strong**`) is bold and emphasised text
 /// (`*emphasis*`) italic, markers included, as the engine tags them.
 pub fn tag_style(tag : @syntax.Tag) -> @style.Style {
   match tag.token_type() {

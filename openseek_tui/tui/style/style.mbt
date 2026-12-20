@@ -13,7 +13,7 @@ pub struct Style {
 }
 
 ///|
-/// The terminal's own colors in normal weight — text with no styling applied.
+/// The terminal's own colors with no attributes — text with no styling applied.
 pub let default : Style = Style()
 
 ///|

@@ -19,7 +19,7 @@ test "tag_style draws tags in basic terminal colours" {
   assert_eq(style(tag(Type)), Style(foreground=Basic(Cyan)))
   assert_eq(style(tag(Function)), Style(foreground=Basic(Blue)))
   assert_eq(style(tag(Invalid)), Style(foreground=Basic(Red)))
-  // Markup structure and emphasis change the weight; keywords stay regular.
+  // Headings and emphasis are bold or italic; keywords stay regular.
   assert_eq(style(tag(Heading)), Style(foreground=Basic(Magenta), bold=true))
   assert_eq(style(tag(Strong)), Style(bold=true))
   assert_eq(style(tag(Emphasis)), Style(italic=true))
@@ -166,6 +166,21 @@ test "highlight_lines draws Markdown emphasis in bold and italic" {
     { text: "**e ", style: bold, },
     { text: "`f`", style: Style(foreground=Basic(Green)), },
     { text: " g**", style: bold, },
+  ])
+  // Underscores mark emphasis as asterisks do.
+  assert_eq(highlight("markdown", ["__u__ _v_"])[0], [
+    { text: "__u__", style: bold, },
+    { text: " ", style: @style.default, },
+    { text: "_v_", style: italic, },
+  ])
+}
+
+///|
+test "highlight_lines draws TOML table headers as headings" {
+  assert_eq(highlight("toml", ["[package]"])[0], [
+    { text: "[", style: @style.default, },
+    { text: "package", style: Style(foreground=Basic(Magenta), bold=true), },
+    { text: "]", style: @style.default, },
   ])
 }
 

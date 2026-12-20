@@ -131,15 +131,28 @@ test "transcript response draws Markdown emphasis in bold and italic" {
     lines.map(line => line.text()).join("|"),
     content="⏺ Do **this exact task** and *only* that.",
   )
-  let spans = lines[0]
-    .spans()
-    .map(span => (span.text(), span.style().bold, span.style().italic))
-  assert_eq(spans, [
-    ("⏺ ", false, false),
-    ("Do ", false, false),
-    ("**this exact task**", true, false),
-    (" and ", false, false),
-    ("*only*", false, true),
-    (" that.", false, false),
+  let bold : @style.Style = Style(bold=true)
+  let italic : @style.Style = Style(italic=true)
+  assert_eq(lines[0].spans().map(span => (span.text(), span.style())), [
+    ("⏺ ", @style.dim),
+    ("Do ", @style.default),
+    ("**this exact task**", bold),
+    (" and ", @style.default),
+    ("*only*", italic),
+    (" that.", @style.default),
   ])
+  // Wrapped across lines, a strong phrase stays bold on each line.
+  let narrow = @doc.ToDoc::to_doc(@core.TranscriptItem::Response(content)).layout(
+    width=14,
+  )
+  let styled : Array[String] = []
+  for line in narrow {
+    for span in line.spans() {
+      if span.style() == bold {
+        styled.push(span.text())
+      }
+    }
+  }
+  assert_eq(styled.join(""), "**this exact task**")
+  assert_true(styled.length() > 1)
 }
