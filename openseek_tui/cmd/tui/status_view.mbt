@@ -355,9 +355,10 @@ test "thinking shows a blinking timer and none of the reasoning" {
     items,
   )
   let now_ms = @env.now().reinterpret_as_int64()
+  // The last delta came 5 seconds ago; the live timer still counts on.
   state.thinking_span = Some({
     started_ms: now_ms - 12_000L,
-    last_delta_ms: now_ms,
+    last_delta_ms: now_ms - 5_000L,
     answered: false,
   })
   guard format_activity_text(state, cols=80) is Some(activity) else {
