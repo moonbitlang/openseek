@@ -208,3 +208,17 @@ test "highlight_lines keeps characters outside the BMP whole" {
     highlighted[0].contains({ text: "// 🚀 done", style: @style.dim, }),
   )
 }
+
+///|
+test "highlight_lines survives deeply nested Markdown fences" {
+  // Each ~~~md line opens a fence that embeds Markdown again. Before
+  // codemirror-lang 0.3.2 every level cost a stack frame, so a reply like this
+  // overflowed the stack. Past 16 levels the inner text is now left plain.
+  let lines : Array[StringView] = Array::make(20000, "~~~md")
+  lines.push("**bold**")
+  guard highlight_lines("markdown", lines) is Some(highlighted) else {
+    fail("Markdown is highlighted")
+  }
+  assert_eq(highlighted.length(), 20001)
+  assert_eq(text(highlighted[20000]), "**bold**")
+}
