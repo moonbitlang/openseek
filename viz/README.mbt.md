@@ -56,10 +56,11 @@ opening of the reply it drew — and clicking jumps to the prompt's card
 
 The `viz` library keeps its parsing, projection, and error-count rules
 headless-testable. `render_session` returns `@html.Html`, which the Rabbita
-browser application mounts into the page; the repository does not serialize
-that virtual tree for string-based render assertions. Run
-`just viz-test-browser` from the repository root, or `just test-browser` from
-`cmd/viz_app/`, for the Playwright DOM coverage of the mounted viewer.
+browser application mounts into the page; the repository does not serialize that
+virtual tree for string-based render assertions. Run
+`moonx cli/just viz-test-browser` from the repository root, or
+`moonx cli/just test-browser` from `cmd/viz_app/`, for the Playwright DOM
+coverage of the mounted viewer.
 
 ## Server API
 

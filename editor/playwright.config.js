@@ -24,8 +24,9 @@ export default defineConfig({
   timeout: 30_000,
   // Default to a single worker so direct `playwright test` runs cannot race
   // workspace-mutating smoke specs (`repo_picker`, `viewer`, `scroll`) against
-  // each other. `just test-browser-smoke` and `just test-browser-component`
-  // override `--workers` for the stateless project.
+  // each other. `moonx cli/just test-browser-smoke` and
+  // `moonx cli/just test-browser-component` override `--workers` for the
+  // stateless project.
   workers: 1,
   projects: [
     // Pure static pages (`/browser-tests/runner.html`, `/embed.html`,
@@ -52,7 +53,7 @@ export default defineConfig({
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: `just ROOT=tests/fixtures/workspace PORT=${serverPort} serve`,
+    command: `moonx cli/just ROOT=tests/fixtures/workspace PORT=${serverPort} serve`,
     url: baseURL,
     reuseExistingServer: Boolean(configuredBaseURL),
     timeout: 60_000

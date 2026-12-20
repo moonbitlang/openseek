@@ -167,11 +167,11 @@ hover/definition/check parsers, and the configurable constructors. The `main`
 package accepts `--root`, `--host`, `--port`, `--asset-dir`, `--moon-command`,
 and `--browse-root`.
 
-The reusable API, direct CLI, and lower-level `just serve` recipe remain
-loopback-only by default. The developer launcher instead defaults to
-`HOST=0.0.0.0`, so plain `just dev` prints both the Local URL and the LAN URL
-detected from the default route. Set `HOST=127.0.0.1` to bind and print only the
-Local URL.
+The reusable API, direct CLI, and lower-level `moonx cli/just serve` recipe
+remain loopback-only by default. The developer launcher instead defaults to
+`HOST=0.0.0.0`, so plain `moonx cli/just dev` prints both the Local URL and the
+LAN URL detected from the default route. Set `HOST=127.0.0.1` to bind and print
+only the Local URL.
 
 `ROOT` selects the initial workspace, while host browsing and workspace
 switching have a separate safety scope:
@@ -198,6 +198,6 @@ This package supports the server module's Wasm and native targets and is not
 part of the reusable viewer API. It owns concrete host/provider behavior, but
 not protocol packet routing or browser UI.
 
-Run `moon test server/host`, `just build`,
-or launch it with `just dev ROOT=. PORT=5173`. Use `HOST=127.0.0.1` when the
-workspace must remain local to the development machine.
+Run `moon test server/host`, `moonx cli/just build`, or launch it with
+`moonx cli/just dev ROOT=. PORT=5173`. Use `HOST=127.0.0.1` when the workspace
+must remain local to the development machine.

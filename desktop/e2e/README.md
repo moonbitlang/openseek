@@ -30,13 +30,14 @@ npx playwright install chromium webkit
 From `desktop/` or this directory (Just finds the parent `justfile`):
 
 ```sh
-just test-browser
+moonx cli/just test-browser
 ```
 
-The repository root keeps `just desktop-test-browser` as an alias. After the
-bundle has been built, `npm test` in this directory runs Playwright alone.
+The repository root keeps `moonx cli/just desktop-test-browser` as an alias.
+After the bundle has been built, `npm test` in this directory runs Playwright
+alone.
 
-CI and local `just test-browser` build with
+CI and local `moonx cli/just test-browser` build with
 `node package/build.mjs browser --release` from `desktop/`. The smaller bundle
 keeps mocked resource responses below Chromium's 100 MiB DevTools pipe limit;
 large debug bundles can exceed it after base64 encoding. Both use the same
@@ -68,10 +69,11 @@ than monkey-patching `replyFor` or hand-rolling `window.__MoonBit__`.
 
 ## IndexedDB module contracts
 
-`indexeddb.spec.js` runs the public-interface MoonBit tests from `indexeddb/`
-in Chromium and WebKit. The tests require real IndexedDB and are marked skipped
-in the Node test gate. `just test-browser` and CI compile them automatically.
-When running Playwright directly, first run this from the repository root:
+`indexeddb.spec.js` runs the public-interface MoonBit tests from `indexeddb/` in
+Chromium and WebKit. The tests require real IndexedDB and are marked skipped in
+the Node test gate. `moonx cli/just test-browser` and CI compile them
+automatically. When running Playwright directly, first run this from the
+repository root:
 
 ```sh
 moon test indexeddb --target js --build-only --include-skipped
@@ -98,7 +100,7 @@ workflow, use the control and verify the resulting action instead.
 The artifact runner compiles the Rabbita starter and runs four standalone
 component cases plus five state/composer flows. Six file-preview cases use a
 self-contained HTML fixture. Run `npm run test:artifact-offline` or
-`just desktop-test-artifacts`.
+`moonx cli/just desktop-test-artifacts`.
 
 For explicit live-model acceptance, see `tests/integration/README.md`. Given its generated page, `OPENSEEK_LIVE_COMPONENT_HTML=... node --test desktop/e2e/artifact-generation-live.test.mjs` independently tests the retained source and browser behavior. Set `OPENSEEK_LIVE_SELECTION_OUT` to capture a selected state for the live follow-up check. Live calls stay outside offline CI.
 

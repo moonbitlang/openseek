@@ -25,16 +25,16 @@ From the repository root:
 
 ```sh
 # Current host's debug package
-just desktop-package
+moonx cli/just desktop-package
 
 # Development host
-just desktop-dev
+moonx cli/just desktop-dev
 
 # Browser console
 moon run ./desktop/package/browser
 
 # Static checks for the build program and Moon entry packages
-just desktop-build-scripts-check
+moonx cli/just desktop-build-scripts-check
 ```
 
 The platform commands remain compatible:

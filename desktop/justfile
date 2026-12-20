@@ -1,7 +1,7 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 default:
-    just --list
+    moonx cli/just --list
 
 # Parse the shared build program and type-check every compatibility entry.
 build-scripts-check:
