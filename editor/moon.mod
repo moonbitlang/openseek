@@ -29,6 +29,6 @@ import {
   "moonbit-community/rabbita@0.18.0",
   "moonbitlang/x@0.5.10",
   "moonbit-community/uml@0.4.4",
-  "moonbitlang/lexer@0.4.5",
+  "bobzhang/codemirror-lang@0.2.1",
   "moonbit-community/graphviz@0.1.11",
 }

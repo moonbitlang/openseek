@@ -11,6 +11,7 @@ import {
   "moonbit-community/rui@0.5.4",
   "moonbit-community/office-viewer@0.3.4",
   "moonbitlang/editor@0.4.6",
+  "bobzhang/codemirror-lang@0.2.1",
   "moonbitlang/x@0.5.10",
   "moonbitlang/openseek@0.9.4",
   "openseek_desktop/backend@0.1.5",

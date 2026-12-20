@@ -1,17 +1,16 @@
-///| Maps the syntax layer's `@syntax.HighlightTag` onto Monaco's packed token
-/// metadata word and the matching `mtk<colorId>` theme color map.
+///| Maps the highlighting engine's token tags (`bobzhang/codemirror-lang`)
+/// onto Monaco's packed token metadata word and the matching `mtk<colorId>`
+/// theme color map.
 ///
-/// Monaco decouples *what* a token is (a `HighlightTag`, Monarch/TextMate scope,
-/// …) from *how* it is encoded for rendering: the renderer only ever sees a
-/// 32-bit metadata word (`encoded_token_attributes.mbt`) and resolves its class
-/// (`mtk<foregroundColorId>`) against a theme color map. This module is that
-/// bridge for the production lexers. It assigns each tag a stable foreground
-/// `ColorId` (and, for comments / strings / regexps, a `StandardTokenType`),
-/// then packs it via the `MetadataConsts` offsets.
-///
-/// The richness of `HighlightTag` (Keyword vs Type vs Function …) lives in the
-/// 9-bit foreground field, not the 2-bit `StandardTokenType`, so the whole tag
-/// set fits the word with no information loss.
+/// Monaco decouples *what* a token is (an engine `Tag`, Monarch/TextMate
+/// scope, …) from *how* it is encoded for rendering: the renderer only ever
+/// sees a 32-bit metadata word (`encoded_token_attributes.mbt`) and resolves
+/// its class (`mtk<foregroundColorId>`) against a theme color map. This module
+/// is that bridge. It assigns each tag a stable foreground `ColorId` (and, for
+/// comments / strings / regexps, a `StandardTokenType`; for emphasis and
+/// strong text, a font style), then packs it via the `MetadataConsts` offsets.
+/// The mapping is lossy: several tags share a color, so the word records how
+/// a token renders, not which tag produced it.
 
 ///|
 /// Theme foreground `ColorId`s. `1`/`2` are Monaco's reserved default
@@ -50,74 +49,9 @@ const COLOR_ID_REGEXP : Int32 = 12
 const COLOR_ID_INVALID : Int32 = 13
 
 ///|
-/// The foreground `ColorId` assigned to a tag. Groupings mirror the legacy
-/// `tokens.css` palette (e.g. punctuation/operator/delimiter share one color,
-/// constant/tag track the keyword color) so the post-flip output is the same
-/// colors under different class names.
-fn tag_foreground_color_id(tag : @syntax.HighlightTag) -> Int32 {
-  match tag {
-    Keyword | Constant | Tag => COLOR_ID_KEYWORD
-    Identifier | Variable | Attribute => COLOR_ID_VARIABLE
-    String => COLOR_ID_STRING
-    Number => COLOR_ID_NUMBER
-    Comment | CommentDoc => COLOR_ID_COMMENT
-    Punctuation | Operator | Delimiter => COLOR_ID_PUNCTUATION
-    Plain => @common_tokens.COLOR_ID_DEFAULT_FOREGROUND
-    Type => COLOR_ID_TYPE
-    Function => COLOR_ID_FUNCTION
-    StringEscape => COLOR_ID_STRING_ESCAPE
-    Regexp => COLOR_ID_REGEXP
-    Invalid => COLOR_ID_INVALID
-  }
-}
-
-///|
-/// The 2-bit `StandardTokenType` for a tag. Only comments, strings and regexps
-/// carry a non-`Other` type (Monaco uses these for bracket matching, electric
-/// characters, autoclosing, …); every other tag's identity is in its color.
-fn tag_standard_token_type(tag : @syntax.HighlightTag) -> Int32 {
-  match tag {
-    Comment | CommentDoc => @common_tokens.STANDARD_TOKEN_TYPE_COMMENT
-    String | StringEscape => @common_tokens.STANDARD_TOKEN_TYPE_STRING
-    Regexp => @common_tokens.STANDARD_TOKEN_TYPE_REGEX
-    _ => @common_tokens.STANDARD_TOKEN_TYPE_OTHER
-  }
-}
-
-///|
-/// Packs a `HighlightTag` into a Monaco token metadata word: foreground color id
-/// + font style + standard token type + language id, via the `MetadataConsts`
-/// offsets. The background field is set to the default so the word matches
-/// `LineTokens::default_token_metadata` for fields the renderer ignores.
-///
-/// The language field is 8 bits wide. A `language_id` outside
-/// `0..=@services.MAX_LANGUAGE_ID` packs as `0` (the null language, the
-/// codec's own overflow fallback) so it cannot alter the other fields.
-fn tag_to_metadata(
-  tag : @syntax.HighlightTag,
-  font_style~ : Int32 = @common_tokens.FONT_STYLE_NONE,
-  language_id~ : Int32 = 0,
-) -> UInt32 {
-  let language_id = if language_id >= 0 &&
-    language_id <= @services.MAX_LANGUAGE_ID {
-    language_id
-  } else {
-    0
-  }
-  ((language_id << @common_tokens.METADATA_LANGUAGEID_OFFSET) |
-  (tag_standard_token_type(tag) << @common_tokens.METADATA_TOKEN_TYPE_OFFSET) |
-  (font_style << @common_tokens.METADATA_FONT_STYLE_OFFSET) |
-  (tag_foreground_color_id(tag) << @common_tokens.METADATA_FOREGROUND_OFFSET) |
-  (
-    @common_tokens.COLOR_ID_DEFAULT_BACKGROUND <<
-    @common_tokens.METADATA_BACKGROUND_OFFSET
-  )).reinterpret_as_uint()
-}
-
-///|
 /// The production color map: `colorId -> CSS color`, indexed by foreground
 /// `ColorId`. Reuses the workbench `--vscode-token-*` custom properties so the
-/// `mtk<n>` classes render in the same colors as the legacy `tok-*` classes.
+/// `mtk<n>` classes follow the workbench theme.
 /// Mirrors Monaco's `TokenizationRegistry.getColorMap()` result.
 pub fn default_token_color_map() -> Array[String] {
   [
@@ -136,4 +70,100 @@ pub fn default_token_color_map() -> Array[String] {
      "var(--vscode-token-regexp)", // 12 COLOR_ID_REGEXP
      "var(--vscode-token-invalid)", // 13 COLOR_ID_INVALID
   ]
+}
+
+///|
+/// Monaco font-style bits. They match the private `FONT_STYLE_*` values in
+/// `viewer/common/tokens`.
+const FONT_STYLE_ITALIC : Int32 = 1
+
+///|
+const FONT_STYLE_BOLD : Int32 = 2
+
+///|
+/// The foreground `ColorId` for a tag. Groupings follow the
+/// `--vscode-token-*` palette: punctuation and operators share one color,
+/// tags and headings take the keyword color, and a `Readonly` variable keeps the constant color; the other modifiers keep
+/// their token type's color.
+fn tag_foreground_color_id(tag : @highlight.Tag) -> Int32 {
+  match tag.token_type() {
+    Keyword | Tag | Heading => COLOR_ID_KEYWORD
+    Variable if tag.has(Readonly) => COLOR_ID_KEYWORD
+    Variable | Property | Attribute => COLOR_ID_VARIABLE
+    String => COLOR_ID_STRING
+    Number => COLOR_ID_NUMBER
+    Comment | Quote => COLOR_ID_COMMENT
+    Operator | Punctuation => COLOR_ID_PUNCTUATION
+    Type | Meta => COLOR_ID_TYPE
+    Function | Link => COLOR_ID_FUNCTION
+    Escape => COLOR_ID_STRING_ESCAPE
+    Regexp => COLOR_ID_REGEXP
+    Invalid => COLOR_ID_INVALID
+    Emphasis | Strong | Inserted | Deleted =>
+      @common_tokens.COLOR_ID_DEFAULT_FOREGROUND
+  }
+}
+
+///|
+/// The 2-bit `StandardTokenType` for a tag. Only comments, strings
+/// (including escapes) and regexps carry a non-`Other` type (Monaco uses these
+/// for bracket matching, electric characters, autoclosing, …).
+fn tag_standard_token_type(tag : @highlight.Tag) -> Int32 {
+  match tag.token_type() {
+    Comment => @common_tokens.STANDARD_TOKEN_TYPE_COMMENT
+    String | Escape => @common_tokens.STANDARD_TOKEN_TYPE_STRING
+    Regexp => @common_tokens.STANDARD_TOKEN_TYPE_REGEX
+    _ => @common_tokens.STANDARD_TOKEN_TYPE_OTHER
+  }
+}
+
+///|
+/// Font style implied by a tag: Markdown emphasis is italic and
+/// strong text is bold.
+fn tag_font_style(tag : @highlight.Tag) -> Int32 {
+  match tag.token_type() {
+    Emphasis => FONT_STYLE_ITALIC
+    Strong => FONT_STYLE_BOLD
+    _ => @common_tokens.FONT_STYLE_NONE
+  }
+}
+
+///|
+/// Packs token fields into a Monaco token metadata word.
+///
+/// The language field is 8 bits wide. A `language_id` outside
+/// `0..=@services.MAX_LANGUAGE_ID` packs as `0` (the null language, the
+/// codec's own overflow fallback) so it cannot alter the other fields.
+fn pack_token_metadata(
+  foreground~ : Int32,
+  standard_token_type~ : Int32,
+  font_style~ : Int32,
+  language_id~ : Int32,
+) -> UInt32 {
+  let language_id = if language_id >= 0 &&
+    language_id <= @services.MAX_LANGUAGE_ID {
+    language_id
+  } else {
+    0
+  }
+  ((language_id << @common_tokens.METADATA_LANGUAGEID_OFFSET) |
+  (standard_token_type << @common_tokens.METADATA_TOKEN_TYPE_OFFSET) |
+  (font_style << @common_tokens.METADATA_FONT_STYLE_OFFSET) |
+  (foreground << @common_tokens.METADATA_FOREGROUND_OFFSET) |
+  (
+    @common_tokens.COLOR_ID_DEFAULT_BACKGROUND <<
+    @common_tokens.METADATA_BACKGROUND_OFFSET
+  )).reinterpret_as_uint()
+}
+
+///|
+/// Packs a tag into a Monaco token metadata word: foreground color id, font
+/// style, standard token type and language id, with the default background.
+fn tag_to_metadata(tag : @highlight.Tag, language_id~ : Int32 = 0) -> UInt32 {
+  pack_token_metadata(
+    foreground=tag_foreground_color_id(tag),
+    standard_token_type=tag_standard_token_type(tag),
+    font_style=tag_font_style(tag),
+    language_id~,
+  )
 }

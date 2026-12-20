@@ -11,11 +11,8 @@ import {
   "moonbitlang/core/encoding/percent",
   "moonbitlang/core/immut/vector",
   "moonbitlang/core/json",
-  "moonbitlang/editor/syntax",
-  "moonbitlang/editor/syntax/lang_javascript",
-  "moonbitlang/editor/syntax/lang_json",
-  "moonbitlang/editor/syntax/lang_moon_config",
-  "moonbitlang/editor/syntax/lang_moonbit",
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/html" @syntax_html,
   "moonbitlang/openseek/workspace_file_ref",
 }

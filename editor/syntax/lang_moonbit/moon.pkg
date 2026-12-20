@@ -1,4 +1,0 @@
-import {
-  "moonbitlang/editor/syntax",
-  "moonbitlang/core/list",
-}

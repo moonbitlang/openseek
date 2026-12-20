@@ -335,27 +335,14 @@ fn working_feedback_message(
 }
 
 ///|
-/// Register syntax highlighting for the languages the panel can recognize.
-/// MoonBit source and standalone `.mbtx` scripts share a tokenizer and language
-/// services. Files of any other type render as plain text.
+/// Register syntax highlighting for the languages the panel can recognize:
+/// the editor's highlighting languages. MoonBit source and standalone `.mbtx`
+/// scripts share a tokenizer and language services. Files of any other type
+/// render as plain text.
 fn register_tokenizers() -> Unit {
-  @languages.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "javascript",
-    @lang_javascript.JavascriptTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider("json", @lang_json.JsonTokenizer())
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    @languages.languages.set_tokens_provider(language_id, create) |> ignore
+  })
   install_moonbit_markdown_comment_provider()
 }
 
@@ -1784,6 +1771,10 @@ fn language_id(name : String) -> String {
     lower.has_suffix(".mjs") ||
     lower.has_suffix(".cjs") {
     "javascript"
+  } else if lower.has_suffix(".ts") ||
+    lower.has_suffix(".mts") ||
+    lower.has_suffix(".cts") {
+    "typescript"
   } else if lower.has_suffix(".json") || lower.has_suffix(".jsonl") {
     "json"
   } else if lower.has_suffix(".md") {

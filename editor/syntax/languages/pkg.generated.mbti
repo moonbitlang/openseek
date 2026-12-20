@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor/syntax/languages"
+
+import {
+  "bobzhang/codemirror-lang/syntax",
+}
+
+// Values
+pub fn create_tokenizer(String) -> @syntax.Tokenizer?
+
+pub let editor_language_ids : ReadOnlyArray[String]
+
+pub fn register_editor_languages((String, () -> @syntax.Tokenizer) -> Unit) -> Unit
+
+pub let registry : @syntax.Registry
+
+pub fn tokenizer_factory(String) -> (() -> @syntax.Tokenizer)?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,11 @@
+import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "bobzhang/codemirror-lang/syntax/javascript" @highlight_javascript,
+  "bobzhang/codemirror-lang/syntax/markdown" @highlight_markdown,
+  "bobzhang/codemirror-lang/syntax/moon_config" @highlight_moon_config,
+  "bobzhang/codemirror-lang/syntax/moonbit" @highlight_moonbit,
+}
+
+import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+} for "test"

@@ -600,6 +600,8 @@ test "language_id maps known extensions and falls back to plain text" {
   assert_eq(language_id("run.mbtx"), "moonbit")
   assert_eq(language_id("bundle.js"), "javascript")
   assert_eq(language_id("config.mjs"), "javascript")
+  assert_eq(language_id("main.ts"), "typescript")
+  assert_eq(language_id("vite.config.MTS"), "typescript")
   assert_eq(language_id("moon.mod.json"), "json")
   assert_eq(language_id("events.jsonl"), "json")
   assert_eq(language_id("EVENTS.JSONL"), "json")

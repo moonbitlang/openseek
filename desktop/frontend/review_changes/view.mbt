@@ -159,7 +159,7 @@ fn excerpt_preview(
     @syntax_html.diff_preview(
       rows,
       label~,
-      tokenizer=@lang_moonbit.MoonBitTokenizer(),
+      tokenizer?=@syntax_languages.create_tokenizer("moonbit"),
     )
   } else {
     @syntax_html.diff_preview(rows, label~)

@@ -5,25 +5,20 @@
 // `73badec15dc0fbf27c06c4c5b80b0da12ccf9e8e624609570d611f96cfadba4c`.
 
 ///|
-priv struct CursorTokenizationCountingTokenizer {
-  calls : Ref[Int32]
-}
-
-///|
-impl @syntax.LineTokenizer for CursorTokenizationCountingTokenizer with fn initial_state(
-  _self,
-) {
-  TokenizerState()
-}
-
-///|
-impl @syntax.LineTokenizer for CursorTokenizationCountingTokenizer with fn tokenize_line(
-  self,
-  _line_text,
-  state,
-) {
-  self.calls.val += 1
-  ([], state)
+/// A stateless tokenizer factory that counts tokenized lines in `calls`.
+fn cursor_counting_tokenizer(calls : Ref[Int32]) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("cursor_counting_tokenizer", initial=(), tokenize_line=(
+      line_text,
+      state,
+      sink,
+    ) => {
+      calls.val += 1
+      ignore(line_text)
+      ignore(sink)
+      state
+    }).tokenizer()
+  }
 }
 
 ///|
@@ -34,9 +29,10 @@ impl @syntax.LineTokenizer for CursorTokenizationCountingTokenizer with fn token
 test "issue #46314: ViewModel is out of sync with Model!" {
   let language_id = "cursor-tokenization-issue-46314"
   let calls = Ref(0)
-  let registration = @syntax.tokenization_registry.register(language_id, CursorTokenizationCountingTokenizer::{
-    calls,
-  })
+  let registration = @syntax.tokenization_registry.register(
+    language_id,
+    cursor_counting_tokenizer(calls),
+  )
   let model = test_model("Just text", language_id~)
   let first = CodeEditorWidget::CodeEditorWidget()
   let second = CodeEditorWidget::CodeEditorWidget()

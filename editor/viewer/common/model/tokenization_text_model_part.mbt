@@ -43,9 +43,9 @@ fn TokenizationTextModelPart::TokenizationTextModelPart(
     attached_views,
     language_id => {
       @syntax.tokenization_registry
-      .get(language_id)
+      .create_tokenizer(language_id)
       .map(tokenizer => {
-        public_tokenizer_adapter(
+        engine_tokenizer_adapter(
           tokenizer, @services.language_id_codec, language_id,
         )
       })

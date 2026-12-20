@@ -157,9 +157,11 @@ common -> foundations
   cancellable registrations.
 - `language`: backend-neutral diagnostic, hover, location, and symbol provider
   contracts.
-- `syntax` and `syntax/lang_*`: stateful line-tokenization contracts and
-  concrete compile-time lexers. `syntax/examples/*` contains opt-in reference
-  implementations for examples and test-mode consumers.
+- `syntax`: the registry of tokenizer factories for the shared highlighting
+  engine (`bobzhang/codemirror-lang`). `syntax/languages` selects the editor's
+  languages for hosts, Markdown code blocks and the standalone HTML renderers;
+  `syntax/examples/*` contains opt-in reference tokenizers for examples and
+  test-mode consumers.
 - `platform/log`: host-neutral logging.
 
 ### Viewer common tier
@@ -615,8 +617,8 @@ script:
 - The root `viewer` package is the external browser facade; embedders use it and
   public `viewer/common/**` contracts rather than private browser/contribution
   implementation packages. The embedded example keeps this surface compiling.
-- Concrete `syntax/lang_*` packages are selected by hosts, examples, or tests,
-  not by the reusable viewer core.
+- Concrete languages (`syntax/languages`) are registered by hosts, examples,
+  or tests, not by the reusable viewer core.
 
 ## Coordinates
 
