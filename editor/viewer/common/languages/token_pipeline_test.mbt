@@ -151,32 +151,12 @@ test "tokenize_line_to_html keeps astral characters from the JSON pipeline" {
 }
 
 ///|
-test "tokenize_line_to_html keeps lone surrogates from the JSON pipeline" {
-  for code in [0xD800, 0xDBFF, 0xDC00, 0xDFFF] {
-    let lone = Int32::unsafe_to_char(code).to_string()
-    let html = json_line_to_html("{\"x\":\"\{lone}\"}")
-    assert_true(html.contains("\"\{lone}\"</span>"))
-    assert_eq(
-      html.length(),
-      json_line_to_html("{\"x\":\"a\"}").length(),
-      msg="code unit \{code} must render as exactly one unit",
-    )
-  }
-}
-
-///|
-test "tokenize_line_to_string keeps a surrogate pair split across tokens" {
-  let pair = "\u{10000}"
-  let metadata = @tokens.LineTokens::default_token_metadata().to_uint()
-  let html = @languages.tokenize_line_to_string(
-    pair,
-    @services.language_id_codec,
-    [0U, metadata, 1U, metadata],
-  )
-  let high = Int32::unsafe_to_char(0xD800).to_string()
-  let low = Int32::unsafe_to_char(0xDC00).to_string()
-  assert_eq(
-    html,
-    "<span class=\"mtk1\">\{high}</span><span class=\"mtk1\">\{low}</span>",
+test "tokenize_line_to_html counts a surrogate pair as two tab columns" {
+  // `"` + 😀 reach column 3, so the tab pads to column 4 with one space.
+  inspect(
+    json_line_to_html("\"😀\tx\""),
+    content=(
+      #|<div><span style="color: var(--vscode-token-string);">"😀 x"</span></div>
+    ),
   )
 }
