@@ -2915,9 +2915,10 @@ fn model_shown_result(
 }
 
 ///|
-/// How many tool-error cards `render_session` draws for `mode` — i.e. failed
-/// tool results actually shown, so it equals the number of `.card.tool.error`
-/// elements on screen. `RawLog` shows every errored `ToolResult`; `ModelView`
+/// How many failed tool results `render_session` draws for `mode`, so it
+/// equals the number of failed call rows a result is folded into
+/// (`.tool-call.has-result.tool-call-failed`) plus the `.card.tool.error`
+/// cards of results that pair with no single call. `RawLog` shows every errored `ToolResult`; `ModelView`
 /// shows only those the projection emitted and the view trusts (see
 /// `model_shown_result`). Used to drive the "find failures" controls.
 pub fn rendered_error_count(
