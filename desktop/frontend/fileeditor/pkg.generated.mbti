@@ -326,6 +326,12 @@ pub enum HistoryDiffSide {
 }
 
 #derive(Eq)
+pub(all) enum MarkdownViewMode {
+  MarkdownRendered
+  MarkdownSource
+}
+
+#derive(Eq)
 pub(all) enum MbtiViewMode {
   MbtiDiagram
   MbtiSource
@@ -457,6 +463,7 @@ pub(all) enum Msg {
   RevealSemanticReviewSectionChange(String, Bool)
   ToggleReviewProgress
   MbtiViewModeSelected(MbtiViewMode)
+  MarkdownViewModeSelected(MarkdownViewMode)
   MoonModViewModeSelected(MoonModViewMode)
   PackageGraphRequestLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, source~ : String)
   PackageGraphRequestFailed(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, message~ : String)
@@ -805,6 +812,7 @@ pub(all) struct State {
   download : @common.Uri?
   download_generation : Int32
   mbti_view_modes : Map[@common.Uri, MbtiViewMode]
+  markdown_view_modes : Map[@common.Uri, MarkdownViewMode]
   moon_mod_view_modes : Map[@common.Uri, MoonModViewMode]
   package_graphs : Map[@common.Uri, PackageGraphState]
   package_graph_generation : Int32

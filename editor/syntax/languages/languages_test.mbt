@@ -13,6 +13,7 @@ test "every editor language id resolves to an engine tokenizer" {
       #|  ("javascript", Some("javascript")),
       #|  ("typescript", Some("typescript")),
       #|  ("json", Some("json")),
+      #|  ("markdown", Some("markdown")),
       #|  ("moonbit-config", Some("moon_config")),
       #|  ("css", Some("css")),
       #|  ("scss", Some("scss")),

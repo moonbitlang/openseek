@@ -6,9 +6,8 @@
 /// Moon configuration files, CSS with SCSS and Less, HTML (with embedded
 /// scripts and styles), SQL and its dialects, TOML and YAML, with every alias
 /// the engine gives them (`mbt`, `mbtx`, `js`, `ts`, `md`, `moon.pkg`, `yml`,
-/// `postgresql`, ...). Markdown is here so fenced code blocks and MoonBit's
-/// `#|` blocks can embed it; whether a Markdown file is itself highlighted is
-/// the host's choice.
+/// `postgresql`, ...). Markdown also serves fenced code blocks and MoonBit's
+/// `#|` blocks, which embed it.
 ///
 /// Every language here is linked into each bundle that imports this package.
 pub let registry : @highlight.Registry = @highlight.Registry::new(
@@ -39,11 +38,12 @@ let engine_names : ReadOnlyArray[(String, String)] = [
 
 ///|
 /// The editor language ids that hosts register for highlighting, each a name
-/// `registry` knows directly or through `engine_names`. Markdown is left out:
-/// hosts render Markdown files through their own presentations.
+/// `registry` knows directly or through `engine_names`. Registering
+/// `markdown` only colours models whose language is `markdown`; whether a
+/// Markdown file is rendered or shown as source stays the host's choice.
 pub let editor_language_ids : ReadOnlyArray[String] = [
-  "moonbit", "javascript", "typescript", "json", "moonbit-config", "css", "scss",
-  "less", "html", "sql", "toml", "yaml",
+  "moonbit", "javascript", "typescript", "json", "markdown", "moonbit-config", "css",
+  "scss", "less", "html", "sql", "toml", "yaml",
 ]
 
 ///|
