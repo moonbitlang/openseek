@@ -129,7 +129,7 @@ let artifact_frame_resize : String =
 ///|
 fn has_ascii_prefix_ignore_case(text : StringView, prefix : String) -> Bool {
   text.length() >= prefix.length() &&
-  text.unsafe_view(start=0, end=prefix.length()).equal_ignore_ascii_case(prefix)
+  text[:prefix.length()].equal_ignore_ascii_case(prefix)
 }
 
 ///|
