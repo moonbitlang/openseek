@@ -220,3 +220,15 @@ extern "js" fn main_scrolled_to_bottom() -> Bool = "() => { const main = documen
 ///|
 /// Scroll `.main` to its bottom once the freshly rendered events are laid out.
 extern "js" fn scroll_main_to_bottom() -> Unit = "() => { requestAnimationFrame(() => requestAnimationFrame(() => { const main = document.querySelector('.main'); if (main) main.scrollTop = main.scrollHeight; })); }"
+
+///|
+/// GET `url` and resolve to its body text; a non-2xx status or a network
+/// failure rejects with `HTTP <code> <reason>` or the browser's message.
+extern "js" fn browser_fetch_text(url : String) -> @js.Promise[String] =
+  #|(url) => fetch(url).then((response) => {
+  #|  if (!response.ok) {
+  #|    const reason = response.statusText ? ` ${response.statusText}` : "";
+  #|    throw new Error(`HTTP ${response.status}${reason}`);
+  #|  }
+  #|  return response.text();
+  #|})

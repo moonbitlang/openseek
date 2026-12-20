@@ -742,10 +742,17 @@ fn fetch_text(
   // A standalone export bakes the API responses into `window.__OPENSEEK_DATA__`,
   // so answer from there when present and skip the network entirely; a normal
   // server build has no such global and falls through to HTTP unchanged.
+  //
+  // Otherwise the browser reads the body itself. `@http.get` streams it
+  // through `moonbitlang/async`'s pipe in 4 KiB chunks, and each chunk waits a
+  // `setTimeout(0)` turn (at least 4 ms once nested), so a 27 MB session log
+  // took minutes to arrive.
   if embedded_has(url) {
     emit(to_msg(Ok(embedded_get(url))))
   } else {
-    @http.get(url).expect_text(emit.map(to_msg))
+    @cmd.attempt(result => emit(to_msg(result)), () => {
+      browser_fetch_text(url).wait()
+    })
   }
 }
 
