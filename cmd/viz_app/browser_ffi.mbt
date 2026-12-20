@@ -11,7 +11,11 @@ fn read_hash_params() -> HashParams? {
     return None
   }
   let hash : String = location.get_with_string("hash")
-  let query = if hash.has_prefix("#") { hash[1:].to_owned() } else { hash }
+  let query = if hash.strip_prefix("#") is Some(rest) {
+    rest.to_owned()
+  } else {
+    hash
+  }
   let params : @js.Value = @js.globalThis.new_with_string("URLSearchParams", [
     query,
   ])

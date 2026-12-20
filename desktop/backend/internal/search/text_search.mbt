@@ -313,8 +313,9 @@ fn expand_text_search_view_globs(value : String) -> Array[String] {
       push_unique_text_search_glob(expanded, seen, "./**")
       continue
     }
-    if entry.has_prefix("./") || entry.has_prefix(".\\") {
-      let rooted = entry.replace_all(old="\\", new="/")[2:]
+    if entry =~ (re"^\.[/\\]", after~) {
+      let rooted = after
+        .replace_all(old="\\", new="/")
         .trim_end(chars="/")
         .to_owned()
       if rooted.is_empty() {
