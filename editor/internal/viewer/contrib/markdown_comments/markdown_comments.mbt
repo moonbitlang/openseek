@@ -291,15 +291,16 @@ fn matches_at(text : String, offset : Int32, candidate : String) -> Bool {
 fn find_from(text : String, candidate : String, start : Int32) -> Int32 {
   let from = start.max(0)
   guard candidate != "" && from <= text.length() else { return -1 }
-  match text.unsafe_view(start=from, end=text.length()).find(candidate) {
-    Some(index) => from + index
+  let rest = text[from:]
+  match rest.find(candidate) {
+    Some(index) => rest.start_offset() + index
     None => -1
   }
 }
 
 ///|
 fn slice(text : String, start : Int32, end : Int32) -> String {
-  text.unsafe_substring(start~, end~)
+  text[start:end].to_owned()
 }
 
 ///|

@@ -302,7 +302,8 @@ async fn edit_file(
         "edited \{@agent_tool.brief_basename(path)}:\{brief_span} (insert)",
       )
     }
-    let new_content = "\{content.unsafe_substring(start=0, end=at)}\{input.new_string}\{content.unsafe_substring(start=at, end=content.length())}"
+    let (before, after) = content.split_at(at)
+    let new_content = "\{before}\{input.new_string}\{after}"
     return commit_edit(
       path,
       original_content=content,
@@ -338,7 +339,7 @@ async fn edit_file(
           )
       }
   }
-  let norm_global = region.prefix.length() + match_start
+  let norm_global = region.start_offset + match_start
   let orig_global = offset_map[norm_global]
   let orig_end = if norm_global + norm_old.length() < offset_map.length() {
     offset_map[norm_global + norm_old.length()]
@@ -346,7 +347,9 @@ async fn edit_file(
     content.length()
   }
   let match_line = line_number_at_offset(content, orig_global)
-  let new_content = "\{content.unsafe_substring(start=0, end=orig_global)}\{input.new_string}\{content.unsafe_substring(start=orig_end, end=content.length())}"
+  let (before, _) = content.split_at(orig_global)
+  let (_, after) = content.split_at(orig_end)
+  let new_content = "\{before}\{input.new_string}\{after}"
   let summary = if is_quote_match {
     "ok: replaced 1 occurrence(s) at line \{match_line} in \{path} (quote-normalized match)"
   } else {
@@ -507,7 +510,7 @@ async fn preview_replace_all(
     }
   }
 
-  let prefix_length = region.prefix.length()
+  let prefix_length = region.start_offset
   let needle = input.old_string[:]
   let mut from = 0
   while region.body[from:].find(needle) is Some(found) {
@@ -726,12 +729,8 @@ fn line_text_at(
   } else {
     content.length()
   }
-  let text = content.unsafe_substring(start~, end~)
-  if text.has_suffix("\n") {
-    text.unsafe_substring(start=0, end=text.length() - 1)
-  } else {
-    text
-  }
+  let end = if end > start && content[end - 1] == '\n' { end - 1 } else { end }
+  content[start:end].to_owned()
 }
 
 ///|
@@ -1506,8 +1505,8 @@ fn edit_reject_report(
 
 ///|
 priv struct EditRegion {
-  prefix : String
   body : String
+  start_offset : Int32
 }
 
 ///|
@@ -1525,10 +1524,7 @@ fn select_edit_region(
   // clamps make ranges beyond EOF select an empty suffix without panicking.
   let start = start.clamp(min=0, max=content.length())
   let end = end.clamp(min=start, max=content.length())
-  {
-    prefix: content.unsafe_substring(start=0, end=start),
-    body: content.unsafe_substring(start~, end~),
-  }
+  { body: content[start:end].to_owned(), start_offset: start, }
 }
 
 ///|
@@ -1590,9 +1586,9 @@ fn old_string_context(
     let ls = @line_offset.line_start_offset(content, line_no)
     let le = @line_offset.line_end_offset(content, line_no)
     let line_text = if le > ls && content[le - 1] == '\n' {
-      content.unsafe_substring(start=ls, end=le - 1)
+      content[ls:le - 1]
     } else {
-      content.unsafe_substring(start=ls, end=le)
+      content[ls:le]
     }
     let gutter = if line_no >= start_line &&
       (end_line is None || line_no <= search_end) {

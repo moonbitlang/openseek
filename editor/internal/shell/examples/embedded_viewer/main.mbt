@@ -342,17 +342,11 @@ impl @language.MarkdownCommentProvider for EmbeddedAlignmentMarkdownProvider wit
       continue
     }
     let start_line_number = line_number
-    let markdown : Array[String] = []
+    let markdown : Array[StringView] = []
     while line_number <= snapshot.line_count() {
-      let line = snapshot.get_line_content(line_number).trim().to_owned()
-      if !line.has_prefix("//~") {
-        break
-      }
-      let mut start = 3
-      if start < line.length() && line[start].to_int() == 32 {
-        start += 1
-      }
-      markdown.push(line.unsafe_substring(start~, end=line.length()))
+      let line = snapshot.get_line_content(line_number).trim()
+      guard line =~ (re"^//~ ?", after=content) else { break }
+      markdown.push(content)
       line_number += 1
     }
     blocks.push({

@@ -9,16 +9,23 @@ pub fn normalize_content_for_matching(
 ) -> (String, Array[Int32]) {
   let result = StringBuilder()
   let map : Array[Int32] = []
+  let mut rest = content[:]
   let mut i = 0
-  while i < content.length() {
-    map.push(i)
-    if i + 1 < content.length() && content[i] == '\r' && content[i + 1] == '\n' {
+  while rest is [ch, .. tail] {
+    if ch == '\r' && tail is ['\n', .. after] {
+      map.push(i)
       result.write_char('\n')
+      rest = after
       i += 2
-    } else {
-      result.write_string(content.unsafe_substring(start=i, end=i + 1))
-      i += 1
+      continue
     }
+    // One map entry per output code unit: a surrogate pair maps both units.
+    for unit in 0..<ch.utf16_len() {
+      map.push(i + unit)
+    }
+    result.write_char(ch)
+    rest = tail
+    i += ch.utf16_len()
   }
   (result.to_string(), map)
 }
