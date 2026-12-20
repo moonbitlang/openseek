@@ -248,8 +248,8 @@ test "generated source preserves missing final newline" {
 
 ///|
 test "generated source filters markdown comments" {
+  // language = markdown
   let markdown =
-    // language = markdown
     #|# Title
     #|
     #|<!-- hidden block
