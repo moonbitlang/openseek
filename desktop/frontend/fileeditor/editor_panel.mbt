@@ -369,6 +369,20 @@ fn uses_moon_mod_presentation(name : String) -> Bool {
 }
 
 ///|
+/// The model language for the code or rich Markdown Viewer. A Markdown file
+/// shown as source is coloured as Markdown, including a literate `.mbt.md`
+/// whose rendered model stays `moonbit` for its code blocks. Only the language
+/// differs: the text, and so every offset hover and navigation resolve, is the
+/// file's own.
+fn viewer_language_id(name : String, markdown_source~ : Bool) -> String {
+  if markdown_source && uses_markdown_presentation(name) {
+    "markdown"
+  } else {
+    language_id(name)
+  }
+}
+
+///|
 fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
   if name.to_lower().has_suffix(".mbt.md") {
     @viewer.MoonBitMarkdown
@@ -378,9 +392,9 @@ fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
 }
 
 ///|
-/// The language for diff-editor models. Markdown documents diff as
-/// unhighlighted source: tokenizing them as code (e.g. `.mbt.md` as MoonBit)
-/// would paint prose like source code.
+/// The language for diff-editor models. Markdown documents diff as Markdown
+/// source: tokenizing them as code (e.g. `.mbt.md` as MoonBit) would paint
+/// prose like source code.
 fn diff_language_id(name : String) -> String {
   if uses_markdown_presentation(name) {
     "markdown"
@@ -994,7 +1008,12 @@ fn show_history_diff_in_viewer(
       dispose_diff_comparison_models(previous)
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1347,6 +1366,7 @@ fn show_file_in_viewer(
   range~ : @common.Range? = None,
   annotation? : String,
   restore_scroll~ : Bool = false,
+  markdown_source~ : Bool = false,
   review_original? : String,
   diff? : (String, String),
   search_highlights? : @grep_search.EditorHighlights,
@@ -1360,7 +1380,7 @@ fn show_file_in_viewer(
       viewer_state.markdown_viewer is Some(markdown_viewer) else {
       return
     }
-    let show_markdown = uses_markdown_presentation(name)
+    let show_markdown = uses_markdown_presentation(name) && !markdown_source
     // The URI is the file's absolute path and host identity. The hover
     // provider pairs it with the active navigation root. A notice document
     // (withheld binary/oversized file) has no file behind it, so its inert
@@ -1433,7 +1453,10 @@ fn show_file_in_viewer(
         if code_model is Some(_) && viewer.save_view_state() is Some(view_state) {
           viewer_state.view_states[prev.to_string()] = view_state
         }
+        // A hidden rendered host has no offsets to read; its position was
+        // parked before the render that hid it.
         if markdown_model is Some(_) &&
+          editor_surface_host_visible(MarkdownViewerHostId) &&
           markdown_viewer.save_view_state() is Some(view_state) {
           viewer_state.markdown_view_states[prev.to_string()] = view_state
         }
@@ -1443,7 +1466,7 @@ fn show_file_in_viewer(
       let text_model = @model.TextModel(
         uri,
         name,
-        language_id(name),
+        viewer_language_id(name, markdown_source~),
         version,
         "v\{version}",
         content,
@@ -1610,7 +1633,12 @@ fn show_file_in_viewer(
       }
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1671,6 +1699,23 @@ fn clear_viewer() -> @cmd.Cmd {
     clear_semantic_review_editors()
   })
   @cmd.batch([clear, clear_office_surface()])
+}
+
+///|
+/// Save the rendered Markdown reading position while its host is still
+/// visible. A show runs after the next render, and a render that hides the
+/// host (the tab switched to Source, a file shown as code, or a comparison)
+/// leaves the widget measuring a hidden viewport whose offsets read as zero.
+fn park_markdown_view_state() -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    if viewer_state.document is Some(document) &&
+      viewer_state.markdown_viewer is Some(markdown_viewer) &&
+      markdown_viewer.get_model() is Some(_) &&
+      editor_surface_host_visible(MarkdownViewerHostId) &&
+      markdown_viewer.save_view_state() is Some(view_state) {
+      viewer_state.markdown_view_states[document.to_string()] = view_state
+    }
+  })
 }
 
 ///|

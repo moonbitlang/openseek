@@ -19,10 +19,12 @@ The editor's languages are selected in
 TypeScript and JSON dialects, Markdown, the Moon configuration files, CSS with
 SCSS and Less, HTML with its scripts and styles, SQL, TOML and YAML. Every
 bundle that imports `syntax/languages` links all of them.
-Hosts register the editor's model languages (`editor_language_ids`, which
-leave Markdown out) with `@syntax_languages.register_editor_languages`, or
-register their own factories. Markdown is reached by name through
-`create_tokenizer`, for example by Markdown code fences. A small stateless tokenizer for tests lives in
+Hosts register the editor's model languages (`editor_language_ids`) with
+`@syntax_languages.register_editor_languages`, or register their own
+factories. Registering Markdown colours a model whose language is `markdown`
+(a Markdown file shown as source); whether a Markdown file is rendered or
+shown as source is the host's choice. Markdown code fences reach every
+language by name through `create_tokenizer`. A small stateless tokenizer for tests lives in
 [`examples/plain_tokenizer`](./examples/plain_tokenizer/README.mbt.md).
 
 A registry miss is encoded by the model tokenization part as one default token
