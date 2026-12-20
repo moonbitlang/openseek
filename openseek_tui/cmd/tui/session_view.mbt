@@ -50,7 +50,7 @@ fn session_items(
       }
     Assistant(message) => {
       if message.reasoning_content() is Some(reasoning) && !reasoning.is_blank() {
-        items.push(reasoning_item(reasoning))
+        items.push(reasoning_item(None))
       }
       if !message.content().is_blank() {
         items.push(Response(message.content()))
@@ -216,6 +216,9 @@ test "session history still renders a reasoning-bearing final answer once" {
   let items = session_transcript_items(session)
   inspect(items.length(), content="3")
   guard items[1] is Thought(_) else { fail("expected durable reasoning") }
+  // A resumed session has no timing for its thoughts: the line says only
+  // that the model thought, never what.
+  assert_true(draws_same(items[1], expected_thought("thought")))
   guard items[2] is Response(answer) else { fail("expected one answer") }
   assert_eq(answer, "answer")
 }

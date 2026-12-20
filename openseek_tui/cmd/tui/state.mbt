@@ -80,8 +80,27 @@ priv enum RunState {
 
 ///|
 priv enum StreamingPreview {
-  Reasoning(String)
+  // The model is reasoning. Its text is not previewed — it scrolls by too
+  // fast to read — so the row shows only how long it has been thinking
+  // (`State::thinking_span`); the full reasoning still reaches the transcript's
+  // backing session log.
+  Reasoning
   Response(String)
+}
+
+///|
+/// When the current step's reasoning started streaming, and when the answer
+/// that followed it began: the span `✻ thought for Ns` reports.
+priv struct ThinkingSpan {
+  started_ms : Int64
+  mut ended_ms : Int64?
+}
+
+///|
+/// How long `span` lasted, in whole seconds: up to the answer's first delta
+/// when one arrived, otherwise up to `now_ms` (the reasoning's commit).
+fn ThinkingSpan::duration_secs(self : ThinkingSpan, now_ms : Int64) -> Int64 {
+  elapsed_seconds(self.started_ms, self.ended_ms.unwrap_or(now_ms))
 }
 
 ///|
@@ -151,6 +170,10 @@ priv struct State {
   // the first answer delta replaces it with the response preview because the
   // TUI has one live activity row. Completed content is appended separately.
   mut streaming_preview : StreamingPreview?
+  // The current step's reasoning timing, from its first reasoning delta; the
+  // thought transcript entry reports it. None before a step reasons, and for
+  // reasoning that arrives whole (no deltas to time).
+  mut thinking_span : ThinkingSpan?
   // Steering input sent to the engine but not yet confirmed (no
   // steer_applied/steer_dropped back). Shown on the activity line so the
   // moment of pressing Enter is acknowledged immediately — the transcript
@@ -194,6 +217,7 @@ fn State::State(config : AppConfig) -> State {
     pending_steers: [],
     step_response: None,
     streaming_preview: None,
+    thinking_span: None,
     usage: None,
     schedule: None,
     goal: None,
@@ -213,6 +237,7 @@ fn State::start_run(self : State, started_ms : Int64) -> Int32 {
   self.run = Running(started_ms)
   self.step_response = None
   self.streaming_preview = None
+  self.thinking_span = None
   self.run_id
 }
 
@@ -236,6 +261,7 @@ fn State::finish_run(self : State) -> Unit {
   self.pending_steers.clear()
   self.step_response = None
   self.streaming_preview = None
+  self.thinking_span = None
 }
 
 ///|

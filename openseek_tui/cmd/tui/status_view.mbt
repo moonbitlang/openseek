@@ -153,14 +153,11 @@ fn pending_steer_segment(steers : Array[String]) -> Array[@doc.Span] {
 ///|
 /// A streaming activity line: the dim `label` followed by the tail of `text`
 /// clipped to the columns the label (and any pending-steer acknowledgment)
-/// leaves free, so the newest characters always fit the row. The preview
-/// dims with `dim_preview` (reasoning reads as an aside; content reads at
-/// full strength).
+/// leaves free, so the newest characters always fit the row.
 fn streaming_activity_spans(
   label : String,
   text : String,
   cols~ : Int32,
-  dim_preview~ : Bool,
   reserved~ : Int32,
 ) -> Array[@doc.Span] {
   let budget = cols -
@@ -168,13 +165,24 @@ fn streaming_activity_spans(
     reserved -
     @displaytext.DisplayText(label).width()
   let preview = tail_columns(text, budget.max(16))
+  [Span(DisplayText(label), style=@style.dim), @doc.Span::plain(preview)]
+}
+
+///|
+/// The activity row while the model reasons: `✻ Thinking (12s)`, with no
+/// reasoning text. The `✻` blinks by toggling with a blank on each elapsed
+/// second; the 1 s `Tick` redraws the row as the timer advances, so the blink
+/// needs no terminal support (SGR 5 is ignored by many terminals) and keeps
+/// time with the counter beside it.
+fn thinking_activity_spans(elapsed_secs : Int64) -> Array[@doc.Span] {
+  let marker = if elapsed_secs % 2L == 0L { "✻ " } else { "  " }
   [
-    Span(DisplayText(label), style=@style.dim),
-    if dim_preview {
-      Span(DisplayText(preview), style=@style.dim)
-    } else {
-      @doc.Span::plain(preview)
-    },
+    @doc.Span::plain(marker),
+    @doc.Span::plain("Thinking"),
+    Span(
+      DisplayText(" (\{format_elapsed_compact(elapsed_secs)})"),
+      style=@style.dim,
+    ),
   ]
 }
 
@@ -206,30 +214,55 @@ fn format_activity_text(state : State, cols~ : Int32) -> @doc.Text? {
   } else {
     0
   }
-  if state.streaming_preview is Some(preview) {
-    let (label, text, dim_preview) = match preview {
-      Reasoning(text) => ("Thinking ", text, true)
-      Response(text) => ("Streaming ", text, false)
-    }
-    if !text.is_blank() {
-      let spans = streaming_activity_spans(
-        label,
-        text,
-        cols~,
-        dim_preview~,
-        reserved~,
+  let now_ms = @env.now().reinterpret_as_int64()
+  match state.streaming_preview {
+    Some(Reasoning) => {
+      let thinking_started_ms = match state.thinking_span {
+        Some(span) => span.started_ms
+        None => started_ms
+      }
+      let spans = thinking_activity_spans(
+        elapsed_seconds(thinking_started_ms, now_ms),
       )
       return Some(Text(spans + steer_segment))
     }
+    Some(Response(text)) if !text.is_blank() => {
+      let spans = streaming_activity_spans("Streaming ", text, cols~, reserved~)
+      return Some(Text(spans + steer_segment))
+    }
+    _ => ()
   }
-  let elapsed = format_elapsed_compact(
-    elapsed_seconds(started_ms, @env.now().reinterpret_as_int64()),
-  )
+  let elapsed = format_elapsed_compact(elapsed_seconds(started_ms, now_ms))
   let spans : Array[@doc.Span] = [
     @doc.Span::plain("Working"),
     Span(DisplayText(" (\{elapsed})"), style=@style.dim),
   ]
   Some(Text(spans + steer_segment))
+}
+
+///|
+/// Whether two rows or items would draw the same: same text, same styles.
+/// `@doc.Text` and transcript items expose no plain-text view outside the
+/// `tui` packages, so tests compare their debug forms. A test seam.
+fn draws_same(actual : &Debug, expected : &Debug) -> Bool {
+  @debug.to_string(actual) == @debug.to_string(expected)
+}
+
+///|
+/// The thinking row `thinking_activity_spans` should draw, spelled out. A
+/// test seam.
+fn expected_thinking_row(marker : String, elapsed : String) -> @doc.Text {
+  Text([
+    @doc.Span::plain(marker),
+    @doc.Span::plain("Thinking"),
+    Span(DisplayText(" (\{elapsed})"), style=@style.dim),
+  ])
+}
+
+///|
+/// The one-line `✻` thought entry, spelled out. A test seam.
+fn expected_thought(title : String) -> @ui.TranscriptItem {
+  Thought(ToolCall(@doc.dim_text(title)))
 }
 
 ///|
@@ -264,27 +297,20 @@ test "a running shell command shows on the status bar and the idle activity row"
 /// terminal width, and the kept text is the tail (newest characters).
 test "streaming activity line fits the label and preview to the row" {
   let long = "\{String::make(300, 'x')} tail-end"
-  for label in ["Streaming ", "Thinking "] {
-    let cols = 60
-    let line : @doc.Text = Text(
-      streaming_activity_spans(
-        label,
-        long,
-        cols~,
-        dim_preview=false,
-        reserved=0,
-      ),
-    )
-    let rendered = line.split_lines()
-    assert_eq(rendered.length(), 1)
-    // Reconstruct the row's display width from its spans: label + preview.
-    let label_width = @displaytext.DisplayText(label).width()
-    let budget = cols - ActivityChromeColumns - label_width
-    let preview = tail_columns(long, budget)
-    assert_true(@displaytext.DisplayText(preview).width() <= budget)
-    assert_true(preview.has_prefix("…"))
-    assert_true(preview.has_suffix("tail-end"))
-  }
+  let label = "Streaming "
+  let cols = 60
+  let line : @doc.Text = Text(
+    streaming_activity_spans(label, long, cols~, reserved=0),
+  )
+  let rendered = line.split_lines()
+  assert_eq(rendered.length(), 1)
+  // Reconstruct the row's display width from its spans: label + preview.
+  let label_width = @displaytext.DisplayText(label).width()
+  let budget = cols - ActivityChromeColumns - label_width
+  let preview = tail_columns(long, budget)
+  assert_true(@displaytext.DisplayText(preview).width() <= budget)
+  assert_true(preview.has_prefix("…"))
+  assert_true(preview.has_suffix("tail-end"))
 }
 
 ///|
@@ -294,4 +320,49 @@ test "streaming activity preview keeps a floor on absurdly narrow rows" {
   let preview = tail_columns(String::make(100, 'y'), 16)
   assert_true(@displaytext.DisplayText(preview).width() <= 16)
   assert_true(preview.has_prefix("…"))
+}
+
+///|
+test "thinking shows a blinking timer and none of the reasoning" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(
+    state,
+    { "event": "reasoning_delta", "content": "secret plan" },
+    items,
+  )
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({ started_ms: now_ms - 12_000L, ended_ms: None, })
+  guard format_activity_text(state, cols=80) is Some(activity) else {
+    fail("expected a thinking activity row")
+  }
+  assert_true(draws_same(activity, expected_thinking_row("✻ ", "12s")))
+  // The `✻` blinks with the seconds: shown on even ones, blank on odd ones,
+  // in the same column so the label never shifts.
+  assert_true(
+    draws_same(
+      @doc.Text(thinking_activity_spans(13L)),
+      expected_thinking_row("  ", "13s"),
+    ),
+  )
+  assert_true(
+    draws_same(
+      @doc.Text(thinking_activity_spans(74L)),
+      expected_thinking_row("✻ ", "1m 14s"),
+    ),
+  )
+  // A steer typed meanwhile is still acknowledged after the timer.
+  let _ = update(state, UiInput(Steer(Prompt("use tabs"))))
+  guard format_activity_text(state, cols=80) is Some(steered) else {
+    fail("expected a thinking activity row")
+  }
+  assert_true(
+    draws_same(
+      steered,
+      @doc.Text(
+        thinking_activity_spans(12L) + pending_steer_segment(["use tabs"]),
+      ),
+    ),
+  )
 }
