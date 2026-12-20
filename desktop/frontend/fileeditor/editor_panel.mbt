@@ -1755,8 +1755,9 @@ fn apply_diagnostics(
 
 ///|
 /// The viewer language id for a file name. MoonBit source (`.mbt`, `.mbti`,
-/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, JSON, and JSONL have
-/// tokenizers; everything else falls back to unhighlighted plain text.
+/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, TypeScript, JSON, and
+/// JSONL have tokenizers; everything else falls back to unhighlighted plain
+/// text.
 /// Standalone scripts use the same MoonBit language services as package source.
 fn language_id(name : String) -> String {
   let lower = name.to_lower()
