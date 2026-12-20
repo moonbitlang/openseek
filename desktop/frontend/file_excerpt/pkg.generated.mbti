@@ -1,0 +1,106 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/file_excerpt"
+
+import {
+  "moonbit-community/rabbita/dom",
+  "moonbitlang/core/debug",
+  "moonbitlang/openseek/workspace_file_ref",
+}
+
+// Values
+pub fn apply_focus_to_runs(Array[InlineRun], @workspace_file_ref.FocusSpec?, max_chars? : Int32) -> (Array[InlineRun], Bool, Bool)
+
+pub fn apply_focus_to_text(String, @workspace_file_ref.FocusSpec?, max_chars? : Int32) -> (Array[InlineRun], Bool, Bool)
+
+pub fn extract_code(String, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
+
+pub fn extract_csv(String, @workspace_file_ref.FileExcerptRef, delimiter? : Char) -> Result[ExcerptContent, String]
+
+pub fn extract_docx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
+
+pub async fn extract_excerpt_async(ExcerptPayload, @workspace_file_ref.FileExcerptRef, pdfjs_url? : String) -> Result[ExcerptContent, String]
+
+pub fn extract_excerpt_sync(ExcerptPayload, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent?, String]
+
+pub fn extract_markdown(String, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
+
+pub async fn extract_pdf_async(Bytes, @workspace_file_ref.FileExcerptRef, pdfjs_url? : String) -> Result[ExcerptContent, String]
+
+pub fn extract_pdf_blocks(@workspace_file_ref.FileExcerptRef, Int32, Int32, Array[String]) -> Result[ExcerptContent, String]
+
+pub fn extract_pptx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
+
+pub fn extract_xlsx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
+
+pub fn match_focus_span(String, @workspace_file_ref.FocusSpec) -> (Int32, Int32)?
+
+pub fn render_excerpt_to_dom(@dom.Element, ExcerptContent) -> Unit
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CodeLine {
+  number : Int32
+  runs : Array[InlineRun]
+  target : Bool
+  has_focus : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptBlock {
+  Heading(level~ : Int32, runs~ : Array[InlineRun], target~ : Bool, has_focus~ : Bool)
+  Paragraph(runs~ : Array[InlineRun], bullet~ : String?, target~ : Bool, has_focus~ : Bool)
+  Quote(runs~ : Array[InlineRun], target~ : Bool, has_focus~ : Bool)
+  CodeSnippet(language~ : String, code~ : String, target~ : Bool, has_focus~ : Bool)
+  DocTable(headers~ : Array[String], rows~ : Array[Array[String]], target~ : Bool, target_row~ : Int32?, target_col~ : Int32?, has_focus~ : Bool, focus~ : @workspace_file_ref.FocusSpec?)
+  Ellipsis(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptContent {
+  Document(blocks~ : Array[ExcerptBlock], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
+  Code(language~ : String, lines~ : Array[CodeLine], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
+  Sheet(sheet_name~ : String?, col_headers~ : Array[String], rows~ : Array[SheetRow], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
+  Image(data_url~ : String, alt~ : String)
+}
+
+#derive(Eq)
+pub(all) enum ExcerptPayload {
+  TextPayload(String)
+  BinaryPayload(data_base64~ : String, media_type~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InlineRun {
+  text : String
+  bold : Bool
+  italic : Bool
+  underline : Bool
+  strike : Bool
+  code : Bool
+  highlight : Bool
+  syntax_class : String?
+}
+pub fn InlineRun::plain(String, highlight? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetCell {
+  col : Int32
+  runs : Array[InlineRun]
+  target : Bool
+  has_focus : Bool
+  numeric : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetRow {
+  row_number : Int32
+  is_header : Bool
+  cells : Array[SheetCell]
+  ellipsis_before : Bool
+}
+
+// Type aliases
+
+// Traits

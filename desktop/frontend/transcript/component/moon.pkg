@@ -31,6 +31,7 @@ import {
   "openseek_desktop/protocol",
   "openseek_desktop/protocol/message_context",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/file_excerpt",
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "openseek_desktop/frontend/interop",

@@ -382,6 +382,13 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
         flush_text(parts, pending)
         pending = []
         parts.push(File(reference))
+      } else if end < lines.length() &&
+        info == ViewFenceLanguage &&
+        parse_view(info, lines[index + 1:end].join("\n"), closed=true)
+        is Some(excerpt) {
+        flush_text(parts, pending)
+        pending = []
+        parts.push(File(excerpt.file))
       } else {
         for line in lines[index:end + 1] {
           pending.push(line)

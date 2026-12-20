@@ -535,6 +535,7 @@ fn Block::render(
   begin_edit~ : @cmd.Cmd,
   user_markdown~ : UserMarkdown,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
 ) -> @html.Html {
   let on_open = path => (actions.open)(path)
   match self.content {
@@ -547,6 +548,7 @@ fn Block::render(
         content_version~,
         live_version~,
         artifact_view?,
+        excerpt_view?,
       )
     Item(
       item~,
@@ -560,6 +562,7 @@ fn Block::render(
     ) =>
       transcript_item_view(
         artifact_view?,
+        excerpt_view?,
         locale~,
         item,
         on_open,
@@ -581,6 +584,7 @@ fn Block::render(
     Live(prose~, reasoning~, reasoning_complete~, step_label~, assistant_name~) =>
       assistant_view(
         artifact_view?,
+        excerpt_view?,
         locale~,
         on_open,
         prose?,

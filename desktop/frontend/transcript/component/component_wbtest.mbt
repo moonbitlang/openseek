@@ -29,6 +29,8 @@ fn pinned_model(input : Input) -> Model {
     artifact_owner: input.artifact_owner(),
     artifact_files: ArtifactFileCache::empty(),
     next_artifact_request_id: 1,
+    excerpt_files: ExcerptFileCache::empty(),
+    next_excerpt_request_id: 1,
   }
 }
 

@@ -52,6 +52,8 @@ priv enum UiMessage {
   ArtifactOversized
   ArtifactPreviewUnavailable
   ArtifactRetry
+  ExcerptUnavailable
+  ExcerptOversized
 }
 
 ///|
@@ -328,5 +330,17 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ArtifactRetry) => "重试"
     (TraditionalChinese, ArtifactRetry) => "重試"
     (Japanese, ArtifactRetry) => "再試行"
+    (English, ExcerptUnavailable) => "Excerpt unavailable"
+    (Spanish, ExcerptUnavailable) => "Extracto no disponible"
+    (SimplifiedChinese, ExcerptUnavailable) => "无法加载摘录"
+    (TraditionalChinese, ExcerptUnavailable) => "無法載入摘錄"
+    (Japanese, ExcerptUnavailable) => "抜粋を表示できません"
+    (English, ExcerptOversized) => "File exceeds the 20 MiB preview limit"
+    (Spanish, ExcerptOversized) =>
+      "El archivo supera el límite de vista previa de 20 MiB"
+    (SimplifiedChinese, ExcerptOversized) => "文件超过 20 MiB 预览限制"
+    (TraditionalChinese, ExcerptOversized) => "檔案超過 20 MiB 預覽上限"
+    (Japanese, ExcerptOversized) =>
+      "ファイルが 20 MiB のプレビュー上限を超えています"
   }
 }
