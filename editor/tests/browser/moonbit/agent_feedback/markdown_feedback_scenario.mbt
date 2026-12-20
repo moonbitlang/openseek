@@ -4,6 +4,7 @@
 ///|
 fn markdown_feedback_source() -> String {
   (
+    // language = markdown
     #|# Feedback fixture
     #|
     #|这个功能支持 **自动保存**，也支持手动保存。

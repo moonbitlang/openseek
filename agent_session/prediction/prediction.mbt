@@ -1,4 +1,5 @@
 ///|
+// language = markdown
 const PredictionPrompt : String =
   #|Predict the single message the user is most likely to type next.
   #|Use the preceding conversation as context. This is a next-message prediction

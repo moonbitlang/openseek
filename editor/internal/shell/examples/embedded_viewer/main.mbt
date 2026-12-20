@@ -114,6 +114,7 @@ fn memory_workspace() -> MemoryWorkspace {
   documents["\{memory_root}/oversized-line.mbt"] = oversized_diff_line("m")
   documents["\{memory_root}/identical.mbt"] = identical_diff_document()
   documents["\{memory_root}/README.md"] = (
+    // language = markdown
     #|# Embedded Markdown document
     #|
     #|This URI-backed in-memory model is rendered directly by the public **MarkdownViewer**.
@@ -124,6 +125,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   documents["\{memory_root}/Guide.MD"] = "# Uppercase Markdown\n"
   documents["\{memory_root}/tour.MBT.MD"] = (
+    // language = markdown
     #|# MoonBit Markdown
     #|
     #|```mbt check
@@ -179,6 +181,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/identical.mbt"] = identical_diff_document()
   original_documents["\{memory_root}/README.md"] = (
+    // language = markdown
     #|# Embedded document
     #|
     #|This in-memory model is rendered by the public MarkdownViewer.
@@ -186,6 +189,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/Guide.MD"] = "# Old uppercase Markdown\n"
   original_documents["\{memory_root}/tour.MBT.MD"] = (
+    // language = markdown
     #|# Old MoonBit Markdown
     #|
     #|```mbt check

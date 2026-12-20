@@ -1729,6 +1729,7 @@ fn description(
   // Paragraphs are written in the order the model reads them; `"\n\n"`
   // separates paragraphs and `"\n"` continues a bullet list.
   let sb = StringBuilder()
+  // language = markdown
   sb <+
     #|Compile and run a self-contained MoonBit program and return its merged
     #|stdout/stderr and exit status.
@@ -1787,6 +1788,7 @@ fn description(
       #|genuinely what the task needs, say so rather than working around it.
   }
   sb <+ "\n\n"
+  // language = markdown
   sb <+
     #|## Isolation and limits
     #|
@@ -1799,6 +1801,7 @@ fn description(
   sb <+ "\n"
   match workspace_writes {
     Allowed =>
+      // language = markdown
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
@@ -1810,6 +1813,7 @@ fn description(
         #|  normally. Writing outside these roots is refused by policy — not a
         #|  filesystem fault to debug or route around.
     Denied =>
+      // language = markdown
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
         #|  and the configured session scratch directory shown in Environment. Use the
@@ -1820,6 +1824,7 @@ fn description(
         #|  is that rule firing, not a filesystem fault to debug or route around.
   }
   sb <+ "\n"
+  // language = markdown
   sb <+
     #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
     #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
@@ -1862,6 +1867,7 @@ fn description(
     // "explore, review" and "four live" after workers and a 16-child limit landed.
     if delegation {
       sb <+ "\n\n"
+      // language = markdown
       sb <+
         #|## Delegating to subagents
         #|
@@ -1905,6 +1911,7 @@ fn description(
   // (also reachable via PTC from mbtx scripts).
   if artifacts {
     sb <+ "\n\n"
+    // language = markdown
     sb <+
       #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`, also callable from PTC scripts via `@tools.call("artifact", { "action": "publish", ... })`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
   }
