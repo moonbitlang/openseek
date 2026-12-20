@@ -788,7 +788,13 @@ fn Entry::accept_completion(
       return ({ ..next, draft: draft.with_mention(mention), }, @cmd.none)
     RunCommand(command, ..) =>
       return (next, action_emit(SlashCommand(identity~, command~)))
-    OpenModel(control) => control.picker(locale~, identity, draft, action_emit)
+    OpenModel(control) =>
+      control.picker(
+        locale~,
+        identity,
+        action_emit.map(value => ModelSelected(identity~, value~, draft~)),
+        action_emit,
+      )
     OpenEffort(control) => control.picker(locale~, identity, action_emit)
     OpenApproval(control) => control.picker(locale~, identity, action_emit)
   }
@@ -1649,13 +1655,16 @@ pub fn component(
   let context = input.map3(locale, surface, (input, locale, surface) => {
     (input, locale, surface)
   })
+  let typing = Typing::new()
   let (state, emit) = @rabbita.create_state_with_input(
     input=context,
     init=(_, context) => (Model(context.0), @cmd.none),
     update=(state, context, msg, emit) => {
       let (input, locale, surface) = context
+      let state = typing.take(state)
       if msg is NativeControl(_, _, ..) && surface is Hidden {
-        return (state, @cmd.none)
+        typing.latest = Some((state, input, locale))
+        return (state, typing.sync())
       }
       let (next, command) = state.update(input, msg, emit, action_emit, locale~)
       let entry = next.active(input)
@@ -1672,14 +1681,16 @@ pub fn component(
       } else {
         @cmd.none
       }
-      (
-        { ..next, review_context_snapshot: snapshot, },
-        @cmd.batch([command, context]),
-      )
+      let next = { ..next, review_context_snapshot: snapshot, }
+      typing.latest = Some((next, input, locale))
+      (next, @cmd.batch([command, context, typing.sync()]))
     },
     subscriptions=(state, context, emit) => {
       let (input, locale, surface) = context
-      let subs = state.subscriptions(input, emit)
+      let subs = @sub.batch([
+        state.subscriptions(input, emit),
+        typing.subscription(emit),
+      ])
       match surface {
         Hidden => subs
         Editing(sending~) =>
@@ -1695,6 +1706,9 @@ pub fn component(
   let header_val = header.unwrap_or(@rabbita.Val::constant(@html.nothing))
   let html = state.view3(context, header_val, (state, context, header) => {
     let (input, locale, surface) = context
+    typing.latest = Some((state, input, locale))
+    let state = typing.shown(state)
+    typing.render(state, input)
     state
     .active(input)
     .view(

@@ -72,7 +72,7 @@ fn ModelSelect::picker(
   locale~ : @i18n.Locale,
   self : ModelSelect,
   identity : Identity,
-  draft : Draft,
+  change : @cmd.Emit[String],
   action_emit : @cmd.Emit[Action],
 ) -> @select.Control {
   @select.Control(
@@ -83,7 +83,7 @@ fn ModelSelect::picker(
     open=self.open,
     toggle=action_emit(ModelMenuToggled(identity~)),
     dismiss=action_emit(SelectMenuDismissed(identity~)),
-    change=action_emit.map(value => ModelSelected(identity~, value~, draft~)),
+    change~,
     title=self.title,
     aria_label=ui(locale, ModelLabel),
     presentation=Composer(@icons.icon(@icons.icon_sparkle), false),
@@ -760,13 +760,24 @@ fn StatusComponent::render(
   locale~ : @i18n.Locale = English,
   self : StatusComponent,
   identity : Identity,
-  draft : Draft,
+  emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
 ) -> @html.Html {
   ignore(locale)
   match self {
+    // The selection carries the draft as the update sees it, not as this
+    // render saw it: typed text can reach the Model without a render.
     ModelStatus(control) =>
-      control.picker(locale~, identity, draft, action_emit).render()
+      control
+      .picker(
+        locale~,
+        identity,
+        emit.map(value => {
+          NativeAction(draft => ModelSelected(identity~, value~, draft~))
+        }),
+        action_emit,
+      )
+      .render()
     ReasoningStatus(control) =>
       control.picker(locale~, identity, action_emit).render()
     GitStatus(control) =>
@@ -953,8 +964,9 @@ fn View::render(
       )
     }
   }
-  // The surrounding card owns the visible focus frame.
-  let input_attrs = self.editor.key_attrs(emit).data_set("focus-target", "")
+  // The surrounding card owns the visible focus frame. `Typing::subscription`
+  // listens to the textarea's input and keys.
+  let input_attrs = @html.Attrs::build().data_set("focus-target", "")
   let input_attrs = if !self.editor.goal_mode && self.editor.value.is_empty() {
     input_attrs.data_set(
       "empty-message-owner",
@@ -990,7 +1002,6 @@ fn View::render(
             placeholder=self.editor.placeholder,
             read_only=self.starting,
             disabled=self.editor.disabled && !self.starting,
-            on_input=emit.map(value => TextChanged(value)),
             attrs=input_attrs,
             "",
           )
@@ -1130,37 +1141,6 @@ fn CompletionView::render(
     @html.div(class="completion-hint", self.hint),
     @html.div(class="completion-list", rows),
   ])
-}
-
-///|
-fn EditorControls::key_attrs(
-  self : EditorControls,
-  emit : @cmd.Emit[Msg],
-) -> @html.Attrs {
-  @html.Attrs::build().on_keydown(event => {
-    guard @mobile_shell.conversation_exposed() else {
-      event.prevent_default()
-      return @cmd.none
-    }
-    let key = event.key()
-    match
-      self.key_message(
-        key,
-        plain=!(event.shift_key() ||
-          event.alt_key() ||
-          event.ctrl_key() ||
-          event.meta_key() ||
-          event.is_composing()),
-        submit=is_submit_shortcut(event),
-        at_edge=() => caret_at_edge(MessageInputId, up=key == "ArrowUp"),
-      ) {
-      Some(msg) => {
-        event.prevent_default()
-        emit(msg)
-      }
-      None => @cmd.none
-    }
-  })
 }
 
 ///|
