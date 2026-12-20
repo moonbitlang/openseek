@@ -834,3 +834,52 @@ test "folding: shared closing lines preserve signatures and leading operators" {
   )
   viewer.dispose()
 }
+
+///|
+test "folding: a top-level multi-line string folds onto its binding" {
+  let moonbit = register_moonbit_tokenizer()
+  defer moonbit.dispose()
+  let text =
+    #|// language = javascript
+    #|let prompt : String =
+    #|  #|first line
+    #|  #|() => {
+    #|  #|  run()
+    #|  #|}
+    #|
+    #|fn f() -> Int {
+    #|  1
+    #|}
+  let viewer = CodeEditorWidget::CodeEditorWidget()
+  viewer.set_model(Some(test_model(text, language_id="moonbit")))
+  viewer.fold_top_level()
+  let folding_model = attached_folding_model(viewer)
+  guard folding_model.get_region_at_line(2) is Some(block) else {
+    fail("expected a fold for the string block")
+  }
+  assert_eq(block.start_line_number(), 2)
+  assert_eq(block.end_line_number(), 6)
+  assert_true(block.is_collapsed())
+  // The embedded JavaScript's own fold nests inside the block, expanded. It
+  // hides its `#|}` line too: the engine keeps a closing bracket's line
+  // visible only when nothing but whitespace precedes the bracket.
+  guard folding_model.get_region_at_line(4) is Some(inner) else {
+    fail("expected a fold for the embedded brackets")
+  }
+  assert_eq(inner.start_line_number(), 4)
+  assert_eq(inner.end_line_number(), 6)
+  assert_false(inner.is_collapsed())
+  let view_model = viewer.test_view_model()
+  assert_eq(view_model.line_count(), 4)
+  assert_eq(
+    view_model.lines().get_view_line_content(1),
+    "// language = javascript",
+  )
+  assert_eq(
+    view_model.lines().get_view_line_content(2),
+    "let prompt : String =",
+  )
+  assert_eq(view_model.lines().get_view_line_content(3), "")
+  assert_eq(view_model.lines().get_view_line_content(4), "fn f() -> Int {")
+  viewer.dispose()
+}
