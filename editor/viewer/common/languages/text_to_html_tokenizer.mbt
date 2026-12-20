@@ -25,6 +25,9 @@ pub fn tokenize_line_to_html(
 ) -> String {
   let result = StringBuilder()
   result.write_string("<div>")
+  // Walks whole characters so a surrogate pair is copied intact; offsets stay
+  // in UTF-16 code units, as in Monaco.
+  let mut rest = text[:]
   let mut char_index = 0
   let mut width = 0
   let mut prev_is_space = true
@@ -33,9 +36,14 @@ pub fn tokenize_line_to_html(
     let token_end_index = view_line_tokens.get_end_offset(token_index)
     let part = StringBuilder()
     while char_index < token_end_index && char_index < end_offset {
-      let char_code = text[char_index].to_int()
+      guard rest is [ch, .. tail] else { break }
+      rest = tail
+      let char_code = ch.to_int()
+      let char_units = ch.utf16_len()
       let is_tab = char_code == 9
-      width += if @base_common.is_full_width_character(char_code) {
+      // Monaco measures per code unit, so a surrogate pair is two columns.
+      width += if char_units == 2 ||
+        @base_common.is_full_width_character(char_code) {
         2
       } else if is_tab {
         0
@@ -47,7 +55,7 @@ pub fn tokenize_line_to_html(
           let remainder = width % tab_size
           width += if remainder == 0 { tab_size } else { tab_size - remainder }
         }
-        char_index += 1
+        char_index += char_units
         continue
       }
       match char_code {
@@ -87,13 +95,13 @@ pub fn tokenize_line_to_html(
               // UTF8_BOM, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, NEXT_LINE
               65279 | 8232 | 8233 | 133 => "\u{FFFD}"
               13 => "&#8203" // CarriageReturn (zero-width space)
-              _ => utf16_substring(text, char_index, char_index + 1)
+              _ => ch.to_string()
             },
           )
           prev_is_space = false
         }
       }
-      char_index += 1
+      char_index += char_units
     }
     if token_end_index <= start_offset {
       continue
@@ -153,16 +161,8 @@ pub fn tokenize_line_to_string(
     let type_ = view_line_tokens.get_class_name(j)
     let end_index = view_line_tokens.get_end_offset(j)
     result <+
-      $|<span class="\{type_}">\{@base_common.escape(utf16_substring(line, start_offset, end_index))}</span>
+      $|<span class="\{type_}">\{@base_common.escape(line[start_offset:end_index].to_owned())}</span>
     start_offset = end_index
   }
   result.to_string()
-}
-
-///|
-/// Raw UTF-16 code-unit substring `[start, end)`. Monaco offsets are code-unit
-/// offsets, so a token or a single rendered unit may be one half of a surrogate
-/// pair or a lone surrogate; unlike `StringView` slicing this keeps them intact.
-fn utf16_substring(s : String, start : Int32, end : Int32) -> String {
-  s.unsafe_substring(start~, end~)
 }
