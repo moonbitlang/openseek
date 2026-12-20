@@ -91,7 +91,7 @@ async fn expand_example_links(markdown : String, base_dir : String) -> String {
         let body = text.strip_suffix("\n").unwrap_or(text[:])
         out.write_string("```mbtx\n\{body}\n```")
       }
-      None => out.write_string(line.to_owned())
+      None => out.write_view(line)
     }
   }
   out.to_string()

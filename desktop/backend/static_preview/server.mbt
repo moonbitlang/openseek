@@ -26,7 +26,7 @@ async fn serve(
   ready : @async.Queue[String],
 ) -> Unit {
   let file = absolute(path)
-  guard file.to_path().extname().to_owned().to_lower() is (".html" | ".htm") else {
+  guard file.to_path().extname().to_lower() is (".html" | ".htm") else {
     fail("Preview requires an HTML or HTM file")
   }
   let directory = match root {

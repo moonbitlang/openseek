@@ -6,7 +6,7 @@ fn path_tokenizer(path : String?) -> @highlight.Tokenizer? {
   guard path.replace(old="\\", new="/").split("/").last() is Some(basename) else {
     return None
   }
-  let name = basename.to_owned().to_lower()
+  let name = basename.to_lower()
   let language = if name == "moon.pkg" || name == "moon.mod" {
     "moon_config"
   } else if name.has_suffix(".mbt") ||

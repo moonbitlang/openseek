@@ -95,11 +95,7 @@ fn native_directory(
     if part.is_empty() {
       continue
     }
-    path = if path.is_empty() {
-      part.to_owned()
-    } else {
-      path + "/" + part.to_owned()
-    }
+    path = if path.is_empty() { part.to_owned() } else { "\{path}/\{part}" }
     crumbs.push((path, path))
   }
   if !directory.is_root() {

@@ -189,7 +189,7 @@ fn merge_result_cluster(items : Array[SearchResultItem]) -> SearchResultItem {
         if covered < line.text.length() {
           preview[preview.length() - 1] = {
             ..previous,
-            text: previous.text + line.text[covered:].to_owned(),
+            text: "\{previous.text}\{line.text[covered:]}",
           }
         }
         continue

@@ -84,7 +84,7 @@ pub fn parse(reference : String) -> Reference? {
     }
     fields[key.to_owned()] = value
   }
-  let lower = path.to_owned().to_lower()
+  let lower = path.to_lower()
   let target = if lower.has_suffix(".pdf") &&
     fields.length() == 1 &&
     fields.get("page") is Some(page) &&
