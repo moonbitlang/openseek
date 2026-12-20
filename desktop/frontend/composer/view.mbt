@@ -1166,6 +1166,7 @@ fn EditorControls::key_attrs(
 ///|
 /// Safari can deliver the confirming Enter after compositionend. That keydown
 /// still carries the IME process key code even though isComposing is false.
+// language = javascript
 extern "js" fn has_ime_key_code(event : @dom.KeyboardEvent) -> Bool =
   #|(event) => event.keyCode === 229
 

@@ -3,6 +3,7 @@
 priv type Host
 
 ///|
+// language = javascript
 extern "js" fn get_host() -> @js.Nullable[Host] =
   #|() => {
   #|  if (window !== window.top || location.origin !== 'https://moonbit365.com') return null;
@@ -17,18 +18,22 @@ extern "js" fn get_host() -> @js.Nullable[Host] =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn Host::capabilities(self : Host) -> FixedArray[String] =
   #|host => host.capabilities
 
 ///|
+// language = javascript
 extern "js" fn Host::href(self : Host) -> String =
   #|host => host.href
 
 ///|
+// language = javascript
 extern "js" fn Host::android(self : Host) -> Bool =
   #|host => host.android
 
 ///|
+// language = javascript
 extern "js" fn Host::post(self : Host, body : @js.Value) -> Bool =
   #|(host, body) => { try { host.target.postMessage(body); return true; } catch { return false; } }
 
@@ -51,6 +56,7 @@ fn Host::send(self : Host, data : Json) -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn install(
   id : String,
   capabilities : FixedArray[String],

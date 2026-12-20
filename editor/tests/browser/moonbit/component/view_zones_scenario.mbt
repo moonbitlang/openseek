@@ -224,10 +224,12 @@ fn poll_view_zones_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn view_zones_controls_installed() -> Bool =
   #| () => Boolean(globalThis.__viewZonesControls)
 
 ///|
+// language = javascript
 extern "js" fn install_view_zones_controls(
   root : @rdom.Element,
   focus_sink : @rdom.Element,

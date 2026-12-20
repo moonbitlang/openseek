@@ -3,10 +3,12 @@
 
 ///|
 /// Browser preferences are read at startup and when a language is selected.
+// language = javascript
 extern "js" fn browser_language_values() -> FixedArray[String] =
   #|() => typeof navigator === 'undefined' ? [] : Array.from(navigator.languages || [navigator.language]).filter(x => typeof x === 'string')
 
 ///|
+// language = javascript
 extern "js" fn titlebar_overlay_classes(
   root : @dom.Element,
   visible : Bool,
@@ -28,6 +30,7 @@ extern "js" fn subscribe_titlebar_changes(
 ) -> () -> Unit = "(bridge, refresh) => bridge.events.on('openseek.window.chrome_changed', refresh)"
 
 ///|
+// language = javascript
 extern "js" fn subscribe_titlebar_dialogs(
   change : (Int32) -> Unit,
 ) -> () -> Unit =
@@ -64,6 +67,7 @@ extern "js" fn subscribe_titlebar_dialogs(
 
 ///|
 // Composite RUI's 50% black backdrop over a #rrggbb titlebar palette token.
+// language = javascript
 extern "js" fn titlebar_dialog_color(color : String, depth : Int32) -> String =
   #| (color, depth) => color.replace(/[\da-f]{2}/gi, hex => {
   #|   let channel = parseInt(hex, 16);
@@ -75,5 +79,6 @@ extern "js" fn titlebar_dialog_color(color : String, depth : Int32) -> String =
 extern "js" fn titlebar_error(message : String) -> Unit = "message => console.error(message)"
 
 ///|
+// language = javascript
 extern "js" fn window_titlebar_overlay_visible() -> Bool =
   #| () => document.documentElement.classList.contains("native-titlebar-overlay")

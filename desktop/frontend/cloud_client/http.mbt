@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn is_domestic_site() -> Bool =
   #| () => globalThis.location?.origin === "https://moonbit365.cn"
 

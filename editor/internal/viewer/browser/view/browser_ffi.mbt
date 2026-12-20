@@ -4,6 +4,7 @@
 /// Monaco `_getMaxWidth`: use the widget node's owner document/window, never
 /// the ambient global window. JavaScript `||` intentionally treats a zero
 /// `innerWidth` as unavailable before the two offset-width fallbacks.
+// language = javascript
 extern "js" fn owner_document_max_width(
   element : @rdom.Element,
   allow_editor_overflow : Bool,
@@ -19,18 +20,22 @@ extern "js" fn owner_document_max_width(
 ///|
 /// Owner-window page scroll with the source's exact `defaultView ?? 0`
 /// fallback for detached documents.
+// language = javascript
 extern "js" fn owner_window_scroll_x(element : @rdom.Element) -> Double =
   #| (element) => element?.ownerDocument?.defaultView?.scrollX ?? 0
 
 ///|
+// language = javascript
 extern "js" fn owner_window_scroll_y(element : @rdom.Element) -> Double =
   #| (element) => element?.ownerDocument?.defaultView?.scrollY ?? 0
 
 ///|
+// language = javascript
 extern "js" fn dom_helper_window_scroll_x(element : @rdom.Element) -> Double =
   #| (element) => (element?.ownerDocument?.defaultView ?? globalThis.window)?.scrollX ?? 0
 
 ///|
+// language = javascript
 extern "js" fn dom_helper_window_scroll_y(element : @rdom.Element) -> Double =
   #| (element) => (element?.ownerDocument?.defaultView ?? globalThis.window)?.scrollY ?? 0
 

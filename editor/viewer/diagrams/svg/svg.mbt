@@ -33,6 +33,7 @@ let uml_measurer : @uml_metrics.Measurer = @uml_canvas.measurer()
 ///|
 /// Canvas adapters can throw JS exceptions (e.g. on missing TextMetrics)
 /// outside the renderer's MoonBit error channel.
+// language = javascript
 extern "js" fn with_canvas_2d(
   render : (@graphviz_canvas.Context2D) -> @js.Nullable[String],
 ) -> @js.Nullable[String] =

@@ -911,6 +911,7 @@ fn ViewLines::dispose(self : ViewLines) -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn remove_view_lines_style_property(
   element : @rdom.Element,
   name : String,
@@ -920,16 +921,19 @@ extern "js" fn remove_view_lines_style_property(
 ///|
 /// FFI gap-fills for the `.view-line` ancestor walk (element-typed
 /// `parentElement` / `className` are not bound in the vendored `@rdom`).
+// language = javascript
 extern "js" fn element_class_name(el : @rdom.Element) -> String =
   #| (el) => el.className || ""
 
 ///|
+// language = javascript
 extern "js" fn view_lines_parent_element_raw(
   el : @rdom.Element,
 ) -> @rdom.Element =
   #| (el) => el.parentElement
 
 ///|
+// language = javascript
 extern "js" fn has_parent_element(el : @rdom.Element) -> Bool =
   #| (el) => el.parentElement !== null && el.parentElement.nodeType === 1
 

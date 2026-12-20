@@ -322,6 +322,7 @@ fn is_office_media_type(media_type : String) -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn log_office_preview_failure(
   name : String,
   detail : String,

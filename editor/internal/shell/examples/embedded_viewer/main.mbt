@@ -761,6 +761,7 @@ fn set_embed_diff_options(inline : Bool, sash_enabled : Bool) -> @rabbita.Cmd {
 }
 
 ///|
+// language = javascript
 extern "js" fn embed_ready_animation_frame(callback : () -> Unit) -> Unit =
   #| (callback) => { globalThis.requestAnimationFrame(callback); }
 

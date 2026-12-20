@@ -68,6 +68,7 @@ fn markdown_element_source_range(
 priv type MarkdownSelectionRange
 
 ///|
+// language = javascript
 extern "js" fn markdown_selection_range(
   article : @rdom.Element,
 ) -> @js.Nullable[MarkdownSelectionRange] =
@@ -80,6 +81,7 @@ extern "js" fn markdown_selection_range(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_selection_prefers_below(
   article : @rdom.Element,
   range : MarkdownSelectionRange,
@@ -92,10 +94,12 @@ extern "js" fn markdown_selection_prefers_below(
 ///|
 /// Capture the browser's rendered selection before focus moves to the input.
 /// Selection.toString preserves rendered block breaks, unlike Range.toString.
+// language = javascript
 extern "js" fn markdown_selection_text(article : @rdom.Element) -> String =
   #| article => article.ownerDocument.getSelection().toString()
 
 ///|
+// language = javascript
 extern "js" fn markdown_selection_ranges_equal(
   a : MarkdownSelectionRange,
   b : MarkdownSelectionRange,
@@ -106,6 +110,7 @@ extern "js" fn markdown_selection_ranges_equal(
 ///|
 /// Browser Range intersection and text/image enumeration only. Source ownership
 /// and block selection policy remain in MoonBit below.
+// language = javascript
 extern "js" fn markdown_selected_content_nodes(
   article : @rdom.Element,
   range : MarkdownSelectionRange,
@@ -130,6 +135,7 @@ extern "js" fn markdown_selected_content_nodes(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_selection_anchor_rect(
   range : MarkdownSelectionRange,
   prefer_below : Bool,

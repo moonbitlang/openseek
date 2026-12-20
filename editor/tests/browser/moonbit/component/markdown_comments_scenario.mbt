@@ -230,10 +230,12 @@ fn poll_markdown_comments_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comments_controls_installed() -> Bool =
   #| () => Boolean(globalThis.__markdownCommentsControls)
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_comments_controls(
   initial_root : @rdom.Element,
   state_json : () -> String,

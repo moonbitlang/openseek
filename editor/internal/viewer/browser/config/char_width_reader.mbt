@@ -86,5 +86,6 @@ fn read_char_widths(
 ///|
 /// FFI gap-fill for the current document body, which is not exposed by the
 /// vendored `@rdom` document wrapper.
+// language = javascript
 extern "js" fn append_to_body(el : @rdom.Element) -> Unit =
   #| (el) => document.body.appendChild(el)

@@ -927,6 +927,7 @@ fn MouseDownState::try_set_count(
 ///|
 /// FFI gap-fill: whether a raw mouse event's target sits inside `container`
 /// (`viewDomNode.contains(e.target)`, mouseHandler.ts:106).
+// language = javascript
 extern "js" fn mouse_event_target_within(
   mouse : @rdom.MouseEvent,
   container : @rdom.Element,

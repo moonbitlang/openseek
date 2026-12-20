@@ -309,6 +309,7 @@ pub fn run_diff_markdown_comments_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_diff_markdown_comments_controls(
   set_fixture : (String) -> Unit,
   set_layout : (String) -> Unit,

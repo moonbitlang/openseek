@@ -1271,9 +1271,11 @@ fn TranscriptObservers::disconnect(self : Self) -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn upward_wheel(event : @dom.Event) -> Bool =
   #| (event) => event.deltaY < 0
 
 ///|
+// language = javascript
 extern "js" fn transcript_touch_y(event : @dom.Event) -> Double =
   #| (event) => event.touches[0]?.clientY ?? 0

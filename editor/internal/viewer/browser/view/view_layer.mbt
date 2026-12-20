@@ -339,6 +339,7 @@ let view_layer_string_builder : StringBuilder = StringBuilder(capacity=100000)
 /// Rabbita's `get_children` exposes the live `HTMLCollection`; renderer
 /// binding moves those nodes, so take the same stable snapshot that an
 /// ordinary `HTMLElement[]` supplies in Monaco's loops.
+// language = javascript
 extern "js" fn snapshot_element_children(
   element : @rdom.Element,
 ) -> FixedArray[@rdom.Element] =

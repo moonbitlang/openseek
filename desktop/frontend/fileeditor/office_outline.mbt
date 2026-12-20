@@ -206,6 +206,7 @@ fn office_outline_view(
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_word_outline_target(
   surface_id : String,
   selector : String,

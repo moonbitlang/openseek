@@ -169,6 +169,7 @@ fn focus_change_tree_after_render(
 }
 
 ///|
+// language = javascript
 extern "js" fn change_tree_has_dom_focus() -> Bool =
   #| () => typeof document !== "undefined" && !!document.activeElement?.matches('#review-file-tree, #review-file-tree [role="treeitem"]')
 
