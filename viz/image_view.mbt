@@ -41,10 +41,10 @@ fn data_url_image_facts(url : String) -> ImageFacts? {
   } else {
     0
   }
-  let head_length = if data.length() / 4 * 4 < 8192 {
+  let head_length = if data.length() / 4 * 4 < 65536 {
     data.length() / 4 * 4
   } else {
-    8192
+    65536
   }
   let head = Some(@base64.decode(data[:head_length])) catch { _ => None }
   Some({
@@ -91,8 +91,10 @@ fn image_figure(facts : ImageFacts, path : String?) -> @html.Html {
   @html.figure(class="image-result") <| [
     @html.details(class="image-zoom") <| [
       @html.summary(
-        title="Click to enlarge",
-        attrs=@html.Attrs::build().aria_label("Enlarge image"),
+        title="Click to zoom in or out",
+        attrs=@html.Attrs::build().aria_label(
+          "Zoom \{name.unwrap_or("image (\{format})")}",
+        ),
       ) <| [
         @html.img(
           class="image-thumb",
@@ -113,29 +115,57 @@ fn image_figure(facts : ImageFacts, path : String?) -> @html.Html {
 }
 
 ///|
-/// The path the `image` tool reports ahead of the image it read
-/// (`Image: /abs/path.png` then `image/png, 42260 bytes`), or `None` for any
-/// other text. The caption then says it, so the text is not shown twice.
-fn image_tool_path(text : String) -> String? {
+/// What the `image` tool says ahead of the image it read:
+/// `Image: /abs/path.png` then `image/png, 42260 bytes`.
+priv struct ImageToolHeader {
+  path : String
+  media_type : String
+  byte_count : Int32
+}
+
+///|
+/// Whether this header describes an image of `media_type` and `byte_count`
+/// bytes, so text that only looks like it never captions another image.
+fn ImageToolHeader::describes(
+  self : ImageToolHeader,
+  media_type : String,
+  byte_count : Int32,
+) -> Bool {
+  self.media_type == media_type && self.byte_count == byte_count
+}
+
+///|
+/// The `image` tool's header, or `None` for any other text.
+fn image_tool_header(text : String) -> ImageToolHeader? {
+  guard text.has_prefix("Image: ") else { return None }
   let lines : Array[StringView] = text
     .trim_end(chars="\n")
     .split("\n")
     .collect()
-  guard lines is [[.. "Image: ", .. path], facts] &&
+  guard lines is [[.. "Image: ", .. path], [.. head, .. " bytes"]] &&
     !path.is_blank() &&
-    facts is [.. head, .. " bytes"] &&
     head.rev_find(", ") is Some(comma) &&
     head[comma + 2:] is count &&
-    !count.is_empty() &&
+    count.length() is (1..<=9) &&
     count.iter().all(c => c is ('0'..<='9')) else {
     return None
   }
-  Some(path.to_owned())
+  let byte_count = count
+    .iter()
+    .fold(init=0, (n, c) => n * 10 + (c.to_int() - '0'.to_int()))
+  Some({
+    path: path.to_owned(),
+    media_type: head[:comma].to_owned(),
+    byte_count,
+  })
 }
 
 ///|
 fn basename(path : String) -> String {
-  match path.rev_find("/") {
+  let slash = path.rev_find("/").unwrap_or(-1)
+  let backslash = path.rev_find("\\").unwrap_or(-1)
+  let last = if slash > backslash { slash } else { backslash }
+  match (if last >= 0 { Some(last) } else { None }) {
     Some(index) if index + 1 < path.length() => path[index + 1:].to_owned()
     _ => path
   }
@@ -247,6 +277,12 @@ fn jpeg_pixel_size(bytes : Bytes) -> (Int32, Int32)? {
       0x01 | 0xD0..<=0xD8 => index += 2
       // Start of frame: every SOFn except the DHT, JPG and DAC markers.
       0xC0..<=0xCF if marker != 0xC4 && marker != 0xC8 && marker != 0xCC => {
+        // A frame header holds at least precision, height, width and the
+        // component count (8 bytes with its length); a shorter segment is
+        // malformed, and its "size" would be the next segment's bytes.
+        let segment = (bytes[index + 2].to_int() << 8) |
+          bytes[index + 3].to_int()
+        guard segment >= 8 else { return None }
         let height = (bytes[index + 5].to_int() << 8) |
           bytes[index + 6].to_int()
         let width = (bytes[index + 7].to_int() << 8) | bytes[index + 8].to_int()
@@ -279,17 +315,32 @@ test "image_pixel_size reads PNG, GIF, WebP and JPEG headers" {
   assert_eq(image_pixel_size(jpeg), Some((64, 48)))
   assert_eq(image_pixel_size(b"not an image"), None)
   assert_eq(image_pixel_size(b"\x89PNG"), None)
+  // A frame segment too short to hold a size is not read past its end.
+  assert_eq(
+    image_pixel_size(
+      b"\xff\xd8\xff\xc0\x00\x02\xff\xe0\x00\x10\x4a\x46\x49\x46\x00\x01",
+    ),
+    None,
+  )
 }
 
 ///|
-test "image_tool_path reads the image tool's own header only" {
-  assert_eq(
-    image_tool_path("Image: /repo/assets/logo.png\nimage/png, 42260 bytes"),
-    Some("/repo/assets/logo.png"),
+test "image_tool_header reads the image tool's own header only" {
+  guard image_tool_header(
+      "Image: /repo/assets/logo.png\nimage/png, 42260 bytes",
+    )
+    is Some(header) else {
+    fail("no header")
+  }
+  assert_eq(header.path, "/repo/assets/logo.png")
+  assert_true(header.describes("image/png", 42260))
+  assert_true(!header.describes("image/png", 42261))
+  assert_true(!header.describes("image/jpeg", 42260))
+  assert_true(
+    image_tool_header("Image: /a.png\nimage/png, 12 bytes\nmore") is None,
   )
-  assert_eq(image_tool_path("Image: /a.png\nimage/png, 12 bytes\nmore"), None)
-  assert_eq(image_tool_path("Image: shown below"), None)
-  assert_eq(image_tool_path("Image: /a.png\nimage/png, many bytes"), None)
+  assert_true(image_tool_header("Image: shown below") is None)
+  assert_true(image_tool_header("Image: /a.png\nimage/png, many bytes") is None)
 }
 
 ///|
@@ -299,6 +350,7 @@ test "byte_size_label and basename" {
   assert_eq(byte_size_label(2 * 1024 * 1024), "2.0 MiB")
   assert_eq(basename("/repo/assets/logo.png"), "logo.png")
   assert_eq(basename("logo.png"), "logo.png")
+  assert_eq(basename("C:\\repo\\assets\\logo.png"), "logo.png")
 }
 
 ///|

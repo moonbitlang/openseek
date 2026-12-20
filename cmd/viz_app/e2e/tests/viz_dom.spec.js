@@ -197,7 +197,7 @@ for (const mode of ['Raw log', 'Model view']) {
     await expect(image).toBeVisible();
     // The picture itself loads, not a placeholder in its place.
     await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(1);
-    await expect(result.locator('figcaption')).toContainText('logo.png');
+    await expect(result.getByText('logo.png', { exact: true })).toBeVisible();
     expect(viewer.pageErrors).toEqual([]);
   });
 
