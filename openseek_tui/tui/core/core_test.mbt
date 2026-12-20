@@ -77,3 +77,42 @@ test "transcript tool call renders detail texts without caller-side joining" {
     ),
   )
 }
+
+///|
+test "transcript response colours Markdown and keeps its text" {
+  let content =
+    #|# Plan
+    #|Read [the docs](https://example.com) and run `moon test`.
+    #|
+    #|```moonbit
+    #|let x : Int = 1 // c
+    #|```
+  let lines = @doc.ToDoc::to_doc(@core.TranscriptItem::Response(content)).layout(
+    width=80,
+  )
+  inspect(
+    lines.map(line => line.text()).join("|"),
+    content=(
+      #|⏺ # Plan|  Read [the docs](https://example.com) and run `moon test`.|  |  ```moonbit|  let x : Int = 1 // c|  ```
+    ),
+  )
+  // The style of the span on `row` whose text is `text`.
+  fn style(row : Int32, text : String) -> @style.Style? {
+    lines[row]
+    .spans()
+    .iter()
+    .find_first(span => span.text() == text)
+    .map(span => span.style())
+  }
+
+  assert_eq(style(0, "⏺ "), Some(@style.dim))
+  assert_eq(style(0, "# Plan"), Some(Style(foreground=Basic(Magenta))))
+  assert_eq(
+    style(1, "[the docs]"),
+    Some(Style(foreground=Basic(Blue), underline=true)),
+  )
+  assert_eq(style(1, "`moon test`"), Some(Style(foreground=Basic(Green))))
+  // A fenced block is coloured in the language its fence names.
+  assert_eq(style(4, "let"), Some(Style(foreground=Basic(Magenta))))
+  assert_eq(style(4, "// c"), Some(@style.dim))
+}
