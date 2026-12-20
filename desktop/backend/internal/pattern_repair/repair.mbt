@@ -441,6 +441,7 @@ async test "pattern repair reads its candidate, or why there is none, from the r
   }
   assert_eq(
     read(
+      // language = json
       (
         #|{"version":1,"status":"completed","output":{"candidate_pattern":"foo($x)","message":"closed the call"}}
       ),
@@ -449,6 +450,7 @@ async test "pattern repair reads its candidate, or why there is none, from the r
   )
   assert_eq(
     read(
+      // language = json
       (
         #|{"version":1,"status":"no_report"}
       ),
@@ -457,6 +459,7 @@ async test "pattern repair reads its candidate, or why there is none, from the r
   )
   assert_eq(
     read(
+      // language = json
       (
         #|{"version":1,"status":"failed","reason":"an API key is required"}
       ),

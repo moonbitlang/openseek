@@ -352,6 +352,7 @@ async test "a finished background job queues a notice and wakes the controller" 
     guard tools.find("mbtx") is Some(mbtx) else { fail("mbtx tool missing") }
     // Outlast the production 10-second foreground wait to exercise the handoff.
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async" }
       #|---

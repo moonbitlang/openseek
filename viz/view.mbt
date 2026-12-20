@@ -2495,6 +2495,7 @@ fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
 /// Keeps `srcdoc` invariant across theme switches so toggling the viewer theme
 /// updates the iframe live via `postMessage` without reloading its state.
 let artifact_frame_bridge : String =
+  // language = javascript
   #|let hostContext = null;
   #|const applyHostContext = next => {
   #|  const theme = next?.theme === "dark" ? "dark" : "light";

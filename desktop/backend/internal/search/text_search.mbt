@@ -1283,6 +1283,7 @@ test "include adaptation mirrors VS Code getRgArgs vectors" {
 ///|
 test "ripgrep byte ranges become one-based UTF-16 emoji columns" {
   let json =
+    // language = json
     #|{"type":"match","data":{"path":{"text":"src/main.mbt"},"lines":{"text":"a🌙moon\r\n"},"line_number":3,"absolute_offset":0,"submatches":[{"match":{"text":"moon"},"start":5,"end":9}]}}
   guard parse_ripgrep_match(json) is Some(parsed) else {
     fail("expected ripgrep match")
@@ -1407,6 +1408,7 @@ test "ripgrep fatal errors match VS Code classifications and partial results" {
 ///|
 test "one CRLF ripgrep line preserves multiple occurrence ranges" {
   let json =
+    // language = json
     #|{"type":"match","data":{"path":{"text":"src\\main.mbt"},"lines":{"text":"moon moon\r\n"},"line_number":7,"submatches":[{"match":{"text":"moon"},"start":0,"end":4},{"match":{"text":"moon"},"start":5,"end":9}]}}
   guard parse_ripgrep_match(json) is Some(parsed) else {
     fail("expected ripgrep match")
@@ -1433,6 +1435,7 @@ test "one CRLF ripgrep line preserves multiple occurrence ranges" {
 ///|
 test "ripgrep byte records and empty submatches remain visible" {
   let bytes_json =
+    // language = json
     #|{"type":"match","data":{"path":{"bytes":"c3JjL21haW4ubWJ0"},"lines":{"bytes":"bW9vbgo="},"line_number":4,"submatches":[]}}
   guard parse_ripgrep_match(bytes_json) is Some(parsed) else {
     fail("expected byte-backed ripgrep match")

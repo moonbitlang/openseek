@@ -215,6 +215,7 @@ async fn respond_html(
 /// self-contained copy of the semantic palette and typography tokens while
 /// keeping the same names and values.
 const SignInPageStyle : String =
+  // language = htmlmixed
   #|<style>
   #|  :root {
   #|    color-scheme: light dark;

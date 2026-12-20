@@ -229,6 +229,7 @@ fn covering_script(point : @cdp.Point) -> String {
 /// the keyboard's focus did not go to it — keys sent then would reach
 /// whatever had the focus before.
 let focus_script : String =
+  // language = javascript
   #|function () {
   #|  // Only these hold text that selecting and typing over replaces; a date
   #|  // or time is typed segment by segment, and is not one of them.

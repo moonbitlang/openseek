@@ -1865,6 +1865,7 @@ fn header_info(parsed : @session_log.ParsedLog) -> (String, Bool) {
 ///|
 test "parse_load lifts the system prompt from the header line" {
   let text =
+    // language = json
     #|{"found":true,"events":"{\"version\":1,\"id\":\"demo\",\"system_prompt\":\"SYS\"}\n{\"sequence\":1,\"ts\":0,\"item\":{\"kind\":\"user\",\"payload\":{\"content\":\"hi\"}}}\n","events_bytes":77}
   guard parse_load(text)
     is Loaded(parsed, system_prompt, header_present, log_bytes) else {
@@ -1879,6 +1880,7 @@ test "parse_load lifts the system prompt from the header line" {
 ///|
 test "parse_load treats a header-less file as events-only" {
   let text =
+    // language = json
     #|{"found":true,"events":""}
   guard parse_load(text) is Loaded(_, system_prompt, header_present, log_bytes) else {
     fail("expected Loaded")
@@ -1891,6 +1893,7 @@ test "parse_load treats a header-less file as events-only" {
 ///|
 test "session metadata counts steps and total runtime" {
   let text =
+    // language = json
     #|{"found":true,"events":"{\"sequence\":1,\"ts\":100000,\"item\":{\"kind\":\"user\",\"payload\":{\"content\":\"hi\"}}}\n{\"sequence\":2,\"ts\":101500,\"item\":{\"kind\":\"assistant\",\"payload\":{\"content\":\"\",\"tool_calls\":[]}}}\n{\"sequence\":3,\"ts\":170300,\"item\":{\"kind\":\"terminal\",\"payload\":{\"kind\":\"finished\",\"message\":\"done\"}}}\n","events_bytes":307}
   guard parse_load(text) is Loaded(parsed, _, _, log_bytes) else {
     fail("expected Loaded")
@@ -1917,6 +1920,7 @@ test "log size formats larger byte counts" {
 ///|
 test "apply_dropped_file switches to local-file mode with the header lifted" {
   let text =
+    // language = jsonl
     #|{"version":1,"id":"demo","system_prompt":"SYS"}
     #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":"hi"}}}
     #|
@@ -1935,6 +1939,7 @@ test "apply_dropped_file switches to local-file mode with the header lifted" {
 ///|
 test "apply_dropped_file tolerates a header-less event log" {
   let text =
+    // language = jsonl
     #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":"hi"}}}
     #|
   let model = apply_dropped_file(init_model(), "bare.jsonl", 75L, text)
@@ -1947,6 +1952,7 @@ test "apply_dropped_file tolerates a header-less event log" {
 ///|
 test "dropped display id prefers the header identity over the file name" {
   let with_header = @viz.parse_events(
+    // language = jsonl
     (
       #|{"version":1,"id":"cli-123","system_prompt":"SYS"}
       #|
@@ -1971,6 +1977,7 @@ test "parse_load distinguishes not-found from malformed" {
 ///|
 test "parse_session_rows reads the listing, skipping malformed rows" {
   let text =
+    // language = json
     #|[{"key":"0|a","id":"a","root_label":"app/.openseek","last_active":1,"first_prompt":"hello"},{"first_prompt":"no id"},{"id":"b","root":"lib/.openseek","first_prompt":""}]
   guard parse_session_rows(text) is Some(rows) else { fail("expected Some") }
   inspect(rows.length(), content="2")

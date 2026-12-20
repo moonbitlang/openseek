@@ -20,6 +20,7 @@ const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dar
 /// surface uncaught boot-time and runtime script errors instead of failing
 /// silently.
 let artifact_frame_resize : String =
+  // language = javascript
   #|const MAX_HEIGHT = 16000;
   #|const measure = () => {
   #|  const root = document.documentElement;

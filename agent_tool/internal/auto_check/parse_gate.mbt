@@ -311,6 +311,7 @@ fn loc_line_span(loc : String) -> (Int32, Int32)? {
 ///|
 test "decide_parse_gate splits errors, clean, and cannot-run" {
   let broken =
+    // language = json
     #|{"$message_type":"diagnostic","level":"error","error_code":3002,"path":"parse_gate.mbt","loc":"5:2-5:2","message":"Parse error, unexpected token `end of file`.","context":"4 |  match x {\n5 |}\n"}
   guard decide_parse_gate(broken, Some(2), truncated=false) is Some(gate) else {
     fail("expected errors")
@@ -337,6 +338,7 @@ test "decide_parse_gate splits errors, clean, and cannot-run" {
   assert_true(decide_parse_gate("", None, truncated=false) is None)
   // Warnings alone never count as parse errors.
   let warning =
+    // language = json
     #|{"$message_type":"diagnostic","level":"warning","error_code":2,"path":"parse_gate.mbt","loc":"1:1-1:2","message":"unused","context":""}
   assert_true(decide_parse_gate(warning, Some(1), truncated=false) is None)
   // A truncated capture: errors caught are kept as a lower bound; a truncated

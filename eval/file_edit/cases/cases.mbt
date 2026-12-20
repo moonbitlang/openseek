@@ -108,6 +108,7 @@ fn multiline_replace_case() -> EvalCase {
     ),
     initial: FileSystem({
       "src/render.mbt": (
+        // language = moonbit
         #|///|
         #|pub fn render_label(name : String) -> String {
         #|  "label: " + name
@@ -123,6 +124,7 @@ fn multiline_replace_case() -> EvalCase {
     }),
     expected: FileSystem({
       "src/render.mbt": (
+        // language = moonbit
         #|///|
         #|pub fn render_label(name : String) -> String {
         #|  "label: " + name.trim().to_owned()
@@ -171,6 +173,7 @@ fn compile_fix_case() -> EvalCase {
     ),
     initial: FileSystem({
       "moon.mod": (
+        // language = moon_config
         #|name = "openseek/file_edit_fixture"
         #|
         #|version = "0.1.0"
@@ -180,6 +183,7 @@ fn compile_fix_case() -> EvalCase {
       ),
       "moon.pkg": "warnings = \"+unnecessary_annotation\"\n",
       "lib.mbt": (
+        // language = moonbit
         #|///|
         #|pub fn answer() -> Int {
         #|  "forty two"
@@ -194,6 +198,7 @@ fn compile_fix_case() -> EvalCase {
     }),
     expected: FileSystem({
       "lib.mbt": (
+        // language = moonbit
         #|///|
         #|pub fn answer() -> Int {
         #|  42
