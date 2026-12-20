@@ -503,6 +503,40 @@ test('keyboard shortcut unfolds the nearest card', async ({ page }) => {
   expect(viewer.pageErrors).toEqual([]);
 });
 
+test('a multi-megabyte session log opens promptly', async ({ page }) => {
+  const viewer = new VizBrowserHarness(page);
+  // About 8 MB of tool output, the size of a session that has read a few
+  // images. Reading the body used to cost over a second per megabyte (a
+  // 27 MB log never finished); now the whole log opens in a few seconds.
+  const output = 'build log line\n'.repeat(550_000);
+  viewer.events = viewer.eventLog([
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Run the long build' } } },
+    {
+      sequence: 2,
+      item: {
+        kind: 'assistant',
+        payload: {
+          content: '',
+          tool_calls: [{ id: 'long-build', name: 'shell', arguments: '{"cmd":"make"}' }],
+        },
+      },
+    },
+    {
+      sequence: 3,
+      item: {
+        kind: 'tool_result',
+        payload: { tool_call_id: 'long-build', tool_name: 'shell', content: output, is_error: false },
+      },
+    },
+    { sequence: 4, item: { kind: 'assistant', payload: { content: 'Large log reply marker' } } },
+  ]);
+  await viewer.install();
+  await viewer.goto();
+  await page.locator('.session-item', { hasText: 'Inspect the session viewer' }).click();
+  await expect(page.getByText('Large log reply marker')).toBeVisible({ timeout: 6_000 });
+  expect(viewer.pageErrors).toEqual([]);
+});
+
 test('standalone export reads embedded data without session requests', async ({ page }) => {
   const viewer = new VizBrowserHarness(page);
   await viewer.install({ standalone: true });
