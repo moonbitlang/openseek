@@ -26,8 +26,15 @@ let registry : @syntax.Registry = @syntax.Registry::new(
 }
 
 ///|
-/// Keywords, and the tag names and headings of markup languages.
+/// Keywords, and the tag names of markup languages.
 let keyword : @style.Style = Style(foreground=Basic(Magenta))
+
+///|
+/// Headings of markup languages (and TOML table headers): the keyword colour
+/// in bold, so a heading reads as a heading and not as one more coloured word.
+/// A terminal set to draw bold text in bright colours shows it in its bright
+/// magenta instead.
+let heading : @style.Style = Style(foreground=Basic(Magenta), bold=true)
 
 ///|
 /// Strings, and inserted lines of a diff.
@@ -61,9 +68,14 @@ let error : @style.Style = Style(foreground=Basic(Red))
 /// background. Identifiers, properties, operators and punctuation keep the
 /// terminal's default foreground: they make up most of a line, and leaving
 /// them plain is what lets the coloured tokens stand out.
+///
+/// Markup emphasis keeps the default foreground too and is set apart by bold
+/// and italic instead: strong text (`**strong**`) is bold and emphasised text
+/// (`*emphasis*`) italic, markers included, as the engine tags them.
 pub fn tag_style(tag : @syntax.Tag) -> @style.Style {
   match tag.token_type() {
-    Keyword | Tag | Heading => keyword
+    Keyword | Tag => keyword
+    Heading => heading
     String | Inserted => string
     Number => literal
     Variable if tag.has(Readonly) => literal
@@ -72,13 +84,9 @@ pub fn tag_style(tag : @syntax.Tag) -> @style.Style {
     Function => function
     Link => Style(foreground=Basic(Blue), underline=true)
     Regexp | Invalid | Deleted => error
-    Variable
-    | Property
-    | Attribute
-    | Operator
-    | Punctuation
-    | Emphasis
-    | Strong => @style.default
+    Variable | Property | Attribute | Operator | Punctuation => @style.default
+    Strong => Style(bold=true)
+    Emphasis => Style(italic=true)
   }
 }
 

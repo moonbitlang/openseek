@@ -22,9 +22,11 @@ pub let ok : Style
 pub struct Style {
   foreground : @color.Color
   background : @color.Color
+  bold : Bool
+  italic : Bool
   underline : Bool
 }
-pub fn Style::Style(foreground? : @color.Color, background? : @color.Color, underline? : Bool) -> Self
+pub fn Style::Style(foreground? : @color.Color, background? : @color.Color, bold? : Bool, italic? : Bool, underline? : Bool) -> Self
 
 // Type aliases
 

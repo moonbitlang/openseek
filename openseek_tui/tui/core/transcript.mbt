@@ -83,10 +83,11 @@ const MaxHighlightedLength : Int32 = 65536
 
 ///|
 /// The lines of `content`, coloured as `language` by the shared highlighting
-/// engine. For a Markdown response, headings, links, inline code and quotes
-/// take their colours, and a fenced code block is coloured in the language its
-/// fence names. Only colours are added: the text is unchanged, Markdown
-/// markers included.
+/// engine. For a Markdown response, headings (in bold), links (underlined),
+/// inline code and quotes take their colours, strong text is bold and
+/// emphasised text italic, and a fenced code block is coloured in the language
+/// its fence names. Only styles
+/// are added: the text is unchanged, Markdown markers included.
 ///
 /// The lines fall back to plain text when the engine has no tokenizer for
 /// `language`, when a line is longer than `MaxHighlightedLineLength`, or when
