@@ -9,13 +9,13 @@ Make documentation changes upstream, then refresh from the repository root
 with `git`, `curl`, and `tar` installed:
 
 ```bash
-just update-docs
+moonx cli/just update-docs
 ```
 
 To select a specific upstream `markdown-build` commit:
 
 ```bash
-just update-docs <40-character-commit>
+moonx cli/just update-docs <40-character-commit>
 ```
 
 The default uses the latest `markdown-build` commit; `doc/moonbit.commit` records

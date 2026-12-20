@@ -66,8 +66,8 @@ navigation outside this region; the component has no file-opening policy.
 From the repository root:
 
 ```sh
-just editor-build
-just --justfile editor/justfile HOST=127.0.0.1 PORT=15188 serve
+moonx cli/just editor-build
+moonx cli/just --justfile editor/justfile HOST=127.0.0.1 PORT=15188 serve
 ```
 
 Open `http://127.0.0.1:15188/diff-preview.html`. The reference page includes

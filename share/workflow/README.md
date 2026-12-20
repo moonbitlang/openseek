@@ -262,8 +262,8 @@ limit. The children are OpenSeek's own subagents, so they are accounted for
 and shown in the desktop. Compile them with `moon run --build-only --target
 wasm share/workflow/repo-map.mbtx`; execute them through OpenSeek.
 
-Maintainers: `just test-workflows` exercises all three scripts against an
-offline fake host that speaks the PTC protocol, including partial failure, a
+Maintainers: `moonx cli/just test-workflows` exercises all three scripts against
+an offline fake host that speaks the PTC protocol, including partial failure, a
 missing host and a full session.
 
 ## GitHub CI monitor
@@ -309,21 +309,21 @@ Two stable polls reduce registration races but do not prove that all expected
 checks exist. Each gh request has a 30-second timeout and a 1 MiB output bound.
 
 `tests/integration/workflows` exercises the actual Wasm script using a local
-native MoonBit `gh` fixture, including pending-to-success, delayed registration, late failure,
-head replacement, external statuses, unknown states, and timeouts. It runs in
-`just test-workflows` and the native CI job. The mbtx package also checks bundled
-argument forwarding without requiring GitHub credentials.
+native MoonBit `gh` fixture, including pending-to-success, delayed registration,
+late failure, head replacement, external statuses, unknown states, and timeouts.
+It runs in `moonx cli/just test-workflows` and the native CI job. The mbtx
+package also checks bundled argument forwarding without requiring GitHub
+credentials.
 
 All bundled-workflow fixtures run in MoonBit; they require no Python runtime.
 
 ## Validation
 
-Run `just check-workflows` (`scripts/check-workflows.mbtx`) to type-check every
-`.mbtx` under `share/workflow` against its declared imports with
-`moon check --target wasm --deny-warn`.
-This does not execute the scripts. `just check` includes this gate, and CI
-runs it in the independent `bundled workflow checks` job. Newly added scripts
-are discovered automatically.
+Run `moonx cli/just check-workflows` (`scripts/check-workflows.mbtx`) to
+type-check every `.mbtx` under `share/workflow` against its declared imports
+with `moon check --target wasm --deny-warn`. This does not execute the scripts.
+`moonx cli/just check` includes this gate, and CI runs it in the independent
+`bundled workflow checks` job. Newly added scripts are discovered automatically.
 
-`just test-workflows` separately compiles and executes the review,
+`moonx cli/just test-workflows` separately compiles and executes the review,
 repository mapping, change review, CI watch, simplify, shrink, and dream scripts with offline fixtures.

@@ -74,9 +74,10 @@ Command details: [browser tests](e2e/README.md), [host checks](README.md), and
 [packaging](package/README.md). Browser fixtures replace HTTP/WebSocket sources;
 use real backend/host checks when those layers change.
 
-Full entries from the repository root: `just desktop-test-browser`,
-`just desktop-app-check`, `just desktop-app-test`, and
-`just desktop-build-scripts-check`, when justified or explicitly required.
+Full entries from the repository root: `moonx cli/just desktop-test-browser`,
+`moonx cli/just desktop-app-check`, `moonx cli/just desktop-app-test`, and
+`moonx cli/just desktop-build-scripts-check`, when justified or explicitly
+required.
 
 ## Child Processes
 

@@ -101,21 +101,23 @@ the viewer keeps the safe tokenized source code visible.
 In the OpenSeek monorepo this directory is a member of the root workspace, while
 the local `moon.work` keeps the commands below scoped to the editor and its
 server. From the repository root, the equivalent integration entry points are
-`just editor-build`, `just editor-test`, and `just editor-test-browser`.
+`moonx cli/just editor-build`, `moonx cli/just editor-test`, and
+`moonx cli/just editor-test-browser`.
 
 ```sh
-just
+moonx cli/just
 ```
 
 Open `http://127.0.0.1:5173/`. The dev server is the internal host/backend
 shell: it serves `web/dist` and talks to the browser workbench over the readonly
 remote protocol WebSocket.
 
-`just` builds the browser assets and server, then runs the server module on its
-default Wasm target and serves the current checkout. To opt into the native
-target, run `just TARGET=native dev`. Use
-`just ROOT=<workspace> PORT=<port> dev` to override the starting workspace or
-port, or `just list` to show every recipe.
+`moonx cli/just` (the default `dev` recipe) builds the browser assets and
+server, then runs the server module on its default Wasm target and serves the
+current checkout. To opt into the native target, run
+`moonx cli/just TARGET=native dev`. Use
+`moonx cli/just ROOT=<workspace> PORT=<port> dev` to override the starting
+workspace or port, or `moonx cli/just list` to show every recipe.
 
 `ROOT` selects only the starting workspace. The workbench's **Open
 Repository…** picker may switch the running server without a restart, with its
@@ -123,8 +125,8 @@ reach controlled separately by `BROWSE_ROOT` and the listener bind:
 
 - on a loopback bind such as `HOST=127.0.0.1`, an empty `BROWSE_ROOT` permits
   browsing the host filesystem;
-- on a non-loopback bind, including plain `just dev` with its `0.0.0.0`
-  default, an empty `BROWSE_ROOT` disables repository browsing; and
+- on a non-loopback bind, including plain `moonx cli/just dev` with its
+  `0.0.0.0` default, an empty `BROWSE_ROOT` disables repository browsing; and
 - an explicit `BROWSE_ROOT=<directory>` permits only that realpathed directory
   and its descendants, on either kind of bind.
 
@@ -148,9 +150,9 @@ system dependencies are not installed yet.
 ```sh
 moon check --target all --warn-list +73 --deny-warn
 moon fmt --check
-just test
-just build
-just test-browser-smoke
+moonx cli/just test
+moonx cli/just build
+moonx cli/just test-browser-smoke
 ```
 
 Current architecture lives in [docs/architecture.md](docs/architecture.md).

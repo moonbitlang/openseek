@@ -50,5 +50,6 @@ For a focused check from the repository root, run:
 moon test internal/openseek/options internal/openseek/setup internal/openseek/execution internal/openseek/run internal/openseek/serve internal/openseek/commands --target native
 ```
 
-Before completing a change, run `just check`, `just test`, and `just build`;
-the offline CLI tests cover the unchanged executable entry point.
+Before completing a change, run `moonx cli/just check`, `moonx cli/just test`,
+and `moonx cli/just build`; the offline CLI tests cover the unchanged executable
+entry point.

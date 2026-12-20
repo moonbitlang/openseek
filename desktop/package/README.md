@@ -102,12 +102,13 @@ Commands below run from the repository root.
 | Change | Targeted checks |
 | --- | --- |
 | Platform-specific build entry or resources | Affected script/package checks and a build on that platform. |
-| Shared acquisition, staging, signing, or build logic | Matching tests listed in [desktop/justfile](../justfile); use `just desktop-build-scripts-check` when multiple entries are affected. Build affected platform variants. |
+| Shared acquisition, staging, signing, or build logic | Matching tests listed in [desktop/justfile](../justfile); use `moonx cli/just desktop-build-scripts-check` when multiple entries are affected. Build affected platform variants. |
 | Installed lookup or process environment | Relevant native package tests, such as `moon -C desktop/backend test host --target native`, and the affected behavior in an installed package. |
 
-Expand to other platforms or root `just check`, `just test`, and `just build`
-when shared contracts, dependencies, or build changes affect them, or when
-explicitly required. Local packaging edits do not automatically require them.
+Expand to other platforms or root `moonx cli/just check`, `moonx cli/just test`,
+and `moonx cli/just build` when shared contracts, dependencies, or build changes
+affect them, or when explicitly required. Local packaging edits do not
+automatically require them.
 
 ### Complete release validation
 

@@ -26,9 +26,9 @@ Available when justified or explicitly required; these commands run from `editor
 ```sh
 moon check --target all --warn-list +73 --deny-warn
 moon fmt --check
-just test
-just build
-just test-browser-smoke
+moonx cli/just test
+moonx cli/just build
+moonx cli/just test-browser-smoke
 ```
 
 ## Guardrails

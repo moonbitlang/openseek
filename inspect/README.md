@@ -41,7 +41,7 @@ The one-command path from the repository root — refreshes the frontend bundle,
 then starts the server, passing any flags through:
 
 ```sh
-just inspect --session-root path/to/sessions --port 8081
+moonx cli/just inspect --session-root path/to/sessions --port 8081
 ```
 
 Or directly (the server itself compiles on demand; only the bundle needs a
