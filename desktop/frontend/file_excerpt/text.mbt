@@ -3,6 +3,9 @@
 // `slice_doc_blocks`).
 
 ///|
+const MaxStatefulTokenizeLine : Int32 = 4000
+
+///|
 fn code_tokenizer(
   file : @workspace_file_ref.WorkspaceFileRef,
 ) -> @highlight.Tokenizer? {
@@ -14,30 +17,45 @@ fn code_tokenizer(
 }
 
 ///|
+fn normalize_newlines(text : String) -> String {
+  text.replace_all(old="\r\n", new="\n").replace_all(old="\r", new="\n")
+}
+
+///|
 /// Extract a bounded syntax-highlighted line window from a code or text file.
-pub fn extract_code(
+fn extract_code(
   text : String,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent, String] {
-  let raw_lines = text
-    .replace(old="\r\n", new="\n")
+  guard !text.is_empty() else { return Err("File is empty") }
+  let raw_lines = normalize_newlines(text)
     .split("\n")
     .map(v => v.to_owned())
     .collect()
   let total = raw_lines.length()
-  guard total > 0 else { return Err("File is empty") }
   let (t1, t2) = match parse_anchor(excerpt) {
     Some(Lines(start~, end~)) => (start, end)
-    _ => (1, total.min(10))
+    None if !has_explicit_bounds(excerpt) => (1, total.min(10))
+    _ => return Err("Invalid line range")
   }
+  guard t1 <= total else { return Err("Line \{t1} out of range (1..\{total})") }
   let ts = (t1 - 1).clamp(min=0, max=total - 1)
   let te = (t2 - 1).clamp(min=ts, max=total - 1)
   let ctx = excerpt.context.unwrap_or(2).clamp(min=0, max=4)
-  let win_start = (ts - ctx).max(0)
-  let win_end = (te + ctx).min(total - 1).min(win_start + MaxCodeLines - 1)
+  let target_count = (te - ts + 1).min(MaxCodeLines)
+  let extra = MaxCodeLines - target_count
+  let win_start = (ts - ctx.min(extra / 2 + extra % 2)).max(0)
+  let win_end = (ts + target_count - 1 + ctx.min(extra - (ts - win_start))).min(
+    total - 1,
+  )
   let tokenized : Array[Array[InlineRun]] = []
   if code_tokenizer(excerpt.file) is Some(tokenizer) {
-    let views = raw_lines.map(l => l[:])
+    let scan_start = if win_end <= MaxStatefulTokenizeLine {
+      0
+    } else {
+      win_start
+    }
+    let views = raw_lines[scan_start:win_end + 1].map(l => l[:])
     let cur = Ref(0)
     let sink = @highlight.TokenSink::new(Repair, next_line=k => {
       if k < 1 || k >= views.length() - cur.val {
@@ -47,14 +65,15 @@ pub fn extract_code(
       }
     })
     let mut state = tokenizer.initial
-    for i in 0..<=win_end {
-      cur.val = i
+    for rel in 0..<views.length() {
+      cur.val = rel
       sink.clear()
-      state = tokenizer.tokenize_line(views[i], state, sink)
-      if i < win_start {
+      state = tokenizer.tokenize_line(views[rel], state, sink)
+      let abs_i = scan_start + rel
+      if abs_i < win_start {
         continue
       }
-      let line = raw_lines[i]
+      let line = raw_lines[abs_i]
       let toks = @model.line_tokens_from_engine_tokens(
         line,
         sink.tokens(),
@@ -104,27 +123,28 @@ pub fn extract_code(
     }
     lines.push({ number: idx + 1, runs, target: is_target, has_focus: matched, })
   }
-  Ok(
-    Code(
+  Ok({
+    inner: Code(
       lines~,
       location=Some(LineLocation(start=ts + 1, end=te + 1)),
-      truncated=te - ts + 1 > MaxCodeLines,
+      truncated=win_end < te,
       focus_matched=any_focus,
     ),
-  )
+  })
 }
 
 ///|
 fn parse_csv_row(line : String, delimiter : Char) -> Array[String] {
+  let chars = line.to_array()
   let cells : Array[String] = []
   let cur = StringBuilder()
   let mut quoted = false
   let mut i = 0
-  let n = line.length()
+  let n = chars.length()
   while i < n {
-    let ch = line.code_unit_at(i).to_int().unsafe_to_char()
+    let ch = chars[i]
     if quoted {
-      if ch == '"' && i + 1 < n && line.code_unit_at(i + 1) == '"' {
+      if ch == '"' && i + 1 < n && chars[i + 1] == '"' {
         cur.write_char('"')
         i += 2
       } else if ch == '"' {
@@ -152,40 +172,50 @@ fn parse_csv_row(line : String, delimiter : Char) -> Array[String] {
 
 ///|
 /// Extract a bounded CSV/TSV slice via shared `slice_sheet`.
-pub fn extract_csv(
+fn extract_csv(
   text : String,
   excerpt : @workspace_file_ref.FileExcerptRef,
   delimiter~ : Char = ',',
 ) -> Result[ExcerptContent, String] {
-  let parsed : Array[Array[String]] = []
-  for raw in text.replace(old="\r\n", new="\n").split("\n") {
-    if !raw.trim().is_empty() {
-      parsed.push(parse_csv_row(raw.to_owned(), delimiter))
-    }
+  let norm = normalize_newlines(text)
+  let raw_lines = norm.split("\n").map(v => v.to_owned()).collect()
+  while !raw_lines.is_empty() &&
+        raw_lines[raw_lines.length() - 1].trim().is_empty() {
+    ignore(raw_lines.pop())
   }
-  guard !parsed.is_empty() else { return Err("CSV is empty") }
+  guard !raw_lines.is_empty() else { return Err("CSV is empty") }
+  let parsed = raw_lines.map(line => parse_csv_row(line, delimiter))
+  let max_r = parsed.length()
   let max_c = parsed.iter().fold(init=1, (acc, r) => acc.max(r.length()))
   let (r1, c1, r2, c2) = match parse_anchor(excerpt) {
     Some(Lines(start~, end~)) => (start, 1, end, max_c)
     Some(SheetRange(r1~, c1~, r2~, c2~, ..)) => (r1, c1, r2, c2)
-    _ => (1, 1, parsed.length().min(6), max_c)
+    None if !has_explicit_bounds(excerpt) => (1, 1, max_r.min(6), max_c)
+    _ => return Err("Invalid CSV range")
+  }
+  guard r1 >= 1 && r1 <= max_r && c1 >= 1 && c1 <= max_c else {
+    return Err("CSV location out of range")
   }
   Ok(
     slice_sheet(
-      parsed.length(),
+      max_r,
       max_c,
       r1,
       c1,
-      r2,
-      c2,
+      r2.min(max_r),
+      c2.min(max_c),
       excerpt.context.unwrap_or(1).clamp(min=0, max=4),
       excerpt.focus,
       sheet_name=None,
       location=initial_location(excerpt),
       cell_at=(r, c) => {
-        let row = parsed[r - 1]
-        if c - 1 < row.length() {
-          row[c - 1]
+        if r >= 1 && r <= max_r {
+          let row = parsed[r - 1]
+          if c >= 1 && c <= row.length() {
+            row[c - 1]
+          } else {
+            ""
+          }
         } else {
           ""
         }
@@ -262,7 +292,7 @@ fn collect_md_blocks(
     }
     CodeBlock(cb) => {
       let code = cb.v.code.iter().map(l => l.v).collect().join("\n")
-      out.push((CodeSnippet(code~), l1, l2))
+      out.push((CodeSnippet(runs=[InlineRun::plain(code)]), l1, l2))
     }
     List(list) => {
       let mut order = match list.v.ty {
@@ -291,7 +321,8 @@ fn collect_md_blocks(
     }
     ExtTable(tbl) => {
       let headers : Array[String] = []
-      let rows : Array[Array[String]] = []
+      let rows : Array[(Int32, Array[String])] = []
+      let mut row_ord = 0
       for row_node in tbl.v.rows.iter() {
         let cells = match row_node.0.v {
           Header(cs) | Data(cs) =>
@@ -305,10 +336,11 @@ fn collect_md_blocks(
             .collect()
           Sep(_) => continue
         }
-        if headers.is_empty() {
+        row_ord += 1
+        if row_ord == 1 {
           headers.append(cells)
         } else {
-          rows.push(cells)
+          rows.push((row_ord, cells))
         }
       }
       if !headers.is_empty() || !rows.is_empty() {
@@ -332,13 +364,18 @@ fn collect_md_blocks(
 }
 
 ///|
-/// Extract a bounded Markdown AST excerpt using shared `find_heading_section`
-/// and `slice_doc_blocks`.
-pub fn extract_markdown(
+/// Extract a bounded Markdown AST excerpt using `@cmark` (`locs=true`),
+/// `find_heading_section`, and `slice_doc_blocks`.
+fn extract_markdown(
   text : String,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent, String] {
-  let doc = @cmark.Doc::from_string(text, strict=false, cjk_friendly=true)
+  let doc = @cmark.Doc::from_string(
+    text,
+    strict=false,
+    cjk_friendly=true,
+    locs=true,
+  )
   let collected : Array[(BlockKind, Int32, Int32)] = []
   collect_md_blocks(doc.block, collected)
   guard !collected.is_empty() else { return Err("Markdown document is empty") }
@@ -350,7 +387,10 @@ pub fn extract_markdown(
         Err(msg) => return Err(msg)
       }
     Some(BlockRange(start~, end~)) => {
-      let s = (start - 1).clamp(min=0, max=blocks.length() - 1)
+      guard start <= blocks.length() else {
+        return Err("Block b[\{start}] out of range")
+      }
+      let s = start - 1
       (s, (end - 1).clamp(min=s, max=blocks.length() - 1))
     }
     Some(Lines(start~, end~)) => {
@@ -364,10 +404,13 @@ pub fn extract_markdown(
           last = Some(i)
         }
       }
-      let s = first.unwrap_or(0)
-      (s, last.unwrap_or(s))
+      guard first is Some(s) && last is Some(e) else {
+        return Err("No Markdown content in lines \{start}–\{end}")
+      }
+      (s, e)
     }
-    _ => (0, (blocks.length() - 1).min(2))
+    None if !has_explicit_bounds(excerpt) => (0, (blocks.length() - 1).min(2))
+    _ => return Err("Unsupported Markdown excerpt location")
   }
   Ok(
     slice_doc_blocks(

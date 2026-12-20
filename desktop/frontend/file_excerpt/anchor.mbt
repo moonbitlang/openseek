@@ -78,17 +78,23 @@ fn parse_line_num(raw : StringView) -> Int32? {
 fn parse_lines(start : String, end : String?) -> Anchor? {
   let s = start.trim()
   let (l1, l2) = match s.split_once("-") {
-    Some((a, b)) =>
+    Some((a, b)) => {
+      guard end is None else { return None }
       match (parse_line_num(a), parse_line_num(b)) {
         (Some(n1), Some(n2)) if n2 >= n1 => (n1, n2)
         _ => return None
       }
+    }
     None =>
       match parse_line_num(s) {
         Some(n1) =>
-          match end.bind(e => parse_line_num(e.clamped_view())) {
-            Some(n2) if n2 >= n1 => (n1, n2)
-            _ => (n1, n1)
+          match end {
+            None => (n1, n1)
+            Some(e) =>
+              match parse_line_num(e.clamped_view()) {
+                Some(n2) if n2 >= n1 => (n1, n2)
+                _ => return None
+              }
           }
         None => return None
       }
@@ -97,28 +103,53 @@ fn parse_lines(start : String, end : String?) -> Anchor? {
 }
 
 ///|
-fn parse_sheet(start : String, end : String?) -> Anchor? {
-  let (sheet, ref_part) = match start.rev_split_once("!") {
+fn parse_sheet_prefix(raw : String) -> (String?, String) {
+  match raw.rev_split_once("!") {
     Some((raw_sheet, r)) => {
       let t = raw_sheet.trim()
       let name = if t.length() >= 2 && t.has_prefix("'") && t.has_suffix("'") {
-        t[1:t.length() - 1].to_owned().replace(old="''", new="'")
+        t[1:t.length() - 1].to_owned().replace_all(old="''", new="'")
       } else {
         t.to_owned()
       }
       (if name.is_empty() { None } else { Some(name) }, r.trim().to_owned())
     }
-    None => (None, start.trim().to_owned())
+    None => (None, raw.trim().to_owned())
   }
+}
+
+///|
+fn canonical_cell_ref(col : Int32, row : Int32) -> String? {
+  let name = @mbtexcel.column_number_to_name(col) catch { _ => return None }
+  Some("\{name}\{row}")
+}
+
+///|
+fn parse_sheet(
+  start : String,
+  end : String?,
+  allow_sheet_name~ : Bool = true,
+) -> Anchor? {
+  let (sheet, ref_part) = parse_sheet_prefix(start)
+  guard allow_sheet_name || sheet is None else { return None }
   let (a, b) = match ref_part.split_once(":") {
-    Some((l, r)) => (l.trim().to_owned(), r.trim().to_owned())
+    Some((l, r)) => {
+      guard end is None else { return None }
+      (l.trim().to_owned(), r.trim().to_owned())
+    }
     None =>
       match end {
-        Some(e) =>
-          (
-            ref_part,
-            e.rev_split_once("!").map(p => p.1).unwrap_or(e).trim().to_owned(),
-          )
+        Some(e) => {
+          let (end_sheet, end_ref) = parse_sheet_prefix(e)
+          guard allow_sheet_name || end_sheet is None else { return None }
+          if end_sheet is Some(es) {
+            match sheet {
+              Some(ss) if ss.to_lower() == es.to_lower() => ()
+              _ => return None
+            }
+          }
+          (ref_part, end_ref)
+        }
         None => (ref_part, ref_part)
       }
   }
@@ -128,9 +159,11 @@ fn parse_sheet(start : String, end : String?) -> Anchor? {
   let (c2, r2) = @mbtexcel.cell_name_to_coordinates(b.to_upper()) catch {
     _ => return None
   }
-  guard r1 <= r2 && c1 <= c2 else { return None }
-  let u1 = a.to_upper()
-  let u2 = b.to_upper()
+  guard r1 > 0 && c1 > 0 && r1 <= r2 && c1 <= c2 else { return None }
+  guard canonical_cell_ref(c1, r1) is Some(u1) &&
+    canonical_cell_ref(c2, r2) is Some(u2) else {
+    return None
+  }
   Some(
     SheetRange(
       sheet~,
@@ -144,6 +177,34 @@ fn parse_sheet(start : String, end : String?) -> Anchor? {
 }
 
 ///|
+fn parse_slide_num(sp : StringView) -> Int32? {
+  alt(
+    alt(parse_idx(sp, "slide"), () => {
+      sp.strip_prefix("slide:").bind(parse_pos_int)
+    }),
+    () => sp.strip_prefix("slide=").bind(parse_pos_int),
+  )
+}
+
+///|
+fn parse_pdf_page_num(pp : StringView) -> Int32? {
+  alt(
+    alt(
+      alt(parse_idx(pp, "page"), () => {
+        pp.strip_prefix("page:").bind(parse_pos_int)
+      }),
+      () => pp.strip_prefix("page=").bind(parse_pos_int),
+    ),
+    () => {
+      match pp.strip_prefix("p") {
+        Some(r) if !r.has_prefix("[") => parse_pos_int(r)
+        _ => None
+      }
+    },
+  )
+}
+
+///|
 fn parse_anchor(excerpt : @workspace_file_ref.FileExcerptRef) -> Anchor? {
   guard excerpt.start is Some(raw) else { return None }
   let ext = excerpt.file.extension.unwrap_or("").to_lower()
@@ -153,40 +214,58 @@ fn parse_anchor(excerpt : @workspace_file_ref.FileExcerptRef) -> Anchor? {
     }
     let s = clean(raw)
     if s.strip_prefix("heading:") is Some(h) && !h.trim().is_empty() {
+      guard excerpt.end is None else { return None }
       return Some(HeadingAnchor(h.trim().to_owned()))
     }
     if parse_idx(s, "p") is Some(p1) {
-      let p2 = match excerpt.end.bind(e => parse_idx(clean(e), "p")) {
-        Some(n) if n >= p1 => n
-        _ => p1
+      let p2 = match excerpt.end {
+        None => p1
+        Some(e) =>
+          match parse_idx(clean(e), "p") {
+            Some(n) if n >= p1 => n
+            _ => return None
+          }
       }
       return Some(DocxParagraph(start=p1, end=p2))
     }
     if parse_idx(s, "b") is Some(b1) {
-      let b2 = match excerpt.end.bind(e => parse_idx(clean(e), "b")) {
-        Some(n) if n >= b1 => n
-        _ => b1
+      let b2 = match excerpt.end {
+        None => b1
+        Some(e) =>
+          match parse_idx(clean(e), "b") {
+            Some(n) if n >= b1 => n
+            _ => return None
+          }
       }
       return Some(BlockRange(start=b1, end=b2))
     }
+    guard excerpt.end is None else { return None }
     let segs = s.split("/").map(v => v.trim().to_owned()).collect()
-    guard !segs.is_empty() && parse_idx(segs[0], "t") is Some(table) else {
+    guard !segs.is_empty() &&
+      segs.length() <= 3 &&
+      parse_idx(segs[0], "t") is Some(table) else {
       return None
     }
-    return Some(
-      DocxTable(
-        table~,
-        row=if segs.length() >= 2 { parse_idx(segs[1], "r") } else { None },
-        col=if segs.length() >= 3 { parse_idx(segs[2], "c") } else { None },
-      ),
-    )
+    let row = if segs.length() >= 2 {
+      guard parse_idx(segs[1], "r") is Some(r) else { return None }
+      Some(r)
+    } else {
+      None
+    }
+    let col = if segs.length() == 3 {
+      guard parse_idx(segs[2], "c") is Some(c) else { return None }
+      Some(c)
+    } else {
+      None
+    }
+    return Some(DocxTable(table~, row~, col~))
   }
   if ext == "xlsx" {
-    return parse_sheet(raw, excerpt.end)
+    return parse_sheet(raw, excerpt.end, allow_sheet_name=true)
   }
   if ext is ("csv" | "tsv") {
     return alt(parse_lines(raw, excerpt.end), () => {
-      parse_sheet(raw, excerpt.end)
+      parse_sheet(raw, excerpt.end, allow_sheet_name=false)
     })
   }
   if ext == "pptx" {
@@ -194,70 +273,88 @@ fn parse_anchor(excerpt : @workspace_file_ref.FileExcerptRef) -> Anchor? {
       Some((a, b)) => (a.trim(), Some(b.trim()))
       None => (raw.trim(), None)
     }
-    let slide = alt(
-      alt(parse_idx(sp, "slide"), () => {
-        sp.strip_prefix("slide:").bind(parse_pos_int)
-      }),
-      () => sp.strip_prefix("slide=").bind(parse_pos_int),
-    )
-    guard slide is Some(n) else { return None }
-    let sub = (t : StringView) => {
-      let tail = t.split_once("/").map(p => p.1).unwrap_or(t).trim()
-      alt(parse_idx(tail, "shape"), () => parse_idx(tail, "s"))
+    guard parse_slide_num(sp) is Some(n) else { return None }
+    let parse_shape = (t : StringView) => {
+      alt(parse_idx(t, "shape"), () => parse_idx(t, "s"))
     }
-    return Some(
-      Slide(
-        slide=n,
-        shape_start=sh.bind(sub),
-        shape_end=excerpt.end.bind(e => sub(e.clamped_view())),
-      ),
-    )
+    let shape_start = match sh {
+      None => None
+      Some(s) =>
+        match parse_shape(s) {
+          Some(k) => Some(k)
+          None => return None
+        }
+    }
+    let shape_end = match excerpt.end {
+      None => None
+      Some(e) => {
+        let tail = match e.trim().split_once("/") {
+          Some((ep, es)) => {
+            guard parse_slide_num(ep.trim()) == Some(n) else { return None }
+            es.trim()
+          }
+          None => e.trim()
+        }
+        guard shape_start is Some(s) && parse_shape(tail) is Some(k) && k >= s else {
+          return None
+        }
+        Some(k)
+      }
+    }
+    return Some(Slide(slide=n, shape_start~, shape_end~))
   }
   if ext == "pdf" {
     let (pp, bp) = match raw.split_once("/") {
       Some((a, b)) => (a.trim(), Some(b.trim()))
       None => (raw.trim(), None)
     }
-    let page = alt(
-      alt(
-        alt(parse_idx(pp, "page"), () => {
-          pp.strip_prefix("page:").bind(parse_pos_int)
-        }),
-        () => pp.strip_prefix("page=").bind(parse_pos_int),
-      ),
-      () => {
-        match pp.strip_prefix("p") {
-          Some(r) if !r.has_prefix("[") => parse_pos_int(r)
-          _ => None
-        }
-      },
-    )
-    guard page is Some(n) else { return None }
-    let sub = (t : StringView) => {
-      let tail = t.split_once("/").map(p => p.1).unwrap_or(t).trim()
-      alt(alt(parse_idx(tail, "b"), () => parse_idx(tail, "block")), () => {
-        parse_idx(tail, "p")
+    guard parse_pdf_page_num(pp) is Some(n) else { return None }
+    let parse_block = (t : StringView) => {
+      alt(alt(parse_idx(t, "b"), () => parse_idx(t, "block")), () => {
+        parse_idx(t, "p")
       })
     }
-    return Some(
-      PdfPage(
-        page=n,
-        block_start=bp.bind(sub),
-        block_end=excerpt.end.bind(e => sub(e.clamped_view())),
-      ),
-    )
+    let block_start = match bp {
+      None => None
+      Some(b) =>
+        match parse_block(b) {
+          Some(k) => Some(k)
+          None => return None
+        }
+    }
+    let block_end = match excerpt.end {
+      None => None
+      Some(e) => {
+        let tail = match e.trim().split_once("/") {
+          Some((ep, eb)) => {
+            guard parse_pdf_page_num(ep.trim()) == Some(n) else { return None }
+            eb.trim()
+          }
+          None => e.trim()
+        }
+        guard block_start is Some(s) && parse_block(tail) is Some(k) && k >= s else {
+          return None
+        }
+        Some(k)
+      }
+    }
+    return Some(PdfPage(page=n, block_start~, block_end~))
   }
   if ext is ("md" | "markdown" | "mdx") {
     let t = raw.trim()
     if t.strip_prefix("heading:") is Some(h) && !h.trim().is_empty() {
+      guard excerpt.end is None else { return None }
       return Some(HeadingAnchor(h.trim().to_owned()))
     }
     match alt(parse_idx(t, "p"), () => parse_idx(t, "b")) {
       Some(b1) => {
-        let b2 = match
-          excerpt.end.bind(e => alt(parse_idx(e, "p"), () => parse_idx(e, "b"))) {
-          Some(n) if n >= b1 => n
-          _ => b1
+        let b2 = match excerpt.end {
+          None => b1
+          Some(e) =>
+            match alt(parse_idx(e, "p"), () => parse_idx(e, "b")) {
+              Some(n) if n >= b1 => n
+              _ => return None
+            }
         }
         return Some(BlockRange(start=b1, end=b2))
       }
@@ -268,33 +365,37 @@ fn parse_anchor(excerpt : @workspace_file_ref.FileExcerptRef) -> Anchor? {
 }
 
 ///|
+fn has_explicit_bounds(excerpt : @workspace_file_ref.FileExcerptRef) -> Bool {
+  excerpt.start is Some(_) || excerpt.end is Some(_)
+}
+
+///|
 /// Deep-link destination understood by `open_file` / `office_location`.
-pub fn open_target(excerpt : @workspace_file_ref.FileExcerptRef) -> String {
+/// Uses `resolved_location` when available (e.g. canonical XLSX worksheet name).
+pub fn open_target(
+  excerpt : @workspace_file_ref.FileExcerptRef,
+  resolved_location? : ExcerptLocation,
+) -> String {
   let path = excerpt.file.path
+  let ext = excerpt.file.extension.unwrap_or("").to_lower()
+  if ext == "xlsx" &&
+    resolved_location is Some(SheetLocation(sheet=Some(sheet), range~)) {
+    return "\{path}#sheet=\{@uri.encode_component(sheet)}&range=\{@uri.encode_component(range)}"
+  }
   match parse_anchor(excerpt) {
     Some(DocxParagraph(start~, ..)) =>
       "\{path}#paragraph=\{@uri.encode_component("/docx/body/p[\{start}]")}"
-    Some(DocxTable(table~, row~, col~)) => {
-      let sel = match (row, col) {
-        (Some(r), Some(c)) => "/docx/body/t[\{table}]/r[\{r}]/c[\{c}]"
-        (Some(r), None) => "/docx/body/t[\{table}]/r[\{r}]"
-        _ => "/docx/body/t[\{table}]"
-      }
-      "\{path}#paragraph=\{@uri.encode_component(sel)}"
-    }
-    Some(HeadingAnchor(title)) if excerpt.file.extension == Some("docx") =>
+    // `office-viewer` emits paragraph selectors only; open the document cleanly
+    // rather than triggering an unavailable-citation banner for table anchors.
+    Some(DocxTable(..)) => path
+    Some(HeadingAnchor(title)) if ext == "docx" =>
       "\{path}#heading=\{@uri.encode_component(title)}"
-    Some(SheetRange(sheet=Some(sheet), range_ref~, ..)) if excerpt.file.extension ==
-      Some("xlsx") =>
+    Some(SheetRange(sheet=Some(sheet), range_ref~, ..)) if ext == "xlsx" =>
       "\{path}#sheet=\{@uri.encode_component(sheet)}&range=\{@uri.encode_component(range_ref)}"
     Some(Slide(slide~, ..)) => "\{path}#slide=\{slide}"
     Some(PdfPage(page~, ..)) => "\{path}#page=\{page}"
-    Some(Lines(start~, end~)) =>
-      if end > start {
-        "\{path}#L\{start}-L\{end}"
-      } else {
-        "\{path}#L\{start}"
-      }
+    // Frontend and backend openers accept `#L{line}` (not `#L{start}-L{end}`).
+    Some(Lines(start~, ..)) => "\{path}#L\{start}"
     _ => path
   }
 }

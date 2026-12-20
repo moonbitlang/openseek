@@ -2,7 +2,7 @@ import { test, expect } from './support/test.js';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
-import { CloudHarness, authOrigin, sessionA } from './support/cloud_harness.js';
+import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
 const officeFixtureBase64 = name =>
   readFileSync(new URL(`../fixtures/office/${name}`, import.meta.url)).toString('base64');
@@ -239,22 +239,25 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
   const imgCard = cards.nth(7);
   await expect(imgCard.locator('img.excerpt-image')).toHaveAttribute('src', /^data:image\/png;base64,/);
 
-  // Capture light & dark visual previews when requested.
-  await cards.nth(0).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-light-top.png');
-  await cards.nth(3).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-light-mid.png');
-  await cards.nth(5).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-light-code.png');
+  // Capture light & dark visual previews only when OPENSEEK_UI_CAPTURE_DIR is set.
+  if (process.env.OPENSEEK_UI_CAPTURE_DIR) {
+    await cards.nth(0).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-light-top.png');
+    await cards.nth(3).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-light-mid.png');
+    await cards.nth(5).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-light-code.png');
 
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await cards.nth(0).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-dark-top.png');
-  await cards.nth(3).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-dark-mid.png');
-  await cards.nth(5).scrollIntoViewIfNeeded();
-  await capture(page, 'excerpt-dark-code.png');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await cards.nth(0).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-dark-top.png');
+    await cards.nth(3).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-dark-mid.png');
+    await cards.nth(5).scrollIntoViewIfNeeded();
+    await capture(page, 'excerpt-dark-code.png');
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
 
   // Click-to-open on Excel excerpt opens the full Office viewer on the exact sheet & range!
   await cards.nth(2).scrollIntoViewIfNeeded();
@@ -262,6 +265,18 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
   const summary = page.locator('section[data-sheet="季度汇总"]');
   await expect(summary).toBeVisible();
   await expect(summary.locator('td.office-citation-target')).toHaveCount(4);
+
+  // Click-to-open on multi-line code excerpt (`start: L4-L6`) sends single-line `#L4`
+  // (never `#L4-L6`, which host/editor openers reject as a literal filename).
+  await cards.nth(6).scrollIntoViewIfNeeded();
+  await cards.nth(6).locator('.chat-excerpt-open').click();
+  await expect
+    .poll(() =>
+      app.requests.find(
+        r => r.method === 'host.open_path' && r.params.path === 'src/budget.mbt#L4',
+      ),
+    )
+    .toBeTruthy();
 });
 
 test('Cloud inline excerpts route session artifacts vs workspace files and recover from transient 503 via Retry', async ({ page }) => {
@@ -369,5 +384,123 @@ test('Cloud inline excerpts route session artifacts vs workspace files and recov
   await expect(cards.nth(0).locator('mark.excerpt-focus')).toContainText('Walking on imported air');
 
   expect(requests.some(r => r.path === 'memo-v1.docx' && r.scope === 'artifact' && r.allowLarge === 'true')).toBe(true);
-  expect(requests.some(r => r.path === 'src/budget.mbt' && (!r.scope || r.scope === 'workspace') && r.allowLarge === 'true')).toBe(true);
+  expect(requests.some(r => r.path === 'src/budget.mbt' && (!scopeIsArtifact(r)) && r.allowLarge === 'true')).toBe(true);
+
+  // Clicking multi-line code excerpt in Cloud mode must strip `#L2` cleanly (zero `#L2-L3` 404).
+  await cards.nth(1).locator('.chat-excerpt-open').click();
+  await expect(page.locator('.editor-tab')).toContainText('budget.mbt');
+  expect(requests.some(r => r.path.includes('#L'))).toBe(false);
+});
+
+function scopeIsArtifact(r) {
+  return r.scope === 'artifact';
+}
+
+test('streaming unclosed view fence defers excerpt reads and session switch isolates same artifact path', async ({ page }) => {
+  const docA = officeFixtureBase64('single-paragraph.docx');
+  const docB = officeFixtureBase64('review-comments.docx');
+  const fetched = [];
+
+  class SessionExcerptCloudHarness extends CloudHarness {
+    async cloudRequest(route) {
+      const request = route.request();
+      const url = new URL(request.url());
+      const fileMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index)?$/);
+      if (fileMatch) {
+        const sid = fileMatch[1];
+        const headers = {
+          'Access-Control-Allow-Origin': authOrigin,
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Expose-Headers': 'ETag',
+          'Cache-Control': 'no-store',
+        };
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        if (fileMatch[2] === '/index') {
+          return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+        }
+        const path = url.searchParams.get('path') || '';
+        const scope = url.searchParams.get('scope') || 'workspace';
+        fetched.push({ sid, path, scope });
+        if (path === 'shared-v1.docx' && scope === 'artifact') {
+          const isA = sid === sessionA;
+          return route.fulfill({
+            status: 200,
+            headers: { ...headers, ETag: isA ? '"etag-a"' : '"etag-b"' },
+            contentType: 'application/json',
+            body: JSON.stringify({
+              kind: 'binary_content',
+              data_base64: isA ? docA : docB,
+              media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              sig: isA ? 'etag-a' : 'etag-b',
+            }),
+          });
+        }
+        return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'not found' }) });
+      }
+      return super.cloudRequest(route);
+    }
+  }
+
+  const cloud = new SessionExcerptCloudHarness(page);
+  // Session A: still generating with an unclosed fence -> must NOT mount excerpt card or fetch!
+  cloud.histories.set(sessionA, {
+    messages: [
+      { task_id: 'ta', kind: 'user', created_at: 100, data: { content: 'Stream excerpt.' } },
+      {
+        task_id: 'ta',
+        kind: 'assistant_message',
+        created_at: 101,
+        data: { content: '```openseek-file view\npath: artifact/shared-v1.docx\nstart: /docx/body/p[1]' },
+      },
+    ],
+    generating: true,
+  });
+  // Session B: completed with SAME `artifact/shared-v1.docx` path but different document!
+  const answerB = viewFence([
+    'path: artifact/shared-v1.docx',
+    'start: /docx/body/p[1]',
+  ]);
+  cloud.histories.set(sessionB, {
+    messages: [
+      { task_id: 'tb', kind: 'user', created_at: 200, data: { content: 'Show session B excerpt.' } },
+      { task_id: 'tb', kind: 'assistant_message', created_at: 201, data: { content: answerB } },
+      { task_id: 'tb', kind: 'task_finished', created_at: 202, data: { status: 'completed', result: { output: { answer: answerB } } } },
+    ],
+    generating: false,
+  });
+
+  await cloud.install();
+  await cloud.goto();
+  await cloud.open(sessionA);
+  await expect(page.locator('#transcript .chat-excerpt-card')).toHaveCount(0);
+  expect(fetched.filter(f => f.path === 'shared-v1.docx')).toHaveLength(0);
+
+  // Switch to session B: loads session B's `shared-v1.docx` (review-comments.docx) cleanly.
+  await cloud.open(sessionB);
+  const cardB = page.locator('#transcript .chat-excerpt-card');
+  await expect(cardB).toHaveCount(1);
+  await expect(cardB).toHaveAttribute('data-excerpt-state', 'ready');
+  await expect(cardB).toContainText('产品评审');
+
+  // Now complete session A and switch back: must isolate by session and show session A's doc (not B's)!
+  const answerA = viewFence([
+    'path: artifact/shared-v1.docx',
+    'start: /docx/body/p[1]',
+  ]);
+  cloud.histories.set(sessionA, {
+    messages: [
+      { task_id: 'ta', kind: 'user', created_at: 100, data: { content: 'Stream excerpt.' } },
+      { task_id: 'ta', kind: 'assistant_message', created_at: 101, data: { content: answerA } },
+      { task_id: 'ta', kind: 'task_finished', created_at: 102, data: { status: 'completed', result: { output: { answer: answerA } } } },
+    ],
+    generating: false,
+  });
+  await cloud.open(sessionA);
+  const cardA = page.locator('#transcript .chat-excerpt-card');
+  await expect(cardA).toHaveCount(1);
+  await expect(cardA).toHaveAttribute('data-excerpt-state', 'ready');
+  await expect(cardA).toContainText('Walking on imported air');
+  expect(fetched.some(f => f.sid === sessionA && f.path === 'shared-v1.docx')).toBe(true);
+  expect(fetched.some(f => f.sid === sessionB && f.path === 'shared-v1.docx')).toBe(true);
 });

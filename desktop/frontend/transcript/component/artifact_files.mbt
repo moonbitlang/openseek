@@ -353,8 +353,6 @@ fn discover_artifact_files(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
 }
 
 ///|
-
-///|
 /// Shared Host/Cloud file-read command builder reused by both interactive
 /// artifacts (`ArtifactFileCache`) and inline file excerpts (`ExcerptStore`).
 fn start_transcript_file_read(

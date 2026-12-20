@@ -1,6 +1,37 @@
 // Partial AST extractors for Office documents (DOCX, XLSX, PPTX) built
 // directly on `office.mbt` (`moonbitlang/docx2html`, `moonbitlang/mbtexcel`,
-// and `moonbitlang/pptx`), delegating windowing to shared helpers.
+// and `moonbitlang/pptx`) with bounded ZIP/XML resource limits.
+
+///|
+const MaxOfficePackageBytes : Int32 = 20 * 1024 * 1024
+
+///|
+const MaxOfficeEntries : Int32 = 2048
+
+///|
+const MaxOfficeEntryBytes : Int32 = 16 * 1024 * 1024
+
+///|
+const MaxOfficeTotalBytes : Int32 = 48 * 1024 * 1024
+
+///|
+fn preflight_office_zip(bytes : Bytes) -> Result[@zip.Archive, String] {
+  try
+    @zip.read_all(
+      bytes.exact_view(),
+      limits=@zip.ReadLimits(
+        max_package_bytes=MaxOfficePackageBytes,
+        max_entries=MaxOfficeEntries,
+        max_entry_uncompressed_bytes=MaxOfficeEntryBytes,
+        max_total_uncompressed_bytes=MaxOfficeTotalBytes,
+      ),
+    )
+  catch {
+    _ => Err("Invalid or oversized Office archive")
+  } noraise {
+    archive => Ok(archive)
+  }
+}
 
 ///|
 fn docx_heading_level(props : @docx_doc.ParagraphProperties) -> Int32? {
@@ -50,17 +81,32 @@ fn collect_docx_runs(
 }
 
 ///|
-/// Extract a bounded partial excerpt from a `.docx` package using `@docx2html`.
-pub fn extract_docx(
+/// Extract a bounded partial excerpt from a `.docx` package using `@docx_pkg`
+/// with tight ZIP and XML budgets.
+fn extract_docx(
   bytes : Bytes,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent, String] {
-  let doc = @docx2html.read_docx(bytes.exact_view()) catch {
+  let archive = match preflight_office_zip(bytes) {
+    Ok(a) => a
+    Err(err) => return Err(err)
+  }
+  let budget = @docx_xml.xml_read_budget(
+    max_source_units=MaxOfficeEntryBytes,
+    max_tokens=1_000_000,
+    max_materialized_chars=MaxOfficeEntryBytes,
+    max_token_chars=1_000_000,
+  )
+  let annotated = @docx_pkg.read_docx_annotated_archive_tolerant_limited(
+    archive, budget,
+  ) catch {
     _ => return Err("Invalid DOCX package")
   }
-  guard doc is Document(children~, ..) else { return Err("Invalid DOCX body") }
+  guard annotated.result().document is Document(children~, ..) else {
+    return Err("Invalid DOCX body")
+  }
   let blocks : Array[BlockKind] = []
-  let para_idx : Map[Int32, Int32] = Map([])
+  let para_blocks : Array[(Int32, Int32)] = []
   let table_idx : Map[Int32, Int32] = Map([])
   let mut p_ord = 0
   let mut t_ord = 0
@@ -73,7 +119,7 @@ pub fn extract_docx(
         if normalize_ws(flatten_runs(runs)).is_empty() {
           continue
         }
-        para_idx[p_ord] = blocks.length()
+        para_blocks.push((p_ord, blocks.length()))
         blocks.push(
           match docx_heading_level(properties) {
             Some(level) => Heading(level~, runs~)
@@ -85,9 +131,11 @@ pub fn extract_docx(
       Table(children=trows, ..) => {
         t_ord += 1
         let headers : Array[String] = []
-        let rows : Array[Array[String]] = []
-        for r_i, row in trows {
+        let rows : Array[(Int32, Array[String])] = []
+        let mut row_ord = 0
+        for row in trows {
           guard row is TableRow(children=cells, ..) else { continue }
+          row_ord += 1
           let vals = cells.map(cell => {
             match cell {
               TableCell(children=kids, ..) =>
@@ -100,10 +148,10 @@ pub fn extract_docx(
               _ => ""
             }
           })
-          if r_i == 0 {
+          if row_ord == 1 {
             headers.append(vals)
           } else {
-            rows.push(vals)
+            rows.push((row_ord, vals))
           }
         }
         if !headers.is_empty() || !rows.is_empty() {
@@ -127,10 +175,21 @@ pub fn extract_docx(
   }
   let (t_start, t_end, t_row, t_col) = match parse_anchor(excerpt) {
     Some(DocxParagraph(start~, end~)) => {
-      guard para_idx.get(start) is Some(s) else {
+      let mut first : Int32? = None
+      let mut last : Int32? = None
+      for pair in para_blocks {
+        let (ord, b_idx) = pair
+        if ord >= start && ord <= end {
+          if first is None {
+            first = Some(b_idx)
+          }
+          last = Some(b_idx)
+        }
+      }
+      guard first is Some(s) && last is Some(e) else {
         return Err("Paragraph p[\{start}] not found")
       }
-      (s, para_idx.get(end).unwrap_or(s).max(s), None, None)
+      (s, e, None, None)
     }
     Some(DocxTable(table~, row~, col~)) => {
       guard table_idx.get(table) is Some(s) else {
@@ -139,7 +198,10 @@ pub fn extract_docx(
       (s, s, row, col)
     }
     Some(BlockRange(start~, end~)) => {
-      let s = (start - 1).clamp(min=0, max=blocks.length() - 1)
+      guard start <= blocks.length() else {
+        return Err("Block b[\{start}] out of range")
+      }
+      let s = start - 1
       (s, (end - 1).clamp(min=s, max=blocks.length() - 1), None, None)
     }
     Some(HeadingAnchor(query)) =>
@@ -147,7 +209,9 @@ pub fn extract_docx(
         Ok((s, e)) => (s, e, None, None)
         Err(msg) => return Err(msg)
       }
-    _ => (0, (blocks.length() - 1).min(2), None, None)
+    None if !has_explicit_bounds(excerpt) =>
+      (0, (blocks.length() - 1).min(2), None, None)
+    _ => return Err("Unsupported DOCX excerpt location")
   }
   Ok(
     slice_doc_blocks(
@@ -164,15 +228,16 @@ pub fn extract_docx(
 }
 
 ///|
-/// Extract a bounded sheet slice from an `.xlsx` workbook using `@mbtexcel`.
-pub fn extract_xlsx(
+/// Extract a bounded sheet slice from an `.xlsx` workbook using `@mbtexcel`
+/// with O(1) indexed cell lookup.
+fn extract_xlsx(
   bytes : Bytes,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent, String] {
   let limits = @xlsx.ReadLimits::with_values(
-    max_package_bytes=20 * 1024 * 1024,
-    max_entry_uncompressed_bytes=16 * 1024 * 1024,
-    max_total_uncompressed_bytes=48 * 1024 * 1024,
+    max_package_bytes=MaxOfficePackageBytes,
+    max_entry_uncompressed_bytes=MaxOfficeEntryBytes,
+    max_total_uncompressed_bytes=MaxOfficeTotalBytes,
     max_materialized_cells=250_000,
   ) catch {
     _ => return Err("Invalid XLSX limits")
@@ -184,7 +249,8 @@ pub fn extract_xlsx(
   guard !sheets.is_empty() else { return Err("Workbook contains no sheets") }
   let (req_sheet, r1, c1, r2, c2) = match parse_anchor(excerpt) {
     Some(SheetRange(sheet~, r1~, c1~, r2~, c2~, ..)) => (sheet, r1, c1, r2, c2)
-    _ => (None, 1, 1, 6, 6)
+    None if !has_explicit_bounds(excerpt) => (None, 1, 1, 6, 6)
+    _ => return Err("Invalid worksheet range")
   }
   let sheet_name = match req_sheet {
     Some(want) => {
@@ -199,14 +265,13 @@ pub fn extract_xlsx(
     }
     None => sheets[0]
   }
-  let (max_r, max_c) = match wb.sheet(sheet_name) {
-    Some(ws) => (ws.max_row().max(r2), ws.max_col().max(c2))
-    None => (r2, c2)
+  guard wb.sheet(sheet_name) is Some(ws) else {
+    return Err("Worksheet \"\{sheet_name}\" not found")
   }
-  let s1 = (@mbtexcel.column_number_to_name(c1) catch { _ => "A" }) +
-    r1.to_string()
-  let s2 = (@mbtexcel.column_number_to_name(c2) catch { _ => "A" }) +
-    r2.to_string()
+  let max_r = ws.max_row().max(r2)
+  let max_c = ws.max_col().max(c2)
+  let s1 = canonical_cell_ref(c1, r1).unwrap_or("A1")
+  let s2 = canonical_cell_ref(c2, r2).unwrap_or(s1)
   let range = if s1 == s2 { s1 } else { "\{s1}:\{s2}" }
   Ok(
     slice_sheet(
@@ -221,7 +286,7 @@ pub fn extract_xlsx(
       sheet_name=Some(sheet_name),
       location=Some(SheetLocation(sheet=Some(sheet_name), range~)),
       cell_at=(r, c) => {
-        (wb.get_cell_value_rc(sheet_name, r, c) catch { _ => None }).unwrap_or(
+        (wb.get_cell_value_from_worksheet_rc(ws, r, c) catch { _ => None }).unwrap_or(
           "",
         )
       },
@@ -236,7 +301,6 @@ pub fn extract_xlsx(
 fn collect_pptx_shape(
   shape : @pptx_slide.Shape,
   blocks : Array[BlockKind],
-  shape_ranges : Array[(Int32, Int32)],
 ) -> Unit {
   match shape {
     AutoShape(sp) => {
@@ -281,17 +345,14 @@ fn collect_pptx_shape(
           )
         }
       }
-      if blocks.length() > first_idx {
-        shape_ranges.push((first_idx, blocks.length() - 1))
-      }
     }
     Group(grp) =>
       for ch in grp.children {
-        collect_pptx_shape(ch, blocks, shape_ranges)
+        collect_pptx_shape(ch, blocks)
       }
     GraphicFrame({ content: TableContent(tbl), .. }) => {
       let headers : Array[String] = []
-      let rows : Array[Array[String]] = []
+      let rows : Array[(Int32, Array[String])] = []
       for r_i, row in tbl.rows {
         let vals = row.cells.map(c => {
           c.text_body.map(tb => normalize_ws(tb.plain_text())).unwrap_or("")
@@ -299,11 +360,10 @@ fn collect_pptx_shape(
         if r_i == 0 {
           headers.append(vals)
         } else {
-          rows.push(vals)
+          rows.push((r_i + 1, vals))
         }
       }
       if !headers.is_empty() || !rows.is_empty() {
-        let idx = blocks.length()
         blocks.push(
           DocTable(
             headers~,
@@ -313,7 +373,6 @@ fn collect_pptx_shape(
             focus=None,
           ),
         )
-        shape_ranges.push((idx, idx))
       }
     }
     _ => ()
@@ -322,11 +381,14 @@ fn collect_pptx_shape(
 
 ///|
 /// Extract a bounded single-slide excerpt from a `.pptx` deck using
-/// `@pptx_pres.Presentation::open` and on-demand `slide_at(index)`.
-pub fn extract_pptx(
+/// `preflight_office_zip` + `@pptx_pres.Presentation::open` + `slide_at`.
+fn extract_pptx(
   bytes : Bytes,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent, String] {
+  guard preflight_office_zip(bytes) is Ok(_) else {
+    return Err("Invalid or oversized PPTX archive")
+  }
   let raw = FixedArray::makei(bytes.length(), i => bytes[i])
   let pres = @pptx_pres.Presentation::open(raw) catch {
     _ => return Err("Invalid PPTX package")
@@ -338,7 +400,8 @@ pub fn extract_pptx(
   let (slide_num, shape_start, shape_end) = match parse_anchor(excerpt) {
     Some(Slide(slide~, shape_start~, shape_end~)) =>
       (slide, shape_start, shape_end)
-    _ => (1, None, None)
+    None if !has_explicit_bounds(excerpt) => (1, None, None)
+    _ => return Err("Unsupported PPTX excerpt location")
   }
   guard slide_num >= 1 && slide_num <= total_slides else {
     return Err("Slide \{slide_num} out of range")
@@ -347,22 +410,35 @@ pub fn extract_pptx(
     _ => return Err("Could not read slide \{slide_num}")
   }
   let blocks : Array[BlockKind] = []
-  let shape_ranges : Array[(Int32, Int32)] = []
-  for sp in slide.shapes {
-    collect_pptx_shape(sp, blocks, shape_ranges)
+  let shape_ranges : Array[(Int32, Int32, Int32)] = []
+  for idx, sp in slide.shapes {
+    let first_idx = blocks.length()
+    collect_pptx_shape(sp, blocks)
+    if blocks.length() > first_idx {
+      shape_ranges.push((idx + 1, first_idx, blocks.length() - 1))
+    }
   }
   guard !blocks.is_empty() else {
     return Err("Slide \{slide_num} contains no text")
   }
   let (ts, te) = match shape_start {
     Some(s) => {
-      let si = (s - 1).clamp(min=0, max=shape_ranges.length() - 1)
-      let ei = match shape_end {
-        Some(e) if e >= s =>
-          (e - 1).clamp(min=si, max=shape_ranges.length() - 1)
-        _ => si
+      let end_ord = shape_end.unwrap_or(s)
+      let mut first : Int32? = None
+      let mut last : Int32? = None
+      for item in shape_ranges {
+        let (ord, b_start, b_end) = item
+        if ord >= s && ord <= end_ord {
+          if first is None {
+            first = Some(b_start)
+          }
+          last = Some(b_end)
+        }
       }
-      (shape_ranges[si].0, shape_ranges[ei].1)
+      guard first is Some(bs) && last is Some(be) else {
+        return Err("Shape shape[\{s}] not found on slide \{slide_num}")
+      }
+      (bs, be)
     }
     None => (0, blocks.length() - 1)
   }

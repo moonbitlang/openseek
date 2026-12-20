@@ -9,37 +9,15 @@ import {
 }
 
 // Values
-pub fn apply_focus_to_runs(Array[InlineRun], @workspace_file_ref.FocusSpec?, max_chars? : Int32) -> (Array[InlineRun], Bool, Bool)
-
-pub fn apply_focus_to_text(String, @workspace_file_ref.FocusSpec?, max_chars? : Int32) -> (Array[InlineRun], Bool, Bool)
-
-pub fn extract_code(String, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
-
-pub fn extract_csv(String, @workspace_file_ref.FileExcerptRef, delimiter? : Char) -> Result[ExcerptContent, String]
-
-pub fn extract_docx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
-
 pub async fn extract_excerpt_async(ExcerptPayload, @workspace_file_ref.FileExcerptRef, pdfjs_url? : String) -> Result[ExcerptContent, String]
 
 pub fn extract_excerpt_sync(ExcerptPayload, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent?, String]
-
-pub fn extract_markdown(String, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
-
-pub async fn extract_pdf_async(Bytes, @workspace_file_ref.FileExcerptRef, pdfjs_url? : String) -> Result[ExcerptContent, String]
-
-pub fn extract_pdf_blocks(@workspace_file_ref.FileExcerptRef, Int32, Int32, Array[String]) -> Result[ExcerptContent, String]
-
-pub fn extract_pptx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
-
-pub fn extract_xlsx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
 
 pub fn format_location(@i18n.Locale, ExcerptLocation) -> String
 
 pub fn initial_location(@workspace_file_ref.FileExcerptRef) -> ExcerptLocation?
 
-pub fn match_focus_span(String, @workspace_file_ref.FocusSpec) -> (Int32, Int32)?
-
-pub fn open_target(@workspace_file_ref.FileExcerptRef) -> String
+pub fn open_target(@workspace_file_ref.FileExcerptRef, resolved_location? : ExcerptLocation) -> String
 
 pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
@@ -47,36 +25,8 @@ pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) enum BlockKind {
-  Heading(level~ : Int32, runs~ : Array[InlineRun])
-  Paragraph(runs~ : Array[InlineRun], bullet~ : String?)
-  Quote(runs~ : Array[InlineRun])
-  CodeSnippet(code~ : String)
-  DocTable(headers~ : Array[String], rows~ : Array[Array[String]], target_row~ : Int32?, target_col~ : Int32?, focus~ : @workspace_file_ref.FocusSpec?)
-  Ellipsis
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CodeLine {
-  number : Int32
-  runs : Array[InlineRun]
-  target : Bool
-  has_focus : Bool
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct ExcerptBlock {
-  kind : BlockKind
-  target : Bool
-  has_focus : Bool
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum ExcerptContent {
-  Document(blocks~ : Array[ExcerptBlock], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
-  Code(lines~ : Array[CodeLine], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
-  Sheet(sheet_name~ : String?, col_headers~ : Array[String], rows~ : Array[SheetRow], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
-  Image(data_url~ : String, alt~ : String)
+pub struct ExcerptContent {
+  // private fields
 }
 pub fn ExcerptContent::location(Self) -> ExcerptLocation?
 
@@ -92,36 +42,6 @@ pub(all) enum ExcerptLocation {
 pub(all) enum ExcerptPayload {
   TextPayload(String)
   BinaryPayload(data_base64~ : String, media_type~ : String)
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct InlineRun {
-  text : String
-  bold : Bool
-  italic : Bool
-  underline : Bool
-  strike : Bool
-  code : Bool
-  syntax_class : String?
-  highlight : Bool
-}
-pub fn InlineRun::plain(String, bold? : Bool, italic? : Bool, underline? : Bool, strike? : Bool, code? : Bool, syntax_class? : String, highlight? : Bool) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SheetCell {
-  col : Int32
-  runs : Array[InlineRun]
-  target : Bool
-  has_focus : Bool
-  numeric : Bool
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SheetRow {
-  row_number : Int32
-  is_header : Bool
-  cells : Array[SheetCell]
-  ellipsis_before : Bool
 }
 
 // Type aliases

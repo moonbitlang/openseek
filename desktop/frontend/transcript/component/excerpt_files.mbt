@@ -10,6 +10,9 @@ const ExcerptMaxBytes : Int32 = 20 * 1024 * 1024
 const ExcerptMaxWireBytes : Int32 = 32 * 1024 * 1024
 
 ///|
+const ExcerptMaxBase64Chars : Int32 = (ExcerptMaxBytes + 2) / 3 * 4
+
+///|
 #derive(Eq)
 priv enum ExcerptFileState {
   LoadingExcerpt(Int32)
@@ -20,7 +23,7 @@ priv enum ExcerptFileState {
 ///|
 #derive(Eq)
 priv enum ExcerptRenderState {
-  ExcerptPending
+  ExcerptPending(Int32)
   ExcerptReady(@file_excerpt.ExcerptContent)
   ExcerptError(String)
 }
@@ -55,34 +58,37 @@ fn excerpt_failure_message(
 fn ExcerptStore::extract_spec(
   self : ExcerptStore,
   owner : ArtifactOwner,
+  extract_id : Int32,
   spec_key : String,
   excerpt : @workspace_file_ref.FileExcerptRef,
   payload : @file_excerpt.ExcerptPayload,
   emit : @cmd.Emit[Msg],
-) -> (ExcerptStore, @cmd.Cmd) {
+) -> (ExcerptStore, @cmd.Cmd, Bool) {
   if self.views.contains(spec_key) {
-    return (self, @cmd.none)
+    return (self, @cmd.none, false)
   }
   let views = self.views.copy()
   match @file_excerpt.extract_excerpt_sync(payload, excerpt) {
     Ok(Some(content)) => {
       views[spec_key] = ExcerptReady(content)
-      ({ ..self, views, }, @cmd.none)
+      ({ ..self, views, }, @cmd.none, false)
     }
     Err(err) => {
       views[spec_key] = ExcerptError(err)
-      ({ ..self, views, }, @cmd.none)
+      ({ ..self, views, }, @cmd.none, false)
     }
     Ok(None) => {
-      views[spec_key] = ExcerptPending
+      views[spec_key] = ExcerptPending(extract_id)
       let cmd = @cmd.custom_cmd(scheduler => {
         let promise = @js_async.Promise::from_async(() => {
           let result = @file_excerpt.extract_excerpt_async(payload, excerpt)
-          scheduler.add(emit(ExcerptExtracted(owner, spec_key, result)))
+          scheduler.add(
+            emit(ExcerptExtracted(owner, extract_id, spec_key, result)),
+          )
         })
         ignore_promise(promise)
       })
-      ({ ..self, views, }, cmd)
+      ({ ..self, views, }, cmd, true)
     }
   }
 }
@@ -139,12 +145,8 @@ fn ExcerptStore::observe(
   visible[spec_key] = excerpt
   let next = { ..self, visible, }
   match next.files.get(excerpt.file.path) {
-    Some(ReadyExcerpt(payload)) => {
-      let (extracted, cmd) = next.extract_spec(
-        owner, spec_key, excerpt, payload, emit,
-      )
-      (extracted, cmd, false)
-    }
+    Some(ReadyExcerpt(payload)) =>
+      next.extract_spec(owner, request_id, spec_key, excerpt, payload, emit)
     Some(_) => (next, @cmd.none, false)
     None =>
       next.fetch(
@@ -196,12 +198,13 @@ fn ExcerptStore::settle(
   owner : ArtifactOwner,
   reference : String,
   request_id : Int32,
+  next_extract_id : Int32,
   result : ArtifactReadResult,
   emit : @cmd.Emit[Msg],
-) -> (ExcerptStore, @cmd.Cmd, @cloud_client.Access?) {
+) -> (ExcerptStore, @cmd.Cmd, Int32, @cloud_client.Access?) {
   guard self.files.get(reference) is Some(LoadingExcerpt(expected)) &&
     expected == request_id else {
-    return (self, @cmd.none, None)
+    return (self, @cmd.none, next_extract_id, None)
   }
   let files = self.files.copy()
   let mut unauthorized : @cloud_client.Access? = None
@@ -216,7 +219,7 @@ fn ExcerptStore::settle(
         Some(p)
       }
     ArtifactReply(@protocol.BinaryContent(data_base64~, media_type~, ..)) =>
-      if data_base64.length() > ExcerptMaxWireBytes {
+      if data_base64.length() > ExcerptMaxBase64Chars {
         files[reference] = FailedExcerpt(Oversized)
         None
       } else {
@@ -233,24 +236,35 @@ fn ExcerptStore::settle(
   }
   let mut store = { ..self, files, }
   let cmds : Array[@cmd.Cmd] = []
+  let mut cur_extract_id = next_extract_id
   if settled is Some(payload) {
     for key, spec in store.visible {
       if spec.file.path == reference {
-        let (next, cmd) = store.extract_spec(owner, key, spec, payload, emit)
+        let (next, cmd, started_async) = store.extract_spec(
+          owner, cur_extract_id, key, spec, payload, emit,
+        )
         store = next
+        if started_async {
+          cur_extract_id += 1
+        }
         cmds.push(cmd)
       }
     }
   }
-  (store, @cmd.batch(cmds), unauthorized)
+  (store, @cmd.batch(cmds), cur_extract_id, unauthorized)
 }
 
 ///|
 fn ExcerptStore::settle_extracted(
   self : ExcerptStore,
+  extract_id : Int32,
   spec_key : String,
   result : Result[@file_excerpt.ExcerptContent, String],
 ) -> ExcerptStore {
+  guard self.views.get(spec_key) is Some(ExcerptPending(expected)) &&
+    expected == extract_id else {
+    return self
+  }
   let views = self.views.copy()
   views[spec_key] = match result {
     Ok(content) => ExcerptReady(content)
@@ -274,7 +288,6 @@ fn excerpt_file_view(
   let spec_key = excerpt.cache_key()
   specs[spec_key] = excerpt
   let kind_class = @markdown.workspace_file_kind_class(file.kind)
-  let open_target = @file_excerpt.open_target(excerpt)
   let open_title = @markdown.open_file_title(locale, file.name)
   let (state_attr, content_loc, body_node) = match
     (store.files.get(file.path), store.views.get(spec_key)) {
@@ -303,7 +316,7 @@ fn excerpt_file_view(
       }
       ("error", None, @html.div(class="chat-excerpt-status", kids))
     }
-    (_, Some(ExcerptReady(content))) =>
+    (Some(ReadyExcerpt(_)), Some(ExcerptReady(content))) =>
       (
         "ready",
         content.location(),
@@ -311,7 +324,7 @@ fn excerpt_file_view(
           @file_excerpt.render_excerpt_html(content),
         ]),
       )
-    (_, Some(ExcerptError(_))) =>
+    (Some(ReadyExcerpt(_)), Some(ExcerptError(_))) =>
       (
         "error",
         None,
@@ -332,6 +345,10 @@ fn excerpt_file_view(
         @html.div(class="chat-excerpt-body", ([] : Array[@html.Html])),
       )
   }
+  let open_target = @file_excerpt.open_target(
+    excerpt,
+    resolved_location?=content_loc,
+  )
   let meta : Array[@html.Html] = [
     @html.span(
       class="chat-excerpt-glyph workspace-file-glyph \{kind_class}",
@@ -421,10 +438,12 @@ fn observe_transcript_excerpts(
 ) -> Unit {
   for card in transcript.query_selector_all("[data-transcript-excerpt]") {
     let owner = card.get_attribute("data-excerpt-owner").unwrap_or("")
-    if card.get_attribute("data-excerpt-observed-owner") == Some(owner) {
+    let key = card.get_attribute("data-excerpt-key").unwrap_or("")
+    let stamp = "\{owner}\u{0000}\{key}"
+    if card.get_attribute("data-excerpt-observed") == Some(stamp) {
       continue
     }
-    card.set_attribute("data-excerpt-observed-owner", owner)
+    card.set_attribute("data-excerpt-observed", stamp)
     observer.observe(card)
   }
 }

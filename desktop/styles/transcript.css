@@ -653,6 +653,7 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   .moonbit-viewer-markdown-diagram-controls,
   .chat-artifact-context,
   .chat-artifact-retry,
+  .chat-excerpt-header,
   .workspace-file-card) {
   -webkit-user-select: none;
   user-select: none;
@@ -1525,8 +1526,7 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 .msg-content.markdown .chat-excerpt-card.presentation .excerpt-heading { font-size: 1.08em; letter-spacing: -0.012em; }
 
 /* Code excerpt lines */
-.msg-content.markdown .chat-excerpt-card.code .chat-excerpt-body,
-.msg-content.markdown .chat-excerpt-card.text .chat-excerpt-body:has(.excerpt-code) { padding: 8px 0; }
+.msg-content.markdown .chat-excerpt-card .chat-excerpt-body:has(> .excerpt-code) { padding: 8px 0; }
 
 .msg-content.markdown .excerpt-code {
   font-family: var(--font-family-code, var(--font-family-mono));
@@ -1567,8 +1567,11 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 .msg-content.markdown .excerpt-line-text {
   white-space: pre;
   font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
   background: transparent;
   padding: 0;
+  border-radius: 0;
 }
 
 /* Spreadsheet / CSV slices */

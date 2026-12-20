@@ -2,14 +2,62 @@
 // asynchronous (PDF) partial excerpt extraction.
 
 ///|
+const MaxBase64Chars : Int32 = 28 * 1024 * 1024
+
+///|
 // language = javascript
-extern "js" fn js_decode_base64(encoded : String) -> Bytes =
-  #|encoded => {
-  #|  const bin = atob(encoded);
-  #|  const out = new Uint8Array(bin.length);
-  #|  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  #|  return out;
+extern "js" fn js_decode_base64_or_empty(
+  encoded : String,
+  max_chars : Int32,
+) -> Bytes =
+  #|(encoded, maxChars) => {
+  #|  if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > maxChars) {
+  #|    return new Uint8Array(0);
+  #|  }
+  #|  try {
+  #|    const bin = atob(encoded);
+  #|    const out = new Uint8Array(bin.length);
+  #|    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  #|    return out;
+  #|  } catch {
+  #|    return new Uint8Array(0);
+  #|  }
   #|}
+
+///|
+// language = javascript
+extern "js" fn js_is_valid_base64(encoded : String, max_chars : Int32) -> Bool =
+  #|(encoded, maxChars) => {
+  #|  if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > maxChars) {
+  #|    return false;
+  #|  }
+  #|  const cleaned = encoded.replace(/\s+/g, "");
+  #|  return cleaned.length > 0 && cleaned.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(cleaned);
+  #|}
+
+///|
+fn decode_base64(encoded : String) -> Result[Bytes, String] {
+  let bytes = js_decode_base64_or_empty(encoded, MaxBase64Chars)
+  if bytes.is_empty() {
+    Err("Invalid or oversized binary payload")
+  } else {
+    Ok(bytes)
+  }
+}
+
+///|
+fn is_binary_only_ext(ext : String) -> Bool {
+  ext
+  is ("pdf"
+  | "docx"
+  | "xlsx"
+  | "pptx"
+  | "png"
+  | "jpg"
+  | "jpeg"
+  | "webp"
+  | "gif")
+}
 
 ///|
 fn allowed_image_mime(media_type : String, ext : String?) -> String? {
@@ -44,6 +92,9 @@ pub fn extract_excerpt_sync(
   let ext = excerpt.file.extension.unwrap_or("").to_lower()
   match payload {
     TextPayload(text) => {
+      guard !is_binary_only_ext(ext) else {
+        return Err("Binary format requires binary content")
+      }
       let res = match ext {
         "md" | "markdown" | "mdx" => extract_markdown(text, excerpt)
         "csv" => extract_csv(text, excerpt, delimiter=',')
@@ -56,20 +107,32 @@ pub fn extract_excerpt_sync(
       if ext == "pdf" {
         Ok(None)
       } else if ext == "docx" {
-        extract_docx(js_decode_base64(data_base64), excerpt).map(c => Some(c))
+        match decode_base64(data_base64) {
+          Ok(bytes) => extract_docx(bytes, excerpt).map(c => Some(c))
+          Err(err) => Err(err)
+        }
       } else if ext == "xlsx" {
-        extract_xlsx(js_decode_base64(data_base64), excerpt).map(c => Some(c))
+        match decode_base64(data_base64) {
+          Ok(bytes) => extract_xlsx(bytes, excerpt).map(c => Some(c))
+          Err(err) => Err(err)
+        }
       } else if ext == "pptx" {
-        extract_pptx(js_decode_base64(data_base64), excerpt).map(c => Some(c))
+        match decode_base64(data_base64) {
+          Ok(bytes) => extract_pptx(bytes, excerpt).map(c => Some(c))
+          Err(err) => Err(err)
+        }
       } else if allowed_image_mime(media_type, excerpt.file.extension)
         is Some(mime) {
+        guard js_is_valid_base64(data_base64, MaxBase64Chars) else {
+          return Err("Invalid image base64 payload")
+        }
         Ok(
-          Some(
-            Image(
+          Some({
+            inner: Image(
               data_url="data:\{mime};base64,\{data_base64}",
               alt=excerpt.caption.unwrap_or(excerpt.file.name),
             ),
-          ),
+          }),
         )
       } else {
         Err("Unsupported binary file format for inline excerpt")
@@ -90,7 +153,10 @@ pub async fn extract_excerpt_async(
     Ok(None) =>
       match payload {
         BinaryPayload(data_base64~, ..) =>
-          extract_pdf_async(js_decode_base64(data_base64), excerpt, pdfjs_url~)
+          match decode_base64(data_base64) {
+            Ok(bytes) => extract_pdf_async(bytes, excerpt, pdfjs_url~)
+            Err(err) => Err(err)
+          }
         TextPayload(_) => Err("PDF requires binary content")
       }
   }

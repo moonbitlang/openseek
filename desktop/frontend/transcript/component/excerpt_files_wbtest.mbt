@@ -1,5 +1,5 @@
 ///|
-test "excerpt store deduplicates reads across cards, handles retry/401, and fences owners" {
+test "excerpt store deduplicates reads across cards, handles retry/401, oversized, and fences owners & async ids" {
   let access : @cloud_client.Access = { token: "ts_excerpt_secret", epoch: 1, }
   let live = {
     ..base_input(),
@@ -13,12 +13,17 @@ test "excerpt store deduplicates reads across cards, handles retry/401, and fenc
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let spec1 = @workspace_file_ref.parse_view(
     @workspace_file_ref.ViewFenceLanguage,
-    "path: docs/spec.md\nstart: L1-L2",
+    "path: docs/spec.md\nstart: L1-L3",
     closed=true,
   ).unwrap()
   let spec2 = @workspace_file_ref.parse_view(
     @workspace_file_ref.ViewFenceLanguage,
-    "path: docs/spec.md\nstart: L3",
+    "path: docs/spec.md\nstart: L5",
+    closed=true,
+  ).unwrap()
+  let spec3 = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: docs/spec.md\nstart: L1",
     closed=true,
   ).unwrap()
   let retry_spec = @workspace_file_ref.parse_view(
@@ -26,10 +31,17 @@ test "excerpt store deduplicates reads across cards, handles retry/401, and fenc
     "path: artifact/sales-v1.xlsx\nstart: A1:B2",
     closed=true,
   ).unwrap()
+  let pdf_spec = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: docs/report.pdf\nstart: page[1]",
+    closed=true,
+  ).unwrap()
   let specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([
     (spec1.cache_key(), spec1),
     (spec2.cache_key(), spec2),
+    (spec3.cache_key(), spec3),
     (retry_spec.cache_key(), retry_spec),
+    (pdf_spec.cache_key(), pdf_spec),
   ])
 
   // Two visible excerpts pointing at the SAME file trigger only ONE read.
@@ -75,7 +87,20 @@ test "excerpt store deduplicates reads across cards, handles retry/401, and fenc
     ready.excerpt_store.views.get(spec2.cache_key()) is Some(ExcerptReady(_)),
   )
 
-  // Retryable HTTP 503 recovers via ExcerptRetryRequested; 401 notifies cloud_unauthorized.
+  // A third excerpt on the ALREADY-READY file extracts immediately without re-fetching.
+  let (ready3, _) = ready.update(
+    live,
+    ExcerptVisible(spec3.cache_key()),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_eq(ready3.next_excerpt_request_id, ready.next_excerpt_request_id)
+  assert_true(
+    ready3.excerpt_store.views.get(spec3.cache_key()) is Some(ExcerptReady(_)),
+  )
+
+  // Retryable HTTP 503 recovers via ExcerptRetryRequested; 401 notifies cloud_unauthorized;
+  // non-retryable 404 ignores ExcerptRetryRequested.
   let (r1, _) = pinned_model(live).update(
     live,
     ExcerptVisible(retry_spec.cache_key()),
@@ -128,20 +153,95 @@ test "excerpt store deduplicates reads across cards, handles retry/401, and fenc
     r401.excerpt_store.files.get("artifact/sales-v1.xlsx")
     is Some(FailedExcerpt(CloudError(Unauthorized))),
   )
+  // Non-retryable Unauthorized ignores retry clicks.
+  let (r401_again, _) = r401.update(
+    live,
+    ExcerptRetryRequested("artifact/sales-v1.xlsx"),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    r401_again.excerpt_store.files.get("artifact/sales-v1.xlsx")
+    is Some(FailedExcerpt(CloudError(Unauthorized))),
+  )
 
-  // Owner transition (archive) clears excerpt store and ignores stale replies.
-  let archived = { ..live, archived: true, }
-  let (after_archive, _) = r1.update(
-    archived,
+  // Oversized reply marks FailedExcerpt(Oversized).
+  let (over, _) = r1.update(
+    live,
     ExcerptResolved(
       owner,
       1,
       "artifact/sales-v1.xlsx",
+      ArtifactReply(@protocol.Oversized),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    over.excerpt_store.files.get("artifact/sales-v1.xlsx")
+    is Some(FailedExcerpt(Oversized)),
+  )
+
+  // Async PDF extraction allocates a fenced extract_id; stale or mismatched IDs
+  // (including after an owner round-trip) are ignored and never populate an empty store.
+  let (p1, _) = pinned_model(live).update(
+    live,
+    ExcerptVisible(pdf_spec.cache_key()),
+    emit,
+    excerpt_specs=specs,
+  )
+  let (p_pending, _) = p1.update(
+    live,
+    ExcerptResolved(
+      owner,
+      1,
+      "docs/report.pdf",
+      ArtifactReply(
+        @protocol.BinaryContent(
+          data_base64="JVBERi0=",
+          media_type="application/pdf",
+          sig="etag-pdf",
+        ),
+      ),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    p_pending.excerpt_store.views.get(pdf_spec.cache_key())
+    is Some(ExcerptPending(2)),
+  )
+  // Wrong extract_id is ignored
+  let (p_wrong_id, _) = p_pending.update(
+    live,
+    ExcerptExtracted(owner, 99, pdf_spec.cache_key(), Err("stale")),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    p_wrong_id.excerpt_store.views.get(pdf_spec.cache_key())
+    is Some(ExcerptPending(2)),
+  )
+  // Switching active_session clears the store; returning to original session leaves it empty
+  // and rejects the stale async ExcerptExtracted from before the switch!
+  let other_session = { ..live, active_session: "session-excerpt-2", }
+  let (switched, _) = p_pending.update(
+    other_session,
+    ExcerptResolved(
+      owner,
+      1,
+      "docs/report.pdf",
       ArtifactReply(@protocol.Content(content="stale", absolute="/a", sig="s")),
     ),
     emit,
     excerpt_specs=specs,
   )
-  assert_true(after_archive.excerpt_store.files.is_empty())
-  assert_true(after_archive.excerpt_store.views.is_empty())
+  assert_true(switched.excerpt_store.files.is_empty())
+  let (returned, _) = switched.update(
+    live,
+    ExcerptExtracted(owner, 2, pdf_spec.cache_key(), Err("late-from-old-run")),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(returned.excerpt_store.views.is_empty())
 }

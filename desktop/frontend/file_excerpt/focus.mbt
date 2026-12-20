@@ -23,8 +23,11 @@ const MaxSheetRows : Int32 = 16
 const MaxSheetCols : Int32 = 8
 
 ///|
+const MaxDocTableRows : Int32 = 8
+
+///|
 #derive(Eq, Debug)
-pub(all) struct InlineRun {
+priv struct InlineRun {
   text : String
   bold : Bool
   italic : Bool
@@ -36,7 +39,7 @@ pub(all) struct InlineRun {
 }
 
 ///|
-pub fn InlineRun::plain(
+fn InlineRun::plain(
   text : String,
   bold~ : Bool = false,
   italic~ : Bool = false,
@@ -51,14 +54,14 @@ pub fn InlineRun::plain(
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum BlockKind {
+priv enum BlockKind {
   Heading(level~ : Int32, runs~ : Array[InlineRun])
   Paragraph(runs~ : Array[InlineRun], bullet~ : String?)
   Quote(runs~ : Array[InlineRun])
-  CodeSnippet(code~ : String)
+  CodeSnippet(runs~ : Array[InlineRun])
   DocTable(
     headers~ : Array[String],
-    rows~ : Array[Array[String]],
+    rows~ : Array[(Int32, Array[String])],
     target_row~ : Int32?,
     target_col~ : Int32?,
     focus~ : @workspace_file_ref.FocusSpec?,
@@ -68,7 +71,7 @@ pub(all) enum BlockKind {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct ExcerptBlock {
+priv struct ExcerptBlock {
   kind : BlockKind
   target : Bool
   has_focus : Bool
@@ -76,7 +79,7 @@ pub(all) struct ExcerptBlock {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct CodeLine {
+priv struct CodeLine {
   number : Int32
   runs : Array[InlineRun]
   target : Bool
@@ -85,7 +88,7 @@ pub(all) struct CodeLine {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct SheetCell {
+priv struct SheetCell {
   col : Int32
   runs : Array[InlineRun]
   target : Bool
@@ -95,7 +98,7 @@ pub(all) struct SheetCell {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct SheetRow {
+priv struct SheetRow {
   row_number : Int32
   is_header : Bool
   cells : Array[SheetCell]
@@ -104,7 +107,7 @@ pub(all) struct SheetRow {
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum ExcerptContent {
+priv enum ExcerptBody {
   Document(
     blocks~ : Array[ExcerptBlock],
     location~ : ExcerptLocation?,
@@ -129,6 +132,13 @@ pub(all) enum ExcerptContent {
 }
 
 ///|
+/// Extracted, bounded partial excerpt ready for declarative Rabbita rendering.
+#derive(Eq, Debug)
+pub struct ExcerptContent {
+  priv inner : ExcerptBody
+}
+
+///|
 #derive(Eq)
 pub(all) enum ExcerptPayload {
   TextPayload(String)
@@ -138,11 +148,12 @@ pub(all) enum ExcerptPayload {
 ///|
 fn BlockKind::plain_text(self : BlockKind) -> String {
   match self {
-    Heading(runs~, ..) | Paragraph(runs~, ..) | Quote(runs~) =>
-      flatten_runs(runs)
-    CodeSnippet(code~) => code
+    Heading(runs~, ..)
+    | Paragraph(runs~, ..)
+    | Quote(runs~)
+    | CodeSnippet(runs~) => flatten_runs(runs)
     DocTable(headers~, rows~, ..) =>
-      ([headers.join(" ")] + rows.map(r => r.join(" "))).join(" ")
+      ([headers.join(" ")] + rows.map(r => r.1.join(" "))).join(" ")
     Ellipsis => ""
   }
 }
@@ -204,7 +215,7 @@ fn slice_utf16(text : String, start : Int32, end : Int32) -> String {
 ///|
 /// Match an Option B `FocusSpec` against `source`, returning the UTF-16
 /// `[start, end)` range inside `source` when found.
-pub fn match_focus_span(
+fn match_focus_span(
   source : String,
   focus : @workspace_file_ref.FocusSpec,
 ) -> (Int32, Int32)? {
@@ -258,7 +269,7 @@ pub fn match_focus_span(
       let e_n = normalize_ws(end)
       find_in(s_n, 0).bind(s => {
         alt(find_in(e_n, s.1), () => find_in(e_n, s.0)).bind(e => {
-          if e.1 > s.0 {
+          if e.1 >= s.1 {
             Some((s.0, e.1))
           } else {
             None
@@ -331,7 +342,7 @@ fn slice_runs_window(
 
 ///|
 /// Apply an optional Option B focus highlight and intra-paragraph `…` elision.
-pub fn apply_focus_to_runs(
+fn apply_focus_to_runs(
   runs : Array[InlineRun],
   focus : @workspace_file_ref.FocusSpec?,
   max_chars~ : Int32 = MaxParagraphChars,
@@ -350,9 +361,17 @@ pub fn apply_focus_to_runs(
           false,
         )
       } else {
-        let pad = ((max_chars - (he - hs)) / 2).max(40)
-        let ws = safe_utf16(plain, (hs - pad).max(0))
-        let we = safe_utf16(plain, (he + pad).min(total))
+        let span_len = he - hs
+        let (ws, we) = if span_len >= max_chars {
+          let s = safe_utf16(plain, (hs - 20).max(0))
+          let e = safe_utf16(plain, (s + max_chars).min(total))
+          (s, e)
+        } else {
+          let pad = ((max_chars - span_len) / 2).max(40)
+          let s = safe_utf16(plain, (hs - pad).max(0))
+          let e = safe_utf16(plain, (he + pad).min(total))
+          (s, e)
+        }
         (
           slice_runs_window(runs, ws, we, Some((hs, he)), ws > 0, we < total),
           true,
@@ -371,7 +390,7 @@ pub fn apply_focus_to_runs(
 
 ///|
 /// Convenience wrapper applying Option B focus & elision to a plain string.
-pub fn apply_focus_to_text(
+fn apply_focus_to_text(
   text : String,
   focus : @workspace_file_ref.FocusSpec?,
   max_chars~ : Int32 = MaxParagraphChars,
@@ -386,6 +405,7 @@ fn find_heading_section(
   query : String,
 ) -> Result[(Int32, Int32), String] {
   let q = normalize_ws(query).to_lower()
+  guard !q.is_empty() else { return Err("Heading \"\{query}\" not found") }
   let mut hit : (Int32, Int32)? = None
   for pass in 0..<2 {
     for i, b in blocks {
@@ -418,6 +438,67 @@ fn find_heading_section(
 }
 
 ///|
+/// Window `DocTable` body rows around `target_row` while keeping up to
+/// `MaxDocTableRows` body rows and preserving real 1-based XML row numbers.
+fn window_doc_table_rows(
+  rows : Array[(Int32, Array[String])],
+  target_row : Int32?,
+) -> (Array[(Int32, Array[String])], Bool) {
+  if rows.length() <= MaxDocTableRows {
+    return (rows, false)
+  }
+  let start_idx = match target_row {
+    Some(tr) => {
+      let mut found = 0
+      for i, pair in rows {
+        if pair.0 == tr {
+          found = i
+          break
+        }
+      }
+      (found - MaxDocTableRows / 2).clamp(
+        min=0,
+        max=rows.length() - MaxDocTableRows,
+      )
+    }
+    None => 0
+  }
+  (rows[start_idx:start_idx + MaxDocTableRows].to_owned(), true)
+}
+
+///|
+/// Check whether any visible target cell in a `DocTable` will actually emit
+/// a `<mark class="excerpt-focus">` span during rendering.
+fn doc_table_has_rendered_focus(
+  headers : Array[String],
+  rows : Array[(Int32, Array[String])],
+  target_row : Int32?,
+  target_col : Int32?,
+  focus : @workspace_file_ref.FocusSpec?,
+) -> Bool {
+  guard focus is Some(spec) else { return false }
+  let hits = (rn : Int32, ci : Int32, text : String) => {
+    (target_row is None || target_row == Some(rn)) &&
+    (target_col is None || target_col == Some(ci + 1)) &&
+    match_focus_span(text, spec) is Some(_)
+  }
+  for ci, h in headers {
+    if hits(1, ci, h) {
+      return true
+    }
+  }
+  for pair in rows {
+    let (rn, row) = pair
+    for ci, cell in row {
+      if hits(rn, ci, cell) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// Unified context-window, Option B focus matching, and truncation slicer
 /// shared by DOCX, PPTX, PDF, and Markdown extractors.
 fn slice_doc_blocks(
@@ -434,27 +515,25 @@ fn slice_doc_blocks(
   let n = items.length()
   let ts = target_start.clamp(min=0, max=n - 1)
   let te = target_end.clamp(min=ts, max=n - 1)
-  let win_start = (ts - ctx).max(0)
-  let win_end = (te + ctx).min(n - 1)
-  let mut any_focus = false
-  if focus is Some(spec) {
-    for idx in ts..<=te {
-      if match_focus_span(items[idx].plain_text(), spec) is Some(_) {
-        any_focus = true
-        break
-      }
-    }
-  }
+  let target_count = (te - ts + 1).min(MaxExcerptBlocks)
+  let extra = MaxExcerptBlocks - target_count
+  let ctx_before = ctx.min(extra / 2 + extra % 2)
+  let win_start = (ts - ctx_before).max(0)
+  let used_before = ts - win_start
+  let win_end = (ts + target_count - 1 + ctx.min(extra - used_before)).min(
+    n - 1,
+  )
   let blocks : Array[ExcerptBlock] = []
   let mut total_chars = 0
-  let mut truncated = false
+  let mut truncated = win_end < te
+  let mut any_rendered_focus = false
   for idx in win_start..<=win_end {
     if blocks.length() >= MaxExcerptBlocks || total_chars >= MaxDocumentChars {
       truncated = true
       break
     }
     let is_target = idx >= ts && idx <= te
-    let active_focus = if is_target && any_focus { focus } else { None }
+    let active_focus = if is_target { focus } else { None }
     let limit = if is_target {
       MaxParagraphChars
     } else {
@@ -479,49 +558,51 @@ fn slice_doc_blocks(
         total_chars += flatten_runs(r).length()
         (Quote(runs=r), m)
       }
-      CodeSnippet(code~) => {
-        let c = code.length() > limit
-        let body = if c { "\{slice_utf16(code, 0, limit)}…" } else { code }
+      CodeSnippet(runs~) => {
+        let (r, m, c) = apply_focus_to_runs(runs, active_focus, max_chars=limit)
         truncated = truncated || c
-        total_chars += body.length()
-        (CodeSnippet(code=body), false)
+        total_chars += flatten_runs(r).length()
+        (CodeSnippet(runs=r), m)
       }
       DocTable(headers~, rows~, ..) => {
-        let capped = if rows.length() > 8 {
-          truncated = true
-          rows[:8].to_owned()
-        } else {
-          rows
-        }
-        let m = active_focus.bind(sp => {
-            match_focus_span(items[idx].plain_text(), sp)
-          })
-          is Some(_)
+        let t_row = if is_target { table_row } else { None }
+        let t_col = if is_target { table_col } else { None }
+        let (windowed, was_capped) = window_doc_table_rows(rows, t_row)
+        truncated = truncated || was_capped
+        let m = doc_table_has_rendered_focus(
+          headers, windowed, t_row, t_col, active_focus,
+        )
         total_chars += items[idx].plain_text().length().min(600)
         (
           DocTable(
             headers~,
-            rows=capped,
-            target_row=if is_target { table_row } else { None },
-            target_col=if is_target { table_col } else { None },
-            focus=active_focus,
+            rows=windowed,
+            target_row=t_row,
+            target_col=t_col,
+            focus=if m { active_focus } else { None },
           ),
           m,
         )
       }
       Ellipsis => (Ellipsis, false)
     }
-    let target = if plain_when_unfocused {
-      any_focus && matched
-    } else {
-      is_target
+    if matched {
+      any_rendered_focus = true
     }
+    let target = if plain_when_unfocused { matched } else { is_target }
     blocks.push({ kind, target, has_focus: matched, })
   }
   if truncated {
     blocks.push({ kind: Ellipsis, target: false, has_focus: false, })
   }
-  Document(blocks~, location~, truncated~, focus_matched=any_focus)
+  {
+    inner: Document(
+      blocks~,
+      location~,
+      truncated~,
+      focus_matched=any_rendered_focus,
+    ),
+  }
 }
 
 ///|
@@ -541,6 +622,8 @@ fn looks_numeric(text : String) -> Bool {
 
 ///|
 /// Unified spreadsheet/CSV range slicer shared by XLSX and CSV extractors.
+/// Prioritizes the target range within `MaxSheetRows`/`MaxSheetCols` before
+/// allocating remaining budget to surrounding context.
 fn slice_sheet(
   max_r : Int32,
   max_c : Int32,
@@ -554,11 +637,28 @@ fn slice_sheet(
   location~ : ExcerptLocation?,
   cell_at~ : (Int32, Int32) -> String,
 ) -> ExcerptContent {
-  let col_lo = (c1 - ctx).max(1)
-  let col_hi = (c2 + ctx).min(max_c).min(col_lo + MaxSheetCols - 1)
-  let mut row_lo = (r1 - ctx).max(1)
-  let mut row_hi = (r2 + ctx).min(max_r).min(row_lo + MaxSheetRows - 1)
+  let safe_max_r = max_r.max(1)
+  let safe_max_c = max_c.max(1)
+  let sr1 = r1.clamp(min=1, max=safe_max_r)
+  let sr2 = r2.clamp(min=sr1, max=safe_max_r)
+  let sc1 = c1.clamp(min=1, max=safe_max_c)
+  let sc2 = c2.clamp(min=sc1, max=safe_max_c)
+  let target_rows = (sr2 - sr1 + 1).min(MaxSheetRows)
+  let target_cols = (sc2 - sc1 + 1).min(MaxSheetCols)
+  let extra_r = MaxSheetRows - target_rows
+  let extra_c = MaxSheetCols - target_cols
+  let mut row_lo = (sr1 - ctx.min(extra_r / 2 + extra_r % 2)).max(1)
+  let mut row_hi = (sr1 + target_rows - 1 + ctx.min(extra_r - (sr1 - row_lo))).min(
+    safe_max_r,
+  )
+  let col_lo = (sc1 - ctx.min(extra_c / 2 + extra_c % 2)).max(1)
+  let col_hi = (sc1 + target_cols - 1 + ctx.min(extra_c - (sc1 - col_lo))).min(
+    safe_max_c,
+  )
   let row_has_val = (r : Int32) => {
+    if r < 1 || r > safe_max_r || col_lo > col_hi {
+      return false
+    }
     for c in col_lo..<=col_hi {
       if !cell_at(r, c).trim().is_empty() {
         return true
@@ -566,10 +666,10 @@ fn slice_sheet(
     }
     false
   }
-  while row_lo < r1 && !row_has_val(row_lo) {
+  while row_lo < sr1 && row_lo <= row_hi && !row_has_val(row_lo) {
     row_lo += 1
   }
-  while row_hi > r2 && !row_has_val(row_hi) {
+  while row_hi > sr2 && row_hi >= row_lo && !row_has_val(row_hi) {
     row_hi -= 1
   }
   let include_header = row_lo > 1 && row_has_val(1)
@@ -577,57 +677,65 @@ fn slice_sheet(
   if include_header {
     row_nums.push(1)
   }
-  for r in row_lo..<=row_hi {
-    row_nums.push(r)
+  if row_lo <= row_hi {
+    for r in row_lo..<=row_hi {
+      row_nums.push(r)
+    }
   }
   let col_headers : Array[String] = []
-  for c in col_lo..<=col_hi {
-    col_headers.push(
-      @mbtexcel.column_number_to_name(c) catch {
-        _ => c.to_string()
-      },
-    )
+  if col_lo <= col_hi {
+    for c in col_lo..<=col_hi {
+      col_headers.push(
+        @mbtexcel.column_number_to_name(c) catch {
+          _ => c.to_string()
+        },
+      )
+    }
   }
   let mut any_focus = false
   let rows : Array[SheetRow] = []
   for idx, r in row_nums {
     let cells : Array[SheetCell] = []
-    for c in col_lo..<=col_hi {
-      let val = cell_at(r, c)
-      let is_target = r >= r1 && r <= r2 && c >= c1 && c <= c2
-      let (runs, matched, _) = apply_focus_to_text(
-        val,
-        if is_target {
-          focus
-        } else {
-          None
-        },
-        max_chars=120,
-      )
-      if matched {
-        any_focus = true
+    if col_lo <= col_hi {
+      for c in col_lo..<=col_hi {
+        let val = cell_at(r, c)
+        let is_target = r >= sr1 && r <= sr2 && c >= sc1 && c <= sc2
+        let (runs, matched, _) = apply_focus_to_text(
+          val,
+          if is_target {
+            focus
+          } else {
+            None
+          },
+          max_chars=120,
+        )
+        if matched {
+          any_focus = true
+        }
+        cells.push({
+          col: c,
+          runs,
+          target: is_target,
+          has_focus: matched,
+          numeric: looks_numeric(val),
+        })
       }
-      cells.push({
-        col: c,
-        runs,
-        target: is_target,
-        has_focus: matched,
-        numeric: looks_numeric(val),
-      })
     }
     rows.push({
       row_number: r,
-      is_header: r == 1 || (idx == 0 && r == row_lo && row_lo < r1),
+      is_header: r == 1 || (idx == 0 && r == row_lo && row_lo < sr1),
       cells,
       ellipsis_before: idx == 1 && include_header && row_lo > 2,
     })
   }
-  Sheet(
-    sheet_name~,
-    col_headers~,
-    rows~,
-    location~,
-    truncated=r2 - r1 + 1 > MaxSheetRows || c2 - c1 + 1 > MaxSheetCols,
-    focus_matched=any_focus,
-  )
+  {
+    inner: Sheet(
+      sheet_name~,
+      col_headers~,
+      rows~,
+      location~,
+      truncated=row_hi < sr2 || col_hi < sc2,
+      focus_matched=any_focus,
+    ),
+  }
 }

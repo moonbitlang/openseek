@@ -244,6 +244,7 @@ priv enum Msg {
   ExcerptResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
   ExcerptExtracted(
     ArtifactOwner,
+    Int32,
     String,
     Result[@file_excerpt.ExcerptContent, String],
   )
@@ -508,21 +509,31 @@ fn Model::update(
     }
     ExcerptResolved(owner, request_id, reference, result) => {
       guard owner == artifact_owner else { return (self, @cmd.none) }
-      let (excerpt_store, extract_cmd, unauthorized) = self.excerpt_store.settle(
-        artifact_owner, reference, request_id, result, emit,
+      let (excerpt_store, extract_cmd, next_excerpt_request_id, unauthorized) = self.excerpt_store.settle(
+        artifact_owner,
+        reference,
+        request_id,
+        self.next_excerpt_request_id,
+        result,
+        emit,
       )
       let commands : Array[@cmd.Cmd] = [extract_cmd]
       if unauthorized is Some(access) {
         commands.push(cloud_unauthorized(access))
       }
-      ({ ..self, excerpt_store, }, @cmd.batch(commands))
+      (
+        { ..self, excerpt_store, next_excerpt_request_id, },
+        @cmd.batch(commands),
+      )
     }
-    ExcerptExtracted(owner, spec_key, result) => {
+    ExcerptExtracted(owner, extract_id, spec_key, result) => {
       guard owner == artifact_owner else { return (self, @cmd.none) }
       (
         {
           ..self,
-          excerpt_store: self.excerpt_store.settle_extracted(spec_key, result),
+          excerpt_store: self.excerpt_store.settle_extracted(
+            extract_id, spec_key, result,
+          ),
         },
         @cmd.none,
       )
@@ -663,7 +674,7 @@ pub fn component(
     rows.map(row => (row.0, row.1, row.2, owner))
   })
   let clock = run_clock(input)
-  let excerpt_state = state.map(s => s.excerpt_store)
+  let excerpt_state = state.map(s => (Some(s.artifact_owner), s.excerpt_store))
   let retry_excerpt = emit.map(path => ExcerptRetryRequested(path))
   let rendered = rows.assoc_by(
     (key, row) => {
@@ -693,7 +704,7 @@ pub fn component(
           if has {
             excerpt_state
           } else {
-            @rabbita.Val::constant(ExcerptStore::empty())
+            @rabbita.Val::constant((None, ExcerptStore::empty()))
           }
         })
       let content = changes
@@ -722,9 +733,15 @@ pub fn component(
                 artifact_file_view(reference, locale, actions.open, owner)
               },
               excerpt_view=excerpt => {
+                let (store_owner, store) = excerpts
+                let active_store = if store_owner == Some(owner) {
+                  store
+                } else {
+                  ExcerptStore::empty()
+                }
                 excerpt_file_view(
                   excerpt,
-                  excerpts,
+                  active_store,
                   excerpt_specs,
                   locale,
                   actions.open,
@@ -1448,7 +1465,7 @@ fn TranscriptDomMount::observe_content(
     observer.observe(element.as_node(), child_list=true, subtree=true, attribute_filter=[
       "data-transcript-diagram", "data-transcript-diagram-source", "data-transcript-theme",
       "data-transcript-artifact", "data-artifact-owner", "data-transcript-image",
-      "data-transcript-excerpt", "data-excerpt-owner",
+      "data-transcript-excerpt", "data-excerpt-owner", "data-excerpt-key",
     ])
   }
 }

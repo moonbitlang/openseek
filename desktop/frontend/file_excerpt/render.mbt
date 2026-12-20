@@ -95,9 +95,9 @@ fn render_block(block : ExcerptBlock) -> @html.Html {
         class="excerpt-block excerpt-quote\{sc}",
         render_runs(runs),
       )
-    CodeSnippet(code~) =>
+    CodeSnippet(runs~) =>
       @html.pre(class="excerpt-block excerpt-snippet-code\{sc}", [
-        @html.code(code),
+        @html.code(render_runs(runs)),
       ])
     DocTable(headers~, rows~, target_row~, target_col~, focus~) => {
       let cell = (head : Bool, rn : Int32, ci : Int32, text : String) => {
@@ -133,8 +133,9 @@ fn render_block(block : ExcerptBlock) -> @html.Html {
       if !rows.is_empty() {
         parts.push(
           @html.tbody(
-            rows.mapi((r, row) => {
-              @html.tr(row.mapi((c, t) => cell(false, r + 2, c, t)))
+            rows.map(pair => {
+              let (rn, row) = pair
+              @html.tr(row.mapi((c, t) => cell(false, rn, c, t)))
             }),
           ),
         )
@@ -150,7 +151,7 @@ fn render_block(block : ExcerptBlock) -> @html.Html {
 ///|
 /// Structured location carried by an extracted `ExcerptContent`, if any.
 pub fn ExcerptContent::location(self : ExcerptContent) -> ExcerptLocation? {
-  match self {
+  match self.inner {
     Document(location~, ..) | Code(location~, ..) | Sheet(location~, ..) =>
       location
     Image(..) => None
@@ -160,7 +161,7 @@ pub fn ExcerptContent::location(self : ExcerptContent) -> ExcerptLocation? {
 ///|
 /// Render structured `ExcerptContent` into declarative, XSS-safe Rabbita HTML.
 pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
-  match content {
+  match content.inner {
     Document(blocks~, focus_matched~, ..) => {
       let children : Array[@html.Html] = []
       let group : Array[@html.Html] = []

@@ -3,11 +3,13 @@ import {
   "moonbit-community/cmark/cmark",
   "moonbit-community/rabbita/html",
   "moonbitlang/async/js_async",
+  "moonbitlang/core/archive/zip",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "moonbitlang/docx2html",
   "moonbitlang/docx2html/document" @docx_doc,
+  "moonbitlang/docx2html/docx" @docx_pkg,
   "moonbitlang/docx2html/inspect" @docx_inspect,
+  "moonbitlang/docx2html/xml" @docx_xml,
   "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
@@ -21,8 +23,8 @@ import {
 }
 
 import {
-  "moonbitlang/core/archive/zip",
   "moonbitlang/core/encoding/utf8",
+  "openseek_desktop/frontend/office_location",
 } for "wbtest"
 
 supported_targets = "js"
