@@ -299,7 +299,7 @@ fn find_from(text : String, candidate : String, start : Int32) -> Int32 {
 
 ///|
 fn slice(text : String, start : Int32, end : Int32) -> String {
-  text.unsafe_substring(start~, end~)
+  text[start:end].to_owned()
 }
 
 ///|

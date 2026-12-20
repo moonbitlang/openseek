@@ -352,7 +352,7 @@ impl @language.MarkdownCommentProvider for EmbeddedAlignmentMarkdownProvider wit
       if start < line.length() && line[start].to_int() == 32 {
         start += 1
       }
-      markdown.push(line.unsafe_substring(start~, end=line.length()))
+      markdown.push(line[start:].to_owned())
       line_number += 1
     }
     blocks.push({

@@ -145,9 +145,7 @@ impl @language.MarkdownCommentProvider for DiffMarkdownCommentProvider with fn p
       if content_start < line.length() && line[content_start].to_int() == 32 {
         content_start += 1
       }
-      markdown.push(
-        line.unsafe_substring(start=content_start, end=line.length()),
-      )
+      markdown.push(line[content_start:].to_owned())
       line_number += 1
     }
     blocks.push({

@@ -1448,7 +1448,7 @@ fn apply_plans(content : String, plans : Array[PlannedEdit]) -> String {
   let ordered = plans.copy()
   ordered.sort_by(compare_plan_descending)
   ordered.fold(init=content, (output, plan) => {
-    "\{output.unsafe_substring(start=0, end=plan.start)}\{plan.new_string}\{output.unsafe_substring(start=plan.end, end=output.length())}"
+    "\{output[:plan.start].to_owned()}\{plan.new_string}\{output[plan.end:].to_owned()}"
   })
 }
 
@@ -1514,7 +1514,7 @@ fn select_edit_region(
   }
   let start = start.clamp(min=0, max=content.length())
   let end = end.clamp(min=start, max=content.length())
-  { body: content.unsafe_substring(start~, end~), start_offset: start, }
+  { body: content[start:end].to_owned(), start_offset: start, }
 }
 
 ///|
