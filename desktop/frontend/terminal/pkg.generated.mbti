@@ -14,7 +14,7 @@ pub fn apply_font_size(Double) -> @cmd.Cmd
 
 pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @rabbita.Val[State], @cmd.Emit[Msg]) -> @rabbita.Val[@html.Html]
 
-pub fn output(Connection, String, Int32, String) -> Unit
+pub fn output(Connection, String, Int32, String) -> @cmd.Cmd
 
 // Errors
 

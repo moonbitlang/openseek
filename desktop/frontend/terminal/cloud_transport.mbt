@@ -130,22 +130,20 @@ async fn connect_cloud(
         }
       } else {
         socket.rpc.receive(event, notification => {
-          match notification {
-            // Output is written directly; see `output`.
+          let command = match notification {
             TerminalOutput(payload) =>
               output(connection, payload.id, payload.sequence, payload.data)
             TerminalExit(payload) =>
-              scheduler.add(
-                dispatch(
-                  SessionExited(
-                    channel=connection,
-                    id=payload.id,
-                    code=payload.code,
-                  ),
+              dispatch(
+                SessionExited(
+                  channel=connection,
+                  id=payload.id,
+                  code=payload.code,
                 ),
               )
-            _ => ()
+            _ => @cmd.none
           }
+          scheduler.add(command)
         })
       }
     })

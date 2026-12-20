@@ -415,6 +415,7 @@ fn State::sync_host_routes(self : State) -> @cmd.Cmd {
 /// its acknowledgement would stall every later chunk in the host window.
 fn TermHost::write_now(
   self : TermHost,
+  scheduler : &@cmd.Scheduler,
   channel : Connection,
   key : String,
   id : String,
@@ -422,10 +423,12 @@ fn TermHost::write_now(
   data : String,
 ) -> Unit {
   guard self.entries.get(key) is Some(entry) && xterm_module() is Some(module_) else {
-    TerminalAck::{ channel, id, sequence, }.send()
+    scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
     return
   }
-  let done = (_ : @js.Value) => TerminalAck::{ channel, id, sequence, }.send()
+  let done = (_ : @js.Value) => {
+    scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
+  }
   let _ : @js.Value = module_.apply_with_string("writeBase64", [
     entry.term,
     @js.Value::cast_from(data),
@@ -434,31 +437,44 @@ fn TermHost::write_now(
 }
 
 ///|
+fn TermHost::write_to_tab(
+  self : TermHost,
+  channel : Connection,
+  key : String,
+  id : String,
+  sequence : Int32,
+  data : String,
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    self.write_now(scheduler, channel, key, id, sequence, data)
+  })
+}
+
+///|
 /// Decode one base64 output chunk into its emulator and acknowledge it after
 /// xterm renders it. Output that races `terminal_open` is buffered while that
 /// channel has an opening tab; an unrelated/stale session is acknowledged and
 /// dropped so it cannot consume the host's flow-control window.
-///
-/// Transports call this directly, never as a scheduled command: a busy
-/// terminal produces chunks at frame rate, and each scheduled command makes
-/// Rabbita re-render and diff the whole application.
 pub fn output(
   channel : Connection,
   id : String,
   sequence : Int32,
   data : String,
-) -> Unit {
-  match term_host.owners.get((channel, id)) {
-    Some(key) => term_host.write_now(channel, key, id, sequence, data)
-    None =>
-      if term_host.opening_channels.contains(channel) {
-        let chunks = term_host.pending.get((channel, id)).unwrap_or([])
-        chunks.push((sequence, data))
-        term_host.pending[(channel, id)] = chunks
-      } else {
-        TerminalAck::{ channel, id, sequence, }.send()
-      }
-  }
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
+    match term_host.owners.get((channel, id)) {
+      Some(key) =>
+        scheduler.add(term_host.write_to_tab(channel, key, id, sequence, data))
+      None =>
+        if term_host.opening_channels.contains(channel) {
+          let chunks = term_host.pending.get((channel, id)).unwrap_or([])
+          chunks.push((sequence, data))
+          term_host.pending[(channel, id)] = chunks
+        } else {
+          scheduler.add(TerminalAck::{ channel, id, sequence, }.send())
+        }
+    }
+  })
 }
 
 ///|
@@ -468,13 +484,13 @@ pub fn output(
 /// time this command returns, so a command tab's report issued right behind
 /// it reads a screen that includes them.
 fn flush_pending(channel : Connection, key : String, id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
+  @cmd.custom_cmd(scheduler => {
     guard term_host.pending.get((channel, id)) is Some(chunks) else { return }
     term_host.pending.remove((channel, id))
     for chunk in chunks {
       // The accepted Opened transition supplies the key directly; its route
       // projection is scheduled by reconciliation immediately afterward.
-      term_host.write_now(channel, key, id, chunk.0, chunk.1)
+      term_host.write_now(scheduler, channel, key, id, chunk.0, chunk.1)
     }
   })
 }
@@ -483,11 +499,11 @@ fn flush_pending(channel : Connection, key : String, id : String) -> @cmd.Cmd {
 /// Drop any buffer for a session that ended unclaimed, acknowledging the
 /// bytes so the host's window is released before the session's teardown.
 fn drop_pending(channel : Connection, id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
+  @cmd.custom_cmd(scheduler => {
     guard term_host.pending.get((channel, id)) is Some(chunks) else { return }
     term_host.pending.remove((channel, id))
     for chunk in chunks {
-      TerminalAck::{ channel, id, sequence: chunk.0, }.send()
+      scheduler.add(TerminalAck::{ channel, id, sequence: chunk.0, }.send())
     }
   })
 }

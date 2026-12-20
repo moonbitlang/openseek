@@ -137,20 +137,20 @@ priv struct TerminalAck {
 }
 
 ///|
-/// Send the acknowledgement now. It is not a command: one is sent per output
-/// chunk, and scheduling a command makes Rabbita re-render the application.
-fn TerminalAck::send(self : TerminalAck) -> Unit {
-  @js.Promise::from_async(() => {
-    ignore(
-      terminal_request(self.channel, @commands.terminal_ack, {
-        id: self.id,
-        sequence: self.sequence,
-      }) catch {
-        _ => return
-      },
-    )
+fn TerminalAck::send(self : TerminalAck) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    @js.Promise::from_async(() => {
+      ignore(
+        terminal_request(self.channel, @commands.terminal_ack, {
+          id: self.id,
+          sequence: self.sequence,
+        }) catch {
+          _ => return
+        },
+      )
+    })
+    |> ignore
   })
-  |> ignore
 }
 
 ///|

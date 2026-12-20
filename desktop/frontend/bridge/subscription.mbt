@@ -1,16 +1,12 @@
 // Rabbita resource declarations for local Proton and remote WebSocket host
-// connections. The payload carries only transport identity, an Event emitter,
-// and the terminal output sink, never parent-frontend model or message types.
+// connections. The payload carries only transport identity and an Event
+// emitter, never parent-frontend model or message types.
 
 ///|
 priv suberror BridgeSubscription {
-  LocalBridge(
-    dispatch~ : @cmd.Emit[Event],
-    terminal_output~ : TerminalOutputSink,
-  )
+  LocalBridge(dispatch~ : @cmd.Emit[Event])
   RemoteBridge(
     dispatch~ : @cmd.Emit[Event],
-    terminal_output~ : TerminalOutputSink,
     device_id~ : String,
     websocket_epoch~ : Int32,
     account~ : @protocol.AccountSession?,
@@ -18,30 +14,24 @@ priv suberror BridgeSubscription {
 }
 
 ///|
-/// Declare the desktop window's injected Proton connection. Terminal output
-/// goes to `terminal_output`; every other notification is an `Event`.
-pub fn local_connection(
-  dispatch : @cmd.Emit[Event],
-  terminal_output~ : TerminalOutputSink,
-) -> @sub.Sub {
+/// Declare the desktop window's injected Proton connection.
+pub fn local_connection(dispatch : @cmd.Emit[Event]) -> @sub.Sub {
   @sub.custom_sub(
     LocalBridgeKey,
     @sub.Global,
-    LocalBridge(dispatch~, terminal_output~),
+    LocalBridge(dispatch~),
     bridge_sub_loader,
   )
 }
 
 ///|
 /// Declare one remote device connection. Advancing either generation replaces
-/// the socket; ordinary model changes only refresh the event emitter. Terminal
-/// output goes to `terminal_output`; every other notification is an `Event`.
+/// the socket; ordinary model changes only refresh the event emitter.
 pub fn remote_connection(
   device_id~ : String,
   websocket_epoch~ : Int32,
   reconnect_attempt~ : Int32,
   dispatch~ : @cmd.Emit[Event],
-  terminal_output~ : TerminalOutputSink,
   account~ : @protocol.AccountSession?,
 ) -> @sub.Sub {
   @sub.custom_sub(
@@ -49,13 +39,7 @@ pub fn remote_connection(
       device_id, websocket_epoch, reconnect_attempt,
     ),
     @sub.Global,
-    RemoteBridge(
-      dispatch~,
-      terminal_output~,
-      device_id~,
-      websocket_epoch~,
-      account~,
-    ),
+    RemoteBridge(dispatch~, device_id~, websocket_epoch~, account~),
     bridge_sub_loader,
   )
 }
@@ -66,37 +50,29 @@ fn bridge_sub_loader(
   scheduler : &@cmd.Scheduler,
 ) -> @sub.RunningSub? {
   match payload {
-    LocalBridge(dispatch~, terminal_output~) => {
-      let running = LocalBridgeSub(dispatch, terminal_output)
+    LocalBridge(dispatch~) => {
+      let running = LocalBridgeSub(dispatch)
       scheduler.add(running.install())
       Some({
         unload: _ => running.unload(),
         update_tagger: payload => {
           match payload {
-            LocalBridge(dispatch~, terminal_output~) =>
-              running.update_dispatch(dispatch, terminal_output)
+            LocalBridge(dispatch=next) => running.update_dispatch(next)
             _ => ()
           }
         },
       })
     }
-    RemoteBridge(
-      dispatch~,
-      terminal_output~,
-      device_id~,
-      websocket_epoch~,
-      account~,
-    ) => {
+    RemoteBridge(dispatch~, device_id~, websocket_epoch~, account~) => {
       let running = RemoteBridgeSub(
-        device_id, websocket_epoch, account, dispatch, terminal_output,
+        device_id, websocket_epoch, account, dispatch,
       )
       running.install(scheduler)
       Some({
         unload: _ => running.unload(),
         update_tagger: payload => {
           match payload {
-            RemoteBridge(dispatch~, terminal_output~, ..) =>
-              running.update_dispatch(dispatch, terminal_output)
+            RemoteBridge(dispatch=next, ..) => running.update_dispatch(next)
             _ => ()
           }
         },
