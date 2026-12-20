@@ -10,7 +10,7 @@ import {
   "moonbit-community/rabbita@0.18.0",
   "moonbit-community/rui@0.5.4",
   "moonbit-community/office-viewer@0.3.4",
-  "moonbitlang/editor@0.4.6",
+  "moonbitlang/editor@0.5.0",
   "bobzhang/codemirror-lang@0.2.1",
   "moonbitlang/x@0.5.10",
   "moonbitlang/openseek@0.9.4",
