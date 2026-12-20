@@ -528,12 +528,13 @@ test('a multi-megabyte session log opens promptly', async ({ page }) => {
         payload: { tool_call_id: 'long-build', tool_name: 'shell', content: output, is_error: false },
       },
     },
-    { sequence: 4, item: { kind: 'assistant', payload: { content: 'Large log reply marker' } } },
+    { sequence: 4, item: { kind: 'assistant', payload: { content: 'Large log reply marker', tool_calls: [] } } },
   ]);
   await viewer.install();
   await viewer.goto();
   await page.locator('.session-item', { hasText: 'Inspect the session viewer' }).click();
-  await expect(page.getByText('Large log reply marker')).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator('#seq-4').getByText('Large log reply marker', { exact: true }))
+    .toBeVisible({ timeout: 6_000 });
   expect(viewer.pageErrors).toEqual([]);
 });
 
