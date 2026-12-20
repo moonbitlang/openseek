@@ -277,8 +277,8 @@ fn is_mbt_source(path : String) -> Bool {
 
 ///|
 test "write_reject_report excerpts the rejected content and asks for a re-issue" {
+  // language = moonbit
   let content =
-    // language = moonbit
     #|///|
     #|pub fn f() -> Int {
     #|  let y =

@@ -318,12 +318,12 @@ test "parse_module_source reads modern and legacy manifests" {
 
 ///|
 test "decode_package_graph refuses a failed status or a malformed edge" {
+  // language = json
   let failed =
-    // language = json
     #|{"version":2,"status":"error","error":"boom","nodes":[],"edges":[]}
   assert_true(decode_package_graph(failed) is None)
+  // language = json
   let dangling =
-    // language = json
     #|{"status":"success","nodes":[{"rel":"a","source":{"kind":"local","path":"/r"}}],"edges":[{"from":0,"to":7}]}
   assert_true(decode_package_graph(dangling) is None)
   assert_true(decode_package_graph("not json") is None)

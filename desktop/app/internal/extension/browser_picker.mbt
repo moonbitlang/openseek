@@ -125,8 +125,8 @@ async fn BrowserViews::inspect_element(
 }
 
 ///|
+// language = javascript
 let browser_element_script : String =
-  // language = javascript
   #|function() {
   #|  const el = this.nodeType === 1 ? this : this.parentElement;
   #|  if (!el) throw new Error('Element is no longer available');
