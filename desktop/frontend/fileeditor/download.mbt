@@ -48,7 +48,7 @@ fn start_download(
   guard ctx.owner is @interop.Cloud(account~, session~) &&
     state.owner == Some(ctx.owner) &&
     ctx.cloud_files is Some(access) &&
-    ctx.relative(path) is Some(relative) &&
+    ctx.cloud_file_target(path) is Some((scope, relative)) &&
     state.download is None else {
     return (@cmd.none, state)
   }
@@ -67,6 +67,7 @@ fn start_download(
               account,
               session,
               path: relative.0,
+              scope,
               cached: cached.map(cache => {
                 etag: cache.0,
                 data_base64: @base64.encode(cache.1),
@@ -81,10 +82,21 @@ fn start_download(
           }
         } else {
           let bytes = if cached is Some((etag, bytes)) &&
-            @cloud.file_unchanged(access.token, session, relative.0, etag) {
+            @cloud.file_unchanged(
+              access.token,
+              session,
+              relative.0,
+              etag,
+              scope~,
+            ) {
             bytes
           } else {
-            @cloud_client.download_file(access.token, session, relative.0)
+            @cloud_client.download_file(
+              access.token,
+              session,
+              relative.0,
+              scope~,
+            )
           }
           scheduler.add(
             dispatch(

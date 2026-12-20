@@ -3,6 +3,14 @@
 pub const CloudOrigin = "https://cloud.moonbit365.com"
 
 ///|
+/// Selects which Cloud session file store a file request addresses.
+#derive(Eq, Debug)
+pub(all) enum CloudFileScope {
+  Workspace
+  Artifact
+}
+
+///|
 /// Only complete original bytes belong here, never a rendered preview.
 #derive(Eq, Debug)
 pub(all) struct CloudFileCache {
@@ -16,6 +24,7 @@ pub(all) struct CloudFileDownloadPayload {
   account : String
   session : String
   path : String
+  scope : CloudFileScope
   cached : CloudFileCache?
 }
 
@@ -42,12 +51,33 @@ pub impl ToJson for CloudFileCache with fn to_json(self) {
 }
 
 ///|
+pub impl FromJson for CloudFileScope with fn from_json(json, path) {
+  match json {
+    String("workspace") => Workspace
+    String("artifact") => Artifact
+    _ => raise JsonDecodeError((path, "unknown Cloud file scope"))
+  }
+}
+
+///|
+pub impl ToJson for CloudFileScope with fn to_json(self) {
+  match self {
+    Workspace => Json("workspace")
+    Artifact => Json("artifact")
+  }
+}
+
+///|
 pub impl FromJson for CloudFileDownloadPayload with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "Cloud file download")
   {
     account: object.required_string("account"),
     session: object.required_string("session"),
     path: object.required_string("path"),
+    scope: object
+    .optional_json("scope")
+    .map(value => @json.from_json(value, path=path.add_key("scope")))
+    .unwrap_or(Workspace),
     cached: object
     .optional_json("cached")
     .map(value => @json.from_json(value, path=path.add_key("cached"))),
@@ -60,6 +90,9 @@ pub impl ToJson for CloudFileDownloadPayload with fn to_json(self) {
     "account": Json(self.account),
     "session": Json(self.session),
     "path": Json(self.path),
+  }
+  if self.scope is Artifact {
+    fields["scope"] = self.scope.to_json()
   }
   if self.cached is Some(cached) {
     fields["cached"] = cached.to_json()
@@ -90,6 +123,9 @@ pub impl ToJson for CloudFileDownloadReply with fn to_json(self) {
     Failed(message~) => { "kind": "failed", "message": message }
   }
 }
+
+///|
+pub extend CloudFileScope with ToJson::{to_json}
 
 ///|
 pub extend CloudFileCache with ToJson::{to_json}

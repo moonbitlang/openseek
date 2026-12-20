@@ -443,7 +443,9 @@ fn cloud_stat_files(
         () => {
           let stats : Array[FileStat] = []
           for path in paths {
-            guard ctx.relative(path) is Some(relative) else { continue }
+            guard ctx.cloud_file_target(path) is Some((scope, relative)) else {
+              continue
+            }
             // A baseline compares cached representations. A pending initial read or
             // a withheld document has no validator; hashing it cannot refresh it.
             let doc = docs.get(path)
@@ -466,6 +468,7 @@ fn cloud_stat_files(
               session,
               relative.0,
               cached?=doc.bind(doc => doc.cloud_signature(ctx.owner)),
+              scope~,
             ) catch {
               error => Failed(review_error_text(error, ctx.locale))
             }

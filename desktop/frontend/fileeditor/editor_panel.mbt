@@ -1564,7 +1564,10 @@ fn show_file_in_viewer(
       // resource's feedback permission.
       services.feedback.set_feedback_enabled(
         uri,
-        live && feedback_enabled && document.scheme != "openseek-cloud-stdlib",
+        live &&
+        feedback_enabled &&
+        document.scheme != "openseek-cloud-stdlib" &&
+        document.scheme != "openseek-cloud-artifact",
       )
       if live && !show_markdown {
         // A fresh document view starts with no bubbles (comments become
@@ -1690,10 +1693,12 @@ fn clear_viewer() -> @cmd.Cmd {
   let clear = @cmd.custom_cmd(_scheduler => {
     detach_viewer_models()
     viewer_state.view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     viewer_state.markdown_view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     clear_diff_comparison()
     clear_semantic_review_editors()
@@ -1848,7 +1853,11 @@ fn language_id(name : String) -> String {
 ///|
 /// Save value-only reading positions before the mounted model is disposed.
 fn park_cloud_view_state() -> Unit {
-  guard viewer_state.document is Some(path) && path.scheme == "openseek-cloud" else {
+  guard viewer_state.document is Some(path) &&
+    (
+      path.scheme == "openseek-cloud" ||
+      path.scheme == "openseek-cloud-artifact"
+    ) else {
     return
   }
   if viewer_state.viewer is Some(viewer) &&
@@ -1878,7 +1887,10 @@ fn forget_unmatched_cloud_view_states(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     let keep = (key : String) => {
-      !key.has_prefix("openseek-cloud://") ||
+      (
+        !key.has_prefix("openseek-cloud://") &&
+        !key.has_prefix("openseek-cloud-artifact://")
+      ) ||
       surviving_roots.any(prefix => key.has_prefix(prefix))
     }
     viewer_state.view_states.retain((key, _) => keep(key))

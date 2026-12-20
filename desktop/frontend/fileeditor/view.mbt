@@ -2358,6 +2358,15 @@ pub fn breadcrumb_view(
             )
           }
         }
+      } else if ctx.cloud_artifact_root() is Some(artifact_root) &&
+        @resource.relative_to(file, artifact_root) is Some(path) &&
+        !path.is_root() {
+        crumbs.push(
+          @html.span(
+            class="crumb crumb-file",
+            @workspace_file_ref.artifact_display_path(path.0),
+          ),
+        )
       } else {
         crumbs.push(@html.span(class="crumb crumb-file", file.path))
       }
@@ -2372,7 +2381,8 @@ pub fn breadcrumb_view(
     @html.span(
       if preview is Some(command) &&
         ctx.active_file is Some(path) &&
-        is_html_file(path.path) {
+        is_html_file(path.path) &&
+        (!(ctx.owner is @interop.Cloud(..)) || ctx.relative(path) is Some(_)) {
         @ui.icon_button(
           ui(locale, PreviewHtml),
           @icons.icon_eye(),
@@ -2410,8 +2420,12 @@ pub fn breadcrumb_view(
   path_row.push(
     @html.span(
       if share is Some(command) &&
-        ctx.active_file is Some(_) &&
-        ctx.root() is Some(_) {
+        ctx.active_file is Some(path) &&
+        ctx.root() is Some(_) &&
+        (
+          !(ctx.owner is @interop.Cloud(..)) ||
+          ctx.cloud_file_target(path) is Some(_)
+        ) {
         @ui.icon_button(
           ui(locale, ShareFile),
           @icons.icon_link(),
@@ -2424,7 +2438,9 @@ pub fn breadcrumb_view(
       },
     ),
   )
-  if ctx.owner is @interop.Cloud(..) && ctx.active_file is Some(path) {
+  if ctx.owner is @interop.Cloud(..) &&
+    ctx.active_file is Some(path) &&
+    ctx.cloud_file_target(path) is Some(_) {
     path_row.push(download_button(locale~, dispatch, state, path, desktop~))
   } else if reveal is Some((label, command)) {
     path_row.push(
@@ -3769,7 +3785,15 @@ fn tree_row(
     attrs
   }
   let attrs = if entry.is_dir {
-    attrs.aria_expanded(expanded.to_string())
+    let attrs = attrs.aria_expanded(expanded.to_string())
+    match ctx.root() {
+      Some(root) =>
+        attrs.data_set(
+          "context-workspace-dir",
+          @resource.join_relative(root, entry.path).to_string(),
+        )
+      None => attrs
+    }
   } else if ctx.root() is Some(root) {
     attrs.data_set(
       "context-workspace-file",

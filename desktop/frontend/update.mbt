@@ -1920,7 +1920,7 @@ fn update_msg(
     // apply it once the last write settles.
     ComposerAction(action) => update_composer_action(dispatch, action, model)
     JumpToLocation(path~, range~, annotation~) =>
-      request_open_path(dispatch, model, path, range, annotation?)
+      request_open_workspace_path(dispatch, model, path, range, annotation?)
     TranscriptReviewChangesOpened(slot~, selection~) => {
       guard model.transcript_slot().map(active => active.key()) == Some(slot) else {
         return (@cmd.none, model)
@@ -2371,7 +2371,7 @@ fn update_msg(
       account_preferences_loaded(setting, dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
-    CloudSkillsExpired(access) =>
+    CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
       if model.cloud_skills_access() == Some(access) {
         expire_account(dispatch, model)
       } else {
@@ -3037,12 +3037,13 @@ fn update_msg(
         guard model.cloud_identity() is Some(owner) else {
           return (@cmd.none, model)
         }
-        return open_cloud_file(
+        return open_cloud_workspace_file(
           dispatch,
           model,
           owner,
           target.file,
           target.range,
+          annotation?=target.annotation,
         )
       }
       update_msg(
@@ -3953,20 +3954,45 @@ fn update_msg(
       }
       request_open_path(dispatch, model, path, None)
     }
-    RevealFile(path) => {
-      guard model.is_desktop &&
-        model.active_checkout() is Some(active) &&
-        active.owner.channel is Local else {
+    OpenWorkspaceFile(uri) => {
+      let parsed = @common.Uri::parse(uri) catch {
+        _ => return (@cmd.none, model)
+      }
+      if model.cloud_selected() {
+        guard model.cloud_identity() is Some(owner) else {
+          return (@cmd.none, model)
+        }
+        let ctx = file_ctx(model)
+        guard ctx.owner == owner &&
+          ctx.cloud_files is Some(_) &&
+          ctx.root() is Some(workspace_root) &&
+          @resource.relative_to(parsed, workspace_root) is Some(relative) &&
+          !relative.is_root() else {
+          return (@cmd.none, model)
+        }
+        return open_cloud_relative(
+          dispatch,
+          model,
+          workspace_root,
+          relative,
+          None,
+        )
+      }
+      guard model.active_checkout() is Some(active) &&
+        active.placement is Some(placement) &&
+        placement.is_ready() &&
+        placement.checkout_root() is Some(workspace_root) &&
+        @resource.relative_to(parsed, workspace_root) is Some(relative) &&
+        !relative.is_root() else {
         return (@cmd.none, model)
       }
-      let target = match model.session_file_target(path) {
-        Some(target) => Some(target)
-        None =>
-          active.placement
-          .bind(placement => placement.checkout_root())
-          .map(root => (root, path))
+      request_open_workspace_path(dispatch, model, relative.0, None)
+    }
+    RevealFile(path) => {
+      guard model.active_checkout() is Some(active) &&
+        model.reveal_file_target(path) is Some((cwd, relative)) else {
+        return (@cmd.none, model)
       }
-      guard target is Some((cwd, relative)) else { return (@cmd.none, model) }
       (
         reveal_file(
           dispatch,

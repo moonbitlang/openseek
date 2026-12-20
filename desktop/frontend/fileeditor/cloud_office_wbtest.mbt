@@ -141,12 +141,24 @@ test "forget_cloud_files purges office outlines, slide notes, slides, zoom prefe
   let uri_a1 = cloud_ctx("acct-a", "sess-1", 1)
     .resource(Relative("board.pptx"))
     .unwrap()
+  let art_a1 = @resource.join_relative(
+    @resource.cloud_artifact_root(@cloud.cloud_origin, "acct-a", "sess-1").unwrap(),
+    Relative("deck-v1.pptx"),
+  )
   let uri_a2 = cloud_ctx("acct-a", "sess-2", 1)
     .resource(Relative("memo.docx"))
     .unwrap()
+  let art_a2 = @resource.join_relative(
+    @resource.cloud_artifact_root(@cloud.cloud_origin, "acct-a", "sess-2").unwrap(),
+    Relative("report-v1.pdf"),
+  )
   let uri_b1 = cloud_ctx("acct-b", "sess-1", 1)
     .resource(Relative("other.pptx"))
     .unwrap()
+  let art_b1 = @resource.join_relative(
+    @resource.cloud_artifact_root(@cloud.cloud_origin, "acct-b", "sess-1").unwrap(),
+    Relative("keep-v1.pptx"),
+  )
   let host_uri = @common.Uri::parse("file:///workspace/local.pptx")
   let owner_b1 = @interop.Cloud(account="acct-b", session="sess-1")
   let initial = {
@@ -157,25 +169,45 @@ test "forget_cloud_files purges office outlines, slide notes, slides, zoom prefe
     ]),
     office_outlines: Map([
       (uri_a1, []),
+      (art_a1, []),
       (uri_a2, []),
+      (art_a2, []),
       (uri_b1, []),
+      (art_b1, []),
       (host_uri, []),
     ]),
     office_slide_notes: Map([
       (uri_a1, Map([(1, "secret a1")])),
+      (art_a1, Map([(1, "secret art a1")])),
       (uri_a2, Map([(1, "secret a2")])),
+      (art_a2, Map([(1, "secret art a2")])),
       (uri_b1, Map([(1, "keep b1")])),
+      (art_b1, Map([(1, "keep art b1")])),
       (host_uri, Map([(1, "keep host")])),
     ]),
-    office_slides: Map([(uri_a1, 3), (uri_a2, 2), (uri_b1, 4), (host_uri, 5)]),
+    office_slides: Map([
+      (uri_a1, 3),
+      (art_a1, 6),
+      (uri_a2, 2),
+      (art_a2, 7),
+      (uri_b1, 4),
+      (art_b1, 8),
+      (host_uri, 5),
+    ]),
     office_query: "confidential term",
     office_search_match: Some((1, 3)),
     office_zoom_preferences: Map([
       (uri_a1, { fit_width: true, fit_page: false, zoom: 100, }),
+      (art_a1, { fit_width: true, fit_page: false, zoom: 100, }),
       (uri_a2, { fit_width: true, fit_page: false, zoom: 100, }),
+      (art_a2, { fit_width: true, fit_page: false, zoom: 100, }),
       (uri_b1, { fit_width: true, fit_page: false, zoom: 100, }),
+      (art_b1, { fit_width: true, fit_page: false, zoom: 100, }),
       (host_uri, { fit_width: true, fit_page: false, zoom: 100, }),
     ]),
+    mbti_view_modes: Map([(art_a1, MbtiSource), (art_b1, MbtiSource)]),
+    moon_mod_view_modes: Map([(art_a1, MoonModSource), (art_b1, MoonModSource)]),
+    background_review_requests: Map([(uri_a1, 1), (uri_a2, 2), (uri_b1, 3)]),
     markdown_view_modes: Map([
       (uri_a1, MarkdownSource),
       (uri_a2, MarkdownSource),
@@ -183,35 +215,55 @@ test "forget_cloud_files purges office outlines, slide notes, slides, zoom prefe
       (host_uri, MarkdownSource),
     ]),
   }
-  // Deleting one session removes only that session's entries.
+  // Deleting one session removes only that session's workspace and artifact entries.
   let (after_session, _) = forget_cloud_files(
     initial,
     "acct-a",
     session="sess-1",
   )
   assert_false(after_session.office_outlines.contains(uri_a1))
+  assert_false(after_session.office_outlines.contains(art_a1))
   assert_false(after_session.office_slide_notes.contains(uri_a1))
+  assert_false(after_session.office_slide_notes.contains(art_a1))
   assert_false(after_session.office_slides.contains(uri_a1))
+  assert_false(after_session.office_slides.contains(art_a1))
   assert_false(after_session.office_zoom_preferences.contains(uri_a1))
+  assert_false(after_session.office_zoom_preferences.contains(art_a1))
+  assert_false(after_session.mbti_view_modes.contains(art_a1))
+  assert_false(after_session.moon_mod_view_modes.contains(art_a1))
+  assert_false(after_session.background_review_requests.contains(uri_a1))
+  assert_true(after_session.background_review_requests.contains(uri_a2))
+  assert_true(after_session.background_review_requests.contains(uri_b1))
   assert_false(after_session.markdown_view_modes.contains(uri_a1))
   assert_true(after_session.markdown_view_modes.contains(uri_a2))
   assert_true(after_session.office_slide_notes.contains(uri_a2))
+  assert_true(after_session.office_slide_notes.contains(art_a2))
   assert_true(after_session.office_slide_notes.contains(uri_b1))
+  assert_true(after_session.office_slide_notes.contains(art_b1))
+  assert_true(after_session.mbti_view_modes.contains(art_b1))
   assert_true(after_session.office_slide_notes.contains(host_uri))
-  // Full account retirement also purges already-closed sessions (uri_a2)
-  // and clears office_query while keeping surviving other-account (uri_b1) and local host entries.
+  // Full account retirement also purges already-closed sessions (uri_a2 & art_a2)
+  // and clears office_query while keeping surviving other-account (uri_b1 & art_b1) and local host entries.
   let (after_account, _) = forget_cloud_files(after_session, "acct-a")
   assert_eq(after_account.office_query, "")
   assert_eq(after_account.office_search_match, None)
   assert_false(after_account.office_outlines.contains(uri_a2))
+  assert_false(after_account.office_outlines.contains(art_a2))
   assert_false(after_account.office_slide_notes.contains(uri_a2))
+  assert_false(after_account.office_slide_notes.contains(art_a2))
   assert_false(after_account.office_slides.contains(uri_a2))
+  assert_false(after_account.office_slides.contains(art_a2))
   assert_false(after_account.office_zoom_preferences.contains(uri_a2))
+  assert_false(after_account.office_zoom_preferences.contains(art_a2))
+  assert_false(after_account.background_review_requests.contains(uri_a2))
+  assert_true(after_account.background_review_requests.contains(uri_b1))
   assert_false(after_account.markdown_view_modes.contains(uri_a2))
   assert_true(after_account.markdown_view_modes.contains(uri_b1))
   assert_true(after_account.markdown_view_modes.contains(host_uri))
   assert_true(after_account.office_slide_notes.contains(uri_b1))
+  assert_true(after_account.office_slide_notes.contains(art_b1))
   assert_true(after_account.office_slides.contains(uri_b1))
+  assert_true(after_account.office_slides.contains(art_b1))
   assert_true(after_account.office_slide_notes.contains(host_uri))
   assert_true(after_account.office_slides.contains(host_uri))
 }
