@@ -138,9 +138,7 @@ pub(all) struct ChangedFile {
 }
 
 #derive(Eq)
-pub struct ChangedFileReview {
-  // private fields
-}
+type ChangedFileReview
 
 #derive(Eq)
 pub(all) struct CloudFiles {
@@ -637,9 +635,7 @@ pub(all) struct ResizeHandles {
 pub fn ResizeHandles::empty() -> Self
 
 #derive(Eq)
-pub struct ReviewActiveHunk {
-  // private fields
-}
+type ReviewActiveHunk
 
 #derive(Eq)
 pub(all) enum ReviewBaseline {
@@ -671,22 +667,16 @@ pub enum ReviewFileProgress {
 }
 
 #derive(Eq)
-pub struct ReviewHunk {
-  // private fields
-}
+type ReviewHunk
 
 #derive(Eq)
-pub struct ReviewHunkPosition {
-  // private fields
-}
+type ReviewHunkPosition
 
 #derive(Eq)
 type ReviewNavigationDestination
 
 #derive(Eq)
-pub struct ReviewNavigationDisplay {
-  // private fields
-}
+type ReviewNavigationDisplay
 
 #derive(Eq)
 pub(all) struct ReviewState {

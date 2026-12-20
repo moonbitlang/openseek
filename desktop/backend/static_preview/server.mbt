@@ -1,9 +1,9 @@
 ///|
 /// Owns one read-only loopback process per preview tab.
-pub struct Server {
-  priv moonx : @moonbit.MoonxProvider
-  priv mut group : @async.TaskGroup?
-  priv tabs : Map[Int32, (@async.Queue[String], @async.Task[Unit])]
+struct Server {
+  moonx : @moonbit.MoonxProvider
+  mut group : @async.TaskGroup?
+  tabs : Map[Int32, (@async.Queue[String], @async.Task[Unit])]
 }
 
 ///|

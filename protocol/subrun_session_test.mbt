@@ -49,3 +49,14 @@ test "a grandchild belongs to the innermost parent" {
     Some(("run-sr-1", 2)),
   )
 }
+
+///|
+test "a parent ending in -sr still splits at the trailing -sr- marker" {
+  // Overlapping `-sr-sr-` shares a `-`: `rev_split_once("-sr-")` finds the
+  // trailing `-sr-` so `<parent>-sr-<N>` round-trips even when `<parent>` ends
+  // with `-sr`.
+  assert_eq(
+    @openseek_protocol.split_child_session_id("run-sr-sr-2"),
+    Some(("run-sr", 2)),
+  )
+}

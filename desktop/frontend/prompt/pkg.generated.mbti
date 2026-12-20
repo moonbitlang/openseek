@@ -17,9 +17,7 @@ pub fn component(@rabbita.Val[Model], @rabbita.Val[@i18n.Locale], @cmd.Emit[Msg]
 
 // Types and methods
 #derive(Eq)
-pub struct Model {
-  // private fields
-}
+type Model
 pub fn Model::draft_text(Self) -> String?
 pub fn[A] Model::native_rows(Self, @mobile_shell.Form[A], @i18n.Locale, (Msg) -> A, ready~ : Bool, saving~ : Bool) -> Unit
 pub fn Model::new() -> Self

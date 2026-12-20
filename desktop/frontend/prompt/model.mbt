@@ -9,10 +9,10 @@ priv enum Source {
 /// The host's committed preference and a client-local, unsaved editor buffer.
 /// New drafts use only committed settings, never text still being edited.
 #derive(Eq)
-pub struct Model {
-  priv source : Source
-  priv custom_text : String
-  priv draft : String?
+struct Model {
+  source : Source
+  custom_text : String
+  draft : String?
 }
 
 ///|
