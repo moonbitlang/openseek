@@ -2468,26 +2468,27 @@ fn model_failed_call_ids(
 ///|
 /// Renders ordered session content without exposing base64 as transcript text.
 fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
-  content
-  .iter()
-  .filter_map(part => {
-    match part {
-      Text(text) => if text.is_blank() { None } else { Some(text_block(text)) }
-      Image(image) =>
-        Some(
-          if standalone_export() {
-            @html.img(src=image.data_url(), alt="Image", style=[
-              "max-width:100%",
-            ])
-          } else {
-            text_block(
-              "[Image: \{image.media_type}, \{image.bytes.length()} bytes]",
-            )
-          },
-        )
+  let parts = content.iter().collect()
+  let out : Array[@html.Html] = []
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // The `image` tool's `Image: <path>` header names the image right after
+      // it, when that image is the one it describes; it then becomes that
+      // image's caption instead of a line of text.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(Image(image)) &&
+        header.describes(image.media_type, image.bytes.length()) => {
+        out.push(image_figure(durable_image_facts(image), Some(header.path)))
+        index += 2
+        continue
+      }
+      Text(text) => if !text.is_blank() { out.push(text_block(text)) }
+      Image(image) => out.push(image_figure(durable_image_facts(image), None))
     }
-  })
-  .collect()
+    index += 1
+  }
+  out
 }
 
 ///|
@@ -2604,11 +2605,6 @@ extern "js" fn embedded_artifact(
   #|  const files = JSON.parse(entry);
   #|  return typeof files[path] === "string" ? files[path] : null;
   #|}
-
-///|
-// language = javascript
-extern "js" fn standalone_export() -> Bool =
-  #|() => typeof globalThis.__OPENSEEK_DATA__ === "object"
 
 ///|
 /// A standalone export has no desktop host to open a path through. Keep this
@@ -3319,9 +3315,20 @@ fn request_content_view(
   render_workspace_files~ : Bool = false,
   session_id~ : String = "",
 ) -> Array[@html.Html] {
+  let parts = content.iter().collect()
   let out : Array[@html.Html] = []
-  for part in content.iter() {
-    match part {
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // See `model_content_view`: the image tool's header captions its image.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(ImageUrl(url~)) &&
+        data_url_image_facts(url) is Some(facts) &&
+        header.describes(facts.media_type, facts.byte_count) => {
+        out.push(image_figure(facts, Some(header.path)))
+        index += 2
+        continue
+      }
       Text(text) =>
         if !text.is_blank() {
           if render_workspace_files {
@@ -3331,25 +3338,13 @@ fn request_content_view(
           }
         }
       File(file_id~) => out.push(text_block("Image file: \{file_id}"))
-      ImageUrl(url~) => {
-        let image = if standalone_export() {
-          Some(@agent_session.Image::from_data_url(url)) catch {
-            _ => None
-          }
-        } else {
-          None
-        }
-        match image {
-          Some(image) =>
-            out.push(
-              @html.img(src=image.data_url(), alt="Image", style=[
-                "max-width:100%",
-              ]),
-            )
+      ImageUrl(url~) =>
+        match data_url_image_facts(url) {
+          Some(facts) => out.push(image_figure(facts, None))
           None => out.push(text_block("[Image]"))
         }
-      }
     }
+    index += 1
   }
   out
 }

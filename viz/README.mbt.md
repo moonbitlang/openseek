@@ -46,6 +46,17 @@ stamp, a `had errors` flag when the span it started hit failed tools, and the
 opening of the reply it drew — and clicking jumps to the prompt's card
 (recording the position in the hash's `seq=`, like the step scrubber).
 
+## Images
+
+An image in a message or tool result is drawn as itself, in both views and in
+a standalone export: a thumbnail that opens to full width on click, captioned
+with its pixel size, format and byte size. For a result of the `image` tool,
+the caption also names the file, taken from the tool's `Image: <path>` header,
+and that header is not repeated as text; it is read that way only when the
+image right after it has the type and byte count it states. The viewer
+redraws the whole log on each update, so the raw log base64-encodes each
+loaded image once and reuses its `data:` URL until the log is reloaded.
+
 ## Pieces
 
 | Package          | Target | Role                                                                 |
