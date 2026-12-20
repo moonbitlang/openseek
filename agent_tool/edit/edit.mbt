@@ -68,6 +68,7 @@ pub fn definition(
     program_callable=true,
     name="edit",
     description=(
+      // language = markdown
       #|Replace the first exact text span at or after arguments.start_line (and
       #|through arguments.end_line if supplied) in arguments.path with
       #|arguments.new_string. Both line numbers are 1-based and inclusive. Because
@@ -117,6 +118,7 @@ pub fn definition(
         "revert_on_parse_errors": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Syntax gate, on by default. Before the edit is written to a syntax-checkable
             #|file (.mbt, .mbt.md, .mbtx, moon.mod, moon.pkg), the edited result is parsed
             #|standalone (moonc syncheck); an edit that would INTRODUCE new lex/parse
@@ -164,6 +166,7 @@ pub fn definition(
         "replace_all_preview": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Preview mode: the file is NOT modified. Every match of old_string in the
             #|start_line/end_line range is listed with surrounding context lines, plus a
             #|ready-to-use multi_edit `edits` array — REVIEW the sites, keep the entries

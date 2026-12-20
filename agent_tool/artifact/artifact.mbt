@@ -39,6 +39,7 @@ pub fn definition(
     name="artifact",
     program_callable=true,
     description=(
+      // language = markdown
       #|Publish, list, read, or stage durable session artifacts (interactive HTML/SVG
       #|answers, charts, presentations, PDFs, documents, images, and other deliverables
       #|that belong to this conversation rather than the workspace Git tree).

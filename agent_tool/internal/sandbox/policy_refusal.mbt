@@ -66,6 +66,7 @@ pub let policy_refusal_feedback : String =
 /// job that worked for minutes before tripping over one — telling that job's
 /// reader to "retry this exact snippet" misdescribes the state of the world.
 let policy_refusal_escalation : String =
+  // language = markdown
   #|If the user's task requires the refused operation, you may retry this exact snippet ONCE
   #|with `escalated: true`. The session's approval mode applies. Host restrictions still apply.
 

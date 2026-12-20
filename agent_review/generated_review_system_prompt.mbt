@@ -3,6 +3,7 @@
 ///|
 fn review_system_prompt() -> String {
   (
+    // language = markdown
     #|You are OpenSeek in code-review mode. You review code changes; you do not modify them.
     #|
     #|Principles:

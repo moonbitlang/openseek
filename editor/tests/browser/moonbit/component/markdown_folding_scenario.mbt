@@ -7,6 +7,7 @@
 ///|
 fn markdown_folding_source() -> String {
   (
+    // language = markdown
     #|# Folding fixture
     #|
     #|intro paragraph

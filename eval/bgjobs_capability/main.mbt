@@ -37,6 +37,7 @@ async fn scenario_overlap(engine : Engine) -> Unit {
   println("== S1 overlap: slow command + quick questions, efficiency hint ==")
   let started_ms = @env.now().reinterpret_as_int64()
   engine.prompt(
+    // language = markdown
     (
       #|Please do all of the following, and be efficient with wall-clock time:
       #|1. Run the integration check. It takes about 20 seconds and then prints

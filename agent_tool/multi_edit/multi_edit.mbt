@@ -17,6 +17,7 @@ pub fn definition(
     program_callable=true,
     name="multi_edit",
     description=(
+      // language = markdown
       #|Apply many exact line-anchored replacements across one or more files in a single
       #|validated batch — the efficient path for compiler-feedback repair: when `moon
       #|check` (or another analyzer) reports several known locations, fix them all in one
@@ -83,6 +84,7 @@ pub fn definition(
         "revert_if_error_delta_greater_or_equal": {
           "type": "integer",
           "description": (
+            // language = markdown
             #|Auto-revert safety net, default 10 (edit defaults off). Revert
             #|the entire batch when the reported error count change (after - before)
             #|is >= this non-negative threshold. 0 requires a decrease; 1 permits an
@@ -104,6 +106,7 @@ pub fn definition(
         "revert_on_parse_errors": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Syntax gate, on by default. Before the batch is written, each edited
             #|syntax-checkable file's (.mbt, .mbt.md, .mbtx, moon.mod, moon.pkg) rendered result
             #|is parsed standalone (moonc syncheck); if any file would gain new lex/parse
@@ -120,6 +123,7 @@ pub fn definition(
         "revert_if_warning_delta_greater_or_equal": {
           "type": "integer",
           "description": (
+            // language = markdown
             #|Post-write warning guard, off unless given. moon check runs before the batch
             #|is written (the baseline) and after it; revert when the reported warning
             #|count change (after - before) is >= this non-negative threshold.
