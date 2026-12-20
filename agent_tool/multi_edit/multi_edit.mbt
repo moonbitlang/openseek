@@ -1448,7 +1448,9 @@ fn apply_plans(content : String, plans : Array[PlannedEdit]) -> String {
   let ordered = plans.copy()
   ordered.sort_by(compare_plan_descending)
   ordered.fold(init=content, (output, plan) => {
-    "\{output[:plan.start].to_owned()}\{plan.new_string}\{output[plan.end:].to_owned()}"
+    let (before, _) = output.split_at(plan.start)
+    let (_, after) = output.split_at(plan.end)
+    "\{before}\{plan.new_string}\{after}"
   })
 }
 

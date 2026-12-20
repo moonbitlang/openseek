@@ -39,10 +39,10 @@ fn preview_edits(content : String) -> Array[Json] raise {
   guard content.find("multi_edit edits array") is Some(marker) else {
     fail("expected the edits array section")
   }
-  let tail = content[marker:].to_owned()
+  let tail = content[marker:]
   guard tail.find("[") is Some(open) else { fail("expected [") }
   guard tail.rev_find("]") is Some(close) else { fail("expected ]") }
-  guard @json.parse(tail[open:close + 1].to_owned()) is Array(entries) else {
+  guard @json.parse(tail[open:close + 1]) is Array(entries) else {
     fail("expected a JSON array of edits")
   }
   entries

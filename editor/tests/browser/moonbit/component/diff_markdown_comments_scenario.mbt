@@ -135,17 +135,11 @@ impl @language.MarkdownCommentProvider for DiffMarkdownCommentProvider with fn p
       continue
     }
     let start_line_number = line_number
-    let markdown : Array[String] = []
+    let markdown : Array[StringView] = []
     while line_number <= snapshot.line_count() {
-      let line = snapshot.get_line_content(line_number).trim().to_owned()
-      if !line.has_prefix("///") {
-        break
-      }
-      let mut content_start = 3
-      if content_start < line.length() && line[content_start].to_int() == 32 {
-        content_start += 1
-      }
-      markdown.push(line[content_start:].to_owned())
+      let line = snapshot.get_line_content(line_number).trim()
+      guard line =~ (re"^/// ?", after=content) else { break }
+      markdown.push(content)
       line_number += 1
     }
     blocks.push({

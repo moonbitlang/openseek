@@ -30,7 +30,7 @@ test "offsets bracket each line, end offsets landing past the newline" {
   // offset range.
   inspect(@line_offset.line_start_offset(content, 2), content="6")
   inspect(@line_offset.line_end_offset(content, 2), content="11")
-  inspect(content[6:11].to_owned(), content="beta\n")
+  inspect(content[6:11], content="beta\n")
 }
 
 ///|
@@ -74,6 +74,6 @@ A `\r\n` line ending is *not* special-cased: the scan splits on `\n`, so the
 test "CRLF keeps its carriage return inside the line" {
   let content = "alpha\r\nbeta\r\n"
   inspect(@line_offset.line_end_offset(content, 1), content="7")
-  inspect(content[0:7].to_owned(), content="alpha\r\n")
+  inspect(content[0:7], content="alpha\r\n")
 }
 ```
