@@ -209,12 +209,13 @@ fn result_stage_chip(status : ResultStatus, text : String) -> @html.Html {
 ///|
 /// The one-line outcome a folded row shows after the call's description: the
 /// tool's own brief when it says something the row does not already, else the
-/// first meaningful line of the output.
+/// first meaningful line of the output, else how many images came back. The
+/// flag says the outline is that image count, so the meta does not repeat it.
 fn result_outline(
   call : @deepseek.ToolCall,
   folded : FoldedResult,
   brief : String?,
-) -> String? {
+) -> (String?, Bool) {
   let informative = match brief {
     Some(text) =>
       !text.is_blank() &&
@@ -225,26 +226,27 @@ fn result_outline(
       description.trim() == text.trim())
     None => false
   }
+  let brief = brief.map(text => truncate(text, 140))
   if informative && !(folded.shown is Some(result) && result.is_error()) {
-    return brief
+    return (brief, false)
   }
   match result_headline(folded.text) {
-    Some(line) => Some(line)
+    Some(line) => (Some(line), false)
     None if folded.images > 0 =>
-      Some("\{folded.images} image\{plural(folded.images)}")
-    None => if informative { brief } else { None }
+      (Some("\{folded.images} image\{plural(folded.images)}"), true)
+    None => (if informative { brief } else { None }, false)
   }
 }
 
 ///|
 /// Size and timing for the right of a folded row: `35 lines · 2.1s`.
-fn result_meta(folded : FoldedResult) -> String {
+fn result_meta(folded : FoldedResult, images_in_outline~ : Bool) -> String {
   let parts : Array[String] = []
   let lines = output_line_count(folded.text)
   if lines > 1 {
     parts.push("\{lines} lines")
   }
-  if folded.images > 0 && !folded.text.is_blank() {
+  if folded.images > 0 && !images_in_outline {
     parts.push("\{folded.images} image\{plural(folded.images)}")
   }
   // A host tool answers in milliseconds; `0.0s` would only be noise.
@@ -259,63 +261,91 @@ fn result_meta(folded : FoldedResult) -> String {
 fn output_line_count(text : String) -> Int32 {
   let trimmed = text.trim_end(chars=" \t\r\n")
   if trimmed.is_empty() {
-    0
-  } else {
-    trimmed.split("\n").count()
+    return 0
   }
+  let mut count = 1
+  for char in trimmed {
+    if char == '\n' {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+/// Whether a line carries any text a reader would want: a letter or digit in
+/// any script, rather than only punctuation, `{`, or box drawing (`───╯`).
+fn has_words(line : StringView) -> Bool {
+  line
+  .iter()
+  .any(c => {
+    c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9') ||
+    (c.to_int() > 0x7F && !(c.to_int() is (0x2500..<=0x259F)))
+  })
 }
 
 ///|
 /// The first line of tool output worth reading in a folded row. Skips the
-/// wrapper mbtx adds (`Script saved at …`, `[mbtx: …]` stage markers,
-/// `<system>…</system>` footers), names the file a read workflow printed, and
-/// for compiler diagnostics returns the first error's message rather than its
-/// `Error: [4015]` code line, with a count of the rest.
+/// wrapper mbtx adds (`Script saved at …`, its stage markers,
+/// `<system>…</system>` footers) and names the file a read workflow printed.
+/// When the output holds compiler errors, the first error's message wins over
+/// any warning or progress line before it, with a count of the rest.
 fn result_headline(text : String) -> String? {
-  let lines = text.split("\n").map(line => line.to_owned()).collect()
+  let lines : Array[StringView] = text.split("\n").collect()
+  let mut errors = 0
+  let mut first_error : Int32? = None
   for index, raw in lines {
-    let line = raw.trim().to_owned()
-    if line.is_empty() ||
+    if raw.trim().has_prefix("Error: [") {
+      errors += 1
+      if first_error is None {
+        first_error = Some(index)
+      }
+    }
+  }
+  if first_error is Some(index) {
+    let line = lines[index].trim()
+    let code = line["Error: ".length():].to_owned()
+    let message = diagnostic_message(lines, index + 1).unwrap_or("")
+    let more = if errors > 1 { " (+\{errors - 1} more)" } else { "" }
+    return Some(truncate("\{code} \{message}".trim().to_owned(), 140) + more)
+  }
+  for raw in lines {
+    let line = raw.trim()
+    if !has_words(line) ||
       line.has_prefix("Script saved at ") ||
       line.has_prefix("[mbtx: ") ||
-      (line.has_prefix("<system>") && line.has_suffix("</system>")) ||
-      // A lone `{` or `───╯` says nothing about the result.
-      !line.iter().any(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')) {
+      // `mbtx: the BUILD failed (exit 1) with no output …` repeats the stage
+      // chip; `mbtx: program exited 0 with no output` is kept.
+      (line.has_prefix("mbtx: ") && line.contains("failed (")) ||
+      (line.has_prefix("<system>") && line.has_suffix("</system>")) {
       continue
     }
-    if line.has_prefix("Error: [") {
-      let errors = lines.count_if(l => l.has_prefix("Error: ["))
-      let more = if errors > 1 { " (+\{errors - 1} more)" } else { "" }
-      let message = diagnostic_message(lines, index + 1)
-      let code = line["Error: ".length():].to_owned()
-      return Some(
-        truncate("\{code} \{message.unwrap_or("")}".trim().to_owned(), 140) +
-        more,
-      )
+    if line is [.. "=== \"", .. path, .. "\" ==="] && has_words(path) {
+      return Some(truncate(path.to_owned(), 140))
     }
-    if line.has_prefix("=== \"") && line.has_suffix("\" ===") {
-      let path = line[5:line.length() - 5].to_owned()
-      return Some(path)
-    }
-    return Some(truncate(line, 140))
+    return Some(truncate(line.to_owned(), 140))
   }
   None
 }
 
 ///|
 /// The message an ariadne-style diagnostic block draws under its caret line
-/// (`╰─── Type Mismatch`), searched from `start` up to the next diagnostic.
-fn diagnostic_message(lines : Array[String], start : Int32) -> String? {
+/// (`│   ╰─── Type Mismatch`), searched from `start` up to the next
+/// diagnostic. Only gutter lines count, so neither a quoted source line that
+/// happens to hold `╰` nor a multi-line span's `╰─▶` end marker is read as
+/// the message.
+fn diagnostic_message(lines : Array[StringView], start : Int32) -> String? {
   for index in start..<lines.length() {
-    let line = lines[index]
+    let line = lines[index].trim()
     if line.has_prefix("Error: [") || line.has_prefix("Warning: [") {
       return None
     }
-    guard line.find("╰") is Some(at) else { continue }
-    let tail = line[at:].to_owned()
-    let message = tail.trim_start(chars="╰─ ").trim().to_owned()
-    if !message.is_empty() {
-      return Some(message)
+    guard line is [.. "│", .. rest] else { continue }
+    let rest = rest.trim_start(chars=" │┆┊")
+    guard rest is [.. "╰", .. tail] else { continue }
+    let message = tail.trim_start(chars="─ ").trim()
+    if !message.is_empty() && !message.has_prefix("▶") {
+      return Some(message.to_owned())
     }
   }
   None
@@ -379,8 +409,40 @@ test "result_headline names a read workflow's file and skips footers" {
   )
   assert_eq(mbtx_failure_status(run), Some("exit 1"))
   assert_eq(result_headline("\n  \n"), None)
+  // Neither a degenerate heading nor text outside ASCII trips it up.
+  assert_eq(result_headline("=== \" ===\nok"), Some("ok"))
+  assert_eq(result_headline("───╯\n渲染完成"), Some("渲染完成"))
+  assert_eq(
+    result_headline(
+      "mbtx: the BUILD failed (exit 255) with no output — the program never ran",
+    ),
+    None,
+  )
   assert_eq(result_headline("{\n  \"slides\": 10\n}"), Some("\"slides\": 10"))
   assert_eq(mbtx_failure_status("plain output"), None)
+}
+
+///|
+test "result_headline prefers the first error over earlier warnings" {
+  let build =
+    #|Warning: [0001]
+    #|   ╭─[ source:3:7 ]
+    #|   │
+    #| 3 │   let unused = 1
+    #|   │       ───┬──
+    #|   │          ╰──── Warning: Unused variable 'unused'
+    #|───╯
+    #|Error: [4021]
+    #|    ╭─[ source:9:3 ]
+    #|    │
+    #|  9 │ ╭─▶   match x {
+    #| 12 │ ├─▶   }
+    #|    │ │
+    #|    │ ╰─────── The value identifier x is unbound.
+  assert_eq(
+    result_headline(build),
+    Some("[4021] The value identifier x is unbound."),
+  )
 }
 
 ///|

@@ -369,9 +369,11 @@
        failing call (so the call and its result stay as two cells), plus the turns
        containing an error; hide everything else. */
     .session-view.errors-only .card:not(.error):not(.assistant) { display: none; }
-    .session-view.errors-only .card.assistant:not(:has(.tool-call-failed)) { display: none; }
+    /* A sub-run's transcript nests inside its call's output; its own failures
+       do not keep the parent's card or turn on screen. */
+    .session-view.errors-only .card.assistant:not(:has(.tool-call-failed:not(.subrun-transcript *))) { display: none; }
     .session-view.errors-only .card.assistant .tool-call:not(.tool-call-failed) { display: none; }
-    .session-view.errors-only .turn:not(:has(.card.error)):not(:has(.tool-call-failed)) { display: none; }
+    .session-view.errors-only .turn:not(:has(.card.error:not(.subrun-transcript *))):not(:has(.tool-call-failed:not(.subrun-transcript *))) { display: none; }
 
     /* escalated-only: derive the audit view from durable tool-call arguments.
        Keep each top-level escalated:true call and its unambiguously paired result;

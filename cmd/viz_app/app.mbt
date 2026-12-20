@@ -652,11 +652,7 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
       } else {
         (
           @cmd.effect(() => {
-            // A failed result is either folded into its call's row or, when
-            // it pairs with no single call, a card of its own.
-            scroll_to_card_from_viewport(
-              ".card.tool.error, .tool-call.has-result.tool-call-failed", direction,
-            )
+            scroll_to_card_from_viewport(error_jump_selector, direction)
           }),
           model,
         )
@@ -702,13 +698,7 @@ fn update(emit : @cmd.Emit[Msg], msg : Msg, model : Model) -> (@cmd.Cmd, Model) 
       } else {
         (
           @cmd.effect(() => {
-            // One target per build failure, so the jump set matches the
-            // count: the call row a paired result is folded into, or the
-            // result's own card (orphans included).
-            scroll_to_card_from_viewport(
-              ".card.build-failed, .tool-call.has-result.tool-call-build-failed",
-              direction,
-            )
+            scroll_to_card_from_viewport(build_error_jump_selector, direction)
           }),
           model,
         )
@@ -2127,3 +2117,17 @@ test "session view class includes the escalated filter" {
     content="session-view escalated-only show-original",
   )
 }
+
+///|
+/// One jump target per failed result the toolbar counts: the call row a
+/// paired result is folded into, or the card of a result that pairs with no
+/// single call. A nested sub-run transcript belongs to its own session.
+let error_jump_selector : String = [
+  ".card.tool.error:not(.subrun-transcript *)", ".tool-call.has-result.tool-call-failed:not(.subrun-transcript *)",
+].join(", ")
+
+///|
+/// The build-failure counterpart of `error_jump_selector`.
+let build_error_jump_selector : String = [
+  ".card.build-failed:not(.subrun-transcript *)", ".tool-call.has-result.tool-call-build-failed:not(.subrun-transcript *)",
+].join(", ")

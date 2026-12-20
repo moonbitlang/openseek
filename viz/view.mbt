@@ -1100,7 +1100,15 @@ fn tool_call_view(
   let pair = tags.get(call.id)
   let anchor = pair.map(n => tool_call_anchor(n))
   let result = folded.get(call.id)
-  let cls = match (failed.contains(call.id), tool_call_is_escalated(call)) {
+  // A folded call takes its failure from the result drawn in it, so its
+  // classes, its mark, the filters and the counters read one source.
+  let status = result.map(r => r.status())
+  let is_failed = match status {
+    Some(Failed | BuildFailed | RunFailed) => true
+    Some(Succeeded | Unknown) => false
+    None => failed.contains(call.id)
+  }
+  let cls = match (is_failed, tool_call_is_escalated(call)) {
     (false, false) => "tool-call"
     (true, false) => "tool-call tool-call-failed"
     (false, true) => "tool-call tool-call-escalated"
@@ -1108,9 +1116,13 @@ fn tool_call_view(
   }
   // The engine's brief names the failed phase. Build failures read amber;
   // runtime failures retain their explicit error marker.
-  let build_failed = tool_call_is_build_failed(call, briefs, failed, tags)
-  let run_failed = !build_failed &&
-    tool_call_is_run_failed(call, briefs, failed, tags)
+  let (build_failed, run_failed) = match status {
+    Some(status) => (status is BuildFailed, status is RunFailed)
+    None => {
+      let build = tool_call_is_build_failed(call, briefs, failed, tags)
+      (build, !build && tool_call_is_run_failed(call, briefs, failed, tags))
+    }
+  }
   let cls = if build_failed {
     "\{cls} tool-call-build-failed"
   } else if run_failed {
@@ -1216,8 +1228,8 @@ fn folded_call_row(
   brief : String?,
 ) -> Array[@html.Html] {
   let status = result.status()
-  let outline = result_outline(call, result, brief)
-  let meta = result_meta(result)
+  let (outline, images_in_outline) = result_outline(call, result, brief)
+  let meta = result_meta(result, images_in_outline~)
   [
     result_status_mark(status),
     @html.text(" → "),
