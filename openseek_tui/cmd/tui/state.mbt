@@ -89,18 +89,23 @@ priv enum StreamingPreview {
 }
 
 ///|
-/// When the current step's reasoning started streaming, and when the answer
-/// that followed it began: the span `✻ thought for Ns` reports.
+/// When the current step's reasoning started streaming and when its last
+/// delta arrived: the span `✻ thought for Ns` reports. Reasoning streams ahead
+/// of the answer and of any tool calls, so its last delta marks where the
+/// thinking ended even when only tool calls follow — the TUI is told nothing
+/// as their arguments stream, and a long file write must not count as thought.
 priv struct ThinkingSpan {
   started_ms : Int64
-  mut ended_ms : Int64?
+  mut last_delta_ms : Int64
+  // The answer has begun streaming. Reasoning seen after it (a retry
+  // streaming the step again) no longer extends the span.
+  mut answered : Bool
 }
 
 ///|
-/// How long `span` lasted, in whole seconds: up to the answer's first delta
-/// when one arrived, otherwise up to `now_ms` (the reasoning's commit).
-fn ThinkingSpan::duration_secs(self : ThinkingSpan, now_ms : Int64) -> Int64 {
-  elapsed_seconds(self.started_ms, self.ended_ms.unwrap_or(now_ms))
+/// How long `span` lasted, in whole seconds.
+fn ThinkingSpan::duration_secs(self : ThinkingSpan) -> Int64 {
+  elapsed_seconds(self.started_ms, self.last_delta_ms)
 }
 
 ///|

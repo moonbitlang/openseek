@@ -355,7 +355,11 @@ test "thinking shows a blinking timer and none of the reasoning" {
     items,
   )
   let now_ms = @env.now().reinterpret_as_int64()
-  state.thinking_span = Some({ started_ms: now_ms - 12_000L, ended_ms: None, })
+  state.thinking_span = Some({
+    started_ms: now_ms - 12_000L,
+    last_delta_ms: now_ms,
+    answered: false,
+  })
   guard format_activity_text(state, cols=80) is Some(activity) else {
     fail("expected a thinking activity row")
   }
@@ -396,7 +400,11 @@ test "on a narrow terminal the steer acknowledgment fits beside the timer" {
   let items : Array[@ui.TranscriptItem] = []
   append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
   let now_ms = @env.now().reinterpret_as_int64()
-  state.thinking_span = Some({ started_ms: now_ms - 12_000L, ended_ms: None, })
+  state.thinking_span = Some({
+    started_ms: now_ms - 12_000L,
+    last_delta_ms: now_ms,
+    answered: false,
+  })
   let _ = update(state, UiInput(Steer(Prompt("use the tabs please"))))
   // 40 columns: 3 of chrome and 16 of `✻ Thinking (12s)` leave 21, of which
   // the label takes 13 and the steer's newest characters the last 8.

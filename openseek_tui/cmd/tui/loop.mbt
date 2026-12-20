@@ -325,16 +325,20 @@ fn handle_agent_event(
     }
     // The retried request streams from scratch: drop what the abandoned
     // attempt previewed, so its deltas are not joined onto it. The thinking
-    // span is left alone: it runs from the step's first reasoning delta to its
-    // first answer delta, whichever attempt they came in.
+    // span is left alone: it runs from the step's first reasoning delta to the
+    // last one before its answer, whichever attempt they came in.
     StreamRetry => state.streaming_preview = None
     ReasoningDelta(text) =>
       if text != "" && !(state.streaming_preview is Some(Response(_))) {
-        if state.thinking_span is None {
-          state.thinking_span = Some({
-            started_ms: @env.now().reinterpret_as_int64(),
-            ended_ms: None,
-          })
+        let now_ms = @env.now().reinterpret_as_int64()
+        match state.thinking_span {
+          None =>
+            state.thinking_span = Some({
+              started_ms: now_ms,
+              last_delta_ms: now_ms,
+              answered: false,
+            })
+          Some(span) => if !span.answered { span.last_delta_ms = now_ms }
         }
         state.streaming_preview = Some(Reasoning)
       }
@@ -345,8 +349,8 @@ fn handle_agent_event(
           _ => None
         }
         // The answer has begun: the thinking it followed is over.
-        if state.thinking_span is Some(span) && span.ended_ms is None {
-          span.ended_ms = Some(@env.now().reinterpret_as_int64())
+        if state.thinking_span is Some(span) {
+          span.answered = true
         }
         state.streaming_preview = Some(
           Response(append_streaming_preview(current, text)),
@@ -360,9 +364,7 @@ fn handle_agent_event(
       if state.streaming_preview is Some(Reasoning) {
         state.streaming_preview = None
       }
-      let duration_secs = state.thinking_span.map(span => {
-        span.duration_secs(@env.now().reinterpret_as_int64())
-      })
+      let duration_secs = state.thinking_span.map(ThinkingSpan::duration_secs)
       state.thinking_span = None
       if !text.is_blank() {
         cmds.push(AppendItem(reasoning_item(duration_secs)))
@@ -2621,9 +2623,11 @@ test "reasoning shows as thinking, then commits a one-line timed thought" {
   assert_true(state.streaming_preview is Some(Reasoning))
   assert_eq(items.length(), 0)
   // Pretend the model has been thinking for 12 seconds.
+  let now_ms = @env.now().reinterpret_as_int64()
   state.thinking_span = Some({
-    started_ms: @env.now().reinterpret_as_int64() - 12_000L,
-    ended_ms: None,
+    started_ms: now_ms - 12_000L,
+    last_delta_ms: now_ms,
+    answered: false,
   })
   // The step's reasoning lands as one `✻ thought for 12s` line, without its
   // text.
@@ -2651,31 +2655,54 @@ test "reasoning shows as thinking, then commits a one-line timed thought" {
 }
 
 ///|
-test "thinking ends when the answer starts streaming" {
+test "a thought ends at its last reasoning delta, not at tool calls" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  // Each reasoning delta moves the end of the span along.
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: now_ms - 75_000L,
+    answered: false,
+  })
+  append_items(state, { "event": "reasoning_delta", "content": "m" }, items)
+  guard state.thinking_span is Some({ last_delta_ms, .. }) else {
+    fail("expected thinking timing")
+  }
+  assert_true(last_delta_ms >= now_ms)
+  // Pretend the reasoning stopped 15 seconds in, and a tool call's
+  // arguments — which the TUI never sees — streamed for a minute after.
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: now_ms - 60_000L,
+    answered: false,
+  })
+  append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
+  assert_true(draws_same(items, [expected_thought("thought for 15s")]))
+}
+
+///|
+test "a thought ends before its answer, across a retry" {
   let state = drain_test_state()
   let _ = update(state, UiInput(Steer(Prompt("do it"))))
   let items : Array[@ui.TranscriptItem] = []
   append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
   let now_ms = @env.now().reinterpret_as_int64()
-  state.thinking_span = Some({ started_ms: now_ms - 75_000L, ended_ms: None, })
+  let last_reasoning_ms = now_ms - 60_000L
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: last_reasoning_ms,
+    answered: false,
+  })
   append_items(
     state,
     { "event": "assistant_delta", "content": "answer" },
     items,
   )
-  guard state.thinking_span is Some({ ended_ms: Some(_), .. }) else {
-    fail("expected the answer's first delta to end the thinking span")
-  }
-  // Pretend the answer began 15 seconds into the thinking and has streamed
-  // for a minute since.
-  let answer_started_ms = now_ms - 60_000L
-  state.thinking_span = Some({
-    started_ms: now_ms - 75_000L,
-    ended_ms: Some(answer_started_ms),
-  })
-  // Later answer deltas, and a retry that streams the answer again, leave
-  // the span ending where the answer first began.
-  append_items(state, { "event": "assistant_delta", "content": " more" }, items)
+  // A retry streams the step's reasoning again; once the answer has begun,
+  // it no longer extends the thought.
   append_items(
     state,
     {
@@ -2692,11 +2719,10 @@ test "thinking ends when the answer starts streaming" {
     { "event": "assistant_delta", "content": "answer" },
     items,
   )
-  guard state.thinking_span is Some({ ended_ms: Some(ended_ms), .. }) else {
-    fail("expected the thinking span to stay ended")
+  guard state.thinking_span is Some({ last_delta_ms, .. }) else {
+    fail("expected thinking timing")
   }
-  assert_eq(ended_ms, answer_started_ms)
-  // Committed a minute later, the thought still reports 15 seconds.
+  assert_eq(last_delta_ms, last_reasoning_ms)
   append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
   assert_true(draws_same(items, [expected_thought("thought for 15s")]))
   // The next step times its own thinking from scratch.
