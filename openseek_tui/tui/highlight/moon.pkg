@@ -1,0 +1,17 @@
+import {
+  "bobzhang/codemirror-lang/syntax",
+  "bobzhang/codemirror-lang/syntax/css" @syntax/css,
+  "bobzhang/codemirror-lang/syntax/htmlmixed" @syntax/htmlmixed,
+  "bobzhang/codemirror-lang/syntax/javascript" @syntax/javascript,
+  "bobzhang/codemirror-lang/syntax/markdown" @syntax/markdown,
+  "bobzhang/codemirror-lang/syntax/moon_config" @syntax/moon_config,
+  "bobzhang/codemirror-lang/syntax/moonbit" @syntax/moonbit,
+  "bobzhang/codemirror-lang/syntax/sql" @syntax/sql,
+  "bobzhang/codemirror-lang/syntax/toml" @syntax/toml,
+  "bobzhang/codemirror-lang/syntax/yaml" @syntax/yaml,
+  "moonbitlang/openseek_tui/tui/style",
+}
+
+supported_targets = "+native+wasm"
+
+warnings = "+missing_doc+test_unqualified_package+unnecessary_annotation+unnecessary_view_op+ambiguous_range_direction+unqualified_local_using"
