@@ -1755,9 +1755,9 @@ fn apply_diagnostics(
 
 ///|
 /// The viewer language id for a file name. MoonBit source (`.mbt`, `.mbti`,
-/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, TypeScript, JSON, and
-/// JSONL have tokenizers; everything else falls back to unhighlighted plain
-/// text.
+/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, TypeScript, JSON,
+/// JSONL, CSS, SCSS, Less, HTML, SQL, TOML and YAML have tokenizers;
+/// everything else falls back to unhighlighted plain text.
 /// Standalone scripts use the same MoonBit language services as package source.
 fn language_id(name : String) -> String {
   let lower = name.to_lower()
@@ -1778,6 +1778,20 @@ fn language_id(name : String) -> String {
     "typescript"
   } else if lower.has_suffix(".json") || lower.has_suffix(".jsonl") {
     "json"
+  } else if lower.has_suffix(".css") {
+    "css"
+  } else if lower.has_suffix(".scss") {
+    "scss"
+  } else if lower.has_suffix(".less") {
+    "less"
+  } else if lower.has_suffix(".html") || lower.has_suffix(".htm") {
+    "html"
+  } else if lower.has_suffix(".sql") {
+    "sql"
+  } else if lower.has_suffix(".toml") {
+    "toml"
+  } else if lower.has_suffix(".yaml") || lower.has_suffix(".yml") {
+    "yaml"
   } else if lower.has_suffix(".md") {
     "markdown"
   } else {

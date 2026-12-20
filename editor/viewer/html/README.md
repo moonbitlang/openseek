@@ -30,7 +30,8 @@ initial lexical state because unseen context is unavailable.
 
 The optional tokenizer is an engine `Tokenizer`. Lookup returns an option, so
 pass it with `tokenizer?=@syntax_languages.create_tokenizer("moonbit")` for MoonBit (`.mbt`, `.mbtx`,
-`.mbti`), JavaScript, JSON or Moon config. A tokenizer holds its own states,
+`.mbti`), or any other editor language (`"json"`, `"yaml"`, `"html"`, ...).
+A tokenizer holds its own states,
 so give each render a fresh one. File-extension policy belongs to the caller.
 Without a tokenizer, source is plain escaped text. Original and modified
 states advance independently; context rows display modified-side
