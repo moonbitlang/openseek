@@ -1,6 +1,6 @@
-// Single-page PDF partial excerpt extractor: loads ONLY the requested page
-// via PDF.js `getPage(N)` + `getTextContent()`, immediately destroys the PDF
-// document, and delegates slicing/focus to shared `slice_doc_blocks`.
+// Single-page PDF partial excerpt extractor: loads ONLY `getPage(N)` +
+// `getTextContent()`, destroys the document immediately, and delegates slicing
+// to shared `slice_doc_blocks`.
 
 ///|
 /// Slice already-extracted reading-order text blocks from a single PDF page.
@@ -14,12 +14,12 @@ pub fn extract_pdf_blocks(
     .iter()
     .map(normalize_ws)
     .filter(s => !s.is_empty())
-    .map(s => RawParagraph(runs=[InlineRun::plain(s)], bullet=None))
+    .map(s => Paragraph(runs=[InlineRun::plain(s)], bullet=None))
     .collect()
   guard !clean.is_empty() else {
     return Err("Page \{page_number} contains no selectable text")
   }
-  let (start_block, end_block) = match excerpt.anchor() {
+  let (start_block, end_block) = match parse_anchor(excerpt) {
     Some(PdfPage(block_start~, block_end~, ..)) => (block_start, block_end)
     _ => (None, None)
   }
@@ -33,36 +33,28 @@ pub fn extract_pdf_blocks(
       (si, ei)
     }
     None => {
-      let mut hit : Int32? = None
-      if excerpt.focus is Some(spec) {
+      let hit = excerpt.focus.bind(spec => {
         for idx, b in clean {
           if match_focus_span(b.plain_text(), spec) is Some(_) {
-            hit = Some(idx)
-            break
+            return Some(idx)
           }
         }
-      }
+        None
+      })
       match hit {
         Some(idx) => (idx, idx)
         None => (0, (clean.length() - 1).min(3))
       }
     }
   }
-  let loc = match (start_block, end_block) {
-    (Some(s), Some(e)) if e > s =>
-      "p. \{page_number}/\{total_pages} · b[\{s}]–b[\{e}]"
-    (Some(s), _) => "p. \{page_number}/\{total_pages} · b[\{s}]"
-    _ => "p. \{page_number}/\{total_pages}"
-  }
-  let ctx = excerpt.context.unwrap_or(1).clamp(min=0, max=4)
   Ok(
     slice_doc_blocks(
       clean,
       ts,
       te,
-      ctx,
+      excerpt.context.unwrap_or(1).clamp(min=0, max=4),
       excerpt.focus,
-      resolved_location=Some(loc),
+      location=Some(PdfLocation(page=page_number, total=Some(total_pages))),
       plain_when_unfocused=start_block is None,
     ),
   )
@@ -138,15 +130,15 @@ pub async fn extract_pdf_async(
   excerpt : @workspace_file_ref.FileExcerptRef,
   pdfjs_url~ : String = "/assets/vendor/pdfjs/build/pdf.js",
 ) -> Result[ExcerptContent, String] {
-  let page_number = match excerpt.anchor() {
+  let page_number = match parse_anchor(excerpt) {
     Some(PdfPage(page~, ..)) => page
     None if excerpt.start is None => 1
-    _ => return Err("Unsupported PDF location: \{excerpt.start.unwrap_or("")}")
+    _ => return Err("Unsupported PDF location")
   }
   let raw_json = @js_async.Promise::wait(
     js_extract_pdf_page_blocks(bytes, page_number, pdfjs_url),
   ) catch {
-    err => return Err("Failed to load PDF excerpt: \{err}")
+    _ => return Err("Failed to load PDF excerpt")
   }
   let parsed = @json.parse(raw_json) catch {
     _ => return Err("Malformed PDF extraction result")

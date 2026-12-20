@@ -1,5 +1,5 @@
 ///|
-test "parse_view accepts Option B docx excerpt with anchor and open_target" {
+test "parse_view parses Option B fields, clamps context, and rejects invalid fences" {
   let body =
     #|path: artifact/proposal-v1.docx
     #|start: /docx/body/p[12]
@@ -20,87 +20,9 @@ test "parse_view accepts Option B docx excerpt with anchor and open_target" {
     Some(Span(start="必须在 30 天内", end="完成验收")),
   )
   assert_eq(parsed.context, Some(2))
-  assert_eq(parsed.anchor(), Some(DocxParagraph(start=12, end=13)))
-  assert_eq(
-    parsed.open_target(),
-    "artifact/proposal-v1.docx#paragraph=%2Fdocx%2Fbody%2Fp%5B12%5D",
-  )
-  assert_eq(parsed.location_label(), Some("p[12]–p[13]"))
+  assert_eq(parsed.caption, Some("验收条款"))
   assert_true(!parsed.cache_key().is_empty())
-}
 
-///|
-test "parse_view builds anchors and open_targets for xlsx, pptx, pdf, md, and code" {
-  guard @workspace_file_ref.parse_view(
-      "openseek-file view",
-      "path: reports/q1.xlsx\nstart: 'Q1 Sales'!B5:D8",
-      closed=true,
-    )
-    is Some(xlsx) else {
-    fail("xlsx")
-  }
-  assert_eq(
-    xlsx.anchor(),
-    Some(
-      SheetRange(
-        sheet=Some("Q1 Sales"),
-        r1=5,
-        c1=2,
-        r2=8,
-        c2=4,
-        range_ref="B5:D8",
-      ),
-    ),
-  )
-  assert_eq(
-    xlsx.open_target(),
-    "reports/q1.xlsx#sheet=Q1%20Sales&range=B5%3AD8",
-  )
-
-  guard @workspace_file_ref.parse_view(
-      "openseek-file view",
-      "path: deck.pptx\nstart: slide[3]/shape[2]",
-      closed=true,
-    )
-    is Some(pptx) else {
-    fail("pptx")
-  }
-  assert_eq(
-    pptx.anchor(),
-    Some(Slide(slide=3, shape_start=Some(2), shape_end=None)),
-  )
-  assert_eq(pptx.open_target(), "deck.pptx#slide=3")
-  assert_eq(pptx.location_label(), Some("Slide 3 · shape[2]"))
-
-  guard @workspace_file_ref.parse_view(
-      "openseek-file view",
-      "path: spec.pdf\nstart: page[4]/b[2]\nend: b[3]",
-      closed=true,
-    )
-    is Some(pdf) else {
-    fail("pdf")
-  }
-  assert_eq(
-    pdf.anchor(),
-    Some(PdfPage(page=4, block_start=Some(2), block_end=Some(3))),
-  )
-  assert_eq(pdf.open_target(), "spec.pdf#page=4")
-
-  guard @workspace_file_ref.parse_view(
-      "openseek-file view",
-      "path: src/main.mbt\nstart: L10-L18",
-      closed=true,
-    )
-    is Some(code) else {
-    fail("code")
-  }
-  assert_eq(code.anchor(), Some(Lines(start=10, end=18)))
-  assert_eq(code.open_target(), "src/main.mbt#L10-L18")
-  assert_eq(code.location_label(), Some("L10–L18"))
-}
-
-///|
-test "parse_view rejects unclosed, unknown keys, traversal, and clamps context" {
   assert_eq(
     @workspace_file_ref.parse_view(
       "openseek-file view",

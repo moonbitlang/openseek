@@ -1,8 +1,7 @@
 // Pure declarative, XSS-safe Rabbita `@html.Html` renderer for `ExcerptContent`.
-// Zero `innerHTML`, zero JS DOM FFI.
 
 ///|
-fn render_styled_run(run : InlineRun) -> @html.Html {
+fn render_run(run : InlineRun) -> @html.Html {
   let mut node : @html.Html = @html.text(run.text)
   if run.code {
     node = @html.code(class="excerpt-inline-code", [node])
@@ -26,10 +25,10 @@ fn render_styled_run(run : InlineRun) -> @html.Html {
 }
 
 ///|
-fn render_inline_runs(runs : Array[InlineRun]) -> Array[@html.Html] {
+fn render_runs(runs : Array[InlineRun]) -> Array[@html.Html] {
   let out : Array[@html.Html] = []
   let marked : Array[@html.Html] = []
-  let flush_mark = () => {
+  let flush = () => {
     if !marked.is_empty() {
       out.push(@html.mark(class="excerpt-focus", marked.copy()))
       marked.clear()
@@ -39,20 +38,20 @@ fn render_inline_runs(runs : Array[InlineRun]) -> Array[@html.Html] {
     if run.text.is_empty() {
       continue
     }
-    let node = render_styled_run(run)
+    let node = render_run(run)
     if run.highlight {
       marked.push(node)
     } else {
-      flush_mark()
+      flush()
       out.push(node)
     }
   }
-  flush_mark()
+  flush()
   out
 }
 
 ///|
-fn state_class(target : Bool, has_focus : Bool) -> String {
+fn state_cls(target : Bool, has_focus : Bool) -> String {
   if target && has_focus {
     " is-target has-focus"
   } else if target {
@@ -63,133 +62,97 @@ fn state_class(target : Bool, has_focus : Bool) -> String {
 }
 
 ///|
-fn render_doc_table(
-  headers : Array[String],
-  rows : Array[Array[String]],
-  target : Bool,
-  target_row : Int32?,
-  target_col : Int32?,
-  has_focus : Bool,
-  focus : @workspace_file_ref.FocusSpec?,
-) -> @html.Html {
-  let cell_node = (is_head : Bool, r_num : Int32, c_idx : Int32, text : String) => {
-    let hit = target &&
-      (target_row is None || target_row == Some(r_num)) &&
-      (target_col is None || target_col == Some(c_idx + 1))
-    let cls = if hit && (target_row is Some(_) || target_col is Some(_)) {
-      "excerpt-cell is-target"
-    } else {
-      "excerpt-cell"
-    }
-    let (runs, _, _) = apply_focus_to_text(
-      text,
-      if hit {
-        focus
-      } else {
-        None
-      },
-      max_chars=120,
-    )
-    if is_head {
-      @html.th(class=cls, render_inline_runs(runs))
-    } else {
-      @html.td(class=cls, render_inline_runs(runs))
-    }
-  }
-  let parts : Array[@html.Html] = []
-  if !headers.is_empty() {
-    parts.push(
-      @html.thead([
-        @html.tr(headers.mapi((c, text) => cell_node(true, 1, c, text))),
-      ]),
-    )
-  }
-  if !rows.is_empty() {
-    parts.push(
-      @html.tbody(
-        rows.mapi((r, row) => {
-          @html.tr(row.mapi((c, text) => cell_node(false, r + 2, c, text)))
-        }),
-      ),
-    )
-  }
-  @html.div(
-    class="excerpt-block excerpt-table-wrap\{state_class(target, has_focus)}",
-    [@html.table(class="excerpt-table", parts)],
-  )
-}
-
-///|
-fn render_doc_block(block : ExcerptBlock) -> (@html.Html, Bool) {
-  match block {
-    Heading(level~, runs~, target~, has_focus~) => {
+fn render_block(block : ExcerptBlock) -> @html.Html {
+  let sc = state_cls(block.target, block.has_focus)
+  match block.kind {
+    Heading(level~, runs~) => {
       let c = level.clamp(min=1, max=6)
-      let cls = "excerpt-block excerpt-heading excerpt-h\{c}\{state_class(target, has_focus)}"
-      let kids = render_inline_runs(runs)
-      let el = match c {
+      let cls = "excerpt-block excerpt-heading excerpt-h\{c}\{sc}"
+      let kids = render_runs(runs)
+      match c {
         1 => @html.h3(class=cls, kids)
         2 => @html.h4(class=cls, kids)
         3 => @html.h5(class=cls, kids)
         _ => @html.h6(class=cls, kids)
       }
-      (el, target)
     }
-    Paragraph(runs~, bullet~, target~, has_focus~) => {
+    Paragraph(runs~, bullet~) => {
       let cls = (if bullet is Some(_) {
           "excerpt-block excerpt-para excerpt-list-item"
         } else {
           "excerpt-block excerpt-para"
         }) +
-        state_class(target, has_focus)
+        sc
       let kids : Array[@html.Html] = []
       if bullet is Some(marker) {
         kids.push(@html.span(class="excerpt-bullet", "\{marker} "))
       }
-      kids.append(render_inline_runs(runs))
-      (@html.p(class=cls, kids), target)
+      kids.append(render_runs(runs))
+      @html.p(class=cls, kids)
     }
-    Quote(runs~, target~, has_focus~) =>
-      (
-        @html.blockquote(
-          class="excerpt-block excerpt-quote\{state_class(target, has_focus)}",
-          render_inline_runs(runs),
-        ),
-        target,
+    Quote(runs~) =>
+      @html.blockquote(
+        class="excerpt-block excerpt-quote\{sc}",
+        render_runs(runs),
       )
-    CodeSnippet(code~, target~, has_focus~, ..) =>
-      (
-        @html.pre(
-          class="excerpt-block excerpt-snippet-code\{state_class(target, has_focus)}",
-          [@html.code(code)],
-        ),
-        target,
-      )
-    DocTable(
-      headers~,
-      rows~,
-      target~,
-      target_row~,
-      target_col~,
-      has_focus~,
-      focus~,
-    ) =>
-      (
-        render_doc_table(
-          headers, rows, target, target_row, target_col, has_focus, focus,
-        ),
-        target,
-      )
-    Ellipsis(_) => (@html.div(class="excerpt-ellipsis", "· · ·"), false)
+    CodeSnippet(code~) =>
+      @html.pre(class="excerpt-block excerpt-snippet-code\{sc}", [
+        @html.code(code),
+      ])
+    DocTable(headers~, rows~, target_row~, target_col~, focus~) => {
+      let cell = (head : Bool, rn : Int32, ci : Int32, text : String) => {
+        let hit = block.target &&
+          (target_row is None || target_row == Some(rn)) &&
+          (target_col is None || target_col == Some(ci + 1))
+        let cls = if hit && (target_row is Some(_) || target_col is Some(_)) {
+          "excerpt-cell is-target"
+        } else {
+          "excerpt-cell"
+        }
+        let (runs, _, _) = apply_focus_to_text(
+          text,
+          if hit {
+            focus
+          } else {
+            None
+          },
+          max_chars=120,
+        )
+        if head {
+          @html.th(class=cls, render_runs(runs))
+        } else {
+          @html.td(class=cls, render_runs(runs))
+        }
+      }
+      let parts : Array[@html.Html] = []
+      if !headers.is_empty() {
+        parts.push(
+          @html.thead([@html.tr(headers.mapi((c, t) => cell(true, 1, c, t)))]),
+        )
+      }
+      if !rows.is_empty() {
+        parts.push(
+          @html.tbody(
+            rows.mapi((r, row) => {
+              @html.tr(row.mapi((c, t) => cell(false, r + 2, c, t)))
+            }),
+          ),
+        )
+      }
+      @html.div(class="excerpt-block excerpt-table-wrap\{sc}", [
+        @html.table(class="excerpt-table", parts),
+      ])
+    }
+    Ellipsis => @html.div(class="excerpt-ellipsis", "· · ·")
   }
 }
 
 ///|
-/// Resolved location label carried by an extracted `ExcerptContent`, if any.
-pub fn ExcerptContent::resolved_location(self : ExcerptContent) -> String? {
+/// Structured location carried by an extracted `ExcerptContent`, if any.
+pub fn ExcerptContent::location(self : ExcerptContent) -> ExcerptLocation? {
   match self {
-    Document(resolved_location~, ..)
-    | Code(resolved_location~, ..)
-    | Sheet(resolved_location~, ..) => resolved_location
+    Document(location~, ..) | Code(location~, ..) | Sheet(location~, ..) =>
+      location
     Image(..) => None
   }
 }
@@ -201,22 +164,22 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
     Document(blocks~, focus_matched~, ..) => {
       let children : Array[@html.Html] = []
       let group : Array[@html.Html] = []
-      let flush_group = () => {
+      let flush = () => {
         if !group.is_empty() {
           children.push(@html.div(class="excerpt-target-group", group.copy()))
           group.clear()
         }
       }
       for block in blocks {
-        let (node, is_target) = render_doc_block(block)
-        if !focus_matched && is_target {
+        let node = render_block(block)
+        if !focus_matched && block.target {
           group.push(node)
         } else {
-          flush_group()
+          flush()
           children.push(node)
         }
       }
-      flush_group()
+      flush()
       @html.div(
         class=if focus_matched {
           "excerpt-doc has-focus-match"
@@ -231,7 +194,7 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
         class="excerpt-code moonbit-source",
         lines.map(line => {
           @html.div(
-            class="excerpt-code-line\{state_class(line.target, line.has_focus)}",
+            class="excerpt-code-line\{state_cls(line.target, line.has_focus)}",
             [
               @html.span(
                 class="excerpt-line-no",
@@ -243,7 +206,7 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
                 if line.runs.is_empty() {
                   [@html.text(" ")]
                 } else {
-                  render_inline_runs(line.runs)
+                  render_runs(line.runs)
                 },
               ),
             ],
@@ -283,8 +246,8 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
         for cell in row.cells {
           let cls = "excerpt-cell" +
             (if cell.numeric { " is-numeric" } else { "" }) +
-            (if cell.target { state_class(true, cell.has_focus) } else { "" })
-          cells.push(@html.td(class=cls, render_inline_runs(cell.runs)))
+            (if cell.target { state_cls(true, cell.has_focus) } else { "" })
+          cells.push(@html.td(class=cls, render_runs(cell.runs)))
         }
         body_rows.push(
           @html.tr(

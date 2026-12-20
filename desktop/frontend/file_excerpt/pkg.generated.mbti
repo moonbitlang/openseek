@@ -5,6 +5,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/openseek/workspace_file_ref",
+  "openseek_desktop/frontend/i18n",
 }
 
 // Values
@@ -32,13 +33,29 @@ pub fn extract_pptx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[Excerpt
 
 pub fn extract_xlsx(Bytes, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent, String]
 
+pub fn format_location(@i18n.Locale, ExcerptLocation) -> String
+
+pub fn initial_location(@workspace_file_ref.FileExcerptRef) -> ExcerptLocation?
+
 pub fn match_focus_span(String, @workspace_file_ref.FocusSpec) -> (Int32, Int32)?
+
+pub fn open_target(@workspace_file_ref.FileExcerptRef) -> String
 
 pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BlockKind {
+  Heading(level~ : Int32, runs~ : Array[InlineRun])
+  Paragraph(runs~ : Array[InlineRun], bullet~ : String?)
+  Quote(runs~ : Array[InlineRun])
+  CodeSnippet(code~ : String)
+  DocTable(headers~ : Array[String], rows~ : Array[Array[String]], target_row~ : Int32?, target_col~ : Int32?, focus~ : @workspace_file_ref.FocusSpec?)
+  Ellipsis
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct CodeLine {
   number : Int32
@@ -48,23 +65,28 @@ pub(all) struct CodeLine {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum ExcerptBlock {
-  Heading(level~ : Int32, runs~ : Array[InlineRun], target~ : Bool, has_focus~ : Bool)
-  Paragraph(runs~ : Array[InlineRun], bullet~ : String?, target~ : Bool, has_focus~ : Bool)
-  Quote(runs~ : Array[InlineRun], target~ : Bool, has_focus~ : Bool)
-  CodeSnippet(language~ : String, code~ : String, target~ : Bool, has_focus~ : Bool)
-  DocTable(headers~ : Array[String], rows~ : Array[Array[String]], target~ : Bool, target_row~ : Int32?, target_col~ : Int32?, has_focus~ : Bool, focus~ : @workspace_file_ref.FocusSpec?)
-  Ellipsis(String)
+pub(all) struct ExcerptBlock {
+  kind : BlockKind
+  target : Bool
+  has_focus : Bool
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ExcerptContent {
-  Document(blocks~ : Array[ExcerptBlock], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
-  Code(language~ : String, lines~ : Array[CodeLine], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
-  Sheet(sheet_name~ : String?, col_headers~ : Array[String], rows~ : Array[SheetRow], resolved_location~ : String?, truncated~ : Bool, focus_matched~ : Bool)
+  Document(blocks~ : Array[ExcerptBlock], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
+  Code(lines~ : Array[CodeLine], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
+  Sheet(sheet_name~ : String?, col_headers~ : Array[String], rows~ : Array[SheetRow], location~ : ExcerptLocation?, truncated~ : Bool, focus_matched~ : Bool)
   Image(data_url~ : String, alt~ : String)
 }
-pub fn ExcerptContent::resolved_location(Self) -> String?
+pub fn ExcerptContent::location(Self) -> ExcerptLocation?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptLocation {
+  SheetLocation(sheet~ : String?, range~ : String)
+  SlideLocation(page~ : Int32, total~ : Int32?)
+  PdfLocation(page~ : Int32, total~ : Int32?)
+  LineLocation(start~ : Int32, end~ : Int32)
+}
 
 #derive(Eq)
 pub(all) enum ExcerptPayload {
@@ -83,7 +105,7 @@ pub(all) struct InlineRun {
   syntax_class : String?
   highlight : Bool
 }
-pub fn InlineRun::plain(String, highlight? : Bool) -> Self
+pub fn InlineRun::plain(String, bold? : Bool, italic? : Bool, underline? : Bool, strike? : Bool, code? : Bool, syntax_class? : String, highlight? : Bool) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SheetCell {

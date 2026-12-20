@@ -217,11 +217,7 @@ fn code_block(
       if excerpt_view is Some(render) {
         return render(excerpt)
       }
-      return workspace_file_card(
-        locale,
-        excerpt.file,
-        open_file.map(open => _ => open(excerpt.open_target())),
-      )
+      return workspace_file_card(locale, excerpt.file, open_file)
     }
     if @workspace_file_ref.parse(info, source, closed~) is Some(reference) {
       if reference.artifact {
@@ -355,6 +351,18 @@ fn code_block_is_closed(block : @cmark.CodeBlock) -> Bool {
 }
 
 ///|
+/// Localized hover/accessibility title for opening a file reference.
+pub fn open_file_title(locale : @i18n.Locale, label : String) -> String {
+  match locale {
+    SimplifiedChinese => "打开 \{label}"
+    TraditionalChinese => "開啟 \{label}"
+    Japanese => "\{label} を開く"
+    English => "Open \{label}"
+    Spanish => "Abrir \{label}"
+  }
+}
+
+///|
 /// Render a file reference using the same compact card as workspace outputs.
 pub fn workspace_file_card(
   locale : @i18n.Locale,
@@ -367,13 +375,7 @@ pub fn workspace_file_card(
     None => "FILE"
   }
   let label = if reference.artifact { reference.name } else { reference.path }
-  let title = match locale {
-    SimplifiedChinese => "打开 \{label}"
-    TraditionalChinese => "開啟 \{label}"
-    Japanese => "\{label} を開く"
-    English => "Open \{label}"
-    Spanish => "Abrir \{label}"
-  }
+  let title = open_file_title(locale, label)
   let attrs = @html.Attrs::build()
     .aria_label(title)
     .data_set("workspace-file-reference", reference.path)
@@ -403,7 +405,8 @@ pub fn workspace_file_card(
 }
 
 ///|
-fn workspace_file_kind_class(kind : @workspace_file_ref.FileKind) -> String {
+/// CSS class name corresponding to a workspace file kind.
+pub fn workspace_file_kind_class(kind : @workspace_file_ref.FileKind) -> String {
   match kind {
     Spreadsheet => "spreadsheet"
     Document => "document"

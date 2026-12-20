@@ -54,18 +54,6 @@ pub(all) enum ArtifactLocation {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum ExcerptAnchor {
-  DocxParagraph(start~ : Int32, end~ : Int32)
-  DocxTable(table~ : Int32, row~ : Int32?, col~ : Int32?)
-  Heading(String)
-  SheetRange(sheet~ : String?, r1~ : Int32, c1~ : Int32, r2~ : Int32, c2~ : Int32, range_ref~ : String)
-  Slide(slide~ : Int32, shape_start~ : Int32?, shape_end~ : Int32?)
-  PdfPage(page~ : Int32, block_start~ : Int32?, block_end~ : Int32?)
-  Lines(start~ : Int32, end~ : Int32)
-  BlockRange(start~ : Int32, end~ : Int32)
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum ExportArtifactClass {
   SessionArtifact(ArtifactLocation)
   InvalidSessionArtifact
@@ -81,10 +69,7 @@ pub struct FileExcerptRef {
   context : Int32?
   caption : String?
 }
-pub fn FileExcerptRef::anchor(Self) -> ExcerptAnchor?
 pub fn FileExcerptRef::cache_key(Self) -> String
-pub fn FileExcerptRef::location_label(Self) -> String?
-pub fn FileExcerptRef::open_target(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub enum FileKind {

@@ -12,15 +12,15 @@ const tinyPngBase64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const sampleMarkdown = [
-  '# System Design',
+  '# 季度发布说明',
   '',
-  'Overview paragraph before the target section.',
+  '背景与目标概览。',
   '',
-  '## Inline Excerpt Engine',
+  '## 关键交付标准',
   '',
-  'The **AST slicer** reads only the target document part and highlights the key passage without laying out the full file.',
+  '本次发布要求 **局部摘录引擎** 仅解析目标片段并高亮核心结论，避免加载整份文档。',
   '',
-  'Closing context paragraph after the target.',
+  '其余附件保持按需打开。',
 ].join('\n');
 
 const sampleMoonBit = [
@@ -54,7 +54,10 @@ async function capture(page, name) {
 
 test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Image with Option B focus and fallback', async ({ page }) => {
   await page.addInitScript(() => {
-    if (window === window.top) localStorage.setItem('openseek.minimal_transcript', 'true');
+    if (window === window.top) {
+      localStorage.setItem('openseek.minimal_transcript', 'true');
+      localStorage.setItem('openseek.language', 'zh-Hans');
+    }
   });
   const docxBase64 = officeFixtureBase64('review-comments.docx');
   const xlsxBase64 = officeFixtureBase64('quarter-sales.xlsx');
@@ -97,8 +100,8 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
     ]),
     viewFence([
       'path: docs/design.md',
-      'start: heading:Inline Excerpt Engine',
-      'focus: AST slicer .. full file',
+      'start: heading:关键交付标准',
+      'focus: 局部摘录引擎 .. 整份文档',
       'context: 1',
     ]),
     viewFence([
@@ -190,10 +193,12 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
   await expect(docxMatched.locator('mark.excerpt-focus')).toHaveCount(1);
   await expect(docxMatched.locator('mark.excerpt-focus')).toContainText('先展示所选内容的预览，确认后再加入上下文');
 
-  // 2. Second DOCX excerpt: Option B focus miss gracefully highlights whole target block without error.
+  // 2. Second DOCX excerpt: Option B focus miss gracefully highlights whole target block without error,
+  // and internal AST index `p[1]` is NOT leaked into the user-facing header.
   const docxFallback = cards.nth(1);
   await expect(docxFallback.locator('mark.excerpt-focus')).toHaveCount(0);
   await expect(docxFallback.locator('.excerpt-block.is-target')).toHaveCount(1);
+  await expect(docxFallback.locator('.chat-excerpt-loc')).toHaveCount(0);
 
   // Deduplication: two excerpts from `artifact/review-v1.docx` trigger only ONE fs.read_file!
   const docxReads = app.requests.filter(
@@ -207,24 +212,26 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
   await expect(xlsxCard.locator('.chat-excerpt-loc')).toContainText('季度汇总!C5:C8');
   await expect(xlsxCard.locator('td.excerpt-cell.is-target')).toHaveCount(4);
 
-  // 4. PPTX single-slide shape excerpt with Option B focus span.
+  // 4. PPTX single-slide shape excerpt with localized slide label (never leaks `shape[2]`).
   const pptxCard = cards.nth(3);
-  await expect(pptxCard.locator('.chat-excerpt-loc')).toContainText('Slide 2/2');
+  await expect(pptxCard.locator('.chat-excerpt-loc')).toHaveText('第 2/2 页');
   await expect(pptxCard.locator('mark.excerpt-focus')).toContainText('Search, zoom and page navigation');
 
-  // 5. PDF single-page text block extraction (no canvas!).
+  // 5. PDF single-page text block extraction (no canvas!) with localized page label.
   const pdfCard = cards.nth(4);
-  await expect(pdfCard.locator('.chat-excerpt-loc')).toContainText('p. 2/2');
+  await expect(pdfCard.locator('.chat-excerpt-loc')).toHaveText('第 2/2 页');
   await expect(pdfCard.locator('.excerpt-para')).not.toHaveCount(0);
   await expect(pdfCard.locator('canvas')).toHaveCount(0);
 
-  // 6. Markdown AST excerpt with bold + Option B focus span.
+  // 6. Markdown AST excerpt with bold + Option B focus span (heading not duplicated in header).
   const mdCard = cards.nth(5);
-  await expect(mdCard.locator('mark.excerpt-focus')).toContainText('AST slicer');
-  await expect(mdCard.locator('mark.excerpt-focus')).toContainText('full file');
+  await expect(mdCard.locator('.chat-excerpt-loc')).toHaveCount(0);
+  await expect(mdCard.locator('mark.excerpt-focus')).toContainText('局部摘录引擎');
+  await expect(mdCard.locator('mark.excerpt-focus')).toContainText('整份文档');
 
-  // 7. Code excerpt with line gutter + Option B exact focus.
+  // 7. Code excerpt with line gutter, localized line range, and Option B exact focus.
   const codeCard = cards.nth(6);
+  await expect(codeCard.locator('.chat-excerpt-loc')).toHaveText('第 4–6 行');
   await expect(codeCard.locator('.excerpt-code-line.is-target')).toHaveCount(3);
   await expect(codeCard.locator('mark.excerpt-focus')).toHaveText('total += item * 2');
 
@@ -348,8 +355,9 @@ test('Cloud inline excerpts route session artifacts vs workspace files and recov
   const cards = page.locator('#transcript .chat-excerpt-card');
   await expect(cards).toHaveCount(2);
 
-  // Workspace code excerpt loads immediately from scope=workspace.
+  // Workspace code excerpt loads immediately from scope=workspace with English locale label.
   await expect(cards.nth(1)).toHaveAttribute('data-excerpt-state', 'ready');
+  await expect(cards.nth(1).locator('.chat-excerpt-loc')).toHaveText('Lines 2–3');
   await expect(cards.nth(1).locator('mark.excerpt-focus')).toHaveText('compute_budget');
 
   // Artifact DOCX fails once with 503 -> displays Retry button -> clicking Retry recovers cleanly!

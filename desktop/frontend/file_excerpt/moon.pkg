@@ -3,21 +3,27 @@ import {
   "moonbit-community/cmark/cmark",
   "moonbit-community/rabbita/html",
   "moonbitlang/async/js_async",
-  "moonbitlang/core/archive/zip",
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/docx2html",
   "moonbitlang/docx2html/document" @docx_doc,
   "moonbitlang/docx2html/inspect" @docx_inspect,
-  "moonbitlang/docx2html/xml" @docx_xml,
   "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/common/model",
   "moonbitlang/editor/viewer/common/services",
   "moonbitlang/mbtexcel",
   "moonbitlang/mbtexcel/xlsx",
   "moonbitlang/openseek/workspace_file_ref",
+  "moonbitlang/pptx/presentation" @pptx_pres,
+  "moonbitlang/pptx/slide" @pptx_slide,
+  "openseek_desktop/frontend/i18n",
+  "openseek_desktop/uri",
 }
+
+import {
+  "moonbitlang/core/archive/zip",
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"
 
 supported_targets = "js"
 

@@ -1,7 +1,7 @@
 // Lazy, declarative Rabbita state & view for AST-addressed inline file excerpts
-// (`openseek-file view`). Reuses `start_transcript_file_read` and
-// `classify_file_read_failure` from `artifact_files.mbt` and pure Rabbita
-// `@file_excerpt.render_excerpt_html` with zero imperative DOM mutation.
+// (`openseek-file view`). Reuses `start_transcript_file_read`,
+// `classify_file_read_failure`, `@markdown.workspace_file_kind_class`,
+// `@markdown.open_file_title`, and `@file_excerpt.render_excerpt_html`.
 
 ///|
 const ExcerptMaxBytes : Int32 = 20 * 1024 * 1024
@@ -52,21 +52,6 @@ fn excerpt_failure_message(
 }
 
 ///|
-fn excerpt_kind_class(kind : @workspace_file_ref.FileKind) -> String {
-  match kind {
-    Spreadsheet => "spreadsheet"
-    Document => "document"
-    Presentation => "presentation"
-    Image => "image"
-    Pdf => "pdf"
-    Archive => "archive"
-    Code => "code"
-    Text => "text"
-    Generic => "generic"
-  }
-}
-
-///|
 fn ExcerptStore::extract_spec(
   self : ExcerptStore,
   owner : ArtifactOwner,
@@ -103,42 +88,7 @@ fn ExcerptStore::extract_spec(
 }
 
 ///|
-fn ExcerptStore::observe(
-  self : ExcerptStore,
-  owner : ArtifactOwner,
-  cloud_access : @cloud_client.Access?,
-  spec_key : String,
-  excerpt : @workspace_file_ref.FileExcerptRef,
-  request_id : Int32,
-  emit : @cmd.Emit[Msg],
-  fetches? : ArtifactFetchScope,
-) -> (ExcerptStore, @cmd.Cmd, Bool) {
-  let visible = self.visible.copy()
-  visible[spec_key] = excerpt
-  let next = { ..self, visible, }
-  let reference = excerpt.file.path
-  match next.files.get(reference) {
-    Some(ReadyExcerpt(payload)) => {
-      let (extracted, cmd) = next.extract_spec(
-        owner, spec_key, excerpt, payload, emit,
-      )
-      (extracted, cmd, false)
-    }
-    Some(_) => (next, @cmd.none, false)
-    None =>
-      next.begin_read(
-        owner,
-        cloud_access,
-        reference,
-        request_id,
-        emit,
-        fetches?,
-      )
-  }
-}
-
-///|
-fn ExcerptStore::begin_read(
+fn ExcerptStore::fetch(
   self : ExcerptStore,
   owner : ArtifactOwner,
   cloud_access : @cloud_client.Access?,
@@ -163,14 +113,48 @@ fn ExcerptStore::begin_read(
       fetches?,
       on_resolved=(o, id, r, res) => ExcerptResolved(o, id, r, res),
     ) {
-    Ok(command) => {
+    Ok(cmd) => {
       files[reference] = LoadingExcerpt(request_id)
-      ({ ..self, files, }, command, true)
+      ({ ..self, files, }, cmd, true)
     }
     Err(failure) => {
       files[reference] = FailedExcerpt(failure)
       ({ ..self, files, }, @cmd.none, false)
     }
+  }
+}
+
+///|
+fn ExcerptStore::observe(
+  self : ExcerptStore,
+  owner : ArtifactOwner,
+  cloud_access : @cloud_client.Access?,
+  spec_key : String,
+  excerpt : @workspace_file_ref.FileExcerptRef,
+  request_id : Int32,
+  emit : @cmd.Emit[Msg],
+  fetches? : ArtifactFetchScope,
+) -> (ExcerptStore, @cmd.Cmd, Bool) {
+  let visible = self.visible.copy()
+  visible[spec_key] = excerpt
+  let next = { ..self, visible, }
+  match next.files.get(excerpt.file.path) {
+    Some(ReadyExcerpt(payload)) => {
+      let (extracted, cmd) = next.extract_spec(
+        owner, spec_key, excerpt, payload, emit,
+      )
+      (extracted, cmd, false)
+    }
+    Some(_) => (next, @cmd.none, false)
+    None =>
+      next.fetch(
+        owner,
+        cloud_access,
+        excerpt.file.path,
+        request_id,
+        emit,
+        fetches?,
+      )
   }
 }
 
@@ -196,7 +180,7 @@ fn ExcerptStore::retry_read(
       views.remove(key)
     }
   }
-  { ..self, files, views, }.begin_read(
+  { ..self, files, views, }.fetch(
     owner,
     cloud_access,
     reference,
@@ -221,24 +205,24 @@ fn ExcerptStore::settle(
   }
   let files = self.files.copy()
   let mut unauthorized : @cloud_client.Access? = None
-  let settled_payload : @file_excerpt.ExcerptPayload? = match result {
+  let settled : @file_excerpt.ExcerptPayload? = match result {
     ArtifactReply(@protocol.Content(content~, ..)) =>
       if utf8_byte_length_exceeds(content, ExcerptMaxBytes) {
         files[reference] = FailedExcerpt(Oversized)
         None
       } else {
-        let payload = @file_excerpt.TextPayload(content)
-        files[reference] = ReadyExcerpt(payload)
-        Some(payload)
+        let p = @file_excerpt.TextPayload(content)
+        files[reference] = ReadyExcerpt(p)
+        Some(p)
       }
     ArtifactReply(@protocol.BinaryContent(data_base64~, media_type~, ..)) =>
       if data_base64.length() > ExcerptMaxWireBytes {
         files[reference] = FailedExcerpt(Oversized)
         None
       } else {
-        let payload = @file_excerpt.BinaryPayload(data_base64~, media_type~)
-        files[reference] = ReadyExcerpt(payload)
-        Some(payload)
+        let p = @file_excerpt.BinaryPayload(data_base64~, media_type~)
+        files[reference] = ReadyExcerpt(p)
+        Some(p)
       }
     other => {
       let (failure, expired) = classify_file_read_failure(other)
@@ -249,7 +233,7 @@ fn ExcerptStore::settle(
   }
   let mut store = { ..self, files, }
   let cmds : Array[@cmd.Cmd] = []
-  if settled_payload is Some(payload) {
+  if settled is Some(payload) {
     for key, spec in store.visible {
       if spec.file.path == reference {
         let (next, cmd) = store.extract_spec(owner, key, spec, payload, emit)
@@ -289,20 +273,13 @@ fn excerpt_file_view(
   let file = excerpt.file
   let spec_key = excerpt.cache_key()
   specs[spec_key] = excerpt
-  let owner_key = owner.key()
-  let kind_class = excerpt_kind_class(file.kind)
-  let open_target = excerpt.open_target()
-  let open_title = match locale {
-    SimplifiedChinese => "打开 \{file.name}"
-    TraditionalChinese => "開啟 \{file.name}"
-    Japanese => "\{file.name} を開く"
-    English => "Open \{file.name}"
-    Spanish => "Abrir \{file.name}"
-  }
-  let (state_attr, resolved_loc, body_node) = match
+  let kind_class = @markdown.workspace_file_kind_class(file.kind)
+  let open_target = @file_excerpt.open_target(excerpt)
+  let open_title = @markdown.open_file_title(locale, file.name)
+  let (state_attr, content_loc, body_node) = match
     (store.files.get(file.path), store.views.get(spec_key)) {
     (Some(FailedExcerpt(failure)), _) => {
-      let status_children : Array[@html.Html] = [
+      let kids : Array[@html.Html] = [
         @html.p(
           class="chat-excerpt-error",
           attrs=@html.Attrs::build()
@@ -312,7 +289,7 @@ fn excerpt_file_view(
         ),
       ]
       if failure.is_retryable() {
-        status_children.push(
+        kids.push(
           @html.button(
             type_="button",
             class="chat-artifact-retry",
@@ -324,12 +301,12 @@ fn excerpt_file_view(
           ),
         )
       }
-      ("error", None, @html.div(class="chat-excerpt-status", status_children))
+      ("error", None, @html.div(class="chat-excerpt-status", kids))
     }
     (_, Some(ExcerptReady(content))) =>
       (
         "ready",
-        content.resolved_location(),
+        content.location(),
         @html.div(class="chat-excerpt-body", [
           @file_excerpt.render_excerpt_html(content),
         ]),
@@ -355,7 +332,7 @@ fn excerpt_file_view(
         @html.div(class="chat-excerpt-body", ([] : Array[@html.Html])),
       )
   }
-  let meta_children : Array[@html.Html] = [
+  let meta : Array[@html.Html] = [
     @html.span(
       class="chat-excerpt-glyph workspace-file-glyph \{kind_class}",
       attrs=@html.Attrs::build().aria_hidden("true"),
@@ -364,47 +341,28 @@ fn excerpt_file_view(
     @html.span(class="chat-excerpt-name", title=file.path, file.name),
   ]
   if excerpt.caption is Some(caption) {
-    meta_children.push(@html.span(class="chat-excerpt-caption", caption))
+    meta.push(@html.span(class="chat-excerpt-caption", caption))
   }
-  let loc = match resolved_loc {
-    Some(s) if !s.is_empty() => Some(s)
-    _ => excerpt.location_label()
+  let loc = match content_loc {
+    Some(_) => content_loc
+    None => @file_excerpt.initial_location(excerpt)
   }
-  if loc is Some(text) && !text.is_empty() {
-    meta_children.push(
+  if loc is Some(location) {
+    let label = @file_excerpt.format_location(locale, location)
+    meta.push(
       @html.span(
-        class=if file.kind is (Spreadsheet | Code) {
+        class=if location is SheetLocation(..) {
           "chat-excerpt-loc is-mono"
         } else {
           "chat-excerpt-loc"
         },
-        text,
+        label,
       ),
     )
   }
-  let header = @html.div(class="chat-excerpt-header", [
-    @html.button(
-      type_="button",
-      class="chat-excerpt-title-link",
-      title=open_title,
-      attrs=@html.Attrs::build()
-        .data_set("context-file", file.path)
-        .data_set("context-workspace-file", file.path),
-      on_click=open(open_target),
-      meta_children,
-    ),
-    @html.button(
-      type_="button",
-      class="chat-excerpt-open",
-      title=open_title,
-      attrs=@html.Attrs::build()
-        .aria_label(open_title)
-        .data_set("context-file", file.path)
-        .data_set("context-workspace-file", file.path),
-      on_click=open(open_target),
-      @icons.icon(@icons.icon_link_external),
-    ),
-  ])
+  let ctx_attrs = @html.Attrs::build()
+    .data_set("context-file", file.path)
+    .data_set("context-workspace-file", file.path)
   @html.div(
     class="chat-excerpt-card \{kind_class}",
     attrs=@html.Attrs::build()
@@ -412,9 +370,29 @@ fn excerpt_file_view(
       .aria_label(file.name)
       .data_set("transcript-excerpt", file.path)
       .data_set("excerpt-key", spec_key)
-      .data_set("excerpt-owner", owner_key)
+      .data_set("excerpt-owner", owner.key())
       .data_set("excerpt-state", state_attr),
-    [header, body_node],
+    [
+      @html.div(class="chat-excerpt-header", [
+        @html.button(
+          type_="button",
+          class="chat-excerpt-title-link",
+          title=open_title,
+          attrs=ctx_attrs,
+          on_click=open(open_target),
+          meta,
+        ),
+        @html.button(
+          type_="button",
+          class="chat-excerpt-open",
+          title=open_title,
+          attrs=ctx_attrs.aria_label(open_title),
+          on_click=open(open_target),
+          @icons.icon(@icons.icon_link_external),
+        ),
+      ]),
+      body_node,
+    ],
   )
 }
 
