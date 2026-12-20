@@ -106,7 +106,10 @@ test "transcript response colours Markdown and keeps its text" {
   }
 
   assert_eq(style(0, "⏺ "), Some(@style.dim))
-  assert_eq(style(0, "# Plan"), Some(Style(foreground=Basic(Magenta))))
+  assert_eq(
+    style(0, "# Plan"),
+    Some(Style(foreground=Basic(Magenta), bold=true)),
+  )
   assert_eq(
     style(1, "[the docs]"),
     Some(Style(foreground=Basic(Blue), underline=true)),
@@ -115,4 +118,28 @@ test "transcript response colours Markdown and keeps its text" {
   // A fenced block is coloured in the language its fence names.
   assert_eq(style(4, "let"), Some(Style(foreground=Basic(Magenta))))
   assert_eq(style(4, "// c"), Some(@style.dim))
+}
+
+///|
+test "transcript response draws Markdown emphasis in bold and italic" {
+  let content = "Do **this exact task** and *only* that."
+  let lines = @doc.ToDoc::to_doc(@core.TranscriptItem::Response(content)).layout(
+    width=80,
+  )
+  // The text is unchanged: the markers stay visible.
+  inspect(
+    lines.map(line => line.text()).join("|"),
+    content="⏺ Do **this exact task** and *only* that.",
+  )
+  let spans = lines[0]
+    .spans()
+    .map(span => (span.text(), span.style().bold, span.style().italic))
+  assert_eq(spans, [
+    ("⏺ ", false, false),
+    ("Do ", false, false),
+    ("**this exact task**", true, false),
+    (" and ", false, false),
+    ("*only*", false, true),
+    (" that.", false, false),
+  ])
 }

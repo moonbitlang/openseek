@@ -19,6 +19,10 @@ test "tag_style draws tags in basic terminal colours" {
   assert_eq(style(tag(Type)), Style(foreground=Basic(Cyan)))
   assert_eq(style(tag(Function)), Style(foreground=Basic(Blue)))
   assert_eq(style(tag(Invalid)), Style(foreground=Basic(Red)))
+  // Markup structure and emphasis change the weight; keywords stay regular.
+  assert_eq(style(tag(Heading)), Style(foreground=Basic(Magenta), bold=true))
+  assert_eq(style(tag(Strong)), Style(bold=true))
+  assert_eq(style(tag(Emphasis)), Style(italic=true))
   // The bulk of a line stays in the terminal's own colour.
   let plain : Array[@syntax.TokenType] = [
     Variable,
@@ -135,7 +139,33 @@ test "highlight_lines looks ahead to the lines that follow" {
   // A Markdown setext heading is told by the underline on the next line.
   let highlighted = highlight("markdown", ["Title", "====="])
   assert_eq(highlighted[0], [
-    { text: "Title", style: Style(foreground=Basic(Magenta)), },
+    { text: "Title", style: Style(foreground=Basic(Magenta), bold=true), },
+  ])
+}
+
+///|
+test "highlight_lines draws Markdown emphasis in bold and italic" {
+  let line = "a **b** *c* ***d*** **e `f` g**"
+  let segments = highlight("markdown", [line])[0]
+  // Only styles are added: the markers stay in the text.
+  assert_eq(text(segments), line)
+  let bold : @style.Style = Style(bold=true)
+  let italic : @style.Style = Style(italic=true)
+  assert_eq(segments, [
+    { text: "a ", style: @style.default, },
+    { text: "**b**", style: bold, },
+    { text: " ", style: @style.default, },
+    { text: "*c*", style: italic, },
+    { text: " ", style: @style.default, },
+    // The engine gives text that is both strong and emphasised one tag,
+    // strong, and the closing `*` of the outer emphasis its own.
+    { text: "***d**", style: bold, },
+    { text: "*", style: italic, },
+    { text: " ", style: @style.default, },
+    // A code span inside strong text takes the code colour alone.
+    { text: "**e ", style: bold, },
+    { text: "`f`", style: Style(foreground=Basic(Green)), },
+    { text: " g**", style: bold, },
   ])
 }
 
