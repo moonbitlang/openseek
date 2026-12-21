@@ -132,7 +132,7 @@ fn Model::confirm_delete(
   }
   for conv in self.conversations {
     if conv.device == channel &&
-      conv.project() == key.workspace &&
+      conv.store() == key.workspace &&
       conv.record == record &&
       is_family_descendant(conv.session_id, key.session) &&
       !family.contains(conv.session_id) {

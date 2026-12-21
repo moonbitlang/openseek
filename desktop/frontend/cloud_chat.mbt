@@ -856,7 +856,7 @@ fn Model::cloud_sidebar_groups(
       self.conversation_rename,
       pinned=pinned_keys.contains(row_id.key()),
       grouped=is_repo,
-      nested=true,
+      nested=is_repo,
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -1001,7 +1001,11 @@ fn cloud_chat_row(
         []
       },
       pull_request,
-      origin: None,
+      origin: if !archived && item.github_resource is None {
+        Some(Cloud)
+      } else {
+        None
+      },
       run_mark: @conversation.RunMark::for_task(
         running=item.generating ||
           conversation.map_or(false, conversation => {

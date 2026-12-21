@@ -42,7 +42,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   let model = test_model().with_dev(dev => {
     ..dev.with_workspaces([named, managed, prefix_sibling]),
     chat_root: Some(Ok(root)),
-    active_project: Some(managed),
+    active_store: Some(managed),
     archived: [
       {
         id: "archived-local",
@@ -238,6 +238,47 @@ test "restoring a Host session waits for workspace classification and reports it
 }
 
 ///|
+test "project broadcasts cannot supersede the host's independent conversation store" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let first = channel.test_resource("/first")
+  let second = channel.test_resource("/second")
+  let initial = test_model().with_dev(dev => {
+    ..dev,
+    project_catalog: None,
+    connection_generation: 2,
+    projects_request_generation: 1,
+  })
+  let (_, added) = update_dev(
+    dispatch,
+    ProjectsChanged([first], chat_root=None),
+    initial,
+  )
+  let (_, latest) = update_dev(
+    dispatch,
+    ProjectsChanged([first, second], chat_root=None),
+    added,
+  )
+  fn listed(connection) {
+    ProjectsLoaded(
+      [],
+      conversation_workspace=Some(group),
+      connection_generation=connection,
+      request_generation=1,
+      chat_root=None,
+    )
+  }
+  let (_, old) = update_dev(dispatch, listed(1), latest)
+  assert_true(old.independent_chat_action() is None)
+  // A deep link must not restore history with a provisional project root.
+  assert_true(old.dev().project_catalog is None)
+  let (_, ready) = update_dev(dispatch, listed(2), old)
+  assert_eq(ready.dev().workspace_uris(), [first, second])
+  assert_true(ready.independent_chat_action() is Some({ disabled: false, .. }))
+}
+
+///|
 test "independent conversations address their host group but only open their own folder" {
   let dispatch = test_dispatch()
   let channel = @interop.ChannelId::Local
@@ -248,16 +289,20 @@ test "independent conversations address their host group but only open their own
   let model = test_model().with_dev(dev => {
     ..dev,
     conversation_workspace: Some(group),
-    active_project: Some(group),
   })
+  let (_, selected) = update(dispatch, NewIndependentChat, model)
+  assert_eq(selected.dev().active_store, Some(group))
   assert_eq(model.dev().placement_for_store_root(root), Some(group))
   assert_eq(model.dev().workspace_uris(), [project])
   let (_, draft) = update(
     dispatch,
     SessionRotated({ channel, session: "one", }),
-    model,
+    selected,
   )
-  assert_eq(draft.active().project(), group)
+  assert_eq(draft.active().store(), group)
+  assert_true(draft.active().project() is None)
+  assert_true(draft.transcript_content().project is None)
+  assert_false(draft.active().wants_fresh_worktree())
   assert_true(draft.worktree_control(draft.active()) is None)
   assert_true(draft.conversation_root(draft.active()) is None)
   let (_, ready) = update_dev(
@@ -298,7 +343,7 @@ test "independent conversations address their host group but only open their own
     stale,
   )
   assert_eq(loaded.conversation_root(loaded.active()), Some(folder))
-  assert_eq(loaded.active().project(), group)
+  assert_eq(loaded.active().store(), group)
 }
 
 ///|
@@ -320,18 +365,9 @@ test "removing a project keeps independent history, archives and their deletion 
     model,
   )
   assert_true(detached.dev().workspace_uris().is_empty())
-  assert_true(
-    detached.work_project_inputs(detached.dev())
-    is [
-      {
-        kind: @project.HostChats,
-        managed: false,
-        reorderable: false,
-        conversations: [_],
-        ..
-      },
-    ],
-  )
+  let overview = detached.sidebar_host_overview()
+  assert_true(overview.groups.is_empty())
+  assert_eq(overview.independent.map(row => row.1.id.conversation()), [item.id])
   assert_eq(detached.dev().archived.map(row => row.id), [archived.id])
   let (_, opened) = update(
     dispatch,

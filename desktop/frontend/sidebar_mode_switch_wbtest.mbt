@@ -1,7 +1,7 @@
 ///|
 fn work_after_cloud() -> Model raise {
   let model = integrated_cloud_model()
-    .with_active_project(Some(@interop.ChannelId::Local.test_project()))
+    .with_active_store(Some(@interop.ChannelId::Local.test_project()))
     .with_listed(["desktop-test"])
   let (_, model) = update(
     test_dispatch(),
@@ -144,5 +144,7 @@ test "independent sessions share one timeline across hosts and cloud, outside pr
   assert_eq(rows.map(row => row.id.conversation()), [
     "new-local", "cloud-top-1", "old-local",
   ])
-  assert_eq(rows.map(row => row.origin), [None, Some(Cloud), None])
+  assert_true(
+    rows.map(row => row.origin) is [Some(Local(_)), Some(Cloud), Some(Local(_))],
+  )
 }

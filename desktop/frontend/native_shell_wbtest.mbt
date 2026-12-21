@@ -78,6 +78,30 @@ test "mobile history selects by ID and rejects an action after sign-out" {
 }
 
 ///|
+test "mobile can still open independent history without any registered projects" {
+  let base = mobile_model("mac")
+  let channel : @interop.ChannelId = Remote("mac")
+  let store = channel.test_resource("/host/conversation/workspaces")
+  let model = base.replace_device({
+    ..base.device_state(channel).unwrap(),
+    project_catalog: Some(Ok(())),
+    workspaces: [],
+    conversation_workspace: Some(store),
+    sessions: [pinned_work_session(store, "notes", "Notes", 1.0)],
+  })
+  let overview = model.sidebar_host_overview()
+  assert_true(overview.groups.is_empty())
+  let snapshot = model.native_workspaces_input(overview).snapshot({})
+  assert_true(
+    snapshot
+    is Catalog(
+      projects=[{ chats: [{ session: "notes", can_open: true, .. }], .. }],
+      ..
+    ),
+  )
+}
+
+///|
 test "mobile workspaces project the connected device and its openable preview" {
   let examples = mobile_shell_examples()
   let base = mobile_model("mac")
@@ -97,7 +121,7 @@ test "mobile workspaces project the connected device and its openable preview" {
     }),
   }
   let model = base.replace_device(dev)
-  let input = model.native_workspaces_input(model.work_project_inputs(dev))
+  let input = model.native_workspaces_input(model.sidebar_host_overview())
   guard examples["workspaces"] is { "data": expected, .. } else {
     fail("missing workspaces example")
   }
@@ -388,10 +412,7 @@ test "mobile workspaces preview preserves all unpinned slots after pinned chats"
     let (_, next) = update(dispatch, ConversationPinToggled(key, true), model)
     model = next
   }
-  let pinned_dev = model.device_state(channel).unwrap()
-  let input = model.native_workspaces_input(
-    model.work_project_inputs(pinned_dev),
-  )
+  let input = model.native_workspaces_input(model.sidebar_host_overview())
   guard input.snapshot(Map([])) is Catalog(projects=[project], ..) else {
     fail("expected workspace catalog with one project")
   }

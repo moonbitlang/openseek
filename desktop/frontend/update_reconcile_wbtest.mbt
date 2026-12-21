@@ -5,7 +5,7 @@ test "ToggleSelectMenu closes ProjectMenu even with a non-empty filter query" {
   let other = @interop.ChannelId::Local.test_resource("/work/beta")
   let base = test_model().with_dev(dev => {
     ..dev.with_workspaces([current, other]),
-    active_project: Some(current),
+    active_store: Some(current),
   })
   let (_, opened) = update(
     dispatch,

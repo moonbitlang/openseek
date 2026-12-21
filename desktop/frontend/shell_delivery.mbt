@@ -11,7 +11,7 @@ fn Model::command_result_input(
         return None
       }
       let target = {
-        ..self.activate(key.channel, key.session, conv.project()),
+        ..self.activate(key.channel, key.session, conv.store()),
         screen: Chat,
       }
       let input = target.composer_input()

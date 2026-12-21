@@ -14,8 +14,8 @@ fn session_snapshot_command(
   activate_on_success : Bool,
 ) -> @cmd.Cmd {
   let (workspace, archived) = match model.find_conversation(channel, session) {
-    Some(conv) => (Some(conv.project()), conv.is_archived_read_only())
-    None => (model.session_project(channel, session), false)
+    Some(conv) => (Some(conv.store()), conv.is_archived_read_only())
+    None => (model.session_store(channel, session), false)
   }
   if activate_on_success {
     open_session(dispatch, channel, session, workspace~, generation~, archived~)
@@ -196,14 +196,14 @@ fn open_session_on(
       (model.replace_conversation(conv), None)
     }
     let next = {
-      ..model.activate(channel, session_id, conv.project()),
+      ..model.activate(channel, session_id, conv.store()),
       screen: Chat,
       loading_conversation: if generation is Some(_) {
         Some(owner)
       } else {
         None
       },
-    }.with_active_project(Some(conv.project()))
+    }.with_active_store(Some(conv.store()))
     let commands : Array[@cmd.Cmd] = []
     if generation is Some(generation) {
       commands.push(
@@ -222,7 +222,7 @@ fn open_session_on(
     // A session this page can place in no project is not openable: there is
     // no store to read it from. That is a row on its way out — its project
     // was detached — so the click is dropped rather than reported.
-    guard model.session_project(channel, session_id) is Some(project) else {
+    guard model.session_store(channel, session_id) is Some(project) else {
       return (@cmd.none, model)
     }
     // Reopening a stored conversation recovers the model its session
@@ -254,7 +254,7 @@ fn open_session_on(
       conversation
     }
     let (model, generation) = model.begin_transcript_reload(conversation)
-    let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_project(
+    let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_store(
       Some(project),
     )
     if generation is Some(generation) {
@@ -277,7 +277,7 @@ fn Model::live_selection(
   session : String,
 ) -> ConversationSelection? {
   self
-  .session_project(channel, session)
+  .session_store(channel, session)
   .map(workspace => { channel, session, workspace, record: LiveRecord, })
 }
 
@@ -297,7 +297,7 @@ fn Model::open_archived_session_on(
   let owner : @interop.ConversationKey = { channel, session: session_id, }
   let known = self.find_conversation(channel, session_id)
   let conversation = match known {
-    Some(conv) if conv.is_archived_read_only() && conv.project() == workspace =>
+    Some(conv) if conv.is_archived_read_only() && conv.store() == workspace =>
       conv
     _ =>
       self.stored_conversation(channel, session_id, workspace, ArchivedRecord)
@@ -320,7 +320,7 @@ fn Model::open_archived_session_on(
     ..model.activate(channel, session_id, workspace),
     screen: Chat,
     loading_conversation: Some(owner),
-  }.with_active_project(Some(workspace))
+  }.with_active_store(Some(workspace))
   if generation is Some(generation) {
     (
       session_snapshot_command(
@@ -443,15 +443,15 @@ fn adopt_projects(
     _ => (None, model)
   }
   let retained = (uri : @common.Uri) => {
-    dev.conversation_workspace == Some(uri) || paths.contains(uri)
+    dev.is_independent_store(uri) || paths.contains(uri)
   }
   let selected_detached = channel == model.focused &&
     model.conversation_selection() is Some(selected) &&
     selected.channel == channel &&
     !retained(selected.workspace)
-  let active_project = if dev.active_project is None ||
-    (dev.active_project is Some(active) && retained(active)) {
-    dev.active_project
+  let active_store = if dev.active_store is None ||
+    (dev.active_store is Some(active) && retained(active)) {
+    dev.active_store
   } else {
     None
   }
@@ -523,7 +523,7 @@ fn adopt_projects(
   let sessions = dev.sessions.filter(item => retained(item.workspace))
   let archived = dev.archived.filter(item => retained(item.workspace))
   let conversations = model.conversations.filter(conv => {
-    conv.device != channel || retained(conv.project())
+    conv.device != channel || retained(conv.store())
   })
   let loading_conversation = if model.loading_conversation is Some(owner) &&
     owner.channel == channel &&
@@ -540,7 +540,7 @@ fn adopt_projects(
       sessions,
       archived,
       project_catalog: Some(Ok(())),
-      active_project,
+      active_store,
       worktrees_request_generation,
       workspace_settings_request_generation,
     }),
@@ -582,7 +582,7 @@ fn adopt_projects(
       // while the snapshot is in flight.
       let activated = next
         .activate(channel, fallback.id, fallback.workspace)
-        .with_active_project(Some(fallback.workspace))
+        .with_active_store(Some(fallback.workspace))
       // The session list names only the project store. Reconcile that broad
       // placement with the registry and any already-known conversation before
       // reloading: a retained Worktree must not be downgraded to Project, while
@@ -612,7 +612,7 @@ fn adopt_projects(
     }
     // Nothing is left to select on this device. Session ids are generated
     // inside a Cmd so update remains pure: clear the dead identity now, and
-    // rotate a fresh chat into a project that survived (`target_project`
+    // rotate a fresh chat into a project that survived (`target_store`
     // picks one). With no project left there is nowhere to rotate into, and
     // the view falls to onboarding until one is attached.
     if !paths.is_empty() {
@@ -784,12 +784,12 @@ fn apply_session_snapshot(
     model.loading_conversation is Some(loading_owner) &&
     loading_owner == owner {
     next = {
-      ..next.activate(channel, session, conv.project()),
+      ..next.activate(channel, session, conv.store()),
       loading_conversation: None,
       conversation_load_failure: None,
     }
     if next.fork_focus is Some(target) &&
-      target.matches_record(channel, session, conv.project(), conv.record) {
+      target.matches_record(channel, session, conv.store(), conv.record) {
       commands.push(@composer.focus_message_end())
       next = { ..next, fork_focus: None, }
     }
@@ -1519,7 +1519,7 @@ fn replace_removed_selection(
     .find_first(conv => {
       conv.device == channel &&
       conv.session_id == session &&
-      conv.project() == workspace &&
+      conv.store() == workspace &&
       conv.is_archived_read_only() == (record is ArchivedRecord)
     })
     is Some(_) else {
@@ -1528,14 +1528,14 @@ fn replace_removed_selection(
   let conversations = model.conversations.filter(conv => {
     conv.device != channel ||
     conv.session_id != session ||
-    conv.project() != workspace ||
+    conv.store() != workspace ||
     conv.is_archived_read_only() != (record is ArchivedRecord)
   })
   let fallback = conversations
     .rev_iter()
     .find_first(conv => {
       conv.device == channel &&
-      conv.project() == workspace &&
+      conv.store() == workspace &&
       model.conversation_is_new_chat(conv) &&
       conv.worth_keeping()
     })
@@ -1545,7 +1545,7 @@ fn replace_removed_selection(
   }
   let activated = { ..model, conversations, }
     .activate(channel, fallback_session, workspace)
-    .with_active_project(Some(workspace))
+    .with_active_store(Some(workspace))
   let activated = match fallback {
     Some(_) => activated
     None =>
@@ -3064,7 +3064,7 @@ fn update_msg(
         return switch_draft_to_host_channel(dispatch, model, model.focused)
       }
       let model = { ..model, cloud_new_session_pending: false, }
-      match model.focused_device().bind(dev => dev.registered_draft_project()) {
+      match model.focused_device().bind(dev => dev.draft_store()) {
         Some(project) =>
           update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
         None => {
@@ -3081,6 +3081,7 @@ fn update_msg(
         }
       }
     }
+    NewIndependentChat => start_independent_chat(dispatch, model)
     NewChatIn(channel, workspace) => {
       let model = { ..model, cloud_new_session_pending: false, }
       // A workspace owns at most one draft. Re-entering its compose action
@@ -3091,7 +3092,7 @@ fn update_msg(
       }
       let target = match workspace {
         Some(project) => Some(project)
-        None => dev.registered_draft_project()
+        None => dev.draft_store()
       }
       guard target is Some(project) else { return (@cmd.none, model) }
       if model.workspace_draft(channel, project) is Some(draft) {
@@ -3110,7 +3111,7 @@ fn update_msg(
         let (focus_cmd, model) = focus_channel(dispatch, model, channel)
         let activated = model
           .activate(channel, draft.session_id, project)
-          .with_active_project(Some(project))
+          .with_active_store(Some(project))
         return (
           focus_cmd,
           {
@@ -3124,7 +3125,7 @@ fn update_msg(
       let model = model.request_new_navigation()
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(Some(project)),
+        ..model.with_active_store(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }
@@ -3257,7 +3258,7 @@ fn update_msg(
       // The selected host must still have a destination for this draft.
       guard owner.channel == model.focused &&
         model.device_state(owner.channel) is Some(dev) &&
-        dev.target_project() is Some(project) else {
+        dev.target_store() is Some(project) else {
         return (@cmd.none, model)
       }
       // Each workspace holds at most one draft: if a startup or racing rotation
@@ -3268,7 +3269,7 @@ fn update_msg(
         !draft.draft_empty() {
         let activated = model
           .activate(owner.channel, draft.session_id, project)
-          .with_active_project(Some(project))
+          .with_active_store(Some(project))
         return (
           @cmd.none,
           {
@@ -3283,7 +3284,7 @@ fn update_msg(
       let existing = model.find_conversation(owner.channel, owner.session)
       let activated = model
         .activate(owner.channel, owner.session, project)
-        .with_active_project(Some(project))
+        .with_active_store(Some(project))
       // A rotation creates the conversation, so stamp it with the workspace
       // it was asked into and that workspace's saved default. An existing
       // conversation keeps its own choice if the reply is replayed.
@@ -3294,7 +3295,7 @@ fn update_msg(
           !conv.is_running() {
           {
             ..conv,
-            checkout_location: Project(root=project),
+            checkout_location: dev.initial_location(project),
             worktree_mode: if existing is Some(existing) {
               existing.worktree_mode
             } else {
@@ -3664,7 +3665,7 @@ fn update_msg(
             HostDelete({
               channel,
               key,
-              independent: dev.conversation_workspace == Some(key.workspace),
+              independent: dev.is_independent_store(key.workspace),
               title: session_item_label(item),
               target: ArchivedChat(sessions~),
             }),
@@ -4832,8 +4833,9 @@ fn Model::reject_start(
   let (notice, updated) = self
     .replace_conversation(next)
     .notify_error(dispatch, message)
-  if updated.device_state(channel) is Some(dev) &&
-    dev.has_workspace(conv.project()) {
+  if conv.project() is Some(project) &&
+    updated.device_state(channel) is Some(dev) &&
+    dev.has_workspace(project) {
     // A checkout deleted outside the app cannot publish a registry
     // notification. Refresh placement after every rejected workspace start;
     // a newly missing row then exposes Repair/Archive immediately.
@@ -4844,7 +4846,7 @@ fn Model::reject_start(
         fetch_worktrees(
           dispatch,
           channel,
-          conv.project(),
+          project,
           dev.connection_generation,
           request_generation,
         ),
@@ -5136,6 +5138,7 @@ fn update_device_msg(
         archive_overrides: [],
         session_pull_requests: {},
         project_catalog: None,
+        projects_before_list: None,
         conversation_directory: None,
         // Worktree and settings notifications are not replayed across a
         // connection gap. Clear both mirrors on every workspace until this
@@ -5804,6 +5807,9 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
+      let (paths, chat_root) = dev.projects_before_list.unwrap_or(
+        (paths, chat_root),
+      )
       // The registry snapshot is also the authority for what this page may
       // keep open. `adopt_projects` drops conversations from detached
       // stores; their durable records remain on disk and return through the
@@ -5811,7 +5817,12 @@ fn update_device_msg(
       adopt_projects(
         dispatch,
         channel,
-        model.replace_device({ ..dev, chat_root, conversation_workspace, }),
+        model.replace_device({
+          ..dev,
+          chat_root,
+          conversation_workspace,
+          projects_before_list: None,
+        }),
         paths,
       )
     }
@@ -5823,10 +5834,25 @@ fn update_device_msg(
       // A failed read preserves the last inventory and any independent add
       // still waiting for its commit. Only mutation failures settle an add.
       model
-      .replace_device({ ..dev, project_catalog: Some(Err(message)), })
+      .replace_device({
+        ..dev,
+        project_catalog: Some(Err(message)),
+        projects_before_list: None,
+      })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
     ProjectsChanged(paths, chat_root~) => {
+      // Only workspace.list identifies the independent store. Keep the latest
+      // registry and wait for that reply before restoring any session.
+      if dev.project_catalog is None {
+        return (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            projects_before_list: Some((paths, chat_root)),
+          }),
+        )
+      }
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
@@ -5856,20 +5882,7 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      let (adopt, next) = adopt_projects(dispatch, channel, next, paths)
-      // A registry broadcast can supersede the initial list before it
-      // supplies the independent group. Only workspace.list includes it.
-      if dev.project_catalog is None && dev.conversation_workspace is None {
-        let reload = fetch_projects(
-          dispatch,
-          channel,
-          dev.connection_generation,
-          dev.projects_request_generation + 1,
-        )
-        (@cmd.batch([adopt, reload]), next)
-      } else {
-        (adopt, next)
-      }
+      adopt_projects(dispatch, channel, next, paths)
     }
     ProjectAddCommitted(added~, paths~) => {
       // Identity resolution for a pending add-and-focus. This reply is the
@@ -6164,7 +6177,7 @@ fn update_device_msg(
       let archive_confirm = match next.archive_confirm {
         Some(confirm) if confirm.channel == channel &&
           next.find_conversation(channel, confirm.session) is Some(conv) &&
-          conv.project() == workspace &&
+          conv.store() == workspace &&
           !rows.any(row => row.sessions.contains(confirm.session)) => None
         other => other
       }
@@ -6220,7 +6233,7 @@ fn update_device_msg(
             HostDelete({
               channel,
               key,
-              independent: dev.conversation_workspace == Some(key.workspace),
+              independent: dev.is_independent_store(key.workspace),
               title: session_item_label(item),
               target: LiveChat(checkout~),
             }),
@@ -6296,7 +6309,7 @@ fn update_device_msg(
       }
       let conversations = next.conversations.filter(conv => {
         conv.device != channel ||
-        !archived_now(conv.session_id, conv.project()) ||
+        !archived_now(conv.session_id, conv.store()) ||
         conv.is_archived_read_only()
       })
       guard next.device_state(channel) is Some(ndev) else {
@@ -6365,7 +6378,7 @@ fn update_device_msg(
       }
       let conversations = tombstoned.conversations.filter(conv => {
         conv.device != channel ||
-        conv.project() != key.workspace ||
+        conv.store() != key.workspace ||
         !sessions.contains(conv.session_id)
       })
       update_device_msg(
@@ -6478,7 +6491,7 @@ fn update_device_msg(
           editing_source ||
           conv.device != channel ||
           conv.session_id != key.session ||
-          conv.project() != key.workspace
+          conv.store() != key.workspace
         })
         let confirm = match changed.delete_confirm {
           Open(HostDelete(confirm)) if confirm.channel == channel &&
@@ -6537,7 +6550,7 @@ fn update_device_msg(
         // generation settles; only the record source and composer capability
         // change immediately.
         if next.find_conversation(channel, key.session) is Some(conv) &&
-          conv.project() == key.workspace &&
+          conv.store() == key.workspace &&
           conv.is_archived_read_only() {
           let (next, generation) = next.begin_transcript_reload({
             ..conv,
@@ -6547,7 +6560,7 @@ fn update_device_msg(
           if generation is Some(generation) {
             let foreground = channel == next.focused &&
               next.active_session == key.session &&
-              next.session_project(channel, key.session)
+              next.session_store(channel, key.session)
               is Some(session_workspace) &&
               session_workspace == key.workspace
             let next = if foreground {
@@ -6587,7 +6600,7 @@ fn update_device_msg(
       let conversations = model.conversations.filter(conv => {
         conv.device != channel ||
         conv.session_id != key.session ||
-        conv.project() != key.workspace ||
+        conv.store() != key.workspace ||
         conv.is_archived_read_only()
       })
       let archived = dev.archived.copy()
@@ -6701,7 +6714,7 @@ fn update_device_msg(
       // so the commit is dropped rather than attached to a guess.
       guard (match dev.bridge {
           Connected => dev.placement_for_store_root(session_root)
-          _ => model.session_project(channel, session)
+          _ => model.session_store(channel, session)
         })
         is Some(commit_project) else {
         return (@cmd.none, model)
@@ -6724,7 +6737,7 @@ fn update_device_msg(
       // conversation placed in the committed store can have seen them.
       let first_commit_unseen = match
         model.find_conversation(channel, session) {
-        Some(conv) if conv.project() == commit_project =>
+        Some(conv) if conv.store() == commit_project =>
           !conv.has_seen_durable_sequence(sequence)
         _ => true
       }
@@ -6962,7 +6975,7 @@ fn update_device_msg(
         session_root is Some(root) {
         dev.placement_for_store_root(root)
       } else {
-        dev.project_for_session_root(session_root)
+        dev.store_for_session_root(session_root)
       }
       // A delete tombstone outranks unversioned list replies and replayed
       // commits, but it must not hide a later same-id incarnation forever.
@@ -6999,12 +7012,12 @@ fn update_device_msg(
           // run is left alone rather than materialized nowhere.
           guard (match started_project {
               Some(project) => Some(project)
-              None => model.session_project(channel, session)
+              None => model.session_store(channel, session)
             })
             is Some(project) else {
             return (@cmd.none, model)
           }
-          empty_conversation(
+          let fresh = empty_conversation(
             channel,
             session,
             project,
@@ -7019,6 +7032,7 @@ fn update_device_msg(
               .recorded_model(channel, session, project, LiveRecord)
               .map(recorded => recorded.reasoning),
           )
+          { ..fresh, checkout_location: dev.initial_location(project), }
         }
       }
       let existing = match started_project {
@@ -8469,7 +8483,7 @@ fn encoded_start_workspace(conv : Conversation) -> String? {
     "1000",
     conv.session_id,
     "test-submission",
-    workspace=conv.project(),
+    workspace=conv.store(),
     approval=ApprovalAsk,
     system_prompt?=conv.system_prompt,
   )
@@ -9823,7 +9837,7 @@ test "session list assigns a commit-first conversation to its durable workspace"
     fail("listed conversation disappeared")
   }
   assert_eq(reconciled.checkout_location, Project(root=workspace))
-  assert_eq(listed.dev().active_project, Some(workspace))
+  assert_eq(listed.dev().active_store, Some(workspace))
   assert_true(encoded_start_workspace(reconciled) is Some("/work/foreign"))
 }
 
@@ -10233,7 +10247,7 @@ fn apply_sessions_loaded(
   // the default store.
   let conversations = model.conversations.map(conv => {
     if conv.device == channel {
-      let mut project = conv.project()
+      let mut project = conv.store()
       for item in items {
         if item.id == conv.session_id {
           project = item.workspace
@@ -10251,16 +10265,16 @@ fn apply_sessions_loaded(
       conv
     }
   })
-  let mut active_project = dev.active_project
+  let mut active_store = dev.active_store
   if channel == model.focused {
     for item in items {
       if item.id == model.active_session {
-        active_project = Some(item.workspace)
+        active_store = Some(item.workspace)
       }
     }
   }
   let mut next = {
-    ..model.replace_device({ ..dev, sessions: items, active_project, }),
+    ..model.replace_device({ ..dev, sessions: items, active_store, }),
     conversations,
   }
   let commands : Array[@cmd.Cmd] = []
@@ -10272,7 +10286,7 @@ fn apply_sessions_loaded(
   for conv in next.conversations {
     let key : ArchiveRecordKey = {
       session: conv.session_id,
-      workspace: conv.project(),
+      workspace: conv.store(),
     }
     if conv.device == channel &&
       conv.is_archived_read_only() &&
@@ -10472,7 +10486,7 @@ test "a sub-run child opens through its parent before the store lists it" {
   let dispatch = test_dispatch()
   let model = test_model()
   assert_true(
-    model.session_project(@interop.ChannelId::Local, "desktop-test-sr-2")
+    model.session_store(@interop.ChannelId::Local, "desktop-test-sr-2")
     is Some(_),
   )
   let (_, next) = update(dispatch, OpenSessionHere("desktop-test-sr-2"), model)
@@ -17409,7 +17423,7 @@ test "archive facts rotate the open conversation's exact store" {
     workspace_name: "project",
     updated_at_ms: None,
   }
-  // The other store's row deliberately comes first: session_project("shared")
+  // The other store's row deliberately comes first: session_store("shared")
   // resolves to it, while the conversation actually open on screen belongs to
   // the project store being archived.
   let model = {
@@ -17493,7 +17507,7 @@ test "archive broadcast invalidates the active send target before list replies" 
     is None,
   )
   inspect(invalidated.active().session_id, content="desktop-fresh")
-  assert_eq(invalidated.dev().active_project, Some(workspace))
+  assert_eq(invalidated.dev().active_store, Some(workspace))
   assert_eq(invalidated.active().checkout_location, Project(root=workspace))
   assert_true(invalidated.active().worktree_mode)
   inspect(invalidated.active().task, content="")

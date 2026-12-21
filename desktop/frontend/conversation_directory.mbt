@@ -55,10 +55,9 @@ fn request_conversation_directory(
 ) -> (@cmd.Cmd, Model) {
   let channel = conv.device
   let session = conv.session_id
-  let group = conv.project()
-  guard model.device_state(channel) is Some(dev) &&
-    dev.bridge is Connected &&
-    dev.conversation_workspace == Some(group) else {
+  guard conv.checkout_location is Independent(store=group) &&
+    model.device_state(channel) is Some(dev) &&
+    dev.bridge is Connected else {
     return (@cmd.none, model)
   }
   let generation = dev.directory_generation + 1
@@ -106,8 +105,7 @@ fn reconcile_conversation_directory(
     model.active_conversation() is Some(conv) &&
     model.device_state(conv.device) is Some(dev) &&
     dev.bridge is Connected &&
-    dev.project_catalog is Some(Ok(_)) &&
-    dev.conversation_workspace == Some(conv.project()) else {
+    conv.checkout_location is Independent(..) else {
     return (@cmd.none, model)
   }
   let refresh = match msg {

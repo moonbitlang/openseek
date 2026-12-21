@@ -83,7 +83,9 @@ pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions, scope? : Strin
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Origin {
+  Local(String)
   Cloud
+  Ssh
   Remote(String)
 }
 

@@ -40,7 +40,7 @@ pub fn Id::key(self : Id) -> String {
 pub(all) struct Host {
   name : String
   online : Bool
-  details : Bool
+  ssh : Bool
 }
 
 ///|
@@ -55,8 +55,6 @@ pub(all) enum DropPlacement {
 pub(all) enum Kind {
   Workspace
   CloudGithub
-  CloudChats
-  HostChats
 }
 
 ///|
@@ -263,12 +261,12 @@ pub fn Input::menu_entries(
       destructive: false,
       command: (actions.open_settings)(self.id),
     }),
-    ..if self.host is Some({ details: true, .. }) {
+    ..if self.host is Some({ ssh: true, .. }) {
       [
         @action_menu.Action({
           label: "Connection details",
           title: "Connection details",
-          icon: Some(@icons.icon(@icons.icon_server)),
+          icon: Some(@icons.icon(@icons.icon_vm)),
           enabled: true,
           destructive: false,
           command: (actions.host_details)(self.id),
@@ -297,27 +295,21 @@ pub fn disclosure_label(
   collapsed~ : Bool,
   toggle : @cmd.Cmd,
   channel? : String,
-  kind? : Kind,
+  leading_icon? : () -> @html.Html,
 ) -> @html.Html {
   let attrs = @html.Attrs::build()
   let attrs = match channel {
     Some(channel) => attrs.data_set("channel", channel)
     None => attrs
   }
-  let lead = match kind {
+  let lead = match leading_icon {
     None => @html.nothing
-    Some(kind) => {
-      let icon = match kind {
-        Workspace => @icons.icon_folder
-        CloudGithub | CloudChats => @icons.icon_cloud
-        HostChats => @icons.icon_comment_discussion
-      }
+    Some(icon) =>
       @html.span(
         class="workspace-lead-icon",
         attrs=@html.Attrs::build().aria_hidden("true"),
         [@icons.icon(icon)],
       )
-    }
   }
   @html.div(
     class="workspace-content",
@@ -496,7 +488,7 @@ pub fn component(
       let collapsed = !searching && folded
       let key = input.id.key()
       let trailing : Array[@html.Html] = []
-      if input.host is Some(host) {
+      if input.host is Some(host) && !host.ssh {
         let status = if host.online { "Connected" } else { "Disconnected" }
         trailing.push(
           @html.span(
@@ -534,14 +526,7 @@ pub fn component(
       if input.can_start {
         controls.push(
           new_conversation_button(
-            @messages.text(
-              locale,
-              if input.kind is HostChats {
-                NewConversation
-              } else {
-                NewProjectConversation
-              },
-            ),
+            @messages.text(locale, NewProjectConversation),
             (actions.new_conversation)(input.id),
           ),
         )
@@ -558,7 +543,11 @@ pub fn component(
           toggle
         },
         channel=input.id.channel(),
-        kind=input.kind,
+        leading_icon=match input.kind {
+          Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
+          Workspace => @icons.icon_folder
+          CloudGithub => @icons.icon_cloud
+        },
       )
       let context = if input.managed {
         @action_menu.row_context(menu, key, open=expanded, label)

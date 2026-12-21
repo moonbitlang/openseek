@@ -52,7 +52,7 @@ test "inline project selection resolves the exact ID sent to the native picker" 
   }
   assert_true(
     menu.form.resolve(id, None) is Some(Open(ProjectMenuProjectChosen(root))) &&
-    root == model.active().project(),
+    root == model.active().store(),
   )
   assert_true(
     menu.form.resolve("query", Some("lab"))

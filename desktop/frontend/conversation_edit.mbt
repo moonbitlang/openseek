@@ -34,7 +34,7 @@ fn Conversation::editable_messages(
 ///|
 fn Model::message_edit_busy(self : Model, source : Conversation) -> Bool {
   self.conversations.any(conv => {
-    guard conv.device == source.device && conv.project() == source.project() else {
+    guard conv.device == source.device && conv.store() == source.store() else {
       return false
     }
     // The edit deletes the source's whole family once the new message is

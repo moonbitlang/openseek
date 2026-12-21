@@ -166,7 +166,9 @@ pub(all) struct PullRequestBadge {
 ///|
 #derive(Debug, Eq)
 pub(all) enum Origin {
+  Local(String)
   Cloud
+  Ssh
   Remote(String)
 }
 
@@ -658,7 +660,24 @@ pub fn component(
     if renaming {
       class += " renaming"
     }
-    let children : Array[@html.Html] = [
+    let children : Array[@html.Html] = []
+    let lead = match input.origin {
+      Some(Cloud) => Some((@messages.text(locale, Cloud), @icons.icon_cloud))
+      Some(Local(name)) => Some((name, @icons.icon_comment_discussion))
+      Some(Ssh) => Some(("SSH", @icons.icon_vm))
+      Some(Remote(_)) | None => None
+    }
+    if lead is Some((title, icon)) {
+      children.push(
+        @html.span(
+          class="conversation-lead-icon",
+          title~,
+          attrs=@html.Attrs::build().role("img").aria_label(title),
+          @icons.icon(icon),
+        ),
+      )
+    }
+    children.push(
       if rename is Some(rename) {
         rename_field(locale, input.id, rename, actions)
       } else if input.openable {
@@ -704,18 +723,7 @@ pub fn component(
       } else {
         @html.span(class="sidebar-label", input.label)
       },
-    ]
-    if !renaming && input.origin is Some(Cloud) {
-      let title = @messages.text(locale, Cloud)
-      children.push(
-        @html.span(
-          class="workspace-cloud-badge",
-          title~,
-          attrs=@html.Attrs::build().role("img").aria_label(title),
-          @icons.icon(@icons.icon_cloud),
-        ),
-      )
-    }
+    )
     let status : Array[@html.Html] = []
     if input.pinned {
       let pin_label = ui(locale, PinnedLabel)

@@ -275,7 +275,7 @@ test "a project new chat rotates into that project" {
     NewChatIn(@interop.ChannelId::Local, Some(workspace)),
     model,
   )
-  assert_eq(chosen.dev().active_project, Some(workspace))
+  assert_eq(chosen.dev().active_store, Some(workspace))
   // The rotation lands like any other; the fresh conversation carries the
   // active workspace, and the next plain "New chat" stays there.
   let (_, rotated) = update(
@@ -288,7 +288,7 @@ test "a project new chat rotates into that project" {
   )
   assert_eq(rotated.active().checkout_location, Project(root=workspace))
   inspect(rotated.active_session, content="desktop-ws")
-  assert_eq(rotated.dev().active_project, Some(workspace))
+  assert_eq(rotated.dev().active_store, Some(workspace))
 }
 
 ///|
@@ -299,7 +299,7 @@ test "a rotation lands in the device's active project" {
     SessionRotated({ channel: @interop.ChannelId::Local, session: "desktop-s", }),
     test_model().with_dev(dev => {
       ..dev,
-      active_project: Some(@interop.ChannelId::Local.test_project()),
+      active_store: Some(@interop.ChannelId::Local.test_project()),
     }),
   )
   assert_eq(
@@ -320,7 +320,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     })
     .with_dev(dev => {
       ..dev,
-      active_project: Some(gone),
+      active_store: Some(gone),
       sessions: [
         {
           id: "desktop-kept",
@@ -360,7 +360,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   assert_eq(next.active().checkout_location, Project(root=kept_workspace))
   assert_true(next.active().sync is Reloading(..))
   assert_true(next.find_conversation(Local, "desktop-test") is None)
-  assert_eq(next.dev().active_project, Some(kept_workspace))
+  assert_eq(next.dev().active_store, Some(kept_workspace))
   // The handler is pure: replaying the same message from the same model makes
   // the same selection and starts the same generation.
   let (_, replayed) = update_dev(
@@ -382,7 +382,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
       ..test_conversation(),
       checkout_location: Project(root=kept_workspace),
     })
-    .with_dev(dev => { ..dev, active_project: Some(kept_workspace), })
+    .with_dev(dev => { ..dev, active_store: Some(kept_workspace), })
   let (_, kept) = update_dev(
     dispatch,
     ProjectsLoaded(
@@ -396,7 +396,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   )
   inspect(kept.dev().sessions_request_generation, content="1")
   assert_eq(kept.active().checkout_location, Project(root=kept_workspace))
-  assert_eq(kept.dev().active_project, Some(kept_workspace))
+  assert_eq(kept.dev().active_store, Some(kept_workspace))
 }
 
 ///|
@@ -420,7 +420,7 @@ test "detaching the active workspace preserves a fallback worktree" {
     .replace_conversation(fallback)
     .with_dev(dev => {
       ..dev.with_workspaces([gone, kept_project]),
-      active_project: Some(gone),
+      active_store: Some(gone),
       sessions: [
         {
           id: fallback.session_id,
@@ -452,7 +452,7 @@ test "detaching the active workspace preserves a fallback worktree" {
     next.active().checkout_location,
     Worktree(project=kept_project, name="wt"),
   )
-  assert_eq(next.dev().active_project, Some(kept_project))
+  assert_eq(next.dev().active_store, Some(kept_project))
 }
 
 ///|
@@ -466,7 +466,7 @@ test "detaching the last workspace leaves the app on onboarding" {
     })
     .with_dev(dev => {
       ..dev.with_workspaces([gone]),
-      active_project: Some(gone),
+      active_store: Some(gone),
       sessions: [
         {
           id: "desktop-test",
@@ -486,7 +486,7 @@ test "detaching the last workspace leaves the app on onboarding" {
   )
   inspect(detached.active_session, content="")
   inspect(detached.dev().sessions.length(), content="0")
-  assert_true(detached.dev().active_project is None)
+  assert_true(detached.dev().active_store is None)
   assert_true(detached.conversations.is_empty())
   let (_, stale) = update(
     dispatch,
@@ -672,7 +672,7 @@ test "opening a stored session joins its project and loaded worktree" {
     OpenSession(@interop.ChannelId::Local, "desktop-w"),
     model,
   )
-  assert_eq(opening.dev().active_project, Some(workspace))
+  assert_eq(opening.dev().active_store, Some(workspace))
   assert_true(
     opening.loading_conversation
     is Some({ channel: Local, session: "desktop-w", }),
@@ -711,7 +711,7 @@ test "opening a stored session joins its project and loaded worktree" {
     pending.checkout_location,
     Worktree(project=workspace, name="feature"),
   )
-  assert_eq(worktree_opening.dev().active_project, Some(workspace))
+  assert_eq(worktree_opening.dev().active_store, Some(workspace))
   assert_true(
     worktree_opening.loading_conversation
     is Some({ channel: Local, session: "desktop-w", }),
@@ -1010,7 +1010,7 @@ test "a confirmed add keeps the raw host path for reply correlation" {
     ProjectsChanged([picked], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
 }
 
 ///|
@@ -1025,7 +1025,7 @@ test "a confirmed add focuses the new project when its commit lands" {
     ProjectAddCommitted(added=picked.path, paths=[picked]),
     confirmed,
   )
-  assert_true(resolved.dev().active_project is None)
+  assert_true(resolved.dev().active_store is None)
   // The commit broadcast brings the row: focus lands, the way the row's
   // own ＋ activates it.
   let (_, focused) = update_dev(
@@ -1033,7 +1033,7 @@ test "a confirmed add focuses the new project when its commit lands" {
     ProjectsChanged([picked], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
   // The adoption is consumed: a later broadcast adding someone else's
   // project must not move the focus again.
   let other = @interop.ChannelId::Local.test_resource("/elsewhere")
@@ -1042,7 +1042,7 @@ test "a confirmed add focuses the new project when its commit lands" {
     ProjectsChanged([picked, other], chat_root=None),
     focused,
   )
-  assert_eq(later.dev().active_project, Some(picked))
+  assert_eq(later.dev().active_store, Some(picked))
 }
 
 ///|
@@ -1057,13 +1057,13 @@ test "a commit broadcast that beats the add reply still focuses" {
     ProjectsChanged([picked], chat_root=None),
     confirmed,
   )
-  assert_true(arrived.dev().active_project is None)
+  assert_true(arrived.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
     ProjectAddCommitted(added=picked.path, paths=[picked]),
     arrived,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
 }
 
 ///|
@@ -1084,7 +1084,7 @@ test "a confirmed add adopts the registry's canonical spelling" {
     ProjectsChanged([canonical], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(canonical))
+  assert_eq(focused.dev().active_store, Some(canonical))
 }
 
 ///|
@@ -1100,7 +1100,7 @@ test "another client's commit cannot steal a pending focus" {
     ProjectsChanged([other], chat_root=None),
     confirmed,
   )
-  assert_true(theirs.dev().active_project is None)
+  assert_true(theirs.dev().active_store is None)
   // Our reply then lists both rows; the picked one is provably ours, and
   // its broadcast finishes the focus.
   let (_, resolved) = update_dev(
@@ -1108,13 +1108,13 @@ test "another client's commit cannot steal a pending focus" {
     ProjectAddCommitted(added=picked.path, paths=[other, picked]),
     theirs,
   )
-  assert_true(resolved.dev().active_project is None)
+  assert_true(resolved.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
     ProjectsChanged([other, picked], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
 }
 
 ///|
@@ -1136,7 +1136,7 @@ test "an unattributable add reply stands the focus down" {
     ProjectsChanged([one, two], chat_root=None),
     stood_down,
   )
-  assert_true(after.dev().active_project is None)
+  assert_true(after.dev().active_store is None)
 }
 
 ///|
@@ -1162,13 +1162,13 @@ test "a stale list read cannot eat a resolved focus" {
     ),
     resolved,
   )
-  assert_true(raced.dev().active_project is None)
+  assert_true(raced.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
     ProjectsChanged([picked], chat_root=None),
     raced,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
 }
 
 ///|
@@ -1213,7 +1213,7 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
     ProjectsChanged([first], chat_root=None),
     ignored,
   )
-  assert_true(first_row.dev().active_project is None)
+  assert_true(first_row.dev().active_store is None)
   // The second's own reply resolves it, and its broadcast focuses it.
   let (_, resolved) = update_dev(
     dispatch,
@@ -1225,7 +1225,7 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
     ProjectsChanged([first, second], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(second))
+  assert_eq(focused.dev().active_store, Some(second))
 }
 
 ///|
@@ -1241,7 +1241,7 @@ test "a failed add leaves later project commits unfocused" {
     ProjectsChanged([picked], chat_root=None),
     failed,
   )
-  assert_true(after.dev().active_project is None)
+  assert_true(after.dev().active_store is None)
 }
 
 ///|
@@ -1256,7 +1256,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
     })
     .with_dev(dev => {
       ..dev.with_workspaces([gone]),
-      active_project: Some(gone),
+      active_store: Some(gone),
     })
   let (_, opened) = update(
     dispatch,
@@ -1293,7 +1293,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
     ProjectsChanged([picked], chat_root=None),
     resolved,
   )
-  assert_eq(focused.dev().active_project, Some(picked))
+  assert_eq(focused.dev().active_store, Some(picked))
   inspect(focused.active_session, content="")
   assert_true(focused.conversations.is_empty())
 }

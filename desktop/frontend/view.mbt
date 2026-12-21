@@ -72,6 +72,7 @@ fn session_component_input(
   label : String,
   archivable~ : Bool = false,
   nested~ : Bool = false,
+  origin? : @conversation.Origin,
   pinned_keys? : Set[String],
   worktree? : String,
   root? : String,
@@ -139,7 +140,7 @@ fn session_component_input(
     rename: None,
     // Keep the capability in the row input while a run is active: Proton
     // presents Archive disabled, while the browser fallback hides it.
-    origin: None,
+    origin,
     run_mark,
     pull_request: model.sidebar_pull_request_badge(channel, session_id),
     trailing: if archivable {
@@ -178,6 +179,7 @@ fn Model::push_group_component_inputs(
   workspace : @common.Uri,
   listed~ : (String) -> Bool,
   archived~ : (String) -> Bool,
+  origin? : @conversation.Origin,
   pinned_keys? : Set[String],
 ) -> Unit {
   // Every row in this group shares the group's store placement; it becomes
@@ -187,7 +189,7 @@ fn Model::push_group_component_inputs(
   let local_worktrees : Map[String, String?] = Map([])
   for conv in self.conversations.rev_iter() {
     if conv.device != dev.channel ||
-      conv.project() != workspace ||
+      conv.store() != workspace ||
       listed(conv.session_id) ||
       archived(conv.session_id) ||
       @transcript.subrun_parent(conv.session_id) is Some(_) ||
@@ -196,7 +198,9 @@ fn Model::push_group_component_inputs(
     }
     // A fresh worktree conversation knows its binding locally; once the
     // first turn is durable the registry mapping takes over.
-    let worktree = if conv.worktree_name() is Some(name) {
+    let worktree = if conv.checkout_location is Independent(..) {
+      None
+    } else if conv.worktree_name() is Some(name) {
       Some(name)
     } else {
       worktree_name_for(dev, workspace, conv.session_id)
@@ -251,10 +255,12 @@ fn Model::push_group_component_inputs(
           item.id,
           session_item_label(item),
           archivable=!local_worktrees.contains(item.id),
-          nested=true,
+          nested=origin is None,
+          origin?,
           pinned_keys?,
           worktree?=match local_worktrees.get(item.id) {
             Some(worktree) => worktree
+            None if dev.is_independent_store(workspace) => None
             None => worktree_name_for(dev, workspace, item.id)
           },
           root~,
@@ -370,10 +376,10 @@ fn Model::can_start_work_chat(self : Model, dev : DeviceState) -> Bool {
 }
 
 ///|
-fn Model::work_sidebar_projects(
+fn Model::host_sidebar_rows(
   self : Model,
   dev : DeviceState,
-) -> Array[WorkSidebarProject] {
+) -> (Array[WorkSidebarProject], Array[(RowStamp, @conversation.Input)]) {
   let channel = dev.channel.uri_authority()
   let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
   let listed = (id : String) => listed_ids.contains(id)
@@ -392,82 +398,69 @@ fn Model::work_sidebar_projects(
   }
   let reorderable = dev.bridge is Connected && visible_projects >= 2
   let projects : Array[WorkSidebarProject] = []
-  let roots = dev.workspace_uris()
-  if dev.conversation_workspace is Some(group) {
-    roots.push(group)
+  let host : @project.Host? = if dev.channel == Local {
+    None
+  } else {
+    Some({
+      name: self.device(dev.channel).map_or("Remote", device => device.name),
+      online: dev.bridge is Connected,
+      ssh: @interop.is_native_ssh(dev.channel),
+    })
   }
-  for root in roots {
-    if dev.is_chat_workspace(root) {
-      continue
-    }
-    let stamped : Array[(RowStamp, @conversation.Input)] = []
+  fn rows(
+    store : @common.Uri,
+    origin : @conversation.Origin?,
+  ) -> Array[(RowStamp, @conversation.Input)] {
+    let stamped = []
     self.push_group_component_inputs(
       stamped,
       dev,
-      root,
+      store,
       listed~,
       archived~,
+      origin?,
       pinned_keys~,
     )
-    let independent = dev.conversation_workspace == Some(root)
-    if independent && stamped.is_empty() {
+    stamped
+  }
+  for ws in dev.workspaces {
+    let root = ws.uri
+    if dev.is_chat_workspace(root) {
       continue
-    }
-    let activation = if dev.active_project == Some(root) &&
-      chat_activation is Some(_) {
-      chat_activation
-    } else {
-      None
-    }
-    let host_name = if dev.channel == Local {
-      None
-    } else {
-      self.device(dev.channel).map(host => host.name)
-    }
-    let label = if independent {
-      @sidebar_messages.text(self.locale, NoProjectChats)
-    } else {
-      @resource.label(root)
     }
     let id = @project.Id(source="openseek.projects", channel~, root=root.path)
     projects.push({
       workspace: root,
-      conversations: stamped,
+      conversations: rows(root, None),
       row: {
         id,
-        kind: if independent {
-          @project.HostChats
-        } else {
-          @project.Workspace
+        kind: @project.Workspace,
+        title: match host {
+          None => root.path
+          Some(host) => host.name + " · " + root.path
         },
-        title: if independent {
-          label
+        label: @resource.label(root),
+        host,
+        activation: if dev.active_store == Some(root) {
+          chat_activation
         } else {
-          match host_name {
-            None => root.path
-            Some(name) => name + " · " + root.path
-          }
-        },
-        label,
-        host: if dev.channel == Local {
           None
-        } else {
-          Some({
-            name: host_name.unwrap_or("Remote"),
-            online: dev.bridge is Connected,
-            details: @interop.is_native_ssh(dev.channel),
-          })
         },
-        activation,
         can_start: self.can_start_work_chat(dev),
-        managed: !independent,
-        reorderable: !independent && reorderable,
+        managed: true,
+        reorderable,
         initial_folded: self.folded_projects.contains(id.key()),
         conversations: [],
       },
     })
   }
-  projects
+  guard dev.conversation_workspace is Some(store) else { return (projects, []) }
+  let origin = match host {
+    Some({ ssh: true, .. }) => @conversation.Ssh
+    Some(host) => @conversation.Remote(host.name)
+    None => @conversation.Local(@source_selector.local_label(self.locale))
+  }
+  (projects, rows(store, Some(origin)))
 }
 
 ///|
@@ -475,7 +468,7 @@ fn Model::work_project_inputs(
   self : Model,
   dev : DeviceState,
 ) -> Array[@project.Input] {
-  self.work_sidebar_projects(dev).map(WorkSidebarProject::project_input)
+  self.host_sidebar_rows(dev).0.map(WorkSidebarProject::project_input)
 }
 
 ///|
@@ -613,69 +606,56 @@ fn Model::sidebar_host_overview(self : Model) -> SidebarHostOverview {
   let independent = []
   for device in self.devices {
     guard device.state is Some(dev) else { continue }
-    for group in self.work_sidebar_projects(dev) {
-      groups.push(group.project_input())
-      if group.row.kind is HostChats {
-        let origin = group.row.host.map(host => @conversation.Remote(host.name))
-        for (stamp, row) in group.conversations {
-          independent.push((stamp, { ..row, origin, nested: false, }))
-        }
-      }
-    }
+    let (projects, loose) = self.host_sidebar_rows(dev)
+    groups.append(projects.map(WorkSidebarProject::project_input))
+    independent.append(loose)
   }
   { groups, independent, }
 }
 
 ///|
 fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
-  let mut current : @project.Input? = None
+  let mut current : @section.Entry? = None
   let recent : Array[(RowStamp, @conversation.Input)] = []
+  fn independent_group(rows) -> @section.Entry {
+    @section.ConversationGroup({
+      id: "openseek.current-workspace",
+      label: @sidebar_messages.text(self.locale, NoProjectChats),
+      action: self.independent_chat_action(),
+      conversations: ordered_conversations(rows),
+    })
+  }
   for device in self.devices {
     guard device.state is Some(dev) else { continue }
-    for project in self.work_sidebar_projects(dev) {
-      let is_current = !self.cloud_selected() &&
-        dev.channel == self.focused &&
-        dev.active_project == Some(project.workspace)
-      if is_current {
-        current = Some(project.project_input())
+    let (projects, loose) = self.host_sidebar_rows(dev)
+    let focused = !self.cloud_selected() && dev.channel == self.focused
+    for project in projects {
+      if focused && dev.active_store == Some(project.workspace) {
+        current = Some(@section.Project(project.project_input()))
       }
       for (stamp, row) in project.conversations {
         recent.push((stamp, { ..row, nested: false, }))
       }
     }
+    if focused &&
+      dev.conversation_workspace is Some(store) &&
+      dev.active_store == Some(store) {
+      current = Some(independent_group(loose))
+    }
+    recent.append(loose)
   }
-  if current is None && self.cloud_selected() {
+  if self.cloud_selected() {
     let (repo_groups, loose) = self.cloud_sidebar_groups()
-    for group in repo_groups {
-      if group.activation is Some(_) {
-        current = Some(group)
-        break
-      }
-    }
-    if current is None &&
-      self.cloud.user_id is Some(account) &&
-      loose.iter().find_first(pair => pair.1.active) is Some((_, active)) {
-      let label = @sidebar_messages.text(self.locale, NoProjectChats)
-      current = Some({
-        id: @project.Id(source="cloud.chats", channel=account, root=""),
-        kind: @project.CloudChats,
-        title: label,
-        label,
-        host: None,
-        activation: Some(active.id.conversation()),
-        can_start: self.can_create_cloud_conversation(),
-        managed: false,
-        reorderable: false,
-        initial_folded: false,
-        conversations: ordered_conversations(loose),
-      })
+    if repo_groups.iter().find_first(group => group.activation is Some(_))
+      is Some(repo) {
+      current = Some(@section.Project(repo))
+    } else if loose.any(pair => pair.1.active) {
+      current = Some(independent_group(loose))
     }
   }
-  for pair in self.cloud_chat_rows(grouped=false, nested=false) {
-    recent.push(pair)
-  }
+  recent.append(self.cloud_chat_rows(grouped=false, nested=false))
   let current = match current {
-    Some(project) => @section.Project(project)
+    Some(entry) => entry
     None =>
       @section.ConversationGroup({
         id: "openseek.current-workspace",
@@ -702,31 +682,20 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 
 ///|
 fn Model::independent_chat_action(self : Model) -> @section.Action? {
-  let title = @sidebar_messages.text(self.locale, NewConversation)
-  if self.cloud_selected() || !self.work_available() {
-    guard self.cloud.user_id is Some(account) else { return None }
-    return Some({
-      title,
-      disabled: !self.can_create_cloud_conversation(),
-      intent: NewIndependentConversation(
-        @project.Id(source="cloud.chats", channel=account, root=""),
-      ),
-    })
-  }
-  guard self.focused_device() is Some(dev) &&
-    dev.conversation_workspace is Some(group) else {
-    return None
+  let enabled = if self.cloud_selected() || !self.work_available() {
+    guard self.cloud.user_id is Some(_) else { return None }
+    self.can_create_cloud_conversation()
+  } else {
+    guard self.focused_device() is Some(dev) &&
+      dev.conversation_workspace is Some(_) else {
+      return None
+    }
+    self.can_start_work_chat(dev)
   }
   Some({
-    title,
-    disabled: !self.can_start_work_chat(dev),
-    intent: NewIndependentConversation(
-      @project.Id(
-        source="openseek.projects",
-        channel=dev.channel.uri_authority(),
-        root=group.path,
-      ),
-    ),
+    title: @sidebar_messages.text(self.locale, NewConversation),
+    disabled: !enabled,
+    intent: NewIndependentConversation,
   })
 }
 
@@ -781,21 +750,13 @@ fn Model::unified_sidebar_sections(
     sections.push({ ..primary, id: "openseek.status", action: None, })
   }
   let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
-  let projects : Array[@section.Entry] = []
-  for group in hosts.groups {
-    if group.kind is HostChats {
-      continue
-    }
-    projects.push(@section.Project(group))
-  }
+  let projects = hosts.groups.map(group => @section.Project(group))
   let conversations = hosts.independent.copy()
   let (repos, loose) = self.cloud_sidebar_groups()
   for repo in repos {
     projects.push(@section.Project(repo))
   }
-  for (stamp, row) in loose {
-    conversations.push((stamp, { ..row, origin: Some(Cloud), nested: false, }))
-  }
+  conversations.append(loose)
   sections.push({
     ..primary,
     header: Some(
@@ -2033,12 +1994,11 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 ///|
 /// The conversation identity and live run state precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
-  let workspace = conv.project()
   let items = model.conversation_heading(
     conv.device,
     model.selected_conversation_title(),
     session_tooltip(model, conv),
-    Some(workspace),
+    conv.project(),
   )
   items.push(
     run_indicator(
@@ -2146,7 +2106,7 @@ fn Model::selected_conversation_loaded(self : Model) -> Bool {
   }
   selected.channel == active.device &&
   selected.session == active.session_id &&
-  selected.workspace == active.project() &&
+  selected.workspace == active.store() &&
   selected.record == record
 }
 
@@ -2278,7 +2238,7 @@ fn web_topbar(
       }
     }
   }
-  if @interop.is_native_ssh(model.focused) {
+  if !model.cloud_selected() && @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
   }
   for action in model.chat_header_actions(column) {
@@ -2939,7 +2899,7 @@ test "project component receives the complete conversation list" {
 test "search finds a conversation once in project focus" {
   let workspace = @interop.ChannelId::Local.test_project()
   let model = test_model()
-    .with_dev(dev => { ..dev, active_project: Some(workspace), })
+    .with_dev(dev => { ..dev, active_store: Some(workspace), })
     .with_listed(["desktop-test"])
   let focus = {
     ..model,

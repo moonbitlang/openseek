@@ -218,7 +218,7 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   let dispatch = test_dispatch()
   let base = test_model().with_dev(dev => {
     ..dev.with_workspaces([]),
-    active_project: None,
+    active_store: None,
   })
   let model = {
     ..base,

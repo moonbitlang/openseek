@@ -43,7 +43,7 @@
 }
 
 .workspace-lead-icon,
-.workspace-cloud-badge {
+.conversation-lead-icon {
   --icon-size: var(--icon-sm);
   flex: none;
   display: inline-flex;
@@ -223,12 +223,8 @@
   white-space: nowrap;
 }
 
-.conversation-content:has(> .workspace-cloud-badge) {
+.conversation-content:has(> .conversation-lead-icon) {
   gap: var(--space-3);
-
-  & > .sidebar-label {
-    flex-grow: 0;
-  }
 }
 
 .conversation-row>.sidebar-notice {
@@ -495,8 +491,8 @@
     visibility: hidden;
   }
 
-  /* Let long titles shrink before the menu reaches the cloud icon. */
-  &:not(.loading):has(.workspace-cloud-badge) .row-actions {
+  /* Keep the title and its leading icon clear of the action menu. */
+  &:not(.loading):has(.conversation-lead-icon) .row-actions {
     position: static;
     padding: 0;
     background: none;

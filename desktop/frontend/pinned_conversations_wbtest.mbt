@@ -27,7 +27,7 @@ fn pinned_work_model() -> (Model, @common.Uri) {
     pinned_work_session(workspace, "s-new", "Newest chat", 300.0),
   ]
   (
-    base.replace_device({ ..dev, sessions, active_project: Some(workspace), }),
+    base.replace_device({ ..dev, sessions, active_store: Some(workspace), }),
     workspace,
   )
 }

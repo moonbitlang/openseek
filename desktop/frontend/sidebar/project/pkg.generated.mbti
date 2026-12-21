@@ -19,7 +19,7 @@ pub fn component(menu~ : @menu.Menu[String], @rabbita.Val[Input], Actions, @rabb
 
 pub fn disclosure_branch(String, String, @html.Html, Array[@html.Html], Map[String, @html.Html], collapsed~ : Bool, active? : Bool, project_id? : Id, reorderable? : Bool) -> @html.Html
 
-pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String, kind? : Kind) -> @html.Html
+pub fn disclosure_label(String, String, String, collapsed~ : Bool, @cmd.Cmd, channel? : String, leading_icon? : () -> @html.Html) -> @html.Html
 
 pub fn new_conversation_button(String, @cmd.Cmd, disabled? : Bool) -> @html.Html
 
@@ -57,7 +57,7 @@ pub(all) struct Focus {
 pub(all) struct Host {
   name : String
   online : Bool
-  details : Bool
+  ssh : Bool
 }
 
 #derive(Eq, Hash, @debug.Debug)
@@ -93,8 +93,6 @@ pub fn Input::menu_entries(Self, Actions, locale? : @i18n.Locale) -> Array[@acti
 pub(all) enum Kind {
   Workspace
   CloudGithub
-  CloudChats
-  HostChats
 }
 
 // Type aliases

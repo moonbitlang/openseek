@@ -118,6 +118,7 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | OpenSessionHere(_)
     | NewChat
     | NewChatIn(_, _)
+    | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
     | NewCloudRepoChat(_)

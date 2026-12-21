@@ -242,7 +242,7 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
     {
       source: OpenSeek,
       session: self.active_session,
-      project: Some(conversation.project()),
+      project: conversation.project(),
       root: self
       .conversation_placement(conversation)
       .bind(value => value.checkout_root()),
@@ -385,7 +385,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
         if pending.source.matches_record(
             conversation.device,
             conversation.session_id,
-            conversation.project(),
+            conversation.store(),
             conversation.record,
           ) {
           if pending.kind is AfterAnswer(through~) {
@@ -456,11 +456,7 @@ fn cloud_transcript_run(
 
 ///|
 fn Model::project_display_label(self : Model, project : @common.Uri) -> String? {
-  if self.focused_device() is Some(dev) &&
-    (
-      dev.is_chat_workspace(project) ||
-      dev.conversation_workspace == Some(project)
-    ) {
+  if self.focused_device() is Some(dev) && dev.is_chat_workspace(project) {
     None
   } else {
     Some(@resource.label(project))

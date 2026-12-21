@@ -240,7 +240,7 @@ fn Conversation::goal_creates_worktree(self : Conversation) -> @common.Uri? {
   guard self.wants_fresh_worktree() else { return None }
   match self.checkout_location {
     Project(root~) => Some(root)
-    Worktree(..) => None
+    Independent(..) | Worktree(..) => None
   }
 }
 
@@ -592,6 +592,10 @@ fn DeviceState::conversation_checkout_location(
   session : String,
   current : CheckoutLocation,
 ) -> CheckoutLocation {
+  let location = self.initial_location(project)
+  if location is Independent(..) {
+    return location
+  }
   if self.workspace(project) is Some({ worktrees: Some(group), .. }) {
     for row in group.rows {
       if row.sessions.contains(session) {
@@ -626,14 +630,15 @@ fn Model::conversation_placement(
   self : Model,
   conv : Conversation,
 ) -> @interop.CheckoutPlacement? {
-  if self.device_state(conv.device) is Some(dev) &&
-    dev.conversation_workspace == Some(conv.project()) {
-    return match dev.directory_for(conv.session_id) {
-      Some(Available(root)) => Some(@interop.Scratch(root~))
-      _ => None
-    }
-  }
   match conv.checkout_location {
+    Independent(..) =>
+      match
+        self
+        .device_state(conv.device)
+        .bind(dev => dev.directory_for(conv.session_id)) {
+        Some(Available(root)) => Some(@interop.Scratch(root~))
+        _ => None
+      }
     Project(root~) => {
       guard self.device_state(conv.device) is Some(dev) &&
         dev.workspace(root) is Some({ worktrees: Some(_), .. }) else {
@@ -724,14 +729,8 @@ fn Conversation::wants_fresh_worktree(self : Conversation) -> Bool {
 /// flight. It would only leave the chip disagreeing with where the
 /// conversation is being pinned.
 fn Model::can_choose_launch_mode(self : Model, conv : Conversation) -> Bool {
-  if self.device_state(conv.device) is Some(dev) &&
-    (
-      dev.is_chat_workspace(conv.project()) ||
-      dev.conversation_workspace == Some(conv.project())
-    ) {
-    return false
-  }
   guard conv.checkout_location is Project(root~) &&
+    !(self.device_state(conv.device) is Some(dev) && dev.is_chat_workspace(root)) &&
     conv.messages.is_empty() &&
     conv.run is NoRun(..) &&
     conv.controls.pending is None &&
@@ -761,14 +760,10 @@ fn Model::worktree_control(
   conv : Conversation,
 ) -> @composer.WorktreeControl? {
   guard conv.messages.is_empty() else { return None }
-  if self.device_state(conv.device) is Some(dev) &&
-    (
-      dev.is_chat_workspace(conv.project()) ||
-      dev.conversation_workspace == Some(conv.project())
-    ) {
-    return None
-  }
   let choice = match conv.checkout_location {
+    Independent(..) => return None
+    Project(root~) if self.device_state(conv.device) is Some(dev) &&
+      dev.is_chat_workspace(root) => return None
     Worktree(name~, ..) => @composer.BoundWorktree(name)
     Project(_) if conv.worktree_mode => @composer.FreshWorktree
     Project(_) => @composer.LocalCheckout
@@ -885,7 +880,7 @@ test "new conversations inherit only their workspace's launch default" {
     ..dev
     .with_workspaces([preferred, other])
     .with_workspace_settings(preferred, true, generation=1),
-    active_project: Some(preferred),
+    active_store: Some(preferred),
   })
   let (_, inherited) = update(
     dispatch,
@@ -896,7 +891,7 @@ test "new conversations inherit only their workspace's launch default" {
   assert_true(inherited.active().worktree_mode)
   let other_model = preferred_model.with_dev(dev => {
     ..dev,
-    active_project: Some(other),
+    active_store: Some(other),
   })
   let (_, other_chat) = update(
     dispatch,
@@ -933,7 +928,7 @@ test "a repeated rotation keeps an existing conversation's launch choice" {
       ..dev
       .with_workspaces([workspace])
       .with_workspace_settings(workspace, true, generation=1),
-      active_project: Some(workspace),
+      active_store: Some(workspace),
     })
   let (_, replayed) = update(
     dispatch,
@@ -2151,7 +2146,7 @@ fn Model::rebind_project_conversations(
   fence~ : Int32,
 ) -> Array[Conversation] {
   self.conversations.map(conv => {
-    guard conv.device == channel && conv.project() == workspace else {
+    guard conv.device == channel && conv.project() == Some(workspace) else {
       return conv
     }
     let checkout_location = dev.conversation_checkout_location(

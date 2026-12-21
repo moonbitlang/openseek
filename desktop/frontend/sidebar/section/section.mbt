@@ -66,7 +66,7 @@ pub fn Entry::conversations(self : Entry) -> Array[@conversation.Input] {
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
   UnifiedNewConversation
-  NewIndependentConversation(@project.Id)
+  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation

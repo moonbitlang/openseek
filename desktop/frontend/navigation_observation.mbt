@@ -127,6 +127,7 @@ fn observe_navigation(
     message
     is (NewChat
     | NewChatIn(_, _)
+    | NewIndependentChat
     | NewChatRequested
     | ProjectMenuProjectChosen(_)) ||
     (message is SessionRotated(_) && previous.navigation.new_chat_requested)

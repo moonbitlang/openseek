@@ -505,7 +505,6 @@ fn SidebarDispatcher::project_new(
       self.emit(NewChatIn(channel, Some(project)))
     }
     "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
-    "cloud.chats" => self.emit(NewCloudRepoChat(""))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }
@@ -580,7 +579,7 @@ fn SidebarDispatcher::section_action(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
       UnifiedNewConversation => NewChatRequested
-      NewIndependentConversation(id) => return self.project_new(id)
+      NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
@@ -1064,7 +1063,7 @@ fn main {
           subs.push(
             native_workspaces_subscription(
               model,
-              workspace_overview(model).groups,
+              workspace_overview(model),
               emit,
               publish,
             ),

@@ -320,8 +320,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     )
   }
   match checkout {
-    None if self.device_state(conv.device) is Some(dev) &&
-      dev.conversation_workspace == Some(conv.project()) =>
+    None if conv.checkout_location is Independent(..) &&
+      self.device_state(conv.device) is Some(dev) =>
       match dev.directory_for(conv.session_id) {
         Some(Missing) =>
           context.push(

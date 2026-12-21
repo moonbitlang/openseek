@@ -1664,7 +1664,7 @@ fn ssh_context(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         title=host.display_label(),
         attrs=@html.Attrs::build().aria_label(host.display_label()),
         on_click=dispatch(Ssh(Details(id))),
-        [@icons.icon(@icons.icon_server), @html.span(host.display_label())],
+        [@icons.icon(@icons.icon_vm), @html.span(host.display_label())],
       ),
       ssh_status(model, id),
       ..if !model.ssh_online(id) {
