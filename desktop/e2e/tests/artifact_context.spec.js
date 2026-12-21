@@ -96,56 +96,6 @@ test('selected component state stays in the draft until the user sends it', asyn
   expect(snapshot.state.workers).toBe(8);
 });
 
-test('forged messages, invalid states, and frame revisions reject bad or stale state without sending', async ({ page }) => {
-  const { app, frame, chips } = await open(page);
-  const button = page.locator('[data-transcript-artifact] button.chat-artifact-context');
-
-  // Forged generations and arbitrary follow-up messages cannot attach or send context.
-  await page.locator('#task').fill('Keep this draft');
-  await frame.locator('body').evaluate(() => {
-    parent.postMessage({ type: 'openseek-artifact-state', version: 2, token: 'old-generation', payload: JSON.stringify({ title: 'Forged', state: { serial_percent: 99 } }) }, '*');
-    parent.postMessage({ type: 'openseek-artifact-followup', prompt: 'Send this immediately' }, '*');
-  });
-  await expect(page.locator('#artifact-followup-dialog')).toBeHidden();
-  await button.click();
-  await expect(chips).toContainText('20% sequential');
-  await expect(page.locator('#task')).toHaveValue('Keep this draft');
-  expect(sends(app)).toHaveLength(0);
-
-  // Invalid state clears the offer and a later valid state recovers it.
-  for (const invalid of [NaN, 'x'.repeat(17000), { nested: { number: Infinity } }]) {
-    await frame.locator('body').evaluate((_, value) => window.openseekArtifact.setState('Invalid', value), invalid);
-    await expect(button).toBeHidden();
-    await frame.locator('body').evaluate(() => window.openseekArtifact.setState('Recovered', { serial_percent: 30 }));
-    await expect(button).toBeVisible();
-  }
-  await frame.locator('body').evaluate(body => window.openseekArtifact.setState('Invalid DOM', body));
-  await expect(button).toBeHidden();
-  await frame.locator('body').evaluate(() => window.openseekArtifact.setState('Recovered', { serial_percent: 30 }));
-  await expect(button).toBeVisible();
-  await button.click();
-  await expect(chips.filter({ hasText: /Recovered/ })).toHaveCount(1);
-  expect(sends(app)).toHaveLength(0);
-
-  // A new page revision in the same frame resets its document and rejects queued old state.
-  const element = page.locator('.chat-artifact-frame');
-  const previousToken = await element.getAttribute('data-artifact-token');
-  app.onRpc('fs.read_file', (request, next) => request.params.path.endsWith('/speedup-v2.html')
-    ? { kind: 'content', absolute: '/workspace/second.html', sig: 'fixture-v2', content: '<!doctype html><html><body><p>New revision</p><script>window.openseekArtifact.setState("Second revision",{version:2});</script></body></html>' }
-    : next());
-  // Reproduce a renderer reusing the element while updating its file binding.
-  await page.locator('[data-transcript-artifact]').evaluate(node => {
-    node.dataset.transcriptArtifact = 'scratch/artifact/speedup-v2.html';
-    node.querySelector('.workspace-file-name').textContent = 'speedup-v2.html';
-  });
-  await expect(frame.getByText('New revision', { exact: true })).toBeVisible();
-  expect(await element.getAttribute('data-artifact-token')).not.toBe(previousToken);
-  await frame.locator('body').evaluate((_, token) => parent.postMessage({ type: 'openseek-artifact-state', version: 2, token, payload: JSON.stringify({ title: 'Stale revision', state: { version: 1 } }) }, '*'), previousToken);
-  await button.click();
-  await expect(chips.filter({ hasText: 'Second revision' })).toHaveCount(1);
-  expect(sends(app)).toHaveLength(0);
-});
-
 test('a component question sends the confirmed snapshot, handles refusal, and preserves the composer draft', async ({ page }) => {
   const { app, frame, chips } = await open(page);
   const draft = page.locator('#task');

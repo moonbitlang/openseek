@@ -187,3 +187,93 @@ test "session_component_input wires PR badge for conversations" {
     Some((@conversation.Open, 1)),
   )
 }
+
+///|
+test "Cloud sidebar PR summaries stay scoped to their owning session and command name" {
+  assert_eq(
+    @commands.github_pull_request_summaries.name(),
+    "github.pull_request_summaries",
+  )
+  let dispatch = test_dispatch()
+  let pr_url = "https://github.com/moonbitlang/openseek/pull/401"
+  let base = integrated_cloud_model()
+  let cloud_a : @cloud.Session = {
+    ..base.cloud.sessions[0],
+    id: "cloud-a",
+    pull_requests: [pr_url],
+  }
+  let cloud_b : @cloud.Session = {
+    ..cloud_a,
+    id: "cloud-b",
+    title: Some("Other cloud"),
+  }
+  let (_, loaded) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [sidebar_pr_item("s-local", [pr_url])],
+      connection_generation=0,
+      request_generation=0,
+    ),
+    { ..base, cloud: { ..base.cloud, sessions: [cloud_a, cloud_b], }, },
+  )
+  fn cloud_badge(
+    model : Model,
+    session : String,
+  ) -> (@conversation.PullRequestTone, Int32)? {
+    for entry in model.cloud_chat_rows() {
+      if entry.1.id.conversation() == session {
+        return entry.1.pull_request.map(b => (b.tone, b.count))
+      }
+    }
+    None
+  }
+  assert_eq(cloud_badge(loaded, "cloud-a"), Some((@conversation.Unknown, 1)))
+  assert_eq(cloud_badge(loaded, "cloud-b"), Some((@conversation.Unknown, 1)))
+  assert_eq(
+    loaded
+    .sidebar_pull_request_badge(Local, "s-local")
+    .map(b => (b.tone, b.count)),
+    Some((@conversation.Unknown, 1)),
+  )
+  let (_, summarized_a) = update(
+    dispatch,
+    Changes(
+      BatchSummarized(
+        Some(@interop.Cloud(account="fixture-user", session="cloud-a")),
+        Ok({
+          pull_requests: Map([(pr_url, sidebar_pr_fixture(401, "merged"))]),
+        }),
+      ),
+    ),
+    loaded,
+  )
+  assert_eq(
+    cloud_badge(summarized_a, "cloud-a"),
+    Some((@conversation.Merged, 1)),
+  )
+  assert_eq(
+    cloud_badge(summarized_a, "cloud-b"),
+    Some((@conversation.Unknown, 1)),
+  )
+  assert_eq(
+    summarized_a
+    .sidebar_pull_request_badge(Local, "s-local")
+    .map(b => (b.tone, b.count)),
+    Some((@conversation.Unknown, 1)),
+  )
+  let (_, summarized_b) = update(
+    dispatch,
+    Changes(
+      BatchSummarized(
+        Some(@interop.Cloud(account="fixture-user", session="cloud-b")),
+        Ok({ pull_requests: Map([(pr_url, sidebar_pr_fixture(401, "open"))]), }),
+      ),
+    ),
+    summarized_a,
+  )
+  assert_eq(
+    cloud_badge(summarized_b, "cloud-a"),
+    Some((@conversation.Merged, 1)),
+  )
+  assert_eq(cloud_badge(summarized_b, "cloud-b"), Some((@conversation.Open, 1)))
+}

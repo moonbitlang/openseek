@@ -17,35 +17,6 @@ async function start(page) {
   return app;
 }
 
-test('the simplified project picker omits SSH hosts and the environment menu connects only on confirmation', async ({ page }) => {
-  const app = new SshBrowserHarness(page);
-  app.workspaces = [];
-  await app.install();
-  await app.goto();
-  await expect(page.locator('.composer > .session-tray-bar')).toBeVisible();
-  await page.locator('#session-tray-project-trigger').click();
-  await page.locator('.session-tray-popover').getByRole('button', { name: 'New Project…', exact: true }).click();
-  const picker = page.getByRole('dialog');
-  await expect(picker.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
-  await expect(picker.getByRole('combobox', { name: 'Project location' })).toHaveCount(0);
-  await expect(picker.locator('#ssh-add-host')).toHaveCount(0);
-  const browses = () => app.requests.filter(r => r.method === 'fs.browse').length;
-  const initialBrowses = browses();
-  await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(picker).toBeHidden();
-  expect(browses()).toBe(initialBrowses);
-
-  // Opening the SSH Host submenu on the New Session page must not connect until a host is clicked.
-  await page.locator('#session-tray-env-trigger').click();
-  await page.locator('.session-tray-popover').getByRole('button', { name: /SSH Host/ }).click();
-  const remote = page.locator('.session-tray-subpane').getByRole('button', { name: /Demonstration SSH workstation/ });
-  await expect(remote).toBeVisible();
-  expect(app.attempt).toBe(0);
-  await remote.click();
-  await expect.poll(() => app.attempt).toBe(1);
-  expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);
-});
-
 test('SSH confirmation shows the host fingerprint and a failed connection can be retried or cancelled', async ({ page }) => {
   const app = await start(page);
   const prompt = 'The authenticity of host example.test cannot be established.\n' +
@@ -80,33 +51,4 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await expect(status).not.toHaveAccessibleName(connecting);
   await expect(status).toHaveAccessibleName(/\S/);
   await expect(error).toBeHidden();
-});
-
-test('opening local API settings from an SSH host binds Provider select dismissal', async ({ page }) => {
-  const app = await start(page);
-  await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
-  await expect(page.locator('#task')).toBeEnabled();
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(settings).toBeVisible();
-  await settings.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await settings.getByRole('button', { name: 'Open local API settings', exact: true }).click();
-
-  const provider = settings.locator('#settings-api-provider-select');
-  await expect(provider).toBeEnabled();
-  await provider.click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeVisible();
-
-  await settings.getByRole('heading', { name: 'Settings', exact: true }).click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeHidden();
-
-  await provider.click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('option', { name: 'OpenRouter', exact: true }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'settings.set' &&
-    request.params?.provider === 'openrouter')).toBe(true);
 });

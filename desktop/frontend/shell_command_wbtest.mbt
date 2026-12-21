@@ -301,3 +301,135 @@ test "shared result recovery detaches a queue edit without changing its queued m
   assert_true(recovered.active().queue_edit is Some(SavingDetached(..)))
   assert_true(recovered.active().queued_inputs == conv.queued_inputs)
 }
+
+///|
+test "first ! command in a fresh worktree chat handles setup failure and creates worktree on retry before terminal open" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_resource("/proj")
+  let worktree_root = @interop.ChannelId::Local.test_resource(
+    "/proj/.worktrees/wt-1",
+  )
+  let base = test_model()
+    .replace_conversation({
+      ..test_model().active(),
+      checkout_location: Project(root=workspace),
+      worktree_mode: true,
+    })
+    .with_dev(dev => {
+      dev
+      .with_workspaces([workspace])
+      .with_workspace_settings(workspace, true, generation=1)
+    })
+  let conv = base.active()
+  assert_true(conv.goal_creates_worktree() == Some(workspace))
+  // First submit defers terminal creation until worktree setup succeeds.
+  let (_, submitted) = submit_shell_command(dispatch, base, conv, "pwd")
+  guard submitted.active().shell_commands is [{ id: first_id, command: "pwd", }] else {
+    fail("expected first pending shell command")
+  }
+  assert_eq(submitted.active().task, "")
+  assert_true(submitted.terminal == base.terminal)
+  assert_true(submitted.active().goal_creates_worktree() == Some(workspace))
+  // Worktree setup failure restores `!pwd`, surfaces the error, and leaves
+  // worktree mode ready for retry without opening a terminal.
+  let failure_message = shell_text(English, ShellWorktreeFailed) + "git failed"
+  let (_, failed) = update(
+    dispatch,
+    ShellNotStarted(
+      channel=conv.device,
+      session=conv.session_id,
+      id=first_id,
+      message=failure_message,
+    ),
+    submitted,
+  )
+  assert_true(failed.active().shell_commands.is_empty())
+  assert_eq(failed.active().task, "!pwd")
+  assert_true(failed.active().composer_draft_present)
+  assert_true(failed.active().worktree_mode)
+  assert_true(failed.active().goal_creates_worktree() == Some(workspace))
+  assert_false(failed.terminal.is_open())
+  assert_true(
+    failed.notifications.any(toast => toast.message == Raw(failure_message)),
+  )
+  // Retry submits a fresh command id, still waiting on worktree creation before
+  // opening a terminal.
+  let (_, retried) = submit_shell_command(
+    dispatch,
+    failed,
+    failed.active(),
+    "pwd",
+  )
+  guard retried.active().shell_commands is [{ id: retry_id, command: "pwd", }] else {
+    fail("expected retried pending shell command")
+  }
+  assert_true(retry_id != first_id)
+  assert_true(retried.terminal == failed.terminal)
+  // Worktree creation binds the conversation before `RunShellCommand` opens the
+  // terminal. Before the registry row arrives, placement stays unresolved and
+  // defers without failing the command.
+  let (_, bound) = update_dev(
+    dispatch,
+    WorktreeCreated(workspace~, name="wt-1", session=conv.session_id),
+    retried,
+  )
+  assert_eq(bound.active().worktree_name(), Some("wt-1"))
+  assert_false(bound.active().worktree_mode)
+  assert_true(bound.active().goal_creates_worktree() is None)
+  assert_true(bound.conversation_placement(bound.active()) is None)
+  let (_, waiting) = update(
+    dispatch,
+    RunShellCommand(
+      channel=conv.device,
+      session=conv.session_id,
+      id=retry_id,
+      command="pwd",
+      attempt=0,
+    ),
+    bound,
+  )
+  assert_true(waiting.terminal == bound.terminal)
+  assert_true(
+    waiting.active().shell_commands == [{ id: retry_id, command: "pwd", }],
+  )
+  // Once the worktree registry row lands, `RunShellCommand` opens a terminal
+  // tab in the newly created worktree.
+  let ready = waiting.with_dev(dev => {
+    dev.with_worktrees(
+      workspace,
+      [
+        {
+          name: "wt-1",
+          sessions: [conv.session_id],
+          path: Some(worktree_root),
+          present: true,
+        },
+      ],
+      generation=1,
+    )
+  })
+  assert_true(
+    ready.conversation_placement(ready.active())
+    is Some(@interop.Worktree(name="wt-1", root~, ..)) &&
+    root == worktree_root,
+  )
+  let (_, started) = update(
+    dispatch,
+    RunShellCommand(
+      channel=conv.device,
+      session=conv.session_id,
+      id=retry_id,
+      command="pwd",
+      attempt=1,
+    ),
+    ready,
+  )
+  assert_true(started.terminal != ready.terminal)
+  assert_false(started.terminal.is_open())
+  let (_, revealed) = update(
+    dispatch,
+    Terminal(@terminal.RevealCommand(shell=retry_id)),
+    started,
+  )
+  assert_true(revealed.terminal.is_open())
+}

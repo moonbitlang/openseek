@@ -635,6 +635,9 @@ async test "Cloud control HTTP and SSE preserve operation and ownership contract
   check_control_failures()
   check_control_state_requests()
   check_approval_mode_requests()
+  check_jobs_instance_not_running()
+  check_jobs_snapshot_before_http_202()
+  check_job_stop_result_ignores_unrelated_request_id()
 }
 
 ///|

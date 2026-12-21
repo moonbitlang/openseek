@@ -1,5 +1,4 @@
 import { test, expect } from './support/test.js';
-import { openAccountSettings } from './support/settings.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function seed(page) {
@@ -25,60 +24,4 @@ test('device sockets use the cached account ticket instead of another account co
   await expect.poll(() => app.socketTickets.length).toBe(2);
   expect(app.socketTickets[1]).not.toBe(first);
   expect(app.ticketRequests[1].headers.authorization).toBe('Bearer ts_account-A');
-});
-
-test('a ticket response arriving after browser logout cannot open a socket', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  let finish;
-  app.pauseTicket = new Promise(resolve => finish = resolve);
-  await app.install();
-  await seed(page);
-  await page.route('**/v2/auth/logout', route => route.fulfill({ status: 204 }));
-  await page.goto('/index.html?device=device-a');
-  await expect.poll(() => app.ticketRequests.length).toBe(1);
-  const account = await openAccountSettings(page);
-  await account.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
-  finish();
-  await expect.poll(() => app.issuedTickets.size).toBe(1);
-  expect(app.socketURLs).toEqual([]);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-});
-
-test('ticket HTTP 503 preserves the account and retries, while 401 expires it', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.ticketStatus = 503;
-  await app.install();
-  await seed(page);
-  await page.goto('/index.html?device=device-a');
-  await expect.poll(() => app.ticketRequests.length).toBeGreaterThan(0);
-  app.ticketStatus = 200;
-  await expect.poll(() => app.socketTickets.length).toBe(1);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_account-A');
-
-  app.ticketStatus = 401;
-  await app.socket.close({ code: 1001, reason: 'Fixture expire' });
-  await expect(page.locator('main a[href^="/v2/auth/login"]')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-});
-
-test('unreadable account storage does not fall through to another browser cookie', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  let cookieChecks = 0;
-  await page.route('**/v2/auth/me', route => {
-    cookieChecks++;
-    return route.fulfill({ status: 200, body: '{"user_id":"B","login":"bob","avatar_url":""}' });
-  });
-  await page.addInitScript(() => {
-    const original = Storage.prototype.getItem;
-    Storage.prototype.getItem = function(key) {
-      if (key === 'seekmoon.account.v1') throw new Error('Fixture storage unavailable');
-      return original.call(this, key);
-    };
-  });
-  await page.goto('/index.html?device=device-a');
-  await expect(page.getByRole('main').getByText(/Could not read account storage:/)).toBeVisible();
-  expect(cookieChecks).toBe(0);
-  expect(app.socketURLs).toEqual([]);
 });

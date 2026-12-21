@@ -134,3 +134,43 @@ test "empty outcomes and a mismatched conversation never show suggestions" {
   }
   assert_eq(model.active(input).prediction_text(other), None)
 }
+
+///|
+test "editor controls surface prediction as placeholder and accept plain Tab only" {
+  let input = prediction_fixture()
+  let model = Model(input)
+  let active = model.active(input).editor_controls(English, input)
+  assert_eq(active.placeholder, "Commit the fix")
+  assert_true(active.prediction)
+  assert_true(
+    active.key_message("Tab", plain=true, submit=false)
+    is Some(PredictionAccepted),
+  )
+  assert_true(active.key_message("Tab", plain=false, submit=false) is None)
+  // Whitespace draft hides the suggestion placeholder and ignores Tab accept.
+  let (spaced, _) = model.update(
+    input,
+    TextChanged(" "),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let spaced_controls = spaced.active(input).editor_controls(English, input)
+  assert_eq(spaced_controls.placeholder, input.presentation.placeholder)
+  assert_false(spaced_controls.prediction)
+  assert_true(
+    spaced_controls.key_message("Tab", plain=true, submit=false) is None,
+  )
+  // A disabled composer also suppresses the suggestion placeholder and Tab.
+  let disabled_input = {
+    ..input,
+    presentation: { ..input.presentation, disabled: true, },
+  }
+  let disabled_controls = model
+    .active(disabled_input)
+    .editor_controls(English, disabled_input)
+  assert_eq(disabled_controls.placeholder, input.presentation.placeholder)
+  assert_false(disabled_controls.prediction)
+  assert_true(
+    disabled_controls.key_message("Tab", plain=true, submit=false) is None,
+  )
+}
