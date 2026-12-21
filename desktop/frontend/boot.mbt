@@ -875,15 +875,6 @@ fn main {
           )
         }
         match model.select_menu {
-          Some(ProjectMenu(..)) if inline => ()
-          Some(ProjectMenu(..)) =>
-            subs.push(
-              @dismiss.on_outside_click(
-                "empty-project-menu-dismiss",
-                trigger=".empty-project-trigger, .empty-project-menu",
-                emit.map((_ : Unit) => CloseSelectMenu),
-              ),
-            )
           Some(TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) =>
             subs.push(
               @dismiss.on_outside_click(
@@ -1164,13 +1155,6 @@ fn main {
             }
           }),
           cloud_unauthorized: emit.map(access => CloudArtifactExpired(access)),
-          choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
-          new_project: emit(AddProjectRequested),
-          toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
-          dismiss_project_menu: emit(CloseSelectMenu),
-          project_query_changed: emit.map(query => {
-            ProjectMenuQueryChanged(query)
-          }),
           // Bound to the slot at construction: by the time the report
           // arrives the model already shows the next conversation.
           departed: emit.map(scroll => TranscriptLeft(slot~, scroll~)),

@@ -9,34 +9,6 @@
   display: none !important;
 }
 
-#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title) {
-  min-height: 100cqh;
-  gap: 6px;
-  padding: 12px 0;
-  font-size: max(18px, 1.2rem);
-  line-height: 1.4;
-  color: var(--color-text-primary);
-}
-
-#transcript:lang(zh) { --mobile-greeting: "欢迎回来"; }
-#transcript:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --mobile-greeting: "歡迎回來"; }
-#transcript:lang(es) { --mobile-greeting: "Qué gusto verte"; }
-#transcript:lang(ja) { --mobile-greeting: "おかえりなさい"; }
-
-#transcript .stream > .empty:has(> .empty-badge):has(> .empty-title)::before {
-  content: var(--mobile-greeting, "Welcome back");
-}
-
-#transcript .stream > .empty:has(> .empty-title) > .empty-badge {
-  display: none;
-}
-
-#transcript .stream > .empty:has(> .empty-badge) > .empty-title {
-  font: inherit;
-  color: var(--color-text-secondary);
-  text-wrap: balance;
-}
-
 .skills-page {
   padding: 8px 16px 0;
   gap: 10px !important;

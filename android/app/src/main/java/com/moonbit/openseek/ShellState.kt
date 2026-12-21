@@ -566,7 +566,6 @@ internal class ShellState(
             surface != null -> {
                 val close = when (surface) {
                     is InlineSurfaceState.ArtifactFollowup -> surface.cancel
-                    is InlineSurfaceState.ProjectMenu -> surface.close
                     is InlineSurfaceState.Subagent -> surface.close
                     is InlineSurfaceState.ReviewChanges -> surface.close
                 }

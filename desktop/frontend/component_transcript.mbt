@@ -204,29 +204,10 @@ fn Model::remembered_scroll(
 }
 
 ///|
-/// Project the application data that the transcript package renders. The
-/// component owns scroll position; the root owns durable conversation data.
-///
-/// The input is read only while a slot is on screen, but the switch may
-/// recompute it while disposing a branch, so a model with no conversation
-/// projects an empty transcript rather than inventing one to read.
-fn Model::transcript_projects(
-  self : Model,
-) -> Array[@transcript_component.ProjectChoice] {
-  guard self.focused_device() is Some(dev) else { return [] }
-  [
-    for ws in dev.workspaces if !dev.is_chat_workspace(ws.uri) => {
-      { root: ws.uri, label: @resource.label(ws.uri), }
-    }
-  ]
-}
-
-///|
 /// Engine-owned content normalized before the shared transcript presentation.
 priv struct TranscriptContent {
   source : @transcript_component.Source
   session : String
-  project : @common.Uri?
   root : @common.Uri?
   items : Array[@transcript_component.VisibleRow]
   streaming_response : String?
@@ -236,13 +217,14 @@ priv struct TranscriptContent {
 }
 
 ///|
+/// The switch may recompute input while disposing a branch, so a model
+/// with no conversation projects an empty transcript.
 fn Model::transcript_content(self : Model) -> TranscriptContent {
   if self.active_conversation() is Some(conversation) {
     let (streaming_reasoning, reasoning_complete) = conversation.reasoning_for_render()
     {
       source: OpenSeek,
       session: self.active_session,
-      project: conversation.project(),
       root: self
       .conversation_placement(conversation)
       .bind(value => value.checkout_root()),
@@ -256,7 +238,6 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
     {
       source: OpenSeek,
       session: self.active_session,
-      project: None,
       root: None,
       items: [],
       streaming_response: None,
@@ -283,11 +264,6 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       identity=owner.key(),
       active_session=owner.session(),
       scroll=self.remembered_scroll(),
-      current_project=None,
-      projects=[],
-      can_choose_project=false,
-      project_menu_open=false,
-      project_query="",
       root=None,
       items=cloud_transcript_rows(conversation, self.locale),
       run?=conversation.bind(conversation => cloud_transcript_run(conversation)),
@@ -316,11 +292,6 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       active_session=session,
       archived=self.cloud_archived(),
       scroll=self.remembered_scroll(),
-      current_project=None,
-      projects=[],
-      can_choose_project=false,
-      project_menu_open=false,
-      project_query="",
       root=None,
       items=cloud_transcript_rows(Some(conversation), self.locale),
       older_history=conversation.can_load_older_history(),
@@ -343,8 +314,6 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     )
   }
   let content = self.transcript_content()
-  let tray_editable = self.session_tray_editable()
-  let can_choose_project = !tray_editable && self.can_choose_new_chat_project()
   let conversation = self.active_conversation()
   @transcript_component.Input(
     locale=self.locale,
@@ -358,17 +327,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       .map(conv => conv.is_archived_read_only())
       .unwrap_or(false),
     scroll=self.remembered_scroll(),
-    project_label?=if tray_editable {
-      None
-    } else {
-      content.project.bind(project => self.project_display_label(project))
-    },
-    current_project=content.project,
-    projects=self.transcript_projects(),
-    can_choose_project~,
-    project_menu_open=can_choose_project &&
-      self.select_menu is Some(ProjectMenu(..)),
-    project_query=self.project_menu_query(),
+    current_project?=conversation.bind(conv => conv.project()),
     root=content.root,
     items=host_transcript_rows(content, conversation),
     can_fork=conversation
@@ -495,13 +454,4 @@ fn cloud_transcript_run(
     awaiting_approval=conversation.awaits_approval(),
     awaiting_answer~,
   )
-}
-
-///|
-fn Model::project_display_label(self : Model, project : @common.Uri) -> String? {
-  if self.focused_device() is Some(dev) && dev.is_chat_workspace(project) {
-    None
-  } else {
-    Some(@resource.label(project))
-  }
 }

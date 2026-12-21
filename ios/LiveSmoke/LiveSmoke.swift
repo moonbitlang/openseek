@@ -354,11 +354,6 @@ final class LiveSmoke: XCTestCase {
         if login.exists { throw XCTSkip("The skills catalog needs a signed-in chat.") }
         openSidebar(app, navigation: navigation)
         app.buttons["navigation.newCloud"].tap()
-        let greeting = app.webViews.staticTexts.matching(NSPredicate(format: "label IN %@", ["欢迎回来", "Welcome back"])).firstMatch
-        XCTAssertTrue(greeting.waitForExistence(timeout: 8))
-        XCTAssertEqual(greeting.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.08)
-        keepScreenshot(app, name: "Chat greeting")
-
         openSidebar(app, navigation: navigation)
         app.buttons["navigation.skills"].tap()
         let close = app.buttons["skills.close"]
