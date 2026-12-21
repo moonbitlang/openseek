@@ -16,6 +16,14 @@ pub(all) enum PdfTextLinesState {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum PdfEditHistoryKind {
+  PdfHistoryEdit
+  PdfHistoryUndo
+  PdfHistoryRedo
+}
+
+///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
 #derive(Eq)
@@ -33,6 +41,8 @@ pub(all) struct PdfDocument {
   text_lines : PdfTextLinesState
   saving_line : String?
   known_sigs : Array[String]
+  undo_stack : Array[Bytes]
+  redo_stack : Array[Bytes]
 }
 
 ///|
@@ -84,6 +94,8 @@ fn decode_pdf_document(
     text_lines: PdfTextLinesIdle,
     saving_line: None,
     known_sigs,
+    undo_stack: [],
+    redo_stack: [],
   })
 }
 
@@ -413,7 +425,10 @@ fn update_pdf(
         (cmd, next_state)
       }
     }
-    PdfEditModeToggled | PdfTextEditCommitted(..) =>
+    PdfEditModeToggled
+    | PdfEditUndoRequested
+    | PdfEditRedoRequested
+    | PdfTextEditCommitted(..) =>
       update_pdf_edit_active(
         dispatch, state, ctx, path, document, current_sig, msg,
       )

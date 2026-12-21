@@ -1,4 +1,29 @@
 ///|
+fn plain_line_edit_payload(
+  path : String,
+  expected_sig : String,
+  page : Int32,
+  line_id : String,
+  expected_text : String,
+  replacement_text : String,
+) -> @protocol.EditPdfTextPayload {
+  {
+    path,
+    expected_sig,
+    page,
+    line_id,
+    line_ids: [line_id],
+    expected_text,
+    expected_line_texts: [expected_text],
+    replacement_text,
+    segments: [],
+    wrap_width_user: None,
+    line_leading_user: None,
+    restore_data_base64: None,
+  }
+}
+
+///|
 async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track signatures" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-edit-")
   defer @fs.remove(dir, recursive=true)
@@ -19,19 +44,20 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_true(lines[0].editable)
   assert_true(!lines[0].font_family.is_empty())
   assert_eq(lines[0].text_color, "#000000")
+  assert_true(!lines[0].spans.is_empty())
   assert_true(
     lines[0].baseline_y >= lines[0].min_y &&
     lines[0].baseline_y <= lines[0].max_y,
   )
   let saved = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: initial_sig,
-      page: 1,
-      line_id: lines[0].line_id,
-      expected_text: "OpenSeek PDF preview",
-      replacement_text: "OpenSeek PDF edited",
-    },
+    plain_line_edit_payload(
+      uri_path,
+      initial_sig,
+      1,
+      lines[0].line_id,
+      "OpenSeek PDF preview",
+      "OpenSeek PDF edited",
+    ),
     allow_system_fonts=false,
   )
   guard saved is PdfTextSaved(data_base64~, sig=new_sig, lines=updated_lines) else {
@@ -57,14 +83,14 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   // Stale expected_sig must refuse with PdfTextConflict without altering disk bytes
   let disk_before_conflict = @fs.read_binary(pdf_path)
   let conflict = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: initial_sig,
-      page: 1,
-      line_id: updated_lines[0].line_id,
-      expected_text: "OpenSeek PDF edited",
-      replacement_text: "Should Not Overwrite",
-    },
+    plain_line_edit_payload(
+      uri_path,
+      initial_sig,
+      1,
+      updated_lines[0].line_id,
+      "OpenSeek PDF edited",
+      "Should Not Overwrite",
+    ),
     allow_system_fonts=false,
   )
   assert_eq(conflict, PdfTextConflict(current_sig=new_sig))
@@ -99,14 +125,14 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
   }
   // Standard-14 Helvetica lacks CJK glyphs; with allow_system_fonts=false and no extra_fonts it must refuse cleanly
   let missing = @files.edit_pdf_text(
-    {
-      path: plain_uri,
-      expected_sig: sig,
-      page: 1,
-      line_id: lines[0].line_id,
-      expected_text: "OpenSeek PDF preview",
-      replacement_text: "中文测试",
-    },
+    plain_line_edit_payload(
+      plain_uri,
+      sig,
+      1,
+      lines[0].line_id,
+      "OpenSeek PDF preview",
+      "中文测试",
+    ),
     allow_system_fonts=false,
   )
   assert_true(missing is PdfTextRefused(..))
@@ -146,56 +172,64 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   }
   assert_eq(lines0.length(), 4)
   // 1. Replace English title with Chinese "证明即构造" using real system CJK font
-  guard @files.edit_pdf_text({
-      path: uri_path,
-      expected_sig: sig0,
-      page: 1,
-      line_id: lines0[0].line_id,
-      expected_text: "OpenSeek PDF preview",
-      replacement_text: "证明即构造",
-    })
+  guard @files.edit_pdf_text(
+      plain_line_edit_payload(
+        uri_path,
+        sig0,
+        1,
+        lines0[0].line_id,
+        "OpenSeek PDF preview",
+        "证明即构造",
+      ),
+    )
     is PdfTextSaved(sig=sig1, lines=lines1, ..) else {
     fail("expected PdfTextSaved on edit 1")
   }
   assert_eq(lines1.length(), 4)
   assert_eq(lines1[0].text, "证明即构造")
   // 2. Replace "构造" with "term" -> must remain ONE visual line "证明即term"
-  guard @files.edit_pdf_text({
-      path: uri_path,
-      expected_sig: sig1,
-      page: 1,
-      line_id: lines1[0].line_id,
-      expected_text: "证明即构造",
-      replacement_text: "证明即term",
-    })
+  guard @files.edit_pdf_text(
+      plain_line_edit_payload(
+        uri_path,
+        sig1,
+        1,
+        lines1[0].line_id,
+        "证明即构造",
+        "证明即term",
+      ),
+    )
     is PdfTextSaved(sig=sig2, lines=lines2, ..) else {
     fail("expected PdfTextSaved on edit 2")
   }
   assert_eq(lines2.length(), 4)
   assert_eq(lines2[0].text, "证明即term")
   // 3. Edit the same mixed line again: "证明即term" -> "证明即lambda"
-  guard @files.edit_pdf_text({
-      path: uri_path,
-      expected_sig: sig2,
-      page: 1,
-      line_id: lines2[0].line_id,
-      expected_text: "证明即term",
-      replacement_text: "证明即lambda",
-    })
+  guard @files.edit_pdf_text(
+      plain_line_edit_payload(
+        uri_path,
+        sig2,
+        1,
+        lines2[0].line_id,
+        "证明即term",
+        "证明即lambda",
+      ),
+    )
     is PdfTextSaved(sig=sig3, lines=lines3, ..) else {
     fail("expected PdfTextSaved on edit 3")
   }
   assert_eq(lines3.length(), 4)
   assert_eq(lines3[0].text, "证明即lambda")
   // 4. Edit a subsequent line on the same page right afterward
-  guard @files.edit_pdf_text({
-      path: uri_path,
-      expected_sig: sig3,
-      page: 1,
-      line_id: lines3[1].line_id,
-      expected_text: "Selectable first page text",
-      replacement_text: "类型系统与构造证明",
-    })
+  guard @files.edit_pdf_text(
+      plain_line_edit_payload(
+        uri_path,
+        sig3,
+        1,
+        lines3[1].line_id,
+        "Selectable first page text",
+        "类型系统与构造证明",
+      ),
+    )
     is PdfTextSaved(lines=lines4, ..) else {
     fail("expected PdfTextSaved on edit 4")
   }
@@ -235,14 +269,14 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   }
   // Edit #1 with expected_sig=sig0 must succeed because PDF content SHA-256 matches
   let saved1 = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: sig0,
-      page: 1,
-      line_id: lines0[0].line_id,
-      expected_text: "OpenSeek PDF preview",
-      replacement_text: "OpenSeek PDF after drift",
-    },
+    plain_line_edit_payload(
+      uri_path,
+      sig0,
+      1,
+      lines0[0].line_id,
+      "OpenSeek PDF preview",
+      "OpenSeek PDF after drift",
+    ),
     allow_system_fonts=false,
   )
   guard saved1 is PdfTextSaved(sig=sig1, lines=lines1, ..) else {
@@ -255,14 +289,14 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   @async.sleep(15)
   @fs.write_binary(pdf_path, edited1_bytes, create_mode=CreateOrTruncate)
   let saved2 = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: sig1,
-      page: 1,
-      line_id: lines1[1].line_id,
-      expected_text: "Selectable first page text",
-      replacement_text: "Second edit without false conflict",
-    },
+    plain_line_edit_payload(
+      uri_path,
+      sig1,
+      1,
+      lines1[1].line_id,
+      "Selectable first page text",
+      "Second edit without false conflict",
+    ),
     allow_system_fonts=false,
   )
   guard saved2 is PdfTextSaved(lines=lines2, ..) else {
@@ -363,4 +397,174 @@ async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn 
   assert_eq(lines[1].text_color, "#1d4ed8")
   assert_eq(lines[2].text_color, "#ffffff")
   assert_eq(lines[3].text_color, "")
+}
+
+///|
+async test "edit_pdf_text preserves per-span rich typography across wrapped paragraphs and supports restore_data_base64 undo/redo" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-rich-reflow-")
+  defer @fs.remove(dir, recursive=true)
+  let pdf_name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
+  let doc = @pdf.pdf_document_empty()
+  let helv = @pdf.PdfFont::PdfFontStandard({
+    font: PdfHelvetica,
+    encoding: PdfWinAnsiEncoding,
+  })
+  let cour = @pdf.PdfFont::PdfFontStandard({
+    font: PdfCourier,
+    encoding: PdfWinAnsiEncoding,
+  })
+  let helv_num = doc.write_font(helv)
+  let cour_num = doc.write_font(cour)
+  // Two wrapped prose lines in a 180pt column with an inline 9pt monospace span:
+  // Line 0 (y=720): "Write statement with " (11pt Helv gray) + "theorem" (9pt Cour white) + " to name"
+  // Line 1 (y=704): "it; kernel checks proof validity."
+  let ops : Array[@pdfcontent.PdfContentOp] = [
+    Op_BT,
+    Op_rg(0.65, 0.70, 0.78),
+    Op_Tf(pdf_name("/F1"), 11.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 720.0, }),
+    Op_Tj(b"Write statement with "),
+    Op_rg(1.0, 1.0, 1.0),
+    Op_Tf(pdf_name("/F2"), 9.0),
+    Op_Tj(b"theorem"),
+    Op_rg(0.65, 0.70, 0.78),
+    Op_Tf(pdf_name("/F1"), 11.0),
+    Op_Tj(b" to name"),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 704.0, }),
+    Op_Tj(b"it; kernel checks proof validity."),
+    Op_ET,
+  ]
+  let stream_num = doc.add_object(@pdf.pdf_content_stream_of_ops(ops))
+  let blank = @pdfpage.pdf_page_blank(@pdfgeom.paper_a4)
+  let resources = @pdfsyntax.PdfObject::PdfDictionary([
+    (
+      pdf_name("/Font"),
+      PdfDictionary([
+        (pdf_name("/F1"), PdfIndirect(helv_num)),
+        (pdf_name("/F2"), PdfIndirect(cour_num)),
+      ]),
+    ),
+  ])
+  let page = { ..blank, content: [PdfIndirect(stream_num)], resources, }
+  let pt_num = doc.add_pagetree([page])
+  ignore(doc.add_root(pt_num, []))
+  let orig_bytes = @pdf.pdf_write_document(doc)
+  let pdf_path = "\{dir}/lean_para.pdf"
+  @fs.write_binary(pdf_path, orig_bytes, create_mode=CreateOrTruncate)
+  let uri_path = @pathx.Path(@fs.realpath(pdf_path))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+
+  guard @files.inspect_pdf_text({ path: uri_path, })
+    is PdfTextLines(sig=sig0, lines=blocks0) else {
+    fail("expected PdfTextLines")
+  }
+  assert_eq(blocks0.length(), 1)
+  let para = blocks0[0]
+  assert_true(para.is_multiline_paragraph)
+  assert_eq(para.line_ids.length(), 2)
+  assert_eq(para.spans.length(), 4)
+  assert_true(!para.spans[0].is_monospace)
+  assert_true(para.spans[1].is_monospace)
+  assert_eq(para.spans[1].font_size_user, 9.0)
+  assert_eq(para.spans[1].text_color, "#ffffff")
+
+  // Lengthen prose span 2 (" to name" -> " to give a descriptive orem identifier for ")
+  // so it reflows cleanly within `para.wrap_width_user` while keeping `theorem` 9pt monospace
+  // and keeping `"orem"` 11pt proportional!
+  let edited = @files.edit_pdf_text(
+    {
+      path: uri_path,
+      expected_sig: sig0,
+      page: 1,
+      line_id: para.line_id,
+      line_ids: para.line_ids,
+      expected_text: para.text,
+      expected_line_texts: para.expected_line_texts,
+      replacement_text: "Write statement with theorem to give a descriptive orem identifier for it; kernel checks proof validity.",
+      segments: [
+        { span_index: Some(0), text: para.spans[0].text, },
+        { span_index: Some(1), text: "theorem", },
+        {
+          span_index: Some(2),
+          text: " to give a descriptive orem identifier for ",
+        },
+        { span_index: Some(3), text: "it; kernel checks proof validity.", },
+      ],
+      wrap_width_user: Some(para.wrap_width_user),
+      line_leading_user: Some(para.line_leading_user),
+      restore_data_base64: None,
+    },
+    allow_system_fonts=false,
+  )
+  guard edited
+    is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
+    fail("expected PdfTextSaved for rich paragraph edit")
+  }
+  assert_eq(blocks1.length(), 1)
+  assert_true(blocks1[0].line_ids.length() >= 3)
+  let mono_spans = [
+    for s in blocks1[0].spans if s.is_monospace => s
+  ]
+  assert_eq(mono_spans.length(), 1)
+  assert_eq(mono_spans[0].text.trim(), "theorem")
+  assert_eq(mono_spans[0].font_size_user, 9.0)
+  for s in blocks1[0].spans {
+    if s.text.contains("orem") && !s.text.contains("theorem") {
+      assert_true(!s.is_monospace)
+      assert_eq(s.font_size_user, 11.0)
+    }
+  }
+
+  // Undo via `restore_data_base64` back to `orig_bytes`
+  let undone = @files.edit_pdf_text(
+    {
+      path: uri_path,
+      expected_sig: sig1,
+      page: 1,
+      line_id: "",
+      line_ids: [],
+      expected_text: "",
+      expected_line_texts: [],
+      replacement_text: "",
+      segments: [],
+      wrap_width_user: None,
+      line_leading_user: None,
+      restore_data_base64: Some(@base64.encode(orig_bytes)),
+    },
+    allow_system_fonts=false,
+  )
+  guard undone is PdfTextSaved(sig=sig2, lines=blocks2, ..) else {
+    fail("expected PdfTextSaved on Undo restore")
+  }
+  assert_eq(@fs.read_binary(pdf_path), orig_bytes)
+  assert_eq(blocks2.length(), 1)
+  assert_eq(blocks2[0].line_ids.length(), 2)
+  assert_eq(blocks2[0].text, para.text)
+
+  // Redo via `restore_data_base64` forward to `edited_b64`
+  let redone = @files.edit_pdf_text(
+    {
+      path: uri_path,
+      expected_sig: sig2,
+      page: 1,
+      line_id: "",
+      line_ids: [],
+      expected_text: "",
+      expected_line_texts: [],
+      replacement_text: "",
+      segments: [],
+      wrap_width_user: None,
+      line_leading_user: None,
+      restore_data_base64: Some(edited_b64),
+    },
+    allow_system_fonts=false,
+  )
+  guard redone is PdfTextSaved(lines=blocks3, ..) else {
+    fail("expected PdfTextSaved on Redo restore")
+  }
+  assert_eq(blocks3.length(), 1)
+  assert_eq(blocks3[0].text, blocks1[0].text)
 }

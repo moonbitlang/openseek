@@ -55,6 +55,8 @@ priv enum UiMessage {
   PdfCapturePendingAnnotation
   PdfEditText
   PdfEditTextLineLabel
+  PdfEditUndo
+  PdfEditRedo
   PdfEditLineReadOnly
   PdfEditEncrypted
   PdfEditConflict
@@ -599,6 +601,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, PdfEditTextLineLabel) => "編輯 PDF 文字行"
     (Japanese, PdfEditTextLineLabel) => "PDF テキスト行を編集"
     (Spanish, PdfEditTextLineLabel) => "Editar línea de texto del PDF"
+    (English, PdfEditUndo) => "Undo PDF text edit"
+    (SimplifiedChinese, PdfEditUndo) => "撤销 PDF 修改"
+    (TraditionalChinese, PdfEditUndo) => "復原 PDF 修改"
+    (Japanese, PdfEditUndo) => "PDF の編集を元に戻す"
+    (Spanish, PdfEditUndo) => "Deshacer edición del PDF"
+    (English, PdfEditRedo) => "Redo PDF text edit"
+    (SimplifiedChinese, PdfEditRedo) => "重做 PDF 修改"
+    (TraditionalChinese, PdfEditRedo) => "重做 PDF 修改"
+    (Japanese, PdfEditRedo) => "PDF の編集をやり直す"
+    (Spanish, PdfEditRedo) => "Rehacer edición del PDF"
     (English, PdfEditLineReadOnly) =>
       "This text line cannot be edited in place."
     (SimplifiedChinese, PdfEditLineReadOnly) =>

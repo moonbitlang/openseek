@@ -1141,6 +1141,8 @@ pub(all) enum Msg {
   PdfPasswordSubmitted
   PdfPasswordCancelled
   PdfEditModeToggled
+  PdfEditUndoRequested
+  PdfEditRedoRequested
   PdfTextLinesLoaded(
     owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
@@ -1157,8 +1159,13 @@ pub(all) enum Msg {
     generation~ : Int32,
     page~ : Int32,
     line_id~ : String,
+    line_ids~ : Array[String],
     expected_text~ : String,
+    expected_line_texts~ : Array[String],
     replacement_text~ : String,
+    segments~ : Array[@protocol.PdfEditSegment],
+    wrap_width_user~ : Double?,
+    line_leading_user~ : Double?,
   )
   PdfTextEditFinished(
     owner~ : @interop.ConversationIdentity,
@@ -1167,6 +1174,7 @@ pub(all) enum Msg {
     sig~ : String,
     generation~ : Int32,
     page~ : Int32,
+    history_kind~ : PdfEditHistoryKind,
     result~ : Result[@protocol.EditPdfTextReply, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion

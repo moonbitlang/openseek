@@ -28,15 +28,18 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
   ("STSongti-SC-Regular", "/System/Library/Fonts/Supplemental/Songti.ttc", 6),
   ("STSongti-SC-Bold", "/System/Library/Fonts/Supplemental/Songti.ttc", 1),
   ("STSongti-SC-Light", "/System/Library/Fonts/Supplemental/Songti.ttc", 3),
-  // macOS Latin Sans
+  // macOS Latin Sans (`HelveticaNeue` precedes classic `Helvetica` for clean
+  // modern Latin/digit companion typography across Light/Regular/Medium/Bold)
+  ("HelveticaNeue", "/System/Library/Fonts/HelveticaNeue.ttc", 0),
+  ("HelveticaNeue-Medium", "/System/Library/Fonts/HelveticaNeue.ttc", 10),
+  ("HelveticaNeue-Bold", "/System/Library/Fonts/HelveticaNeue.ttc", 1),
+  ("HelveticaNeue-Light", "/System/Library/Fonts/HelveticaNeue.ttc", 7),
+  ("HelveticaNeue-Italic", "/System/Library/Fonts/HelveticaNeue.ttc", 2),
+  ("HelveticaNeue-BoldItalic", "/System/Library/Fonts/HelveticaNeue.ttc", 3),
   ("Helvetica", "/System/Library/Fonts/Helvetica.ttc", 0),
   ("Helvetica-Bold", "/System/Library/Fonts/Helvetica.ttc", 1),
   ("Helvetica-Oblique", "/System/Library/Fonts/Helvetica.ttc", 2),
   ("Helvetica-BoldOblique", "/System/Library/Fonts/Helvetica.ttc", 3),
-  ("HelveticaNeue", "/System/Library/Fonts/HelveticaNeue.ttc", 0),
-  ("HelveticaNeue-Bold", "/System/Library/Fonts/HelveticaNeue.ttc", 1),
-  ("HelveticaNeue-Italic", "/System/Library/Fonts/HelveticaNeue.ttc", 2),
-  ("HelveticaNeue-BoldItalic", "/System/Library/Fonts/HelveticaNeue.ttc", 3),
   ("ArialMT", "/System/Library/Fonts/Supplemental/Arial.ttf", 0),
   ("Arial-BoldMT", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
   ("Arial-ItalicMT", "/System/Library/Fonts/Supplemental/Arial Italic.ttf", 0),
@@ -389,6 +392,20 @@ fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
 }
 
 ///|
+fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
+  !b.min_x.is_nan() &&
+  !b.min_y.is_nan() &&
+  !b.max_x.is_nan() &&
+  !b.max_y.is_nan() &&
+  !b.min_x.is_inf() &&
+  !b.min_y.is_inf() &&
+  !b.max_x.is_inf() &&
+  !b.max_y.is_inf() &&
+  b.min_x <= b.max_x &&
+  b.min_y <= b.max_y
+}
+
+///|
 fn extract_protocol_pdf_lines(
   doc : @pdf.PdfDocument,
 ) -> Result[Array[@protocol.PdfEditableLine], String] {
@@ -400,25 +417,24 @@ fn extract_protocol_pdf_lines(
     let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
-    for line in page_lines {
-      let b = line.bbox
-      if line.line_id.is_empty() ||
-        line.font_size_user <= 0.0 ||
-        line.font_size_user.is_nan() ||
-        line.font_size_user.is_inf() ||
-        b.min_x.is_nan() ||
-        b.min_y.is_nan() ||
-        b.max_x.is_nan() ||
-        b.max_y.is_nan() ||
-        b.min_x.is_inf() ||
-        b.min_y.is_inf() ||
-        b.max_x.is_inf() ||
-        b.max_y.is_inf() ||
-        b.min_x > b.max_x ||
-        b.min_y > b.max_y {
+    let line_by_id : Map[String, @textedit.EditableTextLine] = Map([])
+    for l in page_lines {
+      line_by_id[l.line_id] = l
+    }
+    let page_blocks = @textedit.inspect_page_text_blocks(doc, page) catch {
+      err => return Err(pdf_textedit_error_message(err))
+    }
+    for block in page_blocks {
+      let b = block.bbox
+      if block.block_id.is_empty() || !finite_rect_ok(b) {
         continue
       }
-      let base = line.baseline_origin
+      let tb = if finite_rect_ok(block.trimmed_bbox) {
+        block.trimmed_bbox
+      } else {
+        b
+      }
+      let base = block.baseline_origin
       let baseline_x = if base.x.is_nan() || base.x.is_inf() {
         b.min_x
       } else {
@@ -429,25 +445,140 @@ fn extract_protocol_pdf_lines(
       } else {
         base.y
       }
-      let profile = line.font_profile
+      let expected_line_texts : Array[String] = [
+        for lid in block.line_ids =>
+          match line_by_id.get(lid) {
+            Some(l) => l.text
+            None => ""
+          }
+      ]
+      let proto_spans : Array[@protocol.PdfEditableSpan] = []
+      let mut dom_span : @textedit.EditableTextSpan? = None
+      let mut dom_chars = -1
+      for sp in block.spans {
+        if sp.font_size_user <= 0.0 ||
+          sp.font_size_user.is_nan() ||
+          sp.font_size_user.is_inf() ||
+          !finite_rect_ok(sp.bbox) {
+          continue
+        }
+        let sbase = sp.baseline_origin
+        let sbx = if sbase.x.is_nan() || sbase.x.is_inf() {
+          sp.bbox.min_x
+        } else {
+          sbase.x
+        }
+        let sby = if sbase.y.is_nan() || sbase.y.is_inf() {
+          sp.bbox.min_y + (sp.bbox.max_y - sp.bbox.min_y) * 0.2
+        } else {
+          sbase.y
+        }
+        let sprof = sp.font_profile
+        proto_spans.push({
+          span_index: sp.span_index,
+          line_index: sp.line_index,
+          text: sp.text,
+          min_x: sp.bbox.min_x,
+          min_y: sp.bbox.min_y,
+          max_x: sp.bbox.max_x,
+          max_y: sp.bbox.max_y,
+          baseline_x: sbx,
+          baseline_y: sby,
+          font_size_user: sp.font_size_user,
+          font_weight: sp.font_weight,
+          font_family: sprof.basefont,
+          is_serif: sprof.is_serif,
+          is_monospace: sprof.is_monospace,
+          is_bold: sprof.is_bold,
+          is_italic: sprof.is_italic,
+          text_color: pdf_colour_to_css_hex(sp.fill_colour),
+        })
+        let trimmed_len = sp.text.trim().length()
+        let effective_score = if !sprof.is_monospace {
+          trimmed_len + 1000
+        } else {
+          trimmed_len
+        }
+        if effective_score > dom_chars {
+          dom_chars = effective_score
+          dom_span = Some(sp)
+        }
+      }
+      let fallback_first_line = line_by_id.get(block.block_id)
+      let (
+        dom_fs,
+        dom_weight,
+        dom_family,
+        dom_serif,
+        dom_mono,
+        dom_bold,
+        dom_italic,
+        dom_color,
+      ) = match dom_span {
+        Some(sp) => {
+          let p = sp.font_profile
+          (
+            sp.font_size_user,
+            sp.font_weight,
+            p.basefont,
+            p.is_serif,
+            p.is_monospace,
+            p.is_bold,
+            p.is_italic,
+            pdf_colour_to_css_hex(sp.fill_colour),
+          )
+        }
+        None =>
+          match fallback_first_line {
+            Some(l) => {
+              let p = l.font_profile
+              (
+                l.font_size_user,
+                p.font_weight(),
+                p.basefont,
+                p.is_serif,
+                p.is_monospace,
+                p.is_bold,
+                p.is_italic,
+                pdf_colour_to_css_hex(l.fill_colour),
+              )
+            }
+            None => continue
+          }
+      }
+      if dom_fs <= 0.0 || dom_fs.is_nan() || dom_fs.is_inf() {
+        continue
+      }
       out.push({
         page,
-        line_id: line.line_id,
+        line_id: block.block_id,
+        line_ids: block.line_ids,
+        expected_line_texts,
         min_x: b.min_x,
         min_y: b.min_y,
         max_x: b.max_x,
         max_y: b.max_y,
+        trimmed_min_x: tb.min_x,
+        trimmed_min_y: tb.min_y,
+        trimmed_max_x: tb.max_x,
+        trimmed_max_y: tb.max_y,
         baseline_x,
         baseline_y,
-        text: line.text,
-        font_size_user: line.font_size_user,
-        font_family: profile.basefont,
-        is_serif: profile.is_serif,
-        is_monospace: profile.is_monospace,
-        is_bold: profile.is_bold,
-        is_italic: profile.is_italic,
-        text_color: pdf_colour_to_css_hex(line.fill_colour),
-        editable: line.status is Editable,
+        text: block.text,
+        font_size_user: dom_fs,
+        font_weight: dom_weight,
+        font_family: dom_family,
+        is_serif: dom_serif,
+        is_monospace: dom_mono,
+        is_bold: dom_bold,
+        is_italic: dom_italic,
+        text_color: dom_color,
+        spans: proto_spans,
+        is_multiline_paragraph: block.is_multiline_paragraph,
+        wrap_width_user: block.wrap_width_user,
+        line_leading_user: block.line_leading_user,
+        first_line_indent_user: block.first_line_indent_user,
+        editable: block.status is Editable,
       })
     }
   }
@@ -612,62 +743,104 @@ pub async fn edit_pdf_text(
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  if payload.page < 1 || payload.page > expected_pages {
-    return PdfTextRefused(message="Page \{payload.page} is out of range.")
-  }
-  let edit_req = @textedit.PdfTextEdit::{
-    page: payload.page,
-    target: ByLineId(line_id=payload.line_id, char_range=None),
-    expected_text: payload.expected_text,
-    replacement_text: payload.replacement_text,
-    style_override: None,
-    shift_trailing_in_line: true,
-  }
-  let (updated_doc, _) = try
-    @textedit.apply_text_edits(
-      doc.copy(),
-      [edit_req],
-      fonts=@textedit.FontResolver::from_fonts(extra_fonts),
-    )
-  catch {
-    FallbackGlyphMissing(..) as missing_err => {
-      if !allow_system_fonts && bundled_fonts_dir is None {
-        return PdfTextRefused(message=pdf_textedit_error_message(missing_err))
-      }
-      let combined : Array[@textedit.FallbackFontData] = []
-      for f in extra_fonts {
-        combined.push(f)
-      }
-      for
-        f in load_bundled_and_system_fonts(
-          bundled_fonts_dir, allow_system_fonts,
-        ) {
-        combined.push(f)
-      }
-      try
-        @textedit.apply_text_edits(
-          doc,
-          [edit_req],
-          fonts=@textedit.FontResolver::from_fonts(combined),
-        )
-      catch {
-        err => return PdfTextRefused(message=pdf_textedit_error_message(err))
-      } noraise {
-        ok => ok
+  let out_bytes = if payload.restore_data_base64 is Some(restore_b64) {
+    let restored = @base64.decode(restore_b64) catch {
+      _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
+    }
+    restored
+  } else {
+    if payload.page < 1 || payload.page > expected_pages {
+      return PdfTextRefused(message="Page \{payload.page} is out of range.")
+    }
+    let apply_with_resolver = (
+      target_doc : @pdf.PdfDocument,
+      resolver : @textedit.FontResolver,
+    ) => {
+      if !payload.segments.is_empty() {
+        let effective_ids = if payload.line_ids.is_empty() {
+          [payload.line_id]
+        } else {
+          payload.line_ids
+        }
+        let effective_expected = if payload.expected_line_texts.is_empty() {
+          [payload.expected_text]
+        } else {
+          payload.expected_line_texts
+        }
+        let rich_req = @textedit.PdfRichBlockEdit::{
+          page: payload.page,
+          line_ids: effective_ids,
+          expected_line_texts: effective_expected,
+          segments: [
+            for seg in payload.segments => {
+              span_index: seg.span_index,
+              text: seg.text,
+            }
+          ],
+          wrap_width_user: payload.wrap_width_user,
+          line_leading_user: payload.line_leading_user,
+        }
+        @textedit.apply_rich_block_edits(target_doc, [rich_req], fonts=resolver)
+      } else {
+        let edit_req = @textedit.PdfTextEdit::{
+          page: payload.page,
+          target: ByLineId(line_id=payload.line_id, char_range=None),
+          expected_text: payload.expected_text,
+          replacement_text: payload.replacement_text,
+          style_override: None,
+          shift_trailing_in_line: true,
+        }
+        @textedit.apply_text_edits(target_doc, [edit_req], fonts=resolver)
       }
     }
-    err => return PdfTextRefused(message=pdf_textedit_error_message(err))
-  } noraise {
-    ok => ok
-  }
-  let out_bytes = @pdf.pdf_write_document(updated_doc) catch {
-    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+    let (updated_doc, _) = try
+      apply_with_resolver(
+        doc.copy(),
+        @textedit.FontResolver::from_fonts(extra_fonts),
+      )
+    catch {
+      FallbackGlyphMissing(..) as missing_err => {
+        if !allow_system_fonts && bundled_fonts_dir is None {
+          return PdfTextRefused(message=pdf_textedit_error_message(missing_err))
+        }
+        let combined : Array[@textedit.FallbackFontData] = []
+        for f in extra_fonts {
+          combined.push(f)
+        }
+        for
+          f in load_bundled_and_system_fonts(
+            bundled_fonts_dir, allow_system_fonts,
+          ) {
+          combined.push(f)
+        }
+        try
+          apply_with_resolver(
+            doc,
+            @textedit.FontResolver::from_fonts(combined),
+          )
+        catch {
+          err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+        } noraise {
+          ok => ok
+        }
+      }
+      err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+    } noraise {
+      ok => ok
+    }
+    let written = @pdf.pdf_write_document(updated_doc) catch {
+      err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+    }
+    written
   }
   if out_bytes.length() > MaxOfficeFileBytes {
     return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
   }
   let reparsed = @pdf.pdf_read_document_from_bytes(out_bytes) catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  if reparsed.is_encrypted() {
+    return PdfTextRefused(message="Encrypted PDFs cannot be edited in place.")
   }
   let reparsed_pages = reparsed.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))

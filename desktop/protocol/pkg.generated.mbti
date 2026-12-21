@@ -715,8 +715,14 @@ pub(all) struct EditPdfTextPayload {
   expected_sig : String
   page : Int32
   line_id : String
+  line_ids : Array[String]
   expected_text : String
+  expected_line_texts : Array[String]
   replacement_text : String
+  segments : Array[PdfEditSegment]
+  wrap_width_user : Double?
+  line_leading_user : Double?
+  restore_data_base64 : String?
 }
 pub fn EditPdfTextPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for EditPdfTextPayload
@@ -1487,28 +1493,73 @@ pub(all) enum PatternRepairStatus {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PdfEditSegment {
+  span_index : Int32?
+  text : String
+}
+pub fn PdfEditSegment::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfEditSegment
+pub impl @json.ToJson for PdfEditSegment
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PdfEditableLine {
   page : Int32
   line_id : String
+  line_ids : Array[String]
+  expected_line_texts : Array[String]
   min_x : Double
   min_y : Double
   max_x : Double
   max_y : Double
+  trimmed_min_x : Double
+  trimmed_min_y : Double
+  trimmed_max_x : Double
+  trimmed_max_y : Double
   baseline_x : Double
   baseline_y : Double
   text : String
   font_size_user : Double
+  font_weight : Int32
   font_family : String
   is_serif : Bool
   is_monospace : Bool
   is_bold : Bool
   is_italic : Bool
   text_color : String
+  spans : Array[PdfEditableSpan]
+  is_multiline_paragraph : Bool
+  wrap_width_user : Double
+  line_leading_user : Double
+  first_line_indent_user : Double
   editable : Bool
 }
 pub fn PdfEditableLine::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfEditableLine
 pub impl @json.ToJson for PdfEditableLine
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfEditableSpan {
+  span_index : Int32
+  line_index : Int32
+  text : String
+  min_x : Double
+  min_y : Double
+  max_x : Double
+  max_y : Double
+  baseline_x : Double
+  baseline_y : Double
+  font_size_user : Double
+  font_weight : Int32
+  font_family : String
+  is_serif : Bool
+  is_monospace : Bool
+  is_bold : Bool
+  is_italic : Bool
+  text_color : String
+}
+pub fn PdfEditableSpan::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfEditableSpan
+pub impl @json.ToJson for PdfEditableSpan
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PendingApprovalPayload {

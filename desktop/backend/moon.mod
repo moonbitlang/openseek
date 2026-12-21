@@ -16,7 +16,7 @@ import {
   "moonbitlang/moonback@0.9.0",
   "tonyfettes/xlog@0.5.1",
   "moonbitlang/openseek@0.9.3",
-  "moonbitlang/pdflite@0.4.8",
+  "moonbitlang/pdflite@0.4.12",
   "openseek_desktop@0.1.5",
   "Yoorkin/multipart@0.2.2",
 }

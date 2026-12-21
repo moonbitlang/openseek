@@ -414,9 +414,11 @@ pub(all) enum Msg {
   PdfPasswordSubmitted
   PdfPasswordCancelled
   PdfEditModeToggled
+  PdfEditUndoRequested
+  PdfEditRedoRequested
   PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
-  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, line_id~ : String, expected_text~ : String, replacement_text~ : String)
-  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
+  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, line_id~ : String, line_ids~ : Array[String], expected_text~ : String, expected_line_texts~ : Array[String], replacement_text~ : String, segments~ : Array[@protocol.PdfEditSegment], wrap_width_user~ : Double?, line_leading_user~ : Double?)
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, history_kind~ : PdfEditHistoryKind, result~ : Result[@protocol.EditPdfTextReply, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -591,6 +593,15 @@ pub(all) struct PdfDocument {
   text_lines : PdfTextLinesState
   saving_line : String?
   known_sigs : Array[String]
+  undo_stack : Array[Bytes]
+  redo_stack : Array[Bytes]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfEditHistoryKind {
+  PdfHistoryEdit
+  PdfHistoryUndo
+  PdfHistoryRedo
 }
 
 #derive(Eq)

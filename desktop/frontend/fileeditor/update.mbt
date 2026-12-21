@@ -2824,6 +2824,8 @@ fn update_inner(
     | PdfPasswordSubmitted
     | PdfPasswordCancelled
     | PdfEditModeToggled
+    | PdfEditUndoRequested
+    | PdfEditRedoRequested
     | PdfTextLinesLoaded(..)
     | PdfTextEditCommitted(..)
     | PdfTextEditFinished(..) => update_pdf(dispatch~, state, ctx, msg)

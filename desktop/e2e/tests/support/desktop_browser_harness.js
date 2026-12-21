@@ -1551,6 +1551,11 @@ export class DesktopBrowserHarness {
     if (!office.pdfLines) {
       office.pdfLines = this.defaultPdfLines();
     }
+    if (!office.pdfSnapshots) {
+      office.pdfSnapshots = new Map([
+        [office.data_base64, office.pdfLines.map(line => ({ ...line }))],
+      ]);
+    }
     return {
       kind: 'lines',
       sig: office.sig,
@@ -1572,27 +1577,53 @@ export class DesktopBrowserHarness {
     if (!office.pdfLines) {
       office.pdfLines = this.defaultPdfLines();
     }
-    const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.line_id);
-    if (idx < 0) {
-      return { kind: 'refused', message: 'Target line not found' };
+    if (!office.pdfSnapshots) {
+      office.pdfSnapshots = new Map([
+        [office.data_base64, office.pdfLines.map(line => ({ ...line }))],
+      ]);
     }
-    if (office.pdfLines[idx].text !== params.expected_text) {
-      return { kind: 'refused', message: 'Text mismatch' };
+    let updatedLines;
+    let updatedBase64;
+    if (typeof params.restore_data_base64 === 'string' && params.restore_data_base64.length > 0) {
+      const snapLines = office.pdfSnapshots.get(params.restore_data_base64);
+      if (!snapLines) {
+        return { kind: 'refused', message: 'Unknown PDF snapshot in harness' };
+      }
+      updatedLines = snapLines.map(line => ({ ...line }));
+      updatedBase64 = params.restore_data_base64;
+    } else {
+      const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.line_id);
+      if (idx < 0) {
+        return { kind: 'refused', message: 'Target line not found' };
+      }
+      if (office.pdfLines[idx].text !== params.expected_text) {
+        return { kind: 'refused', message: 'Text mismatch' };
+      }
+      const nextText = Array.isArray(params.segments) && params.segments.length > 0
+        ? params.segments.map(s => s.text || '').join('')
+        : params.replacement_text;
+      updatedLines = office.pdfLines.map((line, i) => {
+        if (i !== idx) return { ...line };
+        const nextMaxX = line.min_x + Math.max(20, nextText.length * 10.5);
+        return {
+          ...line,
+          text: nextText,
+          expected_line_texts: [nextText],
+          max_x: nextMaxX,
+          trimmed_max_x: nextMaxX,
+        };
+      });
+      updatedBase64 = this.buildTwoPagePdfBase64(updatedLines);
+      office.pdfSnapshots.set(
+        updatedBase64,
+        updatedLines.map(line => ({ ...line })),
+      );
     }
-    const updatedLines = office.pdfLines.map((line, i) =>
-      i === idx
-        ? {
-            ...line,
-            text: params.replacement_text,
-            max_x: line.min_x + Math.max(20, params.replacement_text.length * 10.5),
-          }
-        : { ...line },
-    );
     const nextEditCount = (office.editCount || 0) + 1;
     office.editCount = nextEditCount;
     office.pdfLines = updatedLines;
     office.sig = `${office.sig}:edit-${nextEditCount}`;
-    office.data_base64 = this.buildTwoPagePdfBase64(updatedLines);
+    office.data_base64 = updatedBase64;
     // Simulate real OS filesystem watcher notification triggered by write_atomic
     const watch = this.requests.filter(r => r.method === 'fs.watch').at(-1);
     if (watch?.params?.generation != null) {

@@ -7,23 +7,73 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     inspect_req.to_json(),
   )
   assert_eq(decoded_inspect, inspect_req)
-  let line : @protocol.PdfEditableLine = {
-    page: 1,
-    line_id: "p1:s0:o3-3:l0",
+  let span0 : @protocol.PdfEditableSpan = {
+    span_index: 0,
+    line_index: 0,
+    text: "OpenSeek ",
     min_x: 72.0,
     min_y: 705.5,
-    max_x: 286.52,
+    max_x: 156.0,
     max_y: 728.62,
     baseline_x: 72.0,
     baseline_y: 710.0,
-    text: "OpenSeek PDF preview",
     font_size_user: 20.0,
+    font_weight: 700,
     font_family: "STSongti-SC-Bold",
     is_serif: true,
     is_monospace: false,
     is_bold: true,
     is_italic: false,
     text_color: "#1e3a8a",
+  }
+  let span1 : @protocol.PdfEditableSpan = {
+    span_index: 1,
+    line_index: 0,
+    text: "PDF preview",
+    min_x: 156.0,
+    min_y: 707.0,
+    max_x: 286.52,
+    max_y: 725.0,
+    baseline_x: 156.0,
+    baseline_y: 710.0,
+    font_size_user: 16.0,
+    font_weight: 500,
+    font_family: "FiraCode-Medium",
+    is_serif: false,
+    is_monospace: true,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#e2e8f0",
+  }
+  let line : @protocol.PdfEditableLine = {
+    page: 1,
+    line_id: "p1:s0:o3-3:l0",
+    line_ids: ["p1:s0:o3-3:l0", "p1:s0:o5-5:l1"],
+    expected_line_texts: ["OpenSeek PDF", "preview"],
+    min_x: 72.0,
+    min_y: 685.5,
+    max_x: 286.52,
+    max_y: 728.62,
+    trimmed_min_x: 74.0,
+    trimmed_min_y: 685.5,
+    trimmed_max_x: 286.52,
+    trimmed_max_y: 728.62,
+    baseline_x: 72.0,
+    baseline_y: 710.0,
+    text: "OpenSeek PDF preview",
+    font_size_user: 20.0,
+    font_weight: 700,
+    font_family: "STSongti-SC-Bold",
+    is_serif: true,
+    is_monospace: false,
+    is_bold: true,
+    is_italic: false,
+    text_color: "#1e3a8a",
+    spans: [span0, span1],
+    is_multiline_paragraph: true,
+    wrap_width_user: 214.52,
+    line_leading_user: 24.0,
+    first_line_indent_user: 0.0,
     editable: true,
   }
   for
@@ -43,13 +93,30 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     expected_sig: "100:0:100:0:2048",
     page: 1,
     line_id: "p1:s0:o3-3:l0",
+    line_ids: ["p1:s0:o3-3:l0", "p1:s0:o5-5:l1"],
     expected_text: "OpenSeek PDF preview",
+    expected_line_texts: ["OpenSeek PDF", "preview"],
     replacement_text: "OpenSeek PDF edited",
+    segments: [
+      { span_index: Some(0), text: "OpenSeek ", },
+      { span_index: Some(1), text: "PDF edited", },
+    ],
+    wrap_width_user: Some(214.52),
+    line_leading_user: Some(24.0),
+    restore_data_base64: None,
   }
   let decoded_edit : @protocol.EditPdfTextPayload = @json.from_json(
     edit_req.to_json(),
   )
   assert_eq(decoded_edit, edit_req)
+  let restore_req : @protocol.EditPdfTextPayload = {
+    ..edit_req,
+    restore_data_base64: Some("JVBERi0xLjQK"),
+  }
+  let decoded_restore : @protocol.EditPdfTextPayload = @json.from_json(
+    restore_req.to_json(),
+  )
+  assert_eq(decoded_restore, restore_req)
   for
     reply in (
       [
@@ -65,7 +132,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
 }
 
 ///|
-test "PdfEditableLine decoder rejects inverted bounding boxes and invalid pages" {
+test "PdfEditableLine decoder rejects inverted bounding boxes and fills minimal defaults" {
   let bad_box : @protocol.PdfEditableLine? = Some(
     @json.from_json({
       "page": 1,
@@ -108,11 +175,11 @@ test "PdfEditableLine decoder rejects inverted bounding boxes and invalid pages"
   })
   assert_eq(minimal_line.baseline_x, 72.0)
   assert_eq(minimal_line.baseline_y, 704.0)
-  assert_eq(minimal_line.font_family, "")
-  assert_false(minimal_line.is_serif)
-  assert_false(minimal_line.is_monospace)
-  assert_false(minimal_line.is_bold)
-  assert_false(minimal_line.is_italic)
+  assert_eq(minimal_line.trimmed_min_x, 72.0)
+  assert_eq(minimal_line.font_weight, 400)
+  assert_eq(minimal_line.line_ids, ["p1:s0:o3-3:l0"])
+  assert_eq(minimal_line.expected_line_texts, ["Minimal"])
+  assert_false(minimal_line.is_multiline_paragraph)
   assert_eq(minimal_line.text_color, "#000000")
   let pattern_line : @protocol.PdfEditableLine = @json.from_json({
     "page": 1,

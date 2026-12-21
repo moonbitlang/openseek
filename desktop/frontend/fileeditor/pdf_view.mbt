@@ -93,6 +93,30 @@ fn pdf_viewer_toolbar(
         on_click=dispatch(PdfEditModeToggled),
       ),
     )
+    if document.edit_mode {
+      controls.push(
+        @ui.icon_button(
+          ui(locale, PdfEditUndo),
+          "↶",
+          class="office-viewer-control pdf-edit-undo-button",
+          disabled=!ready ||
+            document.saving_line is Some(_) ||
+            document.undo_stack.is_empty(),
+          on_click=dispatch(PdfEditUndoRequested),
+        ),
+      )
+      controls.push(
+        @ui.icon_button(
+          ui(locale, PdfEditRedo),
+          "↷",
+          class="office-viewer-control pdf-edit-redo-button",
+          disabled=!ready ||
+            document.saving_line is Some(_) ||
+            document.redo_stack.is_empty(),
+          on_click=dispatch(PdfEditRedoRequested),
+        ),
+      )
+    }
   }
   controls.push(
     @ui.icon_button(

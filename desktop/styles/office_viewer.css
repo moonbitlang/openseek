@@ -1415,16 +1415,16 @@
   margin: 0;
   box-sizing: border-box;
   background: transparent;
-  border: 1px dashed color-mix(in srgb, var(--color-accent) 28%, transparent);
-  border-radius: 1px;
+  border: 1px solid transparent;
+  border-radius: 2px;
   cursor: text;
+  transition: border-color 110ms ease, background-color 110ms ease;
 }
 
 .pdf-inplace-line-box:enabled:hover,
 .pdf-inplace-line-box:enabled:focus-visible {
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--color-accent) 85%, transparent);
-  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 72%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
 }
 
 .pdf-inplace-line-box:enabled:focus-visible {
@@ -1448,34 +1448,48 @@
   z-index: 6;
   pointer-events: auto;
   box-sizing: content-box;
-  min-width: 0;
+  min-width: 2px;
   padding: 0;
   margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 1px;
   box-shadow: none;
   appearance: none;
   -webkit-appearance: none;
-  color-scheme: light;
   background: transparent;
   color: #000000;
   caret-color: currentColor;
   font-kerning: normal;
+  font-variant-ligatures: none;
   line-height: normal;
+  white-space: pre;
+  outline: none;
 }
 
-.pdf-inplace-edit-input::selection {
-  background: rgba(59, 130, 246, 0.28);
+.pdf-inplace-edit-input.paragraph {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.pdf-inplace-rich-span {
+  display: inline;
+  vertical-align: baseline;
+  caret-color: currentColor;
+}
+
+.pdf-inplace-edit-input::selection,
+.pdf-inplace-rich-span::selection {
+  background: rgba(59, 130, 246, 0.30);
 }
 
 .pdf-inplace-edit-input:focus {
-  outline: 1px solid color-mix(in srgb, var(--color-accent) 82%, transparent) !important;
-  outline-offset: 0;
+  outline: 1px solid color-mix(in srgb, var(--color-accent) 78%, transparent) !important;
+  outline-offset: 1px;
 }
 
 .pdf-inplace-edit-input.saving {
   outline: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent) !important;
-  outline-offset: 0;
+  outline-offset: 1px;
   cursor: progress;
 }
 
