@@ -199,6 +199,17 @@ fn State::load_older(
 }
 
 ///|
+fn Conversation::pending_cache_after_failure(
+  self : Conversation,
+  error : Failure?,
+) -> Int32? {
+  match error {
+    Some(Unauthorized | Http(403)) => None
+    _ => self.history_cache_request
+  }
+}
+
+///|
 fn Conversation::fence_history(
   self : Conversation,
   request : Int32,
@@ -1197,6 +1208,7 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation.clear_progress().fence_history(request),
         live_task: None,
+        history_cache_request: conversation.pending_cache_after_failure(error),
         // Fence history reads from the interrupted connection. Only a fresh
         // snapshot can establish the run state for the following history read.
         stream: None,
@@ -1237,12 +1249,16 @@ pub fn update(
       let conversation = state.conversations
         .get(id)
         .unwrap_or(Conversation::empty())
+      let read_cache = !conversation.history_cached &&
+        !conversation.history_reading
+      // While retrying the initial load, detach the previous observer so its
+      // disconnect cannot invalidate the replacement read.
       let next = if (
           conversation.outgoing is Some(_) &&
           conversation.watch_status != Disconnected
         ) ||
         conversation.sending ||
-        conversation.stream is Some({ active: true, .. }) {
+        (!read_cache && conversation.stream is Some({ active: true, .. })) {
         state
       } else {
         state.replace(id, {
@@ -1263,17 +1279,17 @@ pub fn update(
           notice: None,
         })
       }
-      let (next, command) = if token is Some(token) &&
-        !conversation.history_cached &&
-        !conversation.history_reading &&
-        conversation.history_cache_request is None {
+      // Share an active refresh. Once it fails, reopening supersedes any
+      // outstanding cache read without waiting for the bridge deadline.
+      let (next, command) = if read_cache && token is Some(token) {
         next.read_persistent_history(id, token, emit)
       } else {
         next.load(id, token, emit, reuse=true)
       }
       (next, command, None)
     }
-    CachedHistoryLoaded(epoch, id, request, history) => {
+    HistoryCacheSlow(epoch, id, request)
+    | CachedHistoryLoaded(epoch, id, request, _) => {
       guard epoch == state.epoch &&
         state.conversations.get(id) is Some(conversation) &&
         conversation.history_cache_request == Some(request) else {
@@ -1281,6 +1297,15 @@ pub fn update(
       }
       let awaiting_cache = conversation.request == request &&
         conversation.history_reading
+      guard msg is CachedHistoryLoaded(_, _, _, history) else {
+        guard awaiting_cache && token is Some(_) else {
+          return (state, @cmd.none, None)
+        }
+        // The slow timer starts the refresh but keeps the cache reply eligible.
+        let next = state.replace(id, { ..conversation, history_reading: false, })
+        let (next, command) = next.load(id, token, emit)
+        return (next, command, None)
+      }
       // A boundary observed during the cache read is covered by the network
       // read that follows it, which starts after that boundary.
       let conversation = {
@@ -1583,6 +1608,9 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation,
         history_reading: false,
+        history_cache_request: conversation.pending_cache_after_failure(
+          Some(error),
+        ),
         loading: false,
         watch_status: if recovering && !retry {
           Disconnected

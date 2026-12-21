@@ -36,17 +36,17 @@ extension XCTestCase {
         let window = UIWindow(windowScene: scene)
         defer { window.rootViewController = nil; window.isHidden = true; previous?.makeKey() }
 
-        func launch(allowSignIn: Bool) throws -> (ConsoleController, WKWebView) {
+        func launch(offlineReopen: Bool) throws -> (ConsoleController, WKWebView) {
             let controller = ConsoleController(websiteDataStore: store, pageDefaults: defaults)
             controller.loadViewIfNeeded()
             let web = try XCTUnwrap(controller.composer.web)
-            web.configuration.userContentController.addUserScript(networkFixture(allowSignIn: allowSignIn))
+            web.configuration.userContentController.addUserScript(networkFixture(offlineReopen: offlineReopen))
             window.rootViewController = controller
             window.makeKeyAndVisible()
             return (controller, web)
         }
 
-        let (controller, web) = try launch(allowSignIn: true)
+        let (controller, web) = try launch(offlineReopen: false)
         try await waitForFrontend(web, at: route)
         try await waitForPageCondition("window.network?.disconnect", in: web, named: "initial history request")
         _ = try await web.evaluateJavaScript("network.disconnect()")
@@ -103,7 +103,7 @@ extension XCTestCase {
                                        timeout: WebKitTimeout.navigation)
 
         // All routes, including account exchange, are offline on the second launch.
-        let (restored, reopened) = try launch(allowSignIn: false)
+        let (restored, reopened) = try launch(offlineReopen: true)
         try await waitForFrontend(reopened, at: route)
         try await waitForPageCondition("window.network?.disconnect", in: reopened, named: "history refresh after reopening")
         try await waitForPageCondition(cachedMessage, in: reopened, named: "cached message accessible after reopening",
@@ -132,7 +132,7 @@ extension XCTestCase {
         let (firstDrawer, navigator) = try sidebar()
         navigator.perform(.newCloud)
         try await waitUntil("new Cloud draft") {
-            reopened.url?.path.hasPrefix("/cloud/draft/") == true && firstDrawer.parent == nil
+            reopened.url == Console.home && firstDrawer.parent == nil
         }
         offlineMenu.sendActions(for: .primaryActionTriggered)
         let (secondDrawer, recent) = try sidebar()
@@ -219,20 +219,32 @@ extension XCTestCase {
         add(attachment)
     }
 
-    private func networkFixture(allowSignIn: Bool) -> WKUserScript {
+    private func networkFixture(offlineReopen: Bool) -> WKUserScript {
         WKUserScript(source: """
             localStorage.setItem('openseek.language', 'zh-Hans');
             const network = window.network = {online: false, reads: []};
+            if (\(offlineReopen)) {
+                // Hold the real cache reply until the network refresh starts, regardless of simulator speed.
+                const refresh = new Promise(resolve => network.releaseHistory = resolve);
+                const handlers = Object.getPrototypeOf(window.webkit.messageHandlers.consoleHistoryCache);
+                const post = handlers.postMessage;
+                handlers.postMessage = function(request) {
+                    const reply = post.call(this, request);
+                    if (request?.action !== 'read' || request.session !== '\(session)') return reply;
+                    return Promise.all([reply, refresh]).then(([result]) => result);
+                };
+            }
             window.WebSocket = class extends EventTarget { close() {} };
             window.fetch = async (input, options) => {
                 const path = new URL(new Request(input, options).url).pathname;
                 const id = '\(session)';
-                if (\(allowSignIn)) {
+                if (\(!offlineReopen)) {
                     if (path === '/v2/auth/me') return Response.json({user_id:'123', login:'Fixture', avatar_url:''});
                     if (path === '/v2/auth/session') return Response.json(\(account));
                 }
                 if (path.endsWith('/messages')) {
                     network.reads.push(path.split('/')[3]);
+                    network.releaseHistory?.();
                     if (!network.online) {
                         await new Promise(resolve => network.disconnect = resolve);
                         network.failed = true;
@@ -242,7 +254,7 @@ extension XCTestCase {
                     return Response.json({generating:false, messages:[{task_id:id,kind:'assistant_message',data:{content},created_at:1000}],
                         session:{events:[{sequence:1,ts:1000,item:{kind:'assistant',payload:{content}}}]}});
                 }
-                if (\(allowSignIn) && path === '/v1/sessions') return Response.json({sessions:[id, '22222222-2222-4222-8222-222222222222'].map(
+                if (\(!offlineReopen) && path === '/v1/sessions') return Response.json({sessions:[id, '22222222-2222-4222-8222-222222222222'].map(
                     id => ({id, title:'离线测试', updated_at:1000, generating:false, archived:false}))});
                 if (!network.online) throw new TypeError('Load failed');
                 if (path.endsWith('/events')) return new Response(new ReadableStream(), {headers:{'Content-Type':'text/event-stream'}});
