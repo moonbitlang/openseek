@@ -1,28 +1,19 @@
 ///|
-const HistoryCacheWriteTimeoutMs = 1000
+const HistoryCacheShortTimeoutMs = 1000
 
 ///|
 // Allow the refresh to proceed without a validator after this delay.
 const HistoryRefreshDelayMs = 1000
 
 ///|
-// A slow read can still supply an offline page after the refresh starts.
-const HistoryCacheReadTimeoutMs = 15000
+// Allow a slow cache to finish after the network refresh starts.
+const HistoryCacheTimeoutMs = 15000
 
 ///|
 fn history_cache_read(action : @protocol.CloudHistoryCacheAction) -> Bool {
   match action {
     Read(..) | List => true
     Write(..) | Remove(_) | SaveTitles(_) => false
-  }
-}
-
-///|
-fn history_cache_timeout(read~ : Bool) -> Int32 {
-  if read {
-    HistoryCacheReadTimeoutMs
-  } else {
-    HistoryCacheWriteTimeoutMs
   }
 }
 
@@ -106,7 +97,11 @@ async fn State::history_cache(
     }
   } else if ios_history_cache() is Some(handler) {
     let request : @protocol.CloudHistoryCacheRequest = { token, action, }
-    let timeout = history_cache_timeout(read=history_cache_read(action))
+    let timeout = if history_cache_read(action) {
+      HistoryCacheTimeoutMs
+    } else {
+      HistoryCacheShortTimeoutMs
+    }
     try {
       let reply = @interop.js_method_promise(
         handler,

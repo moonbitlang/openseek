@@ -1,20 +1,20 @@
 ///|
 priv struct BrowserHistoryCache {
-  mutex : @async.Mutex
+  cleanups : Map[String, @async.CondVar]
   mut epoch : Int32
   mut user : String?
   unpersisted_cleanup : Set[String]
-  mut running : (@indexeddb.Transaction, @protocol.CloudHistoryCacheAction)?
+  running : Array[(@indexeddb.Transaction, @protocol.CloudHistoryCacheAction)]
   deleted : Set[String]
 }
 
 ///|
 let indexed_history_store : BrowserHistoryCache = {
-  mutex: @async.Mutex(),
+  cleanups: Map([]),
   epoch: 0,
   user: None,
   unpersisted_cleanup: Set([]),
-  running: None,
+  running: [],
   deleted: Set([]),
 }
 
@@ -91,8 +91,8 @@ fn abort_history_transaction(tx : @indexeddb.Transaction) -> Unit {
 }
 
 ///|
-/// Keep every transaction ordered with logout cleanup. The epoch and deletion
-/// checks run again after opening IndexedDB, before any pages can be written.
+/// IndexedDB orders conflicting transactions. Only one cleanup per key owns
+/// the marker, so a duplicate cannot clear it while deletion is still pending.
 async fn BrowserHistoryCache::access(
   self : BrowserHistoryCache,
   action? : @protocol.CloudHistoryCacheAction,
@@ -102,16 +102,26 @@ async fn BrowserHistoryCache::access(
   operation : (String, @indexeddb.ObjectStore) -> @indexeddb.Request raise @indexeddb.IndexedDBError,
 ) -> Array[Json] {
   if cleanup is Some(key) {
+    guard !self.cleanups.contains(key) else { return [] }
+    self.cleanups[key] = @async.CondVar::Cond()
     if @base_browser.local_storage_set(key, "1") is Err(_) {
       // Quota errors still allow us to fence this document.
       self.unpersisted_cleanup.insert(key)
     }
   }
-  self.mutex.acquire()
-  defer self.mutex.release()
+  defer (if cleanup is Some(key) &&
+    self.cleanups.remove_and_get(key) is Some(done) {
+    done.broadcast()
+  })
   guard valid() else { return [] }
   let read = action is Some(a) && history_cache_read(a)
-  let timeout = history_cache_timeout(read~)
+  // A fresh response can queue behind its own slow read in IndexedDB.
+  // Give ordinary writes the same budget so they can replace stale pages.
+  let timeout = if cleanup is Some(_) {
+    HistoryCacheShortTimeoutMs
+  } else {
+    HistoryCacheTimeoutMs
+  }
   @async.with_timeout(timeout, () => {
     let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
       db,
@@ -138,12 +148,13 @@ async fn BrowserHistoryCache::access(
       }
     })
     defer db.close()
+    // A delete or sign-out can supersede this operation during open().
     guard valid() else { return [] }
     let tx = db.transaction(stores, if read { ReadOnly } else { ReadWrite })
-    self.running = if cleanup is None { action.map(a => (tx, a)) } else { None }
-    defer {
-      self.running = None
+    if cleanup is None && action is Some(a) {
+      self.running.push((tx, a))
     }
+    defer self.running.retain(entry => !physical_equal(entry.0, tx))
     errdefer abort_history_transaction(tx)
     let queries = stores.map(name => operation(name, tx.store(name)))
     tx.wait()
@@ -165,7 +176,7 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
     if cache.epoch == 0 {
       cache.listen_for_cleanup()
     }
-    if cache.running is Some((tx, _)) {
+    for (tx, _) in cache.running {
       abort_history_transaction(tx)
     }
     cache.epoch = self.epoch
@@ -231,12 +242,18 @@ async fn State::indexed_history_cache(
   if action is Remove(session~) {
     cache.deleted.insert(history_cleanup_key(user, session~))
     // Do not queue a deletion behind a slow catalog or the deleted page.
-    match cache.running {
-      Some((tx, List)) => abort_history_transaction(tx)
-      Some((tx, Read(session=id, ..))) if id == session =>
-        abort_history_transaction(tx)
-      _ => ()
+    for (tx, active) in cache.running {
+      match active {
+        List => abort_history_transaction(tx)
+        Read(session=id, ..) | Write(session=id, ..) if id == session =>
+          abort_history_transaction(tx)
+        _ => ()
+      }
     }
+  } else if cache.cleanups.get(account_key) is Some(done) {
+    // A returning account may still be clearing its previous login. Recheck
+    // the epoch and the marker after the purge succeeds or fails.
+    done.wait()
   }
   let stores = match action {
     Read(view=Minimal, ..) | Write(view=Minimal, ..) => ["minimalPages"]

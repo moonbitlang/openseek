@@ -2,7 +2,7 @@ import { test, expect } from './support/test.js';
 import { CloudHarness, cloudOrigin, sessionA, sessionB, settledResponse } from './support/cloud_harness.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
 
-async function offlineConversations(page) {
+async function savedConversations(page) {
   const cloud = new CloudHarness(page);
   for (const [id, content] of [[sessionA, 'Saved reply A'], [sessionB, 'Saved reply B']]) {
     cloud.histories.set(id, {
@@ -15,6 +15,11 @@ async function offlineConversations(page) {
   await cloud.open(sessionA);
   await cloud.open(sessionB);
   await expect.poll(async () => (await historyCacheRows(page)).length).toBe(2);
+  return cloud;
+}
+
+async function offlineConversations(page) {
+  const cloud = await savedConversations(page);
   await page.route(url => url.origin === cloudOrigin && url.pathname.endsWith('/messages'),
     route => route.request().method() === 'GET' ? route.abort('failed') : route.fallback());
   await cloud.goto();
@@ -68,6 +73,23 @@ test('a delayed IndexedDB page can restore a conversation after its refresh fail
   await expectOfflineB(cloud);
 });
 
+test('an online refresh replaces the saved page even when its write queues behind the read', async ({ page }) => {
+  const cloud = await savedConversations(page);
+  cloud.histories.get(sessionA).messages[0].data.content = 'Fresh reply A';
+  await cloud.goto();
+  await holdStore(page, 'minimalPages');
+  await cloud.row(sessionA).click();
+  await expect(page.locator('#transcript')).toContainText('Fresh reply A');
+  // Keep the store busy past the old one-second write deadline.
+  await page.evaluate(() => {
+    setTimeout(() => { window.releaseHistoryLock = true; }, 1600);
+  });
+  await expect.poll(async () => {
+    const rows = await historyCacheRows(page);
+    return rows.find(row => row.session === sessionA)?.page.messages[0]?.data.content;
+  }).toBe('Fresh reply A');
+});
+
 async function abortOnce(page, operation) {
   await page.evaluate(([method, id]) => {
     const original = IDBObjectStore.prototype[method];
@@ -100,15 +122,27 @@ async function deleteA(cloud) {
   await expect(cloud.row(sessionA)).toHaveCount(0);
 }
 
-test('an interrupted local delete cannot restore a confirmed deletion on offline reload', async ({ page }) => {
-  const cloud = await offlineConversations(page);
+async function blockCatalog(cloud) {
   // Another tab keeps the catalog read pending across navigation.
-  const blocker = await page.context().newPage();
+  const blocker = await cloud.page.context().newPage();
   const url = cloud.authOrigin + '/hold-history';
   await blocker.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await blocker.goto(url);
   await holdStore(blocker, 'titles');
   await cloud.goto();
+  return blocker;
+}
+
+test('saved messages open offline while the title catalog is blocked', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  const blocker = await blockCatalog(cloud);
+  await expectOfflineB(cloud);
+  await blocker.close();
+});
+
+test('an interrupted local delete cannot restore a confirmed deletion on offline reload', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  const blocker = await blockCatalog(cloud);
   await deleteA(cloud);
   cloud.listStatus = 503;
   cloud.cached = false; // Do not wait for the deleted row in goto().
