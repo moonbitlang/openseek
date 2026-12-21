@@ -280,7 +280,7 @@ async fn run_config(
     approval?=payload.approval,
     max_steps?=payload.max_steps,
     session~,
-    workspace?=payload.workspace,
+    workspace=payload.workspace,
     mcp_config?,
   )
   if !payload.images.is_empty() && !config.supports_images() {
@@ -311,7 +311,7 @@ async fn session_command_config(
     approval?=settings.approval,
     max_steps?=settings.max_steps,
     session~,
-    workspace?=settings.workspace,
+    workspace=settings.workspace,
     mcp_config?,
   )
 }
@@ -335,7 +335,7 @@ async fn serve_config(
   approval? : @protocol.OpenSeekApproval,
   max_steps? : Int32,
   session~ : String,
-  workspace? : String,
+  workspace~ : String,
   mcp_config? : McpConfig,
 ) -> RunConfig {
   let engine = manager.engine
@@ -345,34 +345,10 @@ async fn serve_config(
     runtime_dir=manager.runtime_dir,
     account_session=manager.account_session,
   )
-  // A workspace run happens in the project directory itself, with the
-  // session's durable record in the in-project store. Only registered
-  // workspaces qualify — the registry, not the payload, decides which
-  // directories a run may work in.
-  let hinted : @pathx.Absolute? = if workspace is Some(path) {
-    let absolute = @pathx.Absolute::parse_resource_path(path)
-    match manager.workspaces.registered_dir(absolute) {
-      Some(dir) => Some(dir)
-      None => raise EngineError("\{path} is not a registered workspace")
-    }
-  } else {
-    None
-  }
-  // Every run belongs to a workspace. The hint names one; a hint-less client
-  // resuming an existing conversation recovers the workspace that already
-  // owns the durable record, so one id can never fork into two histories.
-  // With neither, there is nowhere to run — the client must attach a project
-  // rather than have the host invent a directory.
-  let dir = if hinted is Some(dir) {
-    dir
-  } else if @session_store.workspace_of(session, workspaces=manager.workspaces)
-    is Some(dir) {
-    dir
-  } else {
-    raise EngineError(
-      "this conversation has no workspace; attach a project first",
-    )
-  }
+  let scope = @session_store.Scope::for_workspace(
+    workspace,
+    workspaces=manager.workspaces,
+  )
   let (model, context_window, openai_supports_images, resolved_reasoning_effort) : (
     String,
     Int32?,
@@ -457,14 +433,17 @@ async fn serve_config(
     approval: approval.unwrap_or(ApprovalAsk),
     max_steps: configured_max_steps(max_steps),
     engine,
-    // A run happens in the workspace directory itself, unless the session is
-    // bound to one of its worktrees — then it works in that checkout, on
-    // every turn and not only the binding one. A binding whose checkout
-    // vanished refuses here rather than moving the agent into the main tree
-    // behind the user's back.
-    cwd: Some(@worktree.run_dir(dir, session).to_path()),
+    // Both standalone folders and worktrees require explicit recovery
+    // when the bound directory disappears.
+    cwd: Some(
+      if scope.standalone {
+        scope.ensure_conversation(session).to_path()
+      } else {
+        @worktree.run_dir(scope.workspace, session).to_path()
+      },
+    ),
     session,
-    session_root: Some(@workspaces.store_root(dir)),
+    session_root: Some(scope.root),
     mcp_config,
   }
 }
@@ -677,7 +656,7 @@ async test "run config ignores OPENSEEK_API_URL in favor of the settings" {
     approval: None,
     max_steps: None,
     session: "s-default",
-    workspace: Some(workspace),
+    workspace,
   })
   assert_true(config.api_url is None)
   assert_eq(config.api_key, "sk-official")
@@ -695,7 +674,7 @@ async test "run config ignores OPENSEEK_API_URL in favor of the settings" {
     approval: Some(ApprovalReview),
     max_steps: None,
     session: "s-default",
-    workspace: Some(workspace),
+    workspace,
   })
   assert_true(reviewed.approval is ApprovalReview)
   assert_eq(reviewed.system_prompt, Some("  Custom instructions\n中文\n"))
@@ -718,7 +697,7 @@ async test "run config rejects a blank session" {
           approval: None,
           max_steps: None,
           session,
-          workspace: None,
+          workspace: "/workspace",
         }),
       )
       "no error"
@@ -772,39 +751,14 @@ async test "host chooses durable placement from workspace state" {
     approval: None,
     max_steps: None,
     session: "s-workspace",
-    workspace: None,
+    workspace: workspace_resource,
   })
   assert_eq(
     config.session_root.map(root => root.to_string()),
     Some("\{workspace}/.openseek"),
   )
   assert_eq(config.cwd.map(cwd => cwd.to_string()), Some(workspace))
-  // A hint-less session that no attached workspace claims has nowhere to run.
-  // The host refuses instead of inventing a directory and a store for it,
-  // which is what would fork one id into two histories.
-  let unclaimed = try {
-    ignore(
-      run_config(manager, {
-        system_prompt: None,
-        images: [],
-        task: "fresh",
-        submission_id: None,
-        model: None,
-        thinking: None,
-        reasoning_effort: None,
-        approval: None,
-        max_steps: None,
-        session: "s-unclaimed",
-        workspace: None,
-      }),
-    )
-    "no error"
-  } catch {
-    EngineError(detail) => detail
-    error => "\{error}"
-  }
-  assert_true(unclaimed.contains("has no workspace"))
-  let attached = run_config(manager, {
+  let request : @protocol.StartPayload = {
     system_prompt: None,
     images: [],
     task: "attached",
@@ -815,13 +769,35 @@ async test "host chooses durable placement from workspace state" {
     approval: None,
     max_steps: None,
     session: "s-attached",
-    workspace: Some(workspace_resource),
-  })
+    workspace: workspace_resource,
+  }
+  let attached = run_config(manager, request)
   assert_eq(
     attached.session_root.map(root => root.to_string()),
     Some("\{workspace}/.openseek"),
   )
   assert_eq(attached.cwd.map(cwd => cwd.to_string()), Some(workspace))
+  guard @session_store.conversation_scope(workspaces) is Some(scope) else {
+    fail("missing home")
+  }
+  let independent = {
+    ..request,
+    session: "s-independent",
+    workspace: scope.workspace.resource_path(),
+  }
+  let run = run_config(manager, independent)
+  assert_eq(run.session_root, Some(scope.root))
+  let cwd = scope.workspace.join("s-independent")
+  assert_eq(run.cwd, Some(cwd.to_path()))
+  @fs.remove(cwd.to_string(), recursive=true)
+  try run_config(manager, independent) catch {
+    @session_store.StoreError(message) =>
+      assert_true(message.contains("missing"))
+    error => raise error
+  } noraise {
+    _ => fail("a missing directory must not silently restart empty")
+  }
+  assert_false(@fs.exists(cwd.to_string()))
 }
 
 ///|

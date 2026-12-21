@@ -36,3 +36,20 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
     expect(asset.status).toBe(200);
   }
 });
+
+test('plain conversation without diagrams does not fetch Mermaid assets', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Say hello' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: 'Plain text reply without diagrams.' } } },
+  ];
+  await app.install();
+  const scripts = [];
+  page.on('response', response => {
+    if (response.request().resourceType() === 'script') scripts.push(response.url());
+  });
+  await page.goto('/index.html?device=device-a');
+  await app.openSession();
+  await expect(page.locator('#transcript')).toContainText('Plain text reply without diagrams.');
+  expect(scripts.some(url => url.includes('/mermaid/'))).toBe(false);
+});

@@ -318,3 +318,102 @@ test "unlisted conversation labels never fall back to the product name" {
     "@src/main.mbt",
   )
 }
+
+///|
+test "selected_conversation_title retains the selected conversation title during loading and failure" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let base = test_model().with_dev(dev => {
+    ..dev,
+    sessions: [
+      {
+        id: "desktop-loading",
+        title: Some("Investigate parser bug"),
+        workspace,
+        workspace_name: "work",
+        updated_at_ms: Some(1.0),
+        model_settings: None,
+        pull_requests: [],
+      },
+    ],
+    archived: [
+      {
+        id: "desktop-archived",
+        title: Some("Old release notes"),
+        workspace,
+        workspace_name: "work",
+        updated_at_ms: Some(1.0),
+        model_settings: None,
+        pull_requests: [],
+      },
+    ],
+  })
+  // Live host conversation keeps its catalog title while loading and after load failure.
+  let (_, loading) = update(
+    dispatch,
+    OpenSession(@interop.ChannelId::Local, "desktop-loading"),
+    base,
+  )
+  assert_true(
+    loading.loading_conversation
+    is Some({ channel: Local, session: "desktop-loading", }),
+  )
+  assert_eq(loading.selected_conversation_title(), "Investigate parser bug")
+  let failure = SessionLoadFailed(
+    session="desktop-loading",
+    message="no such file",
+    generation=1,
+  )
+  let (_, retry2) = update_dev(dispatch, failure, loading)
+  assert_eq(retry2.selected_conversation_title(), "Investigate parser bug")
+  let (_, retry3) = update_dev(dispatch, failure, retry2)
+  let (_, failed) = update_dev(dispatch, failure, retry3)
+  assert_true(failed.conversation_load_failure is Some(_))
+  assert_eq(failed.selected_conversation_title(), "Investigate parser bug")
+  // Archived host conversation also retains its catalog title while loading and after failure.
+  let (_, loading_archived) = update(
+    dispatch,
+    OpenArchivedSession(
+      @interop.ChannelId::Local,
+      session="desktop-archived",
+      workspace~,
+    ),
+    base,
+  )
+  assert_eq(loading_archived.selected_conversation_title(), "Old release notes")
+  let archived_failure = SessionLoadFailed(
+    session="desktop-archived",
+    message="archive unreadable",
+    generation=1,
+  )
+  let (_, a2) = update_dev(dispatch, archived_failure, loading_archived)
+  let (_, a3) = update_dev(dispatch, archived_failure, a2)
+  let (_, archived_failed) = update_dev(dispatch, archived_failure, a3)
+  assert_true(
+    archived_failed.find_conversation(
+      @interop.ChannelId::Local,
+      "desktop-archived",
+    )
+    is Some({ sync: ReloadFailed(..), .. }),
+  )
+  assert_eq(archived_failed.selected_conversation_title(), "Old release notes")
+  // Cloud conversation retains its sidebar title while loading and after load failure.
+  let cloud_base = {
+    ..integrated_cloud_model(),
+    selected_conversation: None,
+    cloud: { ..integrated_cloud_model().cloud, conversations: Map([]), },
+  }
+  let (_, cloud_loading) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    cloud_base,
+  )
+  assert_eq(cloud_loading.selected_conversation_title(), "Cloud conversation")
+  let request = cloud_loading.cloud.conversations.get("cloud-a").unwrap().request
+  let (_, cloud_failed) = update(
+    dispatch,
+    CloudAction(@cloud.LoadFailed(3, "cloud-a", request, Unreachable)),
+    cloud_loading,
+  )
+  assert_eq(cloud_failed.selected_conversation_title(), "Cloud conversation")
+}

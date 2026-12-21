@@ -58,6 +58,7 @@ pub async fn submit_session_message(
   manager : EngineManager,
   sink : EventSink,
   session : String,
+  scope : @session_store.Scope,
   text : String,
   submission_id : String,
   notify : (MessageReceipt) -> Unit,
@@ -72,6 +73,9 @@ pub async fn submit_session_message(
       raise EngineError("conversation is changing; message was not submitted")
     }
     if slot.live() is Some(live) {
+      guard live.session_root == Some(scope.root) else {
+        raise EngineError("conversation workspace changed")
+      }
       match live.phase {
         Compacting(..) =>
           raise EngineError(
@@ -120,7 +124,7 @@ pub async fn submit_session_message(
     images: [],
     submission_id: Some(submission_id),
     session,
-    workspace: None,
+    workspace: scope.workspace.resource_path(),
     model: None,
     thinking: None,
     reasoning_effort: None,

@@ -333,3 +333,33 @@ test "historical diffs deduplicate exact commits and distinguish revisions" {
   assert_true(@dock.file_paths(state).is_empty())
   assert_true(@dock.active_file(state) is None)
 }
+
+///|
+test "closing all tabs enters the empty launcher state and opens the next tab cleanly" {
+  let state = @dock.DockState::empty()
+    |> @dock.open_file(work_file("a.mbt"))
+    |> @dock.open_browser(7)
+    |> @dock.open_picker()
+    |> @dock.open_workflows()
+  let mut closed = state
+  for tab in @dock.tabs_to_close(state, All) {
+    closed = @dock.update(TabClosed(tab), closed)
+  }
+  assert_true(closed == @dock.DockState::empty())
+  assert_true(closed.tabs.is_empty())
+  assert_true(closed.active is None)
+  assert_true(@dock.file_paths(closed).is_empty())
+  assert_true(@dock.active_file(closed) is None)
+  assert_true(@dock.active_browser(closed) is None)
+  assert_true(@dock.tabs_to_close(closed, All).is_empty())
+  let next_file = @dock.open_file(closed, work_file("next.mbt"))
+  assert_true(next_file.tabs == [file_tab("next.mbt")])
+  assert_true(next_file.active == Some(file_tab("next.mbt")))
+  assert_true(@dock.active_file(next_file) == Some(work_file("next.mbt")))
+  let next_browser = @dock.open_browser(closed, 9)
+  assert_true(next_browser.tabs == [Browser(id=9)])
+  assert_true(next_browser.active == Some(Browser(id=9)))
+  assert_true(@dock.active_browser(next_browser) == Some(9))
+  // Earlier snapshots stay immutable after bulk close and subsequent opens.
+  assert_eq(state.tabs.length(), 4)
+}

@@ -132,6 +132,28 @@ record to determine whether an uncertain prompt landed. **Do not replay
 side effects on reconnect.** Submission IDs correlate work; resending the
 same ID does not prevent a second prompt.
 
+## Choosing a conversation directory
+
+`agent.start` and `agent.command` require a `workspace` from the selected
+host. Use a registered project path for project conversations. For an
+independent conversation, call `conversation.workspace` with its `session`
+ID and pass the returned `workspace` unchanged. The same value identifies
+the group in `session.list` and search results. It grants no access to the
+parent folder and adds no entry to `workspace.list`. A missing or null
+`workspace` fails decoding. The host never infers a launch directory from
+a session ID.
+
+The reply also includes `directory`, `missing` and `shared`. A new draft
+has a null directory and `missing: false`. The first run or attachment
+import allocates the folder on the host. If `missing` is true, history
+remains readable. Ask the user before repeating the query with
+`recreate: true` to create an empty folder. This cannot recover lost files.
+
+Forks and edits keep the same files. Side chats and subruns use their
+parent's directory. `shared` indicates that another top-level conversation
+still references the directory, including archived conversations. Archiving
+retains files. Permanent deletion removes them with the last reference.
+
 ## Run lifecycle and streaming
 
 A request ID matches a reply. A client `submission_id` matches a particular
@@ -209,6 +231,7 @@ the question answerable.
 
 - `auth.*`, `account.*`, `remote.*` — account identity and separate device access.
 - `agent.*` — run control, live progress and approval recovery.
+- `conversation.workspace` — independent conversation directories and recovery.
 - `session.*` — durable conversations, placement, artifacts and sharing.
 - `user_questions.*` — pending session input and answers.
 - `workspace.*`, `worktree.*` — registered projects and checkout ownership.

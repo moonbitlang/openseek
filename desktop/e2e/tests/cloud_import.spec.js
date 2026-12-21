@@ -55,10 +55,10 @@ test('New Session keeps GitHub navigation and local project search usable after 
   await page.setViewportSize({ width: 1280, height: 800 });
   const cloud = new CloudHarness(page, { desktop: true });
   await cloud.install();
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
+  let releaseRepos;
+  const reposGate = new Promise(resolve => { releaseRepos = resolve; });
   await page.route('**/v1/me/github/repos*', async route => {
-    await pending;
+    await reposGate;
     await route.fulfill({
       json: {
         connected: true,
@@ -84,7 +84,7 @@ test('New Session keeps GitHub navigation and local project search usable after 
     await github.hover();
     await expect(subpane).toBeVisible();
   } finally {
-    release();
+    releaseRepos();
   }
   const repo = subpane.getByRole('button', { name: 'moonbit-community/repo-14' });
   await expect(repo).toBeVisible();

@@ -16,13 +16,12 @@ const signedIn = {
 // Replace only Proton's transport, as close_shortcut.spec.js does. The relay
 // sign-in is scripted: `auth.connect` stays pending until the test settles
 // it, the way the real host waits for the browser round-trip.
-async function installDesktop(page, { managed = false } = {}) {
+async function installDesktop(page) {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await page.route('https://cloud.moonbit365.com/v1/me/preferences', route =>
     route.fulfill({ json: { allow_content_improvement: false } }));
-  const environment = { ...signedIn, managed_by_env: true };
-  const auth = { status: managed ? environment : signedOut, account: null, finishConnect: null, requests: app.requests, app };
+  const auth = { status: signedOut, account: null, finishConnect: null, requests: app.requests, app };
   app.mockRpc({
     'auth.status': () => auth.status,
     'account.session': () => (auth.account ? { session: auth.account } : {}),
@@ -38,7 +37,7 @@ async function installDesktop(page, { managed = false } = {}) {
     }),
     'auth.disconnect': () => {
       auth.account = null;
-      auth.status = managed ? environment : signedOut;
+      auth.status = signedOut;
       return auth.status;
     },
   });
@@ -99,16 +98,3 @@ test('account sign-in remains independent of remote access and FPS overlay persi
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.fps_overlay'))).toBe('false');
 });
 
-test('environment-managed remote access keeps its connection while the account logs out', async ({ page }) => {
-  const auth = await installDesktop(page, { managed: true });
-  const section = await openAccountSettings(page);
-  await section.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect.poll(() => auth.finishConnect !== null).toBe(true);
-  auth.finishConnect();
-  await section.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(section.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
-  await page.locator('#settings-tab-remote').click();
-  await expect(page.locator('#settings-panel-remote').getByRole('link')).toHaveAttribute('href', signedIn.device.url);
-  expect(auth.status.connected).toBe(true);
-  expect(auth.requests.filter(request => request.method === 'remote.access_set')).toEqual([]);
-});

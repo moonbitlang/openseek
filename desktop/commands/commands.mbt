@@ -64,6 +64,12 @@ pub let agent_runs : Command[@protocol.RunsPayload, @protocol.RunsReply] = Comma
 )
 
 ///|
+pub let conversation_workspace : Command[
+  @protocol.ConversationWorkspacePayload,
+  @protocol.ConversationWorkspaceReply,
+] = Command("conversation.workspace")
+
+///|
 pub let session_list : Command[@protocol.EmptyPayload, @protocol.SessionsReply] = Command(
   "session.list",
 )

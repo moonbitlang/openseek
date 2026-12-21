@@ -148,3 +148,55 @@ test('returning to a conversation restores scroll position and sending re-pins a
   await expect(transcript).toContainText('Streamed line 39');
   await expect.poll(() => distanceFromBottom(transcript)).toBeLessThanOrEqual(4);
 });
+
+test('minimal transcript clears jump to latest when the answered turn fits the viewport', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture minimal mode' } } },
+    {
+      sequence: 2,
+      item: {
+        kind: 'assistant',
+        payload: {
+          content: '',
+          tool_calls: [{ id: 'script', name: 'mbtx', arguments: JSON.stringify({ description: 'Check project details' }) }],
+        },
+      },
+    },
+    {
+      sequence: 3,
+      item: {
+        kind: 'assistant',
+        payload: {
+          content: Array.from({ length: 60 }, (_, index) => `Progress paragraph ${index}.`).join('\n\n'),
+        },
+      },
+    },
+  ];
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const transcript = page.locator('#transcript');
+  const jump = page.getByTitle('Jump to latest', { exact: true });
+  await expect(page.locator('#stream .minimal-tools')).toBeVisible();
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await expect(jump).toBeVisible();
+
+  // Removing the process from scrollTop=0 changes the available range
+  // without a scroll event. The old unpinned state must not leave a button
+  // over the answer.
+  const event = {
+    sequence: 4,
+    item: { kind: 'terminal', payload: { kind: 'finished', message: 'Finished checking.' } },
+  };
+  app.sessionEvents.push(event);
+  app.notify('session.event', {
+    session: 'session-1',
+    session_root: '/workspace/.openseek',
+    sequence: event.sequence,
+    event,
+  });
+  await expect(page.getByText('Finished checking.', { exact: true })).toBeVisible();
+  await expect(page.locator('#stream .minimal-call')).toHaveCount(0);
+  await expect(jump).toBeHidden();
+});

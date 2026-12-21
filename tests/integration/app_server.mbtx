@@ -140,6 +140,30 @@ fn main {
           @fs.read_file(root + "/engine-cwd").text().trim(),
           root + "/workspace",
         )
+        @fs.remove(root + "/engine-cwd")
+        let draft = request(ws, 5, "conversation.workspace", {
+          "session": "independent",
+        })
+        guard draft is { "workspace": String(workspace), "missing": false, .. } else {
+          fail(draft.stringify())
+        }
+        ignore(
+          request(ws, 6, "agent.start", {
+            "session": "independent",
+            "workspace": workspace,
+            "task": "fixture",
+            "images": [],
+            "model": "deepseek-flash",
+            "max_steps": 1,
+          }),
+        )
+        while !@fs.exists(root + "/engine-cwd") {
+          @async.sleep(10)
+        }
+        assert_eq(
+          @fs.read_file(root + "/engine-cwd").text().trim(),
+          root + "/.openseek/conversation/workspaces/independent",
+        )
         ws.close()
         assert_eq(child.wait(), 0)
         @fs.remove(root + "/engine-cwd")

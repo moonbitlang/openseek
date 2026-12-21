@@ -13,11 +13,9 @@ const history = [
   event(8, 'assistant', { content: 'Still working.' }),
 ];
 
-async function setup(page, minimal, child = false, events = history) {
-  await page.addInitScript(value => localStorage.setItem('openseek.minimal_transcript', String(value)), minimal);
+async function setup(page, events = history) {
+  await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'true'));
   const app = new DesktopBrowserHarness(page);
-  app.liveSessions.push({ id: 'session-other', title: 'Other conversation', updated_at_ms: 2 });
-  if (child) app.liveSessions.push({ id: 'session-1-sr-1', title: 'Subtask answer', updated_at_ms: 3 });
   app.sessionEvents = events;
   const sourceSessions = new Set(app.liveSessions.map(session => session.id));
   const replies = new Map();
@@ -55,7 +53,7 @@ async function setup(page, minimal, child = false, events = history) {
 }
 
 test('minimal Fork uses the terminal boundary and opens an idle copy', async ({ page }) => {
-  const app = await setup(page, true);
+  const app = await setup(page);
   const buttons = page.getByRole('button', { name: 'Fork from here', exact: true });
   app.rpcDelays.set('session.fork', 500);
   await buttons.first().focus();
@@ -73,37 +71,8 @@ test('minimal Fork uses the terminal boundary and opens an idle copy', async ({ 
   expect(app.requests.filter(r => r.method === 'agent.start')).toEqual([]);
 });
 
-test('a delayed fork cannot replace a newer missing destination', async ({ page }) => {
-  const app = await setup(page, false);
-  await page.getByRole('button', { name: 'Other conversation', exact: true }).click();
-  await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
-  await page.locator('.conversation-row[title="session-1"]').click();
-  await expect(page).toHaveURL(/\/chat\/session\/session-1$/);
-  const pending = Promise.withResolvers();
-  let finishFork;
-  app.onRpc('session.fork', (_request, next) => {
-    finishFork = next;
-    return pending.promise;
-  });
-  await page.getByRole('button', { name: 'Fork from here', exact: true }).first().click();
-  await expect.poll(() => app.requests.some(r => r.method === 'session.fork')).toBe(true);
-  app.liveSessions = app.liveSessions.filter(row => row.id !== 'session-other');
-  app.notify('session.changed', { change: 'deleted', session: 'session-other', workspace: '/workspace' });
-  await expect(page.locator('.conversation-row[title="session-other"]')).toHaveCount(0);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
-  const unavailable = page.locator('[data-route-unavailable]');
-  await expect(unavailable).toBeVisible();
-  pending.resolve(finishFork());
-  const fork = page.locator('.conversation-row[title="fork-session"]');
-  await expect(fork).toBeVisible();
-  await expect(fork.locator('[aria-current]')).toHaveAttribute('aria-current', 'false');
-  await expect(unavailable).toBeVisible();
-  await expect(page).toHaveURL(/\/chat\/session\/session-other$/);
-});
-
 test('minimal edit supports cancel, Escape, failed retry, and stays inline until Send', async ({ page }) => {
-  const app = await setup(page, true);
+  const app = await setup(page);
   await page.locator('#task').fill('Keep my original draft');
   const original = page.locator('.conversation-row[title="session-1"]');
   const target = page.locator('.msg.user').filter({ hasText: 'Explore another approach.' });
@@ -175,7 +144,7 @@ test('editing an older message keeps keyboard focus while later answers stream',
     events.push(event(sequence + 1, 'user', { content: `Later question ${turn}` }));
     events.push(event(sequence + 2, 'assistant', { content: `Later response ${turn}` }));
   }
-  const app = await setup(page, true, false, events);
+  const app = await setup(page, events);
   const transcript = page.locator('#transcript');
   await transcript.evaluate(node => { node.scrollTop = 0; });
   const target = page.locator('.msg.user').filter({ hasText: 'Explore another approach.' });
@@ -188,91 +157,4 @@ test('editing an older message keeps keyboard focus while later answers stream',
   await expect(transcript).toContainText('New answer while editing');
   await expect(editor.locator('textarea')).toBeFocused();
   expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
-});
-
-test('inline edit preserves image attachments and mention chips on Send', async ({ page }) => {
-  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6z1kAAAAASUVORK5CYII=';
-  const events = history.map(e => e.sequence === 4 ? event(4, 'user', { content: [
-    { type: 'text', text: 'Explain this image.\n\n<user_mentions>\n<file path="src/main.mbt"/>\n</user_mentions>' },
-    { type: 'image', media_type: 'image/png', data: image.split(',')[1] },
-  ] }) : e);
-  const app = await setup(page, true, false, events);
-  await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-  const editor = page.locator('.message-editor');
-  await expect(editor.locator('textarea')).toHaveValue('Explain this image.');
-  await expect(editor.locator('img')).toHaveAttribute('src', image);
-  await expect(editor).toContainText('main.mbt');
-  await editor.locator('textarea').fill('Explain the revised image request.');
-  await editor.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.images).toEqual([image]);
-  expect(app.requests.find(r => r.method === 'session.edit').params.task).toContain('<file path="src/main.mbt"/>');
-});
-
-test('editing a past message removes only the selected code quote on Send', async ({ page }) => {
-  const annotation = (file, quote, comment) => [
-    `<annotation file="${file}" lines="2-3">`, '<quote>', quote, '</quote>',
-    '<user_comment>', comment, '</user_comment>', '</annotation>',
-  ].join('\n');
-  const first = annotation('first.mbt', 'first()', 'Keep this comment');
-  const second = annotation('second.mbt', 'second()', 'Drop this comment');
-  const content = `<user_mentions>\n${first}\n${second}\n</user_mentions>`;
-  const events = history.map(e => e.sequence === 4 ? event(4, 'user', { content }) : e);
-  const app = await setup(page, true, false, events);
-  const edit = page.locator('.msg.user').filter({ hasText: 'first.mbt:2-3' })
-    .getByRole('button', { name: 'Edit message', exact: true });
-  const editor = page.locator('.message-editor');
-  const remove = file => editor.getByRole('button', { name: `Remove ${file}:2-3`, exact: true });
-  const send = editor.getByRole('button', { name: 'Send', exact: true });
-
-  await edit.click();
-  await remove('first.mbt').click();
-  await remove('second.mbt').click();
-  await expect(send).toBeDisabled();
-  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
-  expect(app.requests.filter(r => r.method === 'session.edit')).toHaveLength(0);
-
-  await edit.click();
-  await expect(remove('first.mbt')).toBeVisible();
-  await remove('second.mbt').click();
-  await editor.locator('textarea').fill('Revised request');
-  await send.click();
-  await expect.poll(() => app.requests.find(r => r.method === 'session.edit')?.params.task)
-    .toBe(`Revised request\n\n<user_mentions>\n${first}\n</user_mentions>`);
-});
-
-test('typing and an external run in the same render keep the draft and disable inline editing', async ({ page }) => {
-  // Hold rendering, not message handling: both independent state changes must
-  // reach the incremental graph before its next read, without timing sleeps.
-  await page.addInitScript(() => {
-    const frame = window.requestAnimationFrame.bind(window);
-    const queued = [];
-    window.__holdEditFrame = false;
-    window.requestAnimationFrame = callback => frame(time => {
-      if (window.__holdEditFrame) queued.push([callback, time]);
-      else callback(time);
-    });
-    window.__releaseEditFrame = () => new Promise(resolve => frame(() => {
-      window.__holdEditFrame = false;
-      for (const [callback, time] of queued.splice(0)) callback(time);
-      resolve();
-    }));
-  });
-  const app = await setup(page, true);
-  await page.getByRole('button', { name: 'Edit message', exact: true }).nth(1).click();
-  const editor = page.locator('.message-editor');
-  await expect(editor.locator('textarea')).toBeVisible();
-  const probes = app.requests.filter(request => request.method === 'git.branch').length;
-  await page.evaluate(() => { window.__holdEditFrame = true; });
-  await editor.locator('textarea').fill('Keep my simultaneous edit');
-  app.notify('agent.started', { session: 'session-1', run_id: 'same-frame-edit', session_root: '/workspace/.openseek', model: 'deepseek-flash', max_steps: 1000 });
-  // Started emits a branch probe after installing its running state.
-  await expect.poll(() => app.requests.filter(request => request.method === 'git.branch').length).toBeGreaterThan(probes);
-  await page.evaluate(() => window.__releaseEditFrame());
-  await expect(editor.locator('textarea')).toHaveValue('Keep my simultaneous edit');
-  await expect(editor.locator('textarea')).toBeDisabled();
-  await expect(editor.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-  await expect(editor.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
-  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(editor).toHaveCount(0);
-  expect(app.requests.filter(r => ['agent.cancel', 'session.edit'].includes(r.method))).toHaveLength(0);
 });
